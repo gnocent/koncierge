@@ -99,12 +99,27 @@ func TestParseErrors(t *testing.T) {
 		"transcription bad url":      "assistant:\n  url: https://x/v1\n  model: m\n  transcription: {url: x/v1, model: w}\n",
 		"transcription no model":     "assistant:\n  url: https://x/v1\n  model: m\n  transcription: {url: https://x/v1}\n",
 		"transcription no url":       "assistant:\n  url: https://x/v1\n  model: m\n  transcription: {model: w}\n",
+		"speech no assistant":        "assistant:\n  speech: {url: https://x/v1, model: t, voice: v}\n",
+		"speech bad url":             "assistant:\n  url: https://x/v1\n  model: m\n  speech: {url: x/v1, model: t, voice: v}\n",
+		"speech no model":            "assistant:\n  url: https://x/v1\n  model: m\n  speech: {url: https://x/v1, voice: v}\n",
+		"speech no voice":            "assistant:\n  url: https://x/v1\n  model: m\n  speech: {url: https://x/v1, model: t}\n",
+		"speech no url":              "assistant:\n  url: https://x/v1\n  model: m\n  speech: {voice: v}\n",
+		"speech voices bad language": "assistant:\n  url: https://x/v1\n  model: m\n  speech: {url: https://x/v1, model: t, voice: v, voices: {de: w}}\n",
+		"speech voices empty":        "assistant:\n  url: https://x/v1\n  model: m\n  speech: {url: https://x/v1, model: t, voice: v, voices: {en: \"\"}}\n",
+		"speech voices no url":       "assistant:\n  url: https://x/v1\n  model: m\n  speech: {voices: {en: w}}\n",
 		"transcription language":     "assistant:\n  url: https://x/v1\n  model: m\n  transcription: {url: https://x/v1, model: w, language: de}\n",
 	}
 	for name, src := range cases {
 		if _, err := Parse([]byte(src)); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
+	}
+}
+
+func TestSpeechVoices(t *testing.T) {
+	cfg, err := Parse([]byte("assistant:\n  url: https://x/v1\n  model: m\n  speech: {url: https://s/v1, model: t, voice: v, voices: {en: w}}\n"))
+	if err != nil || cfg.Assistant.Speech.Voices["en"] != "w" || cfg.Assistant.Speech.Voice != "v" {
+		t.Errorf("voices: %v %+v", err, cfg.Assistant.Speech)
 	}
 }
 
@@ -176,6 +191,16 @@ func TestAssistant(t *testing.T) {
 	}
 	if _, err = Parse([]byte(tr + filepath.ToSlash(filepath.Join(dir, "none")) + "}\n")); err == nil || !strings.Contains(err.Error(), "assistant.transcription.api_key_file") {
 		t.Errorf("missing transcription key file: %v", err)
+	}
+
+	// The key of the voice of the server, read from its file and never mixed with the others.
+	sp := "assistant:\n  url: https://x/v1\n  model: m\n  speech: {url: https://s/v1, model: t, voice: v, api_key_file: "
+	cfg, err = Parse([]byte(sp + key + "}\n"))
+	if err != nil || !cfg.Assistant.SpeechOn() || cfg.Assistant.Speech.APIKey != "sk-test" || cfg.Assistant.APIKey != "" || cfg.Assistant.Transcription.APIKey != "" {
+		t.Errorf("speech key: %v %+v", err, cfg.Assistant)
+	}
+	if _, err = Parse([]byte(sp + filepath.ToSlash(filepath.Join(dir, "none")) + "}\n")); err == nil || !strings.Contains(err.Error(), "assistant.speech.api_key_file") {
+		t.Errorf("missing speech key file: %v", err)
 	}
 
 	// Several models: the default first; one on the endpoint of the assistant

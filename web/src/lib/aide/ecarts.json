@@ -1,0 +1,76 @@
+{
+  "id": "ecarts",
+  "ecran": "ecarts",
+  "quand": {},
+  "essai": "/c/demo/spread",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "L’écart le plus fort entre vos brokers.",
+        "regarder": "La première case nomme le broker et ce qu’il fait de trop."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "The widest gap between your brokers.",
+        "regarder": "The first box names the broker and what it does too much."
+      }
+    },
+    {
+      "ancre": "mesure",
+      "fr": {
+        "titre": "Broker ou rack",
+        "quoi": "La même comparaison, broker par broker ou rack par rack.",
+        "regarder": "Un rack entier s’écarte : regardez où sont les leaders."
+      },
+      "en": {
+        "titre": "Broker or rack",
+        "quoi": "The same comparison, broker by broker or rack by rack.",
+        "regarder": "A whole rack stands apart: look at where the leaders are."
+      }
+    },
+    {
+      "ancre": "tetes",
+      "fr": {
+        "titre": "Les colonnes",
+        "quoi": "Une mesure par colonne ; dessous, sa valeur habituelle.",
+        "regarder": "La moyenne, loin de l’habituel : un seul broker la tire."
+      },
+      "en": {
+        "titre": "The columns",
+        "quoi": "One measure per column; below, its usual value.",
+        "regarder": "The mean, far from the usual: a single broker pulls it."
+      }
+    },
+    {
+      "ancre": "broker",
+      "objet": "broker",
+      "fr": {
+        "titre": "Un broker par ligne",
+        "quoi": "Ses mesures, face à la bande pâle : ses voisins.",
+        "regarder": "Un point dedans : comme eux. Une barre orange : bien plus qu’eux.",
+        "ensuite": "Cliquez-la."
+      },
+      "en": {
+        "titre": "One broker per line",
+        "quoi": "Its measures, against the pale band: its neighbours.",
+        "regarder": "A dot inside: like them. An orange bar: much more than them.",
+        "ensuite": "Click it."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "L’écart choisi : est-ce son habitude, et d’où il vient.",
+        "regarder": "« Que faire ? » : le déplacement conseillé, s’il en faut un."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen gap: whether it is usual, and where it comes from.",
+        "regarder": "“What to do?”: the advised move, if one is needed."
+      }
+    }
+  ]
+}

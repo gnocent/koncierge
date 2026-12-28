@@ -1,4 +1,6 @@
 // Types and calls of the domain "platform" of the koncierge REST API (see web/src/lib/api.ts, the façade).
+import type { LanesRead } from './chronicle';
+import { prefs } from '../prefs.svelte';
 import { get, post, put, send } from './http';
 import type { ActionBody } from './actions';
 
@@ -16,6 +18,8 @@ export interface AuditEntry {
   /** Absent from an answer that does not filter (an older server, a mock): the line then has no pastille. */
   nature?: AuditNature;
   family?: string;
+  /** With habits=1: outside the usual hours of its account; absent when the account is not judged. */
+  off?: boolean;
   /** A change only: `<cluster>/<week>/<id>`, its place (`cursor`, what `cbefore` takes) and the gesture of Koncierge that explains it. */
   change_id?: string;
   cursor?: string;
@@ -30,6 +34,9 @@ export interface AuditEntry {
 
 /** The filters of a page of the journal, all applied by the server. */
 export interface AuditQuery {
+  habits?: 1;
+  /** Minutes east of UTC: the hours of the habits. */
+  tz?: number;
   show?: string;
   kind?: string[];
   actor?: string;
@@ -80,8 +87,11 @@ export type Theme = 'light' | 'dark' | 'auto';
 
 /** Language and theme of the account (GET/PUT /api/v1/me/prefs). */
 export interface Prefs {
-  lang: Lang;
-  theme: Theme;
+  /** Absent when the account never chose (it may only say that the tour was offered). */
+  lang?: Lang;
+  theme?: Theme;
+  /** The guided tour was offered to the account; never goes back to false. */
+  tour_seen?: boolean;
 }
 
 /** Answer of GET /api/v1/session (the UI starts there) and of POST /api/v1/login. */
@@ -106,8 +116,12 @@ export interface SessionInfo {
   role_group?: string;
   cluster_roles?: { cluster: string; role: string; group?: string }[];
   expires_ms?: number;
+  /** Version of the server. */
+  version: string;
+  /** Date of the version in ms (the commit it was built from); with a session only, absent when the binary does not say. */
+  built_ms?: number;
   /** Absent when the assistant is off; the models of the panel, the default first. */
-  assistant?: { panel: boolean; mcp: boolean; dictation?: boolean; models?: { name: string; label: string }[] };
+  assistant?: { panel: boolean; mcp: boolean; dictation?: boolean; speech?: boolean; models?: { name: string; label: string }[] };
 }
 
 /** A personal token, which an assistant presents to /mcp. */
@@ -190,17 +204,25 @@ export interface AddPlan {
   needs_password: boolean;
 }
 
+/** The IANA name of the zone the hours are written in: the usual hours of an account are judged date by date in it. */
+const zone = () => (prefs.zone === 'utc' ? 'UTC' : Intl.DateTimeFormat().resolvedOptions().timeZone || undefined);
+
 export const platformApi = {
   list: () => get<PlatformAccess[]>('/platform-accesses'),
   /** The secret is in this answer and nowhere else. */
   create: (name: string, groups: string[], allowed_ips: string[]) => post<PlatformAccess & { secret: string }>('/platform-accesses', { name, groups, allowed_ips }),
   revoke: (id: number) => send<void>('DELETE', `/platform-accesses/${id}`),
   /** A page of the journal under filters: gestures, and the changes with `changes`. */
-  auditList: (q: AuditQuery, s?: AbortSignal) => get<AuditEntry[] | null>('/audit', { ...q, changes: q.changes ? 1 : undefined }, s).then((r) => r ?? []),
+  auditList: (q: AuditQuery, s?: AbortSignal) => get<AuditEntry[] | null>('/audit', { ...q, changes: q.changes ? 1 : undefined, zone: zone() }, s).then((r) => r ?? []),
+  /** The rows of the gestures over every cluster, 30 days at the most. */
+  auditGestures: (q: Record<string, string | number | string[] | undefined>, mine: boolean, s?: AbortSignal) => get<AuditGestures>(mine ? '/audit/gestures/mine' : '/audit/gestures', { ...q, zone: zone() }, s),
+  /** The alerts, events and operations of every cluster where the caller has a role, and what followed one gesture. */
+  auditAround: (q: { from: number; to?: number; entry?: number }, s?: AbortSignal) => get<AuditAround>('/audit/around', q, s),
+  auditGesture: (entry: number, s?: AbortSignal, mine?: boolean) => get<AuditGestureDetail>(`/audit/gestures/${entry}`, { mine: mine ? 1 : undefined }, s),
   /** "Mes actions": open to every account. */
   /** The counts under the filters of the list (no page): the strip of time, the bars, the retention. */
   auditSummary: (q: AuditQuery, mine: boolean, s?: AbortSignal) => get<AuditSummary>('/audit/summary', { ...q, limit: undefined, before: undefined, cbefore: undefined, changes: q.changes ? 1 : undefined, mine: mine ? 1 : undefined, tz: -new Date().getTimezoneOffset() }, s),
-  auditMine: (q: AuditQuery, s?: AbortSignal) => get<AuditEntry[] | null>('/audit/mine', { ...q, changes: undefined }, s).then((r) => r ?? []),
+  auditMine: (q: AuditQuery, s?: AbortSignal) => get<AuditEntry[] | null>('/audit/mine', { ...q, changes: undefined, zone: zone() }, s).then((r) => r ?? []),
 };
 
 export const sessionApi = {
@@ -209,6 +231,8 @@ export const sessionApi = {
   logout: () => post<void>('/logout'),
   changePassword: (old: string, nw: string) => put<void>('/me/password', { old, new: nw }),
   savePrefs: (lang: Lang, theme: Theme) => put<void>('/me/prefs', { lang, theme }),
+  /** Only the tour: the server keeps the language and the theme it has. */
+  saveTourSeen: () => put<void>('/me/prefs', { tour_seen: true }),
   tokens: () => get<ApiToken[]>('/me/tokens'),
   createToken: (name: string) => post<ApiToken & { token: string }>('/me/tokens', { name }),
   revokeToken: (id: number) => send<void>('DELETE', `/me/tokens/${id}`),
@@ -244,6 +268,9 @@ export interface HealthCell {
   age_ms: number;
   every_ms?: number;
   paced_ms?: number;
+  /** The ages from which the source is late, then very late, as the server judges them; absent without a rhythm. */
+  warn_after_ms?: number;
+  bad_after_ms?: number;
   failures?: number;
   right?: HealthRight;
   rights?: HealthRight[];
@@ -294,14 +321,26 @@ export interface HealthResources {
   volume_total: number;
   volume_free: number;
   used_ratio: number;
-  meta_bytes: number;
+  /** Absent when the sums cover only the clusters of the reader. */
+  meta_bytes?: number;
   per_day_bytes: number;
   growth_7d_bytes: number;
-  /** Days the free room lasts at the pace of the history; -1 when not known. */
+  /** What can be said of the day the volume is full, the purge counted; absent when the volume cannot be measured. */
+  projection?: 'days' | 'never' | 'early' | 'empty';
+  /** Days the free room lasts; -1 unless `projection` is "days". */
   projection_days: number;
+  /** projection_days is an upper bound. */
+  projection_at_most?: boolean;
+  /** What the history alone settles at; absent when nothing is written or it is too early to say. */
+  settles_bytes?: number;
+  /** What Koncierge keeps for the clusters listed (and its own base when `scope` is "all"). */
+  own_bytes: number;
+  scope: 'all' | 'yours';
+  /** The colour of the volume alone, without the writes refused. */
+  volume_level: HealthLevel;
   level: HealthLevel;
   reasons?: string[];
-  clusters?: { id: string; week_bytes: number; marks_bytes: number; per_day_bytes: number; store_error?: string; disk_full?: boolean }[];
+  clusters?: { id: string; week_bytes: number; marks_bytes: number; per_day_bytes: number; weeks?: { key: string; bytes: number }[]; store_error?: string; disk_full?: boolean }[];
 }
 
 /** One file of the preview of the diagnostic bundle. */
@@ -377,6 +416,12 @@ export interface FunctionRights {
   copy?: string[];
 }
 
+/** One distinct right of a cluster, with the functions that ask it: what lacks first. */
+export interface RightView extends RightNeed {
+  functions: string[];
+  copy?: string[];
+}
+
 export interface ClusterRights {
   id: string;
   name: string;
@@ -400,6 +445,10 @@ export interface ClusterRights {
   functions: FunctionRights[];
   missing: { operation: string; resource: string; name?: string }[];
   copy: string[];
+  rights: RightView[];
+  /** The Kafka account of Koncierge and whether the brokers hold it in super.users: told to a super administrator only; absent when not known. */
+  account?: string;
+  super_user?: boolean;
 }
 
 /** What the account of Koncierge may do on each cluster, as the brokers say it (GET /api/v1/koncierge/rights). */
@@ -440,3 +489,78 @@ export const platformBaseApi = {
   /** Asks the brokers of one cluster now, and tells the collection to ask again for what it stopped asking for (super administrators only; once a minute). */
   konciergeRightsRefresh: (cluster: string) => post<KonciergeRights>('/koncierge/rights/refresh', { cluster }),
 };
+
+/** `/audit/gestures/{entry}`: one gesture and what it changed. */
+/** `/audit/around`: the three thin lanes of the Audit; `away` are the clusters not read in time. */
+export interface AuditAround {
+  from: number;
+  to: number;
+  step_ms: number;
+  events: LanesRead['events'];
+  alerts: (LanesRead['alerts'][number] & { cluster: string })[];
+  operations: (LanesRead['operations'][number] & { cluster: string })[];
+  gaps: LanesRead['gaps'];
+  away: string[];
+  partial?: boolean;
+  links: { to: 'event' | 'alert'; id: string | number; link: 'established' | 'time' }[];
+}
+
+export interface AuditGestureDetail {
+  entry: { id: number; ts: number; actor: string; action: string; target?: string; cluster?: string; leaders?: 'balance' | 'away' };
+  result: 'done' | 'partial' | 'failed' | 'denied' | 'unknown';
+  change?: { of: string; columns?: { name: string; before: string | null; after: string | null; hit: boolean }[]; rest?: number };
+}
+
+/** `/audit/gestures`: the rows of the gestures of a period over every cluster, and what stands at their head. */
+export interface AuditGestures {
+  from: number;
+  to: number;
+  step_ms: number;
+  total: number;
+  natures: Partial<Record<'gesture' | 'read' | 'denied' | 'failed' | 'change', number>>;
+  people: number;
+  rows: AuditGestureRow[];
+  rest?: { rows: number; total: number; denied: number; failed: number; cells: AuditGestureCell[]; inner?: AuditGestureCell[] };
+  missing?: string[];
+  partial?: boolean;
+  scope: 'all' | 'part' | 'clusters';
+  own_logins: number;
+  /** Both null for who does not read what bears on no cluster. */
+  logins: { total: number; people: number } | null;
+  rights: { total: number; entries: { id: number; to?: string }[] } | null;
+  known_days: number;
+  /** Null: nobody can be judged. */
+  off: { entries: number; people: number; judged?: number } | null;
+  /** The usual hours are being worked out: nothing is told of them yet. */
+  habits?: 'computing';
+  moment?: {
+    from: number;
+    to: number;
+    actor: string;
+    new: boolean;
+    refused: number;
+    refused_from?: number;
+    entered?: { entry: number; at: number; ip?: string };
+    gives?: { entry: number; at: number; to: string; by: string };
+    then?: { entry: number; at: number; actor: string; action: string; target?: string; cluster?: string };
+    links: { from: string; to: string; link: 'established' | 'time' }[];
+    others: number;
+  };
+}
+
+/** [at, total, failed, denied] */
+export type AuditGestureCell = [number, number, number, number];
+
+export interface AuditGestureRow {
+  /** An account, an object or a cluster ("": what bears on none). */
+  key: string;
+  kind?: string;
+  total: number;
+  denied: number;
+  failed: number;
+  cells: AuditGestureCell[];
+  /** Those inside the frame asked for, cut finer. */
+  inner?: AuditGestureCell[];
+  usual?: [number, number][];
+  items: { id: number; change_id?: string; ts: number; actor: string; action: string; target?: string; cluster?: string; leaders?: 'balance' | 'away'; off?: boolean; rescue?: boolean; nature: 'gesture' | 'read' | 'denied' | 'failed' | 'change'; failed?: boolean }[];
+}

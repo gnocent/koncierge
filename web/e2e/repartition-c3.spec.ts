@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { openFilters } from './donnees-helpers';
+import { covered } from './overlap';
+import { showColumns } from './frame-helpers';
 
 // The lot C3a of v31: the distribution of a topic between its partitions, the verdict on its number of partitions with its proposals, the view
 // and the filter of the list, the thresholds in the settings. `split31` is the preset split31 (e2e/serve.sh): a topic for each verdict, a day of
@@ -35,7 +37,7 @@ test.describe('seuils', () => {
     const before = await verdict(page, 'clics.web');
     expect(before.verdict).toBe('under');
     expect(before.reasons.map((r: { kind: string }) => r.kind)).toContain('rate');
-    await page.goto('/settings?section=alerts');
+    await page.goto('/settings?section=alerts&edit=1');
     await expect(page.getByTestId('settings-form')).toBeVisible();
     const group = page.getByTestId('settings-group:split');
     await expect(group).toBeVisible();
@@ -58,30 +60,25 @@ test.describe('seuils', () => {
   });
 });
 
-const topicUrl = (name: string, extra = '') => `${C}/t/${encodeURIComponent(name)}?tab=partitions&view=balance${extra}`;
+const topicUrl = (name: string, extra = '') => `${C}/t/${encodeURIComponent(name)}?tab=partitions&by=size${extra}`;
+const splitUrl = (name: string) => topicUrl(name, '&lu=split');
 
 test.describe('répartition', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
   });
 
-  test('a topic with a heavy partition: the phrase, the eight axes, the bars with the median, the leaders and the election', async ({ page }) => {
+  test('a topic with a heavy partition: the phrase, the four axes, a line per partition, the brokers and the curves', async ({ page }) => {
     await page.goto(topicUrl('commandes.validees'));
-    const box = page.getByTestId('topic-distribution');
-    await expect(page.getByTestId('dist-say')).toContainText('partition 0');
-    await expect(page.getByTestId('dist-say')).toContainText('×');
-    for (const k of ['size', 'produced', 'produced_bytes', 'read', 'lag', 'leaders_by_broker', 'replicas_by_broker', 'replicas_by_rack']) await expect(box.getByTestId(`dist-axis-${k}`)).toBeVisible();
-    // It opens on the most uneven axis (one only is taken); the rate produced has one bar by partition.
-    await expect(box.locator('.axes [aria-pressed=true]')).toHaveCount(1);
-    await expect(box.getByTestId('dist-axis-produced')).toHaveAttribute('data-level', 'red');
-    await box.getByTestId('dist-axis-produced').click();
-    await expect(box.getByTestId('dist-bars').locator('[data-testid^="dist-bar-"]')).toHaveCount(12);
+    await expect(page.getByTestId('topic-parts-top-verdict')).toContainText('p0');
+    await expect(page.getByTestId('topic-parts-skew')).toContainText('×');
+    for (const k of ['size', 'rate', 'read', 'lag']) await expect(page.getByTestId(`topic-parts-by-${k}`)).toBeVisible();
+    await page.getByTestId('topic-parts-by-rate').click();
+    await expect(page.locator('[data-testid^="partition-row-"]')).toHaveCount(12);
+    await expect(page.locator('[data-testid^="topic-broker-"]').first()).toBeVisible();
+    await expect(page.getByTestId('topic-partitions')).toContainText('Copies et leaders par broker');
+    await expect(page.getByTestId('partition-history-0')).toHaveAttribute('href', /(?=.*tab=activity)(?=.*view=curves)(?=.*partition=0)/);
     await expect(page.getByTestId('dist-explain')).toContainText('clé dominante');
-    await expect(page.getByTestId('dist-go-curves')).toHaveAttribute('href', /(?=.*tab=activity)(?=.*view=curves)(?=.*partition=0)/);
-    await box.getByTestId('dist-axis-leaders_by_broker').click();
-    await expect(box.getByTestId('dist-bars')).toHaveAttribute('data-axis', 'leaders_by_broker');
-    await expect(page.getByTestId('dist-fair')).toContainText('Part équitable');
-    await expect(page.getByTestId('dist-preferred')).toContainText('sur');
   });
 
   test('the rebalance limited to the topic is the gesture that exists, opened from the block', async ({ page }) => {
@@ -93,22 +90,22 @@ test.describe('répartition', () => {
     await expect(page.getByTestId('scope-topic-hors-regle.demandes')).toBeVisible();
   });
 
-  test('400 partitions are a band and the five heaviest named; one partition says there is nothing to measure', async ({ page }) => {
+  test('400 partitions are a square each, the first sixty of the table those to look at; one partition says why nothing is to be done', async ({ page }) => {
     await page.goto(topicUrl('gros.volume'));
-    await expect(page.getByTestId('dist-band')).toBeVisible();
-    await expect(page.getByTestId('dist-band-text')).toContainText('Les plus fortes');
-    await expect(page.getByTestId('dist-band-text').locator('a')).toHaveCount(5);
+    await expect(page.getByTestId('topic-parts-top-verdict')).toBeVisible();
+    await expect(page.locator('[data-testid^="partition-row-"]')).toHaveCount(400);
+    await page.getByTestId('topic-parts-form-table').click();
+    await expect(page.locator('[data-testid^="partition-row-"]')).toHaveCount(60);
+    await expect(page.getByTestId('partitions-show-all')).toBeVisible();
     await page.goto(topicUrl('fraude.alertes'));
-    await expect(page.getByTestId('dist-empty')).toContainText('Une seule partition');
+    await expect(page.getByTestId('topic-parts-advice').first()).toContainText('il faut deux partitions');
   });
 
-  test('a long name stays cut in the list and the rule of the racks is named with its link to the placement', async ({ page }) => {
+  test('a long name opens and the rule of the racks is named above the drawing', async ({ page }) => {
     await page.goto(topicUrl('hors-regle.demandes'));
-    await page.getByTestId('dist-axis-replicas_by_rack').click();
-    await expect(page.getByTestId('dist-rule')).toContainText('même rack');
-    await expect(page.getByTestId('dist-go-placement')).toBeVisible();
+    await expect(page.getByTestId('topic-parts-said')).toContainText('même rack');
     await page.goto(topicUrl(LONG));
-    await expect(page.getByTestId('topic-distribution')).toBeVisible();
+    await expect(page.getByTestId('topic-partitions').locator('svg.draw')).toBeVisible();
   });
 
   test('at a date with no capture, the server says there is nothing, and gives no verdict', async ({ page }) => {
@@ -124,7 +121,7 @@ test.describe('découpage', () => {
   });
 
   test('under partitioned: its reasons with the thresholds, the proposal, and the slider set on it', async ({ page }) => {
-    await page.goto(topicUrl('clics.web'));
+    await page.goto(splitUrl('clics.web'));
     const v = page.getByTestId('topic-split');
     await expect(v).toHaveAttribute('data-verdict', 'under');
     await expect(page.getByTestId('split-reasons')).toContainText('seuil réglé');
@@ -139,7 +136,7 @@ test.describe('découpage', () => {
   });
 
   test('over partitioned: a load for the brokers, the four steps, the copy at 12 partitions', async ({ page }) => {
-    await page.goto(topicUrl('audit.connexions'));
+    await page.goto(splitUrl('audit.connexions'));
     await expect(page.getByTestId('topic-split')).toHaveAttribute('data-verdict', 'over');
     await expect(page.getByTestId('split-shares')).toContainText('réplicas du cluster');
     await expect(page.getByTestId('split-steps').locator('li')).toHaveCount(4);
@@ -158,7 +155,7 @@ test.describe('découpage', () => {
       // once a minute at most (partRefresh): the verdict comes within two minutes.
       await expect.poll(async () => JSON.stringify((await verdict(page, name)).verdict), { timeout: 120_000, intervals: [2000] }).toBe('"under"');
       const d = await verdict(page, name);
-      await page.goto(topicUrl(name));
+      await page.goto(splitUrl(name));
       await expect(page.getByTestId('topic-split')).toBeVisible();
       expect(d.proposal.kind).toBe('new_topic');
       expect(d.proposal.warnings).toEqual(expect.arrayContaining(['compacted', 'copartitioned']));
@@ -170,16 +167,16 @@ test.describe('découpage', () => {
   });
 
   test('adapted, not judged', async ({ page }) => {
-    await page.goto(topicUrl('correct.equilibre'));
+    await page.goto(splitUrl('correct.equilibre'));
     await expect(page.getByTestId('topic-split')).toHaveAttribute('data-verdict', 'fine');
-    await page.goto(`${C}/t/__consumer_offsets?tab=partitions&view=balance`);
+    await page.goto(`${C}/t/__consumer_offsets?tab=partitions&lu=split`);
     await expect(page.getByTestId('split-unknown')).toContainText('Topic technique');
   });
 
   test('read only: the proposal without a button, the reason said once', async ({ page }) => {
     await page.context().clearCookies();
     await login(page, 'lecteur');
-    await page.goto(topicUrl('clics.web'));
+    await page.goto(splitUrl('clics.web'));
     await expect(page.getByTestId('split-readonly')).toContainText('rôle opérateur');
     await expect(page.getByTestId('split-go-add')).toHaveCount(0);
   });
@@ -192,6 +189,8 @@ test.describe('liste et vue', () => {
 
   test('the table has the skew and the readers, the mark of the verdict, the filter with its counts and the sort', async ({ page }) => {
     await page.goto(`${C}/org?tab=topics&as=table`);
+    // The skew is one of the columns asked for, beyond the ten of the table.
+    await showColumns(page, 'org-topics', 'skew');
     await expect(page.getByTestId('org-topics')).toContainText('Écart');
     await expect(page.getByTestId('org-split-mark').first()).toBeVisible();
     await openFilters(page);
@@ -207,17 +206,39 @@ test.describe('liste et vue', () => {
 
   test('the view Découpage: the counts, the two lists, the heaviest partitions, the concentrated topics, a click opens the topic', async ({ page }) => {
     await page.goto(`${C}/org?tab=topics`);
-    await page.getByTestId('org-as-split').click();
-    await expect(page.getByTestId('osplit-tiles')).toBeVisible();
-    await expect(page.getByTestId('osplit-under-list')).toContainText('clics.web');
-    await expect(page.getByTestId('osplit-over-list')).toContainText('audit.connexions');
-    await expect(page.getByTestId('osplit-concentrated-list')).toContainText('rapprochement.lots');
-    await expect(page.getByTestId('osplit-heavy-row').first()).toBeVisible();
-    await page.getByTestId('osplit-heavy-size').click();
-    await expect(page.getByTestId('osplit-heavy-row').first()).toBeVisible();
-    await page.getByTestId('osplit-under-flip').click();
-    await page.getByTestId('osplit-row-clics.web').getByRole('link').first().click();
-    await expect(page).toHaveURL(/tab=partitions/);
+    await page.getByTestId('org-by-split').click();
+    await expect(page).toHaveURL(/by=split/);
+    // One line a faulty topic, the three faults together; the counts of the right and wrong numbers at the foot.
+    const line = (topic: string) => page.locator(`[data-testid="org-split-line"][data-topic="${topic}"]`);
+    await expect(line('clics.web')).toBeVisible();
+    await expect(line('audit.connexions')).toBeVisible();
+    await expect(page.getByTestId('org-split-view')).toContainText(/bon nombre/);
+    // A click chooses the topic, and its detail opens its sheet.
+    await line('clics.web').click();
+    await page.getByTestId('topic-detail-sheet').click();
+    await expect(page).toHaveURL(/\/t\/clics\.web/);
+    // The concentrated topics have no line here: the table of the topics keeps them by its filter.
+    await page.goto(`${C}/org?tab=topics&as=table&split=concentrated`);
+    await expect(page.getByTestId('org-topics')).toContainText('rapprochement.lots');
+    // The heaviest partitions are the table of the view, sorted by its heads.
+    await page.goto(`${C}/org?tab=topics&by=split&as=table`);
+    const heavy = page.getByTestId('topics-heavy');
+    await expect(heavy.locator('tbody tr').first()).toBeVisible();
+    await page.getByTestId('sort-size').click();
+    await expect(heavy.locator('th[data-head="size"]')).toHaveAttribute('aria-sort', /ascending|descending/);
+    await expect(heavy.locator('tbody tr').first()).toBeVisible();
+  });
+
+  test('in a low window, no word of the topic told at length covers another', async ({ page }) => {
+    for (const [width, height] of [[1440, 900], [1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      // One topic alone, then the one chosen under the lines of a few.
+      for (const q of ['clics.web', 'c']) {
+        await page.goto(`${C}/org?tab=topics&by=split&q=${q}`);
+        await expect(page.getByTestId('org-split-alone')).toBeVisible({ timeout: 20_000 });
+        expect(await page.evaluate(covered, '[data-testid="org-split"]'), `${q} at ${width} px`).toEqual([]);
+      }
+    }
   });
 });
 

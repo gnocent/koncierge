@@ -187,7 +187,7 @@ func TestLiveReads(t *testing.T) {
 	if status := r.get("/api/v1/clusters/demo/topics/orders", &topic); status != 200 {
 		t.Fatalf("orders: %d", status)
 	}
-	if len(topic.Partitions) != 6 || topic.Partitions[0].End == nil || topic.Partitions[0].Start == nil || topic.Partitions[0].Size == 0 {
+	if len(topic.Partitions) != 6 || topic.Partitions[0].End == nil || topic.Partitions[0].Start == nil || orZero(topic.Partitions[0].Size) == 0 {
 		t.Errorf("orders partitions: %+v", topic.Partitions)
 	}
 	if strings.Join(topic.Groups, ",") != "analytics,billing" {
@@ -347,7 +347,7 @@ func TestListsByMeasure(t *testing.T) {
 	if status := r.get("/api/v1/clusters/demo/topics?sort=bytes&desc=true", &topics); status != 200 {
 		t.Fatalf("topics by size: %d", status)
 	}
-	if topics.Items[0].Bytes == 0 || topics.Items[0].Bytes < topics.Items[len(topics.Items)-1].Bytes {
+	if orZero(topics.Items[0].Bytes) == 0 || orZero(topics.Items[0].Bytes) < orZero(topics.Items[len(topics.Items)-1].Bytes) {
 		t.Errorf("by size: %+v", topics.Items[0])
 	}
 	if status := r.get("/api/v1/clusters/demo/topics?sort=lag&desc=true", &topics); status != 200 {

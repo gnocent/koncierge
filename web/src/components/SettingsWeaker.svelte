@@ -5,6 +5,7 @@
   // saves is asked in the box too. It lives in this component and nowhere else, as long as the box is open: `take` hands it over once,
   // for one request, and empties the field in the same breath; closing the box drops it. Never in the address, the storage nor the console.
   import { t, tk } from '../lib/i18n';
+  import Guard from '../pages/settings/Guard.svelte';
   import { passwordAsked, type Weakening } from '../lib/settings';
 
   let {
@@ -50,6 +51,7 @@
         </li>
       {/each}
     </ul>
+    <Guard {weaker} />
     {#if asks}
       <label class="pw">
         <span>{t('settings.weaker.passwordTitle')}</span>
@@ -67,15 +69,11 @@
 
 <style>
   .warnbox {
-    display: flex;
-    gap: var(--s2);
-    padding: var(--s2) var(--s2);
-    background: var(--note);
-    border: 1px solid var(--note-border);
-    border-left: 4px solid var(--warn);
+    padding: var(--s3);
+    background: var(--surface);
+    border: 2px solid var(--bad);
     border-radius: var(--r1);
-    color: var(--note-ink);
-    font-size: var(--t1);
+    font-size: var(--t2);
     min-width: 0;
   }
   .body {
@@ -95,6 +93,12 @@
     gap: var(--s2);
     align-items: center;
     font-weight: 600;
+    font-size: var(--t3);
+  }
+  .confirm input {
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
   }
   .small {
     font-size: var(--t1);
@@ -105,7 +109,7 @@
     padding: 0 var(--s2);
     border-radius: 999px;
     border: 1px solid var(--note-border);
-    background: var(--surface);
+    background: var(--note);
     color: var(--warn-ink);
     font-weight: 600;
     white-space: nowrap;
@@ -116,7 +120,7 @@
   }
   li.fresh {
     font-weight: 600;
-    background: var(--surface);
+    background: var(--note);
     border-radius: var(--r1);
     padding: var(--s1) var(--s1);
     margin-left: calc(-1 * var(--s1));

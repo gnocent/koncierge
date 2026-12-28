@@ -71,7 +71,9 @@ export function match(path: string): Route {
       return { name, params };
     }
   }
-  return { name: 'notfound', params: {} };
+  // An unknown address under a cluster keeps the cluster, for the header and its menus.
+  const lost = /^\/c\/([^/%]+)\//.exec(path);
+  return { name: 'notfound', params: lost ? { cluster: lost[1] } : {} };
 }
 
 

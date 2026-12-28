@@ -13,6 +13,12 @@ import (
 // stored blocks of the keys in a few queries, then the blocks still in memory (those of the slices that have
 // just closed and are not stored yet, then those in progress), which win on the same slot as they do in Series.
 func (c *Cluster) SlotValues(ctx context.Context, kind string, keys []string, slots []int64) (map[string][]int64, error) {
+	return c.SlotValuesAt(ctx, kind, keys, StepAgg, slots)
+}
+
+// SlotValuesAt is SlotValues for the series kept at another step, the slots being those of that step: StepCoarse for the
+// measures of the agents, which are a minute apart within retention.coarse.
+func (c *Cluster) SlotValuesAt(ctx context.Context, kind string, keys []string, step int32, slots []int64) (map[string][]int64, error) {
 	out := make(map[string][]int64, len(keys))
 	if len(keys) == 0 || len(slots) == 0 {
 		return out, nil
@@ -29,7 +35,7 @@ func (c *Cluster) SlotValues(ctx context.Context, kind string, keys []string, sl
 		block series.Block
 	}
 	var inMemory []buffered
-	if buf := c.buffer(kind, StepAgg); buf != nil {
+	if buf := c.buffer(kind, step); buf != nil {
 		c.bufMu.RLock()
 		// The slices that have just closed (the day before at midnight) wait in the buffer until they are
 		// stored, which takes up to a flush interval: they are older than the block in progress.
@@ -44,7 +50,11 @@ func (c *Cluster) SlotValues(ctx context.Context, kind string, keys []string, sl
 		}
 		c.bufMu.RUnlock()
 	}
-	stored, err := c.hist.SeriesSlicesOf(ctx, kind, keys, StepAgg, series.SpanStart(lo, spanDay), hi)
+	span := spanDay
+	if step < StepAgg {
+		span = spanHour
+	}
+	stored, err := c.hist.SeriesSlicesOf(ctx, kind, keys, step, series.SpanStart(lo, span), hi)
 	if err != nil {
 		return nil, err
 	}

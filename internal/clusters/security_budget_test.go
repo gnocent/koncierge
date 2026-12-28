@@ -77,10 +77,10 @@ func TestRoutesThatReadLiveAreBoundedByTheirBudget(t *testing.T) {
 			t.Errorf("%s: %d %s", path, code, body)
 		}
 	}
-	// The configuration of a broker and of a topic (v30, lot C2): the page does not fail, it shows what the collection knows, dated
+	// The configuration of a topic (v30, lot C2): the page does not fail, it shows what the collection knows, dated
 	// (stale_at) and with its reason; it was a 502 before.
 	topic := r.c.coll.Latest().Topology.Topics[0].Name
-	for _, path := range []string{"/brokers/1/config", "/topics/" + topic + "/config"} {
+	for _, path := range []string{"/topics/" + topic + "/config"} {
 		code, body, took := get(base + path)
 		var a struct {
 			StaleAt int64  `json:"stale_at"`

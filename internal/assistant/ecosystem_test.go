@@ -257,6 +257,9 @@ func TestTheCompatibilityTool(t *testing.T) {
 
 	// Incompatible: with the reason of the registry, naming the field.
 	ans, err = b.compat("orders-value", orderIncompatible, nil)
+	if ch := rowsOf(t, ans, "changes"); len(ch) == 0 || ans["compared_with_version"] != 2.0 || ans["verdict"] == nil {
+		t.Errorf("what the schema tested changes: %v", ans)
+	}
 	reasons, _ := ans["reasons"].([]any)
 	if err != nil || ans["tested"] != true || ans["compatible"] != false || len(reasons) != 1 || !strings.Contains(fmt.Sprint(reasons[0]), "READER_FIELD_MISSING_DEFAULT_VALUE") ||
 		!strings.Contains(fmt.Sprint(reasons[0]), "region") {
@@ -1291,5 +1294,86 @@ func TestConnectorsFlows(t *testing.T) {
 				t.Errorf("%s: a rate without series: %v", name, m)
 			}
 		}
+	}
+}
+
+// A connector names who reads its topics, five at most by topic, the one of the sink kept; a source says what nobody reads.
+func TestConnectorToolNamesTheOtherReaders(t *testing.T) {
+	f := connectfake.Demo()
+	f.Add(connectfake.Spec{Name: "lag-sink", Type: "sink", Topics: []string{"orders"}, Config: map[string]string{"connector.class": "X", "topics": "orders"}})
+	connectSrv := httptest.NewServer(f)
+	t.Cleanup(connectSrv.Close)
+	b := newBench(t, fmt.Sprintf("clusters:\n  - {id: demo, sim: small, connect: [{name: main, urls: ['%s']}]}\n", connectSrv.URL))
+	b.collect(4)
+	ans := b.run("connectors", `{"cluster":"demo","connector":"lag-sink"}`)
+	flow := ans["flows"].([]any)[0].(map[string]any)
+	readers, _ := flow["readers"].([]any)
+	if len(readers) == 0 || len(readers) > 5 || readers[0].(map[string]any)["group"] == nil || flow["readers_total"] == nil {
+		t.Errorf("readers: %v", flow)
+	}
+	others, _ := ans["others"].(map[string]any)
+	if others == nil || others["total"] == float64(0) {
+		t.Errorf("others: %v", ans["others"])
+	}
+	if ans["first_loss"] == nil {
+		t.Errorf("a sink whose group was never read says why it has no date: %v", ans)
+	}
+
+	// Seven readers, its own the last: five are kept, its own among them.
+	var rows []any
+	for i := range 7 {
+		rows = append(rows, map[string]any{"group": fmt.Sprint("g", i), "lag": float64(i), "catchup": map[string]any{}})
+	}
+	rows[6].(map[string]any)["own"] = true
+	got := fiveReaders(rows)
+	if len(got) != 5 || got[4]["group"] != "g6" || got[0]["group"] != "g0" || got[0]["catchup"] != nil || got[0]["lag"] != float64(0) {
+		t.Errorf("five: %v", got)
+	}
+}
+
+// The connectors tool says since when a connector has been failed, what is at its other end, the setting of its cause and the totals,
+// and never turns what is not dated into 0.
+func TestConnectorsToolSaysSinceWhen(t *testing.T) {
+	f := connectfake.Demo()
+	connectSrv := httptest.NewServer(f)
+	t.Cleanup(connectSrv.Close)
+	b := newBench(t, fmt.Sprintf("clusters:\n  - {id: demo, sim: small, connect: [{name: main, urls: ['%s']}]}\n", connectSrv.URL))
+	b.collect(4)
+
+	list := b.run("connectors", `{"cluster":"demo","state":"failed"}`)
+	totals, _ := list["totals"].(map[string]any)
+	if totals == nil || totals["connectors"].(float64) <= 1 {
+		t.Fatalf("totals count every connector, whatever the filter: %v", list["totals"])
+	}
+	failed, _ := totals["failed"].(map[string]any)
+	row := rowsOf(t, list, "connectors")[0]
+	out, _ := row["outside"].(map[string]any)
+	if out == nil || out["system"] == nil {
+		t.Errorf("outside: %v", row)
+	}
+	for _, m := range []map[string]any{row, failed} {
+		key := "failed_since"
+		if _, has := m["n"]; has {
+			key = "since"
+		}
+		if s, _ := m[key].(string); !strings.Contains(s, "T") {
+			t.Errorf("%s is not a date: %v", key, m)
+		}
+	}
+	one := b.run("connectors", fmt.Sprintf(`{"cluster":"demo","connector":"%v"}`, row["name"]))
+	if s, _ := one["failed_since"].(string); s != row["failed_since"] || one["outside"] == nil {
+		t.Errorf("detail: %v", one)
+	}
+	for _, m := range []map[string]any{row, one} {
+		if v, has := m["behind_ms"]; has && v == nil {
+			t.Errorf("behind_ms null: %v", m)
+		}
+	}
+	src := b.run("connectors", `{"cluster":"demo","connector":"orders-source"}`)
+	if _, has := src["behind_ms"]; has {
+		t.Errorf("a source has no age: %v", src["behind_ms"])
+	}
+	if _, has := src["failed_since"]; has && src["health"] != "FAILED" {
+		t.Errorf("not failed: %v", src["failed_since"])
 	}
 }

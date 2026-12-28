@@ -40,14 +40,17 @@ func (w *unbalancedWatch) observe(now int64, current map[string]diag.Balance, un
 		if keep(name) {
 			continue
 		}
-		if b.State != diag.BalanceUnbalanced && b.State != diag.BalanceIdle {
+		g := w.groups[name]
+		held := g != nil && g.Cause != "idle" && b.State == diag.BalanceBalanced && b.WorstX != nil && *b.WorstX >= diag.BalanceExitX
+		if b.State != diag.BalanceUnbalanced && b.State != diag.BalanceIdle && !held {
 			continue
 		}
-		g := w.groups[name]
 		if g == nil {
 			g = &diag.UnbalancedGroup{Name: name, Since: now}
 		}
-		g.X, g.Cause = b.WorstX, b.Cause
+		if !held {
+			g.X, g.Cause = b.WorstX, b.Cause
+		}
 		if b.State == diag.BalanceIdle {
 			g.Cause = "idle"
 		}

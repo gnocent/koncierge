@@ -21,6 +21,8 @@ func TestTheNatureOfATopicRestsOnDocumentedPatternsOnly(t *testing.T) {
 		{"__share_group_state", true, NatureKafka},
 		{"orders-enricher-orders-store-changelog", false, NatureStreams},
 		{"app-KSTREAM-AGGREGATE-STATE-STORE-0000000003-repartition", false, NatureStreams},
+		{"orders-KTABLE-FK-JOIN-SUBSCRIPTION-REGISTRATION-0000000006-topic", false, NatureStreams},
+		{"orders-KTABLE-FK-JOIN-SUBSCRIPTION-RESPONSE-0000000012-topic", false, NatureStreams},
 		{"connect-offsets", false, NatureConnect},
 		{"connect-configs", false, NatureConnect},
 		{"connect-status", false, NatureConnect},

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
+import { problems } from './physique-helpers';
 
 // The photo of a group, of a topic and of a broker, from the header of their screen (lot J1a of v33, step 38), on the real server: the photo that
 // reaches the panel of the draft holds the facts of the screen and the link that opens it at the date of the reading. Each test deletes only the draft
@@ -68,6 +69,53 @@ test.describe('photo of an object', () => {
     expect(r.photo).toMatchObject({ kind: 'broker', clusters: [CLUSTER], object: '1', title: 'Broker 1' });
     expect(r.photo.link).toBe(`/c/${CLUSTER}/b/1?at=${r.photo.at}`);
     expect(r.photo.lines[0]).toMatch(/^\S+:\d+, \d+ réplicas dont \d+ meneurs\.$/);
+  });
+});
+
+// The screens headed by a verdict and figures: what they say reaches the draft in lines, with no bar nor image, under its own kind.
+test.describe('photo of a screen', () => {
+  let draft = 0;
+  test.beforeEach(async ({ page }) => {
+    test.setTimeout(150_000);
+    draft = 0;
+    await login(page);
+  });
+  test.afterEach(async ({ page }) => {
+    await drop(page, draft);
+  });
+
+  const SCREENS: [string, string, string][] = [
+    ['home', '/', 'fleet-photo'],
+    ['Streams', '/c/streams/streams', 'cluster-photo'],
+    ['a Streams application', '/c/streams/streams/orders-enricher', 'group-photo'],
+    ['the map', '/c/atelier', 'cluster-photo'],
+    ['a rack', '/c/demo/rack/dc-a', 'cluster-photo'],
+    ['a machine', '/c/agents/m/kafka-b', 'cluster-photo'],
+    ['the health of a machine', '/c/agents/m/kafka-b?pane=health', 'cluster-photo'],
+    ['the approvals', '/c/approvals/approvals', 'approvals-photo'],
+    ['the events', '/c/demo/events', 'events-photo'],
+    ['a connector', '/c/pilote/connect/main/audit-sink', 'connector-photo'],
+    ['Connect', '/c/atelier/connect', 'connect-photo'],
+    ['the replays', '/c/atelier/replays', 'cluster-photo'],
+    ['the reassignments', '/c/atelier/moves', 'moves-photo'],
+    ['the schemas', '/c/schemas59/schemas', 'schemas-photo'],
+  ];
+  const check = async (page: Page, path: string, testid: string) => {
+    const r = await take(page, path, testid);
+    draft = r.draft;
+    expect(r.photo.kind).toBe('screen');
+    expect(r.photo.lines.length).toBeGreaterThan(0);
+    expect(r.photo.link).toMatch(/^\/c\//);
+  };
+  for (const [screen, path, testid] of SCREENS) {
+    test(`${screen}: its lines reach the draft`, async ({ page }) => {
+      await check(page, path, testid);
+    });
+  }
+
+  test('a subject of the schemas: its lines reach the draft', async ({ page }) => {
+    const list = (await (await page.request.get('/api/v1/clusters/schemas59/schemas')).json()) as { items: { subject: string }[] };
+    await check(page, `/c/schemas59/schemas?subject=${encodeURIComponent(list.items[0].subject)}`, 'schemas-photo');
   });
 });
 
@@ -193,13 +241,14 @@ test.describe('constat by a link', () => {
       await first;
       await expect(page).toHaveURL(/draft=\d+/);
       draft = Number(new URL(page.url()).searchParams.get('draft'));
-      await page.getByTestId('sheet-body').fill('Texte tapé pendant la prise');
-      // The writes of a draft go one after the other: the text waits for the photo in hand, and is not lost by leaving the draft.
+      // The sheet of the draft being filled waits for its subject and photos: nothing can be typed there to be overwritten.
+      await expect(page.getByTestId('sheet-body')).toHaveCount(0);
       await page.getByTestId('compose-draft').and(page.locator(`[data-draft="${other}"]`)).click();
       await expect(page).toHaveURL(new RegExp(`draft=${other}`));
+      await page.getByTestId('sheet-body').fill('Texte tapé pendant la prise');
       release();
       await expect.poll(async () => (((await (await page.request.get(`/api/v1/messages/drafts/${draft}`)).json()) as { pieces?: unknown[] }).pieces ?? []).length, { timeout: 60_000 }).toBeGreaterThan(0);
-      await expect.poll(async () => ((await (await page.request.get(`/api/v1/messages/drafts/${draft}`)).json()) as { body: string }).body).toBe('Texte tapé pendant la prise');
+      await expect.poll(async () => ((await (await page.request.get(`/api/v1/messages/drafts/${other}`)).json()) as { body: string }).body).toBe('Texte tapé pendant la prise');
       const theirs = (await (await page.request.get(`/api/v1/messages/drafts/${other}`)).json()) as { pieces?: unknown[] };
       expect(theirs.pieces ?? []).toHaveLength(0);
     } finally {
@@ -255,8 +304,12 @@ test.describe('constat copied', () => {
     page.on('request', (r) => /\/chronicle\b/.test(r.url()) && chronicle.push(r.url()));
     await page.goto(`/c/${CLUSTER}`);
     const issue = page.getByTestId('issue-growing_lag');
-    await expect(issue).toBeVisible({ timeout: 90_000 });
-    const row = page.locator('li', { has: issue });
+    await problems(page);
+    await expect(issue).toBeAttached({ timeout: 90_000 });
+    await problems(page, 'growing_lag');
+    await issue.click();
+    // The gestures of the problem taken unfold under its title, in the list.
+    const row = page.getByTestId('issues-panel');
     const before = chronicle.length;
     await row.getByTestId('issue-photo-toggle').click();
     await row.getByTestId('issue-photo-copy').click();
@@ -276,10 +329,11 @@ test.describe('constat copied', () => {
     await page.goto('/c/banc/alerts');
     const card = page.getByTestId('alert').first();
     await expect(card).toBeVisible({ timeout: 45_000 });
-    // The title is read from the card before the sheet opens: the order of the alerts of the bench changes, and the card is not reread after.
-    const title = (await card.getByTestId('alert-title').innerText()).trim();
-    await card.getByTestId('alert-detail-toggle').click();
+    await card.click();
     const sheet = page.getByTestId('side-detail');
+    // « kind · subject », the last line of the row (its label is above it).
+    const title = (await sheet.getByTestId('alert-title').innerText()).trim().split('\n').pop()!;
+    await sheet.getByTestId('alert-more-course').locator('summary').click();
     await sheet.getByTestId('alert-photo-toggle').click();
     await sheet.getByTestId('alert-photo-copy').click();
     await expect(sheet.getByTestId('alert-photo-said')).toContainText('copié');

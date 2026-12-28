@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { login } from './helpers';
 import { domain, todo } from './frame-helpers';
+import { problems } from './physique-helpers';
 
 // v32, lot F2b: what the operations page shows besides the operations declared (cluster `maintenance`, answers written by the test).
 const HOUR = 3600_000;
@@ -14,7 +15,13 @@ async function fakeReport(page: import('@playwright/test').Page, around: Record<
   const report = { start: op.started, end: op.ended, duration: 2 * HOUR, ended_by: 'person', sequence: [], restarts: 1, forgotten: [], unseen: [], risks: [], expected: [], silenced: [], sent: [], before: state, after: state, leaders_before: {}, leaders_after: {}, not_preferred: 0, units: [] };
   await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({ operations: [op] }) }));
   await page.route('**/api/v1/clusters/maintenance/operations/92', (route) => route.fulfill({ json: { operation: op, state: 'ended', defs: [], units: [], report, ...(around ? { around } : {}) } }));
-  await page.goto('/c/maintenance/operations?op=92');
+  await firstReport(page, '/c/maintenance/operations?block=history&op=92');
+}
+
+// The report of an ended operation is read in the column of History, unfolded by « Bilan complet ».
+async function firstReport(page: import('@playwright/test').Page, url: string) {
+  await page.goto(url);
+  await page.getByTestId('operations-past-full').click();
 }
 
 test.describe('pendant la fenêtre', () => {
@@ -91,20 +98,25 @@ test.describe('frise', () => {
       route.fulfill({ json: list({ seen: [{ from: t0 - 3 * HOUR, to: t0 - 2 * HOUR, restarts: [{ broker: 4, down: t0 - 3 * HOUR, back: t0 - 2.5 * HOUR, state: 'checked' }, { broker: 5, down: t0 - 2.8 * HOUR, back: t0 - 2 * HOUR, state: 'checked' }] }] }) }),
     );
     await page.goto('/c/maintenance/operations?block=history&win=24h');
-    const bar = page.getByTestId('operation-seen');
+    // The bar of the line of restarts; the card of the moment opened on it carries the same id.
+    const bar = page.getByTestId('operation-frieze').getByRole('button', { name: /^Redémarrage, 2 brokers/ });
     await expect(bar).toHaveCount(1);
-    await expect(bar).toContainText('4, 5');
-    await expect(bar).toHaveAttribute('href', /operations.*seen=/);
-    await expect(page.getByTestId('operation-gantt-empty')).toHaveCount(0);
+    await expect(bar).toHaveAttribute('data-id', /^seen:/);
+    await expect(page.getByTestId('operations-past-detail')).toContainText('4, 5');
+    await bar.click();
+    await expect(page).toHaveURL(/operations.*seen=/);
+    await expect(page.getByTestId('operations-empty')).toHaveCount(0);
   });
 
   test('the limits of what is listed are said: jobs, restarts, journal', async ({ page }) => {
     await login(page);
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({ jobs_more: true, seen_more: 12, seen_journal_missing: true }) }));
     await page.goto('/c/maintenance/operations?block=history&win=24h');
-    await expect(page.getByTestId('operation-jobs-more')).toBeVisible();
-    await expect(page.getByTestId('operation-seen-more')).toContainText('12');
-    await expect(page.getByTestId('operation-seen-missing')).toBeVisible();
+    // With no line at all, the limits are said in the sentence of the empty screen.
+    const empty = page.getByTestId('operations-empty');
+    await expect(empty).toContainText('Les travaux les plus anciens de la période ne sont pas montrés');
+    await expect(empty).toContainText('12 redémarrages plus anciens ne sont pas montrés');
+    await expect(empty).toContainText('Journal illisible : des redémarrages peuvent manquer');
   });
 });
 
@@ -113,15 +125,16 @@ test.describe('états : historique illisible', () => {
     await login(page);
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({ outside_missing: true }) }));
     await page.goto('/c/maintenance/operations?block=history&win=24h');
-    await expect(page.getByTestId('operation-outside-missing')).toContainText('Historique illisible');
+    await expect(page.getByTestId('operations-empty')).toContainText('Historique illisible');
+    await expect(page.getByTestId('operations-empty')).toContainText('Aucune intervention lue');
   });
 
   test('a history that is read says nothing of the kind', async ({ page }) => {
     await login(page);
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({}) }));
     await page.goto('/c/maintenance/operations?block=history&win=24h');
-    await expect(page.getByTestId('operation-gantt')).toBeVisible();
-    await expect(page.getByTestId('operation-outside-missing')).toHaveCount(0);
+    await expect(page.getByTestId('operations-empty')).toContainText('Aucune intervention en');
+    await expect(page.getByTestId('operations-empty')).not.toContainText('illisible');
   });
 });
 
@@ -134,7 +147,7 @@ test.describe('lecteur', () => {
     const around = { state: 'done', rest: [{ key: 'acl_added', count: 1, by: ['s.martin'], audit_ids: [41], unknown: 0 }] };
     await page.route('**/api/v1/clusters/demo/operations?*', (route) => route.fulfill({ json: list({ operations: [op] }) }));
     await page.route('**/api/v1/clusters/demo/operations/93', (route) => route.fulfill({ json: { operation: op, state: 'ended', defs: [], units: [], report, around } }));
-    await page.goto('/c/demo/operations?op=93');
+    await firstReport(page, '/c/demo/operations?block=history&op=93');
     const apart = page.getByTestId('operation-around-apart');
     await expect(apart.locator('li[data-key=acl_added]')).toBeVisible();
     await expect(apart).not.toContainText('s.martin');
@@ -213,8 +226,13 @@ test.describe('bilan d’une réassignation', () => {
     await login(page);
     await open(page, job({}), summary, { state: 'done' });
     await page.goto('/c/maintenance/operations?block=history&win=24h');
-    await expect(page.getByTestId('operation-job')).toHaveAttribute('href', /\/moves\?.*job=7/);
-    await page.getByTestId('operation-job-report-open').click();
+    const bar = page.locator('[data-testid=lane-mark][data-id="job:7"]');
+    await expect(bar).toBeVisible();
+    await expect(page.getByTestId('operation-job-report')).toHaveCount(0);
+    await bar.click();
+    const detail = page.getByTestId('operations-past-detail');
+    await expect(detail).toHaveAttribute('data-id', 'job:7');
+    await expect(detail.getByTestId('object-detail').getByRole('link', { name: 'Réassignations' })).toHaveAttribute('href', /\/moves\?.*job=7/);
     await expect(page.getByTestId('operation-job-report')).toBeVisible();
   });
 });
@@ -329,12 +347,11 @@ test.describe('en tête et accueil : l’opération déclarée', () => {
     await current(page, declared);
     for (const path of ['', 'alerts', 'events', 'b/1', 't/orders']) {
       await page.goto(`/c/maintenance/${path}`);
-      const strip = page.getByTestId('operation-strip');
-      await expect(strip).toContainText('Correctifs du système en cours');
       // The sentence is an advice of « Que faire ? », folded where the column on the right carries a detail (rule 20: the list of the
       // problems of the home, v34 P1): one click opens it.
-      const todo = page.getByTestId('side-todo').getByRole('button').first();
-      if ((await todo.getAttribute('aria-expanded')) !== 'true') await todo.click();
+      await todo(page);
+      // The name of the operation stands in the pill, or before the sentence on a screen that has its own state.
+      await expect(page.getByTestId('screen')).toContainText('Correctifs du système en cours');
       await expect(page.getByTestId('operation-strip-line')).toContainText('4 unités faites sur 6 · attendez : kafka-c1 n’est pas revenue dans l’ISR · 1 problème attendu par l’opération');
       await expect(page.getByTestId('operation-strip-link')).toHaveAttribute('href', /\/c\/maintenance\/operations/);
     }
@@ -360,7 +377,7 @@ test.describe('en tête et accueil : l’opération déclarée', () => {
     await page.unroute('**/api/v1/clusters/maintenance/operations/current');
     await current(page, { ...declared, advice: 'go', done: 0 });
     await page.goto('/c/maintenance/events');
-    await expect(page.getByTestId('operation-strip-line')).toContainText('Tu peux commencer : kafka-c1');
+    await expect(page.getByTestId('operation-strip-line')).toContainText('Commencer : kafka-c1');
   });
 
   test('the home and the panel say it first, without any « sinon throttle »', async ({ page }) => {
@@ -371,12 +388,12 @@ test.describe('en tête et accueil : l’opération déclarée', () => {
       for (const b of j.blocks ?? []) if (b.id === 'maintenance') b.operations = [declared, { kind: 'throttle', rate: 1_000_000, brokers: [1, 2] }, ...(b.operations ?? [])];
       await route.fulfill({ response: r, json: j });
     });
-    await page.goto('/?as=full');
-    const b = page.getByTestId('fleet-block-maintenance');
-    await b.scrollIntoViewIfNeeded();
-    await expect(b.getByTestId('fleet-op-declared-maintenance')).toContainText('Correctifs du système : 4 unités faites sur 6');
+    await page.goto('/?cluster=maintenance');
+    const b = page.getByTestId('fleet-detail-maintenance');
+    // The first one said: another spec may have an operation of its own open on this cluster.
+    await expect(b.getByTestId('fleet-op-declared-maintenance').first()).toContainText('Correctifs du système : 4 unités faites sur 6');
     await expect(b.getByTestId('fleet-op-throttle-maintenance')).toHaveCount(1);
-    await expect(b.getByTestId('fleet-op-declared-link-maintenance')).toHaveAttribute('href', /\/c\/maintenance\/operations/);
+    await expect(b.getByTestId('fleet-op-declared-link-maintenance').first()).toHaveAttribute('href', /\/c\/maintenance\/operations/);
     await page.route('**/api/v1/clusters/maintenance/issues*', async (route) => {
       const r = await route.fetch();
       const j = await r.json();
@@ -384,10 +401,17 @@ test.describe('en tête et accueil : l’opération déclarée', () => {
       await route.fulfill({ response: r, json: j });
     });
     await page.goto('/c/maintenance');
+    await problems(page);
     await expect(page.getByTestId('issue-op-declared')).toContainText('Correctifs du système : 4 unités faites sur 6');
     await expect(page.getByTestId('issue-op-throttle')).toHaveCount(0);
   });
 });
+
+// The time view of the physical map draws each moment of work once per column: the links are counted once each, in their order.
+async function secondMoments(page: import('@playwright/test').Page) {
+  const all = await page.getByTestId('board-time').getByTestId('board-time-moment').evaluateAll((els) => els.map((e) => `${e.getAttribute('href')}\n${e.getAttribute('aria-label')}`));
+  return [...new Set(all)].map((m) => ({ href: m.split('\n')[0], label: m.split('\n')[1] }));
+}
 
 test.describe('bandes des opérations', () => {
   const t0 = () => Date.now();
@@ -411,19 +435,19 @@ test.describe('bandes des opérations', () => {
     await login(page);
     await route(page, ops(1));
     await page.goto('/c/maintenance?map=evolution&measure=replicas');
-    const pills = page.getByTestId('evo-heat').getByTestId('band-pill');
-    await expect(pills).toHaveCount(3);
-    await expect(pills.nth(0)).toHaveAttribute('href', /operations\?op=92(&at=\d+)?&win=\w+$/);
-    await expect(pills.nth(1)).toHaveAttribute('href', /moves\?job=300$/);
-    await expect(pills.nth(2)).toHaveAttribute('href', /operations\?seen=\d+(&at=\d+)?&win=\w+$/);
-    await expect(pills.nth(0)).toHaveAttribute('aria-label', /Correctifs du système, terminée/i);
+    await expect.poll(async () => (await secondMoments(page)).length).toBe(3);
+    const moments = await secondMoments(page);
+    expect(moments[0].href).toMatch(/operations\?op=92(&at=\d+)?&win=\w+$/);
+    expect(moments[1].href).toMatch(/moves\?job=300$/);
+    expect(moments[2].href).toMatch(/operations\?seen=\d+(&at=\d+)?&win=\w+$/);
+    expect(moments[0].label).toMatch(/Correctifs du système, terminée/i);
     await expect(page.getByTestId('work-bands-note')).toHaveCount(0);
   });
 
   test('bands, curves: the broker page marks the work on its curves and on its grid', async ({ page }) => {
     await login(page);
     await route(page, ops(0));
-    await page.goto('/c/maintenance/b/1?tab=health&win=7d');
+    await page.goto('/c/maintenance/b/1?tab=health&view=curves&win=7d');
     await expect(page.getByTestId('broker-curves-grid').getByTestId('band-pill').first()).toBeVisible();
     expect(await page.getByTestId('broker-curves-grid').getByTestId('band-pill').count()).toBeGreaterThanOrEqual(2);
   });
@@ -436,7 +460,7 @@ test.describe('bandes des opérations', () => {
       spans.push(Math.round((Number(q.get('to')) - Number(q.get('from'))) / 3600_000));
       return route.fulfill({ json: { operations: [], jobs: [], seen: [] } });
     });
-    await page.goto('/c/maintenance/b/1?tab=health&win=1h');
+    await page.goto('/c/maintenance/b/1?tab=health&view=curves&win=1h');
     await expect(page.getByTestId('broker-curves-grid')).toBeVisible();
     await expect.poll(() => [...new Set(spans)].sort((a, b) => a - b)).toEqual([1, 72]);
   });
@@ -445,7 +469,7 @@ test.describe('bandes des opérations', () => {
     await login(page);
     await route(page, { ...ops(20), jobs_more: true });
     await page.goto('/c/maintenance?map=evolution&measure=replicas');
-    await expect(page.getByTestId('evo-heat').getByTestId('band-pill')).toHaveCount(12);
+    await expect.poll(async () => (await secondMoments(page)).length).toBe(12);
     await expect(page.locator('[data-testid=work-bands-note][data-kind=omitted]')).toContainText('10 de plus');
     await expect(page.locator('[data-testid=work-bands-note][data-kind=jobs]')).toContainText('50 derniers travaux');
   });
@@ -454,9 +478,9 @@ test.describe('bandes des opérations', () => {
     await login(page);
     await route(page, 500);
     await page.goto('/c/maintenance?map=evolution&measure=replicas');
-    await expect(page.getByTestId('evo-heat')).toBeVisible();
-    await expect(page.getByTestId('evo-heat').getByTestId('band-pill')).toHaveCount(0);
+    await expect(page.getByTestId('board-time')).toBeVisible();
     await expect(page.locator('[data-testid=work-bands-note][data-kind=failed]')).toContainText('bandes');
+    await expect(page.getByTestId('board-time-moment')).toHaveCount(0);
   });
 });
 
@@ -489,7 +513,7 @@ test.describe('correctifs de relecture (web)', () => {
     await todo(page);
     await expect(page.getByTestId('operation-seen-unknown')).toBeVisible();
     await page.goto(`/c/maintenance/operations?block=history&seen=${seen.restarts[0].down}&win=15d`);
-    await expect(page.getByTestId('operations-indicators')).toBeVisible();
+    await expect(page.getByTestId('operations-past-detail')).toHaveAttribute('data-id', `seen:${seen.from}`);
     await expect(page.getByTestId('operation-seen-unknown')).toHaveCount(0);
   });
 });

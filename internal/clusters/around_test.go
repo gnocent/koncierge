@@ -25,6 +25,9 @@ type fakeAroundHistory struct {
 func (f fakeAroundHistory) EventTally(context.Context, int64, int64, int64, []string) (store.EventTally, error) {
 	return f.tally, f.err
 }
+func (f fakeAroundHistory) RebalanceCounts(context.Context, int64, int64) (map[string]int, bool, error) {
+	return f.tally.BySubject["group_rebalanced"], false, f.err
+}
 func (f fakeAroundHistory) Events(_ context.Context, _, _ int64, types []string, _ int, _ *store.EventCursor) ([]store.Event, *store.EventCursor, error) {
 	var out []store.Event
 	for _, e := range f.evs {
@@ -236,6 +239,10 @@ type pagedHistory struct {
 func (p pagedHistory) EventTally(_ context.Context, _, _, until int64, _ []string) (store.EventTally, error) {
 	*p.maxRead = max(*p.maxRead, until)
 	return store.EventTally{ByType: map[string]int{}}, p.err
+}
+
+func (p pagedHistory) RebalanceCounts(context.Context, int64, int64) (map[string]int, bool, error) {
+	return nil, false, p.err
 }
 
 func (p pagedHistory) Events(_ context.Context, from, to int64, types []string, limit int, before *store.EventCursor) ([]store.Event, *store.EventCursor, error) {

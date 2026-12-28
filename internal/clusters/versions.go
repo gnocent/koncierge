@@ -75,6 +75,10 @@ type VersionsOut struct {
 	// over versionsRecall at least before the period, whatever the period asked; MixedAtLeast: no moment without it is known.
 	MixedSince   int64 `json:"mixed_since,omitempty"`
 	MixedAtLeast bool  `json:"mixed_at_least,omitempty"`
+	// Climb is where the move from a version to another stands (versions_climb.go); Finalized, Opens, Back, Nexts and
+	// NextsWhy are what Kafka says of the finalised line and of those that can be reached (versions_lines.go).
+	Climb *Climb `json:"climb,omitempty"`
+	KafkaLines
 }
 
 // versionsRecall is how far before the period the events of the stops are read: the journal is no longer read from 0.
@@ -126,10 +130,17 @@ func (h *handlers) versions(w http.ResponseWriter, r *http.Request) {
 	// mixture is judged over more of them.
 	shown := slices.DeleteFunc(slices.Clone(evs), func(e store.Event) bool { return e.TsHi < since })
 	out := VersionsOut{From: from, To: to, Brokers: []BrokerVersions{}, Groups: []VersionGroup{}}
-	if out.Upgrade, err = h.upgradeAt(ctx, c, to); err != nil {
+	past := to != 0 || r.URL.Query().Get("at") != ""
+	opAt := to
+	if past && to == 0 {
+		opAt = v.At
+	}
+	upgrade, err := h.upgradeAt(ctx, c, opAt)
+	if err != nil {
 		h.s.Fail(w, r, err)
 		return
 	}
+	out.Upgrade = upgrade != nil
 	if v.Topology != nil {
 		out.ReadAt = v.Topology.At
 		ref := end
@@ -138,6 +149,7 @@ func (h *handlers) versions(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Stale = ref-v.Topology.At > staleAfter.Milliseconds()
 		var timelines []diag.BrokerTimeline
+		var recall []BrokerVersions // over versionsRecall at least, whatever the period asked
 		// The machines and their brokers are those of the rest of the product (the map of the cluster, the units of an operation).
 		m := diag.BuildMap(diag.Input{Topology: v.Topology, Hosts: c.Cfg.Hosts})
 		for _, rk := range m.Racks {
@@ -149,6 +161,7 @@ func (h *handlers) versions(w http.ResponseWriter, r *http.Request) {
 						mixed = brokerVersionsOf(mb.ID, mc.Name, rk.Name, mb.Lost, mixRels, evs, lo)
 					}
 					timelines = append(timelines, timelineOf(mixed))
+					recall = append(recall, mixed)
 					out.Brokers = append(out.Brokers, bv)
 				}
 			}
@@ -161,6 +174,8 @@ func (h *handlers) versions(w http.ResponseWriter, r *http.Request) {
 		}
 		mix := diag.MixedSince(timelines, mixEnd)
 		out.MixedSince, out.MixedAtLeast = mix.Since, mix.AtLeast && mix.Mixed
+		slices.SortFunc(recall, func(a, b BrokerVersions) int { return int(a.Broker) - int(b.Broker) })
+		c.tellClimb(ctx, &out, recall, v.Topology, upgrade, past)
 		if since > 0 {
 			for _, b := range out.Brokers {
 				if len(b.Spans) == 0 || b.Spans[0].From > from {
@@ -187,23 +202,27 @@ func (h *handlers) versionView(w http.ResponseWriter, r *http.Request, c *Cluste
 	return &view{At: to, Topology: topo}, true
 }
 
-// upgradeAt says that a version_upgrade was in progress at the end of the period (to 0: now).
-func (h *handlers) upgradeAt(ctx context.Context, c *Cluster, to int64) (bool, error) {
+// upgradeAt is the version_upgrade in progress at the end of the period (to 0: now), nil without one.
+func (h *handlers) upgradeAt(ctx context.Context, c *Cluster, to int64) (*store.Operation, error) {
 	if to == 0 {
 		if c.ops != nil {
 			if st, ok := c.ops.Current(); ok && st.Op.Active() && st.Op.Kind == store.OperationVersionUpgrade {
-				return true, nil
+				return &st.Op, nil
 			}
 		}
-		return false, nil
+		return nil, nil
 	}
 	ops, err := h.s.Store().Operations(ctx, c.Cfg.ID, to, to+1)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return slices.ContainsFunc(ops, func(o store.Operation) bool {
+	i := slices.IndexFunc(ops, func(o store.Operation) bool {
 		return o.Kind == store.OperationVersionUpgrade && o.Started > 0 && o.Started <= to && (o.Ended == 0 || o.Ended > to)
-	}), nil
+	})
+	if i < 0 {
+		return nil, nil
+	}
+	return &ops[i], nil
 }
 
 func (c *Cluster) nowMs() int64 {

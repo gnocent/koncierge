@@ -1,15 +1,24 @@
 import { expect, type Page } from '@playwright/test';
 
-const password = process.env.KONCIERGE_BOOTSTRAP_PASSWORD ?? '';
+export const password = process.env.KONCIERGE_BOOTSTRAP_PASSWORD ?? '';
 
-export async function login(page: Page, user = 'admin') {
+/**
+ * `tour: false` leaves the guided tour to be offered (its card would cover the screens of the whole suite otherwise: the browser says
+ * "seen" before the page starts).
+ */
+/** The guided tour is not offered on this page: its card would stand on the screens under test. For a sign-in that does not go through `login`. */
+export const noTour = (page: Page) => page.addInitScript(() => localStorage.setItem('koncierge.tour', 'seen'));
+
+export async function login(page: Page, user = 'admin', opts: { tour?: boolean } = {}) {
+  if (opts.tour !== false) await noTour(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
   await page.getByLabel('Utilisateur').fill(user);
   await page.getByLabel('Mot de passe').fill(password);
   await page.getByRole('button', { name: 'Se connecter' }).click();
   // The home in either language (« Parc des clusters », « Cluster fleet »): a test stopped in English must not fail every login after it.
-  await expect(page.getByRole('heading', { name: /clusters|cluster fleet/i, level: 1 })).toBeVisible();
+  // A password is slow to check, on purpose: on a loaded machine the five seconds of a page are not enough for it.
+  await expect(page.getByRole('heading', { name: /clusters|cluster fleet/i, level: 1 })).toBeVisible({ timeout: 20_000 });
   // The language stays in the account (the profile wins over the localStorage, session.svelte.ts): a test stopped half-way through
   // a switch, or one that wrote English, must not leave the next ones in English. English is already applied in memory: reload.
   if ((await readPrefs(page)).lang === 'en') {
@@ -134,3 +143,8 @@ export async function appearsIn(page: Page, selector: string, since: number, { v
   );
   return Date.now() - since;
 }
+
+/** What tells of a screen beside its title: the « ? » of a screen that has no explanation yet, or the Explain button (0.60), with the same words. */
+export const titleHelp = (page: Page) => page.locator('[data-testid="screen"] .entete :is(.info, [data-testid="aide-bouton"])').first();
+/** The words of it (the button has its own name: they are its description). */
+export const titleHelpWords = (page: Page) => titleHelp(page).evaluate((el) => el.getAttribute('aria-description') ?? el.getAttribute('aria-label') ?? '').catch(() => '');

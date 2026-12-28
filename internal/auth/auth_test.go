@@ -719,3 +719,17 @@ func TestAGoodPasswordOnAnAccountWithoutRoleIsNotCountedAsAFailure(t *testing.T)
 		t.Errorf("sixth wrong password: %v, want the limit", err)
 	}
 }
+
+// A login keeps the address it came from, for the journal of audit.
+func TestLoginKeepsTheAddress(t *testing.T) {
+	ctx := context.Background()
+	svc, st, _ := newTestService(t, authConfig(ModeLocal))
+	addLocal(t, st, "alice", RoleOperator, "a-long-enough-pw")
+	if _, err := svc.Login(ctx, httptest.NewRecorder(), loginFrom("10.0.0.1"), "alice", "a-long-enough-pw"); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := st.Audits(ctx, 1, 0)
+	if len(log) != 1 || log[0].Action != "login" || string(log[0].Details) != `{"ip":"10.0.0.1"}` {
+		t.Errorf("%+v", log)
+	}
+}

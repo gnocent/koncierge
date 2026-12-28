@@ -73,7 +73,14 @@ type streamMembersView struct {
 	// Why says why the instances are unknown when Known is false (describe_denied, coordinator_silent, describe_failed, unknown).
 	Why string `json:"why,omitempty"`
 	// Carried: what each instance gone carried before the departure; null where the history does not give it.
-	Carried []streamShareView `json:"carried"`
+	Carried []streamLeftView `json:"carried"`
+}
+
+// streamLeftView is an instance gone: Host is empty when not known.
+type streamLeftView struct {
+	ID   string `json:"id"`
+	Host string `json:"host"`
+	streamShareView
 }
 
 // streamChangeView is a change of topology: the topics that appeared or went, dated between two readings (lo, at).
@@ -107,6 +114,9 @@ type streamsAppView struct {
 	// history; null (with PresenceWhy) when the history cannot say.
 	Presence    *streams.PresenceSeries `json:"presence"`
 	PresenceWhy string                  `json:"presence_why,omitempty"`
+	// Day and Hours are the curves of the application, null at a date and before the first pass.
+	Day   *streamsGrid `json:"day"`
+	Hours *streamsGrid `json:"hours"`
 }
 
 // streamLifeView is what is known of the life of an internal topic. Status is live, silent, idle, abandoned or
@@ -141,7 +151,7 @@ func (c *Cluster) streamsReportOf(v *view, name string) *streamsAppReport {
 	if !v.Live {
 		return nil
 	}
-	if rep := c.streamsLast(); rep != nil {
+	if rep := c.streamsRead(v); rep != nil {
 		return rep.Apps[name]
 	}
 	return nil
@@ -182,9 +192,9 @@ func streamMembersViewOf(m streamsMembersOut) *streamMembersView {
 		out.Items = append(out.Items, iv)
 	}
 	if m.Departure != nil {
-		out.Carried = []streamShareView{}
+		out.Carried = []streamLeftView{}
 		for _, c := range m.Departure.Carried {
-			out.Carried = append(out.Carried, streamShareView{Read: c.Read, Rep: c.Rep})
+			out.Carried = append(out.Carried, streamLeftView{ID: c.ID, Host: c.Host, streamShareView: streamShareView{Read: c.Share.Read, Rep: c.Share.Rep}})
 		}
 	}
 	return out
@@ -198,7 +208,7 @@ func (c *Cluster) streamsAppViewOf(ctx context.Context, v *view, app *streams.Ap
 		now = c.clk.Now().UnixMilli()
 	}
 	out.Presence, out.PresenceWhy = c.streamsPresenceOf(ctx, app.Name, now)
-	rep := c.streamsLast()
+	rep := c.streamsRead(v)
 	if !v.Live {
 		if total := c.streamsTotalAt(ctx, v, app); total != nil {
 			out.State = &streamStateView{Complete: true, Total: total, Stores: []streamStoreStateView{}}
@@ -211,7 +221,9 @@ func (c *Cluster) streamsAppViewOf(ctx context.Context, v *view, app *streams.Ap
 	}
 	if r := rep.Apps[app.Name]; r != nil {
 		out.Instances = streamMembersViewOf(r.Members)
+		out.Day, out.Hours = r.Grids.Day, r.Grids.Hours
 		out.State = streamStateViewOf(r.State, r.StateWhy, r.StoreWhy)
+		streamsSetCopies(out.State, r.StoreCopies)
 		out.Restores, out.Estimates = r.Restores, r.Estimates
 		if r.ChangesRead {
 			out.Changes = []streamChangeView{}
@@ -244,7 +256,7 @@ type streamCardInstances struct {
 // streamCardOf is what the last pass says of an application for its card in the list: the instances and the count of
 // before, the total of its state (null when a size is missing) and its findings. At a date only the total is told (streamsTotalAt); before the pass, nothing.
 func (c *Cluster) streamCardOf(ctx context.Context, v *view, app *streams.Application) (*streamCardInstances, *int64, string, []streamCheckView) {
-	rep := c.streamsLast()
+	rep := c.streamsRead(v)
 	if !v.Live {
 		return nil, nil, "", nil // the total at a date is read once for the whole list (streamsTotalsAt)
 	}
@@ -341,6 +353,8 @@ type streamStoreStateView struct {
 	Subtopology int    `json:"subtopology"`
 	// Why says why Bytes is null (broker_silent, describe_denied, unknown).
 	Why string `json:"why,omitempty"`
+	// Copies is the number of copies of the changelog, null when not known.
+	Copies *int `json:"copies"`
 }
 
 // streamInstanceStateView is what an instance carries: Floor its sure stores on its partitions, Ceil that plus the
@@ -366,6 +380,18 @@ type streamStateView struct {
 	CopiesMax  int                       `json:"copies_max"`
 	Stores     []streamStoreStateView    `json:"stores"`
 	ByInstance []streamInstanceStateView `json:"by_instance"`
+}
+
+// streamsSetCopies gives each store of the view the number of copies of its changelog.
+func streamsSetCopies(v *streamStateView, copies map[string]int) {
+	if v == nil {
+		return
+	}
+	for i := range v.Stores {
+		if n, ok := copies[v.Stores[i].Changelog]; ok {
+			v.Stores[i].Copies = &n
+		}
+	}
 }
 
 func streamStateViewOf(st *streams.State, why string, storeWhy map[string]string) *streamStateView {

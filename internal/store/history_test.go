@@ -1766,3 +1766,34 @@ func TestFirstConfigOfATopicAfterARestart(t *testing.T) {
 		t.Errorf("a real change: %+v", evs)
 	}
 }
+
+// The date of the first capture is read without opening its week for writing: nothing is migrated, and a week that
+// another is opening is not waited for.
+func TestFirstCaptureQuietOpensNoWeek(t *testing.T) {
+	e := newHEnv(t)
+	quiet := func(want int64) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(e.ctx, time.Second)
+		defer cancel()
+		if got, err := e.h.FirstCaptureQuiet(ctx); err != nil || got != want {
+			t.Fatalf("%d %v, want %d", got, err, want)
+		}
+	}
+	quiet(0)
+	e.ingest(baseTopo(hist0.UnixMilli()), CaptureOK)
+	quiet(hist0.UnixMilli())
+	// A week later, the oldest week is no longer the one that the writer opens.
+	e.clk.Advance(8 * 24 * time.Hour)
+	e.ingest(baseTopo(e.clk.Now().UnixMilli()), CaptureOK)
+	e.reopen()
+	// Whatever the restart reads, none of the weeks is held.
+	e.h.mu.Lock()
+	for key, d := range e.h.weeks {
+		_ = d.close()
+		delete(e.h.weeks, key)
+	}
+	e.h.mu.Unlock()
+	e.h.openHook = func(key string) { t.Errorf("week %s opened", key) }
+	quiet(hist0.UnixMilli())
+	e.h.openHook = nil
+}

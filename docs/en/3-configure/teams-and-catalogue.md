@@ -17,7 +17,7 @@ teams:
 ```
 
 - The first team that matches owns the object; what no team claims is without team.
-- The team is shown on topics, groups and the principals of the Security screen, filters their lists (`?team=`), and the Teams tab of the organization gathers them.
+- The team is shown on topics, groups and the principals of the Security screen, filters their lists (`?team=`), and the Teams tab of the organization gathers them. On that tab, a super administrator can **give a team** to a topic or a consumer group: the rule proposed is added to the configuration.
 - An alert that touches a topic or group of a team also goes to its webhook and mail, on top of the global channels. The mail uses the relay of `alerts.mail`.
 - Teams give no right: they say who owns, nothing more.
 - `koncierge check` warns of a pattern that also matches beyond the start of a name (`orders` catches `preorders`).

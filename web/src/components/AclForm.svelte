@@ -22,7 +22,7 @@
   }: {
     cluster: string;
     /** What the form starts from: its mode, the topic or the group it was opened on, or the plan of the assistant it is filled with. */
-    start: { mode: Mode; topic?: string; group?: string; plan?: ActionBody };
+    start: { mode: Mode; topic?: string; group?: string; principal?: string; plan?: ActionBody };
     onclose: () => void;
     ondone?: (result?: ActionResult) => void;
   } = $props();
@@ -33,7 +33,7 @@
   const first = plan?.acls?.[0];
 
   let mode = $state<Mode>(untrack(() => recipe?.kind ?? start.mode));
-  let principal = $state(recipe?.principal ?? first?.principal ?? '');
+  let principal = $state(untrack(() => recipe?.principal ?? first?.principal ?? start.principal ?? ''));
   let host = $state(recipe?.host ?? first?.host ?? '*');
   // An exact ACL: it starts on the group when opened from one.
   let type = $state<ResourceType>(untrack(() => first?.resource_type ?? (start.group && !start.topic ? 'group' : 'topic')));

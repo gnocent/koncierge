@@ -77,6 +77,8 @@ type AssistantInfo struct {
 	MCP   bool `json:"mcp"`   // the MCP server, with the personal tokens
 	// Dictation says that the panel may offer the microphone (a transcription endpoint is configured).
 	Dictation bool `json:"dictation,omitempty"`
+	// Speech says that the server has a voice for the read-aloud (a speech endpoint is configured).
+	Speech bool `json:"speech,omitempty"`
 	// Models are those the person may choose in the panel, the default first.
 	Models []ModelInfo `json:"models,omitempty"`
 }
@@ -114,6 +116,7 @@ type Server struct {
 	// denials counts the refusals that the journal keeps quiet; see Denied.
 	denials deniedLog
 	zones   zoneStore
+	habits  habitMemo
 }
 
 // New builds the HTTP handler tree with the built-in routes.

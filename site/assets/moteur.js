@@ -1,9 +1,9 @@
 "use strict";
 /* ================= moteur de scènes ================= */
 (function(){
-  const root=document.documentElement, mq=matchMedia('(prefers-reduced-motion: reduce)');
+  const root=document.documentElement;
   const scenes=$$('.scene').map((s,i)=>({el:s,i,name:s.dataset.name,hold:+s.dataset.hold,beat:+(s.dataset.beat||0),fn:inner[s.id]}));
-  if(mq.matches||ETROIT||/statique/.test(location.search)){scenes.forEach(s=>s.fn&&s.fn(1,1,0,true,0));return;}
+  if(!inner.anime){scenes.forEach(s=>s.fn&&s.fn(1,1,0,true,0));return;}
   root.classList.replace('statique','theatre');
   const W=.7, D=.45; let a=0; scenes.forEach(s=>{s.a=a;s.b=a+s.hold;a=s.b+W;}); const last=scenes.length-1, total=scenes[last].b;
   $('#track').style.height=(total+1)*100+'vh';
@@ -34,7 +34,7 @@
     scenes.forEach(s=>{
       const In=s.i?clamp((y-(s.a-W))/W):1, Out=s.i===last?0:clamp((y-s.b)/W); let t=s.beat?s.t:clamp((y-s.a)/s.hold);
       // the staging starts while the scene is still arriving, and its life clock (seconds) never stops while the scene is on screen
-      if(s.beat){if(In<=0||Out>=1){s.t=0;s.vie=0;} else if(fige!=null){s.t=clamp(+fige);s.vie=0;} else if(In>=.25){if(Out<.6&&s.t<1){s.t=Math.min(1,s.t+dt/(s.beat*1000));more=true;} s.vie+=dt/1000; if(s.live)more=true;} t=s.t;}
+      if(s.beat){if(In<=0||Out>=1){s.t=0;s.vie=0;} else if(fige!=null){s.t=clamp(+fige);s.vie=(s.fn&&s.fn.duree||0)*s.t;} else if(In>=.25){if(Out<.6&&s.t<1){s.t=Math.min(1,s.t+dt/(s.beat*1000));more=true;} s.vie+=dt/1000; if(s.live)more=true;} t=s.t;}
       const vis=(In>0||s.i===1)&&Out<1; s.el.style.visibility=vis?'visible':'hidden'; if(!vis)return;
       s.els.forEach(m=>{
         const li=m.hasIn?eo(clamp((In-.3-m.d*.6)/.45)):1, lo=clamp(Out*1.7-m.od)**2, q=1-li;

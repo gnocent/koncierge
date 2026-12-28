@@ -37,6 +37,12 @@ const compareCalls = {
   four: { series: [rateOf('clickstream'), rateOf('orders'), { cluster: 'demo', measure: 'group_read', object: 'billing', topic: 'orders' }, { cluster: 'demo', measure: 'group_read', object: 'analytics', topic: 'clickstream' }], from: '-30m' },
   hidden: { series: [rateOf('clickstream'), { cluster: 'nowhere', measure: 'topic_rate', object: 'clickstream' }], from: '-30m' },
 };
+// open_screen with the steps of an explanation of the Flow (assistant-guide.spec.ts).
+const explainSteps = {
+  cluster: 'demo',
+  screen: 'flow',
+  steps: [{ zone: 'resume' }, { zone: 'ecrit', object: 'orders', say: 'Orders reçoit le plus d’écritures.' }, { zone: 'colonne', say: 'Le conseil est ici.' }],
+};
 /** The tool messages that end the conversation: the results of the last round of calls. */
 function lastResults(messages) {
   const out = [];
@@ -84,6 +90,18 @@ function reply(messages, model) {
       if (done === 1) return { message: call('dashboard_set_block', directBlock('live2')), wait: 'direct' };
       return { message: say('Les deux blocs sont posés sur ton tableau. Pour le détail : [orders](/c/demo/t/orders).') };
     }
+    // The explanation of the screen (assistant-guide): explain_screen, then the screen opened with three steps (one without say, one
+    // on one object), then the conclusion. The model says what the figures are; the zones are those of the registry.
+    if (asked.includes('explique cet écran') || asked.includes('expliquez-moi')) {
+      // The screen looked at first (not named), the Flow when it is another one; the steps are zones that the tool gave, else it is told.
+      if (!last.content.startsWith('{')) return { message: say(`Échec : ${last.content}`) };
+      const read = JSON.parse(last.content);
+      if (read.opened || read.guide) return { message: say('Le résumé, les topics écrits et la colonne de droite sont éclairés.') };
+      if (read.explanation !== 'flux') return { message: call('explain_screen', { screen: 'flow', view: 'flux' }) };
+      const zones = read.zones.map((z) => z.zone);
+      if (!explainSteps.steps.every((s) => zones.includes(s.zone))) return { message: say(`Échec : ${zones.join(', ')}`) };
+      return { message: call('open_screen', explainSteps) };
+    }
     if (!last.content.startsWith('{')) return { message: say(`Échec : ${last.content}`) };
     // The charts: one chart, or several in one round of calls. Only for the questions about a chart: the tools that list or
     // rank (list_topics...) give a chart_id to any question, and the other answers do not place it.
@@ -118,6 +136,7 @@ function reply(messages, model) {
   }
   const q = last.content.toLowerCase();
   if (q.includes('erreur')) return null;
+  if (q.includes('explique cet écran') || q.includes('expliquez-moi')) return { message: call('explain_screen', {}) };
   if (q.includes('épingle-moi')) return { message: call('dashboard_set_block', directBlock('live1')) };
   // Charts: a curve, bars, four at once (the answer shows three), and a marker that no tool gave.
   if (q.includes('quatre graphiques')) return { message: calls([chartTools.line, chartTools.rate, chartTools.bars, chartTools.groups]) };
@@ -151,6 +170,10 @@ function reply(messages, model) {
   if (q.includes('qui es-tu')) return { message: say(`Je suis ${model}, après ${messages.filter((m) => m.role === 'assistant').length} réponse.`) };
   if (q.includes('piège'))
     return { message: say('<img src=x onerror="window.pwned=1"> Voir [ailleurs](https://evil.example/x), [là](/.//evil.example/y), [encore](/..//evil.example) et [ici]( /c/demo ).') };
+  // Four columns, long names and big numbers, in the narrow panel. No word of a change made ("supprimé"): with "tableau" in the
+  // question, the server would take it for a change of the dashboard and ask again.
+  if (q.includes('large tableau'))
+    return { message: say('| Consumer group | Lag | Âge du plus ancien non lu | Cause |\n|---|---:|---|---|\n| [legacy-order-importer](/c/demo/t/orders) | 1 859 677 | 12 j 22 h | Arrêté : 853 214 messages perdus par la rétention |\n| fraud-scoring-consumer | 40 126 | 18 min | Lit 34,5 msg/s pour 36,5 produits |') };
   if (q.includes('tableau'))
     return {
       message: say(

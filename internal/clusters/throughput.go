@@ -301,14 +301,11 @@ func estimateWith(topo *source.Topology, off *source.OffsetsSample, rates map[st
 	for i := range pc.Partitions {
 		p := &pc.Partitions[i]
 		msgs := rates[source.PartitionKey(p.Topic, p.ID)]
-		// A start not read, the request failed, would count every message
-		// since the first as held: no mean size.
-		start, ok := off.Start[p.Topic][p.ID]
-		held := off.End[p.Topic][p.ID] - start
-		if msgs <= 0 || !ok || held <= 0 || p.Size <= 0 {
+		bytes, ok := partitionBytes(msgs, off, p.Topic, p.ID, p.Size)
+		if !ok {
 			continue
 		}
-		p.Produced = int64(msgs * float64(p.Size) / float64(held))
+		p.Produced = int64(bytes)
 		p.Read = p.Produced * readers[source.PartitionRef{Topic: p.Topic, Partition: p.ID}]
 		if p.Produced > 0 && compacts[p.Topic] && !counted[p.Topic] {
 			counted[p.Topic] = true
@@ -552,8 +549,12 @@ func bytesRate(rate *float64, mean int64) *float64 {
 
 // meanSizeOf gives the mean size of a message of a topic, in bytes: what the biggest replica of a partition holds over
 // the messages its log holds (end − start, at the last reading of the offsets), added up over the partitions. A
-// partition without its end or its start read, or empty, is left out of the sum; false when none is left.
+// partition without its end or its start read, or empty, is left out of the sum; false when none is left. A topic in tiered
+// storage has none: its offsets count the messages held by the remote tier, its sizes only the local one.
 func meanSizeOf(tp *source.Topic, sizes map[source.PartitionRef]int64, off *source.OffsetsSample) (int64, bool) {
+	if tp.RemoteStorage {
+		return 0, false
+	}
 	var bytes, held int64
 	for _, p := range tp.Partitions {
 		end, okEnd := off.End[tp.Name][p.ID]

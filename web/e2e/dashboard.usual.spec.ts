@@ -82,7 +82,7 @@ test('the bubble of the curve says a value, and the arrow leads to the page it p
   const pb = (await plot.boundingBox())!;
   await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2);
   await page.mouse.move(pb.x + pb.width / 2 + 1, pb.y + pb.height / 2);
-  const bubble = page.locator('#tip-bubble');
+  const bubble = page.getByTestId('readout');
   await expect(bubble).toBeVisible();
   await expect(bubble).toContainText(/\d/);
   await cell.hover();

@@ -18,6 +18,8 @@ export interface Hit {
 export interface Dated {
   at: number;
   live: boolean;
+  /** A list at a past date: when the reading it shows was taken, ms (not the minute asked). Absent live. */
+  read_at?: number;
 }
 
 export interface Page<T> extends Dated {
@@ -47,7 +49,7 @@ export interface ListQuery {
   health?: string;
   /** Topics: `any` for those a group reads, `none` for those no group reads. */
   readers?: string;
-  /** Groups: their state in Kafka (Stable, Empty...). */
+  /** Groups: their state in Kafka (Stable, Empty...). Topics: codes of TopicState, separated by commas. */
   state?: string;
   /** Groups: how they are coordinated; `manual` assign their partitions themselves. */
   coordination?: 'manual' | 'coordinated';
@@ -55,8 +57,14 @@ export interface ListQuery {
   activity?: 'active' | 'inactive' | 'unknown';
   /** Groups: those that have this verdict. */
   verdict?: VerdictName;
+  /** Topics: those an operator marked critical. */
+  critical?: boolean;
   /** Groups: those that read this topic. */
   topic?: string;
+  /** Topics: those of this consumer group. */
+  group?: string;
+  /** Topics: those with a replica on one of these brokers, identifiers separated by commas. */
+  broker?: string;
   /** Groups: their type in Kafka. */
   type?: GroupType;
   min_bytes?: number;

@@ -69,6 +69,25 @@ type ETA struct {
 	EndMs     int64   `json:"end_ms,omitempty"`
 	EndLowMs  int64   `json:"end_low_ms,omitempty"`
 	EndHighMs int64   `json:"end_high_ms,omitempty"`
+	// AtLeast says that a broker with something left has no known end: EndMs is the soonest the job can end, without a range.
+	AtLeast bool `json:"at_least,omitempty"`
+}
+
+// upTo makes the end of a job that of its last receiver: one broker that is slower than the others ends after the job as a whole
+// would at its overall speed.
+func (e *ETA) upTo(receivers []Receiver) {
+	for _, r := range receivers {
+		switch {
+		case r.Moving+r.Pending == 0:
+		case r.EndMs == 0:
+			e.AtLeast = true
+		case r.EndMs > e.EndMs:
+			e.EndMs, e.EndHighMs = r.EndMs, max(e.EndHighMs, r.EndMs)
+		}
+	}
+	if e.AtLeast {
+		e.EndLowMs, e.EndHighMs = 0, 0
+	}
 }
 
 // span is a stretch between two readings that both found the job running.
@@ -86,7 +105,7 @@ func runningSpans(samples []store.MoveSample) []span {
 	var out []span
 	for i := 1; i < len(samples); i++ {
 		a, b := samples[i-1], samples[i]
-		if !a.Running || !b.Running || b.At <= a.At {
+		if !a.Running || !b.Running || b.At <= a.At || b.Idle {
 			continue
 		}
 		out = append(out, span{to: b.At, seconds: float64(b.At-a.At) / 1000, copied: float64(max(0, b.Copied-a.Copied)), receivers: float64(a.Receivers), cut: a.Muted > 0 || b.Muted > 0})

@@ -1,28 +1,32 @@
 # Consumer groups
 
-The list of the groups of a cluster.
+The list of the consumer groups of a cluster: which ones are behind, since when, and what they have in common.
 
 ## What it shows
 
-Four views: **Blocks** (one block per group, area by lag or rate), **Time** (lag in time), **Topology** (groups and the
-topics they read, with sub-networks) and **Table**. A filter holds thousands of groups. The list covers the four types of groups
-(classic, consumer, share, streams).
+On top, the number of consumer groups behind, then the unread messages and the oldest one, the share read of what is produced,
+those without member and the unstable ones. A consumer group is behind when its oldest unread message has waited 60 s or more,
+in red from 5 minutes.
 
-Each group carries one level, computed by the server: Healthy, To watch, To handle or No measure. The cause is told beside it, in
-the colour of the level: caught by retention, stuck, stopped, hot partition, slow, idle. A group stopped or blocked with a lag is
-To watch; it is To handle when the retention threatens its messages, or when an active group is more than 5 minutes behind. A group
-nobody reads that has not moved for days is set aside from the colours, but stays listed. Legend: up to date, to watch (behind or
-stopped with lag), to handle (far behind or caught by retention).
+**Seen by** picks the axis:
 
-A trend says whether the lag grows or falls against the production: "stable" is between 95 and 105 % of it.
+- **Consumer group**: one row each, the worst first, with the delay, the unread messages over the period, the reading against the
+  production and the margin before the retention erases messages. When rows are low or many, the detail moves to a bubble and
+  the rest folds into "N others".
+- **Machine**, **Sub-network**, **Broker** (the leader of the partitions), **Topic**: what the late consumer groups have in common.
+- **Size**: the area follows the partitions, by family when there are many.
+
+The **Table** view lists the same consumer groups, with more columns to tick. The list covers the four types (classic, consumer,
+share, streams). The state and its colour are computed by the server, as on the sheet.
 
 ## What you can do
 
-Filter by state, trend, topic, name or team; open a group ([group.md](group.md)).
+Filter by name or by topic read, and with the drawer of the field: team, type, state, trend, minimum lag… A click on an object
+describes it on the right, with its links. At the foot of that column: photo, annotation of the chosen consumer group, export.
 
 ## Shortcuts
 
-A group opens the topics it reads; a topic opens the groups that read it.
+The right column opens the sheet of the consumer group, its lag and its members ([group.md](group.md)), or the chosen topic.
 
 ## See also
 

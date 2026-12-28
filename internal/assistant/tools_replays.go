@@ -13,7 +13,8 @@ func replaysTools() []*Tool {
 		Name: "replays",
 		Description: "The replays of messages of a cluster, as its screen of the replays shows them, from what Koncierge keeps (the cluster is not asked). " +
 			"Without job: the list, the newest first, with for each the topic it reads, the topic it writes to, who started it, its state, its progress (partitions, messages and bytes planned and done, the offsets that the retention took) and its dates. " +
-			"With job (its number, from the list): that one with its partitions, the range of each and how far it went. " +
+			"With job (its number, from the list): that one with its partitions, the range of each and how far it went, " +
+			"past 14 partitions also in three rows (progress: before, current, after), and the partitions and the consumer groups of the target topic (absent when not known). " +
 			"What a job looks for in the key or the value of the messages, and the messages themselves, are not given. " +
 			"Reading only: nothing is started, paused, resumed or cancelled by this tool, those are clicks of a person on the screen.",
 		Params: object(nil, map[string]any{

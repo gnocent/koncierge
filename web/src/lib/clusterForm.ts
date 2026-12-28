@@ -181,28 +181,3 @@ export function agentsSummary(c: Obj): string {
   const o = obj(m);
   return [text(o.source) || '?', o.port !== undefined ? t('settings.form.clusters.port', { n: String(o.port) }) : ''].filter(Boolean).join(', ');
 }
-
-/** The summary of the group Gestes. */
-export function gesturesSummary(c: Obj): string {
-  const a = obj(c.actions);
-  const word = (open: boolean, key: 'writes' | 'produce' | 'security') => t(`settings.form.clusters.sum.${key}.${open ? 'open' : 'closed'}`);
-  return [word(a.enabled === true, 'writes'), word(a.produce === true, 'produce'), word(a.security === true, 'security')].join(' · ');
-}
-
-/** The summary of the group Approbations. */
-export function approvalsSummary(c: Obj): string {
-  const list = approvalOf(c);
-  return list.length === 0 ? t('settings.form.clusters.none') : list.join(', ');
-}
-
-/** The summary of the group Garde. */
-export function guardSummary(c: Obj): string {
-  const g = obj(obj(c.actions).guardrails);
-  const n = (k: keyof typeof GUARD_DEFAULTS) => (typeof g[k] === 'number' && (g[k] as number) > 0 ? (g[k] as number) : GUARD_DEFAULTS[k]);
-  return [
-    t(g.strict === true ? 'settings.form.clusters.sum.strict' : 'settings.form.clusters.sum.warns'),
-    t('settings.form.clusters.sum.partitions', { n: num(n('max_partitions')) }),
-    t('settings.form.clusters.sum.replication', { n: n('max_replication') }),
-    t('settings.form.clusters.sum.throttle', { min: n('min_throttle_mib'), max: n('max_throttle_mib') }),
-  ].join(' · ');
-}

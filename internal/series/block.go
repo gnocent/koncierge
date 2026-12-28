@@ -13,6 +13,7 @@ package series
 import (
 	"fmt"
 	"math"
+	"slices"
 )
 
 // Missing marks a slot without a measure. It is reserved: a measure equal to
@@ -88,8 +89,16 @@ func (b Block) LastAtOrBefore(t int64) (ts, v int64, ok bool) {
 // Points returns the present measures with from <= T < to, in time order.
 // It returns nil when there are none.
 func (b Block) Points(from, to int64) []Point {
+	if pts := b.AppendPoints(nil, from, to); len(pts) > 0 {
+		return pts
+	}
+	return nil
+}
+
+// AppendPoints appends to dst what Points returns: a reader of thousands of series reuses one buffer.
+func (b Block) AppendPoints(dst []Point, from, to int64) []Point {
 	if b.Step <= 0 || len(b.Vals) == 0 || to <= from || to <= b.Start || from >= b.End() {
-		return nil
+		return dst
 	}
 	step := int64(b.Step)
 	first := 0
@@ -100,13 +109,14 @@ func (b Block) Points(from, to int64) []Point {
 	if to < b.End() {
 		last = int(ceilDiv(to-b.Start, step)) - 1
 	}
-	var pts []Point
+	// Grown once, to the number of slots: growing as it goes copies a long series several times.
+	dst = slices.Grow(dst, max(last-first+1, 0))
 	for i := first; i <= last; i++ {
 		if b.Vals[i] != Missing {
-			pts = append(pts, Point{T: b.Start + int64(i)*step, V: b.Vals[i]})
+			dst = append(dst, Point{T: b.Start + int64(i)*step, V: b.Vals[i]})
 		}
 	}
-	return pts
+	return dst
 }
 
 // Downsample re-grids b to a larger step, a multiple of b.Step, keeping the

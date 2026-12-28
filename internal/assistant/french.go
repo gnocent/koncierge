@@ -193,21 +193,26 @@ func headlineFR(iss diag.Issue) string {
 		return fmt.Sprintf("%s %s par la perte %s.", whichFR(iss, "topic", true), pick("serait arrêté", "seraient arrêtés"), frLoss[strings.TrimPrefix(iss.Kind, "exposed_")])
 	case diag.KindStoppedWithLag:
 		if !allStopped(iss) {
-			return fmt.Sprintf("%s %s en retard sans lecteur (%s) ; messages en attente : %s.", whichFR(iss, "groupe", true), pick("est", "sont"), verdictCounts(iss, true), frInt(c.Lag))
+			return fmt.Sprintf("%s %s en retard sans lecteur (%s) ; messages en attente : %s.", whichFR(iss, "consumer group", true), pick("est", "sont"), verdictCounts(iss, true), frInt(c.Lag))
 		}
-		return fmt.Sprintf("%s %s avec %s %s en attente.", whichFR(iss, "groupe", true), pick("est arrêté", "sont arrêtés"), frInt(c.Lag), frPlural(c.Lag, "message", "messages"))
+		return fmt.Sprintf("%s %s avec %s %s en attente.", whichFR(iss, "consumer group", true), pick("est arrêté", "sont arrêtés"), frInt(c.Lag), frPlural(c.Lag, "message", "messages"))
 	case diag.KindGrowingLag:
-		return fmt.Sprintf("%s %s de plus en plus de retard : %s %s en attente.", whichFR(iss, "groupe", true), pick("prend", "prennent"), frInt(c.Lag), frPlural(c.Lag, "message", "messages"))
+		return fmt.Sprintf("%s %s de plus en plus de retard : %s %s en attente.", whichFR(iss, "consumer group", true), pick("prend", "prennent"), frInt(c.Lag), frPlural(c.Lag, "message", "messages"))
+	case diag.KindGroupLate:
+		return fmt.Sprintf("%s %s en retard : le plus ancien message non lu a plus de 5 minutes ; messages en attente : %s.", whichFR(iss, "consumer group", true), pick("est", "sont"), frInt(c.Lag))
 	case diag.KindGroupStuck:
-		return fmt.Sprintf("%s %s : des membres sont présents, mais aucune position n’avance ; messages en attente : %s.", whichFR(iss, "groupe", true), pick("est bloqué", "sont bloqués"), frInt(c.Lag))
+		return fmt.Sprintf("%s %s : des membres sont présents, mais aucune position n’avance ; messages en attente : %s.", whichFR(iss, "consumer group", true), pick("est bloqué", "sont bloqués"), frInt(c.Lag))
 	case diag.KindRetentionRisk:
-		return fmt.Sprintf("%s %s par la rétention : des messages non lus sont en train d’être supprimés.", whichFR(iss, "groupe", true), pick("est rattrapé", "sont rattrapés"))
+		if !overrun(iss) {
+			return fmt.Sprintf("%s %s par la rétention : des messages non lus approchent de leur suppression, ou sont déjà supprimés.", whichFR(iss, "consumer group", true), pick("est menacé", "sont menacés"))
+		}
+		return fmt.Sprintf("%s %s par la rétention : des messages non lus sont en train d’être supprimés.", whichFR(iss, "consumer group", true), pick("est rattrapé", "sont rattrapés"))
 	case diag.KindRebalancing:
-		return fmt.Sprintf("%s %s trop souvent ou trop longtemps.", whichFR(iss, "groupe", true), pick("se rééquilibre", "se rééquilibrent"))
+		return fmt.Sprintf("%s %s trop souvent ou trop longtemps.", whichFR(iss, "consumer group", true), pick("se rééquilibre", "se rééquilibrent"))
 	case diag.KindMemberLagging:
-		return fmt.Sprintf("%s %s un membre en retard sur l’époque du groupe, ou qui tient encore ce qui n’est plus dans sa cible.", whichFR(iss, "groupe", true), pick("a", "ont"))
+		return fmt.Sprintf("%s %s un membre en retard sur l’époque du consumer group, ou qui tient encore ce qui n’est plus dans sa cible.", whichFR(iss, "consumer group", true), pick("a", "ont"))
 	case diag.KindNoReader:
-		return fmt.Sprintf("%s %s des données qu’aucun groupe ne lit.", whichFR(iss, "topic", true), pick("contient", "contiennent"))
+		return fmt.Sprintf("%s %s des données qu’aucun consumer group ne lit.", whichFR(iss, "topic", true), pick("contient", "contiennent"))
 	case diag.KindDiskFull:
 		if one {
 			return fmt.Sprintf("Le disque du broker %s est presque plein.", iss.Items[0].Name)
@@ -277,9 +282,9 @@ func headlineFR(iss diag.Issue) string {
 		return fmt.Sprintf("Les agents de métriques de %s brokers ne répondent pas.", frInt(iss.Total))
 	case diag.KindHostAgentSilent:
 		if one {
-			return fmt.Sprintf("Le node_exporter de l’hôte %s ne répond pas.", iss.Items[0].Name)
+			return fmt.Sprintf("Le node_exporter de la machine %s ne répond pas.", iss.Items[0].Name)
 		}
-		return fmt.Sprintf("Les node_exporter de %s hôtes ne répondent pas.", frInt(iss.Total))
+		return fmt.Sprintf("Les node_exporter de %s machines ne répondent pas.", frInt(iss.Total))
 	case diag.KindThreadsSaturated:
 		if one {
 			return fmt.Sprintf("Les threads de requêtes du broker %s sont saturés : %s %% d’inactivité.", iss.Items[0].Name, frInt(iss.Items[0].Value))
@@ -289,12 +294,12 @@ func headlineFR(iss diag.Issue) string {
 		if one {
 			return fmt.Sprintf("Le système de fichiers %s est presque plein : %s %% occupé.", iss.Items[0].Name, frInt(iss.Items[0].Value))
 		}
-		return fmt.Sprintf("%s systèmes de fichiers d’hôtes sont presque pleins.", frInt(iss.Total))
+		return fmt.Sprintf("%s systèmes de fichiers de machines sont presque pleins.", frInt(iss.Total))
 	case diag.KindHostDiskSaturation:
 		if one {
 			return fmt.Sprintf("Le système de fichiers %s sera plein dans %s à ce rythme.", iss.Items[0].Name, inHoursFR(iss.Items[0].Value))
 		}
-		return fmt.Sprintf("%s systèmes de fichiers d’hôtes seront pleins sous %s à ce rythme.", frInt(iss.Total), inHoursFR(iss.Items[0].Value))
+		return fmt.Sprintf("%s systèmes de fichiers de machines seront pleins sous %s à ce rythme.", frInt(iss.Total), inHoursFR(iss.Items[0].Value))
 	}
 	return strings.ReplaceAll(iss.Kind, "_", " ") + "."
 }

@@ -2,29 +2,22 @@
 
 Ce qui a changé dans le cluster entre deux moments.
 
-## Ce qu'il montre
+## Ce que l'écran montre
 
-Choisissez une date **Avant** et une date **Après**, parmi des choix rapides (il y a 1 h, 6 h, hier, 7 j ; maintenant, il y a
-1 h, hier) ou une date libre. L'écran compte ce qui s'est passé entre elles : brokers partis, brokers arrivés, leaders
-changés, ISR changés, partitions déplacées, topics et consumer groups changés. Trois vues :
+Le verdict compare les brokers, les réplicas, les leaders, les topics et les consumer groups entre les deux dates. Puis, par
+**Broker** ou par **Topic**, en **Dessin** ou en **Tableau**, ce que chacun portait avant et porte après.
 
-- **Par rack** : les brokers de chaque rack, avec réplicas et leaders avant et après.
-- **Déplacements** : les réplicas passés d'un broker à l'autre, en flux.
-- **Partitions** : les partitions changées, une par ligne.
+Si rien n'a changé, l'écran le dit et propose **Depuis 7 jours** et **Depuis 14 jours**. Il s'ouvre depuis l'écran Événements.
 
-Si rien n'a changé, l'écran dit « Rien n'a changé entre ces dates ». Il s'ouvre depuis l'écran Événements (« Zoom arrière :
-Événements »).
+## Ce que tu peux faire
 
-## Ce que vous pouvez faire
-
-- **Lire la période** : l'écran anime ce qui a changé entre les deux dates.
-- Ouvrir un broker, un topic ou un groupe qui a changé.
-
-Les dates suivent l'heure des lectures de Koncierge ; les champs de date refusent une heure que supprime un changement d'heure.
+- Choisir les deux dates, parmi des choix rapides ou une date libre.
+- **Lire la période** : l'écran anime ce qui a changé.
+- Cliquer sur un broker ou un topic changé pour le détailler à droite.
 
 ## Raccourcis
 
-Une partition changée ou déplacée ouvre son topic ; un broker parti ou arrivé ouvre sa page.
+Le détail ouvre la page du broker ou du topic. **Zoom arrière** revient aux Événements.
 
 ## Voir aussi
 

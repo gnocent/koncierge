@@ -33,6 +33,14 @@ async function restore(page: Page, before: { text: string }) {
   });
   expect(back.ok()).toBe(true);
 }
+// A rule is a line of the drawing; what it says in full is in the column once it is chosen.
+const lane = (page: Page, id: string) => page.locator(`[data-testid="rules-lane"][data-id="${id}"]`);
+const detail = (page: Page) => page.getByTestId('rules-detail');
+const field = (page: Page, label: string) => detail(page).locator(`dt:text-is("${label}") + dd`);
+async function pick(page: Page, id: string) {
+  await lane(page, id).locator('.name').click();
+  await expect(lane(page, id).locator('.name')).toHaveAttribute('aria-pressed', 'true');
+}
 const rulesOf = async (page: Page, cluster: string) => (await (await page.request.get(`/api/v1/clusters/${cluster}/rules`)).json()).items as (ClusterRule | ClusterEventRule)[];
 
 test.describe('aller-retour', () => {
@@ -122,7 +130,7 @@ test.describe('rack', () => {
     test.setTimeout(240_000);
     await login(page, 'supa');
     const peers = { name: 'cpu-vs-rack', metric: 'broker.process_cpu', vs: 'peers', op: '>', value: 50, floor: 0.05, for: '5m', clusters: ['thresholds'] };
-    const before = await write(page, (v) => ({ ...v, rules: [...((v.rules as unknown[]) ?? []), peers] }));
+    const before = await write(page, (v) => ({ ...v, rules: [...((v.rules as { name: string }[]) ?? []).filter((r) => r.name !== peers.name), peers] }));
     try {
       await expect.poll(async () => (await rulesOf(page, 'thresholds')).some((r) => r.name === 'cpu-vs-rack'), { timeout: 30_000 }).toBe(true);
       const mine = (await rulesOf(page, 'thresholds')).find((r) => r.name === 'cpu-vs-rack') as ClusterRule;
@@ -133,11 +141,11 @@ test.describe('rack', () => {
       expect(formToRule(ruleToForm(specOfApi(mine)))).toEqual(specOfApi(mine));
 
       const sentence = 'broker.process_cpu a augmenté de plus de 50 % par rapport aux autres brokers du rack · pendant 5 min';
-      await page.goto('/c/thresholds/alerts?view=rules');
-      await rulesTable(page);
-      await expect(page.locator('[data-testid="rule"][data-name="cpu-vs-rack"]').getByTestId('rule-condition')).toHaveText(sentence);
+      // By its address: among more than eight rules of one's own, only those that ring have a line.
+      await page.goto('/c/thresholds/alerts?view=rules&lu=rule:cpu-vs-rack');
+      await expect(detail(page).getByTestId('rules-text')).toHaveText(sentence);
 
-      await page.goto('/c/thresholds/b/4?tab=health&win=1h&view=sat');
+      await page.goto('/c/thresholds/b/4?tab=health&win=1h&view=curves');
       const curve = page.getByTestId('curve-broker_metric-process_cpu');
       await expect(curve.getByTestId('curve-rules')).toContainText('cpu-vs-rack');
       await expect(curve.getByTestId('curve-rules').locator('li[data-rule="cpu-vs-rack"]')).toHaveAttribute('title', new RegExp('par rapport aux autres brokers du rack'));
@@ -169,17 +177,19 @@ test.describe('seuils livrés', () => {
     expect(produce.measured).toBeLessThan(produce.brokers);
 
     await page.goto('/c/thresholds/alerts?view=rules');
-    const card = page.locator('[data-testid="shipped-rule"][data-kind="produce_failures"]');
-    await expect(card.locator('b').first()).toHaveText('Échecs de production au-delà de 10 %');
-    await expect(card).toHaveAttribute('data-state', 'crossed');
-    await expect(card.getByTestId('shipped-unmeasured')).toContainText(`Mesuré sur ${produce.measured} brokers sur ${produce.brokers}`);
-    await expect(card.getByTestId('shipped-unmeasured')).toContainText('TotalProduceRequestsPerSec');
-    await expect(page.locator('[data-testid="shipped-rule"][data-kind="file_descriptors"]')).toHaveAttribute('data-state', 'crossed');
+    await rulesTable(page);
+    await expect(lane(page, 'shipped:file_descriptors')).toBeVisible();
+    await pick(page, 'shipped:produce_failures');
+    // A rule that rings says its threshold and its state on its lane, not a second time in the column.
+    await expect(lane(page, 'shipped:produce_failures')).toContainText('10 %');
+    await expect(lane(page, 'shipped:produce_failures')).toContainText('sonne');
+    await expect(field(page, 'Brokers mesurés')).toHaveText(`${produce.measured} sur ${produce.brokers}`);
+    await expect(detail(page).getByTestId('rules-text')).toContainText('TotalProduceRequestsPerSec');
 
     const before = await write(page, (v) => v);
     const saved = await savedVersions(page);
     try {
-      await card.click();
+      await detail(page).getByTestId('rules-detail-tune').click();
       const panel = page.getByTestId('shipped-panel');
       await expect(panel).toHaveAttribute('data-kind', 'produce_failures');
       await expect(panel.getByTestId('shipped-help')).toContainText('TotalProduceRequestsPerSec');
@@ -189,8 +199,9 @@ test.describe('seuils livrés', () => {
       await panel.getByTestId('shipped-save').click();
       await expect.poll(async () => (await thresholdsOf(page, 'thresholds'))[0].value, { timeout: 30_000 }).toBeCloseTo(0.3, 6);
       expect(await savedVersions(page)).toBe(saved + 1);
-      // 25 % no longer crosses 30 %: the problem ends, and the card is calm.
+      // 25 % no longer crosses 30 %: the problem ends, and the rule is calm.
       await expect.poll(async () => (await thresholdsOf(page, 'thresholds'))[0].state, { timeout: 30_000 }).toBe('calm');
+      await expect(field(page, 'État')).toHaveText(/calme$/, { timeout: 30_000 });
       const section30 = await section(page);
       expect((section30.value?.shipped as { name: string; value?: number }[]).find((e) => e.name === 'produce_failures')?.value).toBeCloseTo(0.3, 6);
       // Restored to the default: the entry keeps nothing of the value.
@@ -204,8 +215,9 @@ test.describe('seuils livrés', () => {
   test('the same view is read, not written, by a reader', async ({ page }) => {
     await login(page, 'lecteur');
     await page.goto('/c/thresholds/alerts?view=rules');
-    // The card opens on a click anywhere but on its links: the corner, since the middle of the card of a reader is the link to the settings.
-    await page.locator('[data-testid="shipped-rule"][data-kind="produce_failures"]').click({ position: { x: 8, y: 8 } });
+    await rulesTable(page);
+    await pick(page, 'shipped:produce_failures');
+    await detail(page).getByTestId('rules-detail-tune').click();
     await expect(page.getByTestId('shipped-panel')).toBeVisible();
     await expect(page.getByTestId('shipped-value')).toHaveCount(0);
     await expect(page.getByTestId('shipped-readonly')).toBeVisible();
@@ -218,7 +230,8 @@ test.describe('événements, champs', () => {
     await login(page, 'supa');
     await page.goto('/c/kafka4-replay/alerts?view=rules');
     await rulesTable(page);
-    await page.locator('[data-testid="rule"][data-name="topics-prod-recrees"]').getByTestId('rule-edit').click();
+    await pick(page, 'rule:topics-prod-recrees');
+    await detail(page).getByTestId('rules-detail-edit').click();
     const editor = page.getByTestId('rule-editor');
     await expect(editor).toHaveAttribute('data-mode', 'edit');
     await expect(editor.getByTestId('rule-scope-events')).toHaveAttribute('aria-pressed', 'true');
@@ -276,11 +289,14 @@ test.describe('événements, champs', () => {
     await expect(editor.getByTestId('event-fields')).toHaveCount(0);
   });
 
-  test('the name of a rule on events leads to its editor, for a reader too', async ({ page }) => {
+  test('a rule on events has its editor for a reader too, read only, at its address', async ({ page }) => {
     await login(page, 'lecteur');
     await page.goto('/c/offsets/alerts?view=rules');
     await rulesTable(page);
-    await page.locator('[data-testid="rule"][data-name="machine-perdue"]').getByTestId('rule-edit').click();
+    await pick(page, 'rule:machine-perdue');
+    await expect(field(page, 'Événements')).not.toBeEmpty();
+    await expect(detail(page).getByTestId('rules-detail-edit')).toHaveCount(0);
+    await page.goto('/c/offsets/alerts?view=rules&edit=machine-perdue');
     await expect(page.getByTestId('rule-editor')).toHaveAttribute('data-mode', 'edit');
     await expect(page.getByTestId('rule-readonly')).toBeVisible();
     await expect(page.getByTestId('rule-save')).toHaveCount(0);

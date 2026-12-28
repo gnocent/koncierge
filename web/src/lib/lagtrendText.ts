@@ -1,31 +1,34 @@
 // The slope of a lag, the time to empty, the retention and what coincides, in words (the figures are lagtrend.ts).
 import type { CatchUp, LagContext, RetentionLeft } from './api';
-import { aboutClock, duration, rate, shortTime } from './format';
+import { aboutClock, duration, rate, sinceClock, written } from './format';
 import { t, type Key } from './i18n';
 import { coincidesFigures, drainFigures, retentionFigures, trendFigures, type TrendKind } from './lagtrend';
 
 const sign = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '');
 /** « +28 % », « −30 % », « 0 % »: the sign is the one of the net speed. */
-export const netPct = (pct: number): string => `${sign(pct)}${Math.abs(pct).toLocaleString(undefined, { maximumFractionDigits: 1 })} %`;
+export const netPct = (pct: number): string => `${sign(pct)}${written(Math.abs(pct), 1)} %`;
 
 export interface TrendView {
   kind: TrendKind;
   arrow: string;
-  /** The first line: « +28 % depuis 2 h 10 », « stable », « aucune lecture », a dash. */
+  /** The first line: « +28 % depuis 06:58 », « stable », « aucune lecture », a dash. */
   main: string;
   /** The base, under it: « lit 72 % de ce qui est produit (2 560/s) ». */
   sub: string;
   tip: string;
 }
 
-/** `named`: the base says the topic it is read on (the head of a group, which reads several), « lit 72 % de ce qui est produit dans payments.ledger.v3 ». */
-export function trendView(c: CatchUp | undefined, now: number, named = false): TrendView | undefined {
+export function trendView(c: CatchUp | undefined, now: number): TrendView | undefined {
   const f = trendFigures(c, now);
   if (!f) return undefined;
   const v: TrendView = { kind: f.kind, arrow: f.arrow, main: '', sub: '', tip: '' };
   const produced = f.produced === undefined ? '' : rate(f.produced);
   const net = f.net === undefined ? '' : rate(f.net);
-  const reads = f.readPct === undefined ? '' : named && f.topic ? t('lagtrend.sub.readsIn', { pct: f.readPct, produced, topic: f.topic }) : t('lagtrend.sub.reads', { pct: f.readPct, produced });
+  // The sentence of the tip is about the topic that decides: its own speeds when the group reads several.
+  const topicNet = f.topicNet !== undefined ? rate(f.topicNet) : net;
+  const topicProduced = f.topicProduced !== undefined ? rate(f.topicProduced) : produced;
+  const topicRead = f.topicRead !== undefined ? rate(f.topicRead) : f.read === undefined ? '' : rate(f.read);
+  const reads = f.readPct === undefined ? '' : t('lagtrend.sub.reads', { pct: f.readPct, produced });
   switch (f.case) {
     case 'upToDate':
       v.main = t('lagtrend.upToDate');
@@ -38,13 +41,13 @@ export function trendView(c: CatchUp | undefined, now: number, named = false): T
       break;
     case 'rising': {
       const pct = f.pct === undefined ? t('lagtrend.main.rate', { rate: net }) : netPct(f.pct);
-      v.main = f.sinceMs !== undefined ? t('lagtrend.main.since', { pct, d: duration(f.sinceMs) }) : pct;
+      v.main = f.sinceMs !== undefined ? t('lagtrend.main.since', { pct, at: sinceClock(f.since!, now) }) : pct;
       v.sub = reads;
-      v.tip = t('lagtrend.tip.rising', { net, produced, read: f.read === undefined ? '' : rate(f.read), topic: f.topic ?? '' }) + (f.since ? t('lagtrend.tip.since', { at: shortTime(f.since) }) : '');
+      v.tip = t('lagtrend.tip.rising', { net: topicNet, produced: topicProduced, read: topicRead, topic: f.topic ?? '' }) + (f.since ? t('lagtrend.tip.since', { at: sinceClock(f.since, now) }) : '');
       break;
     }
     case 'stoppedRising':
-      [v.main, v.sub, v.tip] = [t('lagtrend.main.noReading'), t('lagtrend.sub.stoppedRising', { produced }), t('lagtrend.tip.stopped', { net, topic: f.topic ?? '' })];
+      [v.main, v.sub, v.tip] = [t('lagtrend.main.noReading'), t('lagtrend.sub.stoppedRising', { produced }), t('lagtrend.tip.stopped', { net: topicNet, topic: f.topic ?? '' })];
       break;
     case 'stable':
       [v.main, v.sub, v.tip] = [t('lagtrend.stable'), reads, t('lagtrend.tip.stable')];
@@ -62,7 +65,7 @@ export function trendView(c: CatchUp | undefined, now: number, named = false): T
   return v;
 }
 
-/** The slope in one line for a bubble: « ↗ +28 % depuis 2 h 10 · lit 72 % de ce qui est produit (2 560/s) ». Empty when up to date or not measured. */
+/** The slope in one line for a bubble: « ↗ +28 % depuis 06:58 · lit 72 % de ce qui est produit (2 560/s) ». Empty when up to date or not measured. */
 export function slopeLine(c: CatchUp | undefined, now: number): string {
   const v = trendView(c, now);
   if (!v || v.kind === 'up_to_date' || v.kind === 'unmeasured') return '';
@@ -115,7 +118,7 @@ export function retentionView(r: RetentionLeft | undefined): RetentionView {
   return {
     main: t(open ? 'lagtrend.ret.open' : 'lagtrend.ret.in', { d: duration(f.ms ?? 0) }),
     sub: open ? t('lagtrend.ret.openSub') : t('lagtrend.ret.sub', { topic: f.topic ?? '', ret: f.retentionMs ? duration(f.retentionMs) : '—' }),
-    note: f.bytesToo ? t('lagtrend.ret.bytesToo') : '',
+    note: f.basis === 'size' ? t('lagtrend.ret.bySize') : f.bytesToo ? t('lagtrend.ret.bytesToo') : '',
     tone: f.urgent ? 'warn' : '',
   };
 }
@@ -130,7 +133,7 @@ export interface CoincidesView {
 export function coincidesView(c: LagContext | undefined, topic?: string): CoincidesView | undefined {
   const f = coincidesFigures(c);
   if (!f) return undefined;
-  const ratio = f.burst === undefined ? '' : f.burst.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  const ratio = f.burst === undefined ? '' : written(f.burst, 1);
   const pct = f.slowPct ?? 0;
   const co = t('lagtrend.co.tag');
   switch (f.kind) {

@@ -232,9 +232,10 @@ func (w *Watcher) Resources(visible func(id string) bool) Resources {
 			r.Clusters = append(r.Clusters, c)
 		}
 	}
-	// The colour is judged again over the clusters kept: a history that refuses writes in a cluster the caller has no
+	// The sums are added up again, and the colour is judged again over the clusters kept: a history that refuses writes in a cluster the caller has no
 	// role on is not what the caller's verdict says, and must not be told to it.
 	if visible != nil {
+		r.total()
 		r.Level, r.Reasons = JudgeResources(r)
 	} else {
 		r.Reasons = append([]string(nil), w.resources.Reasons...)

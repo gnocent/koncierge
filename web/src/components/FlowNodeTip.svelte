@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export type TipSpark = { label: string; cells: (number | null)[]; from: number; step: number; max?: number; na?: string; fmt?: (n: number) => string; mark?: string };
+  export type TipSpark = { label: string; cells: (number | null)[]; from: number; step: number; max?: number; na?: string; fmt?: (n: number) => string; msgBytes?: number; bytesFloor?: boolean; mark?: string };
   export type TipRow = { label?: string; value: string };
 </script>
 
@@ -54,8 +54,8 @@
   {#if key}<span class="key" data-testid="flow-node-tip-key">{key}</span>{/if}
   {#each sparks as s (s.label)}
     <div class="curve" data-testid="flow-node-tip-curve">
-      <span class="lbl">{s.label}{#if s.mark}<span class="part" data-testid="flow-node-tip-partial"> · {s.mark}</span>{/if}</span>
-      <Spark cells={s.cells} from={s.from} step={s.step} max={s.max} na={s.na} fmt={s.fmt} w={200} h={40} testid={sparkId} />
+      <span class="lbl">{s.label}{#if s.mark}<span class="part" data-testid="flow-node-tip-partial">{' · '}{s.mark}</span>{/if}</span>
+      <Spark cells={s.cells} from={s.from} step={s.step} max={s.max} na={s.na} fmt={s.fmt} msgBytes={s.msgBytes} bytesFloor={s.bytesFloor} w={200} h={40} testid={sparkId} />
     </div>
   {/each}
   {#if rows.length || trend || state || size}

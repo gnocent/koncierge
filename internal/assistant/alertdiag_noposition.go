@@ -27,13 +27,13 @@ func noPositionHeadline(iss diag.Issue, fr bool) string {
 	if fr {
 		switch {
 		case len(topics) == 1:
-			return fmt.Sprintf("Le groupe %s a des membres affectés au topic %s, qui reçoit des messages, et n’a commité aucune position dessus.", iss.Items[0].Name, topics[0])
+			return fmt.Sprintf("Le consumer group %s a des membres affectés au topic %s, qui reçoit des messages, et n’a commité aucune position dessus.", iss.Items[0].Name, topics[0])
 		case len(topics) > 1:
-			return fmt.Sprintf("Le groupe %s a des membres affectés à %s topics qui reçoivent des messages, et n’a commité aucune position sur ces topics.", iss.Items[0].Name, frInt(len(topics)))
+			return fmt.Sprintf("Le consumer group %s a des membres affectés à %s topics qui reçoivent des messages, et n’a commité aucune position sur ces topics.", iss.Items[0].Name, frInt(len(topics)))
 		case iss.Total == 1 && len(iss.Items) == 1:
-			return fmt.Sprintf("Le groupe %s a des membres affectés à un topic qui reçoit des messages, et n’a commité aucune position dessus.", iss.Items[0].Name)
+			return fmt.Sprintf("Le consumer group %s a des membres affectés à un topic qui reçoit des messages, et n’a commité aucune position dessus.", iss.Items[0].Name)
 		}
-		return fmt.Sprintf("%s groupes ont des membres affectés à un topic qui reçoit des messages, et n’ont commité aucune position dessus.", frInt(iss.Total))
+		return fmt.Sprintf("%s consumer groups ont des membres affectés à un topic qui reçoit des messages, et n’ont commité aucune position dessus.", frInt(iss.Total))
 	}
 	switch {
 	case len(topics) == 1:
@@ -51,9 +51,9 @@ func noPositionHeadline(iss diag.Issue, fr bool) string {
 func noPositionAction(iss diag.Issue, fr bool) string {
 	one := iss.Total == 1
 	if fr {
-		who := "du groupe"
+		who := "du consumer group"
 		if !one {
-			who = "de chaque groupe"
+			who = "de chaque consumer group"
 		}
 		return "Redémarrez les consommateurs " + who + " : un client qui redémarre redemande le topic au broker. Un consommateur qui ne commite jamais par choix est signalé aussi."
 	}

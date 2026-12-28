@@ -2,6 +2,8 @@
   // A group of fields that folds: its title and a line that sums it up stay in view when it is closed, and the number of its errors with
   // them. A group that holds an error opens when the error comes.
   import type { Snippet } from 'svelte';
+  import CurveIcon from '../CurveIcon.svelte';
+  import type { Picto } from '../../lib/pictos';
   import { tn } from '../../lib/i18n';
 
   let {
@@ -10,6 +12,7 @@
     errors = 0,
     open = $bindable(false),
     testid,
+    picto,
     children,
   }: {
     title: string;
@@ -19,6 +22,8 @@
     errors?: number;
     open?: boolean;
     testid?: string;
+    /** A box of a row: its pictogram, the title and under it what it holds. */
+    picto?: Picto;
     children: Snippet;
   } = $props();
 
@@ -27,16 +32,36 @@
   });
 </script>
 
-<details class="grp" class:err={errors > 0} bind:open data-testid={testid}>
+<details class="grp" class:boxed={!!picto} class:err={errors > 0} bind:open data-testid={testid}>
   <summary>
+    {#if picto}<CurveIcon name={picto} size={20} />{/if}
     <b class="ttl">{title}</b>
     {#if errors > 0}<span class="tg bad" data-testid="settings-group-errors">{tn('settings.form.errors', errors)}</span>{/if}
-    {#if summary}<span class="gsum">{summary}</span>{/if}
+    {#if summary}<span class="gsum" title={summary}>{summary}</span>{/if}
   </summary>
   <div class="gb">{@render children()}</div>
 </details>
 
 <style>
+  .boxed summary {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0 var(--s2);
+  }
+  .boxed:not([open]) .gsum {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .boxed .ttl::after {
+    content: ' ›';
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .boxed summary > :global(:not(.picto)) {
+    grid-column: 2;
+  }
   .grp {
     border: 1px solid var(--border);
     border-radius: var(--r1);

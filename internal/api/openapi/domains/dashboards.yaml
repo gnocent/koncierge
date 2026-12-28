@@ -76,7 +76,7 @@ paths:
   /api/v1/clusters/{id}/dashboard/blocks/{bid}/data:
     get:
       summary: The data of one block of the dashboard
-      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk, broker, machine or group) and its `saturation` field; the forms quadrant, ranking, beforeafter, waterfall, deviation, balance and horizon their field of that name and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
+      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk, broker, machine or group) and its `saturation` field; the forms quadrant, ranking, beforeafter, waterfall, deviation, balance and horizon their field of that name and no object. The form cumulative answers its `cumulative` field, the messages written and read for one group added up over the window, and no object. The form candles answers its `candles` field, the open, close, lowest and highest value of a measure per step, and no object. The form ridges answers its `calendar` field, one curve per day, and no object. The form parallel answers its `parallel` field, each object across several measures, and no object. The form marimekko answers its `marimekko` field, the size of the topics shared out between brokers or racks, and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
       tags: [clusters]
       security:
         - session: []
@@ -313,7 +313,7 @@ paths:
   /api/v1/dashboard/blocks/{bid}/data:
     get:
       summary: The data of one block of the dashboard
-      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk, broker, machine or group) and its `saturation` field; the forms quadrant, ranking, beforeafter, waterfall, deviation, balance and horizon their field of that name and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
+      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk, broker, machine or group) and its `saturation` field; the forms quadrant, ranking, beforeafter, waterfall, deviation, balance and horizon their field of that name and no object. The form cumulative answers its `cumulative` field, the messages written and read for one group added up over the window, and no object. The form candles answers its `candles` field, the open, close, lowest and highest value of a measure per step, and no object. The form ridges answers its `calendar` field, one curve per day, and no object. The form parallel answers its `parallel` field, each object across several measures, and no object. The form marimekko answers its `marimekko` field, the size of the topics shared out between brokers or racks, and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
       tags: [clusters]
       security:
         - session: []
@@ -497,7 +497,7 @@ components:
       required: [form, clusters, object, selection, measure, reduce, window]
       properties:
         id: {type: string, description: Must be the one of the path when given.}
-        form: {type: string, enum: [indicator, line, bars, heat, flow, cluster_state, multiples, treemap, topology, thread, events, saturation, partitions, matrix, calendar, quadrant, ranking, beforeafter, waterfall, deviation, balance, horizon]}
+        form: {type: string, enum: [indicator, line, bars, heat, peaks, flow, cluster_state, multiples, treemap, topology, thread, events, saturation, partitions, matrix, calendar, quadrant, ranking, beforeafter, waterfall, deviation, balance, horizon, cumulative, candles, ridges, parallel, marimekko]}
         title: {type: string, maxLength: 60}
         w: {type: integer}
         h: {type: integer}
@@ -518,6 +518,7 @@ components:
         measure: {type: string, description: "Facultative for the forms saturation (empty: the disks, or the retention for a group; `broker_fd_used_ratio`, `host_memory_used_ratio`), partitions (empty: now; `topic_rate`, `topic_size`, `topic_readers` over a window) and matrix (empty: the lag in messages; `group_topic_delay`: the lag in time); none for flow, cluster_state, thread, events. Form quadrant: the horizontal axis. Form waterfall: the measure of the parent, the children are fixed by it."}
         measure_y: {type: string, description: "Form quadrant only, required: the measure of the vertical axis, of the object of the block and different from `measure` (else a 400)."}
         measure_size: {type: string, description: "Form quadrant only, facultative: the measure of the size of the points, different from `measure` and `measure_y`."}
+        measures: {type: array, items: {type: string}, minItems: 2, maxItems: 5, description: "Form parallel only, required: the measures of the other axes, after `measure`, of the object of the block, all different from each other and from `measure` (else a 400)."}
         reduce: {type: string, enum: [each, sum, max]}
         window: {type: string, enum: [now, 1h, 6h, 24h, 72h, 7d, 15d]}
         usual: {type: boolean, description: "Form line only: draws the usual range (the band of the same hour over the 7 days before) behind the curve of the one series; over 24h or 7d, for a measure marked `usual` in the catalogue, without the reductions sum and max (else a 400)."}
@@ -549,21 +550,49 @@ components:
                   properties:
                     t: {type: integer, format: int64, description: Unix seconds.}
                     v: {type: number}
+              partial:
+                type: array
+                description: "The points that do not count every member of the object. A sum or a maximum over brokers or machines (the brokers of a rack, or those the block folds) where some have no measure, so that a dip there may not be real. One entry per incomplete point; absent when every point counts all the members, and on the objects that fold none."
+                items:
+                  type: object
+                  required: [t, measured, of, stopped]
+                  properties:
+                    t: {type: integer, format: int64, description: "The `t` of the point, Unix seconds."}
+                    measured: {type: integer, description: The number of members that have a measure in the point.}
+                    of: {type: integer, description: "The number of members the object folds, brokers or machines."}
+                    stopped: {type: integer, description: "The number of members without measure known to be stopped brokers (still holding replicas); always 0 for machines. For a traffic measure, a point where `measured` and `stopped` make `of` is complete and not listed; for the other measures it is, the data of a stopped broker still existing."}
+              at_least:
+                type: boolean
+                description: "True when `value` is an estimate of bytes from the offsets that leaves out messages of unknown size (a compacted topic with no known size of a message) in the last 15 minutes: the value is a floor. Absent otherwise, and for every measure that is not an estimate."
+              since: {type: integer, format: int64, description: "Unix seconds. Present when the curve starts later than its window (an object younger than it, a hole at its start): the date it really starts at, which `trend` is counted from. Absent when it starts with the window. With a partial first point (`partial`), `trend` is absent."}
+              value_partial:
+                type: object
+                description: "The same as `partial`, for `value`: absent when the value counts every member (a traffic value also when the missing ones are stopped brokers), when there is no value and on the objects that fold none."
+                required: [measured, of, stopped]
+                properties:
+                  measured: {type: integer, description: The number of members that have a value.}
+                  of: {type: integer, description: "The number of members the object folds, brokers or machines."}
+                  stopped: {type: integer, description: The number of members without value known to be stopped brokers.}
               gone: {type: boolean, description: The object has left the topology.}
               last_at: {type: integer, format: int64, description: "For a gone object: the date of the last point of its series, Unix ms."}
               group: {type: string, description: "Forms topology and multiples: the rack of the broker, empty for a broker without one."}
               growth: {type: number, description: "Form treemap: the growth of the size of the topic over the window, the colour of its cell."}
               share: {type: number, description: "Form topology: how full the tile is drawn, from 0 to 1. For `broker_disk`, the part of the disk that is used; for the other measures, the value over the one of the busiest broker."}
               level: {type: string, description: "Form topology: the level of alert of the broker."}
+              mean_size: {type: number, description: "Messages per second of a topic or a consumer group (`topic_rate`, `group_read`), live only: the mean size of a message, in bytes, for the bytes per second beside the rate. Absent when it is not known (a topic with no mean size, a group that reads a topic whose size is not known), never 0."}
+              level_cause: {type: string, description: "Form topology: why the level is not ok (a kind of problem, or uneven); absent when it is ok."}
               lost: {type: boolean, description: "Form topology: the broker is lost."}
               item: {type: string, description: "Form saturation: the mount point of a machine's disk."}
               of: {type: string, description: "Form saturation, object rack: the broker that carries the disk."}
               days_left: {type: number, description: "Form saturation: the days before the disk is full, by the line of the trend."}
               full_at: {type: integer, format: int64, description: "Form saturation: the date the disk is full, Unix ms."}
               status: {type: string, enum: [full_in, insufficient_history, lost, stable], description: "Form saturation: `full_in` when the line gives a date; `insufficient_history` when it cannot (`share` is then the last share measured); `lost` when the retention of a topic has already deleted messages the group had not read; `stable` when the use of a file descriptor or memory limit does not climb."}
+        worst:
+          type: boolean
+          description: "True when the value that stands for several objects is the worst of them, not their sum: the measure does not add up (a share, a latency, an age, a fill; the worst is the highest, the lowest for an idle share) and the form is topology (the value of a rack) or a stored block asked for a `sum` of it, which now shows the worst. Absent (false) when the values add up."
         racks:
           type: array
-          description: "Form topology only: the racks, each with its machines and its brokers."
+          description: "Form topology only: the racks, each with its machines and its brokers. The value of a rack is the sum of its brokers for a measure that adds up, their mean for the disk share, their worst (see `worst`) otherwise."
           items:
             type: object
             required: [name, machines, brokers]
@@ -589,6 +618,7 @@ components:
           required: [from, step, produced, readers, more, lost, topics]
           properties:
             from: {type: integer, format: int64, description: "Unix seconds, the start of the first column (aligned on 300 s)."}
+            mean_size: {type: number, description: "Messages per second of a topic or a consumer group (`topic_rate`, `group_read`), live only: the mean size of a message, in bytes, for the bytes per second beside the rate. Absent when it is not known (a topic with no mean size, a group that reads a topic whose size is not known), never 0."}
             step: {type: number, description: "Seconds of a column: 300, 900 or 3600 by the window (12 columns for 1h, 96 for 24h, 168 for 7d)."}
             produced: {$ref: "#/components/schemas/FlowCurve"}
             readers:
@@ -798,7 +828,8 @@ components:
                   before: {type: number, nullable: true}
                   after: {type: number, nullable: true}
                   change: {type: number, nullable: true, description: "A ratio (0.25 is + 25 %); null is a new object."}
-            others: {type: integer, description: The objects set aside.}
+            others: {type: integer, description: The objects that moved by less than 25 %.}
+            unread: {type: integer, description: The objects with no reading in the last hour of the window; absent at 0.}
         waterfall:
           type: object
           description: "Form waterfall only: how a parent moves from `start` to `end` through its children (fixed by the measure of the parent)."
@@ -819,9 +850,10 @@ components:
                   delta: {type: number}
             others: {type: integer, description: The children folded in `others_delta`.}
             others_delta: {type: number}
+            rest: {type: number, description: "The size of a cluster only, what its disks gained or lost that no topic explains; absent when nothing is left."}
         deviation:
           type: object
-          description: "Form deviation only: each cell against the usual range of its hour; `s` is in, above, below or none."
+          description: "Form deviation only: each cell against the usual range of its hour; `s` is in, above, below or none. Where no usual range is known (too little history, or a measure that none is computed for, such as the rate of a broker), `lo` and `hi` are null, `s` is none and `v` is still what was measured."
           required: [from, step, unit, rows]
           properties:
             from: {type: integer, format: int64, description: Unix seconds.}
@@ -867,6 +899,8 @@ components:
                         value: {type: number, nullable: true}
                         up: {type: boolean}
                         off: {type: number, nullable: true}
+                        out: {type: string, enum: [over, under], description: "Set when the broker stands out of the brokers that run and hold something, judged as the gaps screen judges them (median of the lot, twice or half of it); absent when it is with the others or the lot is under three brokers."}
+                        empty: {type: boolean, description: "True for a broker that runs and holds nothing: it is out of the lot and not judged."}
         horizon:
           type: object
           description: "Form horizon only: one folded band per object; `max` is the value the bands are scaled on."
@@ -886,9 +920,10 @@ components:
                   values: {type: array, items: {type: number, nullable: true}}
         calendar:
           type: object
-          description: "Form calendar only: one row per day, 24 cells in the local time of the server."
+          description: "Forms calendar and ridges: one row per day, 24 cells in the local time of the server."
           required: [from, days, hours, unit]
           properties:
+            mean_size: {type: number, description: "Messages per second of a topic or a consumer group (`topic_rate`, `group_read`), live only: the mean size of a message, in bytes, for the bytes per second beside the rate. Absent when it is not known (a topic with no mean size, a group that reads a topic whose size is not known), never 0."}
             from: {type: integer, format: int64, description: Unix seconds, the start of the first day.}
             days: {type: array, items: {type: string}, description: The local dates, the last one being today.}
             hours:
@@ -898,6 +933,126 @@ components:
                 type: array
                 items: {type: number, nullable: true}
             unit: {type: string}
+        cumulative:
+          type: object
+          description: "Form cumulative only: the messages written to a group and read by it, added up since `from`, one column per `step`; `written` minus `read` is the lag. A column keeps the 5 min sample of the largest lag, the last one the most recent."
+          required: [from, step, state, topics, written, read, marks]
+          properties:
+            from: {type: integer, format: int64, description: Unix seconds.}
+            step: {type: integer, format: int64, description: Seconds.}
+            state: {type: string, enum: [ok, empty, share]}
+            topics: {type: array, items: {type: string}}
+            written: {type: array, items: {type: integer, format: int64, nullable: true}}
+            read: {type: array, description: "Negative when the position went back before the start of the window.", items: {type: integer, format: int64, nullable: true}}
+            worst:
+              type: object
+              description: The sample of the largest lag, there as soon as there is a point.
+              required: [t, lag, behind, own]
+              properties:
+                t: {type: integer, format: int64, description: "Unix seconds, the exact date of the sample: its column is the integer part of (t - from) / step."}
+                lag: {type: integer, format: int64}
+                behind: {type: integer, format: int64, nullable: true, description: "Seconds behind, of the worst partition; null without measure."}
+                own: {type: integer, format: int64, nullable: true, description: "Seconds since the writes had reached what the group was reading at the worst sample; null when that was before the window."}
+            rates:
+              type: object
+              description: The rates of writing and reading between the samples dated `from` and `to`; absent when there is none.
+              required: [from, to, written, read]
+              properties:
+                from: {type: integer, format: int64, description: Unix seconds.}
+                to: {type: integer, format: int64, description: Unix seconds.}
+                written: {type: number}
+                read: {type: number}
+            marks:
+              type: array
+              items:
+                type: object
+                required: [t, to, kind, topic]
+                properties:
+                  t: {type: integer, format: int64, description: Unix seconds.}
+                  to: {type: integer, format: int64, description: Unix seconds.}
+                  kind: {type: string, enum: [stopped, back, recreated]}
+                  topic: {type: string, description: Empty for stopped.}
+        candles:
+          type: object
+          description: "Form candles only: one candle per `step` of one measure of one object; a null cell has no measure."
+          required: [from, step, unit, worse, points, cells]
+          properties:
+            from: {type: integer, format: int64, description: Unix seconds.}
+            step: {type: integer, format: int64, description: Seconds.}
+            unit: {type: string}
+            worse: {type: string, enum: ["", up, down], description: "The direction that is bad for the measure; empty when neither is."}
+            points: {type: string, enum: ["", peak, mean], description: "What one point of 5 min is worth: `peak` its highest (the series is read finer than 5 min), `mean` its average (a measure of an agent, or the commits of a group, beyond 72h), empty the measure itself."}
+            cells:
+              type: array
+              items:
+                type: object
+                nullable: true
+                required: [o, c, lo, hi]
+                properties:
+                  o: {type: number}
+                  c: {type: number}
+                  lo: {type: number}
+                  hi: {type: number}
+        parallel:
+          type: object
+          description: "Form parallel only: one axis per measure, one row per object across them. A listed name that no longer exists is left out."
+          required: [axes, rows]
+          properties:
+            axes:
+              type: array
+              items:
+                type: object
+                required: [measure, unit, max]
+                properties:
+                  measure: {type: string}
+                  unit: {type: string}
+                  max: {type: number}
+            rows:
+              type: array
+              items:
+                type: object
+                required: [name, rack, empty, values, leads]
+                properties:
+                  name: {type: string}
+                  rack: {type: string}
+                  empty: {type: boolean, description: A broker without any replica.}
+                  values: {type: array, description: One cell per axis., items: {type: number, nullable: true}}
+                  leads: {type: array, description: "The axes (from 0) where the object alone is first.", items: {type: integer}}
+        marimekko:
+          type: object
+          description: "Form marimekko only: the size of the topics shared out between brokers or racks."
+          required: [by, unit, parts, topics]
+          properties:
+            by: {type: string, enum: [broker, rack]}
+            unit: {type: string}
+            parts:
+              type: array
+              items:
+                type: object
+                required: [name, rack, empty]
+                properties:
+                  name: {type: string}
+                  rack: {type: string, description: "Equal to `name` when `by` is rack."}
+                  empty: {type: boolean, description: No replica in it.}
+            topics:
+              type: array
+              description: From the largest to the smallest.
+              items:
+                type: object
+                required: [name, bytes, gap, cells]
+                properties:
+                  name: {type: string}
+                  bytes: {type: integer, format: int64}
+                  gap: {type: string, enum: ["", missing, kept], description: "`missing`: a size at least is missing, `bytes` is the sum of the known ones; `kept`: the sizes are complete but older than the silence of a broker or a failed log directory. Both are hatched."}
+                  cells:
+                    type: array
+                    description: Aligned with `parts`.
+                    items:
+                      type: object
+                      required: [bytes, hot]
+                      properties:
+                        bytes: {type: integer, format: int64}
+                        hot: {type: boolean, description: Always false when `by` is rack.}
         clusters:
           type: array
           description: "Form cluster_state only: one line per cluster of the block, in its order."
@@ -997,6 +1152,7 @@ components:
         max: {type: integer, description: "Code `objects`: the most objects."}
         n: {type: integer, description: "Code `objects`: the number of objects chosen."}
         bare: {type: boolean, description: "The form is admitted only without a measure: the preview and the saving leave it out."}
+        windows: {type: array, items: {type: string}, description: "Code `window`: the windows the form takes for the measure of the block."}
     DashboardDraft:
       type: object
       required: [verdicts, count]

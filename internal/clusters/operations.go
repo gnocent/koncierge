@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ func registerOperations(s *api.Server, h *handlers) {
 	s.Handle("GET /api/v1/clusters/{id}/operations", api.Reader, h.operationList)
 	s.Handle("GET /api/v1/clusters/{id}/operations/around", api.Reader, h.operationAroundJob)
 	s.Handle("GET /api/v1/clusters/{id}/operations/current", api.Reader, h.operationCurrent)
+	s.Handle("GET /api/v1/clusters/{id}/operations/live", api.Reader, h.operationsLive)
 	s.Handle("GET /api/v1/clusters/{id}/operations/{operation}", api.Reader, h.operationGet)
 	s.Handle("POST /api/v1/clusters/{id}/operations/preview", api.Operator, h.operationPreview)
 	s.Handle("POST /api/v1/clusters/{id}/operations", api.Operator, h.operationDeclare)
@@ -31,9 +33,10 @@ func registerOperations(s *api.Server, h *handlers) {
 
 // OutsideBar is a stretch of changes of replicas that no job of Koncierge explains: a bar "outside Koncierge" of the frieze.
 type OutsideBar struct {
-	From  int64 `json:"from"`
-	To    int64 `json:"to"`
-	Count int   `json:"count"`
+	From       int64 `json:"from"`
+	To         int64 `json:"to"`
+	Count      int   `json:"count"`      // changes
+	Partitions int   `json:"partitions"` // distinct partitions that changed
 }
 
 // outsideBarGap is the silence that ends a stretch of changes of replicas that no job explains.
@@ -42,7 +45,7 @@ const outsideBarGap = 5 * time.Minute
 // outsideBars gives the bars outside Koncierge of a period of a cluster: the changes of replicas that MatchMoveJobs ties to no job of
 // Koncierge, joined in stretches (v31, F1b matching, read from the history of the cluster: nothing is read from the cluster itself).
 // missing is true when the history could not be read: no bar then does not mean nothing outside.
-func (h *handlers) outsideBars(ctx context.Context, c *Cluster, from, to int64) (bars []OutsideBar, missing bool, err error) {
+func (h *handlers) outsideBars(ctx context.Context, c *Cluster, from, to int64) (bars []OutsideBar, partitions int, missing bool, err error) {
 	interval := func(string) time.Duration { return captureInterval(c.Cfg.Collect) }
 	return outsideBarsRead(ctx, h.reg.ChangeSources([]string{c.Cfg.ID}), h.s.Store(), interval, from, to)
 }
@@ -50,19 +53,20 @@ func (h *handlers) outsideBars(ctx context.Context, c *Cluster, from, to int64) 
 // outsideBarsOf reads every page of the changes of replicas of the period (the cursor is followed to the end) and joins in bars
 // those that no job ties. The clusters whose history cannot be read (page.Missing) are left out, as this route does not say so yet.
 func outsideBarsOf(ctx context.Context, sources []ChangeSource, jobs JobReader, interval func(string) time.Duration, from, to int64) ([]OutsideBar, error) {
-	bars, _, err := outsideBarsRead(ctx, sources, jobs, interval, from, to)
+	bars, _, _, err := outsideBarsRead(ctx, sources, jobs, interval, from, to)
 	return bars, err
 }
 
-// outsideBarsRead is outsideBarsOf that also says whether a history could not be read.
-func outsideBarsRead(ctx context.Context, sources []ChangeSource, jobs JobReader, interval func(string) time.Duration, from, to int64) ([]OutsideBar, bool, error) {
+// outsideBarsRead is outsideBarsOf that also gives the partitions moved outside Koncierge, each counted once over the whole period
+// (a partition in two bars is one), and says whether a history could not be read.
+func outsideBarsRead(ctx context.Context, sources []ChangeSource, jobs JobReader, interval func(string) time.Duration, from, to int64) ([]OutsideBar, int, bool, error) {
 	var missing bool
 	var changes []Change
 	var after *ChangeCursor
 	for {
 		page, err := ReadChanges(ctx, sources, ChangeQuery{Families: []string{store.FamilyMoves}, From: from, To: to, Limit: 5000, After: after})
 		if err != nil {
-			return nil, false, err
+			return nil, 0, false, err
 		}
 		missing = missing || len(page.Missing) > 0
 		changes = append(changes, page.Changes...)
@@ -73,17 +77,35 @@ func outsideBarsRead(ctx context.Context, sources []ChangeSource, jobs JobReader
 	}
 	tied, err := MatchMoveJobs(ctx, jobs, changes, interval)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, false, err
 	}
 	var at []int64
+	var alone []Change // those no job explains
 	for _, ch := range changes {
 		if ch.Type == store.EvReplicasChanged {
 			if _, ok := tied[ch.ID]; !ok {
 				at = append(at, ch.TsHi)
+				alone = append(alone, ch)
 			}
 		}
 	}
-	return joinOutside(at), missing, nil
+	bars := joinOutside(at)
+	return bars, countPartitions(bars, alone), missing, nil
+}
+
+// countPartitions counts in each bar the distinct partitions of the changes that made it, and gives the distinct partitions of the
+// whole period: one moved in two bars is two in the bars and one in the total.
+func countPartitions(bars []OutsideBar, changes []Change) int {
+	seen, all := map[string]bool{}, map[string]bool{}
+	for _, ch := range changes {
+		i, _ := slices.BinarySearchFunc(bars, ch.TsHi, func(b OutsideBar, t int64) int { return cmp.Compare(b.To, t) })
+		all[ch.Cluster+" "+ch.Subject] = true
+		if key := strconv.Itoa(i) + " " + ch.Cluster + " " + ch.Subject; !seen[key] {
+			seen[key] = true
+			bars[i].Partitions++
+		}
+	}
+	return len(all)
 }
 
 // joinOutside joins in bars the dates of the changes that no job explains, a silence of outsideBarGap ending a bar.
@@ -106,6 +128,48 @@ type operationOut struct {
 	State    string         `json:"state"` // programmed, active, ended
 	Units    map[string]int `json:"units"`
 	Reported bool           `json:"reported,omitempty"` // a report was frozen at its end
+	// From the report once ended, from the runner while in progress; absent when neither says it.
+	Held         *int `json:"held,omitempty"`
+	NotPreferred *int `json:"not_preferred,omitempty"`
+	// NotPreferredWaiting is how many of NotPreferred wait for their preferred replica to be in the ISR; absent when 0 or not known.
+	NotPreferredWaiting *int `json:"not_preferred_waiting,omitempty"`
+	Restarts            *int `json:"restarts,omitempty"`
+}
+
+// tell fills what the report of an ended operation says, or the runner of the one in progress.
+func (out *operationOut) tell(c *Cluster, o store.Operation) {
+	if len(o.Report) > 0 {
+		var rp struct {
+			Expected     *[]json.RawMessage `json:"expected"`
+			NotPreferred *int               `json:"not_preferred"`
+			Waiting      *int               `json:"not_preferred_waiting"`
+			Restarts     *int               `json:"restarts"`
+		}
+		if json.Unmarshal(o.Report, &rp) != nil {
+			return
+		}
+		if rp.Expected != nil {
+			n := len(*rp.Expected)
+			out.Held = &n
+		}
+		out.NotPreferred, out.NotPreferredWaiting, out.Restarts = rp.NotPreferred, rp.Waiting, rp.Restarts
+		return
+	}
+	if c.ops == nil || !o.Active() {
+		return
+	}
+	st, ok := c.ops.Current()
+	if !ok || st.Op.ID != o.ID || st.At == 0 {
+		return
+	}
+	held, away, restarts := len(st.Held), operations.NotPreferred(st.Cur), 0
+	for _, u := range st.Units {
+		restarts += u.Restarts
+	}
+	out.Held, out.NotPreferred, out.Restarts = &held, &away, &restarts
+	if w := operations.NotPreferredWaiting(st.Cur); w > 0 {
+		out.NotPreferredWaiting = &w
+	}
 }
 
 func operationStateOf(o store.Operation) string {
@@ -143,37 +207,24 @@ func (h *handlers) operationList(w http.ResponseWriter, r *http.Request) {
 		}
 		items[i] = operationOut{Operation: o, State: operationStateOf(o), Units: map[string]int{}, Reported: len(o.Report) > 0}
 		items[i].Before, items[i].Expected, items[i].Report = nil, nil, nil
+		items[i].tell(c, o)
 		for _, u := range units {
 			items[i].Units[u.State]++
 		}
-	}
-	jobs, err := h.s.Store().MoveJobs(ctx, c.Cfg.ID, jobsListed)
-	if err != nil {
-		h.s.Fail(w, r, err)
-		return
 	}
 	upper := to
 	if upper <= 0 {
 		upper = 1<<62 - 1
 	}
-	oldestListed := int64(1<<62 - 1)
-	if len(jobs) > 0 {
-		oldestListed = jobs[len(jobs)-1].Created // before the filter: jobs[:0] below rewrites the array
-	}
-	inPeriod := jobs[:0]
-	for _, j := range jobs {
-		end := j.Ended
-		if end == 0 {
-			end = 1<<62 - 1
-		}
-		if j.Created < upper && end > from {
-			inPeriod = append(inPeriod, j)
-		}
+	jobs, err := h.s.Store().MoveJobsNearCounted(ctx, c.Cfg.ID, from, upper)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
 	}
 	// outside=0: the bands do not read the history for the bars outside Koncierge.
-	outside, outsideMissing := []OutsideBar{}, false
+	outside, outsidePartitions, outsideMissing := []OutsideBar{}, 0, false
 	if r.URL.Query().Get("outside") != "0" {
-		if outside, outsideMissing, err = h.outsideBars(ctx, c, from, to); err != nil {
+		if outside, outsidePartitions, outsideMissing, err = h.outsideBars(ctx, c, from, to); err != nil {
 			h.s.Fail(w, r, err)
 			return
 		}
@@ -183,19 +234,19 @@ func (h *handlers) operationList(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	// jobs_more: the list holds the last jobsListed jobs only; if it is full and the oldest starts after the period began, older
-	// ones may be missing.
-	jobsMore := len(jobs) >= jobsListed && oldestListed > from
+	// jobs_more: as many jobs of the period as are read at most: older ones of the period may be missing.
+	jobsMore := len(jobs) >= store.NearJobsMost
 	api.WriteJSON(w, http.StatusOK, struct {
 		Operations         []operationOut  `json:"operations"`
 		Jobs               []store.MoveJob `json:"jobs"`
 		Outside            []OutsideBar    `json:"outside"`
+		OutsidePartitions  int             `json:"outside_partitions"`
 		OutsideMissing     bool            `json:"outside_missing,omitempty"`
 		JobsMore           bool            `json:"jobs_more,omitempty"`
 		Seen               []seenGroupOut  `json:"seen"`
 		SeenMore           int             `json:"seen_more,omitempty"`
 		SeenJournalMissing bool            `json:"seen_journal_missing,omitempty"`
-	}{items, inPeriod, outside, outsideMissing, jobsMore, seen, seenMore, seenMissing})
+	}{items, jobs, outside, outsidePartitions, outsideMissing, jobsMore, seen, seenMore, seenMissing})
 }
 
 // periodOf reads from and to (ms) of a query; to absent or 0 is no end.
@@ -237,6 +288,10 @@ type operationDetail struct {
 	Report   json.RawMessage `json:"report,omitempty"`
 	// Around is what happened near it, once it ended (absent before).
 	Around *aroundOut `json:"around,omitempty"`
+	// Course, Held and Forecast are told by the route of one operation; each is absent when it is not known.
+	Course   *operations.Course         `json:"course,omitempty"`
+	Held     []operations.ExpectedAlert `json:"held,omitempty"`
+	Forecast *operations.ForecastResult `json:"forecast,omitempty"`
 }
 
 func (h *handlers) operationGet(w http.ResponseWriter, r *http.Request) {
@@ -258,10 +313,25 @@ func (h *handlers) operationGet(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	units, err := h.s.Store().OperationUnits(ctx, id)
+	out, err := h.detailOf(ctx, c, op)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
+	}
+	if err := h.operationOutlook(ctx, c, op, &out); err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	out.Around = h.aroundView(ctx, c, op, h.s.User(r).RoleOn(c.Cfg.ID) == auth.RoleOperator)
+	api.WriteJSON(w, http.StatusOK, out)
+}
+
+// detailOf is an operation with its units and, when it is the one followed, what the runner knows of it.
+func (h *handlers) detailOf(ctx context.Context, c *Cluster, op store.Operation) (operationDetail, error) {
+	id := op.ID
+	units, err := h.s.Store().OperationUnits(ctx, id)
+	if err != nil {
+		return operationDetail{}, err
 	}
 	out := operationDetail{Operation: op, State: operationStateOf(op), Units: units, Expected: op.Expected, Before: op.Before, Report: op.Report}
 	out.Operation.Before, out.Operation.Expected, out.Operation.Report = nil, nil, nil
@@ -281,8 +351,58 @@ func (h *handlers) operationGet(w http.ResponseWriter, r *http.Request) {
 			out.Defs = operations.Units(in, op.Unit, scope.Brokers)
 		}
 	}
-	out.Around = h.aroundView(ctx, c, op, h.s.User(r).RoleOn(c.Cfg.ID) == auth.RoleOperator)
-	api.WriteJSON(w, http.StatusOK, out)
+	return out, nil
+}
+
+// operationOutlook adds what went and what is to come of one operation: its course, the alerts it holds back and its forecast.
+func (h *handlers) operationOutlook(ctx context.Context, c *Cluster, op store.Operation, d *operationDetail) error {
+	var ask *operations.CourseInput
+	running := op.Ended == 0
+	if running {
+		in := liveInput{Now: c.clk.Now().UnixMilli(), EveryMs: c.seenEvery(), Operation: d}
+		if di, ok := c.operationInput(ctx); ok {
+			in.In = di
+		}
+		if c.ops != nil && op.Active() {
+			if s, ok := c.ops.Current(); ok && s.Op.ID == op.ID {
+				in.State = &s
+			}
+		}
+		var err error
+		if in.UsualOf, err = c.usualStops(ctx); err != nil {
+			return err
+		}
+		if in.State != nil {
+			if in.LedAt, err = c.ledSince(ctx, op.Started); err != nil {
+				return err
+			}
+		}
+		var live operationsLive
+		live, ask = liveOf(in)
+		d.Held, d.Forecast = live.Held, live.Forecast
+	} else if op.Started > 0 {
+		var expected []operations.ExpectedAlert
+		_ = json.Unmarshal(op.Expected, &expected)
+		var report operations.Report
+		_ = json.Unmarshal(op.Report, &report)
+		d.Held = operations.HeldOfReport(report.Expected, expected)
+		var before operations.Snapshot
+		_ = json.Unmarshal(op.Before, &before)
+		ask = &operations.CourseInput{From: op.Started, To: op.Ended}
+		if before.At > 0 {
+			led, err := c.ledSince(ctx, op.Started)
+			if err != nil {
+				return err
+			}
+			ask.Stops = allLed(leaderStops(d.Defs, d.Units, before, led))
+		}
+	}
+	if ask == nil || c.hist == nil {
+		return nil
+	}
+	var err error
+	d.Course, err = c.courseOf(ctx, *ask, running)
+	return err
 }
 
 // operationCurrent says the operation declared and in progress, for the line at the top of the pages: answered from the engine, it

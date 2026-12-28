@@ -46,10 +46,10 @@
 
 {#if partition === undefined}
   <section class="panel zone curves" aria-label={t('topic.tab.curves')} data-testid="topic-curves">
-    <div class="wide"><MarksPick scope={marksScope} read={markRead} onchange={(v) => router.set({ marks: v }, false)} /></div>
-    <Curve {cluster} kind="topic_end" key={name} title={t('topic.rate')} {at} {win} format={rateWords} icon="messages" over="slice" rules={ruleLines(cluster, { kind: 'topic_end', object: name })} />
+    <div class="wide"><MarksPick scope={marksScope} read={markRead} /></div>
+    <Curve {cluster} kind="topic_end" key={name} title={t('topic.rate')} {at} {win} format={rateWords} msgBytes={s.mean_size} icon="messages" over="slice" rules={ruleLines(cluster, { kind: 'topic_end', object: name })} />
     <Curve {cluster} kind="topic_bytes" key={name} title={t('curve.size')} {at} {win} format={bytes} icon="cylinder" rules={ruleLines(cluster, { kind: 'topic_bytes', object: name })} />
-    <div class="wide"><PartitionHeat {cluster} topic={name} {at} {win} href={(id) => keep(`${base}/t/${enc(name)}`, { tab: 'activity', view: 'curves', partition: String(id) })} /></div>
+    <div class="wide"><PartitionHeat {cluster} topic={name} size={s.mean_size} {at} {win} href={(id) => keep(`${base}/t/${enc(name)}`, { tab: 'activity', view: 'curves', partition: String(id) })} /></div>
   </section>
   <!-- The profile is under the curves: the curves start at the same place as the other views of the pane. -->
   <!-- The profile is a panel of its own, with its title: this wrapper only names the block. -->
@@ -58,9 +58,9 @@
   </div>
 {:else}
   <section class="panel zone curves one" aria-label={t('topic.tab.curves')} data-testid="topic-curves">
-    <div class="wide"><MarksPick scope={marksScope} read={markRead} onchange={(v) => router.set({ marks: v }, false)} /></div>
+    <div class="wide"><MarksPick scope={marksScope} read={markRead} /></div>
     {#key partition}
-      <Curve {cluster} kind="end" key={`${name}/${partition}`} title={t('pcurves.one', { p: partition })} {at} {win} format={rateWords} icon="messages" />
+      <Curve {cluster} kind="end" key={`${name}/${partition}`} title={t('pcurves.one', { p: partition })} {at} {win} format={rateWords} msgBytes={s.mean_size} icon="messages" />
     {/key}
     <div class="aside">
       <p class="muted">{t('pcurves.sizeTopic')}</p>
@@ -79,6 +79,20 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(33rem, 1fr));
     gap: var(--s3);
+  }
+  /* The drawing of the curve alone: a pictogram of a mark, in the same box, keeps its size. */
+  .curves :global(.plot > svg) {
+    height: 7rem;
+  }
+  /* The shared curves, marks and heat write smaller than 12 px: not here. */
+  .curves :global(:is([data-testid='marks'], .curve, .curve figcaption) :is(span, b, a, i, button)),
+  .curves :global([data-testid='partition-heat'] :is(.axis span, .r > b, .r > b a, .v, .v i, .readout, .legend, .legend figcaption, li)),
+  .curves :global([data-testid='partition-heat-said']) {
+    font-size: var(--t1);
+  }
+  /* A row of the heat holds its 12 px name. */
+  .curves :global([data-testid='partition-heat'] .hm) {
+    --rh: 12px !important;
   }
   /* One curve of a partition: wide, the note beside it narrow. */
   .curves.one {

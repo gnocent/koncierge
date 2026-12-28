@@ -40,7 +40,7 @@ func concentrationOf(g *source.Group, t *source.Topology, positions []positionOu
 		// The member of the axis is named by its client_id, or by the id of the member when it has none or shares it with another
 		// member (instances of one application often share a client.id): two members never merge into one value. "" when the
 		// partition has none.
-		p := diag.ConcentrationPart{Topic: po.Topic, Partition: int(po.Partition), Member: po.Member, Broker: -1}
+		p := diag.ConcentrationPart{Topic: po.Topic, Partition: int(po.Partition), Member: po.Member, Broker: -1, Behind: po.Behind}
 		if m, ok := members[po.Member]; ok && po.Member != "" {
 			p.Host, p.ClientRack = m.ClientHost, m.Rack
 			if m.ClientID != "" && clientIDs[m.ClientID] == 1 {
@@ -56,6 +56,8 @@ func concentrationOf(g *source.Group, t *source.Topology, positions []positionOu
 		if po.Produced != nil {
 			p.Produced, known = *po.Produced, true
 		}
+		// At a date, a speed that is missing was not measured: the axes leave it out rather than say 0.
+		p.NoProduced, p.NoRead = po.past && po.Produced == nil, po.past && po.Rate == nil
 		if po.Rate != nil {
 			p.Read = *po.Rate
 		}

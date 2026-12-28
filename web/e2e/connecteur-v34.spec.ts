@@ -1,140 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
-import { connectorConfigGroups, familyOf } from '../src/lib/connectorConfigGroups';
-import { connectorFigures } from '../src/lib/connectorSummary';
-import { connectorSankey, externalName, SANKEY_TOPICS_MAX } from '../src/lib/connectorSankey';
 import { act, login } from './helpers';
 import { measure } from './measure';
 import { openMenu } from './frame-helpers';
 
-// v34 C5.3 and C5.4: the page of one connector, at /c/:cl/connect/:connect/:connector: its band, and the identity of the Summary.
+// The page of one connector, at /c/:cl/connect/:connect/:connector.
 const pageUrl = (cl: string, connect: string, name: string, view?: string) => `/c/${encodeURIComponent(cl)}/connect/${encodeURIComponent(connect)}/${encodeURIComponent(name)}${view ? `?view=${view}` : ''}`;
-const task = (id: number, state: string) => ({ id, state });
-
-test.describe('the figures of the band of a connector', () => {
-  const sink = { type: 'sink' as const, tasks: [task(0, 'RUNNING'), task(1, 'FAILED'), task(2, 'RUNNING')], task_states: { RUNNING: 2, FAILED: 1 } };
-  const by = (c: Parameters<typeof connectorFigures>[0]) => Object.fromEntries(connectorFigures(c).map((f) => [f.id, f]));
-
-  test('a sink has six figures, a source four (no lag, no queue)', () => {
-    expect(connectorFigures(sink).map((f) => f.id)).toEqual(['tasks', 'failed', 'rate', 'lag', 'dlq', 'restart']);
-    expect(connectorFigures({ ...sink, type: 'source' }).map((f) => f.id)).toEqual(['tasks', 'failed', 'rate', 'restart']);
-  });
-  test('tasks running over the total, and the failed ones', () => {
-    const m = by(sink);
-    expect([m.tasks.value, m.tasks.of, m.tasks.niveau, m.failed.value, m.failed.niveau]).toEqual([2, 3, 'warn', 1, 'bad']);
-    const calm = by({ ...sink, tasks: [task(0, 'RUNNING')] });
-    expect([calm.tasks.niveau, calm.failed.value, calm.failed.niveau]).toEqual(['ok', 0, 'ok']);
-    expect(by({ ...sink, tasks: [] }).tasks.niveau).toBe('mute');
-  });
-  test('what the sheet does not carry is null, never 0', () => {
-    const m = by(sink);
-    expect([m.rate.value, m.restart.value, m.lag.value, m.dlq.value]).toEqual([null, null, null, null]);
-    expect(m.dlq.noQueue).toBe(true);
-  });
-  test('the lag is read only when the collection read the group; the queue only when counted', () => {
-    const read = by({ ...sink, sink: { group: 'g', read: true, at: 1, lag: 12, partitions: [], subjects: [] } });
-    expect([read.lag.value, read.lag.niveau]).toEqual([12, 'warn']);
-    const unread = by({ ...sink, sink: { group: 'g', read: false, at: 1, lag: 0, partitions: [], subjects: [] } });
-    expect(unread.lag.value).toBeNull();
-    const dlq = { topic: 'q', read: true, exists: true, in_1h: 0, in_24h: 3, hourly: [], stale: false, shared_with: [] };
-    expect([by({ ...sink, dlq }).dlq.value, by({ ...sink, dlq }).dlq.niveau]).toEqual([3, 'warn']);
-    expect(by({ ...sink, dlq: { ...dlq, stale: true } }).dlq.value).toBeNull();
-    expect(by({ ...sink, dlq: { ...dlq, in_24h: 0 } }).dlq.niveau).toBe('ok');
-  });
-});
-
-test.describe('the rate and the lag of the band, from the flows', () => {
-  const sink = { type: 'sink' as const, tasks: [], task_states: {} };
-  const by = (c: Parameters<typeof connectorFigures>[0]) => Object.fromEntries(connectorFigures(c).map((f) => [f.id, f]));
-  const flows = [
-    { topic: 'a', read: true, rate: 10, sink: { read: true, read_rate: 5, lag: 70, at: 1 } },
-    { topic: 'b', read: true, rate: 2.5, sink: { read: true, read_rate: 2, lag: 7, at: 1 } },
-    { topic: 'c', read: false },
-    { topic: 'd', read: true, rate: 4, sink: { read: false, at: 1 } },
-  ];
-  test('the rate is the sum of the topics read, the lag the sum of the groups read', () => {
-    const m = by({ ...sink, flows });
-    expect([m.rate.value, m.rate.niveau, m.lag.value, m.lag.niveau]).toEqual([16.5, 'ok', 77, 'warn']);
-    expect(by({ ...sink, type: 'source', flows }).rate.value).toBe(16.5);
-  });
-  test('no topic read: a null, never a 0', () => {
-    for (const f of [undefined, [], [{ topic: 'c', read: false }]]) {
-      const m = by({ ...sink, flows: f });
-      expect([m.rate.value, m.rate.niveau, m.lag.value]).toEqual([null, 'mute', null]);
-    }
-  });
-});
-
-test.describe('the configuration of a connector by families', () => {
-  const config = {
-    'connector.class': 'io.x.JdbcSinkConnector',
-    'tasks.max': '2',
-    'connection.url': 'jdbc:postgresql://db:5432/app',
-    'connection.password': 'hunter2',
-    'db.token': '********',
-    'vault.secret': '${vault:secret/db:pass}',
-    'key.converter': 'org.apache.kafka.connect.storage.StringConverter',
-    'value.converter.schema.registry.url': 'http://sr:8081',
-    'errors.tolerance': 'all',
-    'errors.deadletterqueue.topic.name': 'dlq',
-    transforms: 'mask',
-    'transforms.mask.type': 'x.Mask',
-    'batch.size': '100',
-  };
-  const groups = connectorConfigGroups(config);
-  const keys = (f: string) => groups.find((g) => g.family === f)?.entries.map((e) => e.key);
-  test('the families come in order, the keys sorted inside each', () => {
-    expect(groups.map((g) => g.family)).toEqual(['connection', 'conversion', 'errors', 'transforms', 'other']);
-    expect(keys('connection')).toEqual(['connection.password', 'connection.url', 'db.token', 'vault.secret']);
-    expect(keys('conversion')).toEqual(['key.converter', 'value.converter.schema.registry.url']);
-    expect(keys('errors')).toEqual(['errors.deadletterqueue.topic.name', 'errors.tolerance']);
-    expect(keys('transforms')).toEqual(['transforms', 'transforms.mask.type']);
-    expect(keys('other')).toEqual(['batch.size', 'connector.class', 'tasks.max']);
-  });
-  test('a secret is masked whatever the sheet says, a reference to a provider is shown as it is', () => {
-    const by = Object.fromEntries(groups.flatMap((g) => g.entries).map((e) => [e.key, e]));
-    expect([by['connection.password'].shown, by['connection.password'].secret]).toEqual(['********', true]);
-    expect(by['db.token'].shown).toBe('********');
-    expect([by['vault.secret'].shown, by['vault.secret'].secret, by['vault.secret'].reference]).toEqual(['${vault:secret/db:pass}', false, true]);
-    expect(JSON.stringify(groups)).not.toContain('hunter2');
-  });
-  test('empty families are left out, no setting no family', () => {
-    expect(connectorConfigGroups({ name: 'x' }).map((g) => g.family)).toEqual(['other']);
-    expect(connectorConfigGroups(undefined)).toEqual([]);
-    expect(familyOf('errors.log.enable')).toBe('errors');
-  });
-});
-
-test.describe('the sankey of a connector, as data', () => {
-  const base = { name: 'c', class: 'io.x.ElasticsearchSinkConnector' };
-  test('a source writes topics at an estimated rate; the topic without series is not measured', () => {
-    const sk = connectorSankey({ ...base, type: 'source', class: 'io.x.PostgresConnector', flows: [{ topic: 'b', read: false }, { topic: 'a', read: true, rate: 4 }, { topic: 'o', read: true, rate: 10 }] });
-    expect(sk.approx).toBe(true);
-    expect(sk.external).toBe('Postgres');
-    expect(sk.topics.map((x) => [x.name, x.rate, x.measured])).toEqual([['o', 10, true], ['a', 4, true], ['b', undefined, false]]);
-    expect(sk.connector.rate).toBe(14);
-  });
-  test('a sink reads topics at the rate of its group, a lag is a warn, no lag read is no lag', () => {
-    const sk = connectorSankey({ ...base, type: 'sink', flows: [
-      { topic: 'a', read: true, rate: 10, sink: { read: true, read_rate: 5, lag: 77, at: 1 } },
-      { topic: 'b', read: true, rate: 3, sink: { read: false, at: 1 } },
-      { topic: 'c', read: true, rate: 2, sink: { read: true, read_rate: 2, lag: 0, at: 1 } },
-    ] });
-    expect(sk.approx).toBe(false);
-    expect(sk.external).toBe('Elasticsearch');
-    expect(sk.topics.map((x) => [x.name, x.rate, x.lag, x.state])).toEqual([['a', 5, 77, 'warn'], ['c', 2, 0, 'ok'], ['b', undefined, undefined, 'ok']]);
-  });
-  test('no topic: nothing drawn, no rate; many topics: the first are drawn, the others named', () => {
-    const none = connectorSankey({ ...base, type: 'sink', flows: [] });
-    expect([none.topics.length, none.rest.length, none.connector.rate]).toEqual([0, 0, undefined]);
-    expect(connectorSankey({ ...base, type: 'sink' }).topics).toEqual([]);
-    const flows = Array.from({ length: SANKEY_TOPICS_MAX + 3 }, (_, i) => ({ topic: `t${String(i).padStart(2, '0')}`, read: false }));
-    const many = connectorSankey({ ...base, type: 'source', flows });
-    expect([many.topics.length, many.rest]).toEqual([SANKEY_TOPICS_MAX, ['t12', 't13', 't14']]);
-  });
-  test('the system outside is named by the class', () => {
-    expect([externalName('a.b.JdbcSourceConnector'), externalName('S3SinkConnector'), externalName('')]).toEqual(['Jdbc', 'S3', '']);
-  });
-});
 
 async function read(page: Page, path: string) {
   const r = await page.request.get(path);
@@ -150,22 +20,31 @@ test.describe('the page of a connector', () => {
     await expect(page.getByTestId('connector-name')).toContainText('audit-sink');
     const band = page.getByTestId('connector-sheet-band');
     await expect(band).toBeVisible();
-    for (const id of ['tasks', 'failed', 'rate', 'lag', 'dlq', 'restart']) {
-      const tile = page.getByTestId(`connector-sheet-ind-${id}`);
+    for (const id of ['tasks', 'failures', 'lag', 'rate', 'dlq']) {
+      const tile = page.getByTestId(`connector-top-${id}`);
       await expect(tile).toBeVisible();
       await expect(tile).not.toHaveText(/^\s*[\d–]+\s*$/); // never a bare value: a label comes with it
     }
     const total = api.tasks.length;
     const running = api.tasks.filter((x: { state: string }) => x.state === 'RUNNING').length;
-    await expect(page.getByTestId('connector-sheet-ind-tasks')).toContainText(`${running} / ${total}`);
-    await expect(page.getByTestId('connector-summary-class')).toHaveText(api.class);
+    await expect(page.getByTestId('connector-top-tasks')).toContainText(new RegExp(`\\b${running}\\b.*\\b${total}\\b`));
+    // While something fails, what the connector is stays folded under its name.
+    const unfold = async () => {
+      const identity = page.locator('details.identity');
+      if ((await identity.count()) && !(await identity.evaluate((d) => (d as HTMLDetailsElement).open))) await identity.locator('summary').click();
+    };
+    await unfold();
+    // The short name of the class is written, the whole of it is said in the help of the value.
+    await expect(page.getByTestId('connector-summary-class')).toHaveText(api.class.split('.').at(-1)!);
+    await expect(page.getByTestId('connector-summary-class')).toHaveAttribute('aria-description', api.class);
     await expect(page.getByTestId('connector-summary-type')).toBeVisible();
     if (api.worker) await expect(page.getByTestId('connector-summary-worker')).toHaveText(api.worker);
     await expect(page.getByTestId('connector-summary-managed')).toBeVisible();
-    // The band stays over the other panes, the identity is the Summary's.
+    // The figures and the identity stay over the other panes.
     await page.getByTestId('connector-tab-flow').click();
     await expect(page.getByTestId('connector-sheet-band')).toBeVisible();
-    await expect(page.getByTestId('connector-summary-identity')).toHaveCount(0);
+    await unfold();
+    await expect(page.getByTestId('connector-summary-class')).toBeVisible();
   });
 
   test('a connector that does not exist says so in a phrase', async ({ page }) => {
@@ -174,47 +53,29 @@ test.describe('the page of a connector', () => {
     await expect(page.getByTestId('connector-gone')).toBeVisible();
   });
 
-  test('the Summary shows the causes, the traces folded, the tasks as bars and the sink', async ({ page }) => {
+  test('the Summary shows what to do, the trace on demand, the tasks and the dead letter queue', async ({ page }) => {
     await login(page);
     const api = await read(page, '/api/v1/clusters/pilote/connect/main/audit-sink');
-    await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
-    // The tasks: one bar per task of the API, the state in a word.
-    const bars = page.getByTestId('connector-sheet-task-bar');
-    await expect(bars).toHaveCount(api.tasks.length);
+    await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'summary'));
+    // The tasks: one block per task of the API, with its state.
+    await expect(page.getByTestId('connector-task')).toHaveCount(api.tasks.length);
     for (const tk of api.tasks as { id: number; state: string }[]) {
-      const bar = page.locator(`[data-testid="connector-sheet-task-bar"][data-task="${tk.id}"]`);
-      await expect(bar).toHaveAttribute('data-state', tk.state);
-      await expect(bar.getByTestId('connector-sheet-task-state')).not.toHaveText(/^\s*[●✕❚▲]*\s*$/);
+      await expect(page.locator(`[data-testid="connector-task"][data-task="${tk.id}"]`)).toHaveAttribute('data-state', tk.state);
     }
-    // The causes of the failed task, its trace folded.
-    await expect(page.getByTestId('connector-causes')).toBeVisible();
-    await expect(page.getByTestId('cause-target').first()).toBeVisible();
-    const trace = page.getByTestId('connector-sheet-trace').first();
-    await expect(trace).toBeVisible();
-    expect(await trace.evaluate((el) => (el as HTMLDetailsElement).open)).toBe(false);
-    // A sink: its block, or the phrase.
-    const sinkBlocks = page.getByTestId('connector-dlq').or(page.getByTestId('connector-sheet-nosink'));
-    await expect(sinkBlocks.first()).toBeVisible();
-  });
-
-  test('the tasks switch to the table and back, in the address', async ({ page }) => {
-    await login(page);
-    await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
-    await expect(page.getByTestId('connector-sheet-task-bars')).toBeVisible();
-    await page.getByTestId('connector-sheet-tasks-table').click();
-    await expect(page).toHaveURL(/[?&]tasks=table/);
-    await expect(page.getByTestId('connector-task-table')).toBeVisible();
-    await expect(page.getByTestId('connector-sheet-task-bars')).toHaveCount(0);
-    await page.getByTestId('connector-sheet-tasks-bars').click();
-    await expect(page).not.toHaveURL(/tasks=/);
-    await expect(page.getByTestId('connector-sheet-task-bars')).toBeVisible();
+    // What to do about the failed task, its trace shown on demand.
+    await expect(page.getByTestId('connector-side-todo')).toContainText(/\S/);
+    await expect(page.getByTestId('connector-sheet-trace')).toHaveCount(0);
+    await page.getByTestId('connector-side-trace').click();
+    await expect(page.getByTestId('connector-sheet-trace')).toBeVisible();
+    // A sink: the figure of its dead letter queue, or that it has none.
+    await expect(page.getByTestId('connector-top-dlq')).toBeVisible();
   });
 
   // Adapted in C5.24b (intended change): the causes offer their gestures from the page now; the old panel's buttons stay absent.
   test('no button of the old panel on the page', async ({ page }) => {
     await login(page);
-    await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
-    await expect(page.getByTestId('connector-sheet-task-bars')).toBeVisible();
+    await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'summary'));
+    await expect(page.getByTestId('connector-task').first()).toBeVisible();
     for (const id of ['connector-pause', 'connector-resume', 'connector-restart']) await expect(page.getByTestId(id)).toHaveCount(0);
   });
 
@@ -225,9 +86,9 @@ test.describe('the page of a connector', () => {
     page.on('request', (r) => {
       if (r.method() !== 'GET' && r.method() !== 'HEAD' && !r.url().endsWith('/actions/plan')) writes.push(`${r.method()} ${r.url()}`);
     });
-    await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
-    await expect(page.getByTestId('connector-sheet-task-bars')).toBeVisible();
-    const first = page.getByTestId('task-restart').first();
+    await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'summary'));
+    await expect(page.getByTestId('connector-task').first()).toBeVisible();
+    const first = page.getByTestId('connector-task-restart').first();
     await expect(first).toBeVisible();
     await first.click();
     await expect(first).toHaveAttribute('aria-pressed', 'true');
@@ -237,9 +98,9 @@ test.describe('the page of a connector', () => {
   });
   test('a reader has no restart of a task', async ({ page }) => {
     await login(page, 'lecteur');
-    await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
-    await expect(page.getByTestId('connector-sheet-task-bars')).toBeVisible();
-    await expect(page.getByTestId('task-restart')).toHaveCount(0);
+    await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'summary'));
+    await expect(page.getByTestId('connector-task').first()).toBeVisible();
+    await expect(page.getByTestId('connector-task-restart')).toHaveCount(0);
   });
 });
 
@@ -252,16 +113,17 @@ test.describe('the Configuration pane of a connector', () => {
     await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
     await page.getByTestId('connector-tab-config').click();
     await expect(page).toHaveURL(/[?&]view=config/);
-    await expect(page.getByTestId('connector-config-readable')).toBeVisible();
-    await expect(page.getByTestId('connector-config-readable-value')).toHaveCount(keys.length);
-    await expect(page.getByTestId('connector-config')).toHaveCount(0);
+    await expect(page.getByTestId('connector-config-families')).toBeVisible();
+    // The two converters are said even when the workers give them: those are not keys of the connector.
+    await expect(page.locator('[data-testid="connector-config-entry"]:not(.inherited)')).toHaveCount(keys.length);
+    await expect(page.getByTestId('connector-config-raw')).toHaveCount(0);
     await page.getByTestId('connector-config-raw-view').click();
     await expect(page).toHaveURL(/[?&]config=raw/);
-    await expect(page.getByTestId('connector-config-readable')).toHaveCount(0);
-    await expect(page.locator('[data-testid="connector-config"] tr')).toHaveCount(keys.length);
+    await expect(page.getByTestId('connector-config-families')).toHaveCount(0);
+    expect(Object.keys(JSON.parse(await page.getByTestId('connector-config-raw').locator('pre').innerText()))).toHaveLength(keys.length);
     await page.getByTestId('connector-config-readable-view').click();
     await expect(page).not.toHaveURL(/config=raw/);
-    await expect(page.getByTestId('connector-config-readable')).toBeVisible();
+    await expect(page.getByTestId('connector-config-families')).toBeVisible();
   });
   test('the foot of the settings names the version of Connect, who manages it and when it was read', async ({ page }) => {
     await login(page);
@@ -273,117 +135,92 @@ test.describe('the Configuration pane of a connector', () => {
   });
 });
 
-test.describe('the positions of a connector, in the Configuration pane', () => {
-  test('a sink: one bar per partition read, and the table in the address', async ({ page }) => {
+test.describe('the positions of a sink, in the Summary', () => {
+  test('one bar per partition read, which says its position, its end and its lag', async ({ page }) => {
     await login(page);
     const api = await read(page, '/api/v1/clusters/pilote/connect/main/audit-sink');
-    await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'config'));
-    await expect(page.getByTestId('connector-positions')).toBeVisible();
+    await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'summary'));
+    await expect(page.getByTestId('connector-summary')).toBeVisible();
     const parts = api.sink?.read ? api.sink.partitions.length : 0;
     if (parts > 0) {
       await expect(page.getByTestId('connector-offsets-bar')).toHaveCount(parts);
-      // never a bare value: each bar says its partition, its position, its end and its lag
       await expect(page.getByTestId('connector-offsets-bar').first()).toHaveAttribute('aria-label', /position.*(sur|of).*(retard|lag)/);
-      await page.getByTestId('connector-offsets-table-view').click();
-      await expect(page).toHaveURL(/[?&]offsets=table/);
-      await expect(page.getByTestId('connector-offsets-row')).toHaveCount(parts);
-      await page.getByTestId('connector-offsets-bars-view').click();
-      await expect(page).not.toHaveURL(/offsets=table/);
     } else {
       await expect(page.getByTestId('connector-offsets-bar')).toHaveCount(0);
-      await expect(page.getByTestId('connector-offsets').locator('p')).not.toHaveCount(0);
+      await expect(page.getByTestId('connector-offsets-unread').or(page.getByTestId('connector-offsets-none'))).toBeVisible();
     }
-    // the positions sit above the foot of the settings
-    const [pos, foot] = [await page.getByTestId('connector-positions').boundingBox(), await page.getByTestId('connector-config-foot').boundingBox()];
-    expect(pos!.y).toBeLessThan(foot!.y);
   });
 });
 
 test.describe('the Activity pane of a connector', () => {
-  test('opens on the frise, the journal is the last view and is held in the address', async ({ page }) => {
+  test('opens on the drawing, the table is the other view and is held in the address', async ({ page }) => {
     await login(page);
-    await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'history'));
+    await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
     await expect(page.getByTestId('connector-history')).toHaveAttribute('data-view', 'frise');
-    await expect(page.getByTestId('connector-timeline')).toBeVisible();
+    await expect(page.getByTestId('connector-activity')).toBeVisible();
     await expect(page.getByTestId('connector-journal')).toHaveCount(0);
-    const views = page.getByTestId('connector-history').locator('[data-testid^="connector-activity-"][data-testid$="-view"]');
-    await expect(views).toHaveCount(2);
-    await expect(views.last()).toHaveAttribute('data-testid', 'connector-activity-journal-view');
     await page.getByTestId('connector-activity-journal-view').click();
-    await expect(page).toHaveURL(/[?&]activity=journal/);
+    await expect(page).toHaveURL(/[?&]form=table/);
     await expect(page.getByTestId('connector-journal')).toBeVisible();
-    await expect(page.getByTestId('connector-timeline')).toHaveCount(0);
+    await expect(page.getByTestId('connector-activity')).toHaveCount(0);
     await page.getByTestId('connector-activity-frise-view').click();
-    await expect(page).not.toHaveURL(/activity=journal/);
-    await expect(page.getByTestId('connector-timeline')).toBeVisible();
+    await expect(page).not.toHaveURL(/form=table/);
+    await expect(page.getByTestId('connector-activity')).toBeVisible();
   });
-  test('the period is told, and the curve of the states sits under the frise', async ({ page }) => {
+  test('the period is told, and what waits for a sink shares the axis of its tasks', async ({ page }) => {
     await login(page);
-    await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'history'));
-    await expect(page.getByTestId('history-window')).toBeVisible();
-    // a sink with a group has the curve of its lag; a connector with none says why instead of drawing nothing
-    await expect(page.getByTestId('connector-timeline').locator('[data-testid^="curve"], [data-testid="connector-curve-none"]').first()).toBeVisible();
+    await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
+    // The period is that of the foot; the drawing ends on the present.
+    await expect(page.getByTestId('time-band')).toBeVisible();
+    await expect(page.getByTestId('connector-activity')).toContainText('maintenant');
+    await expect(page.getByTestId('connector-activity-lag')).toBeVisible();
   });
 });
 
 test.describe('the Flow pane of a connector', () => {
-  test('opens on the sankey, one node per topic of the API, then the table, in the address', async ({ page }) => {
+  test('opens on the drawing, a node for the topic of the API and its sheet, then the table, in the address', async ({ page }) => {
     await login(page);
     const api = await read(page, '/api/v1/clusters/pilote/connect/main/audit-sink');
     await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'flow'));
-    const drawn = Math.min(api.flows.length, 12);
     expect(api.flows.length).toBeGreaterThan(0);
-    await expect(page.getByTestId('connector-sankey')).toHaveAttribute('data-type', api.type);
-    await expect(page.getByTestId('connector-sankey-topic')).toHaveCount(drawn);
-    await expect(page.getByTestId('connector-sankey-connector')).toContainText('audit-sink');
+    const flow = page.getByTestId('connector-flow');
+    await expect(flow.getByTestId('connector-flow-node')).toHaveCount(Math.min(api.flows.length, 12));
     await expect(page.getByTestId('connector-topics')).toHaveCount(0);
-    // A topic without series is dashed and said, never a bare dash.
-    for (const f of api.flows.slice(0, drawn) as { topic: string; read: boolean }[]) {
-      const node = page.locator(`[data-testid="connector-sankey-topic"][data-node="${f.topic}"]`);
-      await expect(node).toHaveAttribute('data-measured', String(f.read));
-      if (!f.read) await expect(node).toContainText(/\S/);
-    }
+    // Each topic of the API is a node; a sink whose own group was read has its first topic on the right without a click.
+    for (const f of api.flows.slice(0, 12) as { topic: string }[]) await expect(flow.getByRole('button', { name: f.topic, exact: true })).toBeVisible();
+    const own = (api.flows as { readers?: { own?: boolean }[] }[]).some((f) => f.readers?.some((r) => r.own));
+    if (own) await expect(page.getByTestId('connector-node-sheet')).toHaveAttribute('data-node', /.+/);
+    else await expect(page.getByTestId('connector-node-sheet')).toHaveCount(0);
     await page.getByTestId('connector-flow-table-view').click();
     await expect(page).toHaveURL(/[?&]flow=table/);
-    await expect(page.getByTestId('connector-sankey')).toHaveCount(0);
-    await expect(page.getByTestId('connector-topic')).toHaveCount(api.all_topics.length);
+    await expect(page.getByTestId('connector-flow-node')).toHaveCount(0);
+    for (const t of api.all_topics as string[]) await expect(flow.locator('tbody')).toContainText(t);
     await page.getByTestId('connector-flow-sankey-view').click();
     await expect(page).not.toHaveURL(/flow=/);
-    await expect(page.getByTestId('connector-sankey')).toBeVisible();
+    await expect(flow.getByTestId('connector-flow-node').first()).toBeVisible();
   });
 
   test('a click on a topic opens its sheet on the right, in the address, with the shortcuts', async ({ page }) => {
     await login(page);
     const api = await read(page, '/api/v1/clusters/pilote/connect/main/audit-sink');
     await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'flow'));
-    const first = page.getByTestId('connector-sankey-topic').first();
-    const name = (await first.getAttribute('data-node')) as string;
-    await first.getByTestId('connector-sankey-pick').click();
+    const name: string = api.flows[0].topic;
+    const node = page.getByTestId('connector-flow').getByRole('button', { name, exact: true });
+    await node.click();
     await expect(page).toHaveURL(/[?&]node=/);
+    await expect(node).toHaveAttribute('aria-pressed', 'true');
     const sheet = page.getByTestId('connector-node-sheet');
     await expect(sheet).toHaveAttribute('data-node', name);
     await expect(page.getByTestId('connector-node-rate')).toContainText(/\S/);
-    await openMenu(sheet);
-    await expect(page.getByTestId('connector-node-topic')).toHaveAttribute('href', new RegExp(`/t/${encodeURIComponent(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
-    await expect(page.getByTestId('connector-node-messages')).toHaveAttribute('href', /\/messages\?.*topic=/);
-    await expect(page.getByTestId('connector-node-topic-icon')).toBeVisible();
-    if (api.group) await expect(page.getByTestId('connector-node-group')).toHaveAttribute('href', /\/g\//);
-    else await expect(page.getByTestId('connector-node-group')).toHaveCount(0); // a group the cluster does not have gets no link (ddd6e7bf)
-    await first.getByTestId('connector-sankey-pick').click();
-    await expect(sheet).toHaveCount(0);
+    // The ways out are links of the column, no menu.
+    await expect(sheet.locator('[role="menu"]')).toHaveCount(0);
+    await expect(sheet.getByTestId('connector-node-topic')).toHaveAttribute('href', new RegExp(`/t/${encodeURIComponent(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    await expect(sheet.getByTestId('connector-node-messages')).toHaveAttribute('href', /\/messages\?.*topic=/);
+    // The group of the connector is said by the box at the foot of the column, not by the sheet of a topic.
+    if (api.group) await expect(page.getByTestId('connector-side-group')).toHaveAttribute('href', /\/g\//);
+    else await expect(page.getByTestId('connector-side-group')).toHaveCount(0); // a group the cluster does not have gets no link (ddd6e7bf)
+    await page.keyboard.press('Escape');
     await expect(page).not.toHaveURL(/node=/);
-  });
-
-  test('the menu of the detail of a topic is closed by default and holds its entries once opened', async ({ page }) => {
-    await login(page);
-    await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'flow'));
-    await page.getByTestId('connector-sankey-topic').first().getByTestId('connector-sankey-pick').click();
-    const sheet = page.getByTestId('connector-node-sheet');
-    await expect(sheet).toBeVisible();
-    await expect(sheet.locator('[role="menu"]')).toBeHidden();
-    await expect(sheet.getByTestId('connector-node-topic')).toBeHidden();
-    await openMenu(sheet);
-    await expect(sheet.locator('[role="menu"]').getByTestId('connector-node-topic')).toBeVisible();
   });
 });
 
@@ -392,19 +229,19 @@ test.describe('the Flow pane of a connector', () => {
 const activity = (name: string, extra = '', win = '15d') => `/c/histoire/connect/main/${name}?view=history&win=${win}${extra}`;
 
 test.describe('the Activity pane of a connector', () => {
-  test('the map of recurrences is a block of the pane, and says that it keeps its 13 weeks', async ({ page }) => {
+  test('the recurrences are an axis of the pane, over 13 weeks', async ({ page }) => {
     await login(page);
     await page.goto(activity('audit-sink'));
-    await expect(page.getByTestId('connector-recurrence')).toBeVisible();
-    await expect(page.getByTestId('recurrence-fixed')).toBeVisible();
-    await page.getByTestId('connector-activity-journal-view').click();
-    await expect(page.getByTestId('connector-recurrence')).toBeVisible();
+    await expect(page.getByTestId('connector-activity-habit')).toContainText('13');
+    await page.getByTestId('connector-activity-habit').click();
+    await expect(page).toHaveURL(/[?&]by=habit/);
+    await expect(page.getByTestId('connector-habit')).toBeVisible();
   });
 
-  test('a click on a mark of the frise opens its detail on the right and stays on the frise; a click in the journal does the same', async ({ page }) => {
+  test('a click on a gesture of the drawing opens its detail on the right and stays on the drawing; a click in the table does the same', async ({ page }) => {
     await login(page);
     await page.goto(activity('orders-source'));
-    await page.getByTestId('timeline-mark').first().click();
+    await page.getByTestId('connector-activity-gesture').first().click();
     await expect(page).toHaveURL(/[?&]event=/);
     await expect(page.getByTestId('connector-history')).toHaveAttribute('data-view', 'frise');
     const sheet = page.getByTestId('connector-event-sheet');
@@ -414,7 +251,7 @@ test.describe('the Activity pane of a connector', () => {
     await expect(sheet).toHaveCount(0);
     await expect(page).not.toHaveURL(/event=/);
     await page.getByTestId('connector-activity-journal-view').click();
-    await page.getByTestId('journal-open').first().click();
+    await page.getByTestId('journal-line').first().click();
     await expect(sheet).toBeVisible();
     await expect(page.getByTestId('connector-history')).toHaveAttribute('data-view', 'journal');
     // The event is read in the address: a reload shows the same sheet.
@@ -425,9 +262,8 @@ test.describe('the Activity pane of a connector', () => {
 
   test('the detail of a failure folds its trace, and names its task with the shortcuts', async ({ page }) => {
     await login(page);
-    await page.goto(activity('audit-sink', '&activity=journal'));
-    const failed = page.locator('[data-testid="journal-line"][data-type="connector.failed"]').first();
-    await failed.getByTestId('journal-open').click();
+    await page.goto(activity('audit-sink', '&form=table'));
+    await page.locator('[data-testid="journal-line"][data-type="connector.failed"]').first().click();
     const trace = page.getByTestId('connector-event-trace');
     await expect(trace).toBeVisible();
     await expect(trace).not.toHaveAttribute('open', '');
@@ -437,15 +273,15 @@ test.describe('the Activity pane of a connector', () => {
     await expect(page.getByTestId('connector-event-task')).toHaveAttribute('href', /\/connect\/main\/audit-sink/);
   });
 
-  test('the frise follows the date and the period of the address, with no real clock', async ({ page }) => {
+  test('the drawing follows the date and the period of the address, with no real clock', async ({ page }) => {
     await login(page);
     const at = 1_765_000_000_000;
     await page.goto(activity('audit-sink', `&at=${at}`, '24h'));
-    const timeline = page.getByTestId('connector-timeline');
+    const timeline = page.getByTestId('connector-history');
     await expect(timeline).toHaveAttribute('data-to', String(at));
     await expect(timeline).toHaveAttribute('data-from', String(at - 86_400_000));
     await page.goto(activity('audit-sink', `&at=${at}`, '7d'));
-    await expect(page.getByTestId('connector-timeline')).toHaveAttribute('data-from', String(at - 7 * 86_400_000));
+    await expect(page.getByTestId('connector-history')).toHaveAttribute('data-from', String(at - 7 * 86_400_000));
   });
 });
 
@@ -463,10 +299,11 @@ test.describe('the actions of a connector', () => {
     expect(all).toContain('connector-action-restart');
     expect(all).toContain('connector-action-stop');
     expect(all).toContain('connector-action-edit');
-    expect(all).toContain('connector-action-offsets');
+    // The positions are offered for a source only: a sink has its consumer group.
+    expect(all).not.toContain('connector-action-offsets');
     expect(all).toContain('connector-action-delete');
     expect(all.filter((i) => i === 'connector-action-pause' || i === 'connector-action-resume')).toHaveLength(1);
-    expect(all).toHaveLength(6);
+    expect(all).toHaveLength(5);
     await expect(page.getByTestId('actions-past')).toHaveCount(0);
     await expect(page.getByTestId('connect-readonly')).toHaveCount(0);
     const writes: string[] = [];
@@ -561,16 +398,13 @@ test.describe('the gestures of a connector, from its page', () => {
     await page.getByTestId('connect-offsets-way-edit').click();
     await expect(page.getByTestId('offsets-edit-json').first()).toHaveValue('{"position":3}');
   });
-  test('the offsets of a stopped sink are greyed, and say where they go: the group', async ({ page }) => {
+  test('a stopped sink has no form of offsets, and says where they are: the group', async ({ page }) => {
     await page.route((url) => url.pathname === '/api/v1/clusters/pilote/connect/main/warehouse-sink', stopped('warehouse-sink'));
     await login(page);
     await page.goto(warehouse());
-    const off = page.getByTestId('connector-action-offsets');
-    await expect(off).toHaveAttribute('aria-disabled', 'true');
-    await off.click({ force: true });
-    await expect(page.getByTestId('action-panel')).toHaveCount(0);
-    await off.hover();
-    await expect(page.getByRole('tooltip')).toContainText('positions de son consumer group');
+    await expect(page.getByTestId('connector-name')).toHaveAttribute('data-state', 'STOPPED');
+    await expect(page.getByTestId('connector-action-offsets')).toHaveCount(0);
+    await expect(page.getByTestId('connector-side-group')).toHaveAttribute('href', /\/g\/connect-warehouse-sink/);
   });
 
   test('a reader has no form, even with an address that asks for a gesture', async ({ page }) => {
@@ -675,7 +509,7 @@ test.describe('the connector page: who drives it, and its removal', () => {
       await page.getByTestId('action-confirm').click();
       await expect.poll(() => new URL(page.url()).pathname).toBe('/c/atelier/connect');
       await expect.poll(() => new URL(page.url()).searchParams.get('win')).toBe('7d');
-      await expect(page.locator(`[data-testid="connector-row"][data-connector="${name}"]`)).toHaveCount(0);
+      await expect(page.locator(`[data-testid="connect-row"][data-connector="${name}"]`)).toHaveCount(0);
       expect((await page.request.get(`/api/v1/clusters/atelier/connect/main/${name}`)).status()).toBe(404);
     } finally {
       if ((await page.request.get(`/api/v1/clusters/atelier/connect/main/${name}`)).ok()) {
@@ -687,46 +521,44 @@ test.describe('the connector page: who drives it, and its removal', () => {
 
 // v34 C5.34: the criteria of the sheet: the four panes, S-6 for a source and a sink, the first screen at 1440 x 900, the cases that bend it, the summary on the list.
 test.describe('the criteria of the sheet of a connector (C5)', () => {
-  test('four panes, Summary first, each one reached by its tab and held in the address', async ({ page }) => {
+  test('four panes, Activity first, each one reached by its tab and held in the address', async ({ page }) => {
     await login(page);
     await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
     const tabs = page.locator('[data-testid^="connector-tab-"]');
     await expect(tabs).toHaveCount(4);
-    await expect(page.getByTestId('connector-pane-summary')).toBeVisible();
-    for (const [id, view] of [['flow', 'flow'], ['config', 'config'], ['history', 'history']] as const) {
+    await expect(page.getByTestId('connector-pane-history')).toBeVisible();
+    for (const [id, view] of [['summary', 'summary'], ['flow', 'flow'], ['config', 'config'], ['history', null]] as const) {
       await page.getByTestId(`connector-tab-${id}`).click();
       await expect(page.getByTestId(`connector-pane-${id}`)).toBeVisible();
       await expect.poll(() => new URL(page.url()).searchParams.get('view')).toBe(view);
     }
   });
 
-  test('S-6: a source draws connector then topics, a sink topics then connector, and neither is empty', async ({ page }) => {
+  test('S-6: a source and a sink each draw their topics, and neither is empty', async ({ page }) => {
     await login(page);
     for (const [name, type] of [['orders-source', 'source'], ['audit-sink', 'sink']] as const) {
       const api = await read(page, `/api/v1/clusters/pilote/connect/main/${name}`);
       expect(api.type).toBe(type);
       await page.goto(pageUrl('pilote', 'main', name, 'flow'));
-      const sk = page.getByTestId('connector-sankey');
-      await expect(sk).toHaveAttribute('data-type', type);
-      await expect(page.getByTestId('connector-sankey-connector')).toContainText(name);
-      await expect(page.getByTestId('connector-sankey-topic').first()).toBeVisible();
-      await expect(page.getByTestId('connector-sankey-link').first()).toBeAttached();
-      await expect(page.getByTestId('connector-sankey-empty')).toHaveCount(0);
+      const flow = page.getByTestId('connector-flow');
+      await expect(flow.getByRole('button', { name: api.flows[0].topic, exact: true })).toBeVisible();
+      await expect(flow).toContainText(name);
+      await expect(page.getByTestId('connector-no-topics')).toHaveCount(0);
     }
   });
 
-  test('1440 x 900: the first screen has its band and its tasks, and 35 commands at most', async ({ page }) => {
+  test('1440 x 900: the first screen has its figures and its tasks, and 35 commands at most', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await login(page);
     const t0 = Date.now();
     await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
     await expect(page.getByTestId('connector-sheet-band')).toBeVisible();
-    await expect(page.getByTestId('connector-sheet-task-bar').first()).toBeVisible();
+    await expect(page.getByTestId('connector-activity-lane').first()).toBeVisible();
     measure('connector sheet first screen', Date.now() - t0, 10_000);
     const n = await page
       .getByTestId('screen')
       .locator('button:visible, a:visible, input:visible, select:visible')
-      .evaluateAll((els) => els.filter((e) => !e.closest('tbody, [data-testid="connector-sankey"], [data-testid="menu-band"], [data-testid="side-panel"]') && e.getBoundingClientRect().top < 900).length);
+      .evaluateAll((els) => els.filter((e) => !e.closest('tbody, [data-testid="connector-flow"], [data-testid="menu-band"], [data-testid="side-panel"]') && e.getBoundingClientRect().top < 900).length);
     expect(n, 'visible commands').toBeGreaterThan(0);
     expect(n, 'visible commands').toBeLessThanOrEqual(35);
   });
@@ -747,7 +579,7 @@ test.describe('the criteria of the sheet of a connector (C5)', () => {
     }
   });
 
-  test('a connector with no topic draws no sankey but says so, and the page holds', async ({ page }) => {
+  test('a connector with no topic draws nothing but says so, and the page holds', async ({ page }) => {
     await login(page);
     await page.route((url) => url.pathname === '/api/v1/clusters/pilote/connect/main/audit-sink', async (route) => {
       const res = await route.fetch();
@@ -756,8 +588,8 @@ test.describe('the criteria of the sheet of a connector (C5)', () => {
     });
     await page.goto(pageUrl('pilote', 'main', 'audit-sink', 'flow'));
     await expect(page.getByTestId('connector-name')).toContainText('audit-sink');
-    await expect(page.getByTestId('connector-sankey-topic')).toHaveCount(0);
-    await expect(page.getByTestId('connector-sankey-empty')).toBeVisible();
+    await expect(page.getByTestId('connector-flow-node')).toHaveCount(0);
+    await expect(page.getByTestId('connector-no-topics')).toBeVisible();
   });
 
   test('a Connect that does not answer says so, and the sheet shows the last reading', async ({ page }) => {
@@ -771,7 +603,7 @@ test.describe('the criteria of the sheet of a connector (C5)', () => {
     await page.goto(pageUrl('pilote', 'main', 'audit-sink'));
     await expect(page.getByTestId('connect-down')).toHaveAttribute('data-reason', 'unreachable');
     await expect(page.getByTestId('connector-name')).toContainText('audit-sink');
-    await expect(page.getByTestId('connector-pane-summary')).toHaveAttribute('data-ready', 'silent');
+    await expect(page.getByTestId('connector-pane-history')).toHaveAttribute('data-ready', 'silent');
   });
 
   test('a past date: the four panes still open, and the page sends no request that writes', async ({ page }) => {
@@ -780,7 +612,7 @@ test.describe('the criteria of the sheet of a connector (C5)', () => {
     page.on('request', (r) => {
       if (r.method() !== 'GET' && r.method() !== 'HEAD') writes.push(`${r.method()} ${r.url()}`);
     });
-    for (const view of ['', 'flow', 'config', 'history']) {
+    for (const view of ['', 'summary', 'flow', 'config']) {
       await page.goto(`${pageUrl('pilote', 'main', 'audit-sink', view || undefined)}${view ? '&' : '?'}at=1765000000000`);
       await expect(page.getByTestId('connector-name')).toContainText('audit-sink');
       await expect(page.getByTestId('actions-past')).toBeVisible();
@@ -791,8 +623,8 @@ test.describe('the criteria of the sheet of a connector (C5)', () => {
   test('the list shows the summary on the right: a click puts peek= in the address, the list stays, the link opens the sheet', async ({ page }) => {
     await login(page);
     await page.goto('/c/pilote/connect?as=table');
-    const row = page.locator('[data-testid="connector-row"][data-connector="audit-sink"]');
-    await row.getByTestId('connector-open').click();
+    const row = page.locator('[data-testid="connect-row"][data-connector="audit-sink"]');
+    await row.click();
     await expect.poll(() => new URL(page.url()).searchParams.get('peek')).toBe('audit-sink');
     await expect(page.getByTestId('connector-side-name')).toHaveText('audit-sink');
     await expect(row).toBeVisible();
@@ -821,8 +653,8 @@ test.describe('the criteria of the sheet of a connector (C5)', () => {
   test('the summary links keep the date and the window of the address', async ({ page }) => {
     await login(page);
     await page.goto('/c/pilote/connect?as=table&win=7d');
-    const row = page.locator('[data-testid="connector-row"][data-connector="audit-sink"]');
-    await row.getByTestId('connector-open').click();
+    const row = page.locator('[data-testid="connect-row"][data-connector="audit-sink"]');
+    await row.click();
     await expect.poll(() => new URL(page.url()).searchParams.get('peek')).toBe('audit-sink');
     expect(new URL(page.url()).searchParams.get('win')).toBe('7d');
     expect(new URL(page.url()).searchParams.get('as')).toBe('table');
@@ -858,9 +690,9 @@ test.describe('the header of the sheet of a connector', () => {
       expect(m.title.scroll).toBeLessThanOrEqual(m.title.client);
       const order = [m.boxes.zoom, m.boxes.title, m.boxes.pill, m.boxes.bar];
       for (let i = 0; i + 1 < order.length; i++) expect(order[i].right, `box ${i} against box ${i + 1}`).toBeLessThanOrEqual(order[i + 1].left + 0.5);
-      // The sentence of the state is the Summary's; the pill carries a short word.
+      // The sentence of the state is the verdict of the figures; the pill carries a short word.
       expect((await page.getByTestId('state-pill').innerText()).length).toBeLessThan(30);
-      await expect(page.getByTestId('summary-state')).toBeVisible();
+      await expect(page.getByTestId('connector-sheet-band')).toBeVisible();
     });
   }
 });

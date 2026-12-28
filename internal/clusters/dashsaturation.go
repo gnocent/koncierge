@@ -104,9 +104,11 @@ func (h *handlers) saturationData(ctx context.Context, c *Cluster, b dashboard.B
 		if _, ok := rackOf[it.Name]; it.Scope != scopeBroker || !ok {
 			continue
 		}
-		o := dataObject{Name: it.Name, Status: it.Status, DaysLeft: it.DaysLeft, FullAt: it.FullAt}
+		o := dataObject{Name: it.Name, Status: it.Status}
 		if it.Status == diag.StateFull {
-			o.setShare(it.level)
+			days := it.fullDays()
+			o.DaysLeft, o.FullAt = &days, it.FullOn
+			o.setShare(*it.Used)
 		} else if s, ok := now[it.Name]; ok {
 			o.setShare(s)
 		}
@@ -169,7 +171,7 @@ func (h *handlers) saturationHosts(ctx context.Context, c *Cluster, want map[str
 	type fs struct{ host, mount string }
 	now := map[fs]float64{}
 	for _, ha := range c.coll.Agents().Hosts {
-		if !want[ha.Name] {
+		if !want[ha.Name] || !presentValue(ha.OK, ha.ValuesAt, c.clk.Now().UnixMilli()) {
 			continue
 		}
 		for k, v := range ha.Values {
@@ -184,9 +186,11 @@ func (h *handlers) saturationHosts(ctx context.Context, c *Cluster, want map[str
 		if it.Scope != scopeHost || !want[it.Name] {
 			continue
 		}
-		o := dataObject{Name: it.Name, Item: it.Item, Status: it.Status, DaysLeft: it.DaysLeft, FullAt: it.FullAt}
+		o := dataObject{Name: it.Name, Item: it.Item, Status: it.Status}
 		if it.Status == diag.StateFull {
-			o.setShare(it.level)
+			days := it.fullDays()
+			o.DaysLeft, o.FullAt = &days, it.FullOn
+			o.setShare(*it.Used)
 		} else if s, ok := now[fs{it.Name, it.Item}]; ok {
 			o.setShare(s)
 		}
@@ -209,6 +213,7 @@ func (h *handlers) saturationHosts(ctx context.Context, c *Cluster, want map[str
 // saturationGroups answers the object group: a row per group of the selection whose retention reaches what it has not read,
 // the ones already lost first, then the least time left. A group with nothing waiting, a compacted topic or one that is kept
 // for ever has no row and is calm; a retention whose age is not known yet is insufficient_history. The selection is never "all".
+// A group nobody has read for days is asked for by its name here: what the retention takes from it is lost all the same.
 func (h *handlers) saturationGroups(ctx context.Context, c *Cluster, snap collector.Snapshot, b dashboard.Block, want map[string]bool, out blockData) (blockData, error) {
 	if b.Select.Mode == "all" {
 		return out, nil
@@ -220,6 +225,7 @@ func (h *handlers) saturationGroups(ctx context.Context, c *Cluster, snap collec
 	lags := map[string][]diag.GroupLag{}
 	for _, l := range in.Lags {
 		if want[l.Group] {
+			l.Abandoned = false
 			lags[l.Group] = append(lags[l.Group], l)
 		}
 	}

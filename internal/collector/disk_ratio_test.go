@@ -26,10 +26,8 @@ func TestTheDiskShareOfABrokerIsThatOfItsFullestLogDir(t *testing.T) {
 	if _, v, ok := r.coll.aggBrokerDiskRatio.Last("1"); !ok || v != 923 {
 		t.Errorf("broker 1: %d, want 923 thousandths", v)
 	}
-	if _, v, ok := r.coll.aggBrokerDiskRatio.Last("2"); !ok || v != 750 {
-		t.Errorf("broker 2, one directory read: %d, want 750", v)
-	}
-	for _, id := range []string{"3", "4"} {
+	// A directory missing makes the sum of the others a floor: no point rather than a broker that seems to shrink.
+	for _, id := range []string{"2", "3", "4"} {
 		if _, v, ok := r.coll.aggBrokerDiskRatio.Last(id); ok {
 			t.Errorf("broker %s says nothing of its disk, not %d", id, v)
 		}
@@ -55,5 +53,17 @@ func TestTheDiskShareOfABrokerIsKept(t *testing.T) {
 	}
 	if pts := b.Points(start.Unix()-3600, start.Unix()+3600); len(pts) != 1 || pts[0].V != 920 {
 		t.Errorf("after a restart: %+v", pts)
+	}
+}
+
+// Two directories on one disk are one disk: the bytes used are counted once, and a directory that fails leaves no point.
+func TestTwoLogDirsOnOneDiskCountOnce(t *testing.T) {
+	r := newRig(t)
+	r.coll.feedTopology(&source.Topology{At: start.UnixMilli(),
+		Brokers: []source.Broker{{ID: 1}},
+		LogDirs: []source.LogDir{{Broker: 1, Dir: "/a", Total: 1000, Usable: 400}, {Broker: 1, Dir: "/b", Total: 1000, Usable: 400}},
+	})
+	if _, used, ok := r.coll.aggBrokerDisk.Last("1"); !ok || used != 600 {
+		t.Errorf("bytes used by a broker with two directories on one disk: %d, want 600", used)
 	}
 }

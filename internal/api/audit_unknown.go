@@ -27,7 +27,7 @@ func (s *Server) unexplainedChanges(ctx context.Context, req AuditChangeRequest)
 			}
 		}
 		for _, c := range p.Changes {
-			if c.Gesture != 0 {
+			if c.Gesture != 0 || c.Job != 0 {
 				continue
 			}
 			out.Changes = append(out.Changes, c)

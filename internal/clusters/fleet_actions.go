@@ -41,11 +41,11 @@ type FleetAction struct {
 	ClusterName string `json:"cluster_name"`
 	Environment string `json:"environment"`
 	Priority    int    `json:"priority"`
-	// Level is the rank of the line among the others of its environment: severe, upcoming (a risk to come), warn, info.
+	// Level is what the line says of itself: severe, upcoming (a risk to come), warn, info.
 	Level string `json:"level"`
 	// Unseen says that the line is about the cluster, which cannot be seen: it leads to the cluster, not to an object. Only
-	// a cluster that is unreachable or did not start comes before the problems of the others (isBlind); one that was never
-	// joined is a low line like another.
+	// a cluster that is unreachable or did not start comes before the problems of its environment (isBlind); one that was
+	// never joined is a medium line like another.
 	Unseen bool `json:"unseen,omitempty"`
 	// Critical says that an object of the problem carries the mark "critical" (the first fifty of them are looked at).
 	Critical bool `json:"critical,omitempty"`
@@ -54,8 +54,8 @@ type FleetAction struct {
 	diag.Issue
 }
 
-// levelRank orders the levels.
-var levelRank = map[string]int{LevelSevere: 0, LevelUpcoming: 1, LevelWarn: 2, LevelInfo: 3}
+// severityRank orders the severities.
+var severityRank = map[string]int{diag.Severe: 0, diag.Warn: 1, diag.Info: 2}
 
 // levelOf is the level of a line of the memo.
 func levelOf(fi FleetIssue) string {
@@ -116,8 +116,8 @@ func actionsOf(ctx context.Context, st *store.Store, e fleetEntry) []FleetAction
 		}
 		return []FleetAction{base}
 	case StateNever:
-		base.Level, base.Unseen = LevelInfo, true
-		base.Issue = diag.Issue{ID: "state:never", Kind: KindClusterNever, Severity: diag.Info, Subject: it.Error, Since: it.AttemptAt, Total: 1}
+		base.Level, base.Unseen = LevelWarn, true
+		base.Issue = diag.Issue{ID: "state:never", Kind: KindClusterNever, Severity: diag.Warn, Subject: it.Error, Since: it.AttemptAt, Total: 1}
 		return []FleetAction{base}
 	case StateOK:
 	default:
@@ -155,13 +155,14 @@ func actionsOf(ctx context.Context, st *store.Store, e fleetEntry) []FleetAction
 
 // isBlind says that the line is the one of a cluster that cannot be seen and that Koncierge has lost (unreachable, or
 // not started): what is wrong there is not known, so it comes before what is known elsewhere. A cluster that was never
-// joined is not: nothing was ever read of it, and its line (low) takes its level.
+// joined is not: nothing was ever read of it, and its line (medium) takes its rank.
 func isBlind(a FleetAction) bool {
 	return a.Kind == KindClusterUnreachable || a.Kind == KindClusterFailed
 }
 
-// sortActions puts the lines in the order of the screen: the environment, then the clusters that cannot be seen (blind),
-// the marked objects, the level (high, to come, medium, low), then the cluster and the problem.
+// sortActions puts the lines in the order of the screen: the high ones of all environments first, a deadline to come
+// included, then the environment, the clusters that cannot be seen (blind), the marked objects, the severity, the
+// problem before the risk, then the cluster and the problem.
 func sortActions(list []FleetAction) {
 	flag := func(a, b bool) int { // true first
 		switch {
@@ -173,8 +174,9 @@ func sortActions(list []FleetAction) {
 		return 1
 	}
 	slices.SortStableFunc(list, func(a, b FleetAction) int {
-		return cmp.Or(cmp.Compare(a.Priority, b.Priority), flag(isBlind(a), isBlind(b)), flag(a.Critical, b.Critical),
-			cmp.Compare(levelRank[a.Level], levelRank[b.Level]), cmp.Compare(a.Cluster, b.Cluster), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(flag(a.Severity == diag.Severe, b.Severity == diag.Severe), cmp.Compare(a.Priority, b.Priority),
+			flag(isBlind(a), isBlind(b)), flag(a.Critical, b.Critical), cmp.Compare(severityRank[a.Severity], severityRank[b.Severity]),
+			flag(a.Level != LevelUpcoming, b.Level != LevelUpcoming), cmp.Compare(a.Cluster, b.Cluster), cmp.Compare(a.ID, b.ID))
 	})
 }
 

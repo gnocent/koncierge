@@ -87,7 +87,8 @@ func TestAGestureTakenInPartOrUnknownSaysItsPlanIsFinished(t *testing.T) {
 		status1, first := r.executeWith(body, p)
 		status2, second := r.executeWith(body, p)
 		a1, a2 := answerOf(t, first), answerOf(t, second)
-		if status1 != 200 || status2 != 200 || a1["plan_finished"] != true || a1["replayed"] != false || a2["plan_finished"] != true || a2["replayed"] != true || a1["warning"] == nil || a2["warning"] == nil {
+		if status1 != 200 || status2 != 200 || a1["plan_finished"] != true || a1["replayed"] != false || a2["plan_finished"] != true || a2["replayed"] != true || a1["warning"] == nil || a2["warning"] == nil ||
+			a1["audit_id"] == nil || a2["audit_id"] != a1["audit_id"] {
 			t.Errorf("%d %s then %d %s", status1, first, status2, second)
 		}
 		delete(a1, "replayed")

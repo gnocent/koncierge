@@ -150,7 +150,8 @@ func TestTheProblemsOfTheAgentsAreInTheStatus(t *testing.T) {
 		p := it.(map[string]any)
 		kinds[p["kind"].(string)] = p["severity"].(string)
 	}
-	want := map[string]string{"agent_silent": "warn", "host_agent_silent": "warn", "request_threads_saturated": "severe", "host_disk_full": "warn"}
+	// The disks of Kafka are told in the name of the broker (disk_full); the simulator has no file system outside Kafka that is full.
+	want := map[string]string{"agent_silent": "warn", "host_agent_silent": "warn", "request_threads_saturated": "severe", "disk_full": "warn"}
 	for k, sev := range want {
 		if kinds[k] != sev {
 			t.Errorf("%s: %q (want %q) among %v", k, kinds[k], sev, kinds)

@@ -325,41 +325,49 @@ func (r *ecoRun) v18LiveTail() {
 		{"field=who", v18Query("field", "who"), []int{0, 1, 2, 3, 4, 5}, nil},
 		{"field=nobody", v18Query("field", "nobody"), []int{}, nil},
 	}
-	for i := range tails {
-		tails[i].tail = r.v18OpenTail("v18-live", tails[i].query)
-	}
-	time.Sleep(6 * time.Second) // the consumers of the tails reach the end of the log
-
 	header := func(k, v string) []kgo.RecordHeader { return []kgo.RecordHeader{{Key: k, Value: []byte(v)}} }
-	for i := range 6 {
-		who := "a"
-		if i%2 == 1 {
-			who = "b"
-		}
-		rec := &kgo.Record{Topic: "v18-live", Partition: 0, Key: fmt.Appendf(nil, "live-%d", i), Value: fmt.Appendf(nil, `{"who":"%s","n":%d}`, who, i)}
-		switch {
-		case i < 3:
-			rec.Headers = header("trace", fmt.Sprintf("live-a-%d", i))
-		case i < 5:
-			rec.Headers = header("trace", fmt.Sprintf("other-%d", i))
-		default:
-			rec.Headers = header("span", "no-trace-here")
-		}
-		if err := b.prod.ProduceSync(context.Background(), rec).FirstErr(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	waitFor(t, "the tail without a filter to show the six messages", 60*time.Second, func() bool { return len(tails[0].tail.get()) >= 6 })
-	time.Sleep(4 * time.Second) // what a filter wrongly lets through arrives as well
 	var told []string
-	for _, tc := range tails {
-		got := tc.tail.get()
-		slices.Sort(got)
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("tail with %s: shows %v, wanted %v", tc.name, got, tc.want)
+	// Koncierge holds four live tails open for a person: the tails go by rounds of four, each with six messages of its own.
+	for round := range slices.Chunk(tails, 4) {
+		for i := range round {
+			round[i].tail = r.v18OpenTail("v18-live", round[i].query)
 		}
-		told = append(told, fmt.Sprintf("%s -> %d", tc.name, len(got)))
-		tc.tail.cancel()
+		time.Sleep(6 * time.Second) // the consumers of the tails reach the end of the log
+		for i := range 6 {
+			who := "a"
+			if i%2 == 1 {
+				who = "b"
+			}
+			rec := &kgo.Record{Topic: "v18-live", Partition: 0, Key: fmt.Appendf(nil, "live-%d", i), Value: fmt.Appendf(nil, `{"who":"%s","n":%d}`, who, i)}
+			switch {
+			case i < 3:
+				rec.Headers = header("trace", fmt.Sprintf("live-a-%d", i))
+			case i < 5:
+				rec.Headers = header("trace", fmt.Sprintf("other-%d", i))
+			default:
+				rec.Headers = header("span", "no-trace-here")
+			}
+			if err := b.prod.ProduceSync(context.Background(), rec).FirstErr(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// One tail of each round lets the six through: once it shows them, the others have read them too.
+		for i := range round {
+			if len(round[i].want) == 6 {
+				waitFor(t, "the tail with "+round[i].name+" to show the six messages", 60*time.Second, func() bool { return len(round[i].tail.get()) >= 6 })
+			}
+		}
+		time.Sleep(4 * time.Second) // what a filter wrongly lets through arrives as well
+		for _, tc := range round {
+			got := tc.tail.get()
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("tail with %s: shows %v, wanted %v", tc.name, got, tc.want)
+			}
+			told = append(told, fmt.Sprintf("%s -> %d", tc.name, len(got)))
+			tc.tail.cancel()
+		}
+		time.Sleep(2 * time.Second) // the places of the tails that closed are free again
 	}
 	t.Logf("fact: six messages written while the tails run (three with a header trace live-a-*, two with trace other-*, one with another header; values who a or b): %s", strings.Join(told, ", "))
 }

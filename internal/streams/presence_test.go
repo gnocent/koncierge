@@ -59,3 +59,37 @@ func TestPresenceTooShort(t *testing.T) {
 		t.Errorf("same members: %+v", q)
 	}
 }
+
+// The machine of an instance is the last one it was seen on; a reading without it does not erase it.
+func TestPresenceKeepsTheLastHost(t *testing.T) {
+	now := 10 * 24 * hr
+	at := func(from int64, host string) GroupInterval {
+		m := pmem("0", 0)
+		m.Host = host
+		return GroupInterval{From: now - from*hr, To: now - (from-1)*hr, Members: []Member{m}}
+	}
+	p := PresenceOf([]GroupInterval{at(3, "/a"), at(2, "/b"), at(1, "")}, now, 0)
+	if len(p.Instances) != 1 || p.Instances[0].Host != "/b" {
+		t.Fatalf("%+v", p.Instances)
+	}
+}
+
+// One client.id set in the configuration names an instance on each machine: the departure of one is seen.
+func TestPresenceSeparatesTheMachinesOfOneIdentifier(t *testing.T) {
+	now := 10 * 24 * hr
+	on := func(host string, p int32) Member {
+		m := pmem("0", p)
+		m.ID, m.Host = "m-"+host, host
+		return m
+	}
+	p := PresenceOf([]GroupInterval{
+		{From: now - 10*hr, To: now - 5*hr, Members: []Member{on("/h1", 0), on("/h2", 1), on("/h3", 2)}},
+		{From: now - 5*hr, Members: []Member{on("/h2", 1), on("/h3", 2)}},
+	}, now, 0)
+	if len(p.Instances) != 3 || p.Instances[0].Host != "/h1" || p.Instances[2].Host != "/h3" || p.Instances[0].Spans[0].To != now-5*hr {
+		t.Fatalf("instances: %+v", p.Instances)
+	}
+	if len(p.Rebalances) != 1 || p.Rebalances[0].Kind != "departure" {
+		t.Fatalf("rebalances: %+v", p.Rebalances)
+	}
+}

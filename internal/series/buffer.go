@@ -24,7 +24,7 @@ type Keyed struct {
 // measure rather than a full []int64 each.
 //
 // Measures must arrive in time order per key: a measure older than the last
-// one is ignored, a measure in the same slot replaces it, and a measure past
+// one is ignored, a measure in the same slot replaces it (see AddHighest), and a measure past
 // the key's slice closes that slice (its block moves to Finished) and opens
 // the next one.
 //
@@ -43,6 +43,8 @@ type Buffer struct {
 	// (readers come together, under a read lock: pendingMu), dropped by whatever changes the lists.
 	pending   map[string][]Keyed
 	pendingMu sync.Mutex
+	// kept is, by key, the blocks that were written and that Keep leaves readable for a while longer (Kept).
+	kept map[string][]Keyed
 }
 
 // entry is the block in progress of one key: buf holds the presence bitmap
@@ -113,6 +115,15 @@ func (b *Buffer) Add(key string, t, v int64) bool {
 	return true
 }
 
+// AddHighest is Add for a series whose slot keeps the highest measure it was given and not the last: a lower
+// one of the same slot changes nothing.
+func (b *Buffer) AddHighest(key string, t, v int64) bool {
+	if e := b.entries[key]; e != nil && e.lastIdx >= 0 && t >= e.start && t < e.start+b.span && int32((t-e.start)/int64(b.step)) == e.lastIdx && v <= e.last {
+		return false
+	}
+	return b.Add(key, t, v)
+}
+
 // Step returns the step of the buffer, in seconds.
 func (b *Buffer) Step() int32 { return b.step }
 
@@ -126,6 +137,30 @@ func (b *Buffer) Last(key string) (t, v int64, ok bool) {
 		return 0, 0, false
 	}
 	return e.start + int64(e.lastIdx)*int64(b.step), e.last, true
+}
+
+// EachSince calls f for each measure of the block in progress of key dated from or later, oldest first, and says
+// where that block starts. ok is false when key has no block in progress. It decodes nothing it does not give: a
+// reader of the last minutes of a hundred thousand keys pays a few varints for each.
+func (b *Buffer) EachSince(key string, from int64, f func(t, v int64)) (start int64, ok bool) {
+	e := b.entries[key]
+	if e == nil || e.lastIdx < 0 {
+		return 0, false
+	}
+	deltas := e.buf[b.bitmapLen:]
+	var v int64
+	for idx := int32(0); idx <= e.lastIdx; idx++ {
+		if e.buf[idx>>3]&(1<<(uint(idx)&7)) == 0 {
+			continue
+		}
+		d, n := binary.Varint(deltas)
+		deltas = deltas[n:]
+		v += d
+		if t := e.start + int64(idx)*int64(b.step); t >= from {
+			f(t, v)
+		}
+	}
+	return e.start, true
 }
 
 // Finished returns the blocks of the slices closed since the previous call
@@ -170,6 +205,53 @@ func (b *Buffer) Unhold(blocks []Keyed) {
 	}
 	b.writing = kept
 	b.pending = nil
+}
+
+// Keep leaves readable, by Kept, the blocks that have just been written and released, until Forget lets them go: the
+// data is shared with the caller, not copied. For a reader of the last minutes of a key, which the end of a slice
+// cuts in two while the new slice holds a few measures only.
+func (b *Buffer) Keep(blocks []Keyed) {
+	if len(blocks) == 0 {
+		return
+	}
+	if b.kept == nil {
+		b.kept = make(map[string][]Keyed, len(blocks))
+	}
+	for _, k := range blocks {
+		b.kept[k.Key] = append(b.kept[k.Key], k)
+	}
+}
+
+// Forget lets go of the blocks kept by Keep whose slice ended at or before the Unix second before.
+func (b *Buffer) Forget(before int64) {
+	for key, list := range b.kept {
+		n := 0
+		for _, k := range list {
+			if k.Start+b.span > before {
+				list[n] = k
+				n++
+			}
+		}
+		clear(list[n:])
+		if n == 0 {
+			delete(b.kept, key)
+		} else {
+			b.kept[key] = list[:n]
+		}
+	}
+}
+
+// Kept decodes the blocks kept by Keep for key, oldest first.
+func (b *Buffer) Kept(key string) []Block {
+	var out []Block
+	for _, k := range b.kept[key] {
+		blk, err := Decode(k.Data)
+		if err != nil {
+			panic("series: Buffer: " + err.Error())
+		}
+		out = append(out, blk)
+	}
+	return out
 }
 
 // Pending decodes the blocks of the slices that are closed and that the caller has not stored yet (see
@@ -349,6 +431,12 @@ func (b *Buffer) Bytes() int {
 	}
 	for _, f := range b.finished {
 		n += len(f.Key) + cap(f.Data) + int(unsafe.Sizeof(f))
+	}
+	for key, list := range b.kept {
+		n += mapSlot + len(key)
+		for _, k := range list {
+			n += len(k.Key) + cap(k.Data) + int(unsafe.Sizeof(k))
+		}
 	}
 	return n
 }

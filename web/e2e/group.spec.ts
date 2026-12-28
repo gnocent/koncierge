@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { act, actionCall, login, readyIn } from './helpers';
 import { measure } from './measure';
 import { listLevel } from './frame-helpers';
-import { crossingUrl, groupTab, expectGroupView, crossingTab } from './conso-helpers';
+import { crossingUrl, groupTab, expectGroupView, crossingTab, openRemoval } from './conso-helpers';
 
 // The page of a group (v4, criterion 3): its lag in three views kept in
 // the address, an absolute scale and the gravity of each topic, a filter that
@@ -10,7 +10,6 @@ import { crossingUrl, groupTab, expectGroupView, crossingTab } from './conso-hel
 // it, and the reading passed to another group. The transfer writes on
 // `atelier`; `wide`, a group reading 2,000 topics, is only previewed.
 const stamp = Date.now().toString(36);
-const crumbs = (page: Page) => page.locator('nav.crumbs');
 const panel = (page: Page) => page.getByTestId('action-panel');
 
 test.beforeEach(async ({ page }) => {
@@ -29,51 +28,59 @@ test('the three views of the lag switch, and the address keeps the one shown', a
   // The lag in messages is the one of the members, the lag in time the one of the topics read: two tabs.
   await page.goto('/c/banc/g/analytics?view=messages');
   await expect(page.getByTestId('group-view-members')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByTestId('group-positions')).toBeVisible();
+  await expect(page.getByTestId('group-members-verdict')).toBeVisible();
   await expect(page.getByTestId('group-curves')).toHaveCount(0);
 
   await groupTab(page, 'topics');
   await expectGroupView(page, 'topics');
-  // 0.57: the lag has two pages, the map and the trajectory; the page shown is kept in the address.
-  await page.getByTestId('group-sub-trajectory').click();
-  await expect(page.getByTestId('group-trajectory')).toBeVisible();
-  await expect(page.getByTestId('group-positions')).toHaveCount(0);
+  // 0.59: the lag has two views, the drawing and the table; the one shown is kept in the address.
+  await page.getByTestId('group-form-table').click();
+  await expect(page.getByTestId('group-lag-table')).toBeVisible();
+  await expect(page.getByTestId('group-members-verdict')).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('group-view-topics')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByTestId('group-sub-trajectory')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('group-form-table')).toHaveAttribute('aria-pressed', 'true');
 
   // 0.57: the pane « Historique » and its curves are gone from the group (the trajectory is a page of the lag).
   // v34 L2.11 (M5): the changes of the group are read under Activité, no longer under the curves.
   await groupTab(page, 'rebalances');
-  await expect(page.getByTestId('group-changes')).toBeVisible();
+  // 0.59: the changes of the group are told in the History tab, their events one link away.
+  await expect(page.getByTestId('group-history')).toBeVisible();
+  await expect(page.getByTestId('group-changes-events')).toBeVisible();
 
   await groupTab(page, 'members');
   await expect(page).toHaveURL(/[?&]view=members/);
+  // No member to balance here: the two views of the members are those of a group that has some.
+  await expect(page.getByTestId('group-members-verdict')).toBeVisible();
+  await page.goto('/c/banc/g/billing?view=members');
   await page.getByTestId('group-sub-balance').click();
-  await expect(page.getByTestId('group-positions')).toBeVisible();
+  await expect(page.getByTestId('group-balance')).toBeVisible();
 });
 
-test('in messages, the bars have an absolute scale and each topic says how serious it is', async ({ page }) => {
-  // analytics stopped 333 messages behind on each partition of orders: a scale full at 500.
-  await page.goto('/c/banc/g/analytics?view=messages');
-  await expect(page.getByTestId('group-legend')).toContainText('pleine à 500 messages de retard');
-  await expect(page.getByTestId('group-legend')).toContainText('rattrapé par la rétention');
-  const bar = page.getByTestId('group-partition').first();
+test('in messages, the bars have one scale, said, and each topic says how serious it is', async ({ page }) => {
+  // analytics stopped 333 messages behind on each partition of orders.
+  await page.goto('/c/banc/g/analytics?view=topics&by=topic&form=table');
+  const full = page.getByTestId('group-lag-full');
+  await expect(full).toContainText(/barre pleine : [\d\s  ]+ non lus/, { timeout: 30_000 });
+  const scale = Number((await full.innerText()).replace(/\D/g, ''));
+  const cell = page.getByTestId('group-lag-row').first().locator('td[data-col="lag"]');
+  const lag = Number((await cell.locator('.mini > span').innerText()).replace(/\D/g, ''));
   await expect
     .poll(async () => {
-      const [i, track] = await Promise.all([bar.locator('.track i').boundingBox(), bar.locator('.track').boundingBox()]);
-      return Math.round(((i?.width ?? 0) / (track?.width ?? 1)) * 100);
+      const [i, track] = await Promise.all([cell.locator('svg rect').nth(1).boundingBox(), cell.locator('svg .track').boundingBox()]);
+      return Math.abs((i?.width ?? 0) / (track?.width ?? 1) - lag / scale);
     })
-    .toBe(67);
-  await expect(page.getByTestId('group-bar-topic')).toHaveAttribute('data-health', 'warn');
-  await expect(page.getByTestId('group-bar-topic')).toContainText('arrêté avec du retard');
-  await expect(page.getByTestId('group-topic-orders')).toHaveAttribute('data-health', 'warn');
-  await expect(page.getByTestId('group-topic-orders')).toContainText('arrêté avec du retard');
+    .toBeLessThan(0.03);
+  await expect(page.getByTestId('group-topic-orders')).toBeVisible();
+  await expect(page.getByTestId('group-topic-said')).toHaveText(/en retard/);
+  await expect(page.getByTestId('group-topic-said')).toHaveClass(/\bbad\b/);
+  // Stopped: said at the head.
+  await expect(page.getByTestId('group-lag-top-verdict')).toContainText('aucun lecteur');
 
-  // A group that keeps up: the same scale words, in green.
-  await page.goto('/c/banc/g/billing?view=messages');
-  await expect(page.getByTestId('group-topic-orders')).toHaveAttribute('data-health', 'ok');
-  await expect(page.getByTestId('group-topic-orders')).toContainText('à jour');
+  // A group that keeps up: the same words, without the alert.
+  await page.goto('/c/banc/g/billing?view=topics&by=topic&form=table');
+  await expect(page.getByTestId('group-topic-said')).toHaveText('à jour', { timeout: 30_000 });
+  await expect(page.getByTestId('group-topic-said')).not.toHaveClass(/\bbad\b/);
 });
 
 test('a group of 2,000 topics opens and filters, its time measured @measure', async ({ page }) => {
@@ -81,112 +88,107 @@ test('a group of 2,000 topics opens and filters, its time measured @measure', as
   await expect.poll(async () => (await page.request.get('/api/v1/clusters/wide/groups/ingest')).status(), { timeout: 60_000 }).toBe(200);
   // Timed by readyIn, polling every frame: the retries of `expect` would read a page that is
   // ready at 0.9 s at 1.9 s. The expects that follow only say what the page shows.
-  // What the page asks while it opens: the group (no filter) and its flow, counted from the first request.
+  // What the page asks while it opens: the group (no filter) and its one reading of the whole, counted from the first request.
   const asked: string[] = [];
   page.on('request', (r) => {
-    if (/\/groups\/ingest(\?|$)|\/flow\b.*group=ingest/.test(r.url())) asked.push(r.url());
+    if (/\/groups\/ingest(\/lag-grid)?(\?|$)/.test(r.url())) asked.push(r.url());
   });
   const t0 = Date.now();
-  await page.goto('/c/wide/g/ingest?view=messages');
-  const opened = await readyIn(
-    page,
-    () => /^2\s000 topics sur 2\s000$/.test(document.querySelector('[data-testid="group-shown"]')?.textContent ?? '') && !!document.querySelector('[data-testid="group-topics"] .topic') && document.querySelectorAll('[data-testid="balance-member"]').length === 3,
-    t0,
-  );
-  await expect(page.getByTestId('group-shown')).toHaveText(/^2\s000 topics sur 2\s000$/);
-  await expect(page.getByTestId('group-topics').locator('.topic').first()).toBeVisible();
-  await expect(page.getByTestId('balance-member')).toHaveCount(3);
+  await page.goto('/c/wide/g/ingest?view=topics&form=table');
+  const opened = await readyIn(page, () => !!document.querySelector('[data-testid="group-lag-row"]'), t0);
+  await expect(page.getByTestId('group-lag-card')).toContainText(/5\s000 partitions lues sur 6\s000/);
 
-  // At the opening: one request of the group and one of its flow (never one per topic or per partition).
+  // At the opening: one request of the group and one of its positions (never one per topic or per partition).
   expect(asked.filter((u) => /\/groups\/ingest(\?|$)/.test(u)), 'one request of the group').toHaveLength(1);
-  expect(asked.filter((u) => /\/flow\b/.test(u)), 'one request of the flow').toHaveLength(1);
+  expect(asked.filter((u) => /\/lag-grid\?by=all&lines=40&/.test(u)), 'one reading of the whole').toHaveLength(1);
 
-  // The filter answers locally first, then asks the server once for the whole filter (after the debounce of Group.svelte). The filtered request is held
-  // until the page has shown the local result: no delay is waited, the order is made by the hold.
+  // A large group: the whole stays on screen, said as being read, until the server has answered the filter, asked once. The filtered request is
+  // held until the page has shown it: no delay is waited, the order is made by the hold.
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
   const filteredRequests: string[] = [];
-  let body: unknown;
-  await page.route(/\/groups\/ingest\?(.*&)?q=0042(&|$)/, async (route) => {
-    filteredRequests.push(route.request().url());
+  const route = /\/groups\/ingest\/lag-grid\?(.*&)?q=audit\.0042&(.*&)?lines=40(&|$)/;
+  await page.route(route, async (r) => {
+    filteredRequests.push(r.request().url());
     await held;
-    const res = await route.fetch();
-    body = await res.json();
-    await route.fulfill({ response: res, json: body });
+    await r.fulfill({ response: await r.fetch() });
   });
-  const sent = page.waitForRequest(/\/groups\/ingest\?(.*&)?q=0042(&|$)/);
+  const sent = page.waitForRequest(route);
+  const answered = page.waitForResponse(route);
+  const rows = page.getByTestId('group-lag-row');
   const t1 = Date.now();
-  await page.getByTestId('group-filter').fill('0042');
-  // Local: the topic is alone on the page while the server has not answered yet (its request is held).
-  await expect(page.getByTestId('group-shown')).toHaveText(/^1 topic sur 2\s000$/);
-  await expect(page.getByTestId('group-topic-ingest.audit.0042')).toBeVisible();
-  // Then the request of the filter leaves, one for the whole filter, and its answer brings the 3 partitions of the topic, one bar each.
+  await page.getByTestId('group-filter-topic').fill('audit.0042');
+  await page.getByTestId('group-filter-topic').press('Enter');
   await sent;
+  await expect(page.getByTestId('group-lag-card')).toContainText('lecture…');
   release();
-  // The answer of the server holds the 3 partitions of the filtered topic (one position each), and the topic stays alone on the page.
-  await expect.poll(() => body !== undefined).toBe(true);
-  const positions: unknown[] = [];
-  const walk = (v: unknown): void => {
-    if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') {
-      const o = v as Record<string, unknown>;
-      if (o.topic === 'ingest.audit.0042' && typeof o.partition === 'number') positions.push(o);
-      Object.values(o).forEach(walk);
-    }
-  };
-  walk(body);
-  expect(positions, 'the 3 partitions of the filtered topic').toHaveLength(3);
-  await expect(page.getByTestId('group-shown')).toHaveText(/^1 topic sur 2\s000$/);
+  // The answer of the server holds the 3 partitions of the filtered topic, and the topic stays alone on the page.
+  expect(await (await answered).json()).toMatchObject({ partitions: 3, topics: 1 });
+  await expect(rows).toHaveCount(3);
+  for (const row of await rows.all()) await expect(row).toHaveAttribute('data-topic', 'ingest.audit.0042');
   expect(filteredRequests, 'one request for the whole filter').toHaveLength(1);
   const filtered = await readyIn(
     page,
-    () => /^1 topic sur 2\s000$/.test(document.querySelector('[data-testid="group-shown"]')?.textContent ?? '') && !!document.querySelector('[data-testid="group-topic-ingest.audit.0042"]'),
+    () => [...document.querySelectorAll('[data-testid="group-lag-row"]')].map((e) => e.getAttribute('data-topic')).join() === Array(3).fill('ingest.audit.0042').join(),
     t1,
   );
   // Reference: the v31 opened this page in 1.60 to 1.71 s alone (1.79 to 1.86 s in the v32): the drift stays open (R33 step 12).
   measure('group: 2 000 topics opened', opened, 2000, 1650);
   measure('group: filter to 1 topic', filtered, 2000);
-  await page.unroute(/\/groups\/ingest\?(.*&)?q=0042(&|$)/);
+  await page.unroute(route);
 
-  // The filter keeps to topics: none matches, it says so.
-  await page.getByTestId('group-filter').fill('nothing-like-it');
-  await expect(page.getByTestId('group-topics')).toContainText('Aucun topic ne correspond au filtre.');
-  await page.getByTestId('group-filter').fill('ingest.audit.00');
-  await expect(page.getByTestId('group-shown')).toHaveText(/^25 topics sur 2\s000$/);
+  // The filter that none matches says so.
+  await page.getByTestId('group-filter-topic-clear').click();
+  await page.getByTestId('group-filter-topic').fill('nothing-like-it');
+  await page.getByTestId('group-filter-topic').press('Enter');
+  await expect(page.getByTestId('group-lag-nothing')).toContainText('Aucune partition ne correspond à « nothing-like-it ».');
+  // The empty card and the field both offer to take the filter off.
+  await page.getByTestId('group-lag-nothing').getByTestId('group-filter-topic-clear').click();
+  const many = page.waitForResponse(/\/groups\/ingest\/lag-grid\?(.*&)?q=ingest\.audit\.00&(.*&)?lines=40(&|$)/);
+  await page.getByTestId('group-filter-topic').fill('ingest.audit.00');
+  await page.getByTestId('group-filter-topic').press('Enter');
+  expect(await (await many).json()).toMatchObject({ partitions: 75, topics: 25 });
   await page.screenshot({ path: 'test-results/group/wide-filtered.png' });
 });
 
-test('a topic of the group opens its reading by the group, under the group, the topic page a link away', async ({ page }) => {
-  await page.goto('/c/banc/g/billing?view=messages');
-  await expect(page.getByTestId('group-topic-page-orders')).toHaveAttribute('href', /\/c\/banc\/t\/orders$/);
-  await page.getByTestId('group-crossing-orders').click();
-  await expect(page).toHaveURL(/\/c\/banc\/g\/billing\/t\/orders(\?|$)/);
-  await expect(listLevel(page, 'Consumer groups')).toBeVisible();
-  await expect(crumbs(page).getByRole('link', { name: /billing/ })).toBeVisible();
-  await expect(crumbs(page).locator('strong')).toHaveText('orders');
+test('the members and the topics of a group of 2,000 topics are read in their tabs', async ({ page }) => {
+  await expect.poll(async () => (await page.request.get('/api/v1/clusters/wide/groups/ingest')).status(), { timeout: 60_000 }).toBe(200);
+  await page.goto('/c/wide/g/ingest?view=members&sub=balance');
+  await expect(page.getByTestId('balance-member')).toHaveCount(3);
+  await page.getByTestId('group-view-description').click();
+  await expect(page.getByTestId('group-description')).toContainText(/2\s000 topics/);
+});
 
-  // The reading opens on its tiles; the table is the sub-view « Tableau » of the pane Retard.
-  await crossingTab(page, 'partitions');
+test('a topic of the group opens its reading by the group, under the group, the topic page a link away', async ({ page }) => {
+  // 0.59: the former screen of the crossing is the lag of the group, filtered on the topic.
+  await page.goto(crossingUrl('banc', 'billing', 'orders', 'partitions'));
+  await expect(page).toHaveURL(/\/c\/banc\/g\/billing\?(.*&)?q=orders(&|$)/);
+  await expect(listLevel(page, 'Consumer groups')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'billing' })).toBeVisible();
+
   // Each partition, the committed position against the end, as the API gives them.
   const api = await (await page.request.get('/api/v1/clusters/banc/groups/billing/topics/orders')).json();
-  const rows = page.getByTestId('crossing-partition');
-  await expect(rows).toHaveCount(6);
+  const rows = page.getByTestId('group-lag-row');
+  await expect(rows).toHaveCount(6, { timeout: 30_000 });
   for (const p of api.positions as { partition: number; commit: number }[]) {
-    await expect(page.locator(`[data-testid="crossing-partition"][data-partition="${p.partition}"]`)).toHaveAttribute('data-commit', String(p.commit));
+    const cell = page.locator(`[data-testid="group-lag-row"][data-topic="orders"][data-partition="${p.partition}"] td[data-col="commit"]`);
+    await expect.poll(async () => Number((await cell.innerText()).replace(/\D/g, ''))).toBe(p.commit);
   }
-  await expect(page.getByTestId('crossing-produced')).toContainText('msg/s');
-  await expect(page.getByTestId('crossing-read')).toContainText('Lu par le consumer group');
-  await expect(page.getByTestId('crossing-health')).toHaveAttribute('data-health', 'ok');
+  await expect(page.getByTestId('group-lag-reads')).toContainText('msg/s');
+  await expect(page.getByTestId('group-lag-reads')).toContainText(/produi/);
+  await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'ok');
   await page.screenshot({ path: 'test-results/group/crossing.png' });
-  // The holders of the topic are in the pane Membres.
-  await crossingTab(page, 'members');
-  await expect(page.getByTestId('crossing-holder')).toHaveCount(2);
 
-  await page.getByTestId('crossing-topic').click();
+  // The topic of a partition is a link of its detail, and the way back keeps the group.
+  await rows.first().click();
+  await page.getByTestId('group-part-sheet-topic-link').click();
   await expect(page).toHaveURL(/\/c\/banc\/t\/orders(\?|$)/);
   await page.goBack();
-  await page.getByTestId('crossing-group').click();
   await expect(page).toHaveURL(/\/c\/banc\/g\/billing(\?|$)/);
+  // The holders of the topic are in the tab Membres.
+  await page.getByTestId('group-view-members').click();
+  await page.getByTestId('group-sub-balance').click();
+  await expect(page.getByTestId('balance-member')).toHaveCount(2);
 });
 
 test('the reading passes to another group: an active one is refused, a stopped one takes the positions of the source', async ({ page }) => {
@@ -199,8 +201,8 @@ test('the reading passes to another group: an active one is refused, a stopped o
     if (r.url().endsWith('/actions/plan')) sent = r.postDataJSON();
   });
   await page.goto(crossingUrl('atelier', source, 'orders', 'partitions'));
-  await expect(page.getByTestId('crossing-partitions')).toBeVisible();
-  await page.getByTestId('crossing-action-transfer').click();
+  await expect(page.getByTestId('group-lag-table')).toBeVisible();
+  await page.getByTestId('group-action-transfer').click();
   await expect(page.getByTestId('action-help')).toContainText(`${source} garde les siennes`);
   await expect(page.getByTestId('action-help')).toContainText('les autres consumer groups et le topic ne changent pas');
   await expect(page.getByTestId('transfer-erase')).not.toBeChecked();
@@ -243,8 +245,8 @@ test('the reading passes to another group: an active one is refused, a stopped o
   // Where the source has no position, the target keeps its own: the preview says so.
   await act(page, { kind: 'offsets.delete', group: source, topics: ['orders'], only: [0] });
   await page.goto(crossingUrl('atelier', source, 'orders', 'partitions'));
-  await expect(page.getByTestId('crossing-partitions')).toBeVisible();
-  await page.getByTestId('crossing-action-transfer').click();
+  await expect(page.getByTestId('group-lag-table')).toBeVisible();
+  await page.getByTestId('group-action-transfer').click();
   await page.getByTestId('transfer-target-filter').fill(`${target}-2`);
   await page.getByTestId('transfer-target-new').click();
   await page.getByTestId('action-preview-button').click();
@@ -258,6 +260,7 @@ test('the offsets actions of a group of 2,000 topics choose topics in blocks, th
     if (r.url().endsWith('/actions/plan')) sent = r.postDataJSON();
   });
   await page.goto('/c/wide/g/archive?view=messages');
+  await openRemoval(page);
   await page.getByTestId('group-action-delete').click();
   const picked = page.getByTestId('offsets-topics-picked');
   await expect(picked).toHaveText(/^2\s000 choisis sur 2\s000$/);

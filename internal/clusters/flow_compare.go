@@ -146,11 +146,16 @@ func (cmp *flowCompare) out(ctx context.Context, c *Cluster, v *view, in diag.In
 		return out, nil
 	}
 	fam := model.NewFamilies(c.Cfg.Families)
-	q.Series, q.PartRate = false, nil
+	q.Series, q.PartRate, q.LagOf, q.ReadOf = false, nil, nil, nil
+	// A topic that changed of leader is neither gone from the broker asked nor new to it.
+	moved := q.View == diag.ViewPhysical && q.Broker != ""
+	if moved {
+		q.BrokerTopics = diag.LedBy(q.Broker, inOld.Topology, in.Topology)
+	}
 	whole := q
 	whole.Trouble = false
 	oldFlow, nowFlow := diag.BuildFlow(inOld, fam, whole), f
-	if q.Trouble {
+	if q.Trouble || moved {
 		nowFlow = diag.BuildFlow(in, fam, whole)
 	}
 	d := diag.CompareFlows(oldFlow, nowFlow)

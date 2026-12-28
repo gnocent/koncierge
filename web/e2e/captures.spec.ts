@@ -67,14 +67,14 @@ test('captures of the actions', async ({ browser }) => {
     await page.getByTestId('action-typed').fill('ord');
     await shot('suppression-ressaisie');
 
-    await page.goto(`/c/atelier/t/${topic}?tab=config&view=list`);
+    await page.goto(`/c/atelier/t/${topic}?tab=config&form=table&lu=setting:retention.ms`);
     await page.getByTestId('config-pen-retention.ms').click();
     await page.getByTestId('config-value-0').fill('3600000');
     await page.getByTestId('action-preview-button').click();
     await expect(page.getByTestId('action-warning-retention_shorter')).toBeVisible();
     await shot('configuration');
 
-    await page.goto('/c/banc/t/orders?tab=config&view=list');
+    await page.goto('/c/banc/t/orders?tab=config&form=table');
     await expect(page.getByTestId('cluster-readonly')).toBeVisible();
     await expect(page.getByTestId('config-list')).toBeVisible();
     await shot('cluster-ferme');
@@ -85,7 +85,7 @@ test('captures of the actions', async ({ browser }) => {
     await actionCall(page, 'execute', { ...bad, fingerprint: plan.fingerprint });
     await page.goto('/c/atelier/journal');
     await view(page, 'audit-view-table');
-    await expect(page.getByTestId('journal')).toBeVisible();
+    await expect(page.getByTestId('journal-entry').first()).toBeVisible();
     await shot('journal');
     await page.locator(`[data-testid="journal-entry"][data-target="${group}"]`).first().getByRole('button', { name: 'Restaurer' }).click();
     await expect(page.getByTestId('move-preview')).toBeVisible();
@@ -94,7 +94,7 @@ test('captures of the actions', async ({ browser }) => {
 
     const reader = await open(browser, 1440, 900, theme, 'lecteur');
     await reader.goto('/c/atelier/g/analytics?view=messages');
-    await expect(reader.getByTestId('group-positions')).toBeVisible();
+    await expect(reader.getByRole('group', { name: 'Verdict' })).toBeVisible();
     await reader.waitForTimeout(500);
     await reader.screenshot({ path: `test-results/actions/lecteur-groupe-1440-${theme}.png` });
     await reader.goto('/c/atelier/t/orders?tab=messages');
@@ -114,19 +114,22 @@ test('captures of the messages, the configuration and the group', async ({ brows
       await page.screenshot({ path: `test-results/messages/${name}-1440-${theme}.png`, fullPage: full });
     };
     await page.goto('/c/banc/t/orders?tab=messages&group=analytics');
-    await expect(page.getByTestId('message-next')).toBeVisible({ timeout: 15_000 });
+    // The address holds the question, nothing is read before « Lire ».
+    await page.getByTestId('messages-read').click();
+    const row = page.locator('[data-testid^="message-row-"]').first();
+    await expect(row).toBeVisible({ timeout: 15_000 });
     await shot('frise-liste');
-    await page.getByTestId('message-167').getByRole('button').first().click();
+    await row.click();
     await expect(page.getByTestId('message-json')).toBeVisible();
     await shot('message-deplie');
-    await page.goto('/c/banc/t/audit-log?tab=config&view=list');
+    await page.goto('/c/banc/t/audit-log?tab=config&form=table');
     await expect(page.getByTestId('config-list')).toBeVisible();
     await shot('configuration');
     await page.goto('/c/banc/g/billing?view=messages');
     await expect(page.getByTestId('balance-member').first()).toBeVisible();
     await shot('groupe');
-    await page.goto('/c/banc/g/analytics?view=messages');
-    await expect(page.getByTestId('group-orphans')).toBeVisible();
+    await page.goto('/c/banc/g/analytics?view=topics');
+    await expect(page.getByRole('group', { name: 'Verdict' })).toBeVisible();
     await shot('groupe-arrete');
     await page.context().close();
     const reader = await open(browser, 1440, 900, theme, 'lecteur');
@@ -149,17 +152,17 @@ test('captures of the flow and the organization', async ({ browser }) => {
       ['flux-large', '/c/large/flow', 'flow'],
       ['flux-famille', `/c/large/flow?family=${family}`, 'flow'],
       ['organisation-large', '/c/large/org', 'family-map'],
-      ['topic', '/c/demo/t/hot-events', 'topic-fil'],
-      ['groupe', `/c/demo/g/clickstream-agg?at=${after(s)}&view=messages`, 'group-positions'],
+      ['topic', '/c/demo/t/hot-events', 'topic-live'],
+      ['groupe', `/c/demo/g/clickstream-agg?at=${after(s)}&view=messages`, 'balance-member'],
     ];
     for (const [name, url, ready] of views) {
       await page.goto(url);
-      await expect(page.getByTestId(ready)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId(ready).first()).toBeVisible({ timeout: 15_000 });
       await page.waitForTimeout(800);
       await page.screenshot({ path: `test-results/flow/${name}-1440-${theme}.png`, fullPage: name === 'flux-famille' });
     }
     await page.goto('/c/demo');
-    await expect(page.getByTestId('cluster-map')).toBeVisible();
+    await expect(page.getByTestId('board-plan')).toBeVisible();
     await page.keyboard.press('/');
     await page.keyboard.type('a');
     await expect(page.getByTestId('search-results')).toBeVisible();
@@ -176,16 +179,16 @@ test('captures of the home', async ({ browser }) => {
       const page = await open(browser, width, height, theme);
       const s = await scenario(page);
       const views: [string, string, string][] = [
-        ['sain', `/c/demo?at=${after(s)}`, 'cluster-map'],
-        ['incident', `/c/demo?at=${during(s)}`, 'cluster-map'],
-        ['incident-focus', `/c/demo?at=${during(s)}&focus=machine_lost:kafka-b`, 'cluster-map'],
-        ['simulation', `/c/demo?sim=machine:kafka-a`, 'sim-banner'],
-        ['broker', `/c/demo/b/9?tab=replicas`, 'replica-canvas'],
-        ['large', `/c/large`, 'cluster-map'],
-        ['large-simulation', `/c/large?sim=rack:dc-b`, 'sim-banner'],
-        ['large-broker', `/c/large/b/1?tab=replicas`, 'replica-canvas'],
+        ['sain', `/c/demo?at=${after(s)}`, 'board-plan'],
+        ['incident', `/c/demo?at=${during(s)}`, 'board-plan'],
+        ['incident-focus', `/c/demo?at=${during(s)}&focus=machine_lost:kafka-b`, 'board-plan'],
+        ['simulation', `/c/demo?sim=machine:kafka-a`, 'sim-verdict'],
+        ['broker', `/c/demo/b/9?tab=replicas`, 'broker-replicas-detail'],
+        ['large', `/c/large`, 'board-plan'],
+        ['large-simulation', `/c/large?sim=rack:dc-b`, 'sim-verdict'],
+        ['large-broker', `/c/large/b/1?tab=replicas`, 'broker-replicas-detail'],
       ];
-      if (width === 1440) views.push(['bandeau-1h', `/c/demo?at=${during(s)}&win=1h`, 'cluster-map']);
+      if (width === 1440) views.push(['bandeau-1h', `/c/demo?at=${during(s)}&win=1h`, 'board-plan']);
       for (const [name, url, ready] of views) {
         await page.goto(url);
         await expect(page.getByTestId(ready)).toBeVisible({ timeout: 15_000 });

@@ -7,7 +7,10 @@ import (
 	"math"
 	"testing"
 
+	"koncierge/internal/collector"
+	"koncierge/internal/series"
 	"koncierge/internal/source"
+	"koncierge/internal/store"
 )
 
 // partsBlock reads the answer of a block partitions on a topic.
@@ -186,5 +189,32 @@ func TestPartitionsWithoutMeasureHaveNoTime(t *testing.T) {
 	name := r.setParts(3, func(int) int64 { return 5 }, nil)
 	if d := r.partsBlock("p1", name); d.Time != nil || len(d.Parts) != 3 {
 		t.Errorf("%+v", d)
+	}
+}
+
+// A speed that bridges a hole of more than two steps in the collection counts for nothing, as on the grid: the column is
+// the 10 msg/s of the minute that was measured, not diluted by the 1 msg/s that the ten minutes of the hole average.
+func TestPartitionsInTimeWeighASpeedByWhatItCovers(t *testing.T) {
+	r := newRig(t)
+	r.run(1)
+	step := int64(6*3600) / dashHeatCols
+	base := r.clk.Now().Unix() - dashHeatCols*step + 8*step
+	base += (60 - base%60) % 60
+	// 10 msg/s over a minute, then 1 msg/s on average over the ten minutes of a hole, all in one column.
+	buf := series.NewBuffer(collector.StepCoarse, 3600)
+	key := source.PartitionKey("orders", 0)
+	buf.Add(key, base, 0)
+	buf.Add(key, base+60, 600)
+	buf.Add(key, base+660, 1200)
+	var blocks []store.SeriesBlock
+	for _, b := range append(buf.Finished(), buf.Dirty()...) {
+		blocks = append(blocks, store.SeriesBlock{Key: b.Key, Start: b.Start, Step: collector.StepCoarse, Data: b.Data})
+	}
+	if err := r.c.hist.PutSeries(r.ctx, collector.KindEnd, blocks); err != nil {
+		t.Fatal(err)
+	}
+	tm := r.partsTime("p-hole", "orders", "topic_rate", "6h")
+	if got := tm.Values[0][8]; got == nil || math.Abs(*got-10) > 1e-9 {
+		t.Errorf("column of the hole: %v, want 10", got)
 	}
 }

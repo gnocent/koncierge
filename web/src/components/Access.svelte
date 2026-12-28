@@ -36,7 +36,7 @@
   const shape = $derived<'dots' | 'table'>(router.query.get('shape') === 'table' ? 'table' : 'dots');
   const shapes = $derived([
     { id: 'dots', titre: t('donnees.access.view.dots'), picto: 'lock' as const, testid: 'access-view-dots' },
-    { id: 'table', titre: t('donnees.access.view.table'), picto: 'configuration' as const, testid: 'access-view-table' },
+    { id: 'table', titre: t('donnees.access.view.table'), picto: 'table' as const, testid: 'access-view-table' },
   ]);
   const asDots = $derived(dots && shape === 'dots');
 

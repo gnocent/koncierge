@@ -22,8 +22,8 @@ type Alerts struct {
 	// long it must be gone before its end is, 2m by default.
 	MinDuration time.Duration `yaml:"min_duration"`
 	// Exclude lists the kinds of problem never notified; no_reader,
-	// disk_imbalance, collection_partial, leaders_not_preferred, members_unbalanced, leadership_away and eager_rebalances by default, which say what to look
-	// at, not what broke.
+	// disk_imbalance, collection_partial, leaders_not_preferred, members_unbalanced, leadership_away, eager_rebalances, group_member_lagging and
+	// group_late by default, which say what to look at, not what broke.
 	Exclude []string `yaml:"exclude"`
 	// SaturationDays is the delay under which a disk that the trend of its last days fills is a
 	// problem (disk_saturation, host_disk_saturation), 7 days by default; 0 turns the whole

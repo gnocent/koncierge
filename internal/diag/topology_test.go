@@ -72,9 +72,13 @@ func topoFixture() (TopoInput, *source.Group, *source.Group, *source.Group) {
 	in := TopoInput{Topology: t, Groups: []*source.Group{a, b, c},
 		Lag:   func(g, _ string, p int32) (int64, bool) { return int64(10 * (p + 1)), g != "x" },
 		Rate:  func(_ string, p int32) (float64, bool) { return 5, true },
+		Read:  func(_, _ string, _ int32) (float64, bool) { return 5, true },
 		Class: func(g string) string { return map[string]string{"a": "lagging"}[g] },
-		DelayMs: func(g string) (int64, bool) {
-			return map[string]int64{"a": 4000, "b": 9000}[g], g != "c"
+		DelayMs: func(g, _ string, p int32) (int64, bool) {
+			if g == "a" {
+				return int64(1000 + 3000*p), true // partition 1, held by 10.0.1.6, is the late one
+			}
+			return 9000, g != "c"
 		},
 		Leader:  func(g string) string { return map[string]string{"a": "a2", "b": "b1"}[g] },
 		Offsets: &source.OffsetsSample{Commits: map[string]map[string]map[int32]int64{"a": {"t": {0: 1, 1: 1}}, "b": {"t": {0: 1}}}},
@@ -122,6 +126,55 @@ func TestMachineTopology(t *testing.T) {
 	in.Groups[2].Undescribed, in.Groups[2].Members = true, nil
 	if m := MachineTopologyOf(in, NetBy24); m.Undescribed != 1 || m.NoMemberGroups != 0 {
 		t.Errorf("undescribed: %+v", m)
+	}
+}
+
+func TestAHostReadsWhatItsMembersCommit(t *testing.T) {
+	g := &source.Group{Name: "g", State: "Stable", ProtocolType: "consumer", Members: []source.Member{
+		{ID: "m", ClientHost: "10.0.0.1", Assigned: map[string][]int32{"t": {0}}}}}
+	in := TopoInput{Groups: []*source.Group{g},
+		Rate: func(string, int32) (float64, bool) { return 8, true },
+		Read: func(string, string, int32) (float64, bool) { return 4, true },
+	}
+	h := MachineTopologyOf(in, NetBy24).Hosts[0]
+	if h.ReadRate != 4 || h.ProducedRate != 8 || !h.RateKnown {
+		t.Errorf("%+v", h)
+	}
+	in.Read = func(string, string, int32) (float64, bool) { return 0, false }
+	if h := MachineTopologyOf(in, NetBy24).Hosts[0]; h.RateKnown {
+		t.Errorf("read not measured: %+v", h)
+	}
+}
+
+func TestAGroupIsLateOnlyWhereItsPartitionsAre(t *testing.T) {
+	g := &source.Group{Name: "g", State: "Stable", ProtocolType: "consumer", Members: []source.Member{
+		{ID: "m1", ClientHost: "10.0.0.1", Assigned: map[string][]int32{"t": {0}}},
+		{ID: "m2", ClientHost: "10.0.0.2", Assigned: map[string][]int32{"t": {1}}}}}
+	const hours = 5 * 3600 * 1000
+	in := TopoInput{Groups: []*source.Group{g},
+		Lag:     func(_, _ string, p int32) (int64, bool) { return []int64{137008, 5}[p], true },
+		Class:   func(string) string { return ClassAct },
+		DelayMs: func(_, _ string, p int32) (int64, bool) { return []int64{hours, 2000}[p], true },
+	}
+	m := MachineTopologyOf(in, NetBy24)
+	by := map[string]HostRow{}
+	for _, h := range m.Hosts {
+		by[h.Host] = h
+	}
+	if h := by["10.0.0.1"]; h.DelayHiMs != hours || h.Classes[ClassAct] != 1 {
+		t.Errorf("late: %+v", h)
+	}
+	if h := by["10.0.0.2"]; h.DelayHiMs != 2000 || h.Classes[ClassAct] != 0 {
+		t.Errorf("up to date: %+v", h)
+	}
+	if len(m.Nets) != 1 || m.Nets[0].Classes[ClassAct] != 1 {
+		t.Errorf("net: %+v", m.Nets)
+	}
+	// at a date: no delay, and the class counts wherever the group runs
+	in.DelayMs = nil
+	m = MachineTopologyOf(in, NetBy24)
+	if m.Hosts[0].DelayKnown || m.Hosts[0].Classes[ClassAct] != 1 || m.Hosts[1].Classes[ClassAct] != 1 || m.Nets[0].Classes[ClassAct] != 1 {
+		t.Errorf("at a date: %+v %+v", m.Hosts, m.Nets)
 	}
 }
 
@@ -197,5 +250,35 @@ func TestCoordinatorUnreachable(t *testing.T) {
 	}
 	if !CoordinatorUnreachable(nil, nil, 1) {
 		t.Error("no reading")
+	}
+}
+
+// A machine and its subnet are late when a partition they hold has waited a minute or more; nothing known at a date.
+func TestAMachineIsLateWhenAPartitionItHoldsWaitsAMinute(t *testing.T) {
+	g := &source.Group{Name: "g", State: "Stable", ProtocolType: "consumer", Members: []source.Member{
+		{ID: "a", ClientHost: "10.0.1.5", Assigned: map[string][]int32{"t": {0}}},
+		{ID: "b", ClientHost: "10.0.2.5", Assigned: map[string][]int32{"t": {1}}}}}
+	in := TopoInput{Groups: []*source.Group{g}, DelayMs: func(_, _ string, p int32) (int64, bool) {
+		return map[int32]int64{0: LateDelayMs, 1: LateDelayMs - 1}[p], true
+	}}
+	m := MachineTopologyOf(in, NetBy24)
+	late := map[string]bool{}
+	for _, h := range m.Hosts {
+		if h.Late == nil {
+			t.Fatalf("%s: no answer", h.Host)
+		}
+		late[h.Host] = *h.Late
+	}
+	if !late["10.0.1.5"] || late["10.0.2.5"] {
+		t.Errorf("machines: %v", late)
+	}
+	for _, n := range m.Nets {
+		if n.Late == nil || *n.Late != (n.Net == "10.0.1.0/24") {
+			t.Errorf("net %s: %v", n.Net, n.Late)
+		}
+	}
+	in.DelayMs = nil
+	if h := MachineTopologyOf(in, NetBy24).Hosts[0]; h.Late != nil {
+		t.Errorf("at a date: %v", *h.Late)
 	}
 }

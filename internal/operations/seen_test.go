@@ -281,3 +281,56 @@ func TestSeenWatchPurgesConcludedGroups(t *testing.T) {
 		t.Fatalf("purged: %+v %+v", w.rows, w.befores)
 	}
 }
+
+// A restart too short for a capture, with no state before: it is said so, not left catching up for a day.
+func TestSeenWatchDeducedWithoutBefore(t *testing.T) {
+	w := NewWatch(nil)
+	in := newFake(2).input()
+	w.Step(SeenInput{In: in, Snap: seenSnap(30_000, 10, 0, 1), Interval: 30_000})
+	got := w.Step(SeenInput{In: in, Snap: seenSnap(60_000, 0, 3, 1), Interval: 30_000})
+	if len(got) != 1 || got[0].State != SeenNoBefore {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A broker that is still away once its replicas have been moved off it is not back: the map no longer knows it, the metadata does not
+// list it. Only its return to the metadata closes the row.
+func TestSeenWatchEmptiedBrokerIsNotBack(t *testing.T) {
+	f := newFake(2)
+	w := NewWatch(nil)
+	step := func(at int64) []store.SeenRestart {
+		f.at = at
+		in := f.input()
+		return w.Step(SeenInput{In: in, Snap: TakeSnapshot(in, nil), Interval: 30_000, JournalRead: true})
+	}
+	for _, at := range []int64{940_000, 970_000, 1_000_000} {
+		step(at)
+	}
+	f.stop(3)
+	step(1_030_000)
+	for i := range f.topics[0].Partitions { // the replicas of 3 are moved to 8
+		p := &f.topics[0].Partitions[i]
+		for j, b := range p.Replicas {
+			if b == 3 && !slices.Contains(p.Replicas, 8) {
+				p.Replicas[j] = 8
+				p.ISR = append(p.ISR, 8)
+			}
+		}
+		p.Replicas = slices.DeleteFunc(p.Replicas, func(b int32) bool { return b == 3 })
+	}
+	for _, at := range []int64{1_060_000, 1_090_000, 1_120_000} {
+		for _, r := range step(at) {
+			if r.Back != 0 {
+				t.Fatalf("at %d, broker %d is taken for back: %+v", at, r.Broker, r)
+			}
+		}
+	}
+	f.start(true, 3)
+	got := step(1_150_000)
+	if len(got) != 1 || got[0].Broker != 3 || got[0].Back != 1_150_000 {
+		t.Fatalf("back with the metadata: %+v", got)
+	}
+	if rows := w.Rows(); len(rows) != 1 {
+		t.Fatalf("one row for one absence: %+v", rows)
+	}
+}

@@ -21,6 +21,18 @@ export interface KeptRead {
 
 class LastReads {
   private all = $state.raw<KeptRead[]>([]);
+  private wanted: KeptRead | undefined;
+
+  /** A reading picked away from the reader (the tab of the saved readings): the reader takes it back once it is there. */
+  want(r: KeptRead) {
+    this.wanted = r;
+  }
+
+  take(cluster: string, topic: string): KeptRead | undefined {
+    const r = this.wanted;
+    this.wanted = undefined;
+    return r && r.cluster === cluster && r.topic === topic ? r : undefined;
+  }
 
   /** The readings kept for the topic, the newest first. */
   of(cluster: string, topic: string): KeptRead[] {
@@ -39,6 +51,7 @@ class LastReads {
 
   /** The logout: no reading stays in the tab. */
   clear() {
+    this.wanted = undefined;
     this.all = [];
   }
 }

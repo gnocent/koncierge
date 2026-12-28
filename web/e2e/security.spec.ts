@@ -15,6 +15,31 @@ test.beforeEach(async ({ page }) => {
 
 const rows = (page: import('@playwright/test').Page) => page.getByTestId('acl-row');
 
+// The table is a line an account; the ACLs of one show once it is opened, one account at a time.
+const accounts = (page: import('@playwright/test').Page) => page.getByTestId('acl-account-row');
+/** The ACLs the lines of the accounts count: « 6 », or « 1 sur 6 » under a filter. */
+const counted = async (page: import('@playwright/test').Page) =>
+  (await page.getByTestId('acl-account-count').allTextContents()).reduce((n, c) => n + Number(c.split('sur')[0].replace(/\D/g, '')), 0);
+
+/** Every ACL of the table: each account opened in turn, its rows as many as its line counts. */
+async function everyAcl(page: import('@playwright/test').Page) {
+  await expect(accounts(page).first()).toBeVisible();
+  const out: { principal: string; permission: string; resource: string; name: string; operation: string }[] = [];
+  for (const principal of await accounts(page).evaluateAll((l) => l.map((e) => e.getAttribute('data-principal')!))) {
+    const line = page.locator(`[data-testid="acl-account-row"][data-principal="${principal}"]`);
+    const n = Number((await line.getByTestId('acl-account-count').textContent())!.split('sur')[0].replace(/\D/g, ''));
+    const button = line.getByTestId('acl-principal');
+    if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+    const mine = page.locator(`[data-testid="acl-row"][data-principal="${principal}"]`);
+    await expect(mine).toHaveCount(n);
+    out.push(...(await mine.evaluateAll((l) => l.map((e) => ({ principal: e.getAttribute('data-principal')!, permission: e.getAttribute('data-permission')!, resource: e.getAttribute('data-resource')!, name: e.getAttribute('data-name')!, operation: e.getAttribute('data-operation')! })))));
+  }
+  return out;
+}
+
+/** What the bubble of the title says: when the screen was read. */
+const help = (page: import('@playwright/test').Page, words: string) => page.locator(`[role="note"][aria-label*="${words}"]`);
+
 test('the menu of the cluster opens it: the ACLs first, read now, with what the brokers say of super.users', async ({ page }) => {
   await page.goto('/c/banc');
   await screen(page, 'tab-security');
@@ -23,56 +48,90 @@ test('the menu of the cluster opens it: the ACLs first, read now, with what the 
   await view(page, 'security-view-table');
   await expect(page.getByTestId('security-tab-acls')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('security-acls')).toBeVisible();
-  expect(await rows(page).count()).toBeGreaterThan(30);
+  await expect.poll(() => counted(page)).toBeGreaterThan(30);
+  // An account opens into its ACLs.
+  await page.locator('[data-testid="acl-account-row"][data-principal="User:contractor"]').getByTestId('acl-principal').click();
+  await expect(rows(page).first()).toBeVisible();
   // Read now, and it says so: the band of dates does not apply.
-  await expect(page.getByTestId('security-now')).toContainText('Lu maintenant');
+  await expect(help(page, 'Lu maintenant')).toHaveCount(1);
   await expect(page.getByTestId('time-band-off')).toContainText('La sécurité se lit au présent');
   // The brokers of the small cluster tell their settings.
-  await expect(page.getByTestId('security-supers')).toContainText('User:koncierge');
-  // The default is read in the sheet of the settings, opened by the indicator of the authorizer.
+  await expect(page.getByTestId('security-supers')).toContainText('super.user');
+  // Who they are, the default and the class are read in the sheet of the settings, opened by the indicator of the authorizer.
   await page.getByTestId('security-authorizer').click();
+  await expect(page.getByTestId('security-sheet-supers')).toContainText('User:koncierge');
   await expect(page.getByTestId('security-allow')).toContainText('allow.everyone.if.no.acl.found : false');
-  await expect(page.getByTestId('security-authorizer')).toContainText('StandardAuthorizer');
+  await expect(page.getByTestId('security-class')).toContainText('StandardAuthorizer');
   await page.screenshot({ path: 'test-results/security/acls.png' });
 });
 
 test('the filters are blocks with “Tous”, the search narrows, and all of it is in the address', async ({ page }) => {
   await page.goto('/c/banc/security');
   await view(page, 'security-view-table');
-  await expect(rows(page).first()).toBeVisible();
-  const all = await rows(page).count();
+  await expect(accounts(page).first()).toBeVisible();
+  // The line of everyone (`User:*`) is one of them.
+  await expect(page.locator('[data-testid="acl-account-row"][data-principal="User:*"]')).toHaveCount(1);
+  const all = await counted(page);
 
   await openFilters(page);
   await page.getByTestId('security-permission-deny').click();
   await expect(page).toHaveURL(/permission=deny/);
   await expect(page.getByTestId('security-permission-deny')).toHaveAttribute('aria-pressed', 'true');
-  await expect(rows(page).first()).toHaveAttribute('data-permission', 'deny');
-  const denied = await rows(page).count();
-  expect(denied).toBeGreaterThan(0);
-  expect(denied).toBeLessThan(all);
-  for (const p of await rows(page).evaluateAll((l) => l.map((e) => e.getAttribute('data-permission')))) expect(p).toBe('deny');
+  await closeFilters(page);
+  await expect.poll(() => counted(page)).toBeLessThan(all);
+  const denied = await everyAcl(page);
+  expect(denied.length).toBeGreaterThan(0);
+  for (const x of denied) expect(x.permission).toBe('deny');
 
+  await openFilters(page);
   await page.getByTestId('security-permission-all').click();
   await expect(page).not.toHaveURL(/permission=/);
-  await expect.poll(() => rows(page).count()).toBe(all);
+  await expect.poll(() => counted(page)).toBe(all);
+});
 
+test('the filters by type and by operation keep only what they say', async ({ page }) => {
+  await page.goto('/c/banc/security');
+  await view(page, 'security-view-table');
+  await expect(accounts(page).first()).toBeVisible();
+  const all = await counted(page);
+
+  await openFilters(page);
   await page.getByTestId('security-type-group').click();
   await expect(page).toHaveURL(/type=group/);
-  await expect.poll(async () => (await rows(page).evaluateAll((l) => [...new Set(l.map((e) => e.getAttribute('data-resource')))])).join()).toBe('group');
+  await closeFilters(page);
+  await expect.poll(() => counted(page)).toBeLessThan(all);
+  const groups = await everyAcl(page);
+  expect(groups.length).toBeGreaterThan(0);
+  for (const x of groups) expect(x.resource).toBe('group');
 
+  await openFilters(page);
   await page.getByTestId('security-type-all').click();
+  await expect.poll(() => counted(page)).toBe(all);
   await page.getByTestId('security-operation-Read').click();
   await expect(page).toHaveURL(/operation=Read/);
-  await expect.poll(async () => (await rows(page).locator('td:nth-child(5)').allTextContents()).every((o) => o === 'Read')).toBe(true);
-  await page.getByTestId('security-operation-all').click();
+  await closeFilters(page);
+  await expect.poll(() => counted(page)).toBeLessThan(all);
+  const read = await everyAcl(page);
+  expect(read.length).toBeGreaterThan(0);
+  for (const x of read) expect(x.operation).toBe('Read');
+});
+
+test('the search of a principal narrows the list, and the address keeps it', async ({ page }) => {
+  await page.goto('/c/banc/security');
+  await view(page, 'security-view-table');
+  await expect(accounts(page).first()).toBeVisible();
+  await openFilters(page);
 
   // The search is found anywhere in the principal; the address keeps it, a reload too.
-  await closeFilters(page);
   await page.getByTestId('security-principal-filter').fill('contractor');
   await expect(page).toHaveURL(/principal=contractor/);
-  await expect.poll(async () => (await rows(page).evaluateAll((l) => l.map((e) => e.getAttribute('data-principal')))).every((p) => p === 'User:contractor')).toBe(true);
-  expect(await rows(page).count()).toBeGreaterThanOrEqual(3);
+  await closeFilters(page);
+  await expect(accounts(page)).toHaveCount(1);
+  const found = await everyAcl(page);
+  expect(found.length).toBeGreaterThanOrEqual(3);
+  for (const x of found) expect(x.principal).toBe('User:contractor');
   await page.reload();
+  await openFilters(page);
   await expect(page.getByTestId('security-principal-filter')).toHaveValue('contractor');
   await expect(rows(page).first()).toHaveAttribute('data-principal', 'User:contractor');
 
@@ -87,68 +146,81 @@ test('a name “covers” a resource: the ACLs of its name, of the wildcard and 
   await openFilters(page);
   await expect(page.getByTestId('security-mode-resource')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('security-mode-note')).toContainText('joker');
-  const names = await rows(page).locator('td:nth-child(2)').allTextContents();
-  expect(names.length).toBeGreaterThanOrEqual(4);
-  for (const n of names) expect(n).toMatch(/^(clickstream|\*)/);
-  await expect(rows(page).filter({ hasText: 'User:*' })).toHaveCount(1);
-  // As text, “click” is found in the name of the topic only.
-  await page.getByTestId('security-mode-text').click();
   await closeFilters(page);
+  const covering = await everyAcl(page);
+  expect(covering.length).toBeGreaterThanOrEqual(4);
+  for (const x of covering) expect(x.name).toMatch(/^(clickstream|\*)/);
+  expect(covering.filter((x) => x.principal === 'User:*')).toHaveLength(1);
+  // As text, “click” is found in the name of the topic only.
+  await openFilters(page);
+  await page.getByTestId('security-mode-text').click();
   await page.getByTestId('security-name-filter').fill('click');
-  await expect.poll(async () => (await rows(page).locator('td:nth-child(2)').allTextContents()).every((n) => n.includes('click'))).toBe(true);
+  await expect(page).toHaveURL(/name=click(&|$)/);
+  await closeFilters(page);
+  await expect.poll(() => counted(page)).not.toBe(covering.length);
+  const asText = await everyAcl(page);
+  expect(asText.length).toBeGreaterThan(0);
+  for (const x of asText) expect(x.name).toContain('click');
 });
 
-test('a page of ACLs at a time on a cluster with tens of thousands', async ({ page }) => {
+test('the table of a cluster with tens of thousands of ACLs stays bounded and says what it leaves out', async ({ page }) => {
   await page.goto('/c/large/security');
   await view(page, 'security-view-table');
-  await expect(page.getByTestId('security-range')).toContainText('1–100 sur');
-  const first = await rows(page).first().textContent();
-  expect(await rows(page).count()).toBe(100);
-  await page.getByTestId('security-next').click();
-  await expect(page).toHaveURL(/offset=100/);
-  await expect(page.getByTestId('security-range')).toContainText('101–200 sur');
-  expect(await rows(page).first().textContent()).not.toBe(first);
-  await expect(page.getByTestId('security-prev')).toBeEnabled();
+  // 500 ACLs are read at the most, of all there are.
+  await expect(page.getByTestId('acl-table-cut')).toContainText(/500/);
+  await expect(accounts(page).first()).toBeVisible();
+  expect(await rows(page).count()).toBeGreaterThan(0);
+  expect(await rows(page).count()).toBeLessThanOrEqual(500);
   // The settings that real brokers hide are not visible: it says so, it does not guess.
-  await expect(page.getByTestId('security-supers-unknown')).toContainText('super.users n’est pas visible');
+  await expect(page.getByTestId('security-supers-unknown')).toContainText('super.users');
   await page.getByTestId('security-authorizer').click();
+  await expect(page.getByTestId('security-sheet-supers-unknown')).toContainText('super.users n’est pas visible');
   await expect(page.getByTestId('security-allow')).toContainText('inconnu');
   // A search over the 25,000 topics answers at once.
   await openFilters(page);
   await page.getByTestId('security-type-topic').click();
-  await closeFilters(page);
   await page.getByTestId('security-principal-filter').fill('iot-orders-consumer');
-  await expect.poll(() => rows(page).count()).toBeGreaterThan(0);
+  await closeFilters(page);
+  const found = page.locator('[data-testid="acl-account-row"][data-principal*="iot-orders-consumer"]').first();
+  await expect(found).toBeVisible();
+  const opener = found.getByTestId('acl-principal');
+  if ((await opener.getAttribute('aria-expanded')) !== 'true') await opener.click();
+  await expect(page.locator('[data-testid="acl-row"][data-principal*="iot-orders-consumer"]').first()).toBeVisible();
 });
 
 test('a click on a principal opens its rights; a click on a topic opens the topic', async ({ page }) => {
-  await page.goto('/c/banc/security?principal=contractor');
-  await view(page, 'security-view-table');
-  await page.getByTestId('acl-principal').first().click();
+  await page.goto('/c/banc/security?as=table');
+  const line = page.locator('[data-testid="acl-account-row"][data-principal="User:contractor"]');
+  await line.getByTestId('acl-principal').click();
   await expect(page).toHaveURL(/open=p%3AUser%3Acontractor/);
-  await expect(page.getByTestId('security-tab-principal')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('security-principal-name')).toHaveText('User:contractor');
+  await expect(page.getByTestId('account-sheet')).toHaveAttribute('data-principal', 'User:contractor');
+  await expect(page.getByTestId('security-principal-name')).toHaveText('contractor');
   await expect(page.getByTestId('security-principal-notsuper')).toBeVisible();
-  await view(page, 'security-principal-view-table');
-  // A right and its denial: the denial wins, and shows.
-  const audit = page.getByTestId('pattern-row').filter({ has: page.getByTestId('pattern-resource'), hasText: 'audit-log' });
-  await expect(audit.locator('[data-op="Read"][data-effect="deny"]')).toBeVisible();
+
+  // Its rights, drawn: a right and its denial, the denial wins and shows.
+  await view(page, 'security-view-flow');
+  const block = (name: string) => page.locator(`[data-testid="pattern-row"][data-name="${name}"]`);
+  await expect(block('audit-log').locator('[data-state="deny"]')).toHaveCount(1);
+  await expect(block('audit-log')).toContainText('Lire : refusé');
   // Written from one host only.
-  await expect(audit.locator('[data-op="Write"][data-effect="allow"][data-host="10.1.2.3"]')).toBeVisible();
+  await expect(block('audit-log')).toContainText('10.1.2.3');
   // What everyone has counts for it as well.
-  await expect(page.getByTestId('pattern-row').filter({ hasText: 'clickstream' }).locator('[data-op="Read"][data-effect="allow"]')).toBeVisible();
+  await expect(block('clickstream')).toContainText('Lire');
+  await expect(block('clickstream').locator('[data-state="allow"]').first()).toBeAttached();
   await page.screenshot({ path: 'test-results/security/principal.png' });
-  await audit.getByTestId('pattern-resource').click();
+  // The topic is opened from the table of its ACLs.
+  await view(page, 'security-view-table');
+  await page.locator('[data-testid="acl-row"][data-principal="User:contractor"][data-name="audit-log"] [data-testid="acl-resource"]').first().click();
   await expect(page).toHaveURL(/\/c\/banc\/t\/audit-log/);
   await expect(page.getByRole('heading', { name: 'audit-log' })).toBeVisible();
 
   // Chosen by hand, a prefix says how many topics it covers.
-  await page.goto('/c/large/security?tab=principal');
+  await page.goto('/c/large/security');
+  await page.getByTestId('security-who').click();
   await expect(page.getByTestId('security-principal-hint')).toBeVisible();
   await page.getByTestId('security-principal-input').fill('User:iot-orders-consumer');
   await page.getByTestId('security-principal-show').click();
   await expect(page).toHaveURL(/open=p%3AUser%3Aiot-orders-consumer/);
-  await view(page, 'security-principal-view-table');
   const prefix = page.locator('[data-testid="pattern-row"][data-pattern="prefixed"]').first();
   await expect(prefix).toBeVisible();
   await expect(prefix.getByTestId('pattern-covers')).toContainText(/\d+ topics?/);
@@ -161,14 +233,18 @@ test('the accounts show their mechanisms and never a secret; the quotas their en
   await page.getByTestId('security-tab-users').click();
   await expect(page).toHaveURL(/tab=users/);
   await expect(page.getByTestId('security-users')).toBeVisible();
-  await expect(page.getByTestId('user-row').filter({ hasText: 'contractor' })).toContainText('SCRAM-SHA-256');
+  const mechanism = page.getByTestId('user-row').filter({ hasText: 'contractor' }).getByTestId('user-mechanism');
+  await expect(mechanism).toContainText('256');
+  await expect(mechanism).toHaveAttribute('title', /SCRAM-SHA-256, /);
   expect(await page.getByTestId('user-row').count()).toBeGreaterThan(5);
   await expect(page.locator('main')).not.toContainText(/password|mot de passe/i);
   await page.getByTestId('security-user-filter').fill('ops');
   await expect(page.getByTestId('user-row')).toHaveCount(1);
-  await page.getByTestId('user-rights').click();
+  await page.getByTestId('user-row').getByTestId('user-mechanism').click();
   await expect(page).toHaveURL(/open=p%3AUser%3Aops/);
-  await view(page, 'security-principal-view-table');
+  await page.getByTestId('account-detail').getByTestId('principal-sheet-filter').click();
+  await expect(page).toHaveURL(/by=account/);
+  await view(page, 'security-view-flow');
   await expect(page.getByTestId('pattern-row').first()).toBeVisible();
 
   await page.goto('/c/banc/security?tab=quotas');
@@ -176,8 +252,8 @@ test('the accounts show their mechanisms and never a secret; the quotas their en
   await expect(page.getByTestId('quota-row').first()).toBeVisible();
   const quotas = await page.getByTestId('quota-row').count();
   expect(quotas).toBeGreaterThan(5);
-  await expect(page.getByTestId('quota-row').filter({ hasText: 'défaut' }).first()).toBeVisible();
-  await expect(page.getByTestId('quota-row').filter({ hasText: 'bob user' })).toHaveCount(0);
+  await expect(page.getByTestId('quota-row').filter({ hasText: 'chaque autre' }).first()).toBeVisible();
+  await expect(page.getByTestId('quota-row').filter({ hasText: 'bob' })).toHaveCount(0);
   await openFilters(page);
   await page.getByTestId('security-entity-ip').click();
   await expect(page).toHaveURL(/entity=ip/);
@@ -186,7 +262,7 @@ test('the accounts show their mechanisms and never a secret; the quotas their en
   await page.getByTestId('security-entity-all').click();
   await page.getByTestId('security-quota-filter').fill('contractor');
   await expect.poll(() => page.getByTestId('quota-row').count()).toBe(2);
-  await expect(page.getByTestId('quota-row').filter({ hasText: 'etl client-id' })).toContainText('0,50 MiB/s'); // the unit of the column, set by the largest value of the page, not of the row
+  await expect(page.getByTestId('quota-row').filter({ hasText: 'client etl' })).toContainText('0,50 Mio/s'); // the unit of the column, set by the largest value of the page, not of the row
   await page.screenshot({ path: 'test-results/security/quotas.png' });
 });
 
@@ -215,9 +291,12 @@ test('a topic says who has access to it and for what, and leads to the ACLs that
   await page.goto('/c/banc/t/clickstream?tab=access');
   await page.getByTestId('access-acls').click();
   await expect(page).toHaveURL(/\/c\/banc\/security\?tab=acls&type=topic&name=clickstream&match=resource/);
-  await expect(page.getByTestId('security-name-filter')).toHaveValue('clickstream');
+  await expect(page.getByTestId('critere').filter({ hasText: 'clickstream' })).toBeVisible();
   await view(page, 'security-view-table');
-  expect(await rows(page).count()).toBeGreaterThanOrEqual(4);
+  await openFilters(page);
+  await expect(page.getByTestId('security-name-filter')).toHaveValue('clickstream');
+  await closeFilters(page);
+  expect((await everyAcl(page)).length).toBeGreaterThanOrEqual(4);
   await page.screenshot({ path: 'test-results/security/access-topic.png' });
 });
 
@@ -225,9 +304,10 @@ test('a group says who has access to it', async ({ page }) => {
   await page.goto('/c/banc/g/billing');
   await page.getByTestId('group-view-access').click();
   await expect(page).toHaveURL(/view=access/);
-  await view(page, 'access-view-table');
-  await expect(page.getByTestId('access-table')).toBeVisible();
-  await expect(page.locator('[data-testid="access-row"][data-principal="User:ops"] [data-op="Describe"][data-effect="allow"]')).toBeVisible();
+  await page.getByTestId('group-settings-axis-access').click();
+  // One line per account (0.59): what it may do is in its line.
+  const ops = page.locator('[data-testid="access-principal"][data-principal="User:ops"]').locator('xpath=..');
+  await expect(ops.locator('[data-op="Describe"][data-state="allow"]')).toBeVisible();
   await expect(page.getByTestId('access-acls')).toHaveAttribute('href', /type=group&name=billing&match=resource/);
   // No filter of topics on this view.
   await expect(page.getByTestId('group-filter')).toHaveCount(0);
@@ -254,11 +334,12 @@ test('a cluster without an authorizer says so, on the screen and on a topic', as
 test('in English', async ({ page }) => {
   await page.goto('/c/banc/security?tab=principal&principal=User%3Acontractor');
   await prefs(page).lang('en');
-  await expect(page.getByTestId('security-now')).toContainText('Read now');
+  await expect(help(page, 'Read now')).toHaveCount(1);
   await expect(page.getByTestId('security-principal-super')).toHaveCount(0);
-  await expect(page.getByTestId('security-principal-notsuper')).toContainText('not in super.users');
+  await expect(page.getByTestId('security-principal-notsuper')).toHaveText('no');
   await prefs(page).lang('fr');
-  await expect(page.getByTestId('security-now')).toContainText('Lu maintenant');
+  await expect(help(page, 'Lu maintenant')).toHaveCount(1);
+  await expect(page.getByTestId('security-principal-notsuper')).toHaveText('non');
 });
 
 test('a reader may look, and the API answers him', async ({ browser }) => {
@@ -276,20 +357,25 @@ test('a reader may look, and the API answers him', async ({ browser }) => {
 test('a denial of another pattern is told on the prefix it cuts into', async ({ page }) => {
   // The contractor reads a family by its prefix, and a literal ACL denies it one topic of it.
   await page.goto('/c/large/security?tab=principal&principal=User%3Acontractor');
-  await view(page, 'security-principal-view-table');
   const prefix = page.locator('[data-testid="pattern-row"][data-pattern="prefixed"]').filter({ has: page.getByTestId('pattern-denied') }).first();
   await expect(prefix).toBeVisible();
-  await expect(prefix.locator('[data-op="Read"][data-effect="allow"]')).toBeVisible();
+  await expect(prefix.locator('[data-state="allow"]').first()).toBeAttached();
+  await expect(prefix).toContainText('Lire');
   const denied = prefix.getByTestId('pattern-denied');
   await expect(denied).toHaveAttribute('data-count', '1');
-  await expect(denied).toContainText(/Refusé par : deny Read \S+ · User:contractor · \*/);
-  // The topic it names is told as denied in its own row.
-  const name = (await denied.textContent())!.match(/deny Read (\S+) ·/)![1];
-  await expect(page.getByTestId('pattern-row').filter({ hasText: name }).locator('[data-op="Read"][data-effect="deny"]')).toBeVisible();
+  // Who refuses, what and from where: in the bubble of the dot.
+  const bubble = page.getByRole('tooltip');
+  await denied.hover();
+  await expect(bubble).toContainText(/Refusé par : deny Read \S+ · User:contractor · \*/);
+  // The topic it names is told as denied in the table of its ACLs.
+  const name = (await bubble.textContent())!.match(/deny Read (\S+) ·/)![1];
   await page.screenshot({ path: 'test-results/security/denied-by.png' });
   await prefs(page).lang('en');
-  await expect(denied).toContainText('Denied by: deny Read');
+  await denied.hover();
+  await expect(bubble).toContainText('Denied by: deny Read');
   await prefs(page).lang('fr');
+  await view(page, 'security-view-table');
+  await expect(page.locator(`[data-testid="acl-row"][data-principal="User:contractor"][data-name="${name}"][data-operation="Read"][data-permission="deny"]`)).toBeVisible();
 });
 
 // Whether the changes of the ACLs are followed (the collection reads them at the pace of the configurations, for the journal): said

@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"koncierge/internal/api"
 	"koncierge/internal/auth"
+	"koncierge/internal/store"
 )
 
 type fakeBrokers struct {
@@ -159,5 +161,23 @@ func TestTheRecheckRoute(t *testing.T) {
 	}
 	if c := post(`{"cluster":"a","x":1}`).Code; c != http.StatusBadRequest {
 		t.Errorf("unknown field: %d", c)
+	}
+}
+
+// The line of a recheck bears its cluster as every other line does, so that the scope of a reader holds it back.
+func TestTheRecheckIsWrittenOnItsCluster(t *testing.T) {
+	_, w, f := healthServer(t)
+	st, err := store.Open(context.Background(), t.TempDir(), f.clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := api.New(api.Options{Clock: f.clk, Store: st})
+	fb := &fakeBrokers{reading: AuthorizedReading{ClusterKnown: true}}
+	w.SetRights(func() []RightsTarget { return []RightsTarget{fb.target("a")} })
+	w.refreshHandler(s)(httptest.NewRecorder(), httptest.NewRequest("POST", RightsRefreshRoute, strings.NewReader(`{"cluster":"a"}`)))
+	got, err := st.Audits(context.Background(), 10, 0)
+	if err != nil || len(got) != 1 || got[0].Target != "a/" {
+		t.Errorf("%+v %v", got, err)
 	}
 }

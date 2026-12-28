@@ -76,7 +76,7 @@ test('a tile with a curve names its measure and the time of the point in the bub
   const tile = cells(page).first().getByTestId('multiples-tile').first();
   const box = (await tile.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  // The tip names the measure (« word : value »); with a point read it ends with the time.
-  await expect(page.locator('#tip-bubble')).toContainText(/ · .+ : /);
+  // With a point read, the bubble says its date, then the broker, the measure and the value.
+  await expect(page.getByTestId('readout')).toContainText(/\d{1,2}:\d{2}.* · entrée\s*[\d,. ]+/);
   await expect(tile.locator('.rd')).toHaveCount(1);
 });

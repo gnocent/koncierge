@@ -32,6 +32,8 @@ const (
 func registerNotes(s *api.Server, h *handlers) {
 	s.Handle("GET /api/v1/notes", api.Reader, h.notes)
 	s.Handle("GET /api/v1/notes/{note}", api.Reader, h.note)
+	s.Handle("GET /api/v1/clusters/{id}/notes/board", api.Reader, h.noteBoard)
+	s.Handle("GET /api/v1/clusters/{id}/notes/about", api.Reader, h.noteAbout)
 	s.Handle("POST /api/v1/notes", api.OperatorAnywhere, h.noteAdd)
 	s.Handle("PUT /api/v1/notes/{note}", api.OperatorAnywhere, h.notePut)
 	s.Handle("DELETE /api/v1/notes/{note}", api.OperatorAnywhere, h.noteDelete)

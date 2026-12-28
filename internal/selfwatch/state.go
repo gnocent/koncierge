@@ -163,6 +163,9 @@ type Cell struct {
 	EveryMs  int64 `json:"every_ms,omitempty"`
 	PacedMs  int64 `json:"paced_ms,omitempty"`
 	Failures int64 `json:"failures,omitempty"`
+	// WarnAfterMs and BadAfterMs are the ages from which the source is late, then lost (absent without a rhythm).
+	WarnAfterMs int64 `json:"warn_after_ms,omitempty"`
+	BadAfterMs  int64 `json:"bad_after_ms,omitempty"`
 	// Right is the first right that is missing, Rights all of them (state denied).
 	Right  *Right  `json:"right,omitempty"`
 	Rights []Right `json:"rights,omitempty"`

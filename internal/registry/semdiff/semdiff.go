@@ -4,6 +4,7 @@
 package semdiff
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,6 +17,7 @@ const (
 	TypeChanged    = "type_changed"
 	DefaultAdded   = "default_added"
 	DefaultRemoved = "default_removed"
+	DefaultChanged = "default_changed"
 	SymbolsAdded   = "symbols_added"
 	SymbolsRemoved = "symbols_removed"
 	RequiredAdded  = "required_added"   // JSON Schema: a property became required
@@ -56,8 +58,19 @@ type Verdict struct {
 	Forward  bool      `json:"forward"`
 	Full     bool      `json:"full"`
 	Breaks   []Problem `json:"breaks,omitempty"` // what breaks, each with the direction in Why's prefix: backward: or forward:
-	// Partial: a named type that the schemas share with others could not be followed here; the verdict ignores it.
+	// Risks: what is read but misread, in neither direction's judgement: its Why has the prefix "read:".
+	Risks []Problem `json:"risks,omitempty"`
+	// Partial: a named type that the schemas share with others could not be followed here: the verdict is not to be told.
 	Partial bool `json:"partial,omitempty"`
+}
+
+// MarshalJSON leaves the directions and their causes out of a partial verdict: they are not known.
+func (v Verdict) MarshalJSON() ([]byte, error) {
+	if v.Partial {
+		return []byte(`{"partial":true}`), nil
+	}
+	type plain Verdict
+	return json.Marshal(plain(v))
 }
 
 // Result is the difference of two versions. Verdict is nil when the format has none (only Avro is judged).
@@ -68,6 +81,11 @@ type Result struct {
 	FieldsNew int      `json:"fields_new"`
 	Summary   Summary  `json:"summary"`
 	Verdict   *Verdict `json:"verdict,omitempty"`
+	// Fields are both versions laid side by side; General are the causes of the verdict that no field holds.
+	Fields  []Row    `json:"fields,omitempty"`
+	General []string `json:"general,omitempty"`
+	// Unfollowed: a reference of a JSON Schema could not be followed: what it says was not compared.
+	Unfollowed bool `json:"-"`
 }
 
 // ErrUnreadable says that a text is not a schema of its format.
@@ -90,7 +108,7 @@ func Diff(format, older, newer string) (*Result, error) {
 func DiffRefs(format, older, newer string, oldRefs, newRefs Refs) (*Result, error) {
 	switch strings.ToUpper(format) {
 	case "AVRO", "":
-		return diffAvro(older, newer)
+		return diffAvro(older, newer, oldRefs, newRefs)
 	case "JSON":
 		return diffJSON(older, newer, oldRefs, newRefs)
 	case "PROTOBUF":
@@ -101,25 +119,36 @@ func DiffRefs(format, older, newer string, oldRefs, newRefs Refs) (*Result, erro
 
 const maxNames = 5
 
-func summarize(changes []Change, fieldsNew int) Summary {
-	s := Summary{Fields: fieldsNew}
-	add := func(list *[]string, name string) {
-		if len(*list) < maxNames {
-			*list = append(*list, name)
+// count tells a version by its lines, the one rule for every reader: the fields of each version, and those added,
+// removed or changed.
+func (r *Result) count() {
+	r.FieldsOld, r.FieldsNew = 0, 0
+	s := Summary{}
+	add := func(n *int, names *[]string, name string) {
+		*n++
+		if len(*names) < maxNames {
+			*names = append(*names, name)
 		}
 	}
-	for _, c := range changes {
-		switch c.Kind {
-		case FieldAdded:
-			s.Added++
-			add(&s.AddedN, c.Path)
-		case FieldRemoved:
-			s.Removed++
-			add(&s.RemovedN, c.Path)
-		default:
-			s.Changed++
-			add(&s.ChangedN, c.Path)
+	for _, row := range r.Fields {
+		if row.Old != nil {
+			r.FieldsOld++
+		}
+		if row.New != nil {
+			r.FieldsNew++
+		}
+		switch row.State {
+		case Added:
+			add(&s.Added, &s.AddedN, row.New.Path)
+		case Removed:
+			add(&s.Removed, &s.RemovedN, row.Old.Path)
+		case Changed:
+			add(&s.Changed, &s.ChangedN, row.New.Path)
 		}
 	}
-	return s
+	if s.Added+s.Removed+s.Changed == 0 && len(r.Changes) > 0 {
+		add(&s.Changed, &s.ChangedN, r.Changes[0].Path) // a change that no line holds: not "nothing changed"
+	}
+	s.Fields = r.FieldsNew
+	r.Summary = s
 }

@@ -2,9 +2,15 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"koncierge/internal/clock"
 )
 
 func sentLine(author, subject string) MessageSent {
@@ -167,5 +173,42 @@ func TestMessageDraftNumberOfAnErasedDraftIsNotReused(t *testing.T) {
 	}
 	if got, _ := st.MessageDraft(ctx, n.ID); got.SentState != "" || got.SentID != 0 {
 		t.Errorf("a new draft reads as sent: %+v", got)
+	}
+}
+
+// A base of before the template keeps its lines, which say none.
+func TestSentTemplateMigrationOfAnOlderBase(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	step := slices.IndexFunc(metaSchema, func(q string) bool { return strings.Contains(q, "CREATE TABLE message_sent_new") })
+	db, err := sql.Open("sqlite", filepath.Join(dir, "meta.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, db, metaSchema[:step]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO message_sent(draft, author, state, at_ms, subject, text, pieces, channels, recipients, clusters, audit, refused_code)
+		VALUES (3,'alice','sent',5,'old','t','[]','[]','[]','[]',7,550)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	st, err := Open(ctx, dir, clock.NewManual(t0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	old, err := st.MessageSent(ctx, 1)
+	if err != nil || old.Subject != "old" || old.Draft != 3 || old.RefusedCode != 550 || old.Template != "" {
+		t.Errorf("old line: %+v %v", old, err)
+	}
+	line := sentLine("alice", "new")
+	line.Template = "incident"
+	m, err := st.BeginMessageSent(ctx, line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.MessageSent(ctx, m.ID); err != nil || got.Template != "incident" {
+		t.Errorf("new line: %+v %v", got, err)
 	}
 }

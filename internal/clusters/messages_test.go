@@ -2,10 +2,13 @@ package clusters
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"koncierge/internal/collector"
+	"koncierge/internal/sim"
 	"koncierge/internal/source"
 )
 
@@ -48,6 +51,155 @@ func TestTopicLog(t *testing.T) {
 	}
 	if status := r.get("/api/v1/clusters/demo/topics/nope/log", nil); status != 404 {
 		t.Errorf("unknown topic: %d", status)
+	}
+}
+
+// simRig is the rig on a simulated cluster made for the test.
+func simRig(t *testing.T, spec sim.Spec) *rig {
+	t.Helper()
+	r := newRig(t)
+	r.sim = sim.NewSpec(spec, r.clk)
+	r.c.src = r.sim
+	r.c.coll = collector.New(r.c.Cfg, r.c.src, r.c.hist, collector.Options{Clock: r.clk})
+	return r
+}
+
+type logOut struct {
+	At          int64          `json:"at"`
+	Live        bool           `json:"live"`
+	Partitions  []logPartition `json:"partitions"`
+	GroupsTotal int            `json:"groups_total"`
+}
+
+func TestTopicLogKeepsTheMostBehind(t *testing.T) {
+	spec := sim.Spec{Seed: 1, Topics: []sim.TopicSpec{{Name: "orders", Partitions: 2, RF: 3, Messages: 5000}}}
+	// The later in the alphabet, the more behind: an alphabetical cut would drop the worst.
+	for i := range 25 {
+		spec.Groups = append(spec.Groups, sim.GroupSpec{Name: fmt.Sprintf("g%02d", i), Topics: []string{"orders"}, Behaviour: sim.Stopped, Lag: int64(10 * (i + 1))})
+	}
+	r := simRig(t, spec)
+	r.run(4)
+	var log logOut
+	if status := r.get("/api/v1/clusters/demo/topics/orders/log", &log); status != 200 || log.GroupsTotal != 25 {
+		t.Fatalf("log: %d %+v", status, log)
+	}
+	got := log.Partitions[0].Groups
+	if len(got) != maxLogGroups || got[0].Group != "g24" || got[len(got)-1].Group != "g05" {
+		t.Errorf("groups kept: %+v", got)
+	}
+}
+
+func TestTopicLogDatesThePositions(t *testing.T) {
+	r := newRig(t)
+	r.run(40)
+	var log logOut
+	if status := r.get("/api/v1/clusters/demo/topics/clickstream/log", &log); status != 200 {
+		t.Fatalf("log: %d", status)
+	}
+	g := log.Partitions[0].Groups[0]
+	if g.Lag <= 0 || g.Behind == nil || *g.Behind <= 0 || *g.Behind > (20*time.Minute).Milliseconds() {
+		t.Errorf("a growing group is dated: %+v", g)
+	}
+	if status := r.get("/api/v1/clusters/demo/topics/orders/log", &log); status != 200 {
+		t.Fatalf("log: %d", status)
+	}
+	seen := false
+	for _, g := range log.Partitions[0].Groups {
+		if g.Group != "billing" {
+			continue
+		}
+		seen = true
+		if g.Lag == 0 && (g.Behind == nil || *g.Behind != 0) {
+			t.Errorf("nothing waits: %+v", g)
+		}
+	}
+	if !seen {
+		t.Error("billing is not in the log")
+	}
+	at := r.clk.Now().Add(-time.Minute).UnixMilli()
+	if status := r.get(fmt.Sprintf("/api/v1/clusters/demo/topics/clickstream/log?at=%d", at), &log); status != 200 || log.Live {
+		t.Fatalf("log at a date: %d", status)
+	}
+	if g := log.Partitions[0].Groups[0]; g.Behind != nil {
+		t.Errorf("at a date nothing is dated: %+v", g)
+	}
+}
+
+func TestTopicLogOfPartitionsSaysTheWait(t *testing.T) {
+	spec := sim.Spec{Seed: 1, Topics: []sim.TopicSpec{{Name: "orders", Partitions: 6, RF: 3, RateMsgsPerSec: 60}},
+		Groups: []sim.GroupSpec{{Name: "slow", Topics: []string{"orders"}, Members: 2, RackPerHost: true, Behaviour: sim.Growing, RateMsgsPerSec: 30, Lag: 500}}}
+	// More groups than the strip keeps: a list of partitions gives them all.
+	for i := range 22 {
+		spec.Groups = append(spec.Groups, sim.GroupSpec{Name: fmt.Sprintf("g%02d", i), Topics: []string{"orders"}})
+	}
+	r := simRig(t, spec)
+	r.run(40)
+	var log logOut
+	if status := r.get("/api/v1/clusters/demo/topics/orders/log?partition=4,1", &log); status != 200 {
+		t.Fatalf("log: %d", status)
+	}
+	if len(log.Partitions) != 2 || log.Partitions[0].Partition != 1 || log.Partitions[1].Partition != 4 || len(log.Partitions[0].Groups) != 23 {
+		t.Fatalf("log: %+v", log)
+	}
+	g := log.Partitions[0].Groups[0]
+	if g.Group != "slow" || g.Rate == nil || *g.Rate <= 0 || g.Member == "" || g.Host == "" || g.Rack == "" || g.WaitMs == nil {
+		t.Fatalf("the group behind: %+v", g)
+	}
+	if want := float64(g.Lag) / *g.Rate * 1000; float64(*g.WaitMs) < want-1 || float64(*g.WaitMs) > want+1 {
+		t.Errorf("wait: %d ms, want %.0f", *g.WaitMs, want)
+	}
+	for _, path := range []string{"6", "x", "", "1,"} {
+		if status := r.get("/api/v1/clusters/demo/topics/orders/log?partition="+path, nil); status != 400 {
+			t.Errorf("partition=%s: %d", path, status)
+		}
+	}
+	at := r.clk.Now().Add(-time.Minute).UnixMilli()
+	log = logOut{}
+	if status := r.get(fmt.Sprintf("/api/v1/clusters/demo/topics/orders/log?partition=1&at=%d", at), &log); status != 200 || len(log.Partitions) != 1 {
+		t.Fatalf("log at a date: %d %+v", status, log)
+	}
+	if g := log.Partitions[0].Groups[0]; g.Rate != nil || g.Lag > 0 && g.WaitMs != nil {
+		t.Errorf("at a date the pace is not measured: %+v", g)
+	}
+}
+
+func TestTopicLogWaitIsUnknownWithoutAReader(t *testing.T) {
+	r := newRig(t)
+	r.run(20)
+	var log logOut
+	if status := r.get("/api/v1/clusters/demo/topics/orders/log?partition=0", &log); status != 200 {
+		t.Fatalf("log: %d", status)
+	}
+	seen := false
+	for _, g := range log.Partitions[0].Groups {
+		if g.Group != "analytics" {
+			continue
+		}
+		seen = true
+		if g.Lag <= 0 || g.WaitMs != nil || g.Member != "" || g.Host != "" {
+			t.Errorf("nobody reads: %+v", g)
+		}
+	}
+	if !seen {
+		t.Error("analytics is not in the log")
+	}
+	if status := r.get("/api/v1/clusters/demo/topics/orders/log?partition="+strings.Repeat("0,", 200)+"0", nil); status != 200 {
+		t.Errorf("the same partition named many times: %d", status)
+	}
+}
+
+func TestTopicLogNamesAHundredPartitionsAtMost(t *testing.T) {
+	r := simRig(t, sim.Spec{Seed: 1, Topics: []sim.TopicSpec{{Name: "wide", Partitions: 101, RF: 3}}})
+	r.run(2)
+	ids := make([]string, 101)
+	for i := range ids {
+		ids[i] = strconv.Itoa(i)
+	}
+	if status := r.get("/api/v1/clusters/demo/topics/wide/log?partition="+strings.Join(ids[:100], ","), nil); status != 200 {
+		t.Errorf("100 partitions: %d", status)
+	}
+	if status := r.get("/api/v1/clusters/demo/topics/wide/log?partition="+strings.Join(ids, ","), nil); status != 400 {
+		t.Errorf("101 partitions: %d", status)
 	}
 }
 
@@ -194,10 +346,26 @@ func TestConfigRoutes(t *testing.T) {
 	if status := r.get("/api/v1/clusters/demo/topics/audit-log/config", &cfg); status != 200 || cfg.Items[0].Key != "cleanup.policy" {
 		t.Errorf("topic config: %d %+v", status, cfg)
 	}
-	if status := r.get("/api/v1/clusters/demo/brokers/1/config", &cfg); status != 200 || len(cfg.Items) == 0 {
-		t.Errorf("broker config: %d", status)
+}
+
+// Behind is counted from the reading of the offsets, not from that of the topology: the log says when it was.
+func TestTopicLogSaysWhenTheOffsetsWereRead(t *testing.T) {
+	r := newRig(t)
+	r.run(20)
+	var log struct {
+		At               int64 `json:"at"`
+		OffsetsAt        int64 `json:"offsets_at"`
+		GroupsIncomplete bool  `json:"groups_incomplete"`
 	}
-	if status := r.get("/api/v1/clusters/demo/brokers/x/config", nil); status != 400 {
-		t.Errorf("bad broker: %d", status)
+	s := r.c.coll.Latest().Offsets
+	s.At += 5000
+	r.get("/api/v1/clusters/demo/topics/orders/log", &log)
+	if log.OffsetsAt != s.At || log.GroupsIncomplete {
+		t.Errorf("%+v, offsets read at %d", log, s.At)
+	}
+	s.GroupErrors = map[string]string{"billing": "coordinator not available"}
+	r.get("/api/v1/clusters/demo/topics/orders/log", &log)
+	if !log.GroupsIncomplete {
+		t.Error("a group that did not answer is not said")
 	}
 }

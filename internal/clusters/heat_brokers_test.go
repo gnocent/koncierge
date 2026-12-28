@@ -31,6 +31,7 @@ type bytesInAnswer struct {
 			ID    int32      `json:"id"`
 			Agent bool       `json:"agent"`
 			Cells []*float64 `json:"cells"`
+			Now   *float64   `json:"now"`
 		} `json:"brokers"`
 	} `json:"racks"`
 }
@@ -56,7 +57,7 @@ func TestBytesInGridRoute(t *testing.T) {
 				t.Errorf("brokers by id in %s", rack.Rack)
 			}
 			if b.ID == 3 { // its agent never answers
-				if b.Agent || b.Cells != nil {
+				if b.Agent || b.Cells != nil || b.Now != nil {
 					t.Errorf("broker 3 has no agent, not a value: %+v", b)
 				}
 				continue
@@ -64,6 +65,9 @@ func TestBytesInGridRoute(t *testing.T) {
 			if !b.Agent || len(b.Cells) != 72 {
 				t.Errorf("broker %d: %+v", b.ID, b)
 				continue
+			}
+			if b.Now == nil || *b.Now <= 0 {
+				t.Errorf("broker %d: now %v", b.ID, deref(b.Now))
 			}
 			for h := 0; h < 70; h++ {
 				if b.Cells[h] != nil {

@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -35,13 +36,16 @@ type sentOut struct {
 	Reason     string          `json:"reason,omitempty"`
 	At         int64           `json:"at"`
 	Subject    string          `json:"subject"`
-	Text       string          `json:"text"`
+	Text       string          `json:"text,omitempty"`
 	Pieces     json.RawMessage `json:"pieces"`
 	Channels   json.RawMessage `json:"channels"`
 	Recipients json.RawMessage `json:"recipients"`
 	Clusters   json.RawMessage `json:"clusters"`
 	About      json.RawMessage `json:"about"`
 	Audit      int64           `json:"audit"`
+	// Draft is the draft the message was made from, 0 once it is gone; Template is empty on the lines written before it was kept.
+	Draft    int64  `json:"draft"`
+	Template string `json:"template"`
 	// Refused is the recipient the relay refused, when it did (read with the addresses, which the line shows).
 	Refused *refusedOut `json:"refused,omitempty"`
 }
@@ -76,7 +80,27 @@ func (h *handlers) sentSeen(r *http.Request, me auth.User, m store.MessageSent) 
 	return true
 }
 
-// msgSentList gives the lines of the journal the caller may read, the last first. since (Unix ms) and limit narrow the list.
+// sentLineOut is a line as it is given to whoever reads it.
+func (h *handlers) sentLineOut(ctx context.Context, m store.MessageSent) (sentOut, error) {
+	out := sentOut{ID: m.ID, Author: m.Author, State: m.State, Reason: m.Reason, At: m.At, Subject: m.Subject, Text: m.Text,
+		Pieces: jsonOr(m.Pieces, "[]"), Channels: jsonOr(m.Channels, "[]"), Recipients: jsonOr(m.Recipients, "[]"), Clusters: jsonOr(m.Clusters, "[]"),
+		About: jsonOr(m.About, "[]"), Audit: m.Audit, Template: m.Template}
+	if m.State == alerts.MailFailed {
+		out.Refused = refusedOf(m.RefusedAddr, m.RefusedCode)
+	}
+	if m.Draft != 0 {
+		switch _, err := h.s.Store().MessageDraft(ctx, m.Draft); {
+		case err == nil:
+			out.Draft = m.Draft
+		case !errors.Is(err, store.ErrNotFound):
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// msgSentList gives the lines of the journal the caller may read, the last first. since (Unix ms) and limit narrow the list;
+// id asks for one line, under the same rights.
 func (h *handlers) msgSentList(w http.ResponseWriter, r *http.Request) {
 	var since int64
 	if v := r.URL.Query().Get("since"); v != "" {
@@ -93,6 +117,29 @@ func (h *handlers) msgSentList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := h.s.User(r)
+	if v := r.URL.Query().Get("id"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			h.s.Fail(w, r, api.BadRequest("id is the number of a sent message"))
+			return
+		}
+		items := []sentOut{}
+		m, err := h.s.Store().MessageSent(r.Context(), id)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			h.s.Fail(w, r, err)
+			return
+		}
+		if err == nil && h.sentSeen(r, me, m) {
+			line, err := h.sentLineOut(r.Context(), m)
+			if err != nil {
+				h.s.Fail(w, r, err)
+				return
+			}
+			items = append(items, line)
+		}
+		api.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+		return
+	}
 	// The heads are read by batches, without their texts, until the page is full or the bound of what is looked at is reached; only the lines
 	// kept are read whole.
 	var kept []int64
@@ -123,15 +170,12 @@ func (h *handlers) msgSentList(w http.ResponseWriter, r *http.Request) {
 			h.s.Fail(w, r, err)
 			return
 		}
-		{
-			var refused *refusedOut
-			if m.State == alerts.MailFailed {
-				refused = refusedOf(m.RefusedAddr, m.RefusedCode)
-			}
-			items = append(items, sentOut{Refused: refused, ID: m.ID, Author: m.Author, State: m.State, Reason: m.Reason, At: m.At, Subject: m.Subject, Text: m.Text,
-				Pieces: jsonOr(m.Pieces, "[]"), Channels: jsonOr(m.Channels, "[]"), Recipients: jsonOr(m.Recipients, "[]"), Clusters: jsonOr(m.Clusters, "[]"),
-				About: jsonOr(m.About, "[]"), Audit: m.Audit})
+		line, err := h.sentLineOut(r.Context(), m)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
 		}
+		items = append(items, line)
 	}
 	api.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }

@@ -53,6 +53,12 @@ func (s Settings) SuperUser(principal string) *bool {
 	return &is
 }
 
+// is says whether a principal is known to be in super.users.
+func (s Settings) is(principal string) bool {
+	su := s.SuperUser(principal)
+	return su != nil && *su
+}
+
 // Effect is what the ACLs make of an operation.
 type Effect string
 
@@ -176,6 +182,7 @@ type Index struct {
 	resources   map[ResourceType]*resourceIndex
 	byPrincipal map[string][]int32
 	byType      map[ResourceType]int
+	byOperation map[Operation]int
 	denies      int
 }
 
@@ -213,6 +220,7 @@ func NewIndex(acls []ACL) *Index {
 		resources:   map[ResourceType]*resourceIndex{},
 		byPrincipal: map[string][]int32{},
 		byType:      map[ResourceType]int{},
+		byOperation: map[Operation]int{},
 	}
 	slices.SortStableFunc(x.acls, compare)
 	lengths := map[ResourceType]map[int]bool{}
@@ -232,6 +240,7 @@ func NewIndex(acls []ACL) *Index {
 		}
 		x.byPrincipal[a.Principal] = append(x.byPrincipal[a.Principal], id)
 		x.byType[a.ResourceType]++
+		x.byOperation[a.Operation]++
 		if a.Permission == Deny {
 			x.denies++
 		}
@@ -262,6 +271,9 @@ func (x *Index) Counts() (byType map[ResourceType]int, denies int) {
 	return maps.Clone(x.byType), x.denies
 }
 
+// OperationCounts gives the number of ACLs by operation.
+func (x *Index) OperationCounts() map[Operation]int { return maps.Clone(x.byOperation) }
+
 // matching lists, in order, the ACLs that cover a resource: those on its exact
 // name, on the wildcard name, and on a prefix of it.
 func (x *Index) matching(t ResourceType, name string) []int32 {
@@ -286,8 +298,11 @@ func (x *Index) matching(t ResourceType, name string) []int32 {
 // PrincipalAccess is what the ACLs make of one principal on a resource,
 // whether they name it or everyone.
 type PrincipalAccess struct {
-	Principal string  `json:"principal"`
-	Rights    []Right `json:"rights"`
+	Principal string `json:"principal"`
+	// Super says that super.users names it: its rights do not come from the
+	// ACLs. Absent otherwise, or when the brokers hide super.users.
+	Super  bool    `json:"super,omitempty"`
+	Rights []Right `json:"rights"`
 }
 
 // ResourceAccess answers who may do what on a resource.
@@ -339,7 +354,7 @@ func (x *Index) Resource(t ResourceType, name string, s Settings) ResourceAccess
 			apply = slices.Concat(apply, by[WildcardPrincipal])
 		}
 		if rights := rightsOf(t, apply); len(rights) > 0 {
-			out.Principals = append(out.Principals, PrincipalAccess{Principal: p, Rights: rights})
+			out.Principals = append(out.Principals, PrincipalAccess{Principal: p, Super: s.is(p), Rights: rights})
 		}
 	}
 	return out
@@ -621,6 +636,20 @@ type Filter struct {
 	// Operations and Permission keep those listed.
 	Operations []Operation
 	Permission Permission
+	// Account keeps the ACLs of that principal alone, to the letter.
+	Account string
+	// Exact keeps the ACLs of that resource name and pattern alone, to the letter.
+	Exact *RowKey
+	// Text keeps the ACLs whose principal or resource name contains it, case aside.
+	Text string
+	// Everyone keeps the ACLs of User:*.
+	Everyone bool
+}
+
+// Choosy says whether the filter may leave an ACL out.
+func (f Filter) Choosy() bool {
+	return f.Principal != "" || f.Name != "" || len(f.Types) > 0 || len(f.Operations) > 0 || f.Permission != "" ||
+		f.Account != "" || f.Exact != nil || f.Text != "" || f.Everyone
 }
 
 // Select lists the positions of the ACLs a filter keeps, in the order of the list.
@@ -636,13 +665,17 @@ func (x *Index) Select(f Filter) []int32 {
 		}
 		slices.Sort(pool)
 	}
-	principal, name := strings.ToLower(f.Principal), strings.ToLower(f.Name)
+	principal, name, text := strings.ToLower(f.Principal), strings.ToLower(f.Name), strings.ToLower(f.Text)
 	keep := func(a *ACL) bool {
 		return (principal == "" || strings.Contains(strings.ToLower(a.Principal), principal)) &&
 			(len(f.Types) == 0 || slices.Contains(f.Types, a.ResourceType)) &&
 			(f.Covering || name == "" || strings.Contains(strings.ToLower(a.Name), name)) &&
 			(len(f.Operations) == 0 || slices.Contains(f.Operations, a.Operation)) &&
-			(f.Permission == "" || f.Permission == a.Permission)
+			(f.Permission == "" || f.Permission == a.Permission) &&
+			(f.Account == "" || a.Principal == f.Account) &&
+			(f.Exact == nil || a.Pattern == f.Exact.Pattern && a.Name == f.Exact.Name) &&
+			(!f.Everyone || a.Principal == WildcardPrincipal) &&
+			(text == "" || strings.Contains(strings.ToLower(a.Principal), text) || strings.Contains(strings.ToLower(a.Name), text))
 	}
 	out := []int32{}
 	if f.Covering && f.Name != "" {

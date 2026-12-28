@@ -11,38 +11,53 @@
   // same kind: a version registered (of a subject, or the first of a new one), a
   // version or a subject deleted softly, then for good. What was deleted softly
   // stays in view, drawn apart, until it is deleted for good.
+  import { absentState } from '../lib/absent';
   import { untrack, type Snippet } from 'svelte';
+  import Empty from '../components/frame/Empty.svelte';
   import ActionBar, { type ActionItem } from '../components/frame/ActionBar.svelte';
+  import Card from '../components/frame/Card.svelte';
   import Screen from '../components/frame/Screen.svelte';
-  import Blocks, { type Choice } from '../components/Blocks.svelte';
   import ExportButton from '../components/ExportButton.svelte';
-  import Icon from '../components/Icon.svelte';
-  import Info from '../components/Info.svelte';
-  import FilterLine from '../components/frame/FilterLine.svelte';
+  import PhotoButton from '../components/compose/PhotoButton.svelte';
+  import ObjectActs from '../components/ObjectActs.svelte';
   import Indicators, { type Indicateur } from '../components/frame/Indicators.svelte';
-  import ViewSwitch from '../components/frame/ViewSwitch.svelte';
-  import SubjectBlocks from '../components/schemas/SubjectBlocks.svelte';
-  import SubjectCard from '../components/schemas/SubjectCard.svelte';
+  import ObjectDetail from '../components/group/draw/ObjectDetail.svelte';
   import { windowMs } from '../components/TimeBand.svelte';
   import SchemaDelete from '../components/SchemaDelete.svelte';
   import SchemaLevel from '../components/SchemaLevel.svelte';
   import SchemaRegister from '../components/SchemaRegister.svelte';
   import SchemaTest from '../components/SchemaTest.svelte';
   import SchemaHistoryView from '../components/schemas/SchemaHistory.svelte';
-  import SchemaUsageView from '../components/schemas/SchemaUsage.svelte';
-  import UsageFlow from '../components/schemas/UsageFlow.svelte';
-  import SchemaViews from '../components/schemas/SchemaViews.svelte';
   import { closed } from '../lib/actions';
-  import { api, ApiError, type SchemaHistory, type SchemaPage, type SchemaSubject, type SchemaType, type SchemaUsage, type SchemaVersion } from '../lib/api';
+  import { api, ApiError, type SchemaCompat, type SchemaHistory, type SchemaPage, type SchemaSubject, type SchemaType, type SchemaUsage, type SchemaVersion } from '../lib/api';
+  import type { SchemaDiffOut } from '../lib/api/schemas';
   import { clusters } from '../lib/clusters.svelte';
   import { EXPORT_PAGE, listJob, offsetPages, type Format } from '../lib/export';
   import { dateTime, num, timeOfDay } from '../lib/format';
-  import { tip } from '../lib/tip';
   import { t, tn, type Key } from '../lib/i18n';
   import type { Etat } from '../lib/frame.svelte';
   import { Poll, reloadAll } from '../lib/poll.svelte';
   import { href, router } from '../lib/router.svelte';
-  import { SCHEMA_BLOCKS_MAX, type SchemaSort } from '../lib/schemas/blocks';
+  import { session } from '../lib/session.svelte';
+  import { schemaPhoto } from '../lib/photoObjects';
+  import type { SchemaSort } from '../lib/schemas/blocks';
+  import { changedSince as changed, firstBroken, type Board } from './schemas/board';
+  import List from './schemas/List.svelte';
+  import Box from './schemas/Box.svelte';
+  import ListDetail from './schemas/ListDetail.svelte';
+  import { SubjectReads } from './schemas/reads.svelte';
+  import Table from './schemas/Table.svelte';
+  import { split } from './schemas/Tiles.svelte';
+  import Subject, { type View } from './schemas/Subject.svelte';
+  import Diff from './schemas/Diff.svelte';
+  import FieldDetail from './schemas/FieldDetail.svelte';
+  import Readers from './schemas/Readers.svelte';
+  import Text from './schemas/Text.svelte';
+  import Whole from './schemas/Whole.svelte';
+  import { chosenRow, compared } from './schemas/fields';
+  import { besideShut, listTodo, subjectTodo, type Part } from './schemas/todo';
+  import Tools from './schemas/Tools.svelte';
+  import { listTop, TYPE_WORDS, type Dated } from './schemas/top';
 
   let {
     cluster,
@@ -70,48 +85,54 @@
   const subject = $derived(router.query.get('subject') ?? '');
   const version = $derived(router.num('v'));
   const other = $derived(router.num('with'));
-  // The sub-view of the subject: the one asked for, else the one the address implies (a version, a comparison), else the history.
-  type View = 'history' | 'version' | 'diff' | 'usage';
-  const VIEWS: View[] = ['history', 'version', 'diff', 'usage'];
+  // The view of the subject: the one asked for, else the text of a version asked alone, else the difference.
+  const VIEWS: View[] = ['diff', 'full', 'text', 'history'];
+  const OLD_VIEWS: Record<string, View> = { version: 'text', usage: 'full' };
   const asked = $derived(router.query.get('view'));
-  const view = $derived<View>(VIEWS.includes(asked as View) ? (asked as View) : other !== undefined ? 'diff' : version !== undefined ? 'version' : 'history');
+  const view = $derived<View>(VIEWS.includes(asked as View) ? (asked as View) : (OLD_VIEWS[asked ?? ''] ?? (version !== undefined && other === undefined ? 'text' : 'diff')));
+  // An old address is rewritten on arrival, the rest of it kept.
+  $effect(() => {
+    const to = OLD_VIEWS[asked ?? ''];
+    if (to) untrack(() => router.set({ view: to }));
+  });
 
   // The cluster declares a registry, as the list of the clusters says; until it is there, nothing is asked.
   const ready = $derived(clusters.loaded);
   const declared = $derived(!!clusters.byId(cluster)?.schema_registry);
   const on = $derived(ready && declared);
-  // The period of the « changed »: 24 h (the server's own), or the window of the address.
+  // The period of the « changed »: 7 days (the server's own), or the window of the address.
   const win = $derived(router.query.get('win'));
   // The subjects are read as blocks (`as` absent, one request of 500 subjects) or as a table (`as=table`, pages of 50).
   const asTable = $derived(router.query.get('as') === 'table');
-  // The sort is in the address (`sort`, absent for the name) and goes to the server: the blocks and the table follow it.
-  const sort = $derived<SchemaSort>(['versions', 'changed'].includes(router.query.get('sort') ?? '') ? (router.query.get('sort') as SchemaSort) : 'name');
-  const sortChoices = $derived<Choice<SchemaSort>[]>((['name', 'versions', 'changed'] as const).map((v) => ({ value: v, text: t(`sujets.sort.${v}`), testid: `schemas-sort-${v}` })));
+  // The sort is in the address (`sort`, absent for the last change) and goes to the server: the drawing and the table follow it.
+  const sort = $derived<SchemaSort>(['versions', 'name'].includes(router.query.get('sort') ?? '') ? (router.query.get('sort') as SchemaSort) : 'changed');
   // The filters of the line « Filtrer » are in the address (`type`, `level`, `only`: values joined by commas) and go to the server: a subject
   // passes when it has one of the values of each of `type` and `level`, and every « only » holds.
   const TYPES: SchemaType[] = ['AVRO', 'PROTOBUF', 'JSON'];
   const LEVELS = ['BACKWARD', 'FORWARD', 'FULL', 'NONE'];
-  const ONLY = ['own', 'no_topic', 'deleted', 'changed'];
+  const ONLY = ['own', 'no_topic', 'topic_absent', 'deleted', 'changed', 'broken'];
   const listOf = (name: string, have: string[]) => (router.query.get(name) ?? '').split(',').filter((x) => have.includes(x));
   const fType = $derived(listOf('type', TYPES) as SchemaType[]);
   const fLevel = $derived(listOf('level', LEVELS));
   const fOnly = $derived(listOf('only', ONLY));
   const filtered = $derived(!!q || fType.length + fLevel.length + fOnly.length > 0);
+  // The levels are chips of their own: the line of the filters has the two other groups.
   const filterGroups = $derived([
     { id: 'type', titre: t('sujets.filter.type'), options: TYPES.map((v) => ({ id: v, titre: t(`schemas.type.${v}` as Key) })) },
-    { id: 'level', titre: t('sujets.filter.level'), options: LEVELS.map((v) => ({ id: v, titre: v })) },
     { id: 'only', titre: t('sujets.filter.only'), options: ONLY.map((v) => ({ id: v, titre: t(`sujets.only.${v}` as Key) })) },
   ]);
   const filterTestids: Record<string, string> = Object.fromEntries([
     ...TYPES.map((v) => [`type:${v}`, `schemas-type-${v}`]),
-    ...LEVELS.map((v) => [`level:${v}`, `schemas-level-${v}`]),
     ...ONLY.map((v) => [`only:${v}`, `schemas-only-${v}`]),
   ]);
-  const activeFilters = $derived([...fType.map((v) => `type:${v}`), ...fLevel.map((v) => `level:${v}`), ...fOnly.map((v) => `only:${v}`)]);
+  const activeFilters = $derived([...fType.map((v) => `type:${v}`), ...fOnly.map((v) => `only:${v}`)]);
   function filterChange(next: string[]) {
     const of = (g: string) => next.filter((a) => a.startsWith(`${g}:`)).map((a) => a.slice(g.length + 1)).join(',') || null;
-    router.set({ type: of('type'), level: of('level'), only: of('only'), offset: null });
+    router.set({ type: of('type'), only: of('only'), offset: null });
   }
+  const toggleLevel = (level: string) => router.set({ level: (fLevel.includes(level) ? fLevel.filter((l) => l !== level) : [...fLevel, level]).join(',') || null, offset: null });
+  const sortBy = (v: SchemaSort) => router.set({ sort: v === 'changed' ? null : v, offset: null });
+  const chooseSubject = (name: string) => router.set({ lu: `subject:${name}` }, false);
   // What the server is asked besides the text, the page and the order: the filters and the period of the « changed ».
   const filterParams = (now: number) => ({
     type: fType.length ? fType : undefined,
@@ -119,18 +140,13 @@
     only: fOnly.length ? fOnly : undefined,
     changed_since: win ? now - windowMs(win) : undefined,
   });
-  const views = $derived([
-    { id: 'blocks', titre: t('sujets.view.blocks'), picto: 'overview' as const, testid: 'schemas-as-blocks' },
-    { id: 'table', titre: t('sujets.view.table'), picto: 'configuration' as const, testid: 'schemas-as-table' },
-  ]);
-
   // --- the subjects ------------------------------------------------------------------------
   const poll = new Poll();
   let list = $state.raw<SchemaPage | null>(null);
   let readAt = $state(0);
   const items = $derived(list?.items ?? []);
   // The start of the period of the « changed » marks of the blocks: the window of the address, else 24 h, from the reading.
-  const changedSince = $derived((list?.read_at ?? readAt) - (win ? windowMs(win) : 86_400_000));
+  const changedSince = $derived(list?.changed_since ?? (list?.read_at ?? readAt) - (win ? windowMs(win) : 7 * 86_400_000));
   // The detail of some subjects is not read yet (after a start, or for a registry that is new): their rows say so.
   const partial = $derived(!!list && !list.reading && (list.detail_known ?? 0) < (list.listed ?? 0));
 
@@ -140,12 +156,12 @@
     untrack(() => (list = null));
   });
   $effect(() => {
-    const where = { cluster, q, type: fType, level: fLevel, only: fOnly, offset: asTable ? offset : 0, on, win, sort, limit: asTable ? LIMIT : SCHEMA_BLOCKS_MAX };
+    const where = { cluster, q, type: fType, level: fLevel, only: fOnly, offset: asTable ? offset : 0, on, win, sort, limit: asTable ? LIMIT : 1000, log: subject || asTable ? undefined : 60 };
     if (!where.on) return;
     let again: ReturnType<typeof setTimeout> | undefined;
     untrack(() =>
       poll.start(async (signal) => {
-        const p = await api.schemas(where.cluster, { q: where.q, limit: where.limit, offset: where.offset, sort: where.sort === 'name' ? undefined : where.sort, ...filterParams(Date.now()) }, signal);
+        const p = await api.schemas(where.cluster, { q: where.q, limit: where.limit, offset: where.offset, log: where.log, sort: where.sort, ...filterParams(Date.now()) }, signal);
         if (signal.aborted) return;
         list = p;
         readAt = Date.now();
@@ -208,9 +224,9 @@
   const historyPoll = new Poll();
   let history = $state.raw<SchemaHistory | null>(null);
   $effect(() => {
-    const [c, s, v] = [cluster, subject, view];
+    const [c, s] = [cluster, subject];
     untrack(() => (history = null));
-    if (!on || !s || v !== 'history') return;
+    if (!on || !s) return;
     untrack(() =>
       historyPoll.start(async (signal) => {
         const h = await api.schemaHistory(c, s, signal);
@@ -237,9 +253,43 @@
   // Every version the registry holds, the ones deleted softly among them.
   const held = $derived(detail ? [...detail.versions, ...(detail.deleted_versions ?? [])].sort((a, b) => a - b) : []);
   const softly = $derived(new Set(detail?.deleted_versions ?? []));
-  // The version shown: the one asked for, the last one when it is not asked for or is not there.
-  const current = $derived(detail ? (version !== undefined && held.includes(version) ? version : detail.version) : undefined);
-  const comparing = $derived(detail && current !== undefined && other !== undefined && other !== current && held.includes(other) ? other : undefined);
+  // The version shown (the one asked for, else the last) and the older one it is compared with.
+  const pair = $derived(compared(held, detail?.version, version, other, softly));
+  const current = $derived(pair.to);
+  const comparing = $derived(pair.from);
+  // Their difference; kept by its versions, so that a reading of the page does not ask again.
+  const diffKey = $derived(subject && comparing !== undefined && current !== undefined && detail?.subject === subject ? JSON.stringify([cluster, subject, comparing, current]) : '');
+  let diffRead = $state.raw<{ key: string; res: SchemaDiffOut | null } | null>(null);
+  // The field chosen in the drawing is in the address.
+  const field = $derived(router.query.get('lu')?.match(/^field:(.*)$/)?.[1]);
+  $effect(() => {
+    const key = diffKey;
+    // A reading that failed is asked again when the subject is read again.
+    void detail;
+    if (!key || untrack(() => diffRead?.key === key && !!diffRead.res)) return;
+    const [c, s, f, v] = JSON.parse(key) as [string, string, number, number];
+    const ctrl = new AbortController();
+    api.schemaDiff(c, s, f, v, ctrl.signal).then(
+      (res) => (diffRead = { key, res }),
+      () => !ctrl.signal.aborted && (diffRead = { key, res: null }),
+    );
+    return () => ctrl.abort();
+  });
+  const diff = $derived(diffRead && diffRead.key === diffKey ? diffRead.res : undefined);
+  // When each version was registered, as far as the history knows.
+  const dates = $derived(new Map<number, Dated>((history?.subject === subject ? history.changes : []).flatMap((c) =>
+    c.kind === 'registered' && c.version !== undefined && c.at_ms && c.precision !== 'unknown' ? [[c.version, { at: c.at_ms, lo: c.lo_ms, bounded: c.precision === 'bounded' }] as const] : [])));
+  const shapes = $derived(held.map((n) => ({ ...detail?.log?.find((x) => x.version === n), version: n, deleted: softly.has(n) })));
+  // The arrows of one side: the older one that no longer stands under the newer one goes.
+  const stepSide = (side: 'old' | 'new', n: number) =>
+    router.set(side === 'old' ? { view, v: current, with: n } : { view, v: n, with: comparing !== undefined && comparing < n ? comparing : null }, false);
+  // A click takes a version as the newer one, with Shift as the older one; the older one that no longer stands under it goes.
+  function pickRail(n: number, older: boolean) {
+    if (!n) return;
+    const to = older ? current : n;
+    const w = older ? n : other;
+    router.set({ view: view === 'history' ? 'diff' : view, v: to, with: w !== undefined && to !== undefined && w < to ? w : null }, false);
+  }
 
   let shown = $state.raw<SchemaVersion | null>(null);
   let shownWith = $state.raw<SchemaVersion | null>(null);
@@ -264,6 +314,17 @@
   // What is on screen is the version asked for, never the one before it.
   const here = $derived(shown && shown.subject === subject && shown.version === current ? shown : null);
   const there = $derived(shownWith && shownWith.subject === subject && shownWith.version === comparing ? shownWith : null);
+  // A schema tried against the subject: the drawing lays it beside the version it was tested against, as version 0.
+  let draft = $state.raw<SchemaCompat | null>(null);
+  const tried = $derived(draft?.diff?.fields ? draft : undefined);
+  const drawn = $derived(tried?.diff ?? diff ?? undefined);
+  const older = $derived(tried ? tried.diff!.from : comparing);
+  const newer = $derived(tried ? 0 : current);
+
+  // The field the column speaks of: the one the drawing shows chosen.
+  const fieldRow = $derived(
+    detail ? chosenRow(!tried && held.length < 2 ? (here?.fields ?? []).map((f) => ({ state: 'same' as const, new: f })) : ((tried?.diff ?? diff)?.fields ?? []), detail.level.effective, field) : undefined,
+  );
 
   // --- what is done from here ----------------------------------------------------------------
   // The test is open to every role; the level is changed by the operators of a cluster open to actions.
@@ -287,46 +348,93 @@
     const write = shut === null || shut === 'past';
     const own = (a: Acting) => ({ presse: acting === a, onclick: () => toggle(a), ferme: noSubject ?? why });
     return [
-      ...(write ? [{ id: 'register', libelle: t('schemas.register.open'), court: t('sujets.act.registerShort'), testid: 'schema-register-open', icone: 'pencil', primaire: true, ...own('register') }] : []),
-      { id: 'test', libelle: t('schemas.test.open'), testid: 'schema-test-open', icone: 'check', presse: acting === 'test', onclick: () => toggle('test'), ferme: noSubject ?? (halt === 'unread' ? t('sujets.act.unread') : halt === 'mute' ? t('sujets.act.mute') : undefined) },
-      ...(write ? [{ id: 'level', libelle: t('compat.action'), court: t('sujets.act.levelShort'), testid: 'schema-level-action', icone: 'pencil', ...own('level') }] : []),
-      ...(write ? [{ id: 'create', libelle: t('schemas.new'), testid: 'schemas-new', icone: 'pencil', presse: acting === 'create', onclick: () => toggle('create'), ferme: why }] : []),
-      ...(write && (list?.global_level || halt === 'unread') ? [{ id: 'global', libelle: t('compat.actionGlobal'), court: t('sujets.act.globalShort'), testid: 'schemas-global-action', icone: 'pencil', presse: acting === 'global', onclick: () => toggle('global'), ferme: why }] : []),
+      ...(write && subject ? [{ id: 'register', libelle: t('schemas.register.open'), court: t('sujets.act.registerShort'), testid: 'schema-register-open', icone: 'pencil', primaire: true, ...own('register') }] : []),
+      ...(subject ? [{ id: 'test', libelle: t('schemas.test.open'), testid: 'schema-test-open', icone: 'check', presse: acting === 'test', onclick: () => toggle('test'), ferme: noSubject ?? (halt === 'unread' ? t('sujets.act.unread') : halt === 'mute' ? t('sujets.act.mute') : undefined) }] : []),
+      ...(write && subject ? [{ id: 'level', libelle: t('compat.action'), court: t('sujets.act.levelShort'), testid: 'schema-level-action', icone: 'pencil', ...own('level') }] : []),
+      ...(write && !subject ? [{ id: 'create', libelle: t('schemas.new'), testid: 'schemas-new', icone: 'pencil', presse: acting === 'create', onclick: () => toggle('create'), ferme: why }] : []),
+      ...(write && !subject && (list?.global_level || halt === 'unread') ? [{ id: 'global', libelle: t('compat.actionGlobal'), court: t('sujets.act.globalShort'), testid: 'schemas-global-action', icone: 'pencil', presse: acting === 'global', onclick: () => toggle('global'), ferme: why }] : []),
       // Reading again is not a write: offered under a read-only registry and a silent one (it is the way to read it), closed only while it waits.
-      ...(declared ? [{ id: 'refresh', libelle: refreshing ? t('sreg.refresh.running') : waitS > 0 ? t('sreg.refresh.wait', { s: waitS }) : list?.stale_since ? t('sreg.refresh') : t('sujets.act.reread'), testid: 'schemas-refresh', onclick: refresh, ferme: refreshing ? t('action.running') : waitS > 0 ? t('sreg.refresh.wait', { s: waitS }) : undefined }] : []),
-      ...(write ? [{ id: 'delete', libelle: t('schemas.delete.open'), testid: 'schema-delete-open', icone: 'trash', danger: true, ...own('delete') }] : []),
+      ...(declared && !subject ? [{ id: 'refresh', libelle: refreshing ? t('sreg.refresh.running') : waitS > 0 ? t('sreg.refresh.wait', { s: waitS }) : list?.stale_since ? t('sreg.refresh') : t('sujets.act.reread'), testid: 'schemas-refresh', onclick: refresh, ferme: refreshing ? t('action.running') : waitS > 0 ? t('sreg.refresh.wait', { s: waitS }) : undefined }] : []),
+      ...(write && subject ? [{ id: 'delete', libelle: t('schemas.delete.open'), testid: 'schema-delete-open', icone: 'trash', danger: true, ...own('delete') }] : []),
     ];
   });
 
-  // --- choices -----------------------------------------------------------------------------
-  const versionChoices = $derived<Choice<number>[]>(
-    held.map((n) => ({ value: n, text: `v${n}`, gone: softly.has(n), tag: softly.has(n) ? t('schemas.deleted.version') : n === detail?.version ? t('schemas.latest') : undefined })),
+  // What to do about the subject on screen.
+  const subjectAdvice = $derived(
+    subject && detail?.subject === subject ? subjectTodo({ subject: detail, diff: diff ?? undefined, usage: usage?.subject === subject ? usage : undefined, draft: tried, words: { t, tn } }) : undefined,
   );
-  const compareChoices = $derived<Choice<number>[]>([
-    { value: 0, key: 'none', text: t('schemas.compare.none') },
-    ...held.filter((n) => n !== current).map((n) => ({ value: n, text: `v${n}`, gone: softly.has(n) })),
-  ]);
+
+  // The answer and the figures over the drawing of the list.
+  const top = $derived(list && listTop({ page: list, now: at ?? (list.read_at ?? readAt), words: { t, tn } }));
+  const figures = $derived.by<Indicateur[]>(() => {
+    const hook = win ? { win } : {};
+    const to: Record<string, string> = {
+      subjects: href(`${base}/schemas`, hook),
+      global: href(`${base}/schemas`, hook),
+      'topic-absent': href(`${base}/schemas`, { ...hook, only: 'topic_absent', as: 'table' }),
+      mode: href(`${base}/events`, { kind: 'schema' }),
+    };
+    return (top?.items ?? []).map((i) => ({ ...i, href: to[i.id] }));
+  });
+
+  // --- the column of the list: what to do, and the subject chosen ----------------------------
+  const listed = $derived(!subject && !!list && !list.reading && list.items.length > 0);
+  const reads = new SubjectReads();
+  let drawing = $state<Board['kind']>('tiles');
+  const red = $derived(listed ? firstBroken(items, changedSince) : undefined);
+  $effect(() => {
+    if (red) reads.readDiff(cluster, red);
+  });
+  // The one chosen, else the first in red, else the first drawn; a crowd with none of the first two shows none.
+  const picked = $derived.by(() => {
+    const lu = router.query.get('lu')?.replace(/^subject:/, '');
+    return items.find((x) => x.subject === lu) ?? red ?? (drawing === 'crowd' && !asTable ? undefined : (items.find((x) => changed(x, changedSince)) ?? items[0]));
+  });
+  const todo = $derived.by<Part[]>(() => {
+    if (subject) return besideShut(subjectAdvice ?? [], readonly, { t, tn });
+    if (!list || !listed) return [];
+    return listTodo({ page: list, brokenHref: href(`${base}/schemas`, { win, only: 'broken', as: 'table' }), red: red && { subject: split(red).name, level: red.level ?? list.global_level ?? '', diff: reads.diffOf(cluster, red) ?? undefined }, words: { t, tn } });
+  });
+  // In the column of the list, the one thing to do takes the place of the advice.
+  const listState = $derived.by<Etat | undefined>(() => {
+    if (!etat || (subject ? !subjectAdvice : !listed)) return etat;
+    const id = list?.stale_since ? 'mute' : subject ? (detail?.level?.effective === 'NONE' ? 'nocontrol' : 'none') : red ? 'broken' : list?.summary?.no_control ? 'nocontrol' : 'none';
+    return { ...etat, conseils: [{ texte: '', texteTestid: `schemas-advice-${id}`, suite: advice }] };
+  });
+
+  // --- the foot of the column ----------------------------------------------------------------
+  let noteHost = $state<HTMLElement>();
+  const footed = $derived(!!list && !list.reading);
+  // The topic of the subject on screen: the one the physical view and an annotation can name (the registry has no scope of its own).
+  const ofTopic = $derived(subject && usage?.subject === subject && !usage.no_topic ? usage.topics[0]?.name : undefined);
+  const physical = $derived(href(`${base}/flow`, { view: 'physical', win, at }));
+  function takePhoto() {
+    const when = list?.read_at ?? readAt;
+    if (subject && detail?.subject === subject) {
+      const level = detail.level.effective;
+      const lines = [
+        t('sch.detail.versionId', { v: detail.version, id: detail.id }),
+        ...(detail.type ? [TYPE_WORDS[detail.type]] : []),
+        t(detail.level.subject ? 'sch.detail.levelOwn' : 'sch.detail.levelInherited', { level }),
+      ];
+      return schemaPhoto(cluster, when, subject, lines, subject);
+    }
+    const lines = top ? [`${top.verdict.nom}. ${top.verdict.texte}`, ...top.items.filter((i) => !i.indisponible).map((i) => `${i.valeur} ${i.libelle}`)] : [];
+    return schemaPhoto(cluster, when, t('tab.schemas'), lines);
+  }
+
+  // --- choices -----------------------------------------------------------------------------
   const heldState = $derived(held.map((n) => ({ version: n, deleted: softly.has(n) })));
   // A schema registered goes to the subject it went into, at its last version.
   const registered = (name: string) => router.set({ subject: name, v: null, with: null }, false);
   const gone = () => router.set({ subject: null, v: null, with: null }, false);
-  // The version and the comparison stay in the sub-view that was open: the address says it first, then the version, then the comparison.
-  const pickVersion = (n: number) => router.set({ view, v: n === detail?.version ? null : n, with: other === n ? null : other }, false);
-  const pickCompare = (n: number) => router.set({ view, with: n === 0 ? null : n }, false);
-  const pickView = (v: View) => router.set({ view: v }, false);
-  // The block "Utilisé par" says how many topics and groups, once the collection tells it.
-  const usageCount = $derived.by(() => {
-    if (!usage || usage.no_topic === 'cluster_not_read') return '';
-    if (!usage.topics.length) return ` (${t('sreg.usage.noTopic').toLowerCase()})`;
-    const groups = new Set(usage.topics.flatMap((x) => x.readers.map((r) => r.group))).size;
-    return ' ' + t('sreg.usage.label', { topics: tn('sreg.usage.topics', usage.topics.length), groups: tn('sreg.usage.groupsN', groups) });
-  });
-  const viewChoices = $derived<Choice<View>[]>(VIEWS.map((v) => ({ value: v, text: t(`sreg.view.${v}` as Key) + (v === 'usage' ? usageCount : '') })));
 
   // --- the list ----------------------------------------------------------------------------
+  const clusterName = $derived(clusters.byId(cluster)?.name ?? cluster);
+  const clearFilters = () => router.set({ q: null, type: null, level: null, only: null, offset: null });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  function search(e: Event) {
-    const v = (e.target as HTMLInputElement).value.trim();
+  function search(value: string) {
+    const v = value.trim();
     clearTimeout(timer);
     timer = setTimeout(() => router.set({ q: v || null, offset: null }), 220);
   }
@@ -343,10 +451,10 @@
       cluster,
       view: 'schemas',
       at: when,
-      filters: { q: name || undefined, ...asked, sort: sort === 'name' ? undefined : sort },
+      filters: { q: name || undefined, ...asked, sort },
       format: format === 'json' ? 'json' : 'csv',
       first: 0,
-      read: offsetPages(async (from, _at, signal) => api.schemas(cluster, { q: name, limit: EXPORT_PAGE, offset: from, ...asked, sort: sort === 'name' ? undefined : sort }, signal)),
+      read: offsetPages(async (from, _at, signal) => api.schemas(cluster, { q: name, limit: EXPORT_PAGE, offset: from, ...asked, sort }, signal)),
     });
   }
   // The registry as a whole refuses every write; a subject may have a mode of its own, which the preview says.
@@ -370,86 +478,159 @@
     const mute = !!list.stale_since;
     const first = !!list.reading;
     const conseils: NonNullable<Etat['conseils']> = [];
-    if (mute) conseils.push({ texte: t('sujets.advice.mute'), texteTestid: 'schemas-advice-mute' });
+    // Never read: there is no list to keep on screen, only where to look.
+    if (mute) conseils.push({ texte: list.read_at ? t('sujets.advice.mute') : listTodo({ page: list, brokenHref: '', words: { t, tn } }).map((p) => p.text).join(''), texteTestid: 'schemas-advice-mute' });
     if (first) conseils.push({ texte: t('sujets.advice.first'), texteTestid: 'schemas-advice-first' });
     if (readonly) conseils.push({ texte: t('sujets.advice.readonly', { mode: list.mode ?? '' }), texteTestid: 'schemas-advice-readonly' });
     if (none) conseils.push({ texte: tn('sujets.advice.noControl', none, { n: num(none) }), texteTestid: 'schemas-advice-nocontrol' });
     if (!conseils.length) conseils.push({ texte: t('sujets.advice.none'), texteTestid: 'schemas-advice-none' });
-    if (mute) return { niveau: 'mute', texte: t('sujets.state.mute', { since: timeOfDay(list.stale_since ?? 0) }), conseils };
+    if (mute) return { niveau: 'bad', texte: t('sch.top.down'), conseils };
     if (first) return { niveau: 'mute', texte: t('sujets.state.first'), conseils };
     if (readonly) return { niveau: 'warn', texte: t('sujets.state.readonly'), conseils };
-    if (none) return { niveau: 'warn', texte: tn('sujets.state.noControl', none, { n: num(none) }), conseils };
-    return { niveau: 'ok', texte: t('sujets.state.ok'), conseils };
+    // When the registry was read, in the bubble of the pill. A version that no longer reads is red below: the pill is not green over it.
+    const bulle = t('schemas.now', { date: dateTime(list.read_at ?? readAt, true) });
+    const broken = subject ? items.filter((i) => i.subject === subject && i.broken).length : (list.summary?.broken ?? 0);
+    if (broken) return { niveau: 'bad', texte: tn('sch.top.broken', broken, { n: num(broken) }), bulle, conseils };
+    return { niveau: 'ok', texte: t('sujets.state.ok'), bulle, conseils };
   });
-  // The band of six indicators, from the summary of the collection alone (the whole registry, whatever the filters); the series of the
-  // subjects and of the versions are not kept by the collection: an arrow and a count over the period say it instead.
-  const band = $derived.by<Indicateur[]>(() => {
-    if (!list) return [];
-    const sm = list.summary;
-    const hook = win ? { win } : {};
-    const listed = list.listed ?? list.total;
-    const unknown = t('sujets.ind.unknown');
-    return [
-      { id: 'subjects', valeur: num(listed), libelle: t('sujets.ind.subjects'), bulle: t('sujets.ind.subjects.tip'), tendance: sm?.new ? 'up' : 'flat', detail: tn('sujets.ind.new', sm?.new ?? 0, { n: num(sm?.new ?? 0) }), href: href(`${base}/schemas`, hook), testid: 'schemas-ind-subjects' },
-      { id: 'versions', valeur: num(sm?.versions ?? 0), libelle: t('sujets.ind.versions'), bulle: t('sujets.ind.versions.tip'), tendance: sm?.registered ? 'up' : 'flat', detail: tn('sujets.ind.registered', sm?.registered ?? 0, { n: num(sm?.registered ?? 0) }), href: href(`${base}/schemas`, { ...hook, sort: 'versions' }), testid: 'schemas-ind-versions' },
-      { id: 'global', valeur: list.global_level ?? unknown, libelle: '', bulle: t('sujets.ind.global.tip'), detail: `${t('sujets.ind.global.short')} · ${tn('sujets.ind.inherited', sm?.inherited ?? 0, { n: num(sm?.inherited ?? 0) })}`, suite: gauge, href: href(`${base}/schemas`, hook), testid: 'schemas-global' },
-      { id: 'mode', valeur: list.mode ?? unknown, libelle: '', bulle: t('sujets.ind.mode.tip'), detail: t('sujets.ind.mode'), niveau: readonly ? 'warn' : undefined, href: href(`${base}/events`, { kind: 'schema' }), testid: 'schemas-mode' },
-      { id: 'changed', valeur: num(sm?.changed ?? 0), libelle: t('sujets.ind.changed'), bulle: t('sujets.ind.changed.tip'), detail: tn('sujets.ind.unsigned', sm?.unsigned ?? 0, { n: num(sm?.unsigned ?? 0) }), href: href(`${base}/schemas`, { ...hook, only: 'changed' }), testid: 'schemas-ind-changed' },
-      { id: 'read', valeur: list.read_at ? timeOfDay(list.read_at) : unknown, libelle: t('sujets.ind.read'), bulle: t('sujets.ind.read.tip'), href: href(`${base}/schemas`, hook), testid: 'schemas-ind-read' },
-    ];
-  });
-  /** A subject cut after each - and each ., where it may wrap. */
-  const breakable = (name: string) => name.split(/(?<=[-.])/);
   // Another subject opens in the sub-view that was open, when that one does not hold on a version of its own.
-  const subjectHref = (name: string, v?: number) => href(`${base}/schemas`, { q, type: fType.join(',') || undefined, level: fLevel.join(',') || undefined, only: fOnly.join(',') || undefined, offset: asTable ? offset || undefined : undefined, as: asTable ? 'table' : undefined, subject: name, v, view: asked === 'history' || asked === 'usage' ? asked : undefined });
+  const subjectHref = (name: string, v?: number) => href(`${base}/schemas`, { q, type: fType.join(',') || undefined, level: fLevel.join(',') || undefined, only: fOnly.join(',') || undefined, offset: asTable ? offset || undefined : undefined, as: asTable ? 'table' : undefined, subject: name, v, view: view === 'history' || view === 'full' ? view : undefined });
   // The address of a version, or of a comparison, in its sub-view (from the history).
-  const viewHref = (v: number, w?: number) => href(`${base}/schemas`, { subject, view: w === undefined ? 'version' : 'diff', v: v === detail?.version && w === undefined ? undefined : v, with: w });
+  const viewHref = (v: number, w?: number) => href(`${base}/schemas`, { subject, view: w === undefined ? 'text' : 'diff', v: v === detail?.version && w === undefined ? undefined : v, with: w });
   const referenceHref = (name: string, v: number) => href(`${base}/schemas`, { subject: name, v });
-  const typeWord = (type?: string) => (type ? t(`schemas.type.${type}` as Key) : '');
 </script>
 
-{#snippet card()}
-  {#if acting === 'create' && writable && list && !list.reading}
-    <SchemaRegister {cluster} onclose={() => (acting = null)} ondone={registered} />
+{#snippet advice()}
+  {#if readonly && list}<span data-testid="schemas-readonly"><b>{t('schemas.readonly', { cluster: clusterName, mode: list.mode ?? '' })}</b> {t('schemas.readonly.more')} </span>{/if}
+  <span data-testid="schemas-todo">{#each todo as p, i (i)}{#if p.href}<a data-go href={p.href}>{p.text}</a>{:else if p.strong}<b>{p.text}</b>{:else}{p.text}{/if}{/each}</span>
+{/snippet}
+
+{#snippet side()}
+  {#if list}<ListDetail {cluster} {base} {at} page={list} item={picked} reread={{ run: refresh, shut: refreshing ? t('action.running') : waitS > 0 ? t('sreg.refresh.wait', { s: waitS }) : undefined, failed: refreshFailed }} />{/if}
+{/snippet}
+
+{#snippet subjectForm()}
+  {#if detail}
+    {#key detail.subject}
+      {#if acting === 'register'}
+        <SchemaRegister {cluster} subject={detail.subject} type={detail.type} onclose={() => (acting = null)} ondone={registered} />
+      {:else if acting === 'delete' && current !== undefined}
+        <SchemaDelete {cluster} subject={detail.subject} versions={heldState} {current} onclose={() => (acting = null)} ongone={gone} />
+      {:else}
+        <SchemaLevel {cluster} subject={detail.subject} own={detail.level.subject ?? ''} global={detail.level.global} onclose={() => (acting = null)} />
+      {/if}
+    {/key}
   {/if}
+{/snippet}
+
+{#snippet subjectBody()}
+  {#if view === 'diff' && detail && tried}
+    <Diff pair={{ from: older, to: 0, newer: {}, older: {} }} diff={drawn} level={detail.level.effective} {shapes} {dates} readAt={list?.read_at} {field}
+      onfield={(path) => router.set({ lu: `field:${path}` })} onside={stepSide}
+      textHref={href(`${base}/schemas`, { ...Object.fromEntries(router.query), view: 'text' })} {verdict} />
+  {:else if view === 'diff' && detail}
+    {#key JSON.stringify([detail.subject, comparing, current])}
+      <Diff pair={pair} diff={diffRead?.key === diffKey ? diffRead?.res : undefined} single={held.length < 2 ? (here?.fields ?? []) : undefined} level={detail.level.effective} {shapes} {dates} readAt={list?.read_at} {field}
+        onfield={(path) => router.set({ lu: `field:${path}` })} onside={stepSide}
+        textHref={href(`${base}/schemas`, { ...Object.fromEntries(router.query), view: 'text' })} verdict={comparing !== undefined ? verdict : undefined} />
+    {/key}
+  {:else if view === 'history'}
+    <div class="old">
+      {#if history && history.subject === subject}
+        <SchemaHistoryView {history} {base} {subject} topics={usage?.topics.map((x) => x.name) ?? []} onopen={viewHref} />
+      {:else if historyPoll.status === 'failed'}
+        <p data-testid="schema-error"><strong>{t('common.error', { msg: historyPoll.message })}</strong></p>
+      {:else}
+        <p class="muted loading">{t('common.loading')}</p>
+      {/if}
+    </div>
+  {:else if view === 'full'}
+    <Whole version={here} deleted={softly.has(current ?? 0)} error={versionError} usage={usage?.subject === subject ? usage : undefined} usageError={usagePoll.status === 'failed' ? usagePoll.message : undefined} {base} {referenceHref} />
+  {:else}
+    <!-- A version asked alone is read; else the two are compared. -->
+    <Text version={here} older={there} lines={comparing !== undefined && (other !== undefined || version === undefined)} deleted={softly.has(current ?? 0)} error={versionError} {pair} onside={stepSide} />
+  {/if}
+{/snippet}
+
+{#snippet verdict()}
+  {#if detail && drawn}
+    <Readers subject={detail.subject} diff={drawn} level={detail.level.effective} own={!!detail.level.subject} usage={usage?.subject === subject ? usage : undefined} ontest={() => (acting = 'test')} />
+  {/if}
+{/snippet}
+
+{#snippet card()}
   {#if subject && on && !vanished}
     {#if detail && !detail.unread}
       {#if acting === 'test' && testable}
         {#key detail.subject}
-          <SchemaTest {cluster} subject={detail.subject} type={detail.type} level={detail.level.effective} onclose={() => (acting = null)} />
-        {/key}
-      {:else if acting === 'register' && writable}
-        {#key detail.subject}
-          <SchemaRegister {cluster} subject={detail.subject} type={detail.type} onclose={() => (acting = null)} ondone={registered} />
+          <SchemaTest {cluster} subject={detail.subject} type={detail.type} level={detail.level.effective} onclose={() => (acting = null)} onresult={(r) => (draft = r)} />
         {/key}
       {/if}
     {/if}
-    <SubjectCard {subject} item={items.find((x) => x.subject === subject)} {detail} topics={usage && usage.subject === subject ? usage.topics.map((x) => x.name) : undefined} mode={list?.mode} {base} />
+    {#if list?.stale_since}
+      <ObjectDetail
+        icon="schema"
+        title={t('sch.cut.registry')}
+        rows={[
+          { label: t('sch.cut.lastRead'), value: list.read_at ? timeOfDay(list.read_at) : '—' },
+          { label: t('sch.cut.tries'), value: list.failed_tries ?? '—' },
+          { label: t('sch.cut.next'), value: list.next_try_at ? timeOfDay(list.next_try_at) : '—' },
+          { label: t('sch.cut.address'), value: list.addresses?.[0] ?? '—' },
+        ]}
+        actions={[{ text: t('sch.cut.reread'), onclick: refresh, shut: refreshing ? t('action.running') : waitS > 0 ? t('sreg.refresh.wait', { s: waitS }) : undefined, testid: 'schemas-reread-side' }]}
+        links={[{ href: href('/settings', { section: 'clusters' }) }]}
+      />
+      {#if refreshFailed}<p class="muted small" data-testid="schemas-refresh-failed">{t('sreg.refresh.failed')}</p>{/if}
+    {/if}
+    <FieldDetail {subject} {base} row={fieldRow} from={!tried && held.length < 2 ? undefined : older} to={newer} judged={!!drawn?.judged && drawn.verdict?.backward !== undefined} usage={usage?.subject === subject ? usage : undefined}
+      history={history?.subject === subject ? history : undefined} version={tried ? undefined : current} mode={list?.mode} />
+    <Box {cluster} {at} {subject} usage={usage ?? undefined} open />
   {/if}
 {/snippet}
 
-{#snippet gauge()}
-  {@const sm = list?.summary}
-  {@const n = Math.max(1, list?.listed ?? list?.total ?? 1)}
-  <span class="gauge" aria-hidden="true" data-testid="schemas-global-gauge"><i style:width={`${Math.round(((sm?.inherited ?? 0) / n) * 100)}%`}></i></span>
+{#snippet tools()}
+  {#if list}
+    {#key cluster}
+      <Tools page={list} {readAt} {q} onsearch={search} levels={fLevel} onlevel={toggleLevel} groups={filterGroups} actives={activeFilters} onfilter={filterChange} testids={filterTestids}
+        axis={sort} onaxis={sortBy} {asTable} ontable={(v) => router.set({ as: v ? 'table' : null })} {offset} limit={LIMIT} onoffset={(v) => router.set({ offset: v || null })} />
+    {/key}
+  {/if}
+{/snippet}
+
+{#snippet table()}
+  <Table {items} {partial} axis={sort} onaxis={sortBy} chosen={picked?.subject || ''} onpick={chooseSubject} {filtered} empty={filtered ? t('schemas.empty') : t('schemas.emptyRegistry')} />
+{/snippet}
+
+{#snippet exports()}
+  <ExportButton {cluster} view="schemas" title={t('export.title.list')} at={undefined} filters={{ q: q || undefined, ...filterParams(readAt), sort }} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportJob} what={t('export.what.schemas')} compact={!footed} />
+{/snippet}
+
+{#snippet foot()}
+  <!-- The registry is read at present: at a past date there is nothing of that moment to take or annotate. -->
+  {#if at === undefined}
+    <PhotoButton photo={takePhoto} title={subject || t('tab.schemas')} object={{ cluster, name: subject || 'schemas' }} testid="schemas-photo" />
+    <ObjectActs {cluster} object={ofTopic ? { kind: 'topic', name: ofTopic } : { kind: 'cluster', name: '' }} host={noteHost} />
+  {/if}
+  {@render exports()}
 {/snippet}
 
 {#snippet acts()}
   <ActionBar items={bar}>
-    <ExportButton {cluster} view="schemas" title={t('export.title.list')} at={undefined} filters={{ q: q || undefined, ...filterParams(readAt), sort: sort === 'name' ? undefined : sort }} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportJob} what={t('export.what.schemas')} compact />
+    <!-- With a foot to the column, the export is there. -->
+    {#if !footed}{@render exports()}{/if}
   </ActionBar>
 {/snippet}
 
-{#snippet topicsBar(n: number | undefined)}
-  {#if n !== undefined}<span class="tb" data-testid="schema-row-topics" data-n={n}><i style:width={`${Math.min(n, 6) * 14}px`} class:zero={n === 0}></i>{n}</span>{/if}
-{/snippet}
-
-<Screen id={screenId} {fil} {etat} droite={(subject && on && !vanished) || (acting === 'create' && writable && list && !list.reading) ? card : undefined} actions={acts}>
+<Screen id={screenId} {fil} etat={vanished ? absentState(href(`${base}/schemas`)) : listState} tient conseilsEnTete={listed || !!subjectAdvice} pied={footed ? foot : undefined} voies={footed && !(subject || picked) ? [{ href: physical, testid: 'schemas-flow-physical', title: t('flow.viewHelp') }] : undefined} droite={subject && on && !vanished ? card : listed ? side : undefined} actions={acts}>
 {@render banners?.()}
-<p class="muted small now" data-testid="schemas-now">{list && !list.reading ? t('schemas.now', { date: dateTime(list.read_at ?? readAt, true) }) : ''}</p>
+<div bind:this={noteHost} data-testid="note-host"></div>
 
 {#if ready && !declared}
-  <div class="state panel" data-testid="schemas-none"><p class="muted">{t('schemas.none')}</p></div>
+  <Empty
+    testid="schemas-none"
+    phrase={t('schemas.none')}
+    action={session.info?.role === 'operator' ? { texte: t('sch.empty.declare'), href: href('/settings', { section: 'clusters' }), testid: 'schemas-declare' } : undefined}
+  />
 {:else if poll.status === 'failed' && !list}
   <div class="state panel" data-testid="schemas-error">
     <strong>{t('common.error', { msg: poll.message })}</strong>
@@ -457,332 +638,48 @@
 {:else if !list}
   <div class="state panel"><p class="muted loading">{t('common.loading')}</p></div>
 {:else if list.reading}
-  <div class="state panel" data-testid="schemas-first">
-    <p><strong>{t('sreg.first.title')}</strong></p>
-    <p class="muted small">{t('sreg.first.more')}</p>
-  </div>
+  <Empty testid="schemas-first" phrase="{t('sreg.first.title')} {t('sreg.first.more')}" />
+{:else if list.stale_since && !list.read_at}
+  <Empty testid="schemas-down" phrase={t('sch.cut.never', { since: timeOfDay(list.stale_since), why: staleWhy })} />
 {:else}
   {#if poll.status === 'failed'}<div class="banner warn" data-testid="schemas-stale">{t('common.error', { msg: poll.message })}</div>{/if}
-  {#if list.stale_since}
-    <div class="banner bad down" role="status" data-testid="schemas-down">
-      <span>{t('sreg.stale', { since: timeOfDay(list.stale_since), why: staleWhy, read: timeOfDay(list.read_at ?? 0) })}</span>
-      <span class="spacer"></span>
-      {#if refreshFailed}<span class="muted small" data-testid="schemas-refresh-failed">{t('sreg.refresh.failed')}</span>{/if}
-    </div>
+  {#if !subject && top}
+    <Indicators verdict={top.verdict} items={figures} testid="schemas-indicators" />
   {/if}
-  <Indicators items={band} testid="schemas-indicators" />
-  <div class="registry" data-testid="schemas-registry">
-    {#if shut === 'past'}
-      <span class="muted" data-testid="actions-past">{t('action.past')}</span>
-    {/if}
-  </div>
-  {#if readonly}
+  {#if shut === 'past'}<span class="muted small" data-testid="actions-past">{t('action.past')}</span>{/if}
+  {#if readonly && !listed && !subject}
     <div class="banner bad" role="status" data-testid="schemas-readonly"><b>{t('schemas.readonly', { cluster: clusters.byId(cluster)?.name ?? cluster, mode: list.mode ?? '' })}</b> {t('schemas.readonly.more')}</div>
   {/if}
   {#if acting === 'global' && list.global_level && writable}
     <SchemaLevel {cluster} global={list.global_level} onclose={() => (acting = null)} />
+  {:else if acting === 'create' && writable}
+    <SchemaRegister {cluster} onclose={() => (acting = null)} ondone={registered} />
   {/if}
 
-  <div class="layout">
-    <section class="subjects" aria-label={t('schemas.col.subject')}>
-      <div class="tools">
-        {#key cluster}
-          <input type="search" placeholder={t('schemas.search')} aria-label={t('schemas.search')} value={q} oninput={search} data-testid="schemas-filter" />
-        {/key}
-        <Blocks label={t('sujets.sort.label')} choices={sortChoices} value={sort} onchange={(v) => router.set({ sort: v === 'name' ? null : v, offset: null })} name="schemas-sort" bare />
-        <ViewSwitch items={views} valeur={asTable ? 'table' : 'blocks'} onchange={(v) => router.set({ as: v === 'table' ? 'table' : null })} />
-        {#if asTable}<span class="muted range" data-testid="schemas-range">{total ? t('org.range', { from: num(offset + 1), to: num(Math.min(offset + LIMIT, total)), total: num(total) }) : t('org.none')}</span>{/if}
-        <span class="spacer"></span>
-        {#if asTable}<button disabled={offset === 0} onclick={() => router.set({ offset: Math.max(0, offset - LIMIT) || null })} aria-label={t('org.prev')} data-testid="schemas-prev">‹</button>
-        <button disabled={offset + LIMIT >= total} onclick={() => router.set({ offset: offset + LIMIT })} aria-label={t('org.next')} data-testid="schemas-next">›</button>{/if}
-      </div>
-      <div class="fl"><FilterLine groupes={filterGroups} actifs={activeFilters} onchange={filterChange} testids={filterTestids} /></div>
-      {#if partial}
-        <p class="muted small progress" data-testid="schemas-progress">
-          {t('sreg.progress', { at: timeOfDay(list.read_at ?? readAt), known: num(list.detail_known ?? 0), listed: num(list.listed ?? 0) })}
-        </p>
-        <div class="bar" aria-hidden="true"><i style:width={`${Math.round(((list.detail_known ?? 0) / Math.max(1, list.listed ?? 1)) * 100)}%`}></i></div>
-      {/if}
-      {#if !asTable}
-        {#if items.length}
-          <SubjectBlocks {items} {total} levels={list.levels} selected={subject} hrefOf={(name) => subjectHref(name)} {changedSince} by={sort} />
-        {:else}
-          <p class="muted none" data-testid="schemas-empty" data-state={filtered ? 'filtered' : 'registry'}>{filtered ? t('schemas.empty') : t('schemas.emptyRegistry')}</p>
-        {/if}
-      {:else}
-      <table class="data dense" data-testid="schemas-table">
-        <thead>
-          <tr>
-            <th>{t('schemas.col.subject')}</th><th>{t('schemas.col.type')}</th><th class="num">{t('schemas.col.version')}</th><th>{t('schemas.col.level')}</th><th>{t('sujets.col.changedHead')}</th>
-            <th>{t('sreg.col.topics')}<Info text={t('sreg.col.topics.help')} /></th>
-            {#if partial}<th>{t('sreg.col.read')}</th>{/if}
-          </tr>
-        </thead>
-        <tbody>
-          {#each items as it (it.subject)}
-            <tr data-testid="schema-row" data-subject={it.subject} data-deleted={it.deleted ? 'true' : undefined} class:chosen={it.subject === subject} class:deleted={it.deleted}>
-              <td class="name"><a class="mono" href={subjectHref(it.subject)} aria-current={it.subject === subject ? 'true' : undefined} data-testid="schema-open">{#each breakable(it.subject) as part}{part}<wbr />{/each}</a></td>
-              {#if it.err}
-                <td colspan={partial ? 6 : 5} class="muted">{t('schemas.gone')}</td>
-              {:else if it.unread}
-                <td class="muted">—</td><td class="num muted">—</td><td class="muted">—</td><td class="muted">—</td>
-                <td>{@render topicsBar(it.topics)}</td>
-                {#if partial}<td class="small muted" data-testid="schema-row-unread">{t('sreg.unread')}</td>{/if}
-              {:else}
-                <td>
-                  <span class="badge" data-testid="schema-row-type" data-type={it.type}>{typeWord(it.type)}</span>
-                  {#if it.deleted}<span class="badge off" data-testid="schema-row-deleted">{t('schemas.deleted')}</span>{/if}
-                </td>
-                <td class="num mono"><span class="tb" data-testid="schema-row-versions" data-n={it.versions ?? 0} use:tip={tn('sujets.col.versions', it.versions ?? 0)}><i style:width={`${Math.min(it.versions ?? 0, 12) * 6}px`}></i>v{it.version}</span></td>
-                <td><span class="badge level" class:inh={!it.own} data-testid="schema-row-level-pill" data-own={it.own ? 'true' : 'false'} use:tip={`${it.level} (${t(it.own ? 'sujets.col.own' : 'sujets.col.inherited')})`}><span class="mono" data-testid="schema-row-level">{it.level}</span></span></td>
-                <td class="small" data-testid="schema-row-changed" data-known={it.changed_at ? 'true' : 'false'}>{it.changed_at ? dateTime(it.changed_at) : t('sujets.col.beforeTracking')}{#if it.unsigned}<span class="muted"> · {t('sujets.col.unsigned')}</span>{/if}</td>
-                <td>{@render topicsBar(it.topics)}</td>
-                {#if partial}<td class="small muted" data-testid="schema-row-read">{it.read_at ? timeOfDay(it.read_at) : ''}</td>{/if}
-              {/if}
-            </tr>
-          {:else}
-            <tr><td colspan={partial ? 7 : 6} class="muted none" data-testid="schemas-empty" data-state={filtered ? 'filtered' : 'registry'}>{filtered ? t('schemas.empty') : t('schemas.emptyRegistry')}</td></tr>
-          {/each}
-        </tbody>
-      </table>
-      {/if}
-    </section>
-
-    <section class="panel detail" aria-label={subject || t('schemas.pick')} data-testid="schema-detail">
-      {#if !subject}
-        <p class="muted" data-testid="schema-pick">{t('schemas.pick')}</p>
-      {:else if detailPoll.status === 'notfound'}
-        <h2 class="mono">{subject}</h2>
-        <p class="muted" data-testid="schema-gone">{t('schemas.gone')}</p>
-      {:else if detailPoll.status === 'failed' && !detail}
-        <p data-testid="schema-error"><strong>{t('common.error', { msg: detailPoll.message })}</strong></p>
-      {:else if !detail}
-        <p class="muted loading">{t('common.loading')}</p>
-      {:else if detail.unread}
-        <h2 class="mono" data-testid="schema-subject">{detail.subject}</h2>
-        <p class="muted" data-testid="schema-unread">{t('sreg.unread.detail')}</p>
-      {:else}
-        <h2 class="mono" class:deleted={detail.deleted} data-testid="schema-subject">{detail.subject}</h2>
-        <div class="facts">
-          <span class="badge" data-testid="schema-type" data-type={detail.type}>{typeWord(detail.type)}</span>
-          {#if detail.deleted}<span class="badge off" data-testid="schema-deleted">{t('schemas.deleted')}</span>{/if}
-          <span class="badge level" class:inh={!detail.level.subject} data-testid="schema-level" data-inherited={detail.level.subject ? 'false' : 'true'} data-effective={detail.level.effective} data-own={detail.level.subject ?? ''}>
-            {t('schemas.col.level')} :
-            <b class="mono">{detail.level.subject ? t('schemas.level.own', { level: detail.level.subject }) : t('schemas.level.inherited', { level: detail.level.global })}</b>
-          </span>
-          <span class="spacer"></span>
-        </div>
-        {#if detail.deleted}<p class="muted small" data-testid="schema-deleted-note">{t('schemas.deleted.note')}</p>{/if}
-
-        {#if acting === 'delete' && writable && current !== undefined}
-          {#key detail.subject}
-            <SchemaDelete {cluster} subject={detail.subject} versions={heldState} {current} onclose={() => (acting = null)} ongone={gone} />
-          {/key}
-        {:else if acting === 'level' && writable}
-          {#key detail.subject}
-            <SchemaLevel {cluster} subject={detail.subject} own={detail.level.subject ?? ''} global={detail.level.global} onclose={() => (acting = null)} />
-          {/key}
-        {/if}
-
-        <div class="subviews">
-          <Blocks label={t('sreg.view')} choices={viewChoices} value={view} onchange={pickView} name="schema-view" bare />
-        </div>
-        {#if view === 'history'}
-          {#if history && history.subject === subject}
-            <SchemaHistoryView {history} {base} {subject} topics={usage?.topics.map((x) => x.name) ?? []} onopen={viewHref} />
-          {:else if historyPoll.status === 'failed'}
-            <p data-testid="schema-error"><strong>{t('common.error', { msg: historyPoll.message })}</strong></p>
-          {:else}
-            <p class="muted loading">{t('common.loading')}</p>
-          {/if}
-        {:else if view === 'usage'}
-          {#if usage && usage.subject === subject}
-            <UsageFlow {usage} {base} />
-            <SchemaUsageView {usage} {base} />
-          {:else if usagePoll.status === 'failed'}
-            <p data-testid="schema-error"><strong>{t('common.error', { msg: usagePoll.message })}</strong></p>
-          {:else}
-            <p class="muted loading">{t('common.loading')}</p>
-          {/if}
-        {:else if view === 'version' || view === 'diff'}
-          <SchemaViews
-            {cluster}
-            {detail}
-            {view}
-            choices={versionChoices}
-            compares={compareChoices}
-            {current}
-            {comparing}
-            {here}
-            {there}
-            {softly}
-            error={versionError}
-            {referenceHref}
-            onpick={pickVersion}
-            oncompare={pickCompare}
-            ontest={() => (acting = 'test')}
-          />
-        {/if}
-      {/if}
-    </section>
-  </div>
+  {#if !subject && !asTable}
+    <List page={list} axis={sort} since={changedSince} {filtered} {cluster} {base} {reads} onkind={(k) => (drawing = k)} {tools} {clusterName} picked={picked?.subject} onclear={clearFilters} oncreate={writable ? () => (acting = 'create') : undefined} />
+  {:else if !subject}
+    <Card testid="schemas-card" outils={tools}>
+      {@render table()}
+    </Card>
+  {:else}
+    <Subject {subject} {base} {view} {detail} gone={detailPoll.status === 'notfound'} error={detailPoll.status === 'failed' ? detailPoll.message : undefined}
+      diff={diff ?? undefined} usage={usage?.subject === subject ? usage : undefined} now={at ?? (list.read_at ?? readAt)} {shapes} from={older} to={newer} draft={tried} {dates} onversion={pickRail}
+      form={detail && writable && (acting === 'register' || acting === 'level' || (acting === 'delete' && current !== undefined)) ? subjectForm : undefined}
+      body={subjectBody} />
+  {/if}
 {/if}
 </Screen>
 
 <style>
-  .now {
-    margin: 0 0 var(--s1);
-  }
   .small {
     font-size: var(--t1);
-  }
-  .down {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s1) var(--s3);
-  }
-  .progress {
-    margin: 0 0 var(--s1);
-  }
-  .bar {
-    height: 5px;
-    margin-bottom: var(--s1);
-    border-radius: 999px;
-    background: var(--layer);
-    overflow: hidden;
-  }
-  .bar i {
-    display: block;
-    height: 100%;
-    background: var(--series-1);
-  }
-  .tb {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s1);
-    font-variant-numeric: tabular-nums;
-  }
-  .tb i {
-    display: inline-block;
-    height: 8px;
-    border-radius: 999px;
-    background: var(--series-1);
-    opacity: 0.75;
-  }
-  .tb i.zero {
-    width: 0 !important;
   }
   .state {
     padding: var(--s5);
     text-align: center;
   }
-  .gauge {
-    display: inline-block;
-    flex: 0 1000 auto;
-    min-width: 0;
-    align-self: center;
-    width: 40px;
-    height: 6px;
-    border-radius: var(--r1);
-    background: var(--border);
-    overflow: hidden;
-  }
-  .gauge i {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-  }
-  .registry {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s1) var(--s4);
-    margin-bottom: var(--s2);
-    font-size: var(--t1);
-  }
-  .layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--s3);
-    align-items: start;
-  }
-  .subjects {
-    min-width: 0;
-  }
-  .tools {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--s1) var(--s2);
-    margin-bottom: var(--s1);
-  }
-  .tools input {
-    min-width: 12rem;
-    flex: 1;
-  }
-  .tools button {
-    padding: 0 var(--s2);
-  }
-  .range {
-    font-size: var(--t1);
-    font-variant-numeric: tabular-nums;
-  }
-  .dense :global(th),
-  .dense :global(td) {
-    padding: var(--s1) var(--s2);
-    font-size: var(--t1);
-  }
-  /* A name wraps after a - or a ., never in the middle of a word (unless one word is wider than the column). */
-  .dense :global(td.name) {
-    overflow-wrap: break-word;
-  }
-  tr.deleted td {
-    color: var(--muted);
-  }
-  tr.deleted a {
-    color: var(--muted);
-    text-decoration: line-through;
-  }
-  .deleted {
-    color: var(--muted);
-  }
-  .subviews {
-    margin-bottom: var(--s2);
-  }
-  .badge.level.inh {
-    border-style: dashed;
-    color: var(--muted);
-  }
-  .badge.off {
-    margin-left: var(--s1);
-    border-style: dashed;
-    color: var(--muted);
-  }
-  tr.chosen {
-    background: var(--tint);
-  }
-  tr.chosen a {
-    font-weight: 600;
-  }
-  .none {
-    padding: var(--s2);
-  }
-  .detail {
+  .old {
     padding: var(--s2) var(--s3);
-    min-width: 0;
-  }
-  .detail h2 {
-    margin: 0 0 var(--s1);
-    font-size: var(--t3);
-    overflow-wrap: anywhere;
-  }
-  .facts {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s1) var(--s4);
-    margin-bottom: var(--s2);
-    font-size: var(--t1);
   }
 </style>

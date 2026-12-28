@@ -10,13 +10,12 @@ test('the problems of a cluster are followed, and a silence can be set and lifte
   await expect(page.getByTestId('alerts-no-channel')).toBeVisible();
   // The follow-up runs every 30 s: the first problems come within that.
   await expect(page.getByTestId('alert').first()).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByTestId('alert').first()).toHaveAttribute('data-state', /waiting|notified/);
+  // The state is said by the alert chosen, the first line by default, in the column.
+  await expect(page.getByTestId('alert-head')).toHaveAttribute('data-state', /waiting|notified/);
   // What is excluded by default is not followed.
-  await expect(page.locator('[data-testid="alert"][data-id="no_reader"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="alert"][data-kind="no_reader"]')).toHaveCount(0);
 
-  // The silences are in the Rules pane, under the rules.
-  await page.getByTestId('alerts-rules-link').click();
-  // The form is folded: « Ajouter un silence » of the bar opens it.
+  // The silences are on the alerts going on, in the column: the form is folded: « Ajouter un silence » of the bar opens it.
   await openSilenceForm(page);
   // The duration is a block among four: one hour by default, a click takes another.
   await expect(page.getByTestId('silence-minutes-60')).toHaveAttribute('aria-pressed', 'true');
@@ -26,6 +25,9 @@ test('the problems of a cluster are followed, and a silence can be set and lifte
   await page.getByTestId('silence-object').fill('legacy-events');
   await page.getByTestId('silence-reason').fill('migration');
   await page.getByTestId('silence-add').click();
+  // The column shuts once the silence is added: opened again, it lists it with its reason.
+  await expect(page.getByTestId('silence-panel')).toHaveCount(0);
+  await openSilenceForm(page);
   const line = page.getByTestId('silence').filter({ hasText: 'legacy-events' });
   await expect(line).toContainText('migration');
 
@@ -37,8 +39,10 @@ test('a reader reads the alerts and sets no silence', async ({ page }) => {
   await login(page, 'lecteur');
   await page.goto('/c/banc/alerts');
   await expect(page.getByTestId('alerts-no-channel')).toBeVisible();
+  await expect(page.getByTestId('silence-open')).toHaveCount(0);
+  await expect(page.getByTestId('silence-add')).toHaveCount(0);
   await page.getByTestId('alerts-rules-link').click();
-  await expect(page.getByTestId('alerts-rules-head')).toBeVisible();
+  await expect(page.getByTestId('rules-board')).toBeVisible();
   await expect(page.getByTestId('silence-add')).toHaveCount(0);
   const { csrf } = await (await page.request.get('/api/v1/session')).json();
   const r = await page.request.post('/api/v1/alerts/silences', {
@@ -62,17 +66,16 @@ test('a confirmed alert shows its diagnosis, then the comment of the assistant',
   test.setTimeout(150_000);
   await login(page);
   await page.goto('/c/banc/alerts');
-  // The diagnosis and the comment are in the detail of the alert since the page of v29: one click on « Détail ».
-  await expect(page.getByTestId('alert-detail-toggle').first()).toBeVisible({ timeout: 100_000 });
-  await page.getByTestId('alert-detail-toggle').first().click();
-  // The diagnosis is read in the sheet, in the column on the right.
-  const why = page.getByTestId('side-detail').getByTestId('alert-why');
+  // The diagnosis and the comment are folded under the alert chosen, the first line by default, in the column on the right.
+  await expect(page.getByTestId('alert').first()).toBeVisible({ timeout: 100_000 });
+  await page.getByTestId('alert-more-why').locator('summary').click();
+  const why = page.getByTestId('alert-more').getByTestId('alert-why');
   await expect(why).toBeVisible({ timeout: 100_000 });
   await expect(why.getByTestId('alert-summary')).not.toBeEmpty();
   await expect(why.getByTestId('alert-fact').first()).toBeVisible();
   // Its links are buttons to the screens: the first is the problem on the cluster.
   const problem = why.getByTestId('alert-link').first();
-  await expect(problem).toHaveText('Problem');
+  await expect(problem).toHaveText(/^\s*Problem\s*↗$/);
   expect(await problem.getAttribute('href')).toMatch(/^\/c\/banc\?focus=/);
 
   // The comment follows the diagnosis.

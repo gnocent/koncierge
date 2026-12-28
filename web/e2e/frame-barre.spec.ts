@@ -77,21 +77,21 @@ const BARRE: Entry[] = [
   { id: 'broker' }, // d9, operator account
   { id: 'topic' }, // d11, operator account, current date
   { id: 'groupe' }, // d13
-  { id: 'croisement' }, // d14
-  { id: 'flux' }, // d15
   { id: 'operations' }, // d17, offer `operates`
   { id: 'alertes' }, // d18
   { id: 'evenements' }, // d18
   { id: 'approbations', setup: approvalRequest }, // d19, a request
-  { id: 'streams' }, // d19: the address of the table is on the cluster that holds applications (`screenPaths()`: the bar is drawn once the list is not empty)
   { id: 'audit' }, // d20: the platform journal
   { id: 'journal' }, // d20: the journal of a cluster, same page
   { id: 'reassignations' }, // d21: the entry button of a cluster closed to actions
   { id: 'rejeux', setup: replayJob }, // d21, a job
   { id: 'topics' }, // d23
-  { id: 'familles' }, // d23
-  { id: 'groupes' }, // d23
+  { id: 'familles' }, // creates a topic, as the topics do (0.60)
 ];
+
+// The screens of the note whose bar held the export only: it moved to the foot of the right column, and the header has no bar (0.59).
+// The crossing of a consumer group and a topic is no longer a screen: its address leads to the lag of the group.
+const SANS_BARRE: Entry[] = [{ id: 'flux' }, { id: 'streams' }, { id: 'groupes' }];
 
 const found = (e: Entry): ScreenPath => {
   const p = screenPaths().find((x) => x.id === e.id && !x.exemple);
@@ -101,9 +101,8 @@ const found = (e: Entry): ScreenPath => {
 
 /** Measures the bar of the header: edges and top in the page, the content edge of the header, the vertical centres of its children, and what opens a panel of its own or not. */
 async function measure(page: Page) {
-  const bars = page.locator('[role=toolbar]');
-  await expect(bars, 'a bar of actions is drawn').toHaveCount(1);
-  await expect(page.locator('[data-testid="screen"] .entete [role=toolbar]'), 'in the header').toHaveCount(1);
+  // The foot of the right column has a bar of its own on some screens: the one measured here is the header's.
+  await expect(page.locator('[data-testid="screen"] .entete [role=toolbar]'), 'one bar of actions in the header').toHaveCount(1);
   return page.evaluate(() => {
     const bar = document.querySelector('[data-testid="screen"] .entete [role=toolbar]') as HTMLElement;
     const head = document.querySelector('[data-testid="screen"] .entete') as HTMLElement;
@@ -118,6 +117,9 @@ async function measure(page: Page) {
       contentRight: h.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth),
       // The centre of the bar: the compact bar of an object (A1, 24 px) is centred in the line where the others are stretched over it.
       top: b.top + b.height / 2 + window.scrollY,
+      headTop: h.top + window.scrollY,
+      // From level 6 of the line of an object, the bar has a row of its own under the name.
+      oneRow: Number(head.dataset.n) < 6,
       spread: centres.length ? Math.max(...centres) - Math.min(...centres) : 0,
       children: centres.length,
       popups,
@@ -129,8 +131,8 @@ test.describe(`the bar of actions of the header (${WIDTH} px)`, () => {
   test.use({ viewport: { width: WIDTH, height: 900 } });
 
   test('the list holds the lines of the note', () => {
-    expect(BARRE.length).toBe(20);
-    for (const e of BARRE) expect(found(e).id).toBe(e.id);
+    expect(BARRE.length + SANS_BARRE.length).toBe(19);
+    for (const e of [...BARRE, ...SANS_BARRE]) expect(found(e).id).toBe(e.id);
   });
 
   for (const e of BARRE) {
@@ -145,23 +147,41 @@ test.describe(`the bar of actions of the header (${WIDTH} px)`, () => {
     });
   }
 
+  for (const e of SANS_BARRE) {
+    test(`${e.id}: no bar of actions in the header, one export at the foot of the column`, async ({ page }) => {
+      const p = found(e);
+      await login(page, p.compte === 'supa' ? 'admin' : (e.compte ?? p.compte));
+      await page.goto(p.path);
+      await expect(page.locator('.droite').getByRole('button', { name: 'Exporter' })).toHaveCount(1);
+      await expect(page.locator('[data-testid="screen"] .entete [role=toolbar]')).toHaveCount(0);
+    });
+  }
+
   test('the bar sits at the same height on every one of these screens', async ({ page }) => {
     test.setTimeout(240_000);
     // The header of a screen without line 2 (the platform journal) sticks right under line 1: its bar is one line of the frame higher by design, so the screens are compared by group, as `frame-hauteur.spec.ts` does.
     const tops: Record<string, number> = {};
+    const heads: Record<string, number> = {};
+    const oneRow: Record<string, boolean> = {};
     const group: Record<string, boolean> = {};
     for (const e of BARRE) {
       const p = found(e);
       await login(page, p.compte === 'supa' ? 'admin' : (e.compte ?? p.compte));
       await page.goto(e.setup ? await e.setup(page) : p.path);
-      tops[e.id] = (await measure(page)).top;
+      const m = await measure(page);
+      tops[e.id] = m.top;
+      heads[e.id] = m.headTop;
+      oneRow[e.id] = m.oneRow;
       group[e.id] = hasLine2(p);
       await page.context().clearCookies();
     }
     for (const withLine2 of [true, false]) {
       // A header of two lines (the broker, decided on 06/12) holds its bar on the second one: it is not compared.
       const ids = Object.keys(tops).filter((id) => group[id] === withLine2 && !TWO_LINE_HEADER.has(id));
-      for (const id of ids) expect.soft(Math.abs(tops[id] - tops[ids[0]]), `${id}: top ${tops[id]} against ${tops[ids[0]]}`).toBeLessThanOrEqual(PX);
+      // The header starts at the same place everywhere; the bar is compared between the screens whose line holds on one row.
+      for (const id of ids) expect.soft(Math.abs(heads[id] - heads[ids[0]]), `${id}: top of the header ${heads[id]} against ${heads[ids[0]]}`).toBeLessThanOrEqual(PX);
+      const single = ids.filter((id) => oneRow[id]);
+      for (const id of single) expect.soft(Math.abs(tops[id] - tops[single[0]]), `${id}: top ${tops[id]} against ${tops[single[0]]}`).toBeLessThanOrEqual(PX);
     }
   });
 });

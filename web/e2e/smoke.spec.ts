@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { baseURL } from './ports';
 import { prefs, timeline } from './frame-helpers';
 import { enter } from './fleet-helpers';
+import { noTour } from './helpers';
 
 const base = baseURL;
 const password = process.env.KONCIERGE_BOOTSTRAP_PASSWORD ?? '';
@@ -20,6 +21,7 @@ test.afterAll(() => {
 });
 
 async function login(page: Page) {
+  await noTour(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
   await page.getByLabel('Utilisateur').fill('admin');
@@ -84,7 +86,8 @@ test('a date in the URL is a permalink', async ({ page }) => {
 test('theme and language switch instantly and are remembered', async ({ page }) => {
   await login(page);
   const themes = new Set<string | undefined>();
-  for (let i = 0; i < 2; i++) {
+  // Three steps, the whole cycle (automatic, light, dark): the account may come with the theme another test left it.
+  for (let i = 0; i < 3; i++) {
     await prefs(page).theme();
     themes.add(await page.evaluate(() => document.documentElement.dataset.theme));
   }
@@ -122,7 +125,7 @@ test.describe('the home and its cluster', () => {
 
   test('the home lists the clusters as cards, one is entered by its button: the h1 is the title of the screen', async ({ page }) => {
     await login(page);
-    await expect(page.locator('[data-testid="fleet-ctl-tile"][data-cluster="banc"]')).toBeVisible();
+    await expect(page.locator('[data-testid="fleet-block-banc"]')).toBeVisible();
     await enter(page, 'banc');
     await expect(page).toHaveURL(/\/c\/banc$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Racks et brokers');

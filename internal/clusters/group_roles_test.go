@@ -92,12 +92,12 @@ func TestAtAPastDateTheLeaderComesFromTheLastRebalanceEvent(t *testing.T) {
 	if s != 200 || a.Roles.Leader == nil || a.Roles.Leader.From != "event" || a.Roles.Leader.AssignMs == nil || *a.Roles.Leader.AssignMs != 14000 || a.Roles.Leader.ClientID == "" {
 		t.Fatalf("after the rebalance: %d %+v (%q)", s, a.Roles.Leader, a.Roles.LeaderReason)
 	}
-	// before any rebalance event, nothing is said, with the reason; the balance is not measured at a date
+	// before any rebalance event, nothing is said, with the reason; the balance is that of the speeds of the date
 	b, _ := r.groupPage(t, "orders-enricher", "?at="+itoa(before-1))
 	if b.Roles.Leader != nil || b.Roles.LeaderReason != leaderNoEvent {
 		t.Errorf("before: %+v %q", b.Roles.Leader, b.Roles.LeaderReason)
 	}
-	if b.Balance.State != diag.BalanceUnmeasured {
+	if b.Balance.State == diag.BalanceUnmeasured || len(b.Balance.Members) != len(b.Group.Members) {
 		t.Errorf("balance at a date: %+v", b.Balance)
 	}
 	if len(b.Timeouts) != 0 {

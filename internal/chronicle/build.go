@@ -28,6 +28,8 @@ type Item struct {
 	Week    string          `json:"week,omitempty"`
 	Details json.RawMessage `json:"details,omitempty"`
 	Author  string          `json:"author,omitempty"`
+	// Text is what a person wrote in an annotation; its Author is that person.
+	Text string `json:"text,omitempty"`
 	// Key is unique in the whole window (a week included): source, week and ref.
 	Key string `json:"key"`
 	// Covers is what an ACL (acl_added, acl_removed) covers of the object: "topic orders", "topic bill* (prefixed)", "group *".

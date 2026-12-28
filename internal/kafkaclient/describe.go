@@ -26,7 +26,8 @@ type ConfigValue struct {
 	Value     string
 	Source    string // DYNAMIC_TOPIC_CONFIG, DYNAMIC_BROKER_CONFIG, STATIC_BROKER_CONFIG, DEFAULT_CONFIG...
 	Sensitive bool
-	// Type and Synonyms come only from the reading of one resource (DescribeConfigs asked for the synonyms): Type
+	ReadOnly  bool // Kafka says it applies at a restart only (not always right, franz-go#91: see source.ConfigEntry.Hot)
+	// Type and Synonyms come from a reading that asks for them (one resource, or the brokers): Type
 	// is the type Kafka gives the entry (STRING, INT, LONG, BOOLEAN, LIST, CLASS, PASSWORD, DOUBLE, SHORT;
 	// "" when Kafka does not say), Synonyms the chain from what applies to what would apply without it.
 	Type     string
@@ -95,7 +96,8 @@ func (c *Client) BrokerConfigs(ctx context.Context, brokers []int32) (Configs, m
 	for i, id := range brokers {
 		names[i] = strconv.Itoa(int(id))
 	}
-	cfgs, errs, err := c.configs(ctx, kmsg.ConfigResourceTypeBroker, names, false)
+	// The brokers are few: their chains are asked at each reading, unlike those of the topics.
+	cfgs, errs, err := c.configs(ctx, kmsg.ConfigResourceTypeBroker, names, true)
 	if len(aside) > 0 {
 		err = errors.Join(append([]error{err}, asideErrs(aside)...)...)
 	}
@@ -103,7 +105,7 @@ func (c *Client) BrokerConfigs(ctx context.Context, brokers []int32) (Configs, m
 }
 
 // TopicConfigWithSynonyms describes the configuration of one topic with, for each key, its type and the chain of
-// its synonyms. The periodic reading does not ask for them (TopicConfigs).
+// its synonyms. The periodic reading of the topics does not ask for them (TopicConfigs).
 func (c *Client) TopicConfigWithSynonyms(ctx context.Context, topic string) (map[string]ConfigValue, error) {
 	return c.oneConfig(ctx, kmsg.ConfigResourceTypeTopic, topic)
 }
@@ -174,8 +176,9 @@ func (c *Client) configs(ctx context.Context, kind kmsg.ConfigResourceType, name
 			}
 			m := make(map[string]ConfigValue, len(rc.Configs))
 			for _, kv := range rc.Configs {
-				v := ConfigValue{Source: kv.Source.String(), Sensitive: kv.IsSensitive}
-				if kv.Value != nil {
+				v := ConfigValue{Source: kv.Source.String(), Sensitive: kv.IsSensitive, ReadOnly: kv.ReadOnly}
+				// A secret is dropped here, before anything can keep it: some brokers say it.
+				if kv.Value != nil && !kv.IsSensitive {
 					v.Value = *kv.Value
 				}
 				if synonyms {

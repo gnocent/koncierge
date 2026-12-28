@@ -37,10 +37,12 @@ const (
 	KindExposedRack    = "exposed_rack"
 	KindStoppedWithLag = "stopped_with_lag"
 	KindGrowingLag     = "growing_lag"
-	KindRetentionRisk  = "retention_risk"
-	KindNoReader       = "no_reader"
-	KindDiskFull       = "disk_full"
-	KindDiskImbalance  = "disk_imbalance"
+	// KindGroupLate: a group that reads is as late as the state to treat (judge) and no other problem of the lag names it.
+	KindGroupLate     = "group_late"
+	KindRetentionRisk = "retention_risk"
+	KindNoReader      = "no_reader"
+	KindDiskFull      = "disk_full"
+	KindDiskImbalance = "disk_imbalance"
 	// KindDiskSaturation: the trend of the disk of some brokers fills it within the delay of
 	// alerts.saturation_days (saturation.go).
 	KindDiskSaturation         = "disk_saturation"
@@ -109,17 +111,21 @@ func ItemsOf(kind string) string {
 		KindExposedBroker, KindExposedMachine, KindExposedRack, KindNoReader, KindProducerSilent, KindFutureTimestamp,
 		KindStreamsSingleCopy, KindStreamsNotCompacted, KindStreamsNotPurged:
 		return ItemsTopics
-	case KindStoppedWithLag, KindGrowingLag, KindRetentionRisk, KindRebalancing, KindGroupStuck, KindGroupNoPosition, KindGroupEmptied, KindGroupCoordinatorLost, KindMembersUnbalanced, KindEagerRebalances, KindMemberLagging:
+	case KindStoppedWithLag, KindGrowingLag, KindGroupLate, KindRetentionRisk, KindRebalancing, KindGroupStuck, KindGroupNoPosition, KindGroupEmptied, KindGroupCoordinatorLost, KindMembersUnbalanced, KindEagerRebalances, KindMemberLagging:
 		return ItemsGroups
 	}
 	return ""
 }
 
 // Thresholds of the disk rules, in fraction of the disk used.
+// DiskSpread is the gap between the fullest and the emptiest broker over which the disks are unbalanced.
+const DiskSpread = 0.20
+
 const (
 	DiskFullWarn   = 0.85
 	diskFullSevere = 0.95
-	diskSpread     = 0.20
+	DiskFullSevere = diskFullSevere
+	diskSpread     = DiskSpread
 )
 
 // Thresholds of the retention rule: how much of the retention a delay may
@@ -244,6 +250,10 @@ type Item struct {
 	// Added are the values of the conditions added to the rule (RuleInfo.And), in their order, for the kind rule_crossed;
 	// a pointer: an Item stays comparable.
 	Added *[]float64 `json:"added,omitempty"`
+	// Unmeasured, for rule_crossed: the object is still in the problem but no value of it is read now (Reading is the last one);
+	// MeasuredAt is the date of that value (ms), left out when not known.
+	Unmeasured bool  `json:"unmeasured,omitempty"`
+	MeasuredAt int64 `json:"measured_at,omitempty"`
 	// Timed says that Value is a figure whose zero is told, not left out: the hours left before
 	// a disk is full, which a disk full now has none of.
 	Timed bool `json:"-"`
@@ -306,6 +316,24 @@ type Item struct {
 	Expired  bool       `json:"expired,omitempty"`
 	Severe   bool       `json:"severe,omitempty"`
 	Group    *CertGroup `json:"group,omitempty"`
+	// Measure is the figure of the object said with its unit (measure.go); nil when the problem has none.
+	Measure *Measure `json:"measure,omitempty"`
+}
+
+// Measure is what one object of a problem measures. What names the quantity (age, unread, used...), Unit its unit;
+// Metric, Ref and Change go with a rule (what "metric").
+type Measure struct {
+	What   string   `json:"what"`
+	Value  float64  `json:"value"`
+	Unit   string   `json:"unit"`
+	Metric string   `json:"metric,omitempty"`
+	Ref    *float64 `json:"ref,omitempty"`
+	Change *float64 `json:"change,omitempty"`
+	// Low says, for a rule, that the smaller the value, the worse.
+	Low bool `json:"low,omitempty"`
+	// Silent says, for a rule, that the value is the last one read, no longer measured; At is when it was read (ms), absent when not known.
+	Silent bool  `json:"silent,omitempty"`
+	At     int64 `json:"at,omitempty"`
 }
 
 // CertGroup is what several targets that end together are: how many, and the first of them by name.
@@ -348,7 +376,7 @@ func Issues(in Input) []Issue {
 	var out []Issue
 	explained := make(map[string]bool)
 	out = append(out, causes(in, l, explained)...)
-	in.KeepObjects = hasRoot(out)
+	in.KeepObjects = in.KeepObjects || hasRoot(out)
 	out = append(out, muteIssues(in, l)...)
 	if iss, ok := controllerLostIssue(in, l); ok {
 		out = append(out, iss)
@@ -481,9 +509,9 @@ func causes(in Input, l *layout, explained map[string]bool) []Issue {
 	if len(found) == 0 {
 		return nil
 	}
+	bounded := in.Topology.MinBounded()
 	for i := range in.Topology.Topics {
 		tp := &in.Topology.Topics[i]
-		minISR := max(tp.MinISR, 1)
 		for j := range tp.Partitions {
 			p := &tp.Partitions[j]
 			var c *cause
@@ -498,16 +526,17 @@ func causes(in Input, l *layout, explained map[string]bool) []Issue {
 			explained[source.PartitionKey(tp.Name, p.ID)] = true
 			c.counts.Partitions++
 			c.byTopic[tp.Name]++
+			h := p.Health(tp.MinISR, bounded)
 			switch {
-			case p.Leader < 0:
+			case h.Offline:
 				c.counts.Offline++
-			case len(p.ISR) < len(p.Replicas):
+			case h.UnderReplicated:
 				c.counts.UnderReplicated++
 			}
-			if p.Leader >= 0 && int32(len(p.ISR)) < minISR {
+			if h.UnderMin {
 				c.counts.UnderMinISR++
 			}
-			if p.Leader < 0 || int32(len(p.ISR)) < minISR {
+			if h.Offline || h.UnderMin {
 				c.elr.add(p)
 				c.topicBad[tp.Name] = true
 			}
@@ -629,12 +658,12 @@ func names(items []Item) []string {
 // partitions reads the partition problems no lost broker explains.
 func partitions(in Input, l *layout, explained map[string]bool) []Issue {
 	offline, underMin, moving := map[string]int{}, map[string]int{}, map[string]int{}
-	behind := map[int32]map[string]int{}
+	behind := map[int32]map[string][]int32{} // the partitions that each broker lags on, by topic
 	nOffline, nMin, nMoving := 0, 0, 0
 	var elrOffline, elrMin elrTally
+	bounded := in.Topology.MinBounded()
 	for i := range in.Topology.Topics {
 		tp := &in.Topology.Topics[i]
-		minISR := max(tp.MinISR, 1)
 		for j := range tp.Partitions {
 			p := &tp.Partitions[j]
 			if len(p.Adding)+len(p.Removing) > 0 {
@@ -645,13 +674,14 @@ func partitions(in Input, l *layout, explained map[string]bool) []Issue {
 			if explained[source.PartitionKey(tp.Name, p.ID)] {
 				continue
 			}
-			if p.Leader < 0 {
+			h := p.Health(tp.MinISR, bounded)
+			if h.Offline {
 				offline[tp.Name]++
 				nOffline++
 				elrOffline.add(p)
 				continue
 			}
-			if int32(len(p.ISR)) < minISR {
+			if h.UnderMin {
 				underMin[tp.Name]++
 				nMin++
 				elrMin.add(p)
@@ -659,9 +689,9 @@ func partitions(in Input, l *layout, explained map[string]bool) []Issue {
 			for _, r := range p.Replicas {
 				if !slices.Contains(p.ISR, r) {
 					if behind[r] == nil {
-						behind[r] = map[string]int{}
+						behind[r] = map[string][]int32{}
 					}
-					behind[r][tp.Name]++
+					behind[r][tp.Name] = append(behind[r][tp.Name], p.ID)
 				}
 			}
 		}
@@ -693,7 +723,7 @@ func partitions(in Input, l *layout, explained map[string]bool) []Issue {
 // cluster has several, else a machine); when they all sit on one machine, that
 // machine is the subject. The items are the topics in every case, and the
 // brokers are in Focus and in Counts.Brokers.
-func lateReplicas(in Input, l *layout, behind map[int32]map[string]int) []Issue {
+func lateReplicas(in Input, l *layout, behind map[int32]map[string][]int32) []Issue {
 	racks, _ := l.domains()
 	type domain struct{ scope, name string }
 	together := map[domain][]int32{}
@@ -707,12 +737,22 @@ func lateReplicas(in Input, l *layout, behind map[int32]map[string]int) []Issue 
 	var out []Issue
 	for d, ids := range together {
 		slices.Sort(ids)
+		// The items count replicas; the counters count the partitions, once each, however many of their replicas lag here.
 		byTopic := map[string]int{}
+		distinct := map[string]map[int32]bool{}
 		n := 0
 		for _, id := range ids {
-			for topic, k := range behind[id] {
-				byTopic[topic] += k
-				n += k
+			for topic, parts := range behind[id] {
+				byTopic[topic] += len(parts)
+				if distinct[topic] == nil {
+					distinct[topic] = map[int32]bool{}
+				}
+				for _, p := range parts {
+					if !distinct[topic][p] {
+						distinct[topic][p] = true
+						n++
+					}
+				}
 			}
 		}
 		teams := in.ownersOf(KindOutOfISR, maps.Keys(byTopic))
@@ -774,15 +814,16 @@ func exposedLevels(in Input, l *layout) map[string][]string {
 	// A level only means something when there is more than one such domain.
 	checkBroker, checkMachine, checkRack := len(l.ids) > 1, len(machines) > 1, len(racks) > 1 && racks[0] != ""
 	level := map[string][]string{}
+	bounded := in.Topology.MinBounded()
 	for i := range in.Topology.Topics {
 		tp := &in.Topology.Topics[i]
-		minISR := max(tp.MinISR, 1)
 		worst := 0 // 3 broker, 2 machine, 1 rack
 		for j := range tp.Partitions {
 			p := &tp.Partitions[j]
 			if len(p.Adding)+len(p.Removing) > 0 {
 				continue
 			}
+			minISR := p.Need(tp.MinISR, bounded)
 			if checkBroker && exposedTo(p.Replicas, minISR, func(int32) string { return "" }, true) {
 				worst = 3
 				break
@@ -827,13 +868,19 @@ func exposedTo(replicas []int32, minISR int32, domain func(int32) string, eachOw
 	return false
 }
 
-// groups reads the consumers: stopped with a lag, or falling behind.
+// groups reads the consumers: stopped with a lag, falling behind, or late without falling further.
 func groups(in Input) []Issue {
-	stopped, growing := map[string]int64{}, map[string]int64{}
+	stopped, growing, late := map[string]int64{}, map[string]int64{}, map[string]int64{}
 	stuck := stuckGroups(in)
 	var since int64
 	for _, g := range in.Lags {
 		active := in.reads(g.Group)
+		// A group whose description failed is not stopped, but its delay still makes it red.
+		if gr := in.Topology.Group(g.Group); active || gr != nil && gr.Undescribed {
+			if _, st := judge(g, active); st == StateBad {
+				late[g.Group] += g.Lag
+			}
+		}
 		switch {
 		case g.Lag > 0 && !active:
 			// A group whose description failed has no members to show, not none: not judged.
@@ -849,6 +896,13 @@ func groups(in Input) []Issue {
 			if g.Since > 0 && (since == 0 || g.Since < since) {
 				since = g.Since
 			}
+		}
+	}
+	// Another problem of the lag says more.
+	for _, g := range in.Lags {
+		_, grows := growing[g.Group]
+		if _, frozen := stuck[g.Group]; frozen || grows || AtRisk(g) {
+			delete(late, g.Group)
 		}
 	}
 	var out []Issue
@@ -883,6 +937,7 @@ func groups(in Input) []Issue {
 	}
 	add(KindStoppedWithLag, stopped, 0)
 	add(KindGrowingLag, growing, since)
+	add(KindGroupLate, late, 0)
 	if iss, ok := stuckIssue(in, stuck); ok {
 		out = append(out, iss)
 	}
@@ -976,22 +1031,29 @@ func noReader(in Input) (Issue, bool) {
 }
 
 // NoReaderTopics gives all the topics holding data that no group reads, by name, with the safeguards of the problem
-// no_reader (unknown positions, undescribed share or streams groups: then none) and not cut at the items it shows.
+// no_reader and not cut at the items it shows. It is nil when that is not known (unknown positions, undescribed share or
+// streams groups), and empty when every topic is read.
 func NoReaderTopics(in Input) map[string]bool {
+	items := noReaderItems(in)
+	if items == nil {
+		return nil
+	}
 	out := map[string]bool{}
-	for _, it := range noReaderItems(in) {
+	for _, it := range items {
 		out[it.Name] = true
 	}
 	return out
 }
 
-func noReaderItems(in Input) []Item {
-	if in.Lags == nil {
-		return nil // the positions are unknown, not empty
+// ReadersUnknown says that who reads the topics is not wholly known: the positions or those of some group were not
+// read, a group may be missing (a coordinator that did not answer, a partition of __consumer_offsets without a leader),
+// or a share or streams group may read any of them.
+func ReadersUnknown(in Input) bool {
+	if in.Lags == nil || in.GroupsMissing || in.Topology.GroupsIncomplete || in.Topology.GroupsHidden() {
+		return true // the positions are unknown, not empty
 	}
-	read, rows := map[string]bool{}, map[string]bool{}
+	rows := map[string]bool{}
 	for _, g := range in.Lags {
-		read[g.Topic] = true
 		rows[g.Group] = true
 	}
 	for i := range in.Topology.Groups {
@@ -1000,15 +1062,28 @@ func noReaderItems(in Input) []Item {
 		// reading holds (no lag, so no topic: its members, if it has any, are not all it reads) is not known
 		// to read none either.
 		if g := &in.Topology.Groups[i]; (g.Undescribed && (g.Type == "share" || g.Type == "streams")) || (g.Type == "share" && (in.ShareUnreadable[g.Name] != "" || in.ShareNotRead[g.Name]) && !rows[g.Name]) {
-			return nil
+			return true
 		}
+	}
+	return false
+}
+
+func noReaderItems(in Input) []Item {
+	if ReadersUnknown(in) {
+		return nil
+	}
+	read := map[string]bool{}
+	for _, g := range in.Lags {
+		read[g.Topic] = true
+	}
+	for i := range in.Topology.Groups {
 		for _, m := range in.Topology.Groups[i].Members {
 			for topic := range m.Assigned {
 				read[topic] = true
 			}
 		}
 	}
-	var items []Item
+	items := []Item{} // known, even with none
 	for i := range in.Topology.Topics {
 		tp := &in.Topology.Topics[i]
 		if tp.Internal || read[tp.Name] {
@@ -1044,7 +1119,7 @@ func disks(in Input, l *layout) []Issue {
 	}
 	for id, f := range used {
 		if f >= warn {
-			full = append(full, Item{Name: strconvID(id), Value: int64(f * 100)})
+			full = append(full, Item{Name: strconvID(id), Value: int64(Percent(f, warn, diskFullSevere))})
 			state := LevelWarn
 			if f >= diskFullSevere {
 				sev, state = Severe, LevelBad
@@ -1069,7 +1144,7 @@ func disks(in Input, l *layout) []Issue {
 		out = append(out, Issue{ID: KindDiskFull, Kind: KindDiskFull, Severity: sev, Levels: diskLevels, Focus: Focus{Brokers: brokers}, Counts: Counts{Brokers: total}, Items: items, Total: total})
 	}
 	if len(used) > 1 && highest-lowest > diskSpread {
-		items := []Item{{Name: strconvID(highestID), Value: int64(highest * 100)}, {Name: strconvID(lowestID), Value: int64(lowest * 100)}}
+		items := []Item{{Name: strconvID(highestID), Value: int64(Percent(highest, DiskFullWarn, diskFullSevere))}, {Name: strconvID(lowestID), Value: int64(Percent(lowest, DiskFullWarn, diskFullSevere))}}
 		out = append(out, Issue{ID: KindDiskImbalance, Kind: KindDiskImbalance, Severity: Warn, Levels: brokerLevels(LevelWarn, []int32{highestID}), Focus: Focus{Brokers: []int32{highestID, lowestID}}, Items: items, Total: 2})
 	}
 	return out

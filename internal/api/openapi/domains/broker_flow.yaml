@@ -1,0 +1,207 @@
+paths:
+  /api/v1/clusters/{id}/brokers/{broker}/flow:
+    get:
+      summary: What a broker carries, by topic or family
+      description: >-
+        What is written to the partitions the broker leads and what it copies from and to the other racks, read from what the
+        collection kept, never from the cluster. Messages per second are measured (last two readings of the offsets; at a past date,
+        the hour that ends there). Bytes are always estimated: messages times the mean size of a message of the topic, today's. A
+        value that is absent is not known, never 0; a sum with `partial` leaves something out and is a floor.
+      tags: [home]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: broker
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: What the broker carries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BrokerFlow"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    BrokerFlow:
+      type: object
+      required: [at, live, racks, by, rows, copied_in, copied_out, disks, disk_limits, groups, groups_total, groups_late]
+      properties:
+        at: {type: integer, format: int64, description: Date of the view (Unix ms).}
+        live: {type: boolean}
+        rates_at: {type: integer, format: int64, description: "Set for a broker that does not answer (Unix ms, the 5 minute mark before its silence): what depends on the partitions it leads (produced, read, messages, copied_out, the rates of the groups) is of that date. An agent that answers still tells produced and read of now. Absent: the rates of the view."}
+        rates: {type: string, enum: [not_kept], description: "The date (`at` or `rates_at`) is older than the series of the ends are kept: no rate is told and nothing flows; `produced` and `read` stay when known."}
+        rates_kept_ms: {type: integer, format: int64, description: "With `rates`, how long these series are kept."}
+        racks: {type: array, items: {type: string}, description: "The racks in the order of the map."}
+        sizes_estimated: {type: boolean, description: "The sizes are the size of the partitions shared between their replicas, not read in the directories."}
+        messages: {type: number, description: "Messages per second written to the partitions the broker leads."}
+        produced:
+          allOf: [{$ref: "#/components/schemas/BrokerFlowRate"}]
+          description: "Written to the broker, the same figure as the lot of brokers; absent when not measured."
+        read:
+          allOf: [{$ref: "#/components/schemas/BrokerFlowRate"}]
+          description: "Read from the broker, the same figure as the lot; absent when not measured, among others without an agent when the consumers may read another rack."
+        disks:
+          type: array
+          description: The log directories of the broker, by name.
+          items: {$ref: "#/components/schemas/BrokerFlowDisk"}
+        disk_limits: {$ref: "#/components/schemas/BrokerFlowDiskLimits"}
+        messages_partial: {type: boolean, description: "A partition led has no rate: `messages` is a floor."}
+        by: {type: string, enum: [topic, family], description: "`family` above 40 topics held, when there are two families or more."}
+        rows:
+          type: array
+          description: "The ten largest topics, or nine and `others`; by family, eight and `others`. By estimated bytes, then messages, size and name."
+          items: {$ref: "#/components/schemas/BrokerFlowRow"}
+        others: {$ref: "#/components/schemas/BrokerFlowOthers"}
+        shares_partial: {type: boolean, description: "A partition led has no estimate of bytes: the shares are of an incomplete sum."}
+        copied_in:
+          type: array
+          description: "What the broker copies, by rack of the leader. Estimated; neither catching up nor reassignment traffic."
+          items: {$ref: "#/components/schemas/BrokerFlowRack"}
+        copied_out:
+          type: array
+          description: "What the others copy from the broker, by rack of the follower. Estimated."
+          items: {$ref: "#/components/schemas/BrokerFlowRack"}
+        groups:
+          type: array
+          description: "The consumer groups with a position on a partition the broker leads (at a past date, those whose members were assigned one), 24 at most: the stopped first, then the late from the one that waits longest, then by bytes, messages and name."
+          items: {$ref: "#/components/schemas/BrokerFlowGroup"}
+        groups_others: {$ref: "#/components/schemas/BrokerFlowGroupsOthers"}
+        groups_total: {type: integer}
+        groups_late: {type: integer}
+        groups_partial: {type: boolean, description: "A coordinator did not answer: some consumer groups are missing, `groups_total`, `groups_late` and the sums of the groups are floors."}
+        read_unknown: {type: string, enum: [rack_aware, config_unread], description: "Why the consumers may read another copy than the broker's: no rate of the groups is told."}
+        coordinates: {type: integer, description: "Consumer groups that the broker coordinates; absent when the groups were not all read."}
+    BrokerFlowGroup:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        messages: {type: number, description: "Messages per second the group reads from the partitions the broker leads."}
+        bytes: {type: number, description: "The same in bytes per second, estimated."}
+        from:
+          type: array
+          description: "The rows these bytes come from."
+          items: {$ref: "#/components/schemas/BrokerFlowFrom"}
+        verdict: {type: string, description: "The verdict of the group, as on the board of the consumer groups."}
+        behind:
+          type: object
+          description: "Delay of the whole group, not of this broker; as on the board."
+          properties:
+            lo: {type: integer, format: int64}
+            hi: {type: integer, format: int64}
+            age: {type: integer, format: int64}
+            open: {type: boolean}
+        late: {type: boolean}
+        level: {$ref: "#/components/schemas/Level"}
+        last_advance: {type: integer, format: int64}
+        partial: {type: boolean, description: "A partition has no rate or no estimate of bytes: the sums are floors."}
+    BrokerFlowFrom:
+      type: object
+      required: [bytes]
+      properties:
+        row: {type: string, description: "The name of the row; absent for the rows that are not named."}
+        bytes: {type: number}
+    BrokerFlowGroupsOthers:
+      type: object
+      required: [count, late]
+      properties:
+        count: {type: integer}
+        late: {type: integer}
+        bytes: {type: number}
+        partial: {type: boolean}
+    BrokerFlowRow:
+      type: object
+      required: [name, leads, copies]
+      properties:
+        name: {type: string, description: The topic or the family.}
+        topics: {type: integer, description: "Topics of the family that the broker holds (by family only)."}
+        of: {type: integer, description: "Partitions of the topic (by topic only)."}
+        leads: {type: integer}
+        copies: {type: integer}
+        size: {type: integer, format: int64, description: "Bytes of the replicas of this broker."}
+        size_partial: {type: boolean, description: "The size of a replica is not known: `size` is a floor."}
+        disk_share: {type: number, description: "Percent of the place that the replicas of the broker take (not of the disk); absent unless every size is known."}
+        messages: {type: number, description: "Messages per second written to the partitions led."}
+        bytes: {type: number, description: "Bytes per second written to the partitions led, estimated; absent when the size of a message is not known (compacted topic)."}
+        share: {type: number, description: "Percent of the bytes written that are estimated; absent when the row is incomplete."}
+        copied_in: {type: number, description: "Bytes per second the broker copies, estimated."}
+        copied_out: {type: number, description: "Bytes per second copied from the broker, once for each follower, estimated."}
+        partial: {type: boolean, description: "A partition has no rate or no estimate of bytes: the sums are floors."}
+        parts:
+          type: array
+          description: "The partitions held, those led first (most written before), then the copies by number. Absent above 60 on the first row, 12 on the others."
+          items: {$ref: "#/components/schemas/BrokerFlowPart"}
+        hot: {$ref: "#/components/schemas/BrokerFlowHot"}
+    BrokerFlowOthers:
+      type: object
+      required: [count, leads, copies]
+      properties:
+        count: {type: integer, description: Rows summed here.}
+        leads: {type: integer}
+        copies: {type: integer}
+        size: {type: integer, format: int64}
+        size_partial: {type: boolean}
+        messages: {type: number}
+        bytes: {type: number}
+        copied_in: {type: number}
+        copied_out: {type: number}
+        partial: {type: boolean}
+    BrokerFlowPart:
+      type: object
+      required: [id, leads]
+      properties:
+        id: {type: integer, format: int32}
+        leads: {type: boolean}
+        messages: {type: number, description: "Messages per second written to the partition."}
+    BrokerFlowHot:
+      type: object
+      description: "The partition led that stands out: of three or more, at least twice their median and 30 % of their sum (the share alone when the median is null)."
+      required: [partition, messages, share]
+      properties:
+        partition: {type: integer, format: int32}
+        messages: {type: number}
+        share: {type: number, description: Percent of the messages of the partitions led of the topic.}
+    BrokerFlowRack:
+      type: object
+      required: [rack]
+      properties:
+        rack: {type: string}
+        bytes: {type: number, description: "Bytes per second, estimated."}
+        first: {type: number, description: "The part of `bytes` that the first row makes."}
+        partial: {type: boolean}
+    BrokerFlowRate:
+      type: object
+      required: [bytes]
+      properties:
+        bytes: {type: number, description: Bytes per second.}
+        estimated: {type: boolean, description: "From the ends of the partitions and the positions of the groups, not from the agent of the broker."}
+        partial: {type: boolean, description: "Messages of unknown size are left out: a floor."}
+    BrokerFlowDisk:
+      type: object
+      required: [dir]
+      properties:
+        dir: {type: string}
+        total: {type: integer, format: int64, description: "Bytes; absent when not read."}
+        used: {type: integer, format: int64, description: "Bytes; absent when not read."}
+        offline: {type: boolean, description: The broker reports the directory as failed.}
+        same_disk: {type: boolean, description: Another directory of the broker is on the same disk.}
+        level: {type: string, enum: [warn, bad], description: "`warn` from `disk_limits.warn`, `bad` from `disk_limits.bad`; absent below, or when not read."}
+        full_at: {type: integer, format: int64, description: "Day the disk is full (Unix ms), the sooner of the last day and of the trend of the week, within 60 days; of the fullest directory only. Absent without such a date, and at a past date."}
+    BrokerFlowDiskLimits:
+      type: object
+      required: [warn, bad]
+      properties:
+        warn: {type: integer, description: "Percent: the disk target of the cluster, 85 without one."}
+        bad: {type: integer, description: Percent.}

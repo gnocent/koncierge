@@ -11,6 +11,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"koncierge/internal/collector"
+	"koncierge/internal/hostmetrics"
+	"koncierge/internal/source"
 )
 
 const agentsYAML = "clusters:\n  - id: demo\n    name: Demo\n    sim: agents\n    metrics: {sim: true, source: jolokia}\n    hosts: {sim: true}\n"
@@ -81,12 +85,15 @@ func TestTheAgentsAreInTheProblemsOfTheCluster(t *testing.T) {
 		"agent_silent":              {"warn", 1},
 		"host_agent_silent":         {"warn", 1},
 		"request_threads_saturated": {"severe", 1},
-		"host_disk_full":            {"warn", 1},
+		"disk_full":                 {"warn", 1}, // the file system of kafka-b is the disk of broker 5: one problem, the broker's
 	} {
 		it, ok := got[kind]
 		if !ok || it.Severity != want.severity || it.Total != want.total || it.ID != kind {
 			t.Errorf("%s: %+v (%v)", kind, it, ok)
 		}
+	}
+	if it, ok := got["host_disk_full"]; ok {
+		t.Errorf("the file system of broker 5 is told twice: %+v", it)
 	}
 	if s := got["agent_silent"]; !strings.Contains(s.Detail, "connection refused") || s.Since == 0 {
 		t.Errorf("silent: %+v", s)
@@ -131,11 +138,15 @@ func TestTheMetricsOfABrokerAndTheirTrend(t *testing.T) {
 	if len(a.Items) != 28 {
 		t.Errorf("%d metrics", len(a.Items))
 	}
-	for _, name := range []string{"bytes_in", "bytes_out", "messages_in", "request_handler_idle", "network_idle", "produce_p99_ms", "produce_mean_ms", "heap_used_bytes", "process_cpu"} {
+	for _, name := range []string{"bytes_in", "bytes_out", "messages_in", "request_handler_idle", "network_idle", "produce_mean_ms", "heap_used_bytes", "process_cpu"} {
 		row := a.row(name, "")
 		if row == nil || row.Value == nil || row.Avg == nil || row.Trend == "" || row.Unit == "" {
 			t.Errorf("%s: %+v", name, row)
 		}
+	}
+	// A percentile has a value and a trend, and no mean: a mean of percentiles is no percentile.
+	if row := a.row("produce_p99_ms", ""); row == nil || row.Value == nil || row.Avg != nil || row.Trend == "" {
+		t.Errorf("produce_p99_ms: %+v", row)
 	}
 	if idle := *a.row("request_handler_idle", "").Value; idle < 0.5 || idle > 1 {
 		t.Errorf("idle %v", idle)
@@ -364,7 +375,8 @@ func TestTheMetricsOfAHostThatLeftComeFromTheSeries(t *testing.T) {
 			t.Errorf("%s: the state of an agent that is not read: %+v", what, a.State)
 		}
 		for _, c := range [][2]string{{"cpu_busy", ""}, {"memory_used_ratio", ""}, {"fs_used_ratio", "/"}, {"fs_used_ratio", "/data/broker-5"}, {"disk_written_bytes", "nvme0n1"}, {"net_receive_bytes", "eth0"}} {
-			if row := a.row(c[0], c[1]); row == nil || row.Value == nil {
+			// Three minutes without a reading: the metric is still there, with its mean, and says nothing of now.
+			if row := a.row(c[0], c[1]); row == nil || row.Avg == nil || (row.Value == nil) != (what == "now") {
 				t.Errorf("%s: %v: %+v", what, c, row)
 			}
 		}
@@ -375,5 +387,46 @@ func TestTheMetricsOfAHostThatLeftComeFromTheSeries(t *testing.T) {
 	}
 	if status := r.get(fmt.Sprintf("/api/v1/clusters/demo/hosts/kafka-b/metrics?at=%d", t0.Add(-24*time.Hour).UnixMilli()), nil); status != 404 {
 		t.Errorf("before the series: %d", status)
+	}
+}
+
+func TestAFileSystemThatABrokerHoldsIsNotAProblemOfTheMachine(t *testing.T) {
+	const total, usable = int64(1000), int64(80)
+	key := func(m hostmetrics.Metric, item string) hostmetrics.Key { return hostmetrics.Key{Metric: m, Item: item} }
+	host := func(size, avail float64) collector.HostAgent {
+		return collector.HostAgent{Brokers: []int32{5}, Values: map[hostmetrics.Key]float64{
+			key(collector.HostFSUsed, "/data"): 0.92, key(hostmetrics.FSSize, "/data"): size, key(hostmetrics.FSAvail, "/data"): avail,
+			key(collector.HostFSUsed, "/"): 0.92, key(hostmetrics.FSSize, "/"): 5000, key(hostmetrics.FSAvail, "/"): 400,
+		}}
+	}
+	muteHost := func(h collector.HostAgent) collector.HostAgent { h.Tried, h.OK = true, false; return h }
+	noSize := host(0, 0)
+	delete(noSize.Values, key(hostmetrics.FSSize, "/data"))
+	delete(noSize.Values, key(hostmetrics.FSAvail, "/data"))
+	dir := func(path string, total, usable int64) *source.Topology {
+		return &source.Topology{LogDirs: []source.LogDir{{Broker: 5, Dir: path, Total: total, Usable: usable}}}
+	}
+	for _, c := range []struct {
+		name  string
+		topo  *source.Topology
+		host  collector.HostAgent
+		mount string
+		want  bool
+	}{
+		{"by the size, the same path", dir("/data/kafka", total, usable), host(1000, 85), "/data", true},
+		{"by the path, the size not read", dir("/data/kafka", total, usable), noSize, "/data", true},
+		{"the path under a root of another size", dir("/data/kafka", total, usable), host(1000, 85), "/", false},
+		{"by the size, the paths differing", dir("/var/lib/kafka", total, usable), host(1000, 85), "/data", true},
+		{"another total", dir("/var/lib/kafka", total, usable), host(2000, 160), "/data", false},
+		{"another free share", dir("/var/lib/kafka", total, usable), host(1000, 400), "/data", false},
+		{"the broker does not say its size", dir("/data/kafka", 0, 0), host(1000, 80), "/data", false},
+		{"a broker of another machine", &source.Topology{LogDirs: []source.LogDir{{Broker: 9, Dir: "/data/kafka", Total: total, Usable: usable}}}, host(1000, 80), "/data", false},
+		{"no topology", nil, host(1000, 80), "/data", false},
+		{"a mute machine, an old free share", dir("/var/lib/kafka", total, usable), muteHost(host(1000, 400)), "/data", true},
+		{"a mute machine, another total", dir("/var/lib/kafka", total, usable), muteHost(host(2000, 160)), "/data", false},
+	} {
+		if got := brokerHoldsFS(c.topo, c.host, c.mount); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
 	}
 }

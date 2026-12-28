@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 
-// The head of a rack and of a machine (0.41, lot 2): the identity and the band of five tiles above the panes, the state of the object in the
-// pill, and what is read once for all the panes. `demo` has no agent, `agents` has, `dense` has 96 brokers.
+// The head of a rack and of a machine: its title, the verdict and the figures of each pane, the state of the object in the pill, and what
+// is read at the opening. `demo` has no agent, `agents` has, `dense` has 96 brokers.
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
@@ -11,20 +11,16 @@ type Map = { racks: { name: string; machines: { name: string; brokers: { id: num
 type Issues = { items: { focus: { rack?: string; machine?: string; brokers?: number[] } }[] };
 const mapOf = async (page: Page, cluster: string): Promise<Map> => (await page.request.get(`/api/v1/clusters/${cluster}/map`)).json();
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
-const TILES = ['load', 'flow', 'lag', 'size', 'balance'];
+const FIGURES = ['part', 'written', 'copies', 'broker'];
 
-test('a rack of demo: the identity, five tiles, a number for the flow written and the size', async ({ page }) => {
+test('a rack of demo: the title, the verdict, four figures, a number for what is written and for what its disks hold', async ({ page }) => {
   const rack = (await mapOf(page, 'demo')).racks[0].name;
-  await page.goto(`/c/demo/rack/${rack}`);
-  await expect(page.getByTestId('place-identity')).toBeVisible();
-  await expect(page.getByTestId('place-indicators')).toBeVisible();
-  for (const k of TILES) await expect(page.getByTestId(`place-band-${k}`)).toBeVisible();
-  await expect(page.getByTestId('place-produced')).toHaveText(/\d/);
-  await expect(page.getByTestId('place-produced')).not.toHaveText('—');
-  await expect(page.getByTestId('place-disk')).toHaveText(/\d/);
-  await expect(page.getByTestId('place-disk')).not.toHaveText('—');
-  // Each tile leads to the pane that details it.
-  await expect(page.getByTestId('place-band-flow').getByRole('link')).toHaveAttribute('href', /pane=activity/);
+  await page.goto(`/c/demo/rack/${rack}?pane=activity`);
+  await expect(page.locator('h1')).toContainText(rack);
+  await expect(page.getByTestId('through-top-verdict')).toBeVisible();
+  for (const k of FIGURES) await expect(page.getByTestId(`through-${k}`)).toBeVisible();
+  await expect(page.getByTestId('through-written')).toContainText(/\d.*\/s/);
+  await expect(page.getByTestId('frieze-disk')).toContainText(/\d ?(o|Kio|Mio|Gio|Tio|B|KiB|MiB|GiB|TiB)\b/);
 });
 
 test('the pill of a rack is its own: a rack that no problem touches is ok, whatever the cluster says', async ({ page }) => {
@@ -42,33 +38,32 @@ test('the pill of a rack is its own: a rack that no problem touches is ok, whate
   const home = page.getByTestId('state-pill');
   await expect(home).toBeVisible();
   await page.goto(`/c/demo/rack/${quiet!.name}`);
-  await expect(page.getByTestId('place-identity')).toBeVisible();
+  await expect(page.getByTestId('board-plan')).toBeVisible();
   await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'ok');
   // The pill of the home of a cluster with problems is not the one of this rack.
   if (issues.items.length) await expect(page.getByTestId('state-pill')).not.toHaveText(/point/);
 });
 
-test('a machine with agents: the CPU and the memory in the load tile', async ({ page }) => {
+test('a machine with agents: the CPU and the memory in the figures of Health', async ({ page }) => {
   const machine = (await mapOf(page, 'agents')).racks.flatMap((r) => r.machines)[0].name;
-  await page.goto(`/c/agents/m/${machine}`);
-  await expect(page.getByTestId('place-identity')).toBeVisible();
-  await expect(page.getByTestId('place-load')).toContainText(/CPU\s*\d/);
-  await expect(page.getByTestId('place-load')).toContainText(/RAM\s*\d/);
+  await page.goto(`/c/agents/m/${machine}?pane=health`);
+  await expect(page.getByTestId('machine-health-load')).toContainText(/\d ?%.*\d ?%/);
+  await expect(page.getByTestId('machine-health-load')).toContainText(/proc\. et mémoire|CPU/);
 });
 
-test('a machine of demo says that it has no agent, and the load tile gives leaders and replicas', async ({ page }) => {
+test('a machine of demo says that it has no agent in Health, and the column of its Activity gives the leaders', async ({ page }) => {
   const machine = (await mapOf(page, 'demo')).racks.flatMap((r) => r.machines)[0].name;
-  await page.goto(`/c/demo/m/${machine}`);
-  await expect(page.getByTestId('place-identity-agent')).toBeVisible();
-  await expect(page.getByTestId('place-band-load')).toContainText(/agent/i);
-  await expect(page.getByTestId('place-load')).not.toContainText('CPU');
+  await page.goto(`/c/demo/m/${machine}?pane=activity`);
+  await expect(page.getByTestId('through-detail')).toContainText(/leaders/i);
+  await page.getByTestId('machine-pane-health').click();
+  await expect(page.getByTestId('machine-health-none')).toContainText(/agent|pas collectés|not collected/i);
 });
 
 test('an unknown rack has neither identity nor band', async ({ page }) => {
   await page.goto('/c/demo/rack/rack-qui-nexiste-pas');
   await expect(page.getByText(/rack-qui-nexiste-pas/).first()).toBeVisible();
-  await expect(page.getByTestId('place-identity')).toHaveCount(0);
-  await expect(page.getByTestId('place-indicators')).toHaveCount(0);
+  await expect(page.getByTestId('through-top')).toHaveCount(0);
+  await expect(page.getByTestId('summary-band')).toHaveCount(0);
 });
 
 test('1280 px: no horizontal overflow, and the map starts high on a rack of demo and of dense', async ({ page }) => {
@@ -76,10 +71,10 @@ test('1280 px: no horizontal overflow, and the map starts high on a rack of demo
   for (const cluster of ['demo', 'dense']) {
     const rack = (await mapOf(page, cluster)).racks[0].name;
     await page.goto(`/c/${cluster}/rack/${rack}`);
-    await expect(page.getByTestId('place-indicators')).toBeVisible();
-    await expect(page.getByTestId('place-produced')).toHaveText(/\d/);
+    await expect(page.getByTestId('summary-band')).toBeVisible();
+    await expect(page.getByTestId('summary-produced')).toContainText(/\d/);
     expect(await noOverflow(page)).toBe(true);
-    const top = (await page.locator('[data-anchor=map]').first().boundingBox())!.y;
+    const top = (await page.getByTestId('board-plan').boundingBox())!.y;
     console.log(`map top ${cluster}: ${Math.round(top)} px`);
     expect(top).toBeLessThan(420);
   }
@@ -91,33 +86,32 @@ const countGrids = (page: Page) => {
   return seen;
 };
 
-test('the opening reads a bounded number of grids, and changing the pane of a machine reads none again', async ({ page }) => {
+test('the opening reads a bounded number of grids, and changing the pane of a machine reads no more', async ({ page }) => {
   const machine = (await mapOf(page, 'agents')).racks.flatMap((r) => r.machines)[0].name;
   const seen = countGrids(page);
-  await page.goto(`/c/agents/m/${machine}`);
-  await expect(page.getByTestId('place-load')).toContainText(/CPU\s*\d/);
-  await expect(page.getByTestId('place-produced')).toHaveText(/\d/);
-  await expect(page.getByTestId('place-disk')).toHaveText(/\d/);
+  await page.goto(`/c/agents/m/${machine}?pane=activity`);
+  await expect(page.getByTestId('through-written')).toContainText(/\d/);
+  await expect(page.getByTestId('frieze-disks')).toBeVisible();
   console.log(`grids at the opening of a machine of agents: ${seen.n}`);
-  // The panes of the machine are reached by their tabs (no reload of the page): the head is not read again.
+  // The panes of the machine are reached by their tabs (no reload of the page).
   const before = seen.n;
+  expect(before).toBeGreaterThan(0);
   await page.getByTestId('machine-pane-health').click();
-  await expect(page).toHaveURL(/pane=health/);
-  await expect(page.getByTestId('place-indicators')).toBeVisible();
-  await page.getByTestId('machine-pane-map').click();
-  await expect(page).not.toHaveURL(/pane=health/);
-  await expect(page.getByTestId('place-indicators')).toBeVisible();
-  // The health pane reads its own curves; what the head reads (flows, out of ISR, disks) is not asked twice.
-  expect(seen.n - before).toBeLessThanOrEqual(before);
+  await expect(page.getByTestId('machine-health-load')).toBeVisible();
+  const health = seen.n;
+  await page.getByTestId('machine-pane-activity').click();
+  await expect(page.getByTestId('frieze-disks')).toBeVisible();
+  // The health pane reads its own curves; coming back, the Activity asks no more than at the opening.
+  expect(seen.n - health).toBeLessThanOrEqual(before);
 });
 
 test('the number of grids at the opening of a rack of demo and of agents', async ({ page }) => {
   for (const cluster of ['demo', 'agents']) {
     const rack = (await mapOf(page, cluster)).racks[0].name;
     const seen = countGrids(page);
-    await page.goto(`/c/${cluster}/rack/${rack}`);
-    await expect(page.getByTestId('place-produced')).toHaveText(/\d/);
-    await expect(page.getByTestId('place-disk')).toHaveText(/\d/);
+    await page.goto(`/c/${cluster}/rack/${rack}?pane=activity`);
+    await expect(page.getByTestId('through-written')).toContainText(/\d/);
+    await expect(page.getByTestId('frieze-disk')).toBeVisible();
     console.log(`grids at the opening of a rack of ${cluster}: ${seen.n}`);
   }
 });

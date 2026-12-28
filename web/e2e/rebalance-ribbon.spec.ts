@@ -14,8 +14,8 @@ const ev = (id: number, type: string, hi: number, details: Record<string, unknow
   ({ id, type, ts_lo: lo, ts_hi: hi, severity: 'info', subject: 'g', details }) as StoredEvent;
 
 test('an exact rebalance is a stroke from its start to its date, placed and sized over the period', () => {
-  const r = rebalanceRibbon({ events: [ev(1, 'group_rebalanced', FROM + H, { duration_ms: H / 2, joined: ['a'] })], from: FROM, to: TO, now: TO, causeOf });
-  expect(r.total).toBe(1);
+  const r = rebalanceRibbon({ events: [ev(1, 'group_rebalanced', FROM + H, { duration_ms: H / 2, joined: ['a'], counted: true })], from: FROM, to: TO, now: TO, causeOf });
+  expect(r.total).toBe(1); // the server says which count
   expect(r.strokes[0]).toMatchObject({ id: 1, x: 0.25, w: 0.25, kind: 'joined', open: false, exact: true, durMs: H / 2 });
   expect(r.last).toMatchObject({ from: FROM + H / 2, to: FROM + H, durMs: H / 2, kind: 'joined', open: false });
 });

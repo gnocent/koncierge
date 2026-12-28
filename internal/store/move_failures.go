@@ -13,7 +13,17 @@ const MostMoveFailures = 50
 
 // MoveFailures groups the failed partitions of a job by their error, the most frequent first.
 func (s *Store) MoveFailures(ctx context.Context, job int64) ([]MoveFailure, error) {
-	rows, err := s.rdb.QueryContext(ctx, `SELECT error, COUNT(*) FROM move_item WHERE job = ? AND state = 'failed' GROUP BY error ORDER BY COUNT(*) DESC, error LIMIT ?`, job, MostMoveFailures)
+	return s.moveFailures(ctx, job, "")
+}
+
+// MoveFailuresOfBroker is MoveFailures on the partitions which have the broker before or after.
+func (s *Store) MoveFailuresOfBroker(ctx context.Context, job int64, broker int32) ([]MoveFailure, error) {
+	return s.moveFailures(ctx, job, ofBroker, broker, broker)
+}
+
+func (s *Store) moveFailures(ctx context.Context, job int64, where string, more ...any) ([]MoveFailure, error) {
+	args := append([]any{job}, more...)
+	rows, err := s.rdb.QueryContext(ctx, `SELECT error, COUNT(*) FROM move_item WHERE job = ? AND state = 'failed'`+where+` GROUP BY error ORDER BY COUNT(*) DESC, error LIMIT ?`, append(args, MostMoveFailures)...)
 	if err != nil {
 		return nil, err
 	}

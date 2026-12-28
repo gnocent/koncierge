@@ -353,3 +353,10 @@ export function layoutSaturation(input: {
   const trajectories = chart ? chart.curves.map((c) => c.tr) : [];
   return { ...base, rows, places, trajectories, chart, mini: null, hidden: all.length - rows.length, footer, footerY: h - FOOTER_H, columns: cols };
 }
+
+/** The calm objects the foot may count. For the descriptors and the memory the server counts the stable ones it also lists:
+ * drawn or said far from the limit, they would be said twice. */
+export function unlistedCalm(saturation: DashboardSaturation | undefined, objects: DashboardObject[]): number {
+  const twice = saturation?.limit === 'fd' || saturation?.limit === 'memory' ? objects.filter((o) => o.status === 'stable').length : 0;
+  return Math.max(0, (saturation?.calm ?? 0) - twice);
+}

@@ -96,7 +96,7 @@ func TestStreamsMembersDepartureSaysWhatWasReceivedAndCarried(t *testing.T) {
 	}
 	out := streamsMembersFrom(spans, false, nil, streamsMembersOf(nowMs), true, 6*tDay)
 	d := out.Departure
-	if d == nil || len(d.Carried) != 1 || d.Carried[0] != (streams.Share{Read: 2, Rep: 2}) {
+	if d == nil || len(d.Carried) != 1 || d.Carried[0] != (streams.Left{ID: "app-h3", Host: "/h3", Share: streams.Share{Read: 2, Rep: 2}}) {
 		t.Fatalf("carried: %+v", d)
 	}
 	h1, h2 := out.Instances[0], out.Instances[1]
@@ -191,5 +191,28 @@ func TestStreamsMembersBeforeWhyIsServedOnlyWhenUnknown(t *testing.T) {
 	b, _ = json.Marshal(streamMembersViewOf(streamsMembersFrom(fourDaysThenTwo(), false, nil, nil, true, 6*tDay)).Before)
 	if strings.Contains(string(b), `"why"`) {
 		t.Fatalf("a known count has no why: %s", b)
+	}
+}
+
+// A redeployment after the drop changes every identifier: those gone are told against the instances of the drop, not those of now.
+func TestStreamsMembersARedeploymentAfterTheDropNamesOnlyThoseThatLeft(t *testing.T) {
+	join := func(hosts ...string) (out []source.Member) {
+		for _, h := range hosts {
+			out = append(out, threads(h, 1)...)
+		}
+		return out
+	}
+	redeployed := join("h1", "h2", "h3")
+	for i := range redeployed {
+		redeployed[i].ClientID = "new-" + redeployed[i].ClientID
+	}
+	spans := []store.GroupSpan{
+		{From: 0, To: 4 * tDay, State: "Stable", ProtocolType: "consumer", Members: join("h1", "h2", "h3", "h4")},
+		{From: 4 * tDay, To: 5 * tDay, State: "Stable", ProtocolType: "consumer", Members: join("h1", "h2", "h3")},
+		{From: 5 * tDay, To: 6 * tDay, State: "Stable", ProtocolType: "consumer", Members: redeployed},
+	}
+	d := streamsMembersFrom(spans, false, nil, streamsMembersOf(redeployed), true, 6*tDay).Departure
+	if d == nil || len(d.Carried) != 1 || d.Carried[0].ID != "app-h4" {
+		t.Fatalf("carried: %+v", d)
 	}
 }

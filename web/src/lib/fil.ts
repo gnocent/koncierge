@@ -109,15 +109,28 @@ export function lens(values: Cells, win: Win, width: number, axisY: number, maxH
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** The graduations of the time axis for a window of 1 h to 15 days: `offsetMin` is the UTC offset in minutes (a parameter, never the machine's).
- *  Below one day the label is "HH:mm", from one day up "DD/MM"; a tick falls on a multiple of the step in local time. */
-export function hourTicks(win: Win, offsetMin: number, width: number): { col: number; x: number; label: string }[] {
-  const span = win.cols * win.step, off = offsetMin * 60;
+ *  Below one day the label is "HH:mm" ("DD/MM" at midnight when the window passes one day), from one day up "DD/MM"; a tick falls on a multiple of the step in local time. */
+export function hourTicks(win: Win, offsetMin: number | ((t: number) => number), width: number): { col: number; x: number; label: string }[] {
+  const span = win.cols * win.step;
+  const off = typeof offsetMin === 'number' ? () => offsetMin * 60 : (t: number) => offsetMin(t) * 60;
   const stepMin = [15, 30, 60, 120, 360, 720, 1440, 2880].find((m) => span / (m * 60) <= 8) ?? 2880;
   const step = stepMin * 60;
   const out: { col: number; x: number; label: string }[] = [];
-  for (let t = Math.ceil((win.from + off) / step) * step - off; t < win.from + span; t += step) {
-    const d = new Date((t + off) * 1000), col = (t - win.from) / win.step;
-    out.push({ col, x: r((col / win.cols) * width), label: stepMin < 1440 ? `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` : `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}` });
+  // Each mark takes the offset of its own date; an hour that the clock skips has none.
+  const first = off(win.from);
+  for (let wall = Math.ceil((win.from + first) / step) * step; ; wall += step) {
+    const t = wall - off(wall - first);
+    if (t >= win.from + span) break;
+    if (t < win.from || t + off(t) !== wall) continue;
+    const d = new Date(wall * 1000), col = (t - win.from) / win.step;
+    const dated = stepMin >= 1440 || (span > 86400 && d.getUTCHours() === 0 && d.getUTCMinutes() === 0);
+    out.push({ col, x: r((col / win.cols) * width), label: !dated ? `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` : `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}` });
   }
   return out;
+}
+
+/** The note on the peak of the lag: the lag, the age of the oldest unread message served at that column (seconds; "—" when that column has none), the time. Without a series of ages the note says none. */
+export function peakNote(label: string, behind: Cells | undefined, col: number, when: string, fmtSpan: (seconds: number) => string): string {
+  const age = behind?.[col];
+  return [label, !behind ? '' : age == null ? '—' : fmtSpan(age), when].filter(Boolean).join(' · ');
 }

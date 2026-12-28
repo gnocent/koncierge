@@ -60,6 +60,8 @@ for (const p of picks) {
     const fig = cell.getByTestId('dashboard-indicators').locator('.fig').first();
     await expect(fig).toHaveText(/\d/, { timeout: 90_000 });
     expect((await fig.innerText()).trim()).not.toBe('');
+    // A rate of messages says its unit: the title of a block may not.
+    if (p.measure === 'group_read' || p.measure === 'topic_rate') await expect(cell.getByTestId('dashboard-indicators')).toContainText('msg/s');
     await checkFits(cell, 'indicator', true, `${p.measure}`);
   });
 }

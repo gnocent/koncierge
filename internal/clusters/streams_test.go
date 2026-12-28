@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,5 +136,140 @@ func TestStreamsCostOnLarge(t *testing.T) {
 	}
 	if !slices.IsSortedFunc(apps, func(a, b streams.Application) int { return cmp.Compare(a.Name, b.Name) }) {
 		t.Error("applications are not sorted")
+	}
+}
+
+func paceInput() (streams.Input, diag.Input) {
+	const cur, old = "app-KSTREAM-AGGREGATE-0000000009-repartition", "app-KSTREAM-AGGREGATE-0000000004-repartition"
+	si := streams.Input{
+		Topics:    []streams.Topic{{Name: "a", Partitions: 1}, {Name: "b", Partitions: 1}, {Name: cur, Partitions: 1}, {Name: old, Partitions: 1}},
+		Groups:    []streams.Group{{Name: "app", ProtocolType: "consumer", Protocol: "stream", Reads: []string{"a", "b", cur, old}}},
+		LagsKnown: true,
+	}
+	behind := func(ms int64) *diag.Behind { return &diag.Behind{Lo: ms, Hi: ms, Est: ms} }
+	in := diag.Input{
+		Lags: []diag.GroupLag{
+			{Group: "app", Topic: "a", Rate: 10, Behind: behind(1000)},
+			{Group: "app", Topic: "b", Rate: 5},
+			{Group: "app", Topic: cur, Rate: 100, Behind: behind(3000)},
+			{Group: "app", Topic: old, Rate: 100, Behind: behind(9_000_000)},
+		},
+		Rates: map[string]float64{"a": 20, "b": 0, cur: 50},
+	}
+	return si, in
+}
+
+// The age of an application is that of its worst topic, the abandoned ones left out; its speeds are those of its sources,
+// and a source that is not measured leaves the sum unknown.
+func TestStreamsPaceLeavesOutTheAbandonedAndTheRepartitions(t *testing.T) {
+	si, in := paceInput()
+	si.Abandoned = map[string]bool{"app-KSTREAM-AGGREGATE-0000000004-repartition": true}
+	apps := streams.Deduce(si)
+	streamsPace(apps, in, true)
+	a := apps[0]
+	if a.BehindMs == nil || *a.BehindMs != 3000 || a.Read == nil || *a.Read != 15 || a.Produced == nil || *a.Produced != 20 {
+		t.Fatalf("pace: %v %v %v", a.BehindMs, a.Read, a.Produced)
+	}
+	if a.Sources[1].BehindMs != nil {
+		t.Errorf("an age not dated: %v", *a.Sources[1].BehindMs)
+	}
+	in.RateUnknown = map[string]bool{"b": true}
+	apps = streams.Deduce(si)
+	streamsPace(apps, in, true)
+	if a := apps[0]; a.Produced != nil || a.Sources[1].Produced != nil || a.Read == nil {
+		t.Fatalf("a source not measured: %+v", a)
+	}
+}
+
+// Where the abandoned are not judged, only the sources are dated: a repartition may be one left behind.
+func TestStreamsPaceAtADateDatesTheSourcesOnly(t *testing.T) {
+	si, in := paceInput()
+	apps := streams.Deduce(si)
+	streamsPace(apps, in, false)
+	a := apps[0]
+	if a.BehindMs == nil || *a.BehindMs != 1000 {
+		t.Fatalf("age: %v", a.BehindMs)
+	}
+	for _, r := range a.Repartitions {
+		if r.BehindMs != nil {
+			t.Errorf("repartition dated: %+v", r)
+		}
+	}
+}
+
+// lateView is a live view of one application reading a and b, with the repartition of its topology and an old one
+// that no member holds; the lags are those given.
+func lateView(state string, lags ...diag.GroupLag) streams.Application {
+	const cur, old = "app-KSTREAM-AGGREGATE-0000000009-repartition", "app-KSTREAM-AGGREGATE-0000000004-repartition"
+	topo := &source.Topology{
+		Topics: []source.Topic{{Name: "a"}, {Name: "b"}, {Name: cur}, {Name: old}},
+		Groups: []source.Group{{Name: "app", State: state, ProtocolType: "consumer", Protocol: "stream",
+			Members: []source.Member{{ID: "m", Assigned: map[string][]int32{"a": {0}, "b": {0}, cur: {0}}}}}},
+	}
+	for i := range lags {
+		lags[i].Group = "app"
+		lags[i].Topic = map[string]string{"cur": cur, "old": old, "a": "a", "b": "b"}[lags[i].Topic]
+	}
+	return streamsFrom(&view{Live: true, Topology: topo}, diag.Input{Lags: lags}, map[string]bool{}, nil)[0]
+}
+
+func aged(topic string, lag, ms int64) diag.GroupLag {
+	l := diag.GroupLag{Topic: topic, Lag: lag}
+	if ms >= 0 {
+		l.Behind = &diag.Behind{Lo: ms, Hi: ms, Est: ms}
+	}
+	return l
+}
+
+// A late topic without an age leaves the delay not judged: the age of the others is not that of the application, unless
+// it is already late enough to be said.
+func TestStreamsALateTopicWithoutAnAgeIsNotJudgedHealthy(t *testing.T) {
+	a := lateView("Stable", aged("a", 2_000_000, -1), aged("b", 0, 0))
+	if a.BehindMs != nil || a.BehindJudged {
+		t.Fatalf("not judged: %v %v", a.BehindMs, a.BehindJudged)
+	}
+	a = lateView("Stable", aged("a", 2_000_000, -1), aged("b", 9, 90_000))
+	if a.BehindMs == nil || *a.BehindMs != 90_000 || !a.BehindJudged {
+		t.Fatalf("late anyway: %v %v", a.BehindMs, a.BehindJudged)
+	}
+	a = lateView("Stable", aged("a", 0, -1), aged("b", 9, 1000))
+	if a.BehindMs == nil || *a.BehindMs != 1000 || !a.BehindJudged {
+		t.Fatalf("nothing waits on the undated one: %v %v", a.BehindMs, a.BehindJudged)
+	}
+}
+
+// A repartition that no member holds, or of a group that cannot be judged, may be one left behind: it is not dated.
+func TestStreamsARepartitionThatMayBeLeftBehindIsNotDated(t *testing.T) {
+	ages := func(a streams.Application) (cur, old *int64) {
+		for _, r := range a.Repartitions {
+			if strings.HasSuffix(r.Topic, "09-repartition") {
+				cur = r.BehindMs
+			} else {
+				old = r.BehindMs
+			}
+		}
+		return cur, old
+	}
+	lags := func() []diag.GroupLag {
+		return []diag.GroupLag{aged("a", 0, 0), aged("cur", 9, 90_000), aged("old", 9, 9_000_000)}
+	}
+	a := lateView("Stable", lags()...)
+	if cur, old := ages(a); cur == nil || *cur != 90_000 || old != nil || *a.BehindMs != 90_000 {
+		t.Fatalf("held by no member: %v %v %v", cur, old, a.BehindMs)
+	}
+	a = lateView("PreparingRebalance", lags()...)
+	if cur, old := ages(a); cur != nil || old != nil || a.BehindMs != nil || a.BehindJudged {
+		t.Fatalf("rebalancing: %v %v %v", cur, old, a.BehindMs)
+	}
+}
+
+// Without an application nothing of the lags of the cluster is indexed.
+func TestStreamsPaceIndexesNothingWithoutAnApplication(t *testing.T) {
+	in := diag.Input{Lags: make([]diag.GroupLag, 1000)}
+	for i := range in.Lags {
+		in.Lags[i] = diag.GroupLag{Group: fmt.Sprint(i), Topic: "t"}
+	}
+	if n := testing.AllocsPerRun(5, func() { streamsPace(nil, in, true) }); n != 0 {
+		t.Fatalf("%v allocations", n)
 	}
 }

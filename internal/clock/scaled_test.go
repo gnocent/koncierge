@@ -176,3 +176,29 @@ func TestScaledCap(t *testing.T) {
 		t.Errorf("caught up: %s, base %s", got, want)
 	}
 }
+
+// A fast clock left on for days stays with its base: its product overflowed after thirteen hours at 200,000 times, the date went back
+// 292 years and every task that waits on the clock ran without a pause.
+func TestScaledStaysCaughtUpForDays(t *testing.T) {
+	base := NewManual(time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC))
+	s := NewScaled(base, 960*time.Hour, 200000)
+	for range 60 {
+		base.Advance(12 * time.Hour)
+		if got, want := s.Now(), base.Now(); !got.Equal(want) || !s.CaughtUp() {
+			t.Fatalf("%s: shows %s, caught up %t", want, got, s.CaughtUp())
+		}
+	}
+	ch := s.After(10 * time.Second)
+	base.Advance(9 * time.Second)
+	select {
+	case <-ch:
+		t.Error("After fired before its time")
+	default:
+	}
+	base.Advance(time.Second)
+	select {
+	case <-ch:
+	default:
+		t.Error("After did not fire at the base speed")
+	}
+}

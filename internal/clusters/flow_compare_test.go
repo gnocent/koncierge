@@ -49,6 +49,46 @@ func compareRig(t *testing.T) (r *rig, early, late time.Time) {
 	return r, early, late
 }
 
+// Asked to choose, the flow decides how to gather the groups on the newer side, and both sides follow: 59 groups
+// before and 61 now would else compare groups with families.
+func TestTheComparisonGroupsBothSidesTheSameWay(t *testing.T) {
+	r := newRig(t)
+	r.run(5)
+	have := len(r.topology().Groups)
+	add := func(upTo int) {
+		for ; have < upTo; have++ {
+			name := fmt.Sprintf("extra%02d-consumer", have)
+			if err := r.sim.CreateGroup(sim.GroupSpec{Name: name, Topics: []string{"clickstream"}, Members: 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add(59)
+	r.run(44)
+	early := time.Unix(r.clk.Now().Unix()/300*300, 0).UTC()
+	add(61)
+	r.run(60)
+	late := time.Unix(r.clk.Now().Unix()/300*300, 0).UTC()
+	var f compareAnswer
+	path := fmt.Sprintf("/api/v1/clusters/demo/flow?level=topics&groups=auto&trouble=1&at=%d&vs=%d", late.UnixMilli(), early.UnixMilli())
+	if status := r.get(path, &f); status != 200 || f.Compare == nil {
+		t.Fatalf("flow: %d", status)
+	}
+	if f.GroupsBy != diag.GroupsByFamily {
+		t.Fatalf("by %q, %d groups", f.GroupsBy, f.GroupsTotal)
+	}
+	for _, c := range f.Compare.Nodes {
+		if c.Kind == "group" {
+			t.Errorf("a group compared among families: %+v", c)
+		}
+	}
+	for _, q := range []string{"groups=all", "middle=brokers"} {
+		if status := r.get("/api/v1/clusters/demo/flow?"+q, nil); status != 400 {
+			t.Errorf("%s: %d", q, status)
+		}
+	}
+}
+
 func TestTheFlowComparesTwoDatesOfTheHistory(t *testing.T) {
 	r, early, late := compareRig(t)
 	var f compareAnswer

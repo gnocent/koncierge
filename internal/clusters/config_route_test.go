@@ -8,6 +8,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kerr"
 
+	"koncierge/internal/diag"
 	"koncierge/internal/source"
 )
 
@@ -62,6 +63,49 @@ func TestTopicConfigRouteGivesTheOriginOfEachValue(t *testing.T) {
 	}
 }
 
+// The route says what a setting does on the topic, from the live values and from those of the collection; a key
+// that is not judged says nothing.
+func TestTopicConfigRouteSaysTheEffectOfTheSettings(t *testing.T) {
+	r := newRig(t)
+	r.run(1)
+	path := "/api/v1/clusters/demo/topics/audit-log/config"
+	for _, refused := range []bool{false, true} {
+		if refused {
+			r.c.src = noRightToConfig{r.c.src}
+		}
+		var cfg struct {
+			Items []configItem `json:"items"`
+		}
+		if status := r.get(path, &cfg); status != 200 {
+			t.Fatal(status)
+		}
+		effects := map[string]*ConfigEffect{}
+		for _, it := range cfg.Items {
+			effects[it.Key] = it.Effect
+		}
+		if e := effects["min.insync.replicas"]; e == nil || e.Code != "may_stop" && e.Code != "none_may_stop" && e.Code != "one_copy" {
+			t.Errorf("refused %v: min.insync.replicas: %+v", refused, e)
+		}
+		if effects["cleanup.policy"] != nil {
+			t.Errorf("refused %v: cleanup.policy is not judged: %+v", refused, effects["cleanup.policy"])
+		}
+	}
+}
+
+// The reader the settings name is the one of the topic that the retention catches, the furthest behind.
+func TestTopicConfigRouteNamesTheReaderAtTheEnd(t *testing.T) {
+	lag := func(group, topic string, age int64) diag.GroupLag {
+		return diag.GroupLag{Group: group, Topic: topic, Lag: 10, Retention: 100_000, Behind: &diag.Behind{Est: age}}
+	}
+	lags := []diag.GroupLag{lag("fresh", "t", 1_000), lag("old", "t", 90_000), lag("older", "t", 99_000), lag("elsewhere", "u", 100_000)}
+	if got := eatenReader(lags, "t"); got == nil || got.Group != "older" || got.BehindMs != lags[2].Behind.Age() {
+		t.Errorf("eaten: %+v", got)
+	}
+	if got := eatenReader(lags[:1], "t"); got != nil {
+		t.Errorf("a reader up to date: %+v", got)
+	}
+}
+
 // A cluster that says nothing within the budget, or that refuses the right, gives 200 with the reason and what
 // the collection knows, dated; never a 502.
 func TestTopicConfigRouteAnswersWithTheCollectionWhenTheClusterDoesNot(t *testing.T) {
@@ -100,10 +144,6 @@ func TestTopicConfigRouteAnswersWithTheCollectionWhenTheClusterDoesNot(t *testin
 	cfg = configAnswerJSON{}
 	if status := r.get(path, &cfg); status != 200 || cfg.Reason != "denied" || cfg.Right != "DescribeConfigs" || len(cfg.Items) == 0 {
 		t.Fatalf("a refused right: %d %+v", status, cfg)
-	}
-	cfg = configAnswerJSON{}
-	if status := r.get("/api/v1/clusters/demo/brokers/1/config", &cfg); status != 200 || cfg.Reason != "denied" || len(cfg.Items) == 0 || cfg.StaleAt == 0 {
-		t.Fatalf("a broker, refused: %d %+v", status, cfg)
 	}
 }
 

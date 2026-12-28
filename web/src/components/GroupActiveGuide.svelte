@@ -105,9 +105,11 @@
   p {
     margin: 0;
   }
+  /* The steps are numbered in their words. */
   .steps {
+    list-style: none;
     margin: 0;
-    padding-left: var(--s4);
+    padding: 0;
     font-size: var(--t1);
   }
   .members {

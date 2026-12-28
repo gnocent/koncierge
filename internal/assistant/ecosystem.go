@@ -33,13 +33,13 @@ func ecosystemTools() []*Tool {
 				"compatibility level), the answer to \"which schema does orders use?\". With subject: its versions, type, references and " +
 				"compatibility level, and the schema of one version (the last by default; cut at about 6000 characters, the answer says so). " +
 				"Without either: the subjects, filtered by q, type, level (a family: its _TRANSITIVE variant is kept too) and only (own: a level set on the subject; " +
-				"no_topic; deleted; changed: in the last 24 hours), sorted by name, versions or changed, with the global level and a summary of the whole registry " +
-				"(versions, subjects that follow the global level, subjects without control, changed and unsigned in the last 24 hours). Type JSON is JSON Schema. What is told is what the collection read " +
+				"no_topic; topic_absent: named after a topic that the cluster does not have; deleted; changed: in the last 7 days; broken: changed in the last 7 days into a version that no longer reads the one before as the level asks), sorted by name, versions or changed, with the global level and a summary of the whole registry " +
+				"(versions, subjects that follow the global level, subjects without control, changed, unsigned, broken and unjudged in the last 7 days; unjudged counts the changed subjects that could not be compared, broken is then a lower bound, and is absent rather than 0). Type JSON is JSON Schema. What is told is what the collection read " +
 				"(once a minute), with its date; the text of a version is read from the registry when it was never read. With subject and view: " +
 				"history (when each version came, was deleted, when a level was set, who did it by a gesture of Koncierge, and how well each date is " +
 				"known; the topic of the registry dates them when Koncierge may read it), usage (the topics that the name of the subject ties it to, " +
-				"what is produced into them and the consumer groups that read them, the schemas that refer to it), diff (what changed in the content between " +
-				"two versions, from and to; a verdict by level for Avro only). Says so when the cluster declares no registry or it does not answer. " +
+				"what is produced into them, how long they keep it and the consumer groups that read them, the schemas that refer to it), diff (what changed in the content between " +
+				"two versions, from and to; a verdict by level for Avro only, and which side to update first). Says so when the cluster declares no registry or it does not answer. " +
 				"To try a new schema, use compatibility.",
 			Params: object(nil, map[string]any{
 				"cluster": argCluster,
@@ -50,7 +50,7 @@ func ecosystemTools() []*Tool {
 				"limit":   prop("integer", "Without topic or subject: how many subjects at most; 30 by default."),
 				"type":    enum("Without topic or subject: only the subjects of this type.", "AVRO", "PROTOBUF", "JSON"),
 				"level":   enum("Without topic or subject: only the subjects at this level family (the _TRANSITIVE variant counts).", "BACKWARD", "FORWARD", "FULL", "NONE"),
-				"only":    enum("Without topic or subject: only the subjects with this particularity.", "own", "no_topic", "deleted", "changed"),
+				"only":    enum("Without topic or subject: only the subjects with this particularity.", "own", "no_topic", "topic_absent", "deleted", "changed", "broken"),
 				"sort":    enum("Without topic or subject: the order of the subjects; name by default.", "name", "versions", "changed"),
 				"view":    enum("With subject: history, usage or diff in place of the schema of one version.", "history", "usage", "diff"),
 				"from":    prop("integer", "With view diff: the older version; the one before to when left out."),
@@ -61,7 +61,7 @@ func ecosystemTools() []*Tool {
 		{
 			Name: "compatibility",
 			Description: "Tests a candidate schema against a subject of the Schema Registry, at the compatibility level that applies to the subject: " +
-				"compatible or not, with the reasons the registry gives. Nothing is registered and no level is changed. Give the subject and the " +
+				"compatible or not, with the reasons the registry gives, and the fields that the schema changes against that version (a verdict for Avro). Nothing is registered and no level is changed. Give the subject and the " +
 				"text of the schema; type is AVRO (by default), PROTOBUF or JSON (JSON Schema); version tests against that version instead of the " +
 				"last. A subject that does not exist yet has nothing to be compatible with: the answer is yes and the schema is not looked at. " +
 				"Says so when the cluster declares no registry or it does not answer.",
@@ -87,8 +87,8 @@ func ecosystemTools() []*Tool {
 				"stale when the queue was not counted lately: then in_24h is not to be trusted); filter by state, topic, group or q (a part of the name or class). " +
 				"With connector: its state, worker, each task with its state, worker and the start of the trace of its failure (the first line " +
 				"and the last cause), its topics and its consumer group. Answers \"why does connector X fail?\"; since when is in events (connector.failed, " +
-				"connector.recovered). State STOPPED (a connector that was stopped, its tasks freed: distinct from PAUSED) is a state like the others. With connector it also gives: causes (the probable causes that the trace of each failure shows, by code, task and exception class; a lead to check, never the line of the trace), managed (repository: its configuration may be overwritten at the next synchronisation; none; unknown), offsets (a source: the positions Connect keeps, read in the background) and sink_group (a sink: lag and positions of its consumer group by partition, with the task that holds it). Never gives the configuration of a connector (its screen shows it, the secrets masked), nor any message. " +
-				"Failures_7d counts the failures of a connector in the last 7 days; connector_history tells them one by one, and who restarted it. Read within 30 seconds. Says so when the cluster declares no Kafka Connect or it does not answer.",
+				"connector.recovered). State STOPPED (a connector that was stopped, its tasks freed: distinct from PAUSED) is a state like the others. With connector it also gives: causes (the probable causes that the trace of each failure shows, by code, task and exception class; a lead to check, never the line of the trace), managed (repository: its configuration may be overwritten at the next synchronisation; none; unknown), offsets (a source: the positions Connect keeps, read in the background) and sink_group (a sink: lag and positions of its consumer group by partition, with the task that holds it). Each of its flows names who reads the topic (readers: five at most, what is wrong first, the group of the sink marked own; readers_total) and, for a source, no_reader when nobody does (absent does not mean somebody does); others counts the other consumer groups and those late; first_loss says when a sink starts losing what it has not read (ms left, or lost, or the reason there is no date); producers counts those of the topics of a sink, absent when not known (a second call may have it). What the external system received is not known to Kafka. Never gives the configuration of a connector (its screen shows it, the secrets masked), nor any message. " +
+				"Failures_7d counts the failures of a connector in the last 7 days; connector_history tells them one by one, and who restarted it. Read within 30 seconds. failed_since says since when it (or a task) has been failed; with failed_since_at_least it was failed already at the first reading, so since at least then; absent: not failed, or never kept. outside is the kind of system at the other end, never its address. behind_ms is the age of the oldest message a sink has not read, 0 nothing waits, absent not dated or a source. setting is the key of the configuration a cause is about, never its value. Without connector, totals counts every connector whatever the filters. Says so when the cluster declares no Kafka Connect or it does not answer.",
 			Params: object(nil, map[string]any{
 				"cluster":   argCluster,
 				"connector": prop("string", "A connector, by its exact name: its detail."),
@@ -159,9 +159,12 @@ func (e ecosystem) gap(cluster string, err error) (map[string]any, bool) {
 	return ans, true
 }
 
-// subjectLink is the Schemas screen on a subject, and on one of its versions.
-func (x *exec) subjectLink(cluster, subject string, version int) string {
+// subjectLink is the Schemas screen on a subject, and on one of its versions; view is one of its views, "" the default one.
+func (x *exec) subjectLink(cluster, subject string, version int, view ...string) string {
 	q := url.Values{"subject": {subject}}
+	if len(view) > 0 {
+		q.Set("view", view[0])
+	}
 	if version > 0 {
 		q.Set("v", strconv.Itoa(version))
 	}
@@ -193,6 +196,13 @@ type subjectItem struct {
 	Deleted bool   `json:"deleted"`
 	// Unread: the subject is listed and the collection has not read its detail yet (its type, version and level are then absent).
 	Unread bool `json:"unread"`
+	// What the list alone gives: the last change, what no longer reads (backward, forward, both), why there is no topic and how many
+	// schemas refer to this one.
+	Change        string `json:"change"`
+	ChangeVersion int    `json:"change_version"`
+	Broken        string `json:"broken"`
+	NoTopic       string `json:"no_topic"`
+	ReferencedBy  int    `json:"referenced_by"`
 }
 
 // subjectRow is a subject as the tool says it.
@@ -208,8 +218,13 @@ type subjectRow struct {
 	// Deleted says that the subject was deleted without being removed: the registry still holds its versions.
 	Deleted bool `json:"deleted,omitempty"`
 	// NotRead says that the collection has not read the detail of the subject yet: no type, no version, no level is given.
-	NotRead string `json:"detail,omitempty"`
-	Link    string `json:"link"`
+	NotRead       string `json:"detail,omitempty"`
+	Change        string `json:"last_change,omitempty"`
+	ChangeVersion int    `json:"change_version,omitempty"`
+	Broken        string `json:"no_longer_reads,omitempty"`
+	NoTopic       string `json:"no_topic,omitempty"`
+	ReferencedBy  int    `json:"referenced_by,omitempty"`
+	Link          string `json:"link"`
 }
 
 // notReadYet is what is said of a subject whose detail the collection has not read.
@@ -223,7 +238,7 @@ func (x *exec) subjectRows(cluster string, items []subjectItem) []subjectRow {
 	out := make([]subjectRow, len(items))
 	for i, it := range items {
 		out[i] = subjectRow{Role: it.Role, Subject: it.Subject, Type: it.Type, Version: it.Version, ID: it.ID, Level: it.Level, Problem: clip(it.Err, 200),
-			Deleted: it.Deleted, Link: x.subjectLink(cluster, it.Subject, 0)}
+			Deleted: it.Deleted, Change: it.Change, ChangeVersion: it.ChangeVersion, Broken: it.Broken, NoTopic: it.NoTopic, ReferencedBy: it.ReferencedBy, Link: x.subjectLink(cluster, it.Subject, 0)}
 		if it.Unread {
 			out[i].NotRead = notReadYet
 		}
@@ -302,6 +317,8 @@ func (x *exec) schemaSubjects(id string, a args) (map[string]any, error) {
 		Contexts    []string       `json:"contexts"`
 		Summary     map[string]int `json:"summary"`
 		Items       []subjectItem  `json:"items"`
+		Since       int64          `json:"changed_since"`
+		staleness
 	}
 	if err := x.get("/clusters/"+esc(id)+"/schemas", q, &r); err != nil {
 		return nil, err
@@ -311,8 +328,15 @@ func (x *exec) schemaSubjects(id string, a args) (map[string]any, error) {
 		ans["mode"] = r.Mode
 	}
 	x.contextsNote(ans, r.Contexts)
+	x.staleNote(ans, r.staleness)
+	if r.Since > 0 {
+		ans["changed_since"] = x.date(r.Since)
+	}
 	if r.Summary != nil {
 		ans["summary"] = r.Summary
+		if _, read := r.Summary["changed"]; !read {
+			ans["changes_not_read"] = "the history of changes could not be read: how many subjects changed or broke is not known"
+		}
 	}
 	if r.Reading {
 		delete(ans, "global_level")
@@ -496,6 +520,11 @@ func compatibility(x *exec, a args) (any, error) {
 		Messages   []string `json:"messages"`
 		Level      string   `json:"level"`
 		Note       string   `json:"note"`
+		// Diff is the schema tested against the version it was tested against, absent when there is nothing to compare.
+		Diff *struct {
+			From int `json:"from"`
+			diffBody
+		} `json:"diff"`
 	}
 	err = x.call("POST", "/clusters/"+esc(id)+"/schemas/"+esc(subject)+"/compatibility", nil, body, &r)
 	if gap, ok := registryOf.gap(id, err); ok {
@@ -528,6 +557,14 @@ func compatibility(x *exec, a args) (any, error) {
 	if len(r.Messages) > len(reasons) {
 		ans["reasons_total"] = len(r.Messages)
 	}
+	if d := r.Diff; d != nil {
+		ans["compared_with_version"] = d.From
+		if v := d.verdict(); v != nil {
+			v["rules"] = "the rules of the Avro specification (Schema Resolution), against this version only; compatible above is the answer of the registry"
+			ans["verdict"] = v
+		}
+		return fit(ans, "changes", d.rows()), nil
+	}
 	return ans, nil
 }
 
@@ -554,10 +591,64 @@ type connectorRow struct {
 	Failures7d  int            `json:"failures_7d"`
 	Lag         *int64         `json:"lag,omitempty"`
 	Cause       string         `json:"cause,omitempty"`
+	// Setting is the key of the configuration that the cause is about, never its value.
+	Setting string `json:"setting,omitempty"`
+	// FailedSince is read in Unix ms and told as a date; absent when nothing is failed or it was never kept.
+	FailedSince        any               `json:"failed_since,omitempty"`
+	FailedSinceAtLeast bool              `json:"failed_since_at_least,omitempty"`
+	Outside            *connectorOutside `json:"outside,omitempty"`
+	// BehindMs is nil when not dated, which is not 0 (nothing waits).
+	BehindMs *int64 `json:"behind_ms,omitempty"`
 	// DLQ is the queue of a sink as the API gives it in the list: the entries of the last 24 hours (in_24h) count only when the
 	// queue is read and not stale.
 	DLQ  *connectorRowDLQ `json:"dlq,omitempty"`
 	Link string           `json:"link"`
+}
+
+// connectorOutside is the system at the other end of a connector. Its place, which the route also gives, is a value of the
+// configuration: it does not go to the model.
+type connectorOutside struct {
+	System string `json:"system"`
+}
+
+// connectorTotals counts every connector of the cluster, whatever the filters.
+type connectorTotals struct {
+	Connectors   int `json:"connectors"`
+	Tasks        int `json:"tasks"`
+	TasksRunning int `json:"tasks_running"`
+	Paused       int `json:"paused"`
+	Running      int `json:"running"`
+	// Those that wait for a worker or restart, neither failed, paused nor stopped.
+	Unassigned      int    `json:"unassigned"`
+	Restarting      int    `json:"restarting"`
+	TasksUnassigned int    `json:"tasks_unassigned"`
+	TasksRestarting int    `json:"tasks_restarting"`
+	BehindMs        *int64 `json:"behind_ms,omitempty"`
+	Workers         int    `json:"workers"`
+	WorkersFailed   int    `json:"workers_failed"`
+	Lag             *int64 `json:"lag,omitempty"`
+	LagUnread       int    `json:"lag_unread"`
+	Worst           *struct {
+		Connect  string `json:"connect"`
+		Name     string `json:"name"`
+		Lag      int64  `json:"lag"`
+		BehindMs *int64 `json:"behind_ms,omitempty"`
+	} `json:"worst,omitempty"`
+	Failed *struct {
+		N            int    `json:"n"`
+		Connect      string `json:"connect"`
+		Name         string `json:"name"`
+		Since        any    `json:"since,omitempty"`
+		SinceAtLeast bool   `json:"since_at_least,omitempty"`
+	} `json:"failed,omitempty"`
+}
+
+// dateOfMs tells as a date what a route gave in Unix ms; nil when it gave nothing.
+func (x *exec) dateOfMs(v any) any {
+	if ms, ok := v.(float64); ok && ms > 0 {
+		return x.date(int64(ms))
+	}
+	return nil
 }
 
 // connectorRowDLQ is the part of the queue of a sink that the list gives.
@@ -581,10 +672,11 @@ type connectList struct {
 		Reason     string `json:"reason"`
 	} `json:"clusters"`
 	// Reading: none of the Connect clusters was ever read, the first reading is under way.
-	Reading bool           `json:"reading"`
-	Counts  map[string]int `json:"counts"`
-	Total   int            `json:"total"`
-	Items   []connectorRow `json:"items"`
+	Reading bool             `json:"reading"`
+	Counts  map[string]int   `json:"counts"`
+	Total   int              `json:"total"`
+	Items   []connectorRow   `json:"items"`
+	Totals  *connectorTotals `json:"totals"`
 }
 
 func connectors(x *exec, a args) (any, error) {
@@ -673,10 +765,17 @@ func (x *exec) connectorList(id string, a args) (map[string]any, error) {
 	for i, it := range r.Items {
 		it.Topics = top(it.Topics, connectorTopics)
 		it.Link = x.connectorLink(id, it.Connect, it.Name)
+		it.FailedSince = x.dateOfMs(it.FailedSince)
 		rows[i] = it
 	}
 	ans := map[string]any{"cluster": id, "connect_clusters": clusters, "counts_by_health": r.Counts, "connectors_matched": r.Total,
 		"link": x.link("/c/"+esc(id)+"/connect", view)}
+	if t := r.Totals; t != nil {
+		if t.Failed != nil {
+			t.Failed.Since = x.dateOfMs(t.Failed.Since)
+		}
+		ans["totals"] = t
+	}
 	notes := []string{"health is FAILED when the connector or one of its tasks failed. The topics are the first names only; topic_detail gives a topic."}
 	if down {
 		notes = append(notes, "A Connect cluster that does not answer: what is listed of it dates from its last reading.")
@@ -686,6 +785,28 @@ func (x *exec) connectorList(id string, a args) (map[string]any, error) {
 	}
 	ans["note"] = strings.Join(notes, " ")
 	return fit(ans, "connectors", rows), nil
+}
+
+// fiveReaders keeps the first five readers of a topic, the one of the sink among them, and of each what an answer needs.
+func fiveReaders(rows []any) []map[string]any {
+	out := []map[string]any{}
+	for _, row := range rows {
+		m, _ := row.(map[string]any)
+		if len(out) == 5 {
+			if m["own"] != true {
+				continue
+			}
+			out = out[:4]
+		}
+		kept := map[string]any{}
+		for _, k := range []string{"group", "state", "health", "members", "lag", "delay", "own", "loss"} {
+			if v, ok := m[k]; ok {
+				kept[k] = v
+			}
+		}
+		out = append(out, kept)
+	}
+	return out
 }
 
 // connectorDetail reads one connector from Connect, by its name; the Connect cluster is
@@ -725,19 +846,26 @@ func (x *exec) connectorDetail(id, connectName, name string) (map[string]any, er
 		Worker     string         `json:"worker"`
 		Trace      string         `json:"trace"`
 		Tasks      []struct {
-			ID     int    `json:"id"`
-			State  string `json:"state"`
-			Worker string `json:"worker"`
-			Trace  string `json:"trace"`
+			ID                 int    `json:"id"`
+			State              string `json:"state"`
+			Worker             string `json:"worker"`
+			Trace              string `json:"trace"`
+			FailedSince        any    `json:"failed_since"`
+			FailedSinceAtLeast bool   `json:"failed_since_at_least"`
 		} `json:"tasks"`
-		AllTopics []string `json:"all_topics"`
-		At        int64    `json:"at"`
-		Managed   string   `json:"managed"`
-		Causes    []struct {
+		FailedSince        any               `json:"failed_since"`
+		FailedSinceAtLeast bool              `json:"failed_since_at_least"`
+		Outside            *connectorOutside `json:"outside"`
+		BehindMs           *int64            `json:"behind_ms"`
+		AllTopics          []string          `json:"all_topics"`
+		At                 int64             `json:"at"`
+		Managed            string            `json:"managed"`
+		Causes             []struct {
 			Task      int    `json:"task"`
 			Code      string `json:"code"`
 			Exception string `json:"exception"`
 			Rank      int    `json:"rank"`
+			Setting   string `json:"setting"`
 		} `json:"causes"`
 		Offsets *struct {
 			At    int64 `json:"at"`
@@ -782,21 +910,27 @@ func (x *exec) connectorDetail(id, connectName, name string) (map[string]any, er
 				Type    string `json:"type"`
 			} `json:"subjects"`
 		} `json:"sink"`
-		Flows []map[string]any `json:"flows"`
+		Flows      []map[string]any `json:"flows"`
+		ReadersCut int              `json:"readers_cut"`
+		Others     map[string]any   `json:"others"`
+		FirstLoss  map[string]any   `json:"first_loss"`
+		Producers  *int             `json:"producers"`
 	}
-	if err := x.get("/clusters/"+esc(id)+"/connect/"+esc(connectName)+"/"+esc(name), nil, &r); err != nil {
+	if err := x.get("/clusters/"+esc(id)+"/connect/"+esc(connectName)+"/"+esc(name), url.Values{"readers": {"1"}}, &r); err != nil {
 		return nil, hint(err, "connectors without connector lists the connectors")
 	}
 	type task struct {
-		ID      int    `json:"id"`
-		State   string `json:"state"`
-		Worker  string `json:"worker,omitempty"`
-		Failure string `json:"failure,omitempty"`
+		ID                 int    `json:"id"`
+		State              string `json:"state"`
+		Worker             string `json:"worker,omitempty"`
+		Failure            string `json:"failure,omitempty"`
+		FailedSince        any    `json:"failed_since,omitempty"`
+		FailedSinceAtLeast bool   `json:"failed_since_at_least,omitempty"`
 	}
 	tasks := make([]task, len(r.Tasks))
 	failed := 0
 	for i, t := range r.Tasks {
-		tasks[i] = task{t.ID, t.State, t.Worker, connect.TraceStart(t.Trace)}
+		tasks[i] = task{t.ID, t.State, t.Worker, connect.TraceStart(t.Trace), x.dateOfMs(t.FailedSince), t.FailedSinceAtLeast}
 		if t.State == connect.Failed {
 			failed++
 		}
@@ -806,6 +940,18 @@ func (x *exec) connectorDetail(id, connectName, name string) (map[string]any, er
 		"tasks": tasks, "failed_tasks": failed, "task_states": r.TaskStates, "topics": top(r.AllTopics, 20), "topics_total": len(r.AllTopics),
 		"read_at": x.date(r.At), "link": x.connectorLink(id, connectName, r.Name),
 		"note": "The configuration of a connector is not given: its screen shows it, the secrets masked. A failure is the first line of the trace and its last cause.",
+	}
+	if since := x.dateOfMs(r.FailedSince); since != nil {
+		ans["failed_since"] = since
+		if r.FailedSinceAtLeast {
+			ans["failed_since_at_least"] = true
+		}
+	}
+	if r.Outside != nil {
+		ans["outside"] = r.Outside
+	}
+	if r.BehindMs != nil {
+		ans["behind_ms"] = *r.BehindMs
 	}
 	if r.Worker != "" {
 		ans["worker"] = r.Worker
@@ -822,12 +968,34 @@ func (x *exec) connectorDetail(id, connectName, name string) (map[string]any, er
 	// The probable causes, by code and class of exception: a lead to check. Never the line of the trace that was recognised.
 	causes := make([]map[string]any, 0, len(r.Causes))
 	for _, c := range r.Causes {
-		causes = append(causes, map[string]any{"code": c.Code, "task": c.Task, "exception": c.Exception, "rank": c.Rank})
+		m := map[string]any{"code": c.Code, "task": c.Task, "exception": c.Exception, "rank": c.Rank}
+		if c.Setting != "" {
+			m["setting"] = c.Setting
+		}
+		causes = append(causes, m)
 	}
 	ans["causes"] = causes
 	// What the collection saw of each topic: the rate in messages per second ("read": false is a topic without series, not a rate of
 	// zero) and, for a sink, what its group reads and the lag. From the series, as the screen has it.
 	ans["flows"] = append([]map[string]any{}, r.Flows...)
+	for _, f := range r.Flows {
+		if readers, ok := f["readers"].([]any); ok {
+			f["readers"] = fiveReaders(readers)
+		}
+	}
+	// Who else reads these topics, and when the sink starts losing: absent is not known or nothing waits, never 0.
+	if r.Others != nil {
+		ans["others"] = r.Others
+	}
+	if r.FirstLoss != nil {
+		ans["first_loss"] = r.FirstLoss
+	}
+	if r.Producers != nil {
+		ans["producers"] = *r.Producers
+	}
+	if r.ReadersCut > 0 {
+		ans["readers_cut"] = r.ReadersCut
+	}
 	if d := r.DLQ; d != nil {
 		// The dead letter queue of a sink, counted from the size of its topic: how many entries, never one of them.
 		q := map[string]any{"topic": d.Topic, "read": d.Read, "shared_with": d.SharedWith}

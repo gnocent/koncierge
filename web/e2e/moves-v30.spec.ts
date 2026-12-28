@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, actionCall, login } from './helpers';
-import { jobView } from './physique-helpers';
+import { jobView, problems } from './physique-helpers';
 
 // The follow-up of a reassignment (v30, lot F1): the speed and the estimated end of a job, what it did, its curve; the preview
 // before it is launched; the part of the cluster a rebalance covers. On `atelier`, the one cluster open to actions, with a throttle
@@ -62,19 +62,22 @@ test.describe.serial('suivi', () => {
   test('the band says it is measuring, then gives an end said as an estimate', async ({ page }) => {
     test.setTimeout(300_000);
     await page.goto(`/c/atelier/moves?job=${id}`);
-    const band = page.getByTestId('move-band');
-    await expect(band).toBeVisible();
-    // The pastille and the word are there whatever the state.
-    await expect(page.getByTestId('move-estimate-pill')).toHaveText('ESTIMATION');
+    await expect(page.getByTestId('moves-indicators')).toBeVisible();
+    // The figure of the end says what it is whatever the state.
+    await expect(page.getByTestId('moves-end')).toContainText(/fin (estimée|suspendue|au plus tôt|, entre)|fin, entre/);
     // Three readings of the sizes (30 s apart on this cluster) before a speed is told.
-    await expect(band).toHaveAttribute('data-eta', 'running', { timeout: 240_000 });
-    await expect(page.getByTestId('move-speed-value')).toContainText('sur 0,001 Mio/s');
-    await expect(page.getByTestId('move-end-value')).toContainText(/^(vers|around) /);
-    await expect(page.getByTestId('move-end')).toHaveAttribute('data-state', 'running');
+    await expect(page.getByTestId('moves-rate').locator('b')).toContainText('/s', { timeout: 240_000 });
+    // The throttle the speed is read against, in the column.
+    await expect(page.getByTestId('move-rate')).toHaveValue(/^0[.,]001/);
+    await expect(page.getByTestId('moves-end').locator('b')).not.toHaveText('—');
+    await expect(page.getByTestId('moves-end')).toContainText(/fin estimée|fin au plus tôt|fin, entre/);
+    await expect(page.getByTestId('move-job')).toHaveAttribute('data-state', 'running');
   });
 
   test('the line of the reassignment says the end, with the same word as the page', async ({ page }) => {
     await page.goto('/c/atelier');
+    // The operations under way close the list of the problems of the map.
+    await problems(page);
     const line = page.getByTestId('issue-op-reassignment');
     await expect(line).toContainText('Réassignation en cours', { timeout: 20_000 });
     const end = line.getByTestId('fleet-op-end');
@@ -89,11 +92,13 @@ test.describe.serial('suivi', () => {
 
   test('what is done counts the bytes of the partition in progress, said by partition', async ({ page }) => {
     await page.goto(`/c/atelier/moves?job=${id}`);
-    // The count agrees in number since P4b-fix (« 0 sur 1 partition terminée », plural from two): the job of this preset may hold one.
-    await expect(page.getByTestId('move-done')).toContainText(/partitions? terminées?/);
-    await expect(page.getByTestId('move-done')).toContainText('1 en cours');
-    await expect(page.getByTestId('move-launch')).toContainText('Estimé au lancement');
+    // The count agrees in number: the job of this preset may hold one partition.
+    await expect(page.getByTestId('moves-parts')).toContainText(/\d+ sur \d+/);
+    await expect(page.getByTestId('moves-parts')).toContainText(/partitions? arrivées?/);
+    await expect(page.getByTestId('move-estimate')).not.toBeEmpty();
+    await expect(page.getByTestId('move-sheet')).toContainText('Estimé au départ');
     await jobView(page, 'items');
+    await expect(page.locator('[data-testid="move-item"][data-state="moving"]')).toHaveCount(1);
     const size = page.getByTestId('move-item').first().getByTestId('move-item-size');
     await expect(size).toContainText(/ %$/);
   });
@@ -101,27 +106,33 @@ test.describe.serial('suivi', () => {
   test('the curve draws the readings, and a pause makes a band', async ({ page }) => {
     test.setTimeout(240_000);
     await page.goto(`/c/atelier/moves?job=${id}`);
-    const curve = page.getByTestId('move-curve');
-    await expect(curve).toBeVisible();
-    await expect(curve).toHaveAttribute('data-pauses', '0');
+    await expect(page.getByTestId('move-curve')).toBeVisible();
+    // The pauses are drawn on the view of the job over time.
+    await page.getByTestId('moves-view-time').click();
+    await expect(page.getByTestId('move-time')).toBeVisible();
+    await expect(page.getByTestId('move-time-pause')).toHaveCount(0);
     expect((await command(page, id, 'pause')).ok()).toBe(true);
     // The reading that follows notes the pause (30 s at most, then the screen follows).
-    await expect(curve).toHaveAttribute('data-pauses', /^[1-9]/, { timeout: 120_000 });
-    await expect(page.getByTestId('move-curve-pause').first()).toBeVisible();
+    await expect(page.getByTestId('move-time-pause').first()).toBeVisible({ timeout: 120_000 });
     // While it is paused, the end is suspended, not recalculated.
-    await expect(page.getByTestId('move-end')).toHaveAttribute('data-state', 'paused');
-    await expect(page.getByTestId('move-end-value')).toHaveText('suspendue');
+    await expect(page.getByTestId('move-job')).toHaveAttribute('data-state', 'paused');
+    await expect(page.getByTestId('moves-end')).toContainText('fin suspendue');
+    await expect(page.getByTestId('moves-end').locator('b')).toHaveText('—');
     expect((await command(page, id, 'resume')).ok()).toBe(true);
   });
 });
 
-test('a move that Koncierge did not start says it knows neither its progress nor its end', async ({ page }) => {
+test('a move that Koncierge did not start says so, and its end as soon as three readings give it', async ({ page }) => {
   await login(page);
   await page.goto('/c/flotte');
+  await problems(page);
   const line = page.getByTestId('issue-op-reassignment');
   await expect(line).toContainText('Réassignation en cours : 1 partition');
-  await expect(line.getByTestId('fleet-op-external')).toContainText('lancée hors de Koncierge, avancement et fin inconnus');
-  await expect(line.getByTestId('fleet-op-end')).toHaveCount(0);
+  // Its speed is measured as that of a job of Koncierge: the end is said once known, « avancement et fin inconnus » until then.
+  await expect(line.getByTestId('fleet-op-external')).toContainText(/lancée hors de Koncierge/);
+  const ended = (await line.getByTestId('fleet-op-end').count()) > 0;
+  if (ended) await expect(line.getByTestId('fleet-op-end')).toContainText(/fin estimée/);
+  else await expect(line.getByTestId('fleet-op-external')).toContainText('avancement et fin inconnus');
 });
 
 // --- the preview, before the launch -----------------------------------------------------------------------------------------------
@@ -169,7 +180,7 @@ test.describe('aperçu', () => {
     await expect(page.getByTestId('placement-summary')).toContainText('au moins 4 h 26 au throttle de 50 Mio/s');
     await expect(page.getByTestId('plan-estimate')).toContainText('ESTIMATION');
     await expect(page.getByTestId('plan-estimate-value')).toHaveText('Durée estimée : 4 h 26 à 5 h 41');
-    await expect(page.getByTestId('plan-estimate-end')).toContainText(/^fin vers (?:\d{2}\/\d{2} )?\d{2}:\d{2} à \d{2}:\d{2} si lancé maintenant \(/);
+    await expect(page.getByTestId('plan-estimate-end')).toContainText(/^fin vers (?:le \d{2}\/\d{2} à )?\d{2}:\d{2} à \d{2}:\d{2} si lancé maintenant \(/);
     // The part: named, and how much of the cluster it is.
     const scope = page.getByTestId('plan-scope');
     await expect(scope).toContainText('Portée : famille payments');
@@ -206,7 +217,7 @@ test.describe('aperçu', () => {
     await page.getByTestId('cluster-rebalance-action').click();
     await page.getByTestId('action-preview-button').click();
     await expect(page.getByTestId('plan-estimate-value')).toHaveText('Durée estimée : 4 h 26');
-    await expect(page.getByTestId('plan-estimate-end')).toContainText(/^fin vers (?:\d{2}\/\d{2} )?\d{2}:\d{2} si lancé maintenant \(/);
+    await expect(page.getByTestId('plan-estimate-end')).toContainText(/^fin vers (?:le \d{2}\/\d{2} à )?\d{2}:\d{2} si lancé maintenant \(/);
     await expect(page.getByTestId('plan-estimate-end')).not.toContainText(' à ');
   });
 });
@@ -406,7 +417,7 @@ test.describe('bilan', () => {
       return r.abort();
     });
     await page.goto('/c/atelier/moves?job=7');
-    await expect(page.getByRole('heading', { name: 'Rééquilibrer la famille payments' })).toBeVisible();
+    await expect(page.getByTestId('object-detail').getByRole('heading', { name: 'Rééquilibrer la famille payments' })).toBeVisible();
     await page.getByTestId('move-next-plan').click();
     await expect(page.getByTestId('scope-family-chosen')).toContainText('payments');
     await expect(page.getByTestId('scope-pick-family')).toBeVisible();
@@ -451,8 +462,11 @@ interface Posed {
   target?: string;
   eta?: object;
   samples?: number;
+  /** How many of the last readings found the job stopped. */
+  stopped?: number;
   captureAgo?: number;
   items?: object[];
+  receivers?: object[];
   bytesKnown?: boolean;
   estimateHigh?: number;
   request?: object;
@@ -483,14 +497,18 @@ async function poseRunning(page: Page, p: Posed) {
   };
   const n = p.samples ?? 6;
   const at = now - (p.captureAgo ?? 30_000);
-  const samples = Array.from({ length: n }, (_, i) => ({ at: at - (n - 1 - i) * 30_000, copied: i * 1024 ** 3, running: true, receivers: 6, rate: job.rate }));
-  const progress = { copied: 1.86 * 1024 ** 4, to_copy: 4.1 * 1024 ** 4, bytes_known: p.bytesKnown ?? true, capture_at: at, sizes_at: at, throttle: job.rate, eta: p.eta, samples };
+  const samples = Array.from({ length: n }, (_, i) => ({ at: at - (n - 1 - i) * 30_000, copied: i * 1024 ** 3, running: i < n - (p.stopped ?? 0), receivers: 6, rate: job.rate }));
+  const progress = { copied: 1.86 * 1024 ** 4, to_copy: 4.1 * 1024 ** 4, bytes_known: p.bytesKnown ?? true, capture_at: at, sizes_at: at, throttle: job.rate, eta: p.eta, samples, receivers: p.receivers };
   await page.route(/\/api\/v1\/clusters\/atelier\/moves$/, (r) => r.fulfill({ json: { items: [job] } }));
   await page.route(/\/api\/v1\/clusters\/atelier\/moves\/9(\?.*)?$/, (r) => r.fulfill({ json: { job, items: p.items ?? [], progress, scope: p.scope } }));
   return { job, progress };
 }
 
 const eta = (state: string, more: object = {}) => ({ state, rate: 236 * 1024 ** 2, rate_per_receiver: 39 * 1024 ** 2, receivers: 6, window_s: 900, ...more });
+
+const tile = (page: Page, id: string) => page.getByTestId(`moves-${id}`);
+const figure = (page: Page, id: string) => tile(page, id).locator('b');
+const head = (page: Page) => page.getByTestId('moves-indicators-verdict');
 
 test.describe('états', () => {
   test.beforeEach(async ({ page }) => {
@@ -500,17 +518,22 @@ test.describe('états', () => {
   test('the first minutes: being measured, the end of the preview stands in', async ({ page }) => {
     await poseRunning(page, { samples: 2, eta: eta('measuring', { rate: 0, rate_per_receiver: 0 }) });
     await page.goto('/c/atelier/moves?job=9');
-    await expect(page.getByTestId('move-speed-value')).toHaveText('en cours de mesure');
-    await expect(page.getByTestId('move-speed')).toContainText('2 relevés sur 3');
-    await expect(page.getByTestId('move-end')).toContainText('celle de l’aperçu, en attendant le débit réel');
-    await expect(page.getByTestId('move-estimate-pill')).toHaveText('ESTIMATION');
+    await expect(head(page)).toContainText('Mesure du débit en cours');
+    await expect(figure(page, 'rate')).toHaveText('—');
+    await expect(tile(page, 'rate')).toHaveAttribute('aria-description', /2 relevés sur 3/);
+    // No end of its own yet: the estimate of the launch is what the column gives.
+    await expect(figure(page, 'end')).toHaveText('—');
+    await expect(page.getByTestId('move-estimate')).toContainText('4 h 26');
+    await expect(tile(page, 'end')).toContainText('fin estimée');
   });
 
   test('paused: the end is suspended, not recalculated', async ({ page }) => {
-    await poseRunning(page, { state: 'paused', reason: 'under_min_isr:12', eta: eta('paused') });
+    // The pause is dated by the readings that found the job stopped.
+    await poseRunning(page, { state: 'paused', reason: 'under_min_isr:12', eta: eta('paused'), stopped: 2 });
     await page.goto('/c/atelier/moves?job=9');
-    await expect(page.getByTestId('move-end-value')).toHaveText('suspendue');
-    await expect(page.getByTestId('move-end')).toContainText('recalculée à la reprise · en pause depuis');
+    await expect(tile(page, 'end')).toContainText('fin suspendue');
+    await expect(figure(page, 'end')).toHaveText('—');
+    await expect(tile(page, 'end')).toHaveAttribute('aria-description', /revue à la reprise, en pause depuis .*\d{2}:\d{2}/);
     await expect(page.getByTestId('move-reason')).toContainText('12');
   });
 
@@ -524,12 +547,12 @@ test.describe('états', () => {
   test('sizes unknown: no speed, the end follows the finished partitions and says it is less precise', async ({ page }) => {
     await poseRunning(page, { bytesKnown: false, eta: eta('bytes_unknown', { end_ms: Date.now() + 5 * 3_600_000 }) });
     await page.goto('/c/atelier/moves?job=9');
-    await expect(page.getByTestId('move-speed-value')).toHaveText('inconnu');
-    await expect(page.getByTestId('move-speed')).toContainText('Tailles non lues (droit Describe refusé ou lecture en échec)');
+    await expect(figure(page, 'rate')).toHaveText('—');
+    await expect(tile(page, 'rate')).toHaveAttribute('aria-description', /Tailles non lues \(droit Describe refusé ou lecture en échec\)/);
     // The link to the rights of Koncierge is for the super administrators only (v34 R34 A14); this account is not one.
-    await expect(page.getByTestId('move-speed').getByRole('link', { name: /Droits de Koncierge/ })).toHaveCount(0);
-    await expect(page.getByTestId('move-end')).toContainText('moins précise');
-    await expect(page.getByTestId('move-end-value')).toContainText(/^(vers|around) /);
+    await expect(page.getByRole('link', { name: /Droits de Koncierge/ })).toHaveCount(0);
+    await expect(tile(page, 'end')).toHaveAttribute('aria-description', /moins précise/);
+    await expect(figure(page, 'end')).toContainText(/\d{2}:\d{2}/);
   });
 
   test('the band says the range of the last hour, and the foot the part, what it leaves out and the brokers set aside', async ({ page }) => {
@@ -540,7 +563,7 @@ test.describe('états', () => {
       scope: { topics: 46 },
     });
     await page.goto('/c/atelier/moves?job=9');
-    await expect(page.getByTestId('move-speed-hour')).toHaveText('sur la dernière heure : 34 à 44 Mio/s');
+    await expect(tile(page, 'rate')).toHaveAttribute('aria-description', /sur la dernière heure : 34(,0)? Mio\/s à 44(,0)? Mio\/s/);
     await expect(page.getByTestId('move-scope')).toHaveText('Portée : famille payments, 46 topics, topics internes laissés de côté, brokers écartés : 12');
   });
 
@@ -553,37 +576,39 @@ test.describe('états', () => {
   test('the estimate of the launch is one figure when its two bounds are equal', async ({ page }) => {
     await poseRunning(page, { samples: 2, estimateHigh: 15_960, eta: eta('measuring', { rate: 0, rate_per_receiver: 0 }) });
     await page.goto('/c/atelier/moves?job=9');
-    await expect(page.getByTestId('move-launch-value')).toHaveText('4 h 26');
-    await expect(page.getByTestId('move-launch')).toContainText(/soit (vers|around) \d{2}:\d{2}/);
-    await expect(page.getByTestId('move-launch')).not.toContainText(' à ');
+    await expect(page.getByTestId('move-estimate')).toHaveText('4 h 26');
+    await expect(page.getByTestId('move-estimate')).toHaveAttribute('aria-description', /soit (vers|around) .*\d{2}:\d{2}/);
   });
 
   test('no reading of the sizes for a while: no speed, no hour, the date of the last reading said', async ({ page }) => {
-    await poseRunning(page, { captureAgo: 90 * 60_000, eta: eta('interrupted', { rate: 0, rate_per_receiver: 0, sizes_at: Date.now() - 90 * 60_000 }) });
+    // The cluster is read (else the screen says that first): only the sizes are not.
+    await poseRunning(page, { eta: eta('interrupted', { rate: 0, rate_per_receiver: 0, sizes_at: Date.now() - 90 * 60_000 }) });
     await page.goto('/c/atelier/moves?job=9');
-    await expect(page.getByTestId('move-interrupted')).toContainText(/plus de lecture des tailles depuis \d{2}:\d{2}/);
-    await expect(page.getByTestId('move-speed-value')).toHaveText('interrompue');
-    await expect(page.getByTestId('move-end-value')).toHaveText('inconnue');
-    await expect(page.getByTestId('move-end')).toContainText('mesure interrompue');
+    await expect(head(page)).toContainText('Les tailles ne sont plus lues : aucune fin ne peut être dite');
+    await expect(head(page)).toContainText(/dernière lecture à .*\d{2}:\d{2}/);
+    await expect(tile(page, 'rate')).toHaveCount(0);
+    await expect(figure(page, 'end')).toHaveText('—');
   });
 
   test('a receiver set aside: the measure is partial and names the broker, not a speed of zero', async ({ page }) => {
     await poseRunning(page, { eta: eta('partial', { rate: 0, rate_per_receiver: 0, muted: [7] }) });
     await page.goto('/c/atelier/moves?job=9');
-    await expect(page.getByTestId('move-speed-value')).toHaveText('mesure partielle');
-    await expect(page.getByTestId('move-muted')).toContainText('broker 7 muet');
-    await expect(page.getByTestId('move-end-value')).toHaveText('inconnue');
-    await expect(page.getByTestId('move-interrupted')).toHaveCount(0);
+    await expect(head(page)).toContainText('mesure partielle : broker 7 muet');
+    await expect(figure(page, 'rate')).toHaveText('—');
+    await expect(figure(page, 'end')).toHaveText('—');
+    await expect(head(page)).not.toContainText('Les tailles ne sont plus lues');
   });
 
   test('nothing advances: no hour invented, and what the partitions in progress have in common is said without a cause', async ({ page }) => {
     const items = [0, 1, 2].map((partition) => ({ topic: 'payments.ledger', partition, before: [1, 2, 3], after: [7, 2, 3], bytes: 1024 ** 3, state: 'moving', copied: 0 }));
-    await poseRunning(page, { eta: eta('stalled', { rate: 0, rate_per_receiver: 0 }), items });
+    const receivers = [{ broker: 7, host: 'h7', rack: 'a', partitions: 3, moving: 3, pending: 0, done: 0, failed: 0, total_bytes: 3 * 1024 ** 3, copied_bytes: 0, fresh: false, lost: false }];
+    await poseRunning(page, { eta: eta('stalled', { rate: 0, rate_per_receiver: 0 }), items, receivers });
     await page.goto('/c/atelier/moves?job=9');
-    await expect(page.getByTestId('move-speed-value')).toHaveText('0 Mio/s');
-    await expect(page.getByTestId('move-end-value')).toHaveText('inconnue');
-    await expect(page.getByTestId('move-end')).toContainText('toutes les partitions en cours vont vers le broker 7');
-    await expect(page.getByTestId('move-end')).not.toContainText('cause');
+    await expect(figure(page, 'rate')).toHaveText(/^0 \S+\/s$/);
+    await expect(figure(page, 'end')).toHaveText('—');
+    await expect(page.getByTestId('side-todo')).toContainText('toutes les copies en route vont vers lui');
+    await expect(page.getByTestId('side-todo')).toContainText('broker 7');
+    await expect(page.getByTestId('side-todo')).not.toContainText('cause');
   });
 
   test('a reader sees everything but the commands, and a long name is cut in the middle with the whole of it in the bubble', async ({ page }) => {

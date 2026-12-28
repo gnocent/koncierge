@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"koncierge/internal/api"
+	"koncierge/internal/collector"
 	"koncierge/internal/diag"
 	"koncierge/internal/moves"
 	"koncierge/internal/source"
@@ -89,6 +90,32 @@ func leftTopics(j store.MoveJob, throttled map[string]bool) []string {
 	return strings.Split(list, ",")
 }
 
+// outsideRun is what the capture shows that no job of Koncierge started, with how far it has got and where it ends: the one reading
+// that /moves/outside, the operations under way, the fleet and the assistant share, so that they give the same figures. start asks for
+// its start too (the events of the history). Only the latest reading feeds the speed; a reading of the past is told without one.
+func (c *Cluster) outsideRun(ctx context.Context, topo *source.Topology, all, start bool) (diag.Outside, error) {
+	jobs, err := c.outsideJobs(ctx, topo)
+	if err != nil {
+		return diag.Outside{}, err
+	}
+	out := diag.OutsideOf(topo, jobs, all)
+	var view collector.Snapshot
+	if c.coll != nil {
+		view = c.coll.Latest()
+	}
+	var track *moves.OutsideTrack
+	if view.Topology != nil && view.Topology.At == topo.At {
+		if track = &c.outside; out.MovePartitions == 0 {
+			track.Reset()
+		}
+	}
+	diag.OutsideProgressOf(&out, topo, jobs, track, view.SizesBefore, view.SizesBeforeAt, c.clk.Now().UnixMilli(), view.SizesSteady)
+	if start {
+		err = c.outsideArrivals(ctx, &out, topo, jobs)
+	}
+	return out, err
+}
+
 // outside answers what the last capture shows that Koncierge did not start (REA-2). It reads the collection and the store, never the
 // cluster; ?all=1 lifts the limits of the panel to those of a form.
 func (h *handlers) outside(w http.ResponseWriter, r *http.Request) {
@@ -96,16 +123,17 @@ func (h *handlers) outside(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	topo := c.coll.Latest().Topology
+	view := c.coll.Latest()
+	topo := view.Topology
 	if topo == nil {
 		h.s.Fail(w, r, api.Error(http.StatusServiceUnavailable, "no_reading", "no reading of this cluster yet"))
 		return
 	}
 	all, _ := strconv.ParseBool(r.URL.Query().Get("all"))
-	jobs, err := c.outsideJobs(r.Context(), topo)
+	out, err := c.outsideRun(r.Context(), topo, all, true)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
 	}
-	api.WriteJSON(w, http.StatusOK, diag.OutsideOf(topo, jobs, all))
+	api.WriteJSON(w, http.StatusOK, out)
 }

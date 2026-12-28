@@ -26,7 +26,9 @@ type Span struct {
 
 // PresenceInstance is the presence of one instance (its client.id before the thread suffix), oldest span first.
 type PresenceInstance struct {
-	ID    string `json:"id"`
+	ID string `json:"id"`
+	// Host is the last machine it was seen on in the window, empty when not known.
+	Host  string `json:"host"`
 	Spans []Span `json:"spans"`
 }
 
@@ -48,12 +50,16 @@ type PresenceSeries struct {
 	TooShort   bool               `json:"too_short"`
 	Instances  []PresenceInstance `json:"instances"`
 	Rebalances []Rebalance        `json:"rebalances"`
+	// CountedAt are the dates of the rebalances that the journal of the group counts (store.CountsAsRebalance), oldest first, in
+	// the window: the number of rebalances of the group, the same as everywhere. Absent when the journal says nothing of the group,
+	// then Rebalances are only changes seen between two readings.
+	CountedAt []int64 `json:"counted_at,omitempty"`
 }
 
 // PresenceOf builds the presence of the instances of an application from the intervals of its group, oldest first.
 // since is the date of the oldest interval kept by the history for this group, 0 when it is not known (the oldest
 // interval given is taken). Spans are cut to the window; two spans of one instance that touch are one. A gap between
-// two intervals is an absence of everyone. Instances sorted by identifier.
+// two intervals is an absence of everyone. Instances sorted by identifier, then machine.
 func PresenceOf(ivs []GroupInterval, now, since int64) PresenceSeries {
 	from := now - PresenceWindow
 	p := PresenceSeries{From: from, To: now, Since: since, Instances: []PresenceInstance{}, Rebalances: []Rebalance{}}
@@ -61,7 +67,21 @@ func PresenceOf(ivs []GroupInterval, now, since int64) PresenceSeries {
 		p.Since = ivs[0].From
 	}
 	p.TooShort = p.Since == 0 || p.Since > from+presenceMargin
-	byID := map[string]*PresenceInstance{}
+	// an identifier seen on two machines at once names two instances, told apart by their address
+	shared := map[string]bool{}
+	for _, iv := range ivs {
+		if iv.Unknown {
+			continue
+		}
+		host := map[string]string{}
+		for _, in := range Instances(iv.Members) {
+			if h, ok := host[in.ID]; ok && h != in.Host {
+				shared[in.ID] = true
+			}
+			host[in.ID] = in.Host
+		}
+	}
+	byKey := map[string]*PresenceInstance{}
 	var prev map[string]string // instance -> what it carries, in the previous interval
 	havePrev := false
 	for _, iv := range ivs {
@@ -73,9 +93,13 @@ func PresenceOf(ivs []GroupInterval, now, since int64) PresenceSeries {
 			havePrev = false
 			continue
 		}
-		cur := map[string]string{}
+		cur, seen := map[string]string{}, map[string]Instance{}
 		for _, in := range Instances(iv.Members) {
-			cur[in.ID] = assignKey(in.Assigned())
+			k := in.ID
+			if shared[k] {
+				k = Key(in)
+			}
+			cur[k], seen[k] = assignKey(in.Assigned()), in
 		}
 		if havePrev && iv.From > from && iv.From <= now {
 			if kind := changeKind(prev, cur); kind != "" {
@@ -87,11 +111,14 @@ func PresenceOf(ivs []GroupInterval, now, since int64) PresenceSeries {
 		if to <= start {
 			continue
 		}
-		for id := range cur {
-			pi := byID[id]
+		for k, in := range seen {
+			pi := byKey[k]
 			if pi == nil {
-				pi = &PresenceInstance{ID: id}
-				byID[id] = pi
+				pi = &PresenceInstance{ID: in.ID}
+				byKey[k] = pi
+			}
+			if h := in.Host; h != "" {
+				pi.Host = h
 			}
 			if n := len(pi.Spans); n > 0 && pi.Spans[n-1].To >= start {
 				pi.Spans[n-1].To = max(pi.Spans[n-1].To, to)
@@ -100,10 +127,13 @@ func PresenceOf(ivs []GroupInterval, now, since int64) PresenceSeries {
 			}
 		}
 	}
-	for _, pi := range byID {
+	for _, pi := range byKey {
 		p.Instances = append(p.Instances, *pi)
 	}
-	sort.Slice(p.Instances, func(i, j int) bool { return p.Instances[i].ID < p.Instances[j].ID })
+	sort.Slice(p.Instances, func(i, j int) bool {
+		a, b := p.Instances[i], p.Instances[j]
+		return a.ID < b.ID || a.ID == b.ID && a.Host < b.Host
+	})
 	return p
 }
 

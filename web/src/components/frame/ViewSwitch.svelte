@@ -9,21 +9,22 @@
     /** The question the view answers, one line: the bubble says "title: question". */
     bulle?: string };
 
-  let { items, valeur, onchange }: { items: ViewItem[]; valeur: string; onchange: (id: string) => void } = $props();
+  /** `noms`: the name of each view is written beside its icon (the line of choice of v0.59). */
+  let { items, valeur, onchange, noms = false }: { items: ViewItem[]; valeur: string; onchange: (id: string) => void; noms?: boolean } = $props();
 </script>
 
-<span class="views" role="group" aria-label={t('frame.views.label')}>
+<span class="views" class:noms role="group" aria-label={t('frame.views.label')}>
   {#each items as i (i.id)}
     {@const bubble = i.bulle ? `${i.titre} : ${i.bulle}` : i.titre}
     {#if i.off}
       <span class="host" use:tip={i.why ?? i.titre}>
         <button type="button" disabled aria-pressed={false} aria-label={i.titre} data-testid={i.testid}>
-          <CurveIcon name={i.picto} size={16} testid="{i.testid}-icon" />
+          <CurveIcon name={i.picto} size={16} testid="{i.testid}-icon" />{#if noms}<span>{i.titre}</span>{/if}
         </button>
       </span>
     {:else}
       <button type="button" aria-pressed={i.id === valeur} aria-label={i.titre} use:tip={bubble} data-testid={i.testid} onclick={() => onchange(i.id)}>
-        <CurveIcon name={i.picto} size={16} testid="{i.testid}-icon" />
+        <CurveIcon name={i.picto} size={16} testid="{i.testid}-icon" />{#if noms}<span>{i.titre}</span>{/if}
       </button>
     {/if}
   {/each}
@@ -45,6 +46,19 @@
     background: var(--surface);
     color: var(--muted);
     cursor: pointer;
+  }
+  .noms button {
+    gap: var(--s2);
+    width: auto;
+    height: 30px;
+    padding: 0 var(--s3);
+    font-family: inherit;
+    font-size: var(--t2);
+    white-space: nowrap;
+  }
+  .noms button[aria-pressed='true'] {
+    color: var(--accent);
+    font-weight: 600;
   }
   .host {
     display: inline-flex;

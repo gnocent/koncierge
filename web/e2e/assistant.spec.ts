@@ -157,6 +157,34 @@ test.describe('assistant panel', () => {
     await expect(answer).not.toContainText('|---|');
   });
 
+  test('a table wider than the panel slides, and no word or number of it is cut', async ({ page }) => {
+    await page.goto('/c/demo');
+    await page.getByTestId('assistant-toggle').click();
+    await page.getByTestId('assistant-input').fill('Fais-moi un large tableau des consumer groups en retard');
+    await page.getByTestId('assistant-input').press('Enter');
+    const table = page.getByTestId('assistant-assistant').last().locator('table');
+    await expect(table.locator('tbody tr')).toHaveCount(2);
+    // A piece between two spaces (or hyphens, where a name may go on the next line) is drawn on one line.
+    const cut = await table.evaluate((el) => {
+      const out: string[] = [];
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const n = walk.currentNode as Text;
+        for (const m of n.data.matchAll(/[^ -]+/g)) {
+          const r = document.createRange();
+          r.setStart(n, m.index);
+          r.setEnd(n, m.index + m[0].length);
+          if (new Set([...r.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1) out.push(m[0]);
+        }
+      }
+      return out;
+    });
+    expect(cut).toEqual([]);
+    await expect(table.locator('td').nth(1)).toHaveText(/^1.859.677$/);
+    const box = await table.evaluate((el) => [el.parentElement!.clientWidth, el.closest('[data-testid="assistant-assistant"]')!.scrollWidth, el.closest('[data-testid="assistant-assistant"]')!.clientWidth]);
+    expect(box[1]).toBeLessThanOrEqual(box[2] + 1);
+  });
+
   test('with several models, the person picks one, sees which answered, and asks another the same question', async ({ page }) => {
     await page.getByTestId('assistant-toggle').click();
     const models = page.getByTestId('assistant-models').getByRole('button');
@@ -307,16 +335,33 @@ test.describe('assistant panel', () => {
     await page.getByTestId('assistant-input').fill('Qui es-tu ?');
     await page.getByTestId('assistant-input').press('Enter');
     await expect(page.getByTestId('assistant-assistant')).toContainText('Je suis fake');
-    const card = page.getByTestId('alert').first();
-    await expect(card).toBeVisible({ timeout: 45_000 });
-    await card.getByTestId('alert-detail-toggle').click();
-    await expect(page.getByTestId('side-detail').getByTestId('alert-sheet')).toBeVisible();
+    // A line that is not the one the column shows by default.
+    const other = page.locator('[data-testid="alert"][data-count="1"][aria-pressed="false"]').first();
+    await expect(other).toBeVisible({ timeout: 45_000 });
+    const id = (await other.getAttribute('data-ids'))!;
+    await page.locator(`[data-testid="alert"][data-ids="${id}"]`).click();
+    await expect(page.getByTestId('side-detail').getByTestId('alert-head')).toHaveAttribute('data-id', id);
     await expect(page.getByTestId('side-assistant-title')).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
     await page.getByTestId('side-assistant-title').click();
     await expect(page.getByTestId('side-assistant-title')).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByTestId('assistant-user')).toHaveCount(1);
     await expect(page.getByTestId('assistant-assistant')).toContainText('Je suis fake');
+  });
+
+  // A screen that always draws an object: the click changes it, no detail appears.
+  test('another object clicked on a screen that already shows one folds the block; the assistant opened again stays', async ({ page }) => {
+    await page.goto('/c/banc/org?tab=topics&as=table');
+    await expect(page.getByTestId('side-detail')).toBeVisible();
+    await page.getByTestId('assistant-toggle').click();
+    await expect(page.getByTestId('assistant-panel')).toBeVisible();
+    const row = page.locator('[data-table] tbody tr').nth(3);
+    const name = (await row.getByRole('link').first().textContent())!.trim();
+    await row.click();
+    await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
+    await expect(page.getByTestId('side-detail')).toContainText(name.slice(0, 8));
+    await page.getByTestId('side-assistant-title').click();
+    await expect(page.getByTestId('assistant-panel')).toBeVisible();
   });
 
   // The exchanges fold (v37): a question and its answers under one title, the last one open.

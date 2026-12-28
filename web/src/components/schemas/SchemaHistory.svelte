@@ -158,6 +158,10 @@
   .hist {
     min-width: 0;
   }
+  /* The fixed width letters are set smaller by the app: never under the smallest size. */
+  .hist :global(.mono) {
+    font-size: var(--t1);
+  }
   .hh {
     display: flex;
     flex-wrap: wrap;

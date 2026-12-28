@@ -38,7 +38,7 @@ export function objectHref(b: DashboardBlock, cluster: string): string {
   const c = `/c/${encodeURIComponent(cluster)}`;
   if (b.form === 'flow') return `${c}/flow`; // a flow block opens the flow of the cluster
   // The forms that show many objects open their list: the topics (treemap, multiples of topics), the groups, else the cluster home, which is the map of its brokers.
-  if (b.form === 'treemap') return `${c}/org?tab=topics`;
+  if (b.form === 'treemap' || b.form === 'marimekko') return `${c}/org?tab=topics`;
   if (b.form === 'topology') return c;
   if (b.form === 'matrix') return `${c}/org?tab=groups`; // the list of the consumer groups
   if (b.form === 'partitions' && b.selection.mode !== 'names') return `${c}/org?tab=topics`; // one topic: its own page, below

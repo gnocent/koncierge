@@ -120,7 +120,7 @@ func TestKafka4PresetPlaysTheEpisodes(t *testing.T) {
 	if !away || !back {
 		t.Errorf("the topic of the hole: away %v, back %v", away, back)
 	}
-	// The drop of prod.commandes from 30h to 30h30: each of its slices against the same one a day before, and the one after the drop.
+	// The drop of prod.commandes from 30h to 31h: each of its slices against the same one a day before, and the one after the drop.
 	e := Kafka4Episodes[0]
 	for q := e.From + rhythmStep; q <= e.To; q += rhythmStep {
 		got, before, after := slice[e.Topic][q], slice[e.Topic][q-24*time.Hour], slice[e.Topic][q+e.To-e.From]

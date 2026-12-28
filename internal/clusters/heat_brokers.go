@@ -42,6 +42,8 @@ type HeatBroker struct {
 	ID    int32      `json:"id"`
 	Agent bool       `json:"agent"`
 	Cells []*float64 `json:"cells,omitempty"`
+	// Now is the last measure of the agent (presentPoint), in bytes per second; null without agent or when it is older than 15 min.
+	Now *float64 `json:"now"`
 }
 
 // HeatRack is the brokers of a rack, by id.
@@ -82,6 +84,19 @@ func (h *handlers) bytesInGrid(w http.ResponseWriter, r *http.Request) {
 			hb.Agent = len(pts) > 0
 			if hb.Agent {
 				hb.Cells = hourMeans(pts, first, collector.MetricScale)
+				// "Now" is judged on the points of the last minutes: the hourly cells are of a coarser step, whose last point is up to
+				// that step old.
+				nowFrom := to - 4*speedWindow
+				nowStep := h.metricStep(c, nowFrom)
+				recent, err := c.coll.Series(r.Context(), collector.KindBrokerMetric, collector.BrokerSeriesKey(b.ID, brokermetrics.BytesIn), nowStep, nowFrom, to)
+				if err != nil {
+					h.s.Fail(w, r, err)
+					return
+				}
+				if n := presentAgentPoint(curveValues(recent.Points(nowFrom, frozenEnd(to, int64(nowStep), !v.Live, h.reg.clk.Now())), false), to, int64(nowStep)); n != nil {
+					v := *n / collector.MetricScale
+					hb.Now = &v
+				}
 				with++
 			}
 		}

@@ -188,3 +188,28 @@ func TestDiagnoseAManualGroupAtAPastDateIsNotJudged(t *testing.T) {
 		t.Errorf("a group judged inactive is stopped: %v", live)
 	}
 }
+
+// A diagnosis with every cause has no room for two sheets in full: the last text goes, never a cause nor a title.
+func TestADiagnosisKeepsItsCausesWhenTheSheetsDoNotFit(t *testing.T) {
+	sheet := func(title string, n int) map[string]string {
+		return map[string]string{"title": title, "text": strings.Repeat("a", n)}
+	}
+	causes := strings.Repeat("c", 4000)
+	size := func(m map[string]any) int {
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(b)
+	}
+	small := map[string]any{"causes": causes, "guide": []map[string]string{sheet("one", 6000), sheet("two", 6000)}}
+	want := size(small)
+	if got := size(fitGuide(small)); got != want {
+		t.Errorf("an answer that fits changed: %d, was %d", got, want)
+	}
+	ans := fitGuide(map[string]any{"causes": causes, "guide": []map[string]string{sheet("one", 6500), sheet("two", 6500)}})
+	guide := ans["guide"].([]map[string]string)
+	if size(ans) > MaxResult || ans["causes"] != causes || len(guide[0]["text"]) != 6500 || guide[1]["title"] != "two" || strings.HasPrefix(guide[1]["text"], "aaa") {
+		t.Errorf("%d bytes, sheets %q %d and %q %q", size(ans), guide[0]["title"], len(guide[0]["text"]), guide[1]["title"], guide[1]["text"])
+	}
+}

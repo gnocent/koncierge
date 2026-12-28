@@ -94,6 +94,24 @@ type Assistant struct {
 	Language string `yaml:"language"`
 	// Transcription is the speech-to-text model of the dictation in the panel.
 	Transcription AssistantTranscription `yaml:"transcription"`
+	// Speech is the text-to-speech voice of the server, an option of the
+	// read-aloud of the explanations and the answers.
+	Speech AssistantSpeech `yaml:"speech"`
+}
+
+// AssistantSpeech is the OpenAI-compatible text-to-speech endpoint
+// (/audio/speech is added to URL) behind the voice of the server; empty URL
+// leaves the voice to the browser.
+type AssistantSpeech struct {
+	URL   string `yaml:"url"`
+	Model string `yaml:"model"`
+	Voice string `yaml:"voice"`
+	// Voices gives a voice to a language of the interface (en or fr); Voice
+	// reads the others.
+	Voices     map[string]string `yaml:"voices"`
+	APIKeyFile string            `yaml:"api_key_file"`
+	// APIKey is read from APIKeyFile at loading, never exported.
+	APIKey string `yaml:"-" json:"-"`
 }
 
 // AssistantTranscription is the OpenAI-compatible speech-to-text endpoint
@@ -111,6 +129,9 @@ type AssistantTranscription struct {
 
 // Dictation says whether the dictation is on: it needs the panel.
 func (a Assistant) Dictation() bool { return a.Panel() && a.Transcription.URL != "" }
+
+// SpeechOn says whether the voice of the server is on: it needs the panel.
+func (a Assistant) SpeechOn() bool { return a.Panel() && a.Speech.URL != "" }
 
 // MaxAlertComments is the most comments on alerts in an hour.
 func (a Assistant) MaxAlertComments() int {

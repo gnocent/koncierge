@@ -96,7 +96,7 @@ func TestStreamsServedFieldsAreDeclaredInTheSpec(t *testing.T) {
 	full := streamMembersView{Known: true, Past: true,
 		Items:   []streamInstanceView{{ID: "a", Received: &streamShareView{Read: 1, Rep: 2}}},
 		Before:  streamBeforeView{State: streams.PresenceDropped, HoleMs: 5},
-		Carried: []streamShareView{{Read: 3}}}
+		Carried: []streamLeftView{{ID: "b", streamShareView: streamShareView{Read: 3}}}}
 	full.Why = WhyUnknown
 	checkDeclared(t, "StreamApplication", map[string]any{"instances": full, "supposed": []string{"t"},
 		"kept_state": streamStateView{Why: WhyUnknown, Stores: []streamStoreStateView{{Why: WhyUnknown}}}})

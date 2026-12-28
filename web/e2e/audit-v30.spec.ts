@@ -1,13 +1,19 @@
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { actionCall, login } from './helpers';
-import { openFold } from './donnees-helpers';
-import { todo, view } from './frame-helpers';
+import { pictos } from '../src/lib/pictos';
+import { view } from './frame-helpers';
 import { openFilters } from './conso-helpers';
 
 // The journal of audit of the v30 (lot G1): one page for the journal of a cluster, the audit of all the clusters, of an access and "Mes actions".
 // One describe by step of the page, on the clusters of serve.sh: `atelier` (gestures, readings, a topic created by the API), `rewind`.
 const stamp = Date.now();
+
+// The detail of a line of the table, on the right: a click on the line chooses it.
+async function told(page: Page, row: Locator): Promise<Locator> {
+  await row.locator('td').first().click();
+  return page.getByTestId('object-detail');
+}
 
 async function seed(page: Page, topic: string) {
   const body = { kind: 'topic.create', topic, partitions: 1, replication: 1 };
@@ -17,14 +23,15 @@ async function seed(page: Page, topic: string) {
 }
 
 test.describe('the journal of a cluster, the same page filtered', () => {
-  test('it is the journal of audit, with the cluster as a chip, the gestures and the readings', async ({ page }) => {
+  test('it is the journal of audit, of its cluster alone, with the gestures and the readings', async ({ page }) => {
     await login(page);
     const topic = `e2e-g1-${stamp}`;
     await seed(page, topic);
     await page.goto('/c/atelier/journal');
     await view(page, 'audit-view-table');
-    await expect(page.getByRole('heading', { name: 'Journal d’audit' })).toBeVisible();
-    await expect(page.getByTestId('audit-filter-cluster')).toContainText('Cluster : atelier');
+    await expect(page.getByRole('heading', { name: 'Journal', level: 1 })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('button', { name: /atelier/ })).toBeVisible();
+    await expect(page.getByTestId('journal-all')).toBeVisible();
     const created = page.locator(`[data-testid="journal-entry"][data-action="action.topic.create"][data-target="${topic}"]`);
     await expect(created).toHaveCount(1);
     await expect(page.locator('[data-testid="journal-entry"][data-action="messages.read"]').first()).toBeVisible();
@@ -38,23 +45,26 @@ test.describe('the nature and the type of action are filtered by the server', ()
     await page.goto('/c/atelier/journal');
     await view(page, 'audit-view-table');
     const actions = page.getByTestId('journal-entry');
-    await page.getByTestId('journal-show-reads').click();
+    await openFilters(page);
+    await page.getByTestId('audit-nature-reads').click();
     await expect(page).toHaveURL(/show=reads/);
     await expect(actions.first()).toBeVisible();
     for (const a of await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action')))) expect(a).toMatch(/^(messages\.|assistant\.tool)/);
     await page.reload();
     await expect(page.getByTestId('audit-nature-reads-retirer')).toBeVisible();
-    await page.getByTestId('journal-show-actions').click();
+    await openFilters(page);
+    await page.getByTestId('audit-nature-actions').click();
     await expect(page).toHaveURL(/show=actions/);
     await expect(actions.first()).toBeVisible();
     for (const a of await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action')))) expect(a).not.toMatch(/^(messages\.|assistant\.tool)/);
-    await page.getByTestId('journal-show-all').click();
+    await page.getByTestId('audit-nature-actions-retirer').click();
+    await expect(page).not.toHaveURL(/show=/);
     // A type of action: the topics only, then the messages.
     await openFilters(page);
     await page.getByTestId('audit-kind-topics').click();
     await expect(page).toHaveURL(/kind=topics/);
     await expect(actions.first()).toBeVisible();
-    for (const a of await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action')))) expect(a).toMatch(/topic\.|catalog\.|critical\./);
+    for (const a of await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action')))) expect(a).toMatch(/topic[._]|catalog\.|critical\./);
     // The period: 24 h is the default; "Tout" reads the whole journal and is in the address.
     await page.getByTestId('audit-period-all').click();
     await expect(page).toHaveURL(/period=all/);
@@ -105,11 +115,12 @@ test.describe('the changes that the collection saw', () => {
     await expect(async () => {
       await page.goto('/c/rewind/journal?show=changes&period=all');
       await view(page, 'audit-view-table');
-      await expect(page.locator('[data-testid="audit-change"][data-action="change.offsets_rewound"]').first()).toBeVisible({ timeout: 3000 });
+      await expect(page.locator('[data-testid="journal-entry"][data-action="change.offsets_rewound"]').first()).toBeVisible({ timeout: 3000 });
     }).toPass({ timeout: 60_000 });
-    const outside = page.locator('[data-testid="audit-change"][data-action="change.offsets_rewound"]').first();
-    await expect(outside.getByTestId('audit-change-unknown')).toHaveText('auteur inconnu');
+    const outside = page.locator('[data-testid="journal-entry"][data-action="change.offsets_rewound"]').first();
+    await expect(outside).toContainText('auteur inconnu');
     await expect(outside).toHaveAttribute('data-nature', 'change');
+    await expect((await told(page, outside)).getByTestId('audit-change-unknown')).toHaveText('auteur inconnu');
     // A topic created through Koncierge: its gesture, then the change that the collection sees, folded under the gesture.
     const topic = `e2e-g1c-${stamp}`;
     await seed(page, topic);
@@ -117,20 +128,20 @@ test.describe('the changes that the collection saw', () => {
     await expect(async () => {
       await page.goto('/c/atelier/journal');
       await view(page, 'audit-view-table');
-      await expect(gesture.getByTestId('audit-seen')).toContainText('constaté à', { timeout: 3000 });
+      await expect((await told(page, gesture)).getByTestId('audit-seen')).toContainText('constaté à', { timeout: 3000 });
     }).toPass({ timeout: 90_000 });
-    await expect(page.locator(`[data-testid="audit-change"][data-action="change.topic_created"]`).filter({ hasText: topic })).toHaveCount(0);
+    await expect(page.locator(`[data-testid="journal-entry"][data-action="change.topic_created"]`).filter({ hasText: topic })).toHaveCount(0);
     // The nature "Changements constatés" shows it as a line of its own, by Koncierge, with the link to the gesture.
     await page.goto('/c/atelier/journal?show=changes&period=all');
     await view(page, 'audit-view-table');
-    const line = page.locator('[data-testid="audit-change"][data-action="change.topic_created"]').filter({ hasText: topic });
+    const line = page.locator('[data-testid="journal-entry"][data-action="change.topic_created"]').filter({ hasText: topic });
     await expect(line).toHaveCount(1);
-    await expect(line.getByTestId('audit-change-gesture')).toHaveText('par Koncierge');
+    await expect((await told(page, line)).getByTestId('audit-change-gesture')).toHaveText('par Koncierge');
   });
 });
 
 test.describe('all the clusters', () => {
-  test('the page of the menu reads every cluster the person operates, the chip of a cluster lifts to it', async ({ page }) => {
+  test('the page of the menu reads every cluster the person operates, the journal of a cluster leads to it', async ({ page }) => {
     await login(page);
     await seed(page, `e2e-g1a-${stamp}`);
     await page.goto('/');
@@ -138,20 +149,22 @@ test.describe('all the clusters', () => {
     await page.getByTestId('menu-audit').click();
     await expect(page).toHaveURL(/\/audit$/);
     await view(page, 'audit-view-table');
-    await expect(page.getByTestId('audit')).toBeVisible();
     await expect(page.getByTestId('audit-entry').first()).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Journal d’audit' })).toBeVisible();
-    // The journal of a cluster: the chip lifts, the other filters stay.
-    await page.goto('/c/atelier/journal?show=reads');
-    await page.getByTestId('audit-filter-clear').click();
-    await expect(page).toHaveURL(/\/audit\?show=reads$/);
-    await view(page, 'audit-view-table');
-    await expect(page.getByTestId('audit')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Audit', level: 1 })).toBeVisible();
+    // The journal of a cluster: « Tous les clusters » leaves it, the other filters stay.
+    await page.goto('/c/atelier/journal?show=reads&as=table');
+    await page.getByTestId('journal-all').click();
+    await expect(page).toHaveURL(/\/audit\?show=reads&as=table$/);
+    await expect(page.getByTestId('audit-entry').first()).toBeVisible();
     // A filter by cluster is in the address.
     await openFilters(page);
     await page.getByTestId('audit-cluster-atelier').click();
     await expect(page).toHaveURL(/cluster=atelier/);
-    for (const c of await page.getByTestId('audit-cluster-of').allTextContents()) expect(c).toBe('atelier');
+    await expect(page.getByTestId('audit-cluster-atelier-retirer')).toBeVisible();
+    await expect(page.getByTestId('audit-entry').first()).toBeVisible();
+    await expect(async () => {
+      for (const c of await page.getByTestId('audit-entry').evaluateAll((els) => els.map((e) => e.getAttribute('data-target')))) expect(c).toMatch(/^atelier(\/|$)/);
+    }).toPass();
   });
 });
 
@@ -171,7 +184,7 @@ test.describe('my actions, and a reader of a journal', () => {
     await view(page, 'audit-view-table');
     await expect(page.getByTestId('audit-mine-chip')).toBeVisible();
     await expect(page.getByTestId('audit-entry').first()).toBeVisible();
-    for (const who of await page.getByTestId('audit-entry').evaluateAll((els) => els.map((e) => e.children[2].textContent))) expect(who).toBe('lecteur');
+    for (const who of await page.getByTestId('audit-entry').evaluateAll((els) => els.map((e) => e.children[2].textContent))) expect(who).toBe('lecteur (vous)');
     expect((await page.request.get('/api/v1/audit')).status()).toBe(403);
     // The ways in are exclusive blocks.
     await openFilters(page);
@@ -186,12 +199,12 @@ test.describe('the states that get in the way', () => {
     await login(page);
     await seed(page, `e2e-g1s-${stamp}`);
     // Nothing on the period for an author that has none: the last entry is told, and 7 days offered.
-    await page.goto('/c/atelier/journal?actor=nobody-here');
+    await page.goto('/c/atelier/journal?as=table&actor=nobody-here');
     await expect(page.getByTestId('journal-none-shown')).toBeVisible();
-    await page.goto('/audit?q=zzzz-nothing-zzzz');
+    await page.goto('/audit?as=table&q=zzzz-nothing-zzzz');
     await expect(page.getByTestId('audit-none-shown')).toBeVisible();
     await expect(page.getByTestId('audit-seven')).toBeVisible();
-    await page.goto('/audit?period=other&from=1577836800000&to=1577840400000');
+    await page.goto('/audit?as=table&period=other&from=1577836800000&to=1577840400000');
     await expect(page.getByTestId('audit-none-shown')).toBeVisible();
     await expect(page.getByTestId('audit-last')).toContainText('Sa dernière entrée');
     await page.getByTestId('audit-lift-all').click();
@@ -213,7 +226,7 @@ test.describe('the states that get in the way', () => {
       const stop = { id: 0, ts: Date.now() - 3600_000, actor: '', action: 'scan.stopped', details: { before: 4242, cbefore: '5/6/atelier', scanned_to: Date.now() - 3600_000 } };
       return route.fulfill({ json: seen.length === 1 ? [stop] : [] });
     });
-    await page.goto('/audit?q=sepa');
+    await page.goto('/audit?as=table&q=sepa');
     await expect(page.getByTestId('audit-stopped')).toBeVisible();
     await page.getByTestId('audit-continue').click();
     await expect.poll(() => seen.some((u) => u.includes('before=4242'))).toBe(true);
@@ -227,8 +240,7 @@ test.describe('the states that get in the way', () => {
       body.items = body.items.map((c: { id: string }) => (c.id === 'rewind' ? { ...c, failed: true } : c));
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto('/audit');
-    await todo(page);
+    await page.goto('/audit?as=table');
     await expect(page.getByTestId('audit-unreachable')).toBeVisible();
   });
 });
@@ -238,10 +250,11 @@ test.describe('who read a topic', () => {
     await login(page);
     await page.request.get('/api/v1/clusters/atelier/topics/orders/messages?partition=0&offset=10&limit=2');
     await page.goto('/c/atelier/t/orders?tab=messages');
-    await openFold(page, 'reads-fold');
     await page.getByTestId('topic-reads').click();
-    await expect(page).toHaveURL(/\/c\/atelier\/journal\?show=reads&object=orders&period=7d/);
+    // The drawing takes the 7 days as its window, the table as its period.
+    await expect(page).toHaveURL(/\/c\/atelier\/journal\?show=reads&object=orders&win=7d/);
     await view(page, 'audit-view-table');
+    await expect(page).toHaveURL(/period=7d/);
     const rows = page.getByTestId('journal-entry');
     await expect(rows.first()).toBeVisible();
     for (const a of await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-action')))) expect(a).toMatch(/^messages\./);
@@ -263,7 +276,7 @@ test.describe('a search stopped on its budget is not the end', () => {
       // The first page is cut short by its budget: one line, then the stop; the next one holds the rest.
       return route.fulfill({ json: u.searchParams.get('before') === '4242' ? [line(4000)] : [line(5), stop(4242)] });
     });
-    await page.goto('/audit?q=sepa');
+    await page.goto('/audit?as=table&q=sepa');
     await expect(page.getByTestId('audit-stopped')).toBeVisible();
     await page.getByTestId('export-button').click();
     const [d] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-go').click()]);
@@ -282,28 +295,34 @@ test.describe('a search stopped on its budget is not the end', () => {
     });
     await page.goto('/audit?entry=650');
     await view(page, 'audit-view-table');
-    await expect(page.locator('[data-testid="audit-entry"][data-id="650"]')).toHaveClass(/wanted/);
+    await expect(page.locator('[data-testid="audit-entry"][data-id="650"]')).toHaveClass(/chosen/);
     await expect(page.getByTestId('journal-entry-missing')).toHaveCount(0);
   });
 });
 
 test.describe('the object of a line, the retention, a history that cannot be read', () => {
-  test('a click on the object keeps its lines, the arrow leads to its page with the pictogram of the tab', async ({ page }) => {
+  test('the detail of a line keeps the lines of its object, and leads to its page with the pictogram of the tab', async ({ page }) => {
     await login(page);
     const topic = `e2e-g1o-${stamp}`;
     await seed(page, topic);
     await page.goto('/c/atelier/journal');
     await view(page, 'audit-view-table');
     const row = page.locator(`[data-testid="journal-entry"][data-action="action.topic.create"][data-target="${topic}"]`);
-    const go = row.getByTestId('audit-object-go');
+    const detail = await told(page, row);
+    // In the box of the links of the object, at the foot of the column.
+    const go = page.getByTestId('audit-picked-object');
     await expect(go).toHaveAttribute('href', `/c/atelier/t/${topic}`);
-    await expect(go.getByTestId('fleet-go-picto')).toHaveAttribute('data-icon', 'cylinder');
-    await row.getByTestId('audit-object-filter').click();
+    // The pictogram of the tab the link arrives on: the cylinder of the topics.
+    const cylinder = await page.evaluate((svg) => Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'svg'), { innerHTML: svg }).innerHTML, pictos.cylinder);
+    expect(await go.locator('svg').innerHTML()).toContain(cylinder);
+    await detail.getByRole('link', { name: 'Journal sur cet objet' }).click();
     await expect(page).toHaveURL(new RegExp(`object=${topic}`));
     await openFilters(page);
     await expect(page.getByTestId('audit-object')).toHaveValue(topic);
     await expect(page.getByTestId('journal-entry')).toHaveCount(1);
-    await go.click();
+    await page.keyboard.press('Escape');
+    await told(page, row);
+    await page.getByTestId('audit-picked-object').click();
     await expect(page).toHaveURL(new RegExp(`/c/atelier/t/${topic}$`));
   });
 
@@ -316,10 +335,12 @@ test.describe('the object of a line, the retention, a history that cannot be rea
       for (let i = 1; i <= 9; i++) body.items.push({ ...first, id: `extra-${i}`, name: `extra-${i}` });
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto('/audit');
+    await page.goto('/audit?as=table');
     await expect(page.getByTestId('filter-drawer-open')).toBeVisible();
     await openFilters(page);
     await expect(page.getByTestId('audit-cluster-search')).toBeVisible();
+    // The drawer draws 20 choices at the most: the search brings the ones it left out.
+    await page.getByTestId('audit-cluster-search').fill('extra');
     await expect(page.getByTestId('audit-cluster-extra-4')).toBeVisible();
     await page.getByTestId('audit-cluster-search').fill('extra-3');
     await expect(page.getByTestId('audit-cluster-extra-3')).toBeVisible();
@@ -328,7 +349,7 @@ test.describe('the object of a line, the retention, a history that cannot be rea
 
   test('the retention is told on the journal of a cluster and on all of them', async ({ page }) => {
     await login(page);
-    for (const path of ['/c/atelier/journal', '/audit']) {
+    for (const path of ['/c/atelier/journal?as=table', '/audit?as=table']) {
       await page.goto(path);
       await expect(page.getByTestId('audit-retention')).toContainText('365 jours');
     }
@@ -345,7 +366,6 @@ test.describe('the object of a line, the retention, a history that cannot be rea
     });
     await page.goto('/audit');
     await view(page, 'audit-view-table');
-    await todo(page);
     await expect(page.getByTestId('audit-history-unreadable')).toContainText('historique de');
     await expect(page.getByTestId('audit-history-unreadable')).toContainText('illisible');
     const saved = page.locator('[data-testid="audit-entry"][data-action="settings.save"]');
@@ -403,53 +423,56 @@ test.describe('the refusals: a reader provokes none', () => {
     await view(admin, 'audit-view-table');
     const line = admin.locator(`[data-testid="journal-entry"][data-id="${mine!.id}"]`);
     await expect(line).toContainText('Refusé par Koncierge');
-    await expect(line.getByTestId('audit-denied-say')).toContainText('Exécuter un geste préparé');
-    await expect(line.getByTestId('audit-denied-say')).toContainText('opérateur');
-    await expect(line.getByTestId('audit-denied-say')).toContainText('lecteur est lecteur');
+    const say = (await told(admin, line)).getByTestId('audit-denied-say');
+    await expect(say).toContainText('Exécuter un geste préparé');
+    await expect(say).toContainText('opérateur');
+    await expect(say).toContainText('lecteur est lecteur');
     await ctx.close();
   });
 });
 
-// The counts under the filters (lot R0, step 13): the strip of time, the bars, the retention, and who read a topic.
+// The counts under the table (lot R0, step 13): who read a topic, and the retention.
+const READS = '/c/atelier/journal?as=table&show=reads&object=orders';
+const readOrders = (page: Page) => page.request.get('/api/v1/clusters/atelier/topics/orders/messages?partition=0&offset=10&limit=2');
+const broken = (page: Page) => page.route('**/api/v1/audit/summary*', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"code":"internal","error":"boom"}' }));
+
 test.describe('the summary of the journal', () => {
-  test('the bars add up to "Tout", a click keeps one, a long period says its bound, a failed count leaves the list', async ({ page }) => {
+  test('the bars add up to the total, a line keeps its author, a long period says its bound, a failed count leaves the list', async ({ page }) => {
     await login(page);
-    await seed(page, `e2e-r0s-${stamp}`);
-    await page.goto('/audit?period=30d');
+    await readOrders(page);
+    await page.goto(`${READS}&period=30d`);
     await expect(page.getByTestId('audit-summary')).toBeVisible();
     const total = Number(await page.getByTestId('audit-summary').getAttribute('data-total'));
     expect(total).toBeGreaterThan(0);
-    await expect(page.getByTestId('audit-show-all')).toContainText(String(total));
     const counts = await page.getByTestId('audit-bar-who').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-count'))));
     expect(counts.reduce((a, b) => a + b, 0)).toBe(total);
     await expect(page.getByTestId('audit-retention')).toContainText('Rétention');
-    // A click on a bar keeps what it counts.
-    await page.getByTestId('audit-bar-who').locator('button.pick').first().click();
+    // A click keeps one author: the bars of the readers only count, the line chosen leads to all its author did.
+    await (await told(page, page.getByTestId('journal-entry').first())).getByRole('link', { name: /de cet auteur$/ }).click();
     await expect(page).toHaveURL(/actor=/);
     // A period longer than the counts bear: the bound is said.
-    await page.goto('/audit?period=all');
+    await page.goto(`${READS}&period=all`);
     await expect(page.getByTestId('audit-summary-clamped')).toBeVisible();
     // A text search is not counted, the list stays.
-    await page.goto('/audit?q=orders');
-    await view(page, 'audit-view-table');
+    await page.goto(`${READS}&q=orders`);
     await expect(page.getByTestId('audit-summary-none')).toBeVisible();
-    await expect(page.getByTestId('audit-entry').first()).toBeVisible();
+    await expect(page.getByTestId('journal-entry').first()).toBeVisible();
     // A failed count leaves the list.
-    await page.route('**/api/v1/audit/summary*', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"code":"internal","error":"boom"}' }));
-    await page.goto('/audit?period=30d');
-    await view(page, 'audit-view-table');
+    await broken(page);
+    await page.goto(`${READS}&period=30d`);
     await expect(page.getByTestId('audit-summary-failed')).toBeVisible();
-    await expect(page.getByTestId('audit-entry').first()).toBeVisible();
+    await expect(page.getByTestId('journal-entry').first()).toBeVisible();
     await page.unroute('**/api/v1/audit/summary*');
   });
 
   test('a filter that changes or a count that fails does not leave the counts of the previous filter on screen', async ({ page }) => {
     await login(page);
-    await seed(page, `e2e-r0f-${stamp}`);
-    await page.goto('/audit?period=30d');
+    await readOrders(page);
+    await page.goto(`${READS}&period=30d`);
     await expect(page.getByTestId('audit-summary')).toBeVisible();
-    await page.route('**/api/v1/audit/summary*', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"code":"internal","error":"boom"}' }));
-    await page.getByTestId('audit-show-reads').click();
+    await broken(page);
+    await openFilters(page);
+    await page.getByTestId('audit-period-7d').click();
     await expect(page.getByTestId('audit-summary-failed')).toBeVisible();
     await expect(page.getByTestId('audit-summary')).toHaveCount(0);
     await page.unroute('**/api/v1/audit/summary*');
@@ -457,14 +480,15 @@ test.describe('the summary of the journal', () => {
 
   test('who read a topic: the readers of the object, in words', async ({ page }) => {
     await login(page);
-    await page.request.get('/api/v1/clusters/atelier/topics/orders/messages?partition=0&offset=10&limit=2');
-    await page.goto('/c/atelier/journal?show=reads&object=orders&period=7d');
+    await readOrders(page);
+    await page.goto(`${READS}&period=7d`);
     await expect(page.getByTestId('audit-readers')).toBeVisible();
     await expect(page.getByTestId('audit-bar-who').first()).toBeVisible();
     await expect(page.getByText(/seuls des opérateurs|only operators/)).toHaveCount(0);
-    // Over every cluster, a topic of that name on two clusters would be added up: the usual summary, not the readers of an object.
-    await page.goto('/audit?show=reads&object=orders&period=7d');
-    await expect(page.getByTestId('audit-summary')).toBeVisible();
+    // Over every cluster, a topic of that name on two clusters would be added up: no readers of an object there.
+    await page.goto('/audit?as=table&show=reads&object=orders&period=7d');
+    await expect(page.getByTestId('audit-retention')).toBeVisible();
+    await expect(page.getByTestId('audit-entry').first()).toBeVisible();
     await expect(page.getByTestId('audit-readers')).toHaveCount(0);
   });
 });

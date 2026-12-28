@@ -147,7 +147,7 @@ func (h *handlers) actionPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), actionBudget)
 	defer cancel()
-	body.unmasked, body.fpPerson, body.validate = h.s.User(r).Unmasked, h.s.User(r).Name, !body.NoTry
+	body.unmasked, body.fpPerson, body.validate = h.s.User(r).Unmasked, h.s.User(r).Name, !body.NoTry && !body.Draft
 	p, err := h.prepare(ctx, c, body)
 	if err != nil {
 		h.s.Fail(w, r, err)
@@ -157,7 +157,7 @@ func (h *handlers) actionPlan(w http.ResponseWriter, r *http.Request) {
 	if p.forAuthor != nil {
 		plan = p.forAuthor(plan)
 	}
-	if plan.Kind == actProduce {
+	if plan.Kind == actProduce && !body.Draft {
 		if plan.ExecutionToken, err = h.issueToken(ctx, c.Cfg.ID, h.s.User(r).Name, plan.Fingerprint); err != nil {
 			h.s.Fail(w, r, err)
 			return
@@ -185,6 +185,10 @@ func (h *handlers) actionExecute(w http.ResponseWriter, r *http.Request) {
 	// invented id on another kind of action) must not make the lock of a cluster that does not exist.
 	if err := checkFields(body.actionBody); err != nil {
 		h.s.Fail(w, r, err)
+		return
+	}
+	if body.Draft {
+		h.s.Fail(w, r, api.Error(http.StatusBadRequest, "draft_plan", "a draft is neither run nor submitted to approval: preview the message without draft"))
 		return
 	}
 	// The cluster of the source, and the one a replay writes to: both, in the order of their ids.
@@ -246,7 +250,7 @@ func (h *handlers) actionExecute(w http.ResponseWriter, r *http.Request) {
 		var unsure *uncertainWrite
 		switch {
 		case runErr == nil:
-			answer := executionAnswer{Result: result, Warning: partialWarning(result), PlanFinished: true}
+			answer := executionAnswer{Result: result, Warning: partialWarning(result), PlanFinished: true, AuditID: p.entry}
 			b, _ := json.Marshal(answer)
 			h.finishToken(ctx, p.once, store.ExecDone, string(b))
 			first := false
@@ -275,10 +279,30 @@ func (h *handlers) actionExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if runErr != nil {
-		h.s.Fail(w, r, api.Error(http.StatusBadGateway, "action_failed", runErr.Error()))
+		h.s.Fail(w, r, api.Error(http.StatusBadGateway, runFailureCode(runErr), runErr.Error()))
 		return
 	}
 	api.WriteJSON(w, http.StatusOK, executionAnswer{Result: result, Warning: partialWarning(result)})
+}
+
+// writeUnanswered says that a write failed without a word of what became of it: it may have been applied.
+func writeUnanswered(err error) bool {
+	var unsure *uncertainWrite
+	return errors.As(err, &unsure) || connect.StateUnknown(err)
+}
+
+// lostOffsets is an error of a gesture on offsets of which at least one write got no answer.
+type lostOffsets struct{ error }
+
+func (e lostOffsets) Unwrap() error { return e.error }
+
+// runFailureCode is the code of a failed run: a refusal says that nothing was written, an unanswered write does not.
+func runFailureCode(err error) string {
+	var lost lostOffsets
+	if errors.As(err, &lost) || writeUnanswered(err) {
+		return "action_result_unknown"
+	}
+	return "action_failed"
 }
 
 // check says why a plan does not run for what the caller saw and typed, nil when it does:
@@ -356,13 +380,15 @@ func (h *handlers) runAction(ctx context.Context, r *http.Request, c *Cluster, p
 			outcome += "; unknown (no answer from Kafka, it may have applied the write): " + strings.Join(unknown, ", ")
 		}
 		runErr = fmt.Errorf("%w\n(%s)", runErr, outcome)
+		if len(unknown) > 0 {
+			runErr = lostOffsets{runErr}
+		}
 	}
 	if runErr != nil {
 		details["error"] = runErr.Error()
 		details["state"] = "failed"
-		var unsure *uncertainWrite
-		if errors.As(runErr, &unsure) || connect.StateUnknown(runErr) {
-			// Kafka did not say whether it applied the record, or Connect whether it took the write: the entry says so, not that nothing
+		if runFailureCode(runErr) == "action_result_unknown" {
+			// Kafka did not say whether it applied the record or the positions, or Connect whether it took the write: the entry says so, not that nothing
 			// was written (the history of a connector matches it as a gesture that may have been made).
 			details["state"] = "unknown"
 		}

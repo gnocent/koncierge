@@ -69,7 +69,12 @@ func sum(m map[int32]int, ids []int32) int {
 // for one check of the rebalance and a margin after it, then no more.
 func Check(before, now Snapshot, u UnitDef, back, synced int64) Checks {
 	c := Checks{At: now.At, Verdict: VerdictSame}
+	// Long after the full ISR nothing is awaited any more: what still cannot be read is to review.
+	overdue := synced > 0 && now.At-synced > seenLeadersFor && sum(now.OutOfISR, u.Brokers) == 0
 	add := func(p Point) {
+		if overdue && (p.Detail == "not_reread" || p.Detail == "agent_silent") {
+			p.Verdict = VerdictWorse
+		}
 		c.Points = append(c.Points, p)
 		v := p.Verdict
 		if p.Detail == "not_expected" || p.Detail == "not_back" { // waiting for the leaders would never end

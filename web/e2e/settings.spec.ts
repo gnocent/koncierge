@@ -95,7 +95,7 @@ test('a super administrator opens the settings from the menu of the account and 
     await expect(page.locator(`[data-section="${key}"]`)).toContainText(name);
   }
   // What the file keeps for the start is one block, the last, read only (settings-form.spec.ts opens it).
-  await expect(page.getByTestId('settings-nav-bootstrap')).toContainText('Amorçage (fichier YAML)');
+  await expect(page.getByTestId('settings-nav-bootstrap')).toContainText('Amorçage');
   await expect(sections).toContainText('lecture seule');
 
   // A section opens as its form when it has one; its YAML text, the one the server holds, is the tab "YAML (expert)".
@@ -227,36 +227,46 @@ test('the history lists the versions as the server holds them, the current one c
   const list: Version[] = await versionsOf(page);
   expect(list.length).toBeGreaterThan(3);
   const rows = page.getByTestId('settings-versions').locator('[data-version]');
-  // The history shows a first page of 20; the specs before this one, on the same server, may have written more.
-  await expect(rows).toHaveCount(Math.min(list.length, 20));
-  // Newest first, with who, from where, what it changed and its comment.
+  // The history is a window of columns, four at this width; the arrows move it.
+  await expect(rows).toHaveCount(Math.min(list.length, 4));
+  // The newest is at the right, with who, what it changed and its comment.
   const [newest, second] = list;
-  const top = rows.first();
+  const top = rows.last();
   await expect(top).toHaveAttribute('data-version', String(newest.id));
-  await expect(top).toContainText(`v${newest.id}`);
+  await expect(top).toContainText(`Version ${newest.id}`);
   await expect(top).toContainText(newest.actor);
   await expect(top).toContainText(newest.comment ?? '');
-  for (const s of newest.sections) await expect(top.locator('.chip')).toContainText(s === 'teams' ? 'Équipes' : s);
+  for (const s of newest.sections) await expect(top.locator(`[data-change="${s}"]`)).toBeVisible();
   await expect(top).toContainText('version courante');
   await expect(top.getByRole('button', { name: 'Revenir à cette version' })).toHaveCount(0);
-  await expect(rows.nth(1)).toHaveAttribute('data-version', String(second.id));
-  await expect(rows.nth(1).getByRole('button', { name: 'Revenir à cette version' })).toBeVisible();
-  // The first version is the import of the file at the first start.
-  // It is on the first page only while the history holds 20 versions or fewer.
-  if (list.length <= 20) await expect(rows.last()).toContainText('migration');
-  if (list.length <= 20) await expect(rows.last()).toContainText('système');
+  const before = rows.nth((await rows.count()) - 2);
+  await expect(before).toHaveAttribute('data-version', String(second.id));
+  await expect(before.getByRole('button', { name: 'Revenir à cette version' })).toBeVisible();
+  // The first version is the import of the file at the first start: its column, once reached, and what the right side says of it.
+  const first = list[list.length - 1];
+  await unfoldVersion(page, first.id);
+  await page.locator(`[data-version="${first.id}"]`).getByRole('button', { name: `Comparer à la version ${first.id}`, exact: true }).click();
+  await expect(page.getByTestId('side-detail')).toContainText('à la lecture du fichier');
+  await expect(page.getByTestId('side-detail')).toContainText('Par Koncierge');
 });
 
-// The page holds 20 versions: unfold the older ones until the version is on the page.
+// The field of the text to import is there once one asks to paste.
+async function importText(page: Page) {
+  const field = page.getByTestId('settings-import-text');
+  if ((await field.count()) === 0) await page.getByRole('button', { name: 'coller son texte' }).click();
+  return field;
+}
+
+// The history shows a few columns: move the window to the older ones until the version is on the page.
 async function unfoldVersion(page: Page, id: number) {
   const older = page.getByRole('button', { name: 'Voir les versions plus anciennes' });
   const target = page.locator(`[data-version="${id}"]`);
   const rows = page.locator('[data-version]');
-  await expect(rows.first()).toBeVisible(); // networkidle answers at once: wait for the first line, then for each click's lines
-  while ((await target.count()) === 0 && (await older.count()) > 0) {
-    const before = await rows.count();
+  await expect(rows.first()).toBeVisible(); // networkidle answers at once: wait for the first column, then for each click's columns
+  while ((await target.count()) === 0 && (await older.isEnabled())) {
+    const before = await rows.first().getAttribute('data-version');
     await older.click();
-    await expect.poll(async () => (await rows.count()) > before || (await target.count()) > 0).toBe(true);
+    await expect(rows.first()).not.toHaveAttribute('data-version', before!);
   }
   await expect(target).toBeVisible();
 }
@@ -284,9 +294,11 @@ test('a version shows what it changes from the one before, line by line, and two
   // From the first version to the newest: the notes of the two sections, and the sections that the server counted.
   const newest = list[0];
   const firstId = list[list.length - 1].id;
-  await unfoldVersion(page, firstId);
-  await page.locator(`[data-version="${firstId}"]`).getByRole('button', { name: `Comparer de la version ${firstId}`, exact: true }).click();
+  await page.goto('/settings?view=versions');
   await page.locator(`[data-version="${newest.id}"]`).getByRole('button', { name: `Comparer à la version ${newest.id}`, exact: true }).click();
+  await unfoldVersion(page, firstId);
+  // The right side still tells the newest: the versions it can be compared with are those on screen.
+  await page.getByRole('button', { name: `Comparer de la version ${firstId}`, exact: true }).click();
   await expect(panel).toContainText(`Différence de la version ${firstId} à la version ${newest.id}`);
   const api = await (await call(page, 'GET', `/settings/versions/${newest.id}?against=${firstId}`)).json();
   expect(api.diff.length).toBeGreaterThan(1);
@@ -356,10 +368,13 @@ test('a version that a conflict names can be looked at, and the text one was wri
   await expect(page.getByTestId('settings-version-panel')).toContainText(`Différence de la version ${theirs - 1} à la version ${theirs}`);
   await expect(page.getByTestId('settings-diff').locator('.dl.add')).toContainText('# e2e: a second note of supb');
 
-  // Back to the sections: the text is kept, and is saved on the version of the other one.
+  // Back to the sections: the text is kept, the conflict is still said, and taken up on the version of the other one it is saved.
   await panel(page, 'settings-view-sections');
   await page.locator('[data-section="teams"]').click();
   await page.getByTestId('settings-tab-yaml').click();
+  await expect(area).toHaveValue(lines.join('\n'));
+  await conflict.getByRole('button', { name: `Reprendre mon texte sur la version ${theirs}` }).click();
+  await expect(conflict).toHaveCount(0);
   await expect(area).toHaveValue(lines.join('\n'));
   await page.getByRole('button', { name: 'Vérifier' }).click();
   await page.getByRole('button', { name: `Enregistrer : créer la version ${theirs + 1}` }).click();
@@ -416,7 +431,7 @@ test('an import is tried first: what changes, what is ignored; nothing is saved 
   const doc = (await exportText(page, 'scope=full')).replace(/^teams:\n/m, 'teams:\n  # e2e: imported note\n');
   expect(doc).toContain('# e2e: imported note');
   const before = await versionsOf(page);
-  await page.getByTestId('settings-import-text').fill(doc);
+  await (await importText(page)).fill(doc);
   await page.getByRole('button', { name: 'Essayer sans rien enregistrer' }).click();
   const preview = page.getByTestId('settings-preview');
   await expect(preview).toContainText('rien n’est enregistré');
@@ -433,9 +448,9 @@ test('an import is tried first: what changes, what is ignored; nothing is saved 
   expect((await versionsOf(page)).length).toBe(before.length);
 
   // A text changed after the try has to be tried again.
-  await page.getByTestId('settings-import-text').fill(doc + '\n');
+  await (await importText(page)).fill(doc + '\n');
   await expect(page.getByRole('button', { name: /^Appliquer/ })).toBeDisabled();
-  await page.getByTestId('settings-import-text').fill(doc);
+  await (await importText(page)).fill(doc);
   await expect(page.getByRole('button', { name: /^Appliquer/ })).toBeEnabled();
 
   await page.getByLabel('Commentaire').fill('e2e: an import');
@@ -466,7 +481,7 @@ test('a file is read into the text to import, and cancelled, it leaves nothing b
 test('an import that cannot be taken says why, section by section or at its first error, and applies nothing', async ({ page }) => {
   await login(page, 'supa');
   await open(page, '?view=exchange');
-  const area = page.getByTestId('settings-import-text');
+  const area = await importText(page);
   const tryIt = page.getByRole('button', { name: 'Essayer sans rien enregistrer' });
   const before = (await overview(page)).saved;
 
@@ -535,25 +550,24 @@ test('a saved version that is not in force asks for a restart: the page says whi
   expect(o.restart_required).toBe(true);
   expect(o.saved).toBeGreaterThan(o.applied);
   await open(page);
+  // The verdict says that a restart waits, « Que faire ? » what to do, and the line of the versions what is saved and what runs.
   const banner = page.getByTestId('settings-restart');
-  await expect(banner).toContainText('Redémarrage demandé');
-  await expect(banner).toContainText(`La version ${o.saved} est enregistrée`);
-  await expect(banner).toContainText(`le serveur applique la version ${o.applied}`);
+  await expect(banner).toContainText(`Redémarrer Koncierge : la version ${o.saved} s’applique alors`);
   const names: Record<string, string> = { alerts: 'Alertes', teams: 'Équipes', masking: 'Masquage', clusters: 'Clusters', export: 'Export' };
-  for (const k of o.pending as string[]) await expect(banner.locator('.chip', { hasText: names[k] })).toBeVisible();
-  await expect(page.getByTestId('settings-versions-line')).toContainText(`Version ${o.saved} enregistrée · le serveur applique la ${o.applied}`);
+  for (const k of o.pending as string[]) await expect(page.locator(`[data-section="${k}"]`), names[k]).toContainText('à appliquer');
+  await expect(page.getByTestId('settings-versions-line')).toContainText(`version ${o.saved} enregistrée, la ${o.applied} en vigueur`);
   // The sections that wait say it on their block, and the ones that do not stay as they were.
   await expect(page.locator('[data-section="clusters"]')).toContainText('à appliquer');
   await expect(page.locator('[data-section="teams"]')).not.toContainText('à appliquer');
   // The strip is on the other pages, for this account only.
-  await page.getByRole('link', { name: 'Koncierge' }).click();
+  await page.getByRole('link', { name: 'Koncierge', exact: true }).click();
   await expect(page.getByTestId('restart-strip')).toContainText(`Version ${o.saved} en attente`);
   const op = await other(browser, 'admin');
   await expect(op.getByTestId('restart-strip')).toHaveCount(0);
   await op.context().close();
   // What changes, from the one in force to the one saved.
   await page.getByTestId('restart-strip').getByRole('link', { name: 'Réglages' }).click();
-  await page.getByTestId('settings-restart').getByRole('link', { name: 'Voir ce qui change' }).click();
+  await page.getByRole('link', { name: /ce qui change/ }).click();
   await expect(page.getByTestId('settings-version-panel')).toContainText(`Différence de la version ${o.applied} à la version ${o.saved}`);
 
   // Back to the version in force: nothing waits any more.
@@ -562,8 +576,9 @@ test('a saved version that is not in force asks for a restart: the page says whi
   await expect(page.getByTestId('settings-restart')).toHaveCount(0);
   // The version that goes back is put in force when it is saved (the one in force is the latest, no longer the one the server started with).
   const back = (await overview(page)).saved;
-  await expect(page.getByTestId('settings-versions-line')).toContainText(`Version ${back} enregistrée et appliquée`);
-  await page.getByRole('link', { name: 'Koncierge' }).click();
+  await expect(page.getByTestId('settings-versions-line')).toContainText(`Tout est appliqué`);
+  await expect(page.getByTestId('settings-versions-line')).toContainText(`version ${back}, par `);
+  await page.getByRole('link', { name: 'Koncierge', exact: true }).click();
   await expect(page.getByTestId('restart-strip')).toHaveCount(0);
 });
 
@@ -584,11 +599,17 @@ const withLine = (text: string, before: string, add: string) => {
   return lines.join('\n');
 };
 
+// The first view of a topic says its team in the column of the right; a topic of no team shows a dash there.
+const teamOf = (page: Page) => page.locator('dt', { hasText: /^Équipe$/ }).locator('xpath=following-sibling::dd[1]');
+async function topicRead(page: Page) {
+  await page.goto('/c/banc/t/legacy-events');
+  await expect(page.getByRole('heading', { name: 'legacy-events' })).toBeVisible();
+}
+
 test('a team that is saved is put in force at once: the section says so, nothing waits for a restart, and the application shows the team', async ({ page }) => {
   await login(page, 'supa');
-  await page.goto('/c/banc/t/legacy-events?tab=placement');
-  await expect(page.getByRole('heading', { name: 'legacy-events' })).toBeVisible();
-  await expect(page.getByTestId('topic-team')).toHaveCount(0);
+  await topicRead(page);
+  await expect(teamOf(page)).toHaveText('–');
 
   await open(page, '?section=teams&tab=yaml');
   await expect(page.locator('[data-section="teams"]')).toContainText('à chaud');
@@ -619,13 +640,12 @@ test('a team that is saved is put in force at once: the section says so, nothing
   await expect(page.getByTestId('settings-state')).toContainText(`la version ${before + 1} est en vigueur`);
 
   // The effect, with no restart: the team owns the topic now...
-  await page.goto('/c/banc/t/legacy-events');
-  await expect(page.getByTestId('topic-team')).toHaveText(/^Équipe e2e-hot\s?↗?$/);
+  await topicRead(page);
+  await expect(teamOf(page)).toHaveText('e2e-hot');
   // ... and going back to the version found takes it away at once as well.
   await restore(page);
-  await page.goto('/c/banc/t/legacy-events');
-  await expect(page.getByRole('heading', { name: 'legacy-events' })).toBeVisible();
-  await expect(page.getByTestId('topic-team')).toHaveCount(0);
+  await topicRead(page);
+  await expect(teamOf(page)).toHaveText('–');
 });
 
 test('a section that waits for the restart says so after its save, with the banner, while a hot one does not', async ({ page }) => {
@@ -644,8 +664,12 @@ test('a section that waits for the restart says so after its save, with the bann
   await expect(saved.locator('[data-applied="clusters"]')).toContainText('attend le redémarrage');
   await expect(saved).not.toContainText('rien à redémarrer');
   await expect(page.getByTestId('settings-state')).toContainText('Attend le redémarrage');
-  await expect(page.getByTestId('settings-restart').locator('.chip')).toHaveText(['Clusters']);
-  await expect(page.locator('[data-section="clusters"]')).toContainText('à appliquer');
+  // « Que faire ? » asks for the restart, and this section alone says on its block that it waits.
+  await expect(page.getByTestId('settings-restart')).toContainText('Redémarrer Koncierge');
+  const late = page.locator('[data-section]').filter({ hasText: /à appliquer|en partie/ });
+  await expect(late).toHaveCount(1);
+  await expect(late).toHaveAttribute('data-section', 'clusters');
+  await expect(late).toContainText('à appliquer');
   await restore(page);
   await open(page, '?section=clusters&tab=yaml');
   await expect(page.getByTestId('settings-restart')).toHaveCount(0);
@@ -696,7 +720,11 @@ test('the alerts are in force in part: the thresholds at once, and the keys that
   expect(await alerts()).toMatchObject({ state: 'partial', waiting: ['exclude'], applied_version: version });
   await expect(page.locator('[data-section="alerts"]')).toContainText('en partie');
   await expect(page.getByTestId('settings-state')).toContainText('attendent le redémarrage : exclude');
-  await expect(page.getByTestId('settings-restart').locator('.chip')).toHaveText(['Alertes']);
+  // « Que faire ? » asks for the restart, and this section alone says on its block that it waits.
+  await expect(page.getByTestId('settings-restart')).toContainText('Redémarrer Koncierge');
+  const late = page.locator('[data-section]').filter({ hasText: /à appliquer|en partie/ });
+  await expect(late).toHaveCount(1);
+  await expect(late).toHaveAttribute('data-section', 'alerts');
   // A cold key alone waits for the restart; with a threshold, the section is in force in part.
   expect(applies).toEqual(['restart', 'partial']);
   await restore(page);
@@ -732,8 +760,8 @@ test('a change of the masking says that the live tails and the open exports are 
 
 test('a change of the masking that is put in force cuts a live tail that is open, and the tail says why', async ({ page, browser }) => {
   await login(page, 'admin');
-  await page.goto('/c/banc/t/clickstream?tab=messages');
-  await page.getByTestId('tail-toggle').click();
+  await page.goto('/c/banc/t/clickstream?tab=messages&tail=1');
+  await page.getByTestId('messages-read').click();
   await expect(page.getByTestId('tail-stats')).toContainText('lus', { timeout: 10_000 });
 
   // Someone else changes the masking (a rule of a topic that nothing writes to): put in force at once, it ends every tail.
@@ -742,14 +770,16 @@ test('a change of the masking that is put in force cuts a live tail that is open
   const text = withLine(read.text as string, 'name: pii-key', "    - {name: e2e-tail, topics: ['e2e-tail.*'], fields: [value.nothing], method: last-4, category: PII}");
   const r = await callConfirmed(sup, 'PUT', '/settings/sections/masking', { base_version: read.base_version, text, comment: 'e2e: a neutral rule of masking' });
   expect(r.status(), await r.text()).toBe(200);
-  await expect(page.getByTestId('tail-ended')).toContainText('Le masquage a changé : relancez le suivi.');
-  await expect(page.getByTestId('tail-toggle')).toContainText('En continu');
+  const top = page.getByTestId('messages-top');
+  await expect(top).toContainText('Le masquage a changé : relancez le suivi.');
+  // The follow is over: the button reads again.
+  await expect(page.getByTestId('messages-read')).toHaveText('Lire');
   // It is not the generic error of a reading, and a new tail starts again under the new rules.
-  await expect(page.getByTestId('tail-ended')).not.toContainText('Erreur');
-  await page.getByTestId('tail-toggle').click();
+  await expect(top).not.toContainText('Erreur');
+  await page.getByTestId('messages-read').click();
   await expect(page.getByTestId('tail-stats')).toContainText('lus', { timeout: 10_000 });
-  await expect(page.getByTestId('tail-ended')).toHaveCount(0);
-  await page.getByTestId('tail-toggle').click();
+  await expect(top).not.toContainText('Le masquage a changé');
+  await page.getByTestId('messages-read').click();
   await restore(sup);
   await sup.context().close();
 });
@@ -825,7 +855,7 @@ test('an import that weakens the masking is listed after its try, and applied on
   await open(page, '?view=exchange');
   const before = (await overview(page)).saved;
   const { text } = await exemptWeaker(page);
-  await page.getByTestId('settings-import-text').fill(text);
+  await (await importText(page)).fill(text);
   await page.getByRole('button', { name: 'Essayer sans rien enregistrer' }).click();
   await expect(page.getByTestId('settings-valid')).toBeVisible();
   await expect(page.getByTestId('settings-weaker')).toContainText('user nobody-e2e');
@@ -987,7 +1017,7 @@ test('an import of a new address and the file of a secret is tried, and applied 
   const before = (await overview(page)).saved;
 
   await open(page, '?view=exchange');
-  await page.getByTestId('settings-import-text').fill(evil.text);
+  await (await importText(page)).fill(evil.text);
   await page.getByRole('button', { name: 'Essayer sans rien enregistrer' }).click();
   const preview = page.getByTestId('settings-preview');
   await expect(preview.locator('[data-weaker="secret_file_new"]')).toContainText('clusters[e2e-evil].sasl.password_file');
@@ -1088,7 +1118,9 @@ test('a narrow screen, a very long comment and the dark theme: nothing of the se
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   // The dark theme is taken from the system: the panes are dark, with the colours of the tokens.
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
-  const bg = await page.locator('main .pane').first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  const bg = await page.getByTestId('settings-card').evaluate((e) => getComputedStyle(e).backgroundColor);
+  // A colour of its own: a card with none would read as black.
+  expect(bg).not.toBe('rgba(0, 0, 0, 0)');
   const [r, g, b] = bg.match(/\d+/g)!.map(Number);
   expect(r + g + b).toBeLessThan(200);
   await restore(page);

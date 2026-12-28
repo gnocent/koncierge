@@ -139,6 +139,55 @@ paths:
                   stale: {type: boolean, description: "The capture is older than five minutes at the end of the period (now when `to` is not given): what is shown may have changed."}
                   mixed_since: {type: integer, format: int64, description: "Unix ms when the brokers began to run a mix of versions (two lines, or two known fixes, among the brokers that run), by the rule of the alert brokers_versions_mixed, over 30 days before the period at least. Left out when there is no mix."}
                   mixed_at_least: {type: boolean, description: "No moment without the mix is known: `mixed_since` is the first date read, not the date the mix began."}
+                  climb:
+                    type: object
+                    description: "Where the move of the brokers from a version to another stands, read over 30 days. Absent without a declared upgrade, two known versions, or finalised metadata below the brokers' line."
+                    required: [state, to, unit]
+                    properties:
+                      state: {type: string, enum: [going, to_finalize]}
+                      from: {type: string, description: "The version left; absent when not known."}
+                      to: {type: string, description: "The declared version, else the newest that two brokers run; a line (4.0) or a fix (4.0.1)."}
+                      since: {type: integer, format: int64, description: "Unix ms: the start of the declared operation, else mixed_since, else (all arrived) the first stop before a broker reached `to`. Absent when not known."}
+                      declared: {type: object, description: "The upgrade declared and in progress.", properties: {id: {type: integer}, by: {type: string}, at: {type: integer, format: int64}, unit: {type: string}, version: {type: string}}}
+                      unit: {type: string, enum: [broker, machine, rack], description: "What is restarted at once: that of the declaration, else the broker."}
+                      done: {type: array, description: "Brokers on `to`.", items: {$ref: "#/components/schemas/ClimbBroker"}}
+                      left: {type: array, description: "Brokers on an older version.", items: {$ref: "#/components/schemas/ClimbBroker"}}
+                      "off": {type: array, description: "Brokers outside the plan: newer than `to`, or on a line below that of `from` (then in `left` too).", items: {$ref: "#/components/schemas/ClimbBroker"}}
+                      unread: {type: array, description: "Brokers whose version was never read.", items: {type: integer, format: int32}}
+                      down: {type: array, description: "Brokers stopped now, none of them in `done`: the state stays `going` and nothing can be finalised. Absent when all run.", items: {type: integer, format: int32}}
+                      patch_unread: {type: integer, description: "Brokers counted done on their line alone, their fix not read."}
+                      order: {type: array, description: "The units left, in the order proposed. Absent at a past date.", items: {type: string}}
+                      every_ms: {type: integer, format: int64, description: "Median time between two units coming back. Absent with fewer than two, and at a past date."}
+                      end: {type: integer, format: int64, description: "Unix ms of the estimated end, from the declared operation as it is followed. Absent when it cannot be told, and at a past date."}
+                      earliest: {type: boolean, description: "`end` is the soonest possible: no check or no gap between units seen yet. Absent otherwise."}
+                      next:
+                        type: object
+                        description: "The unit to stop next, with the answer of restart-ready?others=true. Absent at a past date."
+                        properties:
+                          unit: {type: string}
+                          brokers: {type: array, items: {type: integer, format: int32}}
+                          ready: {type: object}
+                          others: {type: array, items: {type: object}}
+                  finalized:
+                    type: object
+                    description: "The finalised line of the metadata. Absent when not read, and at a past date."
+                    properties:
+                      line: {type: string}
+                      level_name: {type: string, description: "The metadata.version, such as 3.9-IV0."}
+                      can: {type: string, description: "The line that can be finalised: the oldest of the brokers. Absent when a broker is not read or it is not newer."}
+                  opens: {type: array, description: "What finalising on `finalized.can` opens, by the documentation of Kafka.", items: {type: object, properties: {id: {type: string}, url: {type: string}}}}
+                  back: {type: boolean, description: "Whether the metadata can go back once finalised on `finalized.can`; absent when the documentation does not say."}
+                  nexts:
+                    type: array
+                    description: "The lines of Kafka that can be reached in one step, oldest first."
+                    items:
+                      type: object
+                      properties:
+                        line: {type: string}
+                        brings: {type: array, items: {type: object, properties: {id: {type: string}, url: {type: string}}}}
+                        latest: {type: boolean}
+                        url: {type: string}
+                  nexts_why: {type: string, enum: [zookeeper, too_old, unread], description: "Why no line is listed; absent on the latest line."}
                   from: {type: integer, format: int64}
                   to: {type: integer, format: int64}
                   brokers:
@@ -195,6 +244,9 @@ paths:
         - {name: broker, in: query, description: A broker id., schema: {type: string}}
         - {name: machine, in: query, description: A machine name., schema: {type: string}}
         - {name: rack, in: query, description: A rack name., schema: {type: string}}
+        - {name: others, in: query, description: "`true` adds `others`, the brokers that share partitions with the unit.", schema: {type: boolean}}
+        - {name: topics, in: query, description: "`true` adds `topics`, what the stop does to each topic the unit holds.", schema: {type: boolean}}
+        - {name: wider, in: query, description: "`true` adds `machine` and `rack`, the units the one asked is part of.", schema: {type: boolean}}
       responses:
         "200":
           description: The unit and its verdict.
@@ -214,7 +266,7 @@ paths:
                     properties:
                       verdict: {type: string, enum: [yes, yes_but, wait, "no", unknown]}
                       reasons: {type: array, items: {type: string}}
-                      quorum: {type: string, enum: [kept, lost, not_applicable]}
+                      quorum: {type: string, enum: [kept, lost, unknown, not_applicable], description: "`unknown`: voters that run nobody knows where decide, for the stop of a machine or of a rack, or the quorum of a KRaft cluster is not read and the unit may hold controllers (a machine, a rack, a broker whose roles are not read); the verdict is then never `yes`."}
                       counts:
                         type: object
                         properties:
@@ -223,6 +275,7 @@ paths:
                           offline: {type: integer}
                           under_min: {type: integer}
                           acks_all_refused: {type: integer}
+                          at_mercy: {type: integer, description: "Partitions that have, or would be left with, a single replica in sync (factor above one): reason `at_mercy`, never `yes`."}
                           acks_all_topics: {type: integer}
                           already: {type: integer}
                           out_of_isr: {type: integer}
@@ -231,6 +284,101 @@ paths:
                           leaders: {type: integer}
                           group_coordinators: {type: integer}
                           txn_coordinators: {type: integer}
+                  quorum:
+                    type: object
+                    description: The metadata quorum once the unit is stopped; absent when not read (or ZooKeeper).
+                    required: [voters, left, need]
+                    properties:
+                      voters: {type: array, items: {type: integer, format: int32}}
+                      left: {type: array, items: {type: integer, format: int32}, description: "Voters neither in the unit, stopped nor silent."}
+                      unknown: {type: array, items: {type: integer, format: int32}, description: "For a machine or a rack, voters nobody knows where they run; not in `left`."}
+                      need: {type: integer, description: The majority.}
+                      kept: {type: boolean, description: A majority is left; absent when the unknown voters decide.}
+                      leader: {type: integer, format: int32, description: The active controller; absent when there is none.}
+                  last: {type: boolean, description: "The active controller is in the unit, so it goes last; absent without `quorum`."}
+                  stopped:
+                    type: array
+                    description: The brokers outside the unit that are down.
+                    items:
+                      type: object
+                      required: [broker]
+                      properties:
+                        broker: {type: integer, format: int32}
+                        since: {type: integer, format: int64, description: "Unix ms; absent when no event dates it."}
+                  late:
+                    type: array
+                    description: The running brokers outside the unit whose copies of partitions the unit holds are out of the ISR.
+                    items:
+                      type: object
+                      required: [broker, partitions, first]
+                      properties:
+                        broker: {type: integer, format: int32}
+                        partitions: {type: integer, description: Its late copies.}
+                        first: {type: string, description: "One of them, topic/partition."}
+                        since: {type: integer, format: int64, description: "Oldest exit from the ISR, Unix ms; absent when not dated."}
+                        missing_bytes: {type: integer, format: int64, description: "Estimate, bytes; absent unless every size was read."}
+                        end_ms: {type: integer, format: int64, description: "Estimated date the copies are back, Unix ms; absent when a size is not read or a copy does not catch up."}
+                  margin:
+                    type: object
+                    description: The partition of the unit closest to its minimum once it is stopped; absent when there is none or a minimum is not read.
+                    required: [left, min, factor]
+                    properties:
+                      left: {type: integer, description: Replicas left in its ISR.}
+                      min: {type: integer, description: Its min.insync.replicas.}
+                      factor: {type: integer, description: Its replication factor.}
+                  groups: {type: integer, description: "Consumer groups that read a partition the unit leads or that it coordinates; absent without offsets."}
+                  unread: {type: integer, format: int64, description: "Records they have not read on those partitions; absent without offsets or when a lag is not known."}
+                  machine:
+                    type: object
+                    description: "Only with `wider=true`, the machine that holds the whole unit."
+                    required: [brokers, state]
+                    properties:
+                      brokers: {type: array, items: {type: integer, format: int32}}
+                      state: {type: string, enum: [yes, yes_but, wait, "no", unknown], description: The verdict for stopping it.}
+                      last: {type: boolean, description: The active controller is in it; absent when the quorum is not read.}
+                  rack:
+                    type: object
+                    description: "Only with `wider=true`, the rack that holds the whole unit."
+                    required: [brokers, state]
+                    properties:
+                      brokers: {type: array, items: {type: integer, format: int32}}
+                      state: {type: string, enum: [yes, yes_but, wait, "no", unknown], description: The verdict for stopping it.}
+                      last: {type: boolean, description: The active controller is in it; absent when the quorum is not read.}
+                  others:
+                    type: array
+                    description: Only with `others=true`. The brokers outside the unit that hold a copy of a partition the unit holds, by id.
+                    items:
+                      type: object
+                      required: [broker, copies, late, takes]
+                      properties:
+                        broker: {type: integer, format: int32}
+                        copies: {type: integer, description: Partitions shared with the unit.}
+                        late: {type: integer, description: "Of those, the ones where this broker's copy is not in the ISR."}
+                        takes: {type: integer, description: "Partitions led by the unit whose leadership this broker takes over once the unit is stopped."}
+                  topics:
+                    type: array
+                    description: "Only with `topics=true`. The topics with a replica on the unit, 50 at most: the ones with the most leaders to elect first, then the most partitions here."
+                    items:
+                      type: object
+                      required: [topic, here, leaders, takers]
+                      properties:
+                        topic: {type: string}
+                        here: {type: integer, description: Partitions with a replica on the unit.}
+                        leaders: {type: integer, description: "Of those, the ones the unit leads."}
+                        takers: {type: array, items: {type: integer, format: int32}, description: "The brokers that take these leaderships over; empty when nobody can."}
+                        under_min: {type: integer, description: "Of `here`, the partitions that refuse writes or are offline once the unit is stopped; absent when min.insync.replicas is not read."}
+                        groups:
+                          type: array
+                          description: "Consumer groups that read a partition the unit leads, 20 at most, the most unread first; on `__consumer_offsets`, also those the unit coordinates. Absent without offsets."
+                          items:
+                            type: object
+                            required: [id]
+                            properties:
+                              id: {type: string}
+                              unread: {type: integer, format: int64, description: "Records not read on those partitions; absent when a lag is not known, or for a group only coordinated."}
+                              coordinated: {type: boolean, description: The unit coordinates the group.}
+                        groups_more: {type: integer, description: "Groups past the bound; absent when none."}
+                  topics_more: {type: integer, description: "Topics past the bound; absent when none."}
         "400":
           $ref: "#/components/responses/Error"
         "404":
@@ -282,6 +430,29 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/operations/live:
+    get:
+      summary: The work in progress, in one read
+      description: >-
+        Everything the screen of the work in progress shows: the operation in progress (else the next programmed one), its forecast, what each stop troubles, the latest measure, the course since the stop, the alerts held back, the restarts nobody declared, and the other works. Times to come are estimates. Answered from the collection and the base: nothing is read from the cluster.
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: The work in progress.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationsLive"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/operations/current:
     get:
@@ -518,6 +689,434 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/chronicle/lanes:
+    get:
+      summary: The events of a period, by column, kind and level
+      description: >-
+        Every event of the period, with no bound, counted by column of `step_ms` ms. What the collection says of itself (holes, failed captures) is not counted in the lines: `events.holes` counts it apart. The level of an event is the worst of its severity and of that of the alert that it opened within ten minutes, even closed; `expected` is a warn or severe event that an operation expected. `partial` says that a bound cut what the levels were worked out from. Kept one minute by cluster, period, filters and right.
+      tags: [annotations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: from
+          in: query
+          description: Start of the period (24 h before `to` when absent).
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          description: End of the period, excluded (now, to the minute, when absent).
+          schema: {type: string, format: date-time}
+        - name: moment
+          in: query
+          description: The date of the cause wanted (the nearest within 15 min, else its window without a cause). Not read with `focus_from`.
+          schema: {type: string, format: date-time}
+        - name: focus_from
+          in: query
+          description: Start of a frame cut in columns of its own, given with `focus_to`. Ignored when the frame takes more than 40 % of the period.
+          schema: {type: string, format: date-time}
+        - name: focus_to
+          in: query
+          description: End of the frame, excluded.
+          schema: {type: string, format: date-time}
+        - name: cols
+          in: query
+          description: Columns of the period at most.
+          schema: {type: integer, minimum: 60, maximum: 240, default: 240}
+        - name: types
+          in: query
+          description: Event types kept, separated by commas.
+          schema: {type: string}
+        - name: subject
+          in: query
+          description: An object, with its partitions when it is a topic.
+          schema: {type: string}
+        - name: q
+          in: query
+          description: A part of the object.
+          schema: {type: string}
+        - name: sev
+          in: query
+          description: Levels kept, separated by commas, among `severe`, `warn`, `info` and `expected`. The counts by level ignore it.
+          schema: {type: string}
+      responses:
+        "200":
+          description: The lanes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, step_ms, events, gaps, alerts, operations, notes]
+                properties:
+                  from: {type: integer, format: int64, description: "Start of the period, epoch ms; the first column starts there."}
+                  to: {type: integer, format: int64, description: "End of the period, epoch ms."}
+                  step_ms: {type: integer, format: int64, description: Width of a column, ms.}
+                  partial: {type: boolean, description: Absent when nothing was cut.}
+                  focus:
+                    type: object
+                    description: The frame (that of `focus_from` and `focus_to`, else the window of `moment`), cut in 160 columns at most. Absent without either, or when the frame takes more than 40 % of the period.
+                    required: [from, to, step_ms]
+                    properties:
+                      from: {type: integer, format: int64, description: Epoch ms.}
+                      to: {type: integer, format: int64, description: "Epoch ms, excluded."}
+                      step_ms: {type: integer, format: int64, description: "Width of a column of the frame, ms."}
+                  partitions_from: {type: integer, format: int64, description: "Epoch ms before which the events told for one partition are not kept. Absent when all is kept."}
+                  gestures:
+                    type: object
+                    description: The journal of the cluster over the period, for its operators only; absent for anyone else, whose journal is not read. `q` and `subject` filter it (text of the entry, target), `types` and `sev` do not.
+                    required: [total, natures, cells, items]
+                    properties:
+                      total: {type: integer, description: Entries of the period.}
+                      natures: {type: object, additionalProperties: {type: integer}, description: "Entries by nature (`gesture`, `read`, `denied`)."}
+                      cells:
+                        type: array
+                        description: "Columns outside the frame that hold entries, as `[epoch ms, entries, failed, denied]`."
+                        items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}
+                      inner:
+                        type: array
+                        description: The same within the frame. Absent without a frame or entries in it.
+                        items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}
+                      items:
+                        type: array
+                        description: "200 at most, oldest first: refusals and failures are kept first, then what the frame holds, then the newest."
+                        items:
+                          type: object
+                          required: [id, ts, actor, action, nature]
+                          properties:
+                            id: {type: integer, format: int64, description: Id of the entry in the journal.}
+                            ts: {type: integer, format: int64, description: Epoch ms.}
+                            actor: {type: string}
+                            action: {type: string}
+                            leaders: {type: string, enum: [balance, away], description: "Which election of leaders the entry was: `balance` (it reordered first) or `away` (a removal from brokers). Absent: the preferred ones, or another action."}
+                            target: {type: string, description: Without the cluster.}
+                            nature: {type: string, enum: [gesture, read, denied]}
+                            failed: {type: boolean, description: An action that failed or was done in part. Absent otherwise.}
+                  notes:
+                    type: array
+                    description: Annotations of the cluster that touch the period, oldest first, for anyone who reads the cluster.
+                    items:
+                      type: object
+                      required: [id, nature, scope, from, text, author]
+                      properties:
+                        id: {type: integer, format: int64}
+                        cluster: {type: string}
+                        nature: {type: string}
+                        scope: {type: string}
+                        name: {type: string}
+                        from: {type: integer, format: int64, description: Epoch ms.}
+                        to: {type: integer, format: int64, description: "Epoch ms. Absent: a moment."}
+                        text: {type: string}
+                        ref: {type: string}
+                        author: {type: string}
+                        created: {type: integer, format: int64}
+                        updated: {type: integer, format: int64}
+                  gaps:
+                    type: array
+                    description: Holes of the collection within the period, oldest first, those that touch made one.
+                    items:
+                      type: object
+                      required: [from, to, ongoing]
+                      properties:
+                        from: {type: integer, format: int64, description: Epoch ms.}
+                        to: {type: integer, format: int64, description: Epoch ms.}
+                        ongoing: {type: boolean, description: No capture for more than two rhythms.}
+                        since: {type: integer, format: int64, description: "Epoch ms of the true start of a hole still going on that began before the period. Absent: it began within the period."}
+                  moment:
+                    type: object
+                    description: The worst cause of the period, or that asked by `moment`. Absent when there is none, or with `focus_from`. With `moment` far from any cause, `from`, `to` and the two counts only.
+                    required: [from, to, alerts, still_open]
+                    properties:
+                      from: {type: integer, format: int64, description: Start of its window, epoch ms.}
+                      to: {type: integer, format: int64}
+                      at: {type: integer, format: int64, description: Start of the fault.}
+                      end: {type: integer, format: int64, description: Absent while it is not over.}
+                      kind: {type: string, enum: [brokers, disk, partitions, alert]}
+                      level: {type: string, enum: [severe, warn, info]}
+                      episodes: {type: array, items: {type: integer, format: int64}, description: Root alerts.}
+                      brokers: {type: array, items: {type: integer}}
+                      machine: {type: string}
+                      rack: {type: string}
+                      dir: {type: string}
+                      how: {type: string, description: How the broker left.}
+                      how_by: {type: string, description: "`fetch`: deduced."}
+                      alerts: {type: integer, description: Alerts that follow.}
+                      still_open: {type: integer, description: "Of the roots and the followers."}
+                      taken_by: {type: string}
+                      taken: {type: integer, format: int64}
+                      channels: {type: array, items: {type: string}}
+                      groups: {type: array, items: {type: string}, description: "Consumer groups that moved within 10 min, 20 at most; in time only."}
+                      groups_total: {type: integer, description: How many there are; present when `groups` is cut.}
+                      explained: {type: string, enum: [operation, gesture, none], description: "What stands before the fault, in its window: a declared operation that had started or a job of Koncierge, else a gesture of a person in the journal (operators only, filters ignored; neither alert entries nor what Koncierge writes by itself; a restart that no operation declared explains nothing). `none`: all that the reader may read was read and holds neither. Absent: not looked for, without a fault or when the reading stopped."}
+                      at_least: {type: boolean, description: "True when the events of the moment were cut: `partitions`, `offline` and `leaders` are at least what is said. Absent otherwise."}
+                      partitions: {type: integer, description: "Partitions it touched. This, `offline`, `leaders` and `isr` are absent before `partitions_from`: not kept, not zero."}
+                      offline: {type: integer}
+                      offline_ms: {type: integer, format: int64, description: Longest time a partition was offline.}
+                      leaders: {type: integer, description: Leaders lost by the brokers.}
+                      isr:
+                        type: array
+                        description: "Partitions short of a copy, as `[epoch ms, partitions]`, 150 points at most; those already short before the window are not in it."
+                        items: {type: array, minItems: 2, maxItems: 2, items: {type: integer, format: int64}}
+                  alerts:
+                    type: array
+                    description: Alert episodes that meet the period, oldest first, 500 at most.
+                    items:
+                      type: object
+                      required: [id, alert, kind, severity, object, from]
+                      properties:
+                        id: {type: integer, format: int64}
+                        alert: {type: string}
+                        kind: {type: string}
+                        severity: {type: string}
+                        object: {type: object, properties: {kind: {type: string}, name: {type: string}}}
+                        objects: {type: array, items: {type: string}}
+                        from: {type: integer, format: int64, description: Opened, epoch ms.}
+                        to: {type: integer, format: int64, description: Absent while it goes on.}
+                        notified: {type: integer, format: int64, description: Absent when nothing was sent.}
+                        channels: {type: array, items: {type: string}, description: Channels that received it.}
+                        taken_by: {type: string}
+                        taken: {type: integer, format: int64}
+                        follows:
+                          type: object
+                          description: The root it follows. Absent when it has no cause.
+                          required: [episode, how]
+                          properties:
+                            episode: {type: integer, format: int64}
+                            how: {type: string, enum: [established, time], description: "`time` proves nothing."}
+                  operations:
+                    type: array
+                    description: Declared operations, jobs of Koncierge and restarts seen outside any operation, oldest first.
+                    items:
+                      type: object
+                      required: [id, source, state, from, brokers]
+                      properties:
+                        id: {type: string, description: "`d<id>`, `j<id>` or `s<broker>-<down ms>`."}
+                        source: {type: string, enum: [declared, job, seen]}
+                        kind: {type: string}
+                        state: {type: string}
+                        from: {type: integer, format: int64, description: Epoch ms.}
+                        to: {type: integer, format: int64, description: Absent while it goes on.}
+                        by: {type: string}
+                        brokers: {type: array, items: {type: integer}}
+                        units:
+                          type: array
+                          items:
+                            type: object
+                            required: [unit, state]
+                            properties:
+                              unit: {type: string}
+                              state: {type: string}
+                              down: {type: integer, format: int64}
+                              back: {type: integer, format: int64}
+                              synced: {type: integer, format: int64}
+                  events:
+                    type: object
+                    required: [total, severities, holes, kinds, told]
+                    properties:
+                      total: {type: integer, description: Events kept by the filters.}
+                      objects: {type: integer, description: "Distinct objects (the partitions of a topic count as one) that the events of `total` are about, over the whole period."}
+                      holes:
+                        type: object
+                        description: "The holes of the collection of the period (failed or partial captures, a gap of the metadata log, a stop of the collection), by level, with the same filters as `total`. They are not in `total` nor in `severities` nor in any line; `/events/groups` lists them, so `total` + the sum of `holes` is what the events table holds. A level without hole is absent."
+                        additionalProperties: {type: integer}
+                      severities:
+                        type: object
+                        description: Events by level, whatever `sev`.
+                        additionalProperties: {type: integer}
+                      kinds:
+                        type: array
+                        description: One line by kind (`connect` and `schema` only when the cluster declares them).
+                        items:
+                          type: object
+                          required: [kind, total, cells]
+                          properties:
+                            kind: {type: string, enum: [brokers, partitions, groups, topics, acl, connect, schema]}
+                            total: {type: integer, nullable: true, description: "Null for `partitions` when the whole period is before `partitions_from`."}
+                            cells:
+                              type: array
+                              description: The columns outside the frame that hold something, oldest first, each as `[start epoch ms, events, expected, warn, severe]`; the rest of the events is for information.
+                              items:
+                                type: array
+                                minItems: 5
+                                maxItems: 5
+                                items: {type: integer, format: int64}
+                            inner:
+                              type: array
+                              description: The columns of the frame, as `cells`; absent when there is none.
+                              items:
+                                type: array
+                                minItems: 5
+                                maxItems: 5
+                                items: {type: integer, format: int64}
+                      told:
+                        type: array
+                        description: What stands out outside the frame, six at most, severe before warn then the most numerous; what an operation expected is not in it.
+                        items:
+                          type: object
+                          required: [ts, type, level, subject, count]
+                          properties:
+                            ts: {type: integer, format: int64, description: "Date of the first of them, epoch ms."}
+                            type: {type: string}
+                            level: {type: string, enum: [severe, warn]}
+                            subject: {type: string, description: "The object; the topic for the events told for one partition."}
+                            count: {type: integer, description: Events of this type on this object.}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/chronicle/gestures:
+    get:
+      summary: The gestures of a period, by actor or by object
+      description: >-
+        The entries of the journal of the cluster and the changes seen by the collection that no gesture or job explains, lined up by who did them (`by=actor`, the changes under the key `outside`) or by what they were done to (`by=object`, keys `topics`, `groups`, `brokers`, `alerts`, `access`, `connect`, `schemas`, `koncierge`). Rows with refusals first, then the most numerous. For the operators of the cluster. `partial` says that a bound cut the reading.
+      tags: [annotations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: from
+          in: query
+          description: Start of the period (24 h before `to` when absent).
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          description: End of the period, excluded (now when absent).
+          schema: {type: string, format: date-time}
+        - name: by
+          in: query
+          description: Axis of the rows.
+          schema: {type: string, enum: [actor, object], default: actor}
+        - name: rows
+          in: query
+          description: Rows at most; what is beyond is in `rest`.
+          schema: {type: integer, minimum: 1, maximum: 40, default: 12}
+        - name: cols
+          in: query
+          description: Columns of the period at most.
+          schema: {type: integer, minimum: 60, maximum: 240, default: 240}
+        - name: focus_from
+          in: query
+          description: Start of a frame cut in columns of its own, given with `focus_to`. Ignored when it takes more than 40 % of the period.
+          schema: {type: string, format: date-time}
+        - name: focus_to
+          in: query
+          description: End of the frame, excluded.
+          schema: {type: string, format: date-time}
+        - name: show
+          in: query
+          description: Nature kept, as on the journal.
+          schema: {type: string, enum: [all, actions, reads, changes, denied]}
+        - name: kind
+          in: query
+          description: Families kept, repeated.
+          schema: {type: array, items: {type: string}}
+        - name: actor
+          in: query
+          description: One author, or `unknown` for the changes that no gesture explains.
+          schema: {type: string}
+        - name: object
+          in: query
+          description: One object.
+          schema: {type: string}
+        - name: q
+          in: query
+          description: A text of the entry or of the change.
+          schema: {type: string}
+        - name: via
+          in: query
+          description: Way in of the entries.
+          schema: {type: string, enum: [ui, assistant, platform]}
+      responses:
+        "200":
+          description: The rows.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, step_ms, total, natures, people, rows]
+                properties:
+                  from: {type: integer, format: int64, description: Epoch ms.}
+                  to: {type: integer, format: int64, description: "Epoch ms, excluded."}
+                  step_ms: {type: integer, format: int64, description: "Width of a column, ms."}
+                  focus:
+                    type: object
+                    description: The frame. Absent without one.
+                    properties:
+                      from: {type: integer, format: int64, description: Epoch ms.}
+                      to: {type: integer, format: int64, description: "Epoch ms, excluded."}
+                      step_ms: {type: integer, format: int64, description: ms.}
+                  total: {type: integer, description: Gestures and changes of the period.}
+                  natures: {type: object, additionalProperties: {type: integer}, description: "`gesture`, `read`, `denied`, `failed` (failed or done in part) and `change`; each line in one."}
+                  people: {type: integer, description: "Authors, what is outside Koncierge aside."}
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, total, denied, failed, cells, items]
+                      properties:
+                        key: {type: string, description: "Actor, `outside`, or the object line."}
+                        kind: {type: string, enum: [person, program, outside], description: "By actor only. `program`: a technical account, or a platform access."}
+                        total: {type: integer}
+                        denied: {type: integer}
+                        failed: {type: integer}
+                        cells: {type: array, items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}, description: "Columns outside the frame, as `[epoch ms, entries, failed, denied]`."}
+                        inner: {type: array, items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}, description: The same within the frame. Absent without a frame or entries in it.}
+                        items:
+                          type: array
+                          description: "Oldest first, 40 at most: all when there are 14 or fewer outside the frame, else those of the frame and the refusals."
+                          items:
+                            type: object
+                            required: [id, ts, actor, action, nature]
+                            properties:
+                              id: {type: integer, format: int64, description: "Entry of the journal; 0 for a change."}
+                              change_id: {type: string, description: Set for a change only.}
+                              ts: {type: integer, format: int64, description: Epoch ms.}
+                              actor: {type: string, description: Empty for a change.}
+                              action: {type: string, description: "Action, or type of the event for a change."}
+                              leaders: {type: string, enum: [balance, away], description: "Which election of leaders the entry was: `balance` (it reordered first) or `away` (a removal from brokers). Absent: the preferred ones, or another action."}
+                              target: {type: string, description: Without the cluster.}
+                              nature: {type: string, enum: [gesture, read, denied, failed, change]}
+                              failed: {type: boolean}
+                  rest:
+                    type: object
+                    description: The rows beyond `rows`, counted together. Absent when there is none.
+                    properties:
+                      rows: {type: integer}
+                      total: {type: integer}
+                      denied: {type: integer}
+                      failed: {type: integer}
+                      cells: {type: array, items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}}
+                      inner: {type: array, items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}}
+                  missing: {type: array, items: {type: string}, description: Clusters whose changes could not be read.}
+                  partial: {type: boolean, description: Absent when nothing was cut.}
+  /api/v1/clusters/{id}/chronicle/gestures/{entry}:
+    get:
+      summary: One gesture of the journal and what it did
+      description: >-
+        For the operators of the cluster. What the gesture changed, before and after (secrets hidden), the events that answer it and the alerts on the leaders that closed after it. A refusal or a failure has its result only. Nothing is tied by the hour alone.
+      tags: [annotations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: entry
+          in: path
+          required: true
+          description: Number of the entry of the journal.
+          schema: {type: integer, format: int64}
+      responses:
+        "200":
+          description: The gesture.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GestureDetail"}
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/chronicle:
     get:
       summary: What happened around an object
@@ -667,6 +1266,12 @@ components:
         start: {type: integer, format: int64, description: "Unix ms; absent or 0 is now, at most 30 days ahead."}
         hours: {type: integer, minimum: 1, maximum: 12, description: Duration of the window.}
         note: {type: string, description: At most 500 characters.}
+        version: {type: string, description: "For a version_upgrade alone: the version it goes to (4.0 or 4.0.1), kept in `scope`; absent when not declared."}
+    ClimbBroker:
+      type: object
+      properties:
+        broker: {type: integer, format: int32}
+        version: {type: string}
     OperationDeclared:
       type: object
       properties:
@@ -688,6 +1293,7 @@ components:
         early: {type: boolean, description: Went down while the advice was to wait.}
         checks: {type: object, description: "The check after the restart: a verdict (`same`, `not_worse`, `wait`, `worse`) and its points (`isr`, `leaders`, `config`, `peers`, `agents`, `cluster`)."}
         marked_by: {type: string}
+        marked_at: {type: integer, description: "When the unit was marked done (Unix ms); absent on a marked unit when that date is unknown."}
     Operation:
       type: object
       properties:
@@ -709,14 +1315,19 @@ components:
         state: {type: string, enum: [programmed, active, ended]}
         units: {type: object, additionalProperties: {type: integer}, description: The units by state.}
         reported: {type: boolean}
+        held: {type: integer, description: "Of the list only: alerts held back that lasted long enough to go out; absent when neither a report nor the follow-up says it."}
+        not_preferred: {type: integer, description: "Of the list only: partitions led by another replica than their preferred one, at the end or at the latest capture, those that wait for their preferred replica included (`not_preferred_waiting`); absent when not known."}
+        not_preferred_waiting: {type: integer, description: "Of the list only: of `not_preferred`, the partitions whose preferred replica is not in the ISR, so that no election gives them the lead yet; absent when none or not known."}
+        restarts: {type: integer, description: "Of the list only: restarts seen of the units; absent when not known."}
     OperationList:
       type: object
       properties:
         operations: {type: array, items: {$ref: "#/components/schemas/Operation"}}
         jobs: {type: array, items: {type: object}, description: The jobs of moves of Koncierge in the period.}
-        outside: {type: array, items: {type: object, properties: {from: {type: integer, format: int64}, to: {type: integer, format: int64}, count: {type: integer}}}}
+        outside: {type: array, description: Stretches of changes of replicas that no job of Koncierge explains., items: {type: object, properties: {from: {type: integer, format: int64}, to: {type: integer, format: int64}, count: {type: integer, description: Changes of replicas.}, partitions: {type: integer, description: "Distinct partitions that changed, at most count."}}}}
+        outside_partitions: {type: integer, description: "Distinct partitions whose replicas changed outside Koncierge over the whole period, each counted once even when it is in several bars of `outside` (their `partitions` add up to more); 0 with `outside=0` or when the history could not be read (see `outside_missing`)."}
         outside_missing: {type: boolean, description: The history of the cluster could not be read, so the absence of a bar outside Koncierge says nothing.}
-        jobs_more: {type: boolean, description: Only the last 50 jobs are listed and the oldest listed starts after the period began; older ones may exist.}
+        jobs_more: {type: boolean, description: "The jobs of the period reached the 200 that are read at most, the latest first; older ones of the period may be missing."}
         seen:
           type: array
           description: The restarts of brokers that no operation declared, in groups (a machine, a rolling restart nobody declared), earliest first. Each restart says its state (down, catching_up, checked, worse, no_before, unsettled, or journal for one only the journal of the metadata says, with no check). Never said to be a restart made by someone.
@@ -730,7 +1341,7 @@ components:
         state: {type: string}
         units: {type: array, items: {$ref: "#/components/schemas/OperationUnit"}}
         defs: {type: array, items: {type: object}}
-        advice: {type: object}
+        advice: {type: object, description: "In `candidates`, a unit is not `safe` when it would take the metadata quorum under its majority, or when `at_mercy` partitions of it have, or would be left with, a single replica in sync; `unknown` (absent: false) says that nothing refuses it but the minimum of a topic it holds, or the metadata quorum that brokers vote in, is not read; `quorum_unplaced` (absent: false) says that a `safe` unit is safe with a reserve: controllers that decide the quorum run nobody knows where, or a quorum not read may hide them."}
         within: {type: array, items: {type: string}}
         beyond: {type: array, items: {type: string}}
         expected: {type: array, items: {type: object}}
@@ -738,6 +1349,102 @@ components:
         report: {type: object, description: "What the operation says of itself once ended; `linked` lists the alerts linked to a root that were held back with it (episode references: id, alert, kind, subject, from, to)."}
         around:
           $ref: "#/components/schemas/Around"
+        course:
+          description: "Of `/operations/{operation}` only: from the start of the operation to now, or to its end; absent when not started or when the history of that window is not kept."
+          allOf:
+            - $ref: "#/components/schemas/OperationCourse"
+        held: {type: array, description: "Of `/operations/{operation}` only: alerts held back by the operation that lasted long enough to go out; absent when none.", items: {type: object, properties: {id: {type: string}, kind: {type: string}, unit: {type: array, items: {type: string}}, from: {type: integer, format: int64}, to: {type: integer, format: int64}, root: {type: string}}}}
+        forecast:
+          description: "Of `/operations/{operation}` only, programmed or in progress; absent when nothing can be told."
+          allOf:
+            - $ref: "#/components/schemas/OperationForecast"
+    OperationsLive:
+      type: object
+      required: [every_ms, ended]
+      properties:
+        at: {type: integer, format: int64, description: "Date of the latest capture, Unix ms; absent with no capture."}
+        every_ms: {type: integer, format: int64, description: Interval of the captures in force, ms.}
+        stale: {type: boolean, description: "No capture for three intervals: the dates say nothing of now, and nothing is forecast."}
+        operation:
+          description: "The operation in progress, else the next programmed one, as `/operations/{operation}` gives it, without `before` nor `expected`; `beyond` lists the units stopped beyond the declared parallelism. Absent when there is neither."
+          allOf:
+            - $ref: "#/components/schemas/OperationDetail"
+        forecast: {$ref: "#/components/schemas/OperationForecast"}
+        impact:
+          type: object
+          description: "By unit of the operation, what its stop troubles; absent with no capture."
+          additionalProperties:
+            type: object
+            properties:
+              missing: {type: object, description: "Partitions with a replica on the unit (`of`) and, of them, those whose replica is not in the ISR (`left`).", properties: {left: {type: integer}, of: {type: integer}}}
+              leaders: {type: integer, description: "Leaders of the unit before the operation; those of today for a unit to come."}
+        ahead: {type: array, description: "Partitions under replicated to come, as [at (Unix ms), partitions]; absent with no forecast.", items: {type: array, items: {type: integer, format: int64}}}
+        now:
+          type: object
+          description: Measured at the latest capture, over the whole cluster; absent with no capture.
+          properties:
+            under_replicated: {type: integer}
+            under_min_isr: {type: integer}
+            offline: {type: integer}
+            leaders_away: {type: integer, description: "Leaders the brokers of the operation in progress have less than before it; absent with no state before."}
+            copies: {type: object, description: "Replicas in the ISR (`left`) out of the factor (`of`); given only when every partition under replicated has the same.", properties: {left: {type: integer}, of: {type: integer}}}
+        course:
+          description: "Since the start of the operation, else since the first departure nobody declared, over the whole cluster; absent with no capture in the window."
+          allOf:
+            - $ref: "#/components/schemas/OperationCourse"
+        held: {type: array, description: "Alerts held back by the operation that lasted long enough to go out; empty when none, absent when not read (no operation in progress, or no capture followed yet).", items: {type: object, properties: {id: {type: string}, kind: {type: string}, unit: {type: array, items: {type: string}}, from: {type: integer, format: int64}, to: {type: integer, format: int64}, root: {type: string}}}}
+        seen_open:
+          type: array
+          description: "Groups of restarts nobody declared, seen in the last 24 h, with a broker still away or with copies out of the ISR, whatever the `state` of its restart (`unsettled` or `no_before` too); during an operation, those of brokers outside its scope."
+          items:
+            type: object
+            properties:
+              from: {type: integer, format: int64, description: First departure.}
+              to: {type: integer, format: int64, description: "Last return; absent while one is away."}
+              restarts: {type: array, description: "As in `seen` of the list.", items: {type: object}}
+              alerts: {type: object, description: "Alerts of these brokers: `sent`, `open`, and `episode`, the worst one (absent: none).", properties: {sent: {type: integer}, open: {type: integer}, episode: {type: integer, format: int64}}}
+              usual_ms: {type: integer, format: int64, description: "Usual duration of a stop; absent: not known."}
+        work:
+          type: array
+          description: "The job of Koncierge, the reassignments started elsewhere, and the leaders still taken off brokers."
+          items:
+            type: object
+            properties:
+              kind: {type: string}
+              job: {type: integer, format: int64}
+              external: {type: boolean}
+              brokers: {type: array, items: {type: integer, format: int32}}
+              from: {type: integer, format: int64, description: "When the job was made; for an `external` reassignment, when its oldest move was first seen (as `since_ms` of `/moves/outside`), absent when not known."}
+              done: {type: integer}
+              of: {type: integer, description: Partitions; for elections alone, the elections.}
+              failed: {type: integer}
+              percent: {type: integer}
+              eta_state: {type: string, description: "For an `external` reassignment, the state of the estimate of `/moves/outside`."}
+              end_ms: {type: integer, format: int64, description: "Absent: not estimable. The same end as `/moves/outside` for an `external` reassignment."}
+              ready: {type: integer, description: Leaders taken off that can be given back now.}
+              not_ready: {type: integer}
+              blocked: {type: object, description: "A job in pause; `since` is its last change, the pause may be older.", properties: {since: {type: integer, format: int64}, reason: {type: string}, detail: {type: object}}}
+        next: {type: array, description: "Programmed operations, the nearest first, 12 at most.", items: {$ref: "#/components/schemas/Operation"}}
+        ended: {type: integer, description: Operations that ran and ended in the last 15 days.}
+    OperationForecast:
+      type: object
+      description: "Estimate of what is to come; absent when nothing can be told."
+      properties:
+        units: {type: array, description: "By unit, the times still to come only (Unix ms); a batch stopped together has the same `down`.", items: {type: object, properties: {unit: {type: string}, down: {type: integer, format: int64}, back: {type: integer, format: int64}, synced: {type: integer, format: int64}, checked: {type: integer, format: int64}}}}
+        end_ms: {type: integer, format: int64, description: "Estimated end; absent: not known."}
+        earliest: {type: boolean, description: "No check or no gap between units seen yet: the times are the soonest possible."}
+        late: {type: object, description: "A unit stopped for more than twice what is usual.", properties: {unit: {type: string}, since: {type: integer, format: int64, description: Its latest departure.}, usual_ms: {type: integer, format: int64}, alert_at: {type: integer, format: int64, description: "When the alert of its loss goes out (Unix ms): after three times the usual duration, ten minutes at least. Absent once that time has passed, or when a running silence covers the alert, or when the alert is not expected (the stop puts partitions offline or under their minimum, or the unit is beyond the parallelism)."}, released_at: {type: integer, format: int64, description: "Since when (Unix ms) the alert that was expected is no longer held back, while no sending of it is known. Absent otherwise, and while a running silence covers the alert."}, alert_episode: {type: integer, format: int64, description: "The episode of the loss of this unit; absent: none kept yet."}, notified_at: {type: integer, format: int64, description: "When the start of that alert was sent or queued on a channel (Unix ms); for a loss still open, it may precede the stop. Absent: no sending is known (no channel, all of them filtering it out), never that it was sent."}}}
+        from: {type: string, enum: [observed, usual], description: Where the durations come from.}
+    OperationCourse:
+      type: object
+      description: "Over the whole cluster; absent when no capture of the window is kept."
+      properties:
+        step_ms: {type: integer, format: int64}
+        points: {type: array, description: "[at, under_replicated, under_min_isr, offline], the worst of each step.", items: {type: array, items: {type: integer, format: int64}}}
+        leaders: {type: array, description: "[at, leaders away], in steps.", items: {type: array, items: {type: integer, format: int64}}}
+        before: {type: integer, description: Partitions under replicated at the last capture read before the window; absent when there is none.}
+        most: {type: integer, description: "Most partitions under replicated; absent: nothing measured."}
+        gaps: {type: array, description: "[from, to] with nothing measured.", items: {type: array, items: {type: integer, format: int64}}}
     AroundLine:
       type: object
       description: One thing that happened near the operation (a type of event, or restarted, left_not_back, joined_alone, log_dirs, the same preceded by outside_ for brokers outside the perimeter).
@@ -775,7 +1482,11 @@ components:
         structural: {type: array, items: {type: object}}
         safe: {type: boolean}
         before: {type: object}
-        usual_ms: {type: integer, format: int64}
+        usual_ms: {type: integer, format: int64, description: "Usual time from the stop of a unit to its replicas back in the ISR, from the clean stops of the journal; 0: not known."}
+        forecast:
+          description: "Times the units would have, from the start asked; absent when nothing can be told."
+          allOf:
+            - $ref: "#/components/schemas/OperationForecast"
         overlap: {$ref: "#/components/schemas/Operation"}
         from: {type: integer, format: int64}
         to: {type: integer, format: int64}
@@ -806,7 +1517,8 @@ components:
               actor: {type: string, description: The author of the gesture tied to the change (the journal), for an operator only.}
               week: {type: string, description: The week of the file of the event; with `ref`, it names the event (an id is unique only in its week).}
               details: {type: object, description: Old and new values of the event, without the entry of the audit trail for a reader.}
-              author: {type: string, description: The author that the event carries itself.}
+              author: {type: string, description: "The author that the event carries itself, who wrote the annotation, who declared the operation or asked for the reassignment (job); absent when not known."}
+              text: {type: string, description: "What the annotation says (500 characters at most); absent for any other source, or when it says nothing."}
               key: {type: string, description: "Unique in the whole window, the week included (`source:week:ref`): the key of a list."}
               covers: {type: string, description: "For an ACL that covers the object (`acl_added`, `acl_removed`), carried on the line of the object (relation `self`): what it covers, e.g. `topic bill* (prefixed)`."}
               ongoing: {type: boolean, description: "An alert, an operation or a job that has not ended: `ts` is the end of the window read, not its end."}

@@ -105,7 +105,7 @@ func TestTheShareGroupsOfKafka4AreJudgedOnTheirLag(t *testing.T) {
 	rows, _, _ := r.kafka4Groups("type=share")
 
 	active := rows["notifications-mail-dispatch"]
-	if verdictOf(active) != "healthy" || active.State != "Stable" || active.Members != 4 || active.Lag == nil {
+	if verdictOf(active) != "slow" || active.State != "Stable" || active.Members != 4 || active.Lag == nil {
 		t.Errorf("notifications-mail-dispatch: %+v", active)
 	}
 	stopped := rows["paiements-relances-batch"]

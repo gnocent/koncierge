@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { act, login } from './helpers';
 
 // The unfolded message: copy, metadata, the whole bytes,
@@ -35,13 +35,26 @@ test.beforeEach(async ({ page, context }) => {
 const clip = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 const unfold = async (page: Page, topic: string, offset: number) => {
   await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=0&offset=0`);
-  await page.getByTestId(`message-${offset}`).getByRole('button').first().click();
-  return page.getByTestId(`message-${offset}`);
+  await row(page, offset).click();
+  return chosen(page, offset);
 };
+/** The line of a message in the list, and the column at the right that says the chosen one. */
+const row = (page: Page, offset: number, partition = 0) => page.getByTestId(`message-row-${partition}-${offset}`);
+const chosen = async (page: Page, offset: number) => {
+  const detail = page.getByTestId('message-detail');
+  await expect(detail.getByTestId('message-partition')).toHaveText(`offset ${offset}`);
+  return detail;
+};
+/** « Copier le message » is behind « Copier ▾ »; the raw bytes are behind « Octets ». */
+const copyAll = async (m: Locator) => {
+  await m.getByTestId('copy-menu').click();
+  await m.getByTestId('copy-message').click();
+};
+const rawBytes = (m: Locator) => m.getByRole('button', { name: 'Octets', exact: true });
 
 test('« Copier le message » copies where it is, its headers, its key and its value; « Copier la valeur seule » the value', async ({ page }) => {
   const m = await unfold(page, plain, 0);
-  await m.getByTestId('copy-message').click();
+  await copyAll(m);
   // Three headers: the two typed, and the one that Koncierge adds to what it writes.
   await expect(m.getByTestId('copied-message')).toContainText('Copié : cluster, topic, partition, offset, 3 en-têtes, clé, valeur');
   const copied = JSON.parse(await clip(page));
@@ -53,27 +66,32 @@ test('« Copier le message » copies where it is, its headers, its key and its v
 });
 
 test('the metadata say where the message is, its sizes, its schema, its producer and how its batch was written', async ({ page }) => {
-  await page.goto('/c/atelier/t/orders?tab=messages&partition=2&offset=100');
-  await page.getByTestId('message-100').getByRole('button').first().click();
-  const meta = page.getByTestId('message-100').getByTestId('message-meta');
-  await expect(meta.getByTestId('meta-cluster')).toHaveText('atelier');
-  await expect(meta.getByTestId('meta-spot')).toContainText('orders · 2 · 100');
+  // The list is newest first and draws only the lines in sight: the address names the message.
+  await page.goto('/c/atelier/t/orders?tab=messages&partition=2&offset=100&m=2-100');
+  const meta = page.getByTestId('message-detail');
+  await expect(meta.getByTestId('message-partition')).toHaveText('offset 100');
+  // The cluster and the topic are said by the head of the screen, the partition and the offset by the head of the column.
+  await expect(page.getByTestId('cluster-toggle')).toContainText(/atelier/i);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('orders');
+  await expect(meta.locator('h4')).toHaveText('p2 offset 100');
   await expect(meta.getByTestId('meta-sizes')).toContainText('lot compressé en zstd');
   await expect(meta.getByTestId('meta-sizes')).toContainText('clé');
-  await expect(meta.getByTestId('meta-schema')).toContainText('orders-value');
-  await expect(meta.getByTestId('meta-producer')).toContainText(/^id [\d\s]+ · époque \d$/);
+  await expect(meta.getByTestId('message-schema')).toContainText('orders-value');
+  await expect(meta.getByTestId('meta-producer')).toHaveText(/^\d[\d\s]*, époque \d$/);
   await expect(meta.getByTestId('meta-leader')).toHaveText('2');
-  await expect(meta.getByTestId('meta-written')).toContainText('(heure du producteur)');
+  await expect(meta.getByTestId('meta-sizes')).toContainText('heure du producteur');
 });
 
 test('the whole key is given, with its length', async ({ page }) => {
   const m = await unfold(page, plain, 1);
-  await expect(m.getByTestId('key-chars')).toHaveText('216 caractères, 216 octets');
-  await expect(m.locator('pre.body').nth(1)).toHaveText(LONG);
+  await expect(m.getByTestId('key-chars')).toContainText('216 caractères, 216 octets');
+  // The column cuts it at its width: the whole of it is in the bubble.
+  await expect(m.locator(`dd[title="${LONG}"]`)).toHaveText(LONG);
 });
 
 test('the raw bytes are downloaded whole, as Kafka gave them', async ({ page }) => {
   const m = await unfold(page, plain, 0);
+  await rawBytes(m).click();
   const [download] = await Promise.all([page.waitForEvent('download'), m.getByTestId('raw-download').click()]);
   expect(download.suggestedFilename()).toBe(`${plain}-0-0-value.bin`);
   const path = await download.path();
@@ -82,6 +100,7 @@ test('the raw bytes are downloaded whole, as Kafka gave them', async ({ page }) 
 
 test('the bytes of the key and of a header go by the same route, with part=key and part=header', async ({ page }) => {
   const m = await unfold(page, plain, 0);
+  await rawBytes(m).click();
   await expect(m.getByTestId('raw-download-key')).toHaveAttribute('href', /part=key/);
   await expect(m.getByTestId('raw-download-header-trace-id')).toHaveAttribute('href', /part=header&name=trace-id/);
   const fs = await import('node:fs');
@@ -95,9 +114,11 @@ test('the bytes of the key and of a header go by the same route, with part=key a
 
 test('where a rule hides the topic the copy carries the masked text and the raw bytes are off', async ({ page }) => {
   const m = await unfold(page, mask, 0);
-  await expect(m.getByTestId('raw-download')).toBeDisabled();
-  await expect(m.getByTestId('raw-download-key')).toBeDisabled();
-  await m.getByTestId('copy-message').click();
+  // « Octets » is off, so no link to any bytes is in the column.
+  await expect(rawBytes(m)).toBeDisabled();
+  await expect(m.locator('[data-testid^="raw-download"]')).toHaveCount(0);
+  await expect(m.locator('a[href*="/messages/raw"]')).toHaveCount(0);
+  await copyAll(m);
   const text = await clip(page);
   expect(text).toContain('j•••@example.com');
   expect(text).not.toContain('jane.doe');
@@ -108,8 +129,9 @@ test('where a rule hides the topic the copy carries the masked text and the raw 
 
 test('an exempted account copies the clear message and downloads its bytes', async ({ page }) => {
   const m = await unfold(page, mask, 0);
-  await expect(m.getByTestId('raw-download')).toBeEnabled();
-  await m.getByTestId('copy-message').click();
+  await rawBytes(m).click();
+  await expect(m.getByTestId('raw-download')).toBeVisible();
+  await copyAll(m);
   expect(await clip(page)).toContain('jane.doe@example.com');
 });
 
@@ -121,8 +143,8 @@ test('« Lien vers ce message » is the address that reads around its offset, wi
   for (const secret of ['k-0', 'jane', 'example.com', 'A1', 'where=', 'key=', 'value=']) expect(link).not.toContain(secret);
   // It reads on opening, and the message is the one it is about.
   await page.goto(link);
-  await expect(page.getByTestId('message-0')).toBeVisible();
-  await expect(page.getByTestId('message-next')).toBeVisible();
+  await expect(row(page, 0)).toHaveAttribute('aria-pressed', 'true');
+  await chosen(page, 0);
 });
 
 test('with no account the link is off, and says why and what to use instead (state 6h)', async ({ page }) => {
@@ -135,6 +157,7 @@ test('with no account the link is off, and says why and what to use instead (sta
   await expect(m.getByTestId('link-off')).toContainText('ce lien ne s’ouvre que pour une personne connectée à Koncierge');
   await expect(m.getByTestId('link-off')).toContainText('« Copier le message »');
   // The copy of the message is still there.
+  await m.getByTestId('copy-menu').click();
   await expect(m.getByTestId('copy-message')).toBeEnabled();
 });
 
@@ -144,7 +167,9 @@ test('JSON that is not JSON says where it stops, with the lines around; the char
   await expect(box).toContainText('JSON invalide à la ligne 2, colonne 8 (caractère « , »)');
   await expect(box).toContainText('"x": 1,,');
   await expect(box).toContainText('Partition 0, offset 2');
-  await expect(m.getByTestId('message-mark-unreadable')).toBeVisible();
+  // The list marks its line, and counts it at its foot.
+  await expect(row(page, 2)).toHaveClass(/\bwarn\b/);
+  await expect(page.getByRole('group', { name: 'Messages lus' }).getByText(/JSON cassé\s*1/)).toBeVisible();
 });
 
 test('on a masked value 6c gives the line and the column, and no character, no excerpt', async ({ page }) => {
@@ -270,7 +295,7 @@ test('a forced decoding that the server refuses is said in French, with a way to
   const said = await refused.innerText();
   expect(said).not.toMatch(/masking rule|cannot be forced|value_as_masked/);
   await page.getByTestId('messages-valueas-clear').click();
-  await expect(page.getByTestId('message-0')).toBeVisible();
+  await expect(row(page, 0)).toBeVisible();
   await expect(refused).toHaveCount(0);
   expect(new URL(page.url()).searchParams.has('value_as')).toBe(false);
 });

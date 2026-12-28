@@ -9,11 +9,15 @@
   import FormToggle from './form/FormToggle.svelte';
   import SettingsFormPane from './SettingsFormPane.svelte';
   import SettingsProcedures, { checkProcedures, type Procedure } from './SettingsProcedures.svelte';
+  import DiskAxis from '../pages/settings/DiskAxis.svelte';
+  import Limits from '../pages/settings/Limits.svelte';
+  import { addressOf } from '../pages/settings/facts';
+  import { GROUP } from '../pages/settings/limitsFacts';
   import { clusters } from '../lib/clusters.svelte';
   import { timeOfDay } from '../lib/format';
   import { goDuration } from '../lib/goDuration';
   import { t, tn } from '../lib/i18n';
-  import { enc, href } from '../lib/router.svelte';
+  import { enc, href, router } from '../lib/router.svelte';
   import type { SettingsSection } from '../lib/settings';
   import { formOf } from '../lib/settingsForm.svelte';
 
@@ -146,6 +150,16 @@
   }
   /** The brokers of a cluster that the last reading puts at the objective or over it, the fullest first. */
   const above = (c: (typeof clusters.list)[number], pct: number) => (c.disk_percents ?? []).filter((b) => b.percent >= pct).sort((x, y) => y.percent - x.percent);
+  // The group that the box of the drawing was about opens with the form.
+  const lu = $derived(addressOf(router.query).lu);
+  const asked = (group: string) => !!lu && GROUP[lu as keyof typeof GROUP] === group;
+  /** Back to the drawing: the draft stays. */
+  const draw = () => router.set({ edit: null });
+  // The clusters with their own objective; the others follow the choice made for all.
+  const apart = $derived(clusters.list.filter((c) => own[c.id] !== undefined));
+  const rest = $derived(clusters.list.filter((c) => own[c.id] === undefined));
+  let adding = $state(false);
+
   const futureSummary = $derived(t('settings.form.alerts.futureSummary', { a: a.future_timestamp?.ahead ?? '1h' }));
   const silent = $derived(t('settings.form.alerts.silentSummary', { r: a.producer_silent?.min_rate ?? 1, s: a.producer_silent?.silence ?? '1h' }));
   const MIB = 1 << 20;
@@ -158,7 +172,11 @@
 </script>
 
 <SettingsFormPane {form} {info} {locked} {onchange} {onlost} {onsee}>
+  {#snippet drawing()}
+    <Limits value={form.draft} {info} onopen={(at) => router.set({ lu: at, edit: '1' })} />
+  {/snippet}
   {#snippet fields()}
+    <button type="button" class="back" onclick={draw} data-testid="settings-draw-back">{t('settingsLimits.limits.draw')}</button>
     <FormGroup title={t('settings.form.alerts.delays')} summary={delays} errors={['min_duration', 'saturation_days', 'abandoned_days', 'exclude'].reduce((n, p) => n + form.errorsUnder(p), 0)} open testid="settings-group:delays">
       <div class="two">
         <FormField {form} path="min_duration" label={t('settings.form.alerts.minDuration')} yamlKey="alerts.min_duration" hint={t('settings.form.alerts.minDurationHint')} mono placeholder="2m" />
@@ -175,7 +193,9 @@
         <li>{t('settings.form.alerts.targetProjection')}</li>
       </ul>
       <FormToggle {form} path="disk_target.default" label={t('settings.form.alerts.targetDefault')} yamlKey="alerts.disk_target.default" fallback={85} choices={TARGETS.map((n) => ({ value: n, text: `${n} %` }))} />
-      {#each clusters.list as c (c.id)}
+      <DiskAxis rows={clusters.list.map((c) => ({ id: c.id, name: c.name, dots: c.disk_percents ?? [], own: own[c.id] }))} target={defaultTarget} />
+      {#if !apart.length}<p class="muted small">{t('settingsLimits.limits.apart.none')}</p>{/if}
+      {#each apart as c (c.id)}
         {@const mine = own[c.id] ?? 0}
         {@const pct = mine || defaultTarget}
         {@const over = above(c, pct)}
@@ -203,17 +223,29 @@
           {/if}
         </div>
       {/each}
+      {#if rest.length}
+        <div class="adding">
+          <button type="button" aria-expanded={adding} onclick={() => (adding = !adding)} data-testid="settings-target-add">{t('settingsLimits.limits.apart.add')}</button>
+          {#if adding}
+            <div class="blocks" role="group" aria-label={t('settingsLimits.limits.apart.pick')}>
+              {#each rest as c (c.id)}
+                <button type="button" onclick={() => (pick(c.id, defaultTarget), (adding = false))} data-testid="settings-target-add:{c.id}">{c.name}</button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
     </FormGroup>
-    <FormGroup title={t('settings.form.alerts.silent')} summary={silent} errors={form.errorsUnder('producer_silent')} testid="settings-group:silent">
+    <FormGroup title={t('settings.form.alerts.silent')} summary={silent} errors={form.errorsUnder('producer_silent')} open={asked('silent')} testid="settings-group:silent">
       <div class="two">
         <FormField {form} path="producer_silent.min_rate" label={t('settings.form.alerts.minRate')} yamlKey="alerts.producer_silent.min_rate" hint={t('settings.form.alerts.minRateHint')} type="number" min={0} placeholder="1" />
         <FormField {form} path="producer_silent.silence" label={t('settings.form.alerts.silence')} yamlKey="alerts.producer_silent.silence" hint={t('settings.form.alerts.silenceHint')} mono placeholder="1h" />
       </div>
     </FormGroup>
-    <FormGroup title={t('settings.form.alerts.future')} summary={futureSummary} errors={form.errorsUnder('future_timestamp')} testid="settings-group:future">
+    <FormGroup title={t('settings.form.alerts.future')} summary={futureSummary} errors={form.errorsUnder('future_timestamp')} open={asked('future')} testid="settings-group:future">
       <FormField {form} path="future_timestamp.ahead" label={t('settings.form.alerts.ahead')} yamlKey="alerts.future_timestamp.ahead" hint={t('settings.form.alerts.aheadHint')} mono placeholder="1h" />
     </FormGroup>
-    <FormGroup title={t('settings.form.alerts.split')} summary={split} errors={form.errorsUnder('partitioning')} testid="settings-group:split">
+    <FormGroup title={t('settings.form.alerts.split')} summary={split} errors={form.errorsUnder('partitioning')} open={asked('split')} testid="settings-group:split">
       <p class="muted small">{t('settings.form.alerts.splitHelp')}</p>
       <div class="two">
         <FormField {form} path="partitioning.under_rate" label={t('settings.form.alerts.underRate')} yamlKey="alerts.partitioning.under_rate" hint={t('settings.form.alerts.underRateHint')} type="number" min={0} scale={1048576} placeholder="5" />
@@ -223,13 +255,13 @@
         <FormField {form} path="partitioning.target_rate" label={t('settings.form.alerts.targetRate')} yamlKey="alerts.partitioning.target_rate" hint={t('settings.form.alerts.targetRateHint')} type="number" min={0} scale={1048576} placeholder="2.5" />
       </div>
     </FormGroup>
-    <FormGroup title={t('settings.form.alerts.certs')} summary={certs} errors={form.errorsUnder('certificates')} testid="settings-group:certs">
+    <FormGroup title={t('settings.form.alerts.certs')} summary={certs} errors={form.errorsUnder('certificates')} open={asked('certs')} testid="settings-group:certs">
       <div class="two">
         <FormField {form} path="certificates.warn" label={t('settings.form.alerts.warn')} yamlKey="alerts.certificates.warn" hint={t('settings.form.alerts.spanHint')} mono placeholder="30d" />
         <FormField {form} path="certificates.severe" label={t('settings.form.alerts.severe')} yamlKey="alerts.certificates.severe" mono placeholder="7d" />
       </div>
     </FormGroup>
-    <FormGroup title={t('settings.form.alerts.channels')} summary={channels} errors={form.errorsUnder('webhook') + form.errorsUnder('mail')} testid="settings-group:channels">
+    <FormGroup title={t('settings.form.alerts.channels')} summary={channels} errors={form.errorsUnder('webhook') + form.errorsUnder('mail')} open={asked('channels')} testid="settings-group:channels">
       <FormField {form} path="webhook.url" label={t('settings.form.alerts.webhook')} yamlKey="alerts.webhook.url" hint={t('settings.form.alerts.webhookHint')} mono placeholder="https://" />
       <div class="two">
         <FormField {form} path="mail.addr" label={t('settings.form.alerts.mailAddr')} yamlKey="alerts.mail.addr" hint={t('settings.form.alerts.mailAddrHint')} mono placeholder="smtp.example:587" />
@@ -239,7 +271,7 @@
       </div>
       <FormList {form} path="mail.to" label={t('settings.form.alerts.to')} yamlKey="alerts.mail.to" addLabel={t('settings.form.alerts.addAddress')} mono={false} />
     </FormGroup>
-    <FormGroup title={t('settings.form.alerts.procedures')} summary={procSummary} errors={form.errorsUnder('procedures')} testid="settings-group:procedures">
+    <FormGroup title={t('settings.form.alerts.procedures')} summary={procSummary} errors={form.errorsUnder('procedures')} open={asked('procedures')} testid="settings-group:procedures">
       <SettingsProcedures {form} />
     </FormGroup>
     <p class="muted small" data-testid="settings-alerts-rules-note">
@@ -251,6 +283,15 @@
 </SettingsFormPane>
 
 <style>
+  .back {
+    justify-self: start;
+  }
+  .adding,
+  .blocks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
   .two {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));

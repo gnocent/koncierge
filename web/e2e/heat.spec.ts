@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { prefs } from './frame-helpers';
+import { agePaint } from '../src/lib/groupDraw';
 
 // The heatmaps (v25, point 6): the lag of the partitions that a group has on a topic, hour by hour over 72 hours (page of a
 // group, view History), and the bytes in of the brokers (page of the cluster and of a broker). They run on the simulator:
@@ -18,8 +19,7 @@ interface Grid {
   hours: number;
   partitions: number;
   complete: boolean;
-  thresholds: { warn: number; bad: number } | null;
-  rows: { partition: number; max: number; cells: (number | null)[] }[];
+  rows: { partition: number; max: number; cells: (number | null)[]; behind: (number | null)[] }[];
   rest?: unknown;
 }
 
@@ -41,7 +41,7 @@ async function replayed(page: Page) {
     .poll(
       async () => {
         const g = await grid(page, REPLAY, 'clickstream-agg', 'clickstream');
-        return g.thresholds !== null && (g.rows[0]?.cells ?? []).filter((v) => v !== null).length > 60 && g.at > Date.now() - 120_000;
+        return (g.rows[0]?.cells ?? []).filter((v) => v !== null).length > 60 && (g.rows[0]?.behind ?? []).some((v) => v !== null) && g.at > Date.now() - 120_000;
       },
       { timeout: 200_000, intervals: [2000] },
     )
@@ -49,53 +49,78 @@ async function replayed(page: Page) {
 }
 
 
-// 0.57: the heatmap of a group is the third band of its trajectory (TrajectoryHeat): the partitions of the most behind topics, grouped by an
-// axis, one row per partition, one cell per column of the band above. Its rows are the texts « p<partition> » at the right of the drawing,
-// its cells the rects whose fill is not the sheen (`url(#th-sheen)`).
-const heatOf = (page: Page) => page.getByTestId('group-trajectory-heat');
-const cellFills = (page: Page) => heatOf(page).locator('svg rect').evaluateAll((els) => els.filter((e) => !(e.getAttribute('fill') ?? '').startsWith('url')).map((e) => getComputedStyle(e).fill));
-const rowLabels = (page: Page) => heatOf(page).locator('svg text.ax').allTextContents();
+// v0.59: the heat of the lag of a group is the column of hours of its table (view Retard): one row per partition, one strip of paints
+// by the lag in time, the neighbours of the same paint in one piece; a row with nothing known says « — ».
+const rowsOf = (page: Page) => page.getByTestId('group-lag-row');
+const cellFills = (page: Page) => page.locator('[data-testid="group-lag-row"] td[data-col="day"] svg g > rect').evaluateAll((els) => els.filter((e) => !(e.getAttribute('fill') ?? '').startsWith('url')).map((e) => getComputedStyle(e).fill));
 const rgb = (f: string) => (f.match(/\d+/g) ?? []).map(Number);
+const retard = async (page: Page, group: string) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto(`/c/${REPLAY}/g/${group}?view=topics&form=table`);
+  await expect(rowsOf(page).first()).toBeVisible({ timeout: 30_000 });
+};
+
+/** Opens the table of the lag of a group and compares each column of each row with the age the route gives for it: the last answer
+ * read for each topic is the one the page draws. */
+async function cellsAreThoseOfTheRoute(page: Page, group: string, topics: string[], partitions?: number) {
+  const last = new Map<string, Grid>();
+  page.on('response', async (r) => {
+    const u = new URL(r.url());
+    const topic = u.searchParams.get('topic');
+    if (!u.pathname.endsWith(`/groups/${group}/lag-grid`) || !topic) return;
+    const got = (await r.json().catch(() => undefined)) as Grid | undefined;
+    if (got) last.set(topic, got);
+  });
+  await retard(page, group);
+  await expect(async () => {
+    const all = topics.flatMap((t) => last.get(t)!.rows.map((row) => ({ topic: t, hours: last.get(t)!.hours, ...row })));
+    for (const t of topics) expect(last.get(t)!.hours).toBe(96);
+    if (partitions !== undefined) expect(all.length).toBe(partitions);
+    await expect(rowsOf(page)).toHaveCount(all.length);
+    for (const r of all) {
+      const cell = page.locator(`[data-testid="group-lag-row"][data-topic="${r.topic}"][data-partition="${r.partition}"] td[data-col="day"]`);
+      // Nothing known over the whole period: the cell says it, and draws nothing.
+      if (r.behind.every((v) => v === null)) {
+        await expect(cell).toHaveText('—');
+        continue;
+      }
+      const drawn = await cell.locator('svg').evaluate((svg) => ({
+        width: Number(svg.getAttribute('width')),
+        pieces: [...svg.querySelectorAll('g > rect')].map((e) => ({ x: Number(e.getAttribute('x')), fill: e.getAttribute('fill') })),
+      }));
+      // One cell per column: the paint under the middle of each column is the one of the age the route gives for it.
+      const seen = r.behind.map((_, i) => {
+        const x = ((i + 0.5) * drawn.width) / r.behind.length;
+        return drawn.pieces.filter((p) => p.x <= x).at(-1)?.fill;
+      });
+      expect(seen, `${r.topic} p${r.partition}`).toEqual(r.behind.map(agePaint));
+    }
+  }).toPass({ timeout: 30_000 });
+}
 
 test('the lag of a group by partition and column: rows and cells are those of the route, a lag in time colours the cells', async ({ page }) => {
   test.setTimeout(300_000);
   await replayed(page);
-  // The page asks for the period of its band (24 h, 96 columns): the answer it draws is the one compared here.
-  const asked = page.waitForResponse((r) => r.url().includes('/groups/clickstream-agg/lag-grid') && r.url().includes('topic=clickstream'), { timeout: 60_000 });
-  await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=trajectory`);
-  const api = (await (await asked).json()) as Grid;
-  expect(api.hours).toBe(96);
-  await expect(heatOf(page)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
-  // One row per partition of the route, each named by its partition.
-  expect(api.rows.length).toBe(12);
-  const labels = await rowLabels(page);
-  expect(labels.length).toBe(api.rows.length);
-  for (const r of api.rows) expect(labels.some((l) => new RegExp(`^p${r.partition}\\b`).test(l.trim())), `row p${r.partition}`).toBe(true);
-  // One cell per column and per row (a hole is drawn neutral, never as a zero).
-  const fills = await cellFills(page);
-  expect(fills.length).toBe(api.rows.length * api.rows[0].cells.length);
-  // The lag in time colours the cells: at least one is past the green end of the scale (red leads), and a lag of 0 is green.
-  expect(fills.some((f) => { const [r, g] = rgb(f); return r > g; })).toBe(true);
+  await cellsAreThoseOfTheRoute(page, 'clickstream-agg', ['clickstream'], 12);
+  // The lag in time colours the cells: at least one is past the green end of the scale (red leads).
+  expect((await cellFills(page)).some((f) => { const [r, g] = rgb(f); return r > g; })).toBe(true);
 });
 
 test('the grid of the trajectory keeps the width of a narrow screen', async ({ page }) => {
   test.setTimeout(300_000);
   await replayed(page);
-  await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=trajectory`);
-  await expect(page.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
+  await retard(page, 'clickstream-agg');
   await page.setViewportSize({ width: 375, height: 800 });
-  const box = await heatOf(page).boundingBox();
+  const box = await page.getByTestId('group-lag-table').boundingBox();
   expect(box).not.toBeNull();
-  expect(box!.x + box!.width).toBeLessThanOrEqual(375 + 1);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-test('a group that is up to date has no amber and no red; a group that reads nothing says its cells are neutral', async ({ page }) => {
+test('a group that is up to date has no amber and no red; a group that reads nothing shows the ages of the route', async ({ page }) => {
   test.setTimeout(300_000);
   await replayed(page);
   // billing is up to date on orders: nothing over the period, no cell is amber or red (the green channel leads or the cell is neutral).
-  await page.goto(`/c/${REPLAY}/g/billing?view=topics&sub=trajectory`);
-  await expect(page.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
+  await retard(page, 'billing');
   const fills = await cellFills(page);
   expect(fills.length).toBeGreaterThan(0);
   for (const f of fills) {
@@ -112,31 +137,33 @@ test('a group that is up to date has no amber and no red; a group that reads not
     return c;
   });
   expect(fills.filter((f) => f === green).length, 'green cells (hm-a0)').toBeGreaterThan(0);
-  // analytics is stopped: it reads nothing over the period, so there is no rate to convert its lag in time: its cells are neutral, and the page says why.
-  await page.goto(`/c/${REPLAY}/g/analytics?view=topics&sub=trajectory`);
-  await expect(page.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
-  await expect(heatOf(page)).toContainText('Sans débit de lecture connu');
-  for (const f of await cellFills(page)) {
-    const [r, g, b] = rgb(f);
-    expect(Math.max(r, g, b) - Math.min(r, g, b), f).toBeLessThan(30);
-  }
+  // analytics is stopped: it reads nothing. The age of its oldest unread message is known from the log all the same: its cells say the
+  // age the route gives, and nothing where it gives none.
+  const positions = ((await (await page.request.get(`/api/v1/clusters/${REPLAY}/groups/analytics`)).json()) as { positions: { topic: string }[] }).positions;
+  await cellsAreThoseOfTheRoute(page, 'analytics', [...new Set(positions.map((p) => p.topic))]);
 });
 
-// The count of « more topics » is the one of the group (all its topics), not of the page of positions loaded.
+// The counts are those of the whole group (all its topics), not of the page of positions loaded.
 test('a group that reads thousands of topics shows the eight most behind, and says there are more', async ({ page }) => {
   const names = ((await (await page.request.get('/api/v1/clusters/wide/groups/archive')).json()).topics as { topic: string; lag: number }[]).map((x) => x.topic);
   expect(names.length).toBeGreaterThan(100);
-  await page.goto('/c/wide/g/archive?view=topics&sub=trajectory');
-  await expect(heatOf(page)).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId('group-trajectory-heat-more-topics')).toContainText(`${names.length - 8}`, { timeout: 60_000 });
+  await page.goto('/c/wide/g/archive?view=topics');
+  // So many topics are drawn by their families, each said, with how many topics the chosen one holds.
+  const drawing = page.getByRole('group', { name: 'Retard du consumer group, partition par partition' });
+  const column = page.getByRole('complementary', { name: 'Colonne de droite' });
+  await expect(drawing).toBeVisible({ timeout: 60_000 });
+  const families = [...new Set(names.map((n) => n.slice(0, n.lastIndexOf('.'))))];
+  for (const f of families) await expect(drawing).toContainText(f.slice(f.indexOf('.') + 1));
+  const chosen = (await column.getByRole('heading', { level: 4 }).textContent())!.trim();
+  expect(families).toContain(chosen);
+  await expect(column).toContainText(new RegExp(`Topics\\s*${names.filter((n) => n.startsWith(`${chosen}.`)).length}`));
 });
 
 
 test('the cells and the neutral of the heatmap of the trajectory follow the tokens of the theme, in the dark one too', async ({ page }) => {
   test.setTimeout(300_000);
   await replayed(page);
-  await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=trajectory`);
-  await expect(page.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
+  await retard(page, 'clickstream-agg');
   const tokens = () =>
     page.evaluate(() => {
       const of = (v: string) => {
@@ -147,7 +174,7 @@ test('the cells and the neutral of the heatmap of the trajectory follow the toke
         probe.remove();
         return c;
       };
-      return [...['--hm-a0', '--hm-a12', '--hm-a22', '--hm-a31', '--hm-a39'], '--surface-2'].map(of);
+      return ['--hm-a0', '--hm-a19', '--hm-a26', '--hm-a33', '--hm-a39'].map(of);
     });
   await page.emulateMedia({ colorScheme: 'light' });
   const lightFills = await cellFills(page);
@@ -157,6 +184,7 @@ test('the cells and the neutral of the heatmap of the trajectory follow the toke
   const darkTokens = await tokens();
   const darkFills = await cellFills(page);
   await page.emulateMedia({ colorScheme: 'light' });
+  expect(darkFills.length).toBeGreaterThan(0);
   expect(darkFills.length).toBe(lightFills.length);
   // Each cell is one of the tokens of the theme (never a fixed colour), and the dark theme does not keep the light grey nor a white ground.
   for (const f of darkFills) {
@@ -199,7 +227,7 @@ test('on the page of a broker the grid is its rack, its row framed', async ({ pa
   await agentsRead(page);
   const api = await bytesIn(page, 'agents');
   const mine = api.racks.find((r) => r.brokers.some((b) => b.id === 2))!;
-  await page.goto('/c/agents/b/2?tab=health&win=1h');
+  await page.goto('/c/agents/b/2?tab=health&view=curves&win=1h');
   const heat = page.getByTestId('broker-heat');
   await expect(heat.getByTestId('heat-in')).toBeVisible({ timeout: 30_000 });
   // Its rack only, compared with its peers.
@@ -210,7 +238,7 @@ test('on the page of a broker the grid is its rack, its row framed', async ({ pa
   await expect(own).toContainText('ce broker');
   expect(await own.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('solid');
   // A broker whose agent never answers is framed too, and says it has none.
-  await page.goto('/c/agents/b/3?tab=health&win=1h');
+  await page.goto('/c/agents/b/3?tab=health&view=curves&win=1h');
   const silent = page.getByTestId('broker-heat').locator('[data-testid="heat-row"][data-key="b3"]');
   await expect(silent).toHaveClass(/frame/, { timeout: 30_000 });
   await expect(silent.getByTestId('heat-na')).toHaveText('sans agent');
@@ -218,7 +246,7 @@ test('on the page of a broker the grid is its rack, its row framed', async ({ pa
 
 test('a cluster with no agent has a block that says why, and where to change it, not an empty grid', async ({ page }) => {
   // The page of a broker says the same.
-  await page.goto('/c/demo/b/1?tab=health');
+  await page.goto('/c/demo/b/1?tab=health&view=curves');
   await expect(page.getByTestId('broker-heat').getByTestId('heat-noagent')).toBeVisible({ timeout: 30_000 });
   // And in English.
   await prefs(page).lang('en');

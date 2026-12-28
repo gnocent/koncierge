@@ -96,30 +96,39 @@ func (h *handlers) seenGroups(ctx context.Context, c *Cluster, ops []store.Opera
 				js = append(js, &journaled{broker: int32(b), down: down, back: back, how: d.How, howBy: d.HowBy})
 			}
 		}
-		// Each row is the restart that the journal says nearest to it (same broker, windows that overlap to the tolerance); the
-		// journal then leads for the date, the duration and the way of leaving, and the row gives the check.
-		for _, r := range rows {
-			end := r.Back
-			if end == 0 {
-				end = now
+		// Each restart that the journal says leads for the date, the duration and the way of leaving, and the row nearest to it gives the
+		// check. The other rows of the same absence (a row written when the broker was taken for back before it was) are the same
+		// restart: they are read as one.
+		end := func(r store.SeenRestart) int64 {
+			if r.Back == 0 {
+				return now
 			}
-			var best *journaled
-			for _, j := range js {
-				if j.taken || j.broker != r.Broker || r.Down > j.back+tol || j.down > end+tol {
+			return r.Back
+		}
+		for _, j := range js {
+			var best *store.SeenRestart
+			for i := range rows {
+				r := &rows[i]
+				if j.broker != r.Broker || r.Down > j.back+tol || j.down > end(*r)+tol || outs[key(*r)].Broker == 0 && outs[key(*r)].Down == 0 {
 					continue
 				}
-				if best == nil || abs64(j.down-r.Down) < abs64(best.down-r.Down) {
-					best = j
+				if best == nil || abs64(j.down-r.Down) < abs64(j.down-best.Down) {
+					best = r
 				}
 			}
 			if best == nil {
 				continue
 			}
-			best.taken = true
-			o := outs[key(r)]
-			delete(outs, key(r))
-			o.Down, o.Back, o.How, o.HowBy = best.down, best.back, best.how, best.howBy
-			outs[[2]int64{int64(best.broker), best.down}] = o
+			j.taken = true
+			for i := range rows {
+				if r := rows[i]; r.Broker == j.broker && (&rows[i] != best) && r.Down >= j.down-tol && end(r) <= j.back+tol {
+					delete(outs, key(r))
+				}
+			}
+			o := outs[key(*best)]
+			delete(outs, key(*best))
+			o.Down, o.Back, o.How, o.HowBy = j.down, j.back, j.how, j.howBy
+			outs[[2]int64{int64(j.broker), j.down}] = o
 		}
 		for _, j := range js {
 			if !j.taken {

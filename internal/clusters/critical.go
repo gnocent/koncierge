@@ -135,6 +135,7 @@ func (h *handlers) criticalPut(kind string) http.HandlerFunc {
 			return
 		}
 		if changed {
+			c.topoMemo.drop()
 			h.s.Audit(r, "critical.update", c.Cfg.ID+"/"+name, map[string]any{"kind": kind, "critical": *body.Critical})
 		}
 		out := criticalOut{Kind: kind, Name: name}

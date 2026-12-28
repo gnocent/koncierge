@@ -1,8 +1,15 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import type { GroupClients, GroupHolders } from '../src/lib/api';
 import { login, shownTime } from './helpers';
+import { dateWords } from '../src/lib/dateWords';
 import type { ConsumerTopology, GroupDetail } from '../src/lib/api';
 import { clientsFigures, holdKind, holdersByMember, hostNewSince, namesBeyond } from '../src/lib/groupClients';
+
+/** A sentence and its dates as the screen writes them: the date takes the words of the sentence (its own unit test is dateWords). */
+const worded = (text: string, ...at: number[]): string => {
+  const [a, b] = at.map((ms) => shownTime(ms));
+  return dateWords(text.replace('{a}', a).replace('{b}', b ?? ''), { a, b: b ?? '' }, 'fr');
+};
 
 // Lot B3c of v33: the clients told new or gone, the new addresses, "held since". One `describe` per step of the interface. The cluster
 // `clients` (the preset of the same name, serve.sh, ten days of readings seeded by web/e2e/seed). The functions are played in Node on fixed
@@ -67,6 +74,9 @@ test.describe('fonctions', () => {
   });
 });
 
+// 0.59: a `group_clients_changed` event is a line of the table of the « Activité » tab of a consumer group.
+const clientLines = (page: Page) => page.locator('[data-testid="group-change"][data-type="group_clients_changed"]');
+
 // The sentence of an event is read from the page for an event of the server of which one field is changed (never an event written whole).
 // The page cannot be played in Node (the words use runes), so the test of the pure function is this one, outside the captures.
 test.describe('phrases des mouvements', () => {
@@ -78,8 +88,10 @@ test.describe('phrases des mouvements', () => {
       for (const e of body.items ?? []) change(e);
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto(`/c/clients/g/${group}?view=topics&sub=trajectory&win=7d`);
-    return page.getByTestId('group-moment-clients').first();
+    await page.goto(`/c/clients/g/${group}?view=activity&rbview=table&win=7d`);
+    // 0.59: the movements are lines of the table of « Activité », the latest first; the sentence of one is read on the right once it is chosen.
+    await clientLines(page).first().click();
+    return page.getByTestId('group-moment-clients');
   };
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 900 });
@@ -92,7 +104,7 @@ test.describe('phrases des mouvements', () => {
   });
   test('nouveaux sans one_reading : « entre » deux relevés, jamais « coïncide »', async ({ page }) => {
     const line = await said(page, 'checkout-api', (e) => { delete e.details.one_reading; e.ts_lo = e.ts_hi - 72e5; });
-    await expect(line).toHaveText(/^2 membres avec un client\.id jamais vu \(entre (\d\d\/\d\d )?\d\d:\d\d et (\d\d\/\d\d )?\d\d:\d\d\)$/);
+    await expect(line).toHaveText(/^2 membres avec un client\.id jamais vu \((entre (le \d\d\/\d\d à )?\d\d:\d\d et (le \d\d\/\d\d à )?\d\d:\d\d|le \d\d\/\d\d entre \d\d:\d\d et \d\d:\d\d)\)$/);
   });
   test('nouveaux dont la borne basse vaut 0 : aucune date', async ({ page }) => {
     const line = await said(page, 'checkout-api', (e) => { delete e.details.one_reading; e.ts_lo = 0; });
@@ -100,7 +112,7 @@ test.describe('phrases des mouvements', () => {
   });
   test('partis : « constaté à », jamais « entre » ni « coïncide », même avec one_reading et une borne basse', async ({ page }) => {
     const line = await said(page, 'report-builder', (e) => { e.details.one_reading = true; e.ts_lo = e.ts_hi - 72e5; });
-    await expect(line).toHaveText(/^2 membres partis après (\d+ à )?\d+ (jours?|heures?|min) \(constaté à (\d\d\/\d\d )?\d\d:\d\d\)$/);
+    await expect(line).toHaveText(/^2 membres partis après (\d+ à )?\d+ (jours?|heures?|min) \(constaté (à|le \d\d\/\d\d à) \d\d:\d\d\)$/);
   });
 });
 
@@ -126,12 +138,14 @@ test.describe('topologie', () => {
     expect(hosts.length).toBeGreaterThan(0);
     // The follow has begun (ten days of readings) and, the server having just started, "gone" is not told yet: a date ahead, not a guess.
     expect(topo.since_ms).toBeGreaterThan(0);
-    await page.goto('/c/clients/org?tab=groups&as=topology');
-    await expect(page.getByTestId(`topo-host-${hosts[0].host}`)).toBeVisible();
+    await page.goto(`/c/clients/org?tab=groups&by=host&lu=host:${hosts[0].host}`);
+    await expect(page.getByTestId('topo-panel')).toBeVisible();
     // No address is new in the state this server starts in: the badge is then on no card; with one, its time is the one of the reply.
     for (const h of hosts) {
-      const badge = page.getByTestId(`topo-host-${h.host}`).getByTestId('topo-host-new');
-      if (h.seen?.new_since) await expect(badge).toHaveText(`nouvelle adresse depuis ${shownTime(h.seen.new_since)}`);
+      await page.goto(`/c/clients/org?tab=groups&by=host&lu=host:${h.host}`);
+      await expect(page.getByTestId('topo-panel')).toHaveAttribute('data-host', h.host);
+      const badge = page.getByTestId('topo-panel-new');
+      if (h.seen?.new_since) await expect(badge).toHaveText(worded('nouvelle adresse depuis {a}', h.seen.new_since));
       else await expect(badge).toHaveCount(0);
     }
   });
@@ -142,13 +156,13 @@ test.describe('topologie', () => {
     // The clock of the page is fixed at the instant the test compares with: the page and the test judge « ahead of now » by the same time.
     const now = Date.now();
     await page.clock.setFixedTime(now);
-    await page.goto('/c/clients/org?tab=groups&as=topology');
+    await page.goto('/c/clients/org?tab=groups&by=host');
     const follow = page.getByTestId('topo-follow');
     await expect(follow).toBeVisible();
     const gone = topo.gone_hosts ?? [];
     await expect(page.getByTestId('topo-gone-host')).toHaveCount(gone.length);
     if (topo.gone_from_ms && topo.gone_from_ms > now) {
-      await expect(page.getByTestId('topo-follow-goneFrom')).toContainText(shownTime(topo.gone_from_ms));
+      await expect(page.getByTestId('topo-follow-goneFrom')).toContainText(shownTime(topo.gone_from_ms).slice(-5)); // another day is said with its date before the hour
     } else {
       await expect(page.getByTestId('topo-follow-goneFrom')).toHaveCount(0);
     }
@@ -168,8 +182,9 @@ test.describe('topologie', () => {
     // The member that arrived on a fourth machine: that address is new; the machine of the two names gone is gone.
     expect((topo.hosts ?? []).filter((h) => h.seen?.new_since).map((h) => h.host)).toEqual(['10.30.1.13']);
     expect((topo.gone_hosts ?? []).map((h) => h.host)).toEqual(['10.30.2.12']);
-    await page.goto('/c/clients/org?tab=groups&as=topology');
-    await expect(page.getByTestId('topo-host-10.30.1.13').getByTestId('topo-host-new')).toContainText('nouvelle adresse depuis');
+    await page.goto('/c/clients/org?tab=groups&by=host&lu=host:10.30.1.13');
+    await expect(page.getByTestId('topo-panel-new')).toContainText('nouvelle adresse depuis');
+    await page.goto('/c/clients/org?tab=groups&by=host');
     await expect(page.getByTestId('topo-gone-host')).toHaveCount(1);
     await expect(page.getByTestId('topo-gone-host')).toHaveAttribute('data-host', '10.30.2.12');
   });
@@ -185,7 +200,8 @@ test.describe('membres', () => {
     await page.goto('/c/clients/g/checkout-api?view=messages');
     await expect(page.getByTestId('balance-member')).toHaveCount(5);
     for (const [n, isNew] of [[3, false], [4, true], [5, true]] as const) {
-      await page.getByTestId('balance-member').filter({ hasText: `checkout-api-${n}` }).click();
+      // The row is named by the label of the member; its client id is in the bubble of the name.
+      await page.getByTestId('balance-member').filter({ has: page.locator(`[title^="checkout-api-${n}"]`) }).locator('td').first().click();
       const sheet = page.getByTestId('group-member-sheet');
       await expect(sheet.getByTestId('group-member-sheet-client')).toHaveText(`checkout-api-${n}`);
       await expect(sheet.getByTestId('group-member-new')).toHaveCount(isNew ? 1 : 0);
@@ -359,32 +375,35 @@ test.describe('frise', () => {
   });
 
   for (const name of ['checkout-api', 'report-builder']) {
-    test(`${name} : les mouvements de clients sont listés sous les courbes, lus des événements du serveur, sans cause affirmée`, async ({ page }) => {
+    test(`${name} : les mouvements de clients sont listés dans le tableau de l’activité, lus des événements du serveur, sans cause affirmée`, async ({ page }) => {
       const asked = page.waitForResponse((r) => r.url().includes('/events?') && r.url().includes('group_clients_changed'));
-      await page.goto(`/c/clients/g/${name}?view=topics&sub=trajectory&win=7d`);
+      await page.goto(`/c/clients/g/${name}?view=activity&rbview=table&win=7d`);
       const got = ((await (await asked).json()) as { items: { type: string; ts_lo: number; ts_hi: number; details: { new_total?: number; gone_total?: number; gone_min_ms?: number; gone_max_ms?: number } }[] | null }).items ?? [];
       const told = got.filter((e) => e.type === 'group_clients_changed');
       expect(told.length).toBeGreaterThan(0);
-      const lines = page.getByTestId('group-moment-clients');
-      await expect(lines).toHaveCount(Math.min(10, told.length));
+      const lines = clientLines(page);
+      await expect(lines).toHaveCount(told.length);
       // The sentence of the seeded event, as the server dates it: the new ones between the two readings, the gone ones seen at its date.
       const first = told[0];
       const sentence = name === 'checkout-api'
-        ? `2 membres avec un client.id jamais vu (entre ${shownTime(first.ts_lo)} et ${shownTime(first.ts_hi)})`
-        : new RegExp(`^2 membres partis après (\\d+ à )?\\d+ (jours?|heures?|min) \\(constaté à ${shownTime(first.ts_hi)}\\)$`);
+        ? worded('2 membres avec un client.id jamais vu (entre {a} et {b})', first.ts_lo, first.ts_hi)
+        : new RegExp(`^2 membres partis après (\\d+ à )?\\d+ (jours?|heures?|min) \\(${worded('constaté à {a}', first.ts_hi)}\\)$`);
       if (name === 'report-builder') expect(first.details.gone_min_ms).toBeGreaterThan(0);
-      await expect(lines.first()).toHaveText(sentence);
-      // The Trajectory view (0.57) draws no event bars: the movements are the lines under it, the bars belong to the curves sub-view.
+      // Whole in the line itself, and word for word on the right once the line is chosen.
+      await expect(lines.first().getByRole('cell').nth(2)).toHaveText(sentence);
+      await lines.first().click();
+      await expect(page.getByTestId('group-moment-clients')).toHaveText(sentence);
     });
   }
 
   test('un groupe sans mouvement de clients : inventory-sync n’en liste aucun', async ({ page }) => {
     const asked = page.waitForResponse((r) => r.url().includes('/events?') && r.url().includes('group_clients_changed'));
-    await page.goto('/c/clients/g/inventory-sync?view=topics&sub=trajectory&win=7d');
+    await page.goto('/c/clients/g/inventory-sync?view=activity&rbview=table&win=7d');
     await asked;
-    await expect(page.getByText('inventory-sync').first()).toBeVisible();
+    await expect(page.getByTestId('group-rebalance-list')).toBeVisible();
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('group-clients-new')).toHaveCount(0);
+    await expect(clientLines(page)).toHaveCount(0);
     await expect(page.getByTestId('group-moment-clients')).toHaveCount(0);
   });
 });
@@ -419,7 +438,7 @@ test.describe('états', () => {
   test('groupe sans membre : les partis restent dits, aucune marque ni tenue', async ({ page }) => {
     await patch(page, 'checkout-api', (d) => { d.group.members = []; d.clients = { gone: ['checkout-api-1'], gone_total: 1, since_ms: FIXED - 3 * 864e5 }; });
     await page.goto('/c/clients/g/checkout-api?view=members&sub=balance');
-    await expect(page.getByTestId('balance-empty')).toBeVisible();
+    await expect(page.getByTestId('group-members-nobody')).toBeVisible();
     await expect(page.getByTestId('balance-member')).toHaveCount(0);
     await page.goto('/c/clients/g/checkout-api?view=description'); // v34 C3a.12: the facts about the clients are a line of the summary
     await expect(page.getByTestId('group-clients-gone')).toContainText('Un membre parti');
@@ -438,8 +457,11 @@ test.describe('états', () => {
     const at = (ms: number) => shownTime(ms, false, 'fr-FR', FIXED); // the page lives at FIXED, not at the hour of the test
     await patch(page, 'checkout-api', (d) => { d.at = FIXED; d.clients = { since_ms: FIXED - 3600e3, ready_ms: ready, gone_from_ms: ready + 3600e3 }; });
     await page.goto('/c/clients/g/checkout-api?view=description');
-    await expect(page.getByTestId('group-clients-since')).toHaveText(`Clients suivis depuis ${at(FIXED - 3600e3)} : les nouveaux se diront à partir de ${at(ready)}.`);
-    await expect(page.getByTestId('group-clients-goneFrom')).toHaveText(`Clients partis dits à partir de ${at(ready + 3600e3)}.`);
+    // Another day is said in a sentence, « le 30/11 à 23:00 » and « du 01/12 à 02:00 »: which it is depends on the zone of the suite.
+    const since = (ms: number) => at(ms).replace(/^(\d\d\/\d\d) /, 'le $1 à ');
+    const onward = (ms: number) => (/^\d\d\/\d\d /.test(at(ms)) ? at(ms).replace(/^(\d\d\/\d\d) /, 'du $1 à ') : `de ${at(ms)}`);
+    await expect(page.getByTestId('group-clients-since')).toHaveText(`Clients suivis depuis ${since(FIXED - 3600e3)} : les nouveaux se diront à partir ${onward(ready)}.`);
+    await expect(page.getByTestId('group-clients-goneFrom')).toHaveText(`Clients partis dits à partir ${onward(ready + 3600e3)}.`);
   });
 });
 
@@ -450,10 +472,10 @@ test.describe('captures', () => {
       await page.setViewportSize({ width, height: 900 });
       await login(page);
       const shots: [string, string, string][] = [
-        ['topology', '/c/clients/org?tab=groups&as=topology', 'topo-nets'],
+        ['topology', '/c/clients/org?tab=groups&by=host', 'topo-follow'],
         ['members-new', '/c/clients/g/checkout-api?view=description', 'group-clients'],
         ['members-gone', '/c/clients/g/report-builder?view=description', 'group-clients'],
-        ['history', '/c/clients/g/checkout-api?view=topics&sub=trajectory&win=7d', 'group-moments'],
+        ['history', '/c/clients/g/checkout-api?view=activity&win=7d', 'group-ribbon'],
       ];
       for (const [name, path, ready] of shots) {
         await page.goto(path);

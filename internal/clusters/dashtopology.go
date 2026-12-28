@@ -24,7 +24,8 @@ func (h *handlers) topologyData(ctx context.Context, c *Cluster, b dashboard.Blo
 	if snap.Topology == nil || len(names) == 0 {
 		return out, nil
 	}
-	in, err := c.input(ctx, &view{Live: true, At: snap.Topology.At, Topology: snap.Topology, Snapshot: snap})
+	latest := &view{Live: true, At: snap.Topology.At, Topology: snap.Topology, Snapshot: snap}
+	in, err := c.input(ctx, latest)
 	if err != nil {
 		return out, err
 	}
@@ -49,7 +50,11 @@ func (h *handlers) topologyData(ctx context.Context, c *Cluster, b dashboard.Blo
 	if f := c.fleetNow(); f != nil && f.Levels != nil {
 		lv = *f.Levels
 	}
-	out.Objects, out.Racks = topologyObjects(mp, lv, names, vals, m.Name == "broker_disk")
+	if !unmeasured(lv) {
+		lv = unevenLevels(lv, h.unevenOf(ctx, c, latest, func() diag.Map { return mp }))
+	}
+	out.Worst = !m.Additive && m.Name != "broker_disk"
+	out.Objects, out.Racks = topologyObjects(mp, lv, names, vals, m)
 	if !topologyCurves(b, len(out.Objects)) {
 		return out, nil
 	}
@@ -84,9 +89,10 @@ func topologyCurves(b dashboard.Block, brokers int) bool {
 
 // topologyObjects lays the brokers of the map named in names out by rack then id (the rack with no name last, as the drawing
 // puts it), with their rack, value, share of the drawing, level and loss, and gives the racks in the same order. The value of
-// a rack is the mean of the shares of the disk of its brokers for the disk, the sum of their values otherwise; absent when
+// a rack is the mean of the shares of the disk of its brokers for the disk, the sum of their values for a measure that adds up and the worst of them for another (a share, a latency); absent when
 // none of its brokers has one.
-func topologyObjects(mp diag.Map, lv diag.Levels, names []string, vals map[string]float64, disk bool) ([]dataObject, []dataRack) {
+func topologyObjects(mp diag.Map, lv diag.Levels, names []string, vals map[string]float64, m dashboard.Measure) ([]dataObject, []dataRack) {
+	disk := m.Name == "broker_disk"
 	want := map[string]bool{}
 	for _, n := range names {
 		want[n] = true
@@ -122,7 +128,7 @@ func topologyObjects(mp diag.Map, lv diag.Levels, names []string, vals map[strin
 				if !want[id] {
 					continue
 				}
-				o := dataObject{Name: id, Group: r.Name, Lost: b.Lost, Level: string(brokerLevel(lv, b.ID, b.Lost).State)}
+				o := dataObject{Name: id, Group: r.Name, Lost: b.Lost, Level: string(brokerLevel(lv, b.ID, b.Lost).State), LevelCause: brokerLevel(lv, b.ID, b.Lost).Cause}
 				if v, ok := vals[id]; ok {
 					o.setValue(v)
 				}
@@ -150,7 +156,7 @@ func topologyObjects(mp diag.Map, lv diag.Levels, names []string, vals map[strin
 		}
 		slices.SortStableFunc(ms, func(a, b member) int { return atoi(a.o.Name) - atoi(b.o.Name) })
 		dr := dataRack{Name: r.Name, Machines: machines, Brokers: len(ms)}
-		sum, n := 0.0, 0
+		sum, n, worst := 0.0, 0, 0.0
 		for _, mb := range ms {
 			objs = append(objs, mb.o)
 			x := mb.o.Value
@@ -159,13 +165,19 @@ func topologyObjects(mp diag.Map, lv diag.Levels, names []string, vals map[strin
 			}
 			if x != nil {
 				sum += *x
+				if n == 0 || worseThan(m, *x, worst) {
+					worst = *x
+				}
 				n++
 			}
 		}
 		if n > 0 {
 			v := sum
-			if disk {
+			switch {
+			case disk:
 				v = sum / float64(n)
+			case !m.Additive:
+				v = worst
 			}
 			dr.Value = &v
 		}

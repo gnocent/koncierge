@@ -107,6 +107,9 @@ func TestTopicDetailGivesTheRetentionAndTheSettings(t *testing.T) {
 		if m["value"] != "53687091200" || rd["kind"] != "bytes" || rd["value"] != float64(53687091200) {
 			t.Errorf("retention.bytes: %v", m)
 		}
+		if e, _ := m["effect"].(map[string]any); e["code"] != "size_first" {
+			t.Errorf("retention.bytes effect: %v", m["effect"])
+		}
 	}
 	if !found {
 		t.Error("retention.bytes is not among the configuration")

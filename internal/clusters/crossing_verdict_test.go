@@ -1,9 +1,11 @@
 package clusters
 
 import (
+	"slices"
 	"testing"
 
 	"koncierge/internal/diag"
+	"koncierge/internal/source"
 )
 
 func lagOf(n int64) *int64 { return &n }
@@ -96,5 +98,32 @@ func TestVerdictOfAGroupThatDoesNotReadSaysItCannotTell(t *testing.T) {
 	v = crossingVerdictOf("orders", partsWithLag(1, 2), diag.Activity{State: diag.ActivityUnknown}, true, true, diag.RebalanceSummary{}, false)
 	if v.Kind != verdictUnknown || v.Reason != reasonNoActivity {
 		t.Errorf("activity unknown: %+v", v)
+	}
+}
+
+// Three partitions out of twelve hold the lag, none more than half of it: they are named, with what they have in common.
+func TestVerdictNamesTheFewPartitionsThatHoldTheLag(t *testing.T) {
+	positions := partsWithLag(43376, 1, 1, 1, 44258, 1, 1, 1, 37825, 1, 1, 1)
+	members := []source.Member{
+		{ID: "a", ClientHost: "/10.152.108.72", Assigned: map[string][]int32{"orders": {0, 1}}},
+		{ID: "b", ClientHost: "/10.152.108.72", Assigned: map[string][]int32{"orders": {4, 8}}},
+	}
+	positions[0].Member, positions[4].Member, positions[8].Member = "a", "b", "b"
+	act := diag.Activity{State: diag.ActivityActive}
+	v := crossingVerdictOf("orders", positions, act, true, true, diag.RebalanceSummary{}, false, members...)
+	if v.Kind != verdictFew || !slices.Equal(v.Partitions, []int32{0, 4, 8}) || v.Partition != nil {
+		t.Fatalf("verdict: %+v", v)
+	}
+	if v.Host != "10.152.108.72" || v.Member != "" || v.Share < 0.99 || v.Share > 1 {
+		t.Errorf("common: host %q, member %q, share %v", v.Host, v.Member, v.Share)
+	}
+	if len(v.RuledOut) != 2 || v.RuledOut[1].Code != "hot" {
+		t.Errorf("ruled out: %+v", v.RuledOut)
+	}
+	// Two machines: no host is said.
+	members[1].ClientHost = "/10.152.108.73"
+	v = crossingVerdictOf("orders", positions, act, true, true, diag.RebalanceSummary{}, false, members...)
+	if v.Kind != verdictFew || v.Host != "" {
+		t.Errorf("two machines: %+v", v)
 	}
 }

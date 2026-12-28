@@ -42,7 +42,7 @@ func TestACronConsumerIsNoRebalanceLoop(t *testing.T) {
 // A real loop (members that go and come back, the group never empty) is still raised, and the runs
 // of a cron job beside it are not counted.
 func TestARealLoopIsStillRaisedBesideCronRuns(t *testing.T) {
-	events := append(cronRuns(3), streamEvents(5, "m", 0)...)
+	events := append(cronRuns(3), restartEvents(5, "m", 0)...)
 	in := rebInput(GroupRebalancing{Source: RebalanceStream, State: "Stable", Events: events})
 	s, ok := in.RebalancesOf("app")
 	if !ok || s.Count != 5 || !s.Over {

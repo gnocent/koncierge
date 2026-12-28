@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -60,5 +61,39 @@ func TestComposeDraftsToolTellsTheStateOfASentDraft(t *testing.T) {
 	}
 	if got := state(); got != "sending" {
 		t.Errorf("a draft being sent: %q", got)
+	}
+}
+
+// The journal of the sends says how each channel stands, the draft and the template of each mail, and no text nor address:
+// not the text of what waits to leave either.
+func TestMessageSendsToolTellsTheChannelsWithoutText(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: atelier\n    sim: small\n")
+	ctx := context.Background()
+	m, err := b.st.BeginMessageSent(ctx, store.MessageSent{Author: operator.Name, Subject: "SUBJECT", Text: "BODY", Pieces: "[]", Channels: `["team:pay:mail"]`,
+		Recipients: `["pay@example"]`, Clusters: `["atelier"]`, Template: "incident"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.st.FinishMessageSent(ctx, m.ID, store.MessageDelivered, "", "", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.st.Meta.ExecContext(ctx, `INSERT INTO alert_outbox(channel, payload, next_at, tries, fail_class, fail_ms) VALUES
+		('webhook', '{"cluster":"atelier","id":"k","kind":"topic_offline","severity":"severe","subject":"orders"}', 9, 2, 'timeout', 5)`); err != nil {
+		t.Fatal(err)
+	}
+	out := b.run("message_sends", `{}`)
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"template":"incident"`, `"draft":0`, `"id":"team:pay:mail"`, `"state":"failing"`, `"reason":"timeout"`, `"counted_since":`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("missing %s in %s", want, raw)
+		}
+	}
+	for _, hidden := range []string{"SUBJECT", "BODY", "pay@", "severe]", `"text"`} {
+		if strings.Contains(string(raw), hidden) {
+			t.Errorf("%q in %s", hidden, raw)
+		}
 	}
 }

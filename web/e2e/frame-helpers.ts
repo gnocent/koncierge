@@ -22,12 +22,12 @@ const flags = (schema_registry: boolean, connect: boolean, actions: boolean, app
 
 // `teams` is the same on every cluster and for every account of the simulator (see the note, part 5): no example offers it not.
 export const EXEMPLES: Exemple[] = [
-  { id: 'X1', cluster: 'banc', compte: 'admin', offre: flags(false, false, false, false, true), conditionnelles: { exploitation: ['tab-journal'], organisation: ['org-tab-teams'] } },
-  { id: 'X2', cluster: 'schemas30', compte: 'admin', offre: flags(true, false, true, false, true), conditionnelles: { donnees: ['tab-schemas'], exploitation: ['tab-replays', 'tab-journal'], organisation: ['org-tab-teams'] } },
-  { id: 'X3', cluster: 'histoire', compte: 'admin', offre: flags(false, true, true, false, true), conditionnelles: { consommation: ['tab-connect'], exploitation: ['tab-replays', 'tab-journal'], organisation: ['org-tab-teams'] } },
-  { id: 'X4', cluster: 'banc', compte: 'lecteur', offre: flags(false, false, false, false, false), conditionnelles: { organisation: ['org-tab-teams'] } },
-  { id: 'X5', cluster: 'approvals', compte: 'auteur', offre: flags(false, false, true, true, true), conditionnelles: { exploitation: ['tab-replays', 'tab-approvals', 'tab-journal'], organisation: ['org-tab-teams'] } },
-  { id: 'X6', cluster: 'approvals', compte: 'lecteur', offre: flags(false, false, true, false, false), conditionnelles: { exploitation: ['tab-replays'], organisation: ['org-tab-teams'] } },
+  { id: 'X1', cluster: 'banc', compte: 'admin', offre: flags(false, false, false, false, true), conditionnelles: { exploitation: ['tab-journal'] } },
+  { id: 'X2', cluster: 'schemas30', compte: 'admin', offre: flags(true, false, true, false, true), conditionnelles: { donnees: ['tab-schemas'], exploitation: ['tab-replays', 'tab-journal'] } },
+  { id: 'X3', cluster: 'histoire', compte: 'admin', offre: flags(false, true, true, false, true), conditionnelles: { consommation: ['tab-connect'], exploitation: ['tab-replays', 'tab-journal'] } },
+  { id: 'X4', cluster: 'banc', compte: 'lecteur', offre: flags(false, false, false, false, false), conditionnelles: {} },
+  { id: 'X5', cluster: 'approvals', compte: 'auteur', offre: flags(false, false, true, true, true), conditionnelles: { exploitation: ['tab-replays', 'tab-approvals', 'tab-journal'] } },
+  { id: 'X6', cluster: 'approvals', compte: 'lecteur', offre: flags(false, false, true, false, false), conditionnelles: { exploitation: ['tab-replays'] } },
 ];
 const exemple = (id: string): Exemple => EXEMPLES.find((x) => x.id === id) as Exemple;
 
@@ -46,8 +46,8 @@ export interface ScreenPath {
 }
 
 /** Whether the address has a line 2 (the group « with line 2 » of the proofs of the stack and of the height): every address of a cluster whose screen is in a domain (the dashboard of a cluster is outside the domains: line 2 has no entry to show, the frame draws none), and a line of the table that names panes. */
-/** The screens whose header may take two lines at any width: none since A1, the line of an object (broker included) keeps one row. */
-export const TWO_LINE_HEADER = new Set<string>();
+/** The screens whose header takes two rows at the width of the proofs (1500 px): the broker, whose name, panes, state and named buttons do not hold on one. */
+export const TWO_LINE_HEADER = new Set<string>(['broker']);
 
 /** The screens whose line 2 (Health / Rights, `PanelTabs`) depends on the role, not on the screen: the table cannot say it, only a super administrator has it (H2). */
 const LINE2_FOR_SUPER = new Set(['sante', 'droits']);
@@ -70,7 +70,7 @@ const OTHER_CLUSTERS: Record<string, Exemple> = {
   suite: { ...exemple('X1'), id: 'suite', cluster: 'suite' },
   agents: { ...exemple('X1'), id: 'agents', cluster: 'agents' },
   pilote: { ...exemple('X3'), id: 'pilote', cluster: 'pilote' },
-  streams33: { ...exemple('X2'), id: 'streams33', cluster: 'streams33', offre: flags(false, false, true, false, true), conditionnelles: { exploitation: ['tab-replays', 'tab-journal'], organisation: ['org-tab-teams'] } },
+  streams33: { ...exemple('X2'), id: 'streams33', cluster: 'streams33', offre: flags(false, false, true, false, true), conditionnelles: { exploitation: ['tab-replays', 'tab-journal'] } },
 };
 
 // The objects the simulator holds: a topic, a group, a broker, a rack, a machine, an application (the cluster is the one of the other specs).
@@ -154,9 +154,29 @@ export async function screen(page: Page, testid: string): Promise<void> {
 export async function todo(page: Page): Promise<Locator> {
   const box = page.getByTestId('side-todo');
   await box.waitFor();
-  const head = box.getByRole('button').first();
-  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+  // Where the column gives the advice first, its title is not a button: there is nothing to open.
+  const head = box.locator('button.titre');
+  if ((await head.count()) > 0 && (await head.getAttribute('aria-expanded')) !== 'true') await head.click();
   return box;
+}
+
+/** What a button of the column on the right opened is seen whole, without scrolling: inside the part that scrolls, and clear of its veils. */
+export async function wholeInColumn(what: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      what.evaluate((el) => {
+        const column = el.closest('.fades');
+        if (!column) return 'not in a column that scrolls';
+        const box = column.getBoundingClientRect();
+        const at = el.getBoundingClientRect();
+        const veil = 24;
+        const top = box.top + (column.hasAttribute('data-over') ? veil : 0);
+        const bottom = box.bottom - (column.hasAttribute('data-under') ? veil : 0);
+        // One pixel: the browser rounds the place of a box.
+        return at.top >= top - 1 && at.bottom <= bottom + 1 ? 'whole' : `${Math.round(at.top)} to ${Math.round(at.bottom)}, seen from ${Math.round(top)} to ${Math.round(bottom)}`;
+      }),
+    )
+    .toBe('whole');
 }
 
 /** The time band of the foot, unfolded if it is folded (aria-expanded false on its pill). */
@@ -277,4 +297,29 @@ export async function openMenu(scope: Locator): Promise<void> {
   if (!(await more.isVisible())) return;
   if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
   await expect(scope.locator('[role="menu"]:popover-open').first()).toBeVisible();
+}
+
+/** The buttons of a bar whose name is not in sight: the text of each, measured (a name taken out of sight has no width or lies outside its button or the window). */
+export const unnamedButtons = (bar: Locator): Promise<(string | null)[]> =>
+  bar.locator('.act').evaluateAll((els) =>
+    els
+      .filter((e) => e.getClientRects().length)
+      .filter((e) => {
+        const box = e.getBoundingClientRect();
+        const texts = [...e.childNodes].filter((n) => n.textContent?.trim());
+        return !texts.some((n) => {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const r = range.getBoundingClientRect();
+          return r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && box.right <= document.documentElement.clientWidth + 1;
+        });
+      })
+      .map((e) => e.getAttribute('data-testid')),
+  );
+
+/** Ticks columns in the list of columns of a table: those it keeps folded are in the page, not seen. The choice stays in the browser. */
+export async function showColumns(page: Page, testid: string, ...ids: string[]): Promise<void> {
+  await page.getByTestId(`${testid}-columns`).click();
+  for (const id of ids) await page.getByTestId(`${testid}-column-${id}`).check();
+  await page.keyboard.press('Escape');
 }

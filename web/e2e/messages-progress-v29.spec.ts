@@ -20,28 +20,32 @@ test('a slow reading shows its progress by partition as it goes, and « Arrêter
 
   // Past the first moments, the progress is asked and shown.
   await expect(page.getByTestId('messages-running')).toBeVisible({ timeout: 10_000 });
-  const scanned = async () => Number((await page.getByTestId('messages-run-scanned').innerText()).replace(/ | |\s/g, '').match(/(\d+)parcourus/)?.[1] ?? 0);
+  const scanned = async () => Number((await page.getByTestId('messages-run-scanned').innerText()).replace(/\s/g, '').match(/(\d+)parcourus/)?.[1] ?? 0);
   await expect.poll(scanned, { timeout: 10_000 }).toBeGreaterThan(0);
   const first = await scanned();
   // It moves: what is counted grows while the reading goes on.
   await expect.poll(scanned, { timeout: 10_000 }).toBeGreaterThan(first);
-  // Every partition has its line, with what it went through and what it kept.
-  await expect(page.locator('[data-testid^="messages-run-part-"]')).toHaveCount(12);
-  await expect(page.getByTestId('messages-run-part-0')).toContainText(/\d+ · \d+/);
+  // Every partition has its column, which says what it went through and what it kept.
+  const lanes = page.getByTestId('messages-lanes').locator('.lane');
+  await expect(lanes).toHaveCount(12);
+  await expect(lanes.first()).toHaveAttribute('title', /p0 : .*\d.* parcourus, .*\d.* gardés/, { timeout: 10_000 });
   expect(progress.length).toBeGreaterThan(1);
 
   // Something has been found: the stop keeps it.
-  await expect(page.getByTestId('messages-stop')).toHaveText(/Arrêter et garder les [1-9]\d* trouvés?/, { timeout: 10_000 });
-  const said = Number((await page.getByTestId('messages-stop').innerText()).match(/les (\d+) trouv/)?.[1]);
+  const kept = page.getByTestId('messages-run-kept');
+  await expect(kept).toContainText(/^[1-9]\d* /, { timeout: 10_000 });
+  const said = Number((await kept.innerText()).match(/^\d+/)![0]);
+  await expect(page.getByTestId('messages-stop')).toHaveText('Arrêter et garder');
   await page.getByTestId('messages-stop').click();
 
   // The request that was running gives its page, told as stopped by the person, with the messages it had found.
-  await expect(page.getByTestId('messages-status')).toContainText('arrêtée par vous');
-  await expect(page.getByTestId('messages-status')).toHaveAttribute('data-stopped', 'stopped');
+  await expect(page.getByTestId('messages-top')).toContainText('arrêtée par vous');
   await expect(page.getByTestId('messages-running')).toHaveCount(0);
-  const rows = await page.locator('li.message').count();
-  expect(rows).toBeGreaterThanOrEqual(said);
-  expect(rows).toBeLessThan(100);
-  for (const key of await page.locator('li.message .key').allTextContents()) expect(key).toContain('k-999');
+  const found = Number((await page.getByTestId('messages-status').innerText()).match(/^\d+/)?.[0]);
+  expect(found).toBeGreaterThanOrEqual(said);
+  expect(found).toBeLessThan(100);
+  const keys = await page.locator('[data-testid^="message-row-"] .key').allTextContents();
+  expect(keys.length).toBeGreaterThan(0);
+  for (const key of keys) expect(key).toContain('k-999');
   expect(stops).toEqual([expect.stringMatching(/^204 .*\/messages\/running\//)]);
 });

@@ -56,6 +56,54 @@ func TestConfigChecksToolFamilyOutlier(t *testing.T) {
 	}
 }
 
+// config_checks gives the states of the six checks, and what they look at only when asked, bounded.
+func TestConfigChecksToolPopulation(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: c\n    sim: checks\n")
+	b.collect(4)
+	out := b.run("config_checks", `{"cluster":"c"}`)
+	if list, _ := out["checks"].([]any); len(list) != 6 || out["answered_at"] == nil || out["population"] != nil {
+		t.Fatalf("answer %v", out)
+	}
+	out = b.run("config_checks", `{"cluster":"c","population":true}`)
+	p, _ := out["population"].(map[string]any)
+	if p == nil || p["copies"] == nil || p["families_total"] == nil {
+		t.Fatalf("population %v", p)
+	}
+	if brokers, _ := p["brokers"].([]any); len(brokers) == 0 {
+		t.Errorf("no broker: %v", p)
+	}
+	for _, x := range p["topics"].([]any) {
+		if m := x.(map[string]any); m["copies"] == nil && m["unclean"] == nil {
+			t.Errorf("a topic with no risk is listed: %v", m)
+		}
+	}
+}
+
+func TestBoundPopulation(t *testing.T) {
+	var families, topics []any
+	for i := 0; i < 40; i++ {
+		state := "same"
+		if i >= 38 {
+			state = "apart"
+		} else if i == 37 {
+			state = "no_majority"
+		}
+		families = append(families, map[string]any{"state": state, "n": i})
+		topics = append(topics, map[string]any{"copies": "few", "n": i}, map[string]any{"n": 100 + i})
+	}
+	topics = append(topics, map[string]any{"copies": "weak", "n": 200}, map[string]any{"unclean": true, "n": 201})
+	p := map[string]any{"families": families, "topics": topics}
+	boundPopulation(p)
+	f, tp := p["families"].([]any), p["topics"].([]any)
+	n := func(list []any, i int) any { return list[i].(map[string]any)["n"] }
+	if len(f) != checkListMax || p["families_total"] != 40 || n(f, 0) != 38 || n(f, 2) != 37 || n(f, 3) != 0 {
+		t.Errorf("families %v", f[:4])
+	}
+	if len(tp) != checkListMax || n(tp, 0) != 200 || n(tp, 1) != 201 || n(tp, 2) != 0 {
+		t.Errorf("topics %v", tp[:4])
+	}
+}
+
 // morning_check lists the clusters the caller sees and no other, and refuses one it does not see as an unknown cluster.
 func TestMorningCheckTool(t *testing.T) {
 	b := newBench(t, "clusters:\n  - id: a\n    sim: small\n  - id: b\n    sim: small\n")
@@ -109,5 +157,14 @@ func TestConfigChecksToolBounded(t *testing.T) {
 	}
 	if _, has := checkTools()[0].Params["properties"].(map[string]any)["at"]; has {
 		t.Error("config_checks still takes at")
+	}
+}
+
+// The total of the families is the server's: its list is itself bounded.
+func TestTheFamiliesTotalIsTheServers(t *testing.T) {
+	p := map[string]any{"families": []any{map[string]any{"state": "same"}}, "families_total": 230.0}
+	boundPopulation(p)
+	if p["families_total"] != 230.0 {
+		t.Errorf("%v", p["families_total"])
 	}
 }

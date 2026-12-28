@@ -2,11 +2,13 @@
 
 Qui et quand : les brokers sont inégalement chargés, ou un broker a été ajouté ou doit être vidé.
 
-1. Ouvre [Écarts](../4-use/physical/gaps.md) : où la charge diffère.
-2. Ouvre [Réassignations](../4-use/physical/reassignments.md) : choisis le périmètre et lis l'aperçu et ses avertissements.
-3. Déclare le travail dans [Opérations](../4-use/operations/operations.md) pour que Koncierge le suive et écrive le rapport.
-4. Si le cluster le demande, la requête attend dans [Approbations](../4-use/operations/approvals.md).
-5. Après le déplacement, ouvre le rapport dans l'Historique des Opérations, et élis les leaders préférés.
+1. Ouvre [Écarts](../4-use/physical/gaps.md) : où la charge diffère.
+2. Ouvre [Réassignations](../4-use/physical/reassignments.md), **Rééquilibrer…** : choisis les critères et lis l'aperçu et
+   ses avertissements.
+3. Si le cluster le demande, la requête attend dans [Approbations](../4-use/operations/approvals.md).
+4. Suis le travail dans Réassignations ; il apparaît aussi dans l'**Historique** des
+   [Opérations](../4-use/operations/operations.md).
+5. Une fois terminé, ouvre son bilan, puis **Élire les leaders…**.
 
 ## Sur le labo
 

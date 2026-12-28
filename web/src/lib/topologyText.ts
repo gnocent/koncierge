@@ -5,7 +5,7 @@ import { duration, num, timeOfDay } from './format';
 import { rateWords } from './flow';
 import { t, tn, type Key } from './i18n';
 import { prefs } from './prefs.svelte';
-import { assignParts, type BalanceFigures, type LeaderView } from './topology';
+import { assignParts, type BalanceFigures, type HostReading, type LeaderView } from './topology';
 
 /** A factor of the fair share: 1,5 (two decimals at most). */
 export const factorWords = (x: number): string => x.toLocaleString(prefs.lang === 'fr' ? 'fr-FR' : 'en-GB', { maximumFractionDigits: 2 });
@@ -92,6 +92,12 @@ export function balanceCellWords(c: { code: string; x?: number; idle?: number })
     default:
       return '—';
   }
+}
+
+/** What a machine reads of what is produced for its partitions, or why that is not told. */
+export function hostReadingWords(r: HostReading): string {
+  if (r.kind === 'known') return t('topo.panel.readOf', { read: rateWords(r.read), produced: rateWords(r.produced) });
+  return t(r.kind === 'past' ? 'topo.panel.readPast' : 'topo.panel.readUnmeasured');
 }
 
 /** A delay of a member: seconds up to two minutes (90 s, not « 1 min »), the usual length beyond. */

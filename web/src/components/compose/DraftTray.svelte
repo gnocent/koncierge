@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { menuOuvert } from '../../lib/menu';
   // The camera of the header, on every screen (figure 2): an icon alone, the number of photos beside it when a mail is in progress. A
   // click opens the tray: the mail in progress, and a new mail. It writes nothing by itself.
+  import { PANEL, onEscape } from '../../lib/keys';
   import CurveIcon from '../CurveIcon.svelte';
   import { draft } from '../../lib/draft.svelte';
   import { timeOfDay } from '../../lib/format';
@@ -55,15 +55,17 @@
     if (open && !root?.contains(e.target as Node)) open = false;
   }
 
-  function escape(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !open || menuOuvert()) return;
-    e.stopPropagation();
-    open = false;
-    toggle?.focus();
-  }
+  $effect(() => {
+    if (!open) return;
+    return onEscape(PANEL, () => {
+      open = false;
+      toggle?.focus();
+      return true;
+    });
+  });
 </script>
 
-<svelte:window onclick={outside} onkeydowncapture={escape} />
+<svelte:window onclick={outside} />
 
 <div class="tray" bind:this={root}>
   <button

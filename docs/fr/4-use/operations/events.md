@@ -1,32 +1,29 @@
 # Événements
 
-Cette page répond à : qu'est-ce qui s'est passé sur le cluster, dans quel ordre ?
+Cette page répond à : que s'est-il passé sur le cluster, et dans quel ordre ?
 
 ## Ce que l'écran montre
 
-Les événements de la période lue, jusqu'à 15 jours : brokers, consumer groups, topics, droits, alertes, configuration et
-leaders, une ligne par capture et par type. Indicateurs : événements, graves, à surveiller, objets touchés, prévenus, trous.
+En haut, le fait principal de la période (un broker arrêté, une alerte), les alertes à la suite, les partitions touchées et le
+temps pas collecté.
 
-Deux vues : **Frise** (une rangée par objet sur la période, des marques dont la taille dit combien d'événements elles
-résument) et **Liste**.
+Le **Dessin** est une frise : les alertes, les événements (brokers, partitions, consumer groups, topics, accès, schémas), les
+opérations et les gestes, sur la même échelle. Le moment du fait est agrandi, et un trait « suit la cause » relie ce qui en
+découle. Un tronçon hachuré n'a pas été collecté : c'est un manque, pas un calme. Le **Tableau** liste les mêmes faits.
 
-## Comment lire
-
-- Un tronçon hachuré est un trou : le journal des métadonnées n'y a rien vu. C'est un manque, pas un calme.
-- Un trait pointillé est un repère (premier incident, réassignation) ; les annotations sont listées sous la frise.
-- Clique sur une marque : sa fiche s'ouvre à droite avec l'objet, l'avant et l'après, et qui a été prévenu
-  (« personne : information seule » quand aucune règle n'a tiré).
-
-Un conseil sous le titre : commence par le plus ancien événement grave, puis lis ce qui le suit.
+**Que faire ?** dit par où chercher, par exemple quand aucun geste ni aucune opération déclarée n'explique un arrêt.
 
 ## Ce que tu peux faire
 
-- Filtrer par gravité, genre ou objet ; chercher un objet par son nom.
-- Depuis une fiche : **Voir l’objet**, ou **Comparer avant et après** (cela ouvre [Comparer deux dates](../physical/compare.md)).
-- **Annoter le cluster**, pour qu'une note apparaisse sur la frise.
-- Exporter le journal tel que l'écran le montre.
+- Chercher un objet ou un compte, filtrer par gravité sous le dessin.
+- Cliquer sur une marque : la colonne de droite décrit le fait.
+- **Déclarer une opération** ou **Élire les leaders préférés**.
+- Au pied de la colonne : photo, annotation, export.
 
-Une alerte, ou la trace d'un croisement, ouvre cet écran sur l'heure autour du fait.
+## Raccourcis
+
+Selon le fait choisi : **Ouvrir le broker**, **Juste avant**, **Comparer avant et après**
+([Comparer deux dates](../physical/compare.md)), **Ses alertes**.
 
 ## Voir aussi
 

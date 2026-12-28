@@ -5,24 +5,24 @@
   // A destructive action takes its name typed again, the cluster in full view.
   // On a cluster that submits the family of the action to a second operator, the
   // same preview ends on "Submit for approval": nothing runs, a request is made.
-  import { onMount, tick, untrack, type Snippet } from 'svelte';
-  import { approvalSentence, clusterChange, doneNotice, errorText, kafkaRefusal, needsApproval, noteText, retypeGap } from '../lib/actions';
-  import { api, ApiError, executeBody, executePath, type ActionBody, type ActionPlan, type ActionResult, type ApprovalRequest, type ConfigView, type PlacementView } from '../lib/api';
+  import { onMount, type Snippet } from 'svelte';
+  import { approvalSentence, noteText } from '../lib/actions';
+  import { actionRun } from '../lib/actionRun.svelte';
+  import type { ActionBody, ActionPlan, ActionResult } from '../lib/api';
   import { clusters } from '../lib/clusters.svelte';
   import { copyText } from '../lib/clipboard';
-  import { secretField } from '../lib/connectSettings';
-  import { t, tn } from '../lib/i18n';
+  import { t } from '../lib/i18n';
   import { notice } from '../lib/notice.svelte';
-  import { reloadAll } from '../lib/poll.svelte';
   import { session } from '../lib/session.svelte';
   import { tip } from '../lib/tip';
-  import { enc, href, router } from '../lib/router.svelte';
+  import { enc, href } from '../lib/router.svelte';
   import SchemaReaders from './SchemaReaders.svelte';
   import ActionPlanView from './ActionPlanView.svelte';
   import GroupActiveGuide from './GroupActiveGuide.svelte';
   import Icon from './Icon.svelte';
   import { remedyOrigin } from '../lib/plan.svelte';
   import { oterRappel, poserRappel } from '../lib/apercu.svelte';
+  import { pageMark } from '../lib/pageMark';
 
   let {
     cluster,
@@ -33,6 +33,7 @@
     said,
     reload = true,
     live = false,
+    long = false,
     previewFirst = false,
     previewLabel,
     notify = true,
@@ -57,6 +58,8 @@
     said?: (plan: ActionPlan) => string;
     /** Reads the views again afterwards; off when the object is gone. */
     reload?: boolean;
+    /** A form that may be higher than the window (many clusters, many topics to choose from): its button stays in it. */
+    long?: boolean;
     /** A form of blocks only: the preview comes at once, and again at each change. */
     live?: boolean;
     /** A form filled by a plan of the assistant: its preview comes once, as soon as it says something usable. */
@@ -90,183 +93,65 @@
   }
 
   let el = $state<HTMLElement>();
-  let plan = $state.raw<ActionPlan | null>(null);
-  let planned = $state('');
-  let force = $state(false);
-  let typed = $state('');
-  let busy = $state<'plan' | 'run' | null>(null);
-  let failure = $state('');
-  // The refusal 409 cluster_changed, of the preview or of the run: the ids it names (empty when it names none).
-  let changed = $state.raw<{ expected: string; received: string } | null>(null);
-  let moved = $state<false | 'stale' | 'blocked'>(false);
-  // Kafka refused a commit of offsets after the launch (the rare case): its code, the words for it, and what was written before.
-  let refused_ = $state.raw<{ code: string; text: string; nothing: string; written: number; total: number } | null>(null);
-  let reason = $state('');
-  // A message.produce whose answer was lost (the connection cut, no answer from Kafka, or the server saying it does not know): Kafka may have
-  // written some or all of it. The confirmation is gone for this preview: it can be read again (the second call with the same token, which
-  // writes nothing and gives what the first recorded), or the gesture previewed again, which is a new decision.
-  let unknown = $state.raw<{ audit?: number } | null>(null);
-  // A message.produce whose token was consumed and that Kafka certainly refused (nothing was written): the plan is finished, and confirming
-  // it again could only give the same recorded refusal. Only a new preview goes on; replayed says that the refusal shown is the one of a
-  // first call read again.
-  let finished = $state.raw<{ replayed: boolean } | null>(null);
-  // The request made instead of the run, and the password made for it, shown here once.
-  let sent = $state.raw<{ approval: ApprovalRequest; password?: string } | null>(null);
+
+  onMount(() => {
+    notice.clear();
+    el?.scrollIntoView({ block: 'nearest' });
+  });
+
+  // After the mount above: the first preview follows it.
+  const act = actionRun({
+    get cluster() { return cluster; },
+    get request() { return request; },
+    get form() { return !!children; },
+    get reload() { return reload; },
+    get live() { return live; },
+    get previewFirst() { return previewFirst; },
+    get notify() { return notify; },
+    get fresh() { return fresh; },
+    get atRun() { return atRun; },
+    get secrets() { return secrets; },
+    leave,
+    get ondone() { return ondone; },
+    get onplan() { return onplan; },
+  });
+  const { preview, run, reread, startAgain } = act;
+  const name = $derived(act.name);
+  const families = $derived(act.families);
+  const body = $derived(act.body);
+  const shown = $derived(act.shown);
+  const refused = $derived(act.refused);
+  const backward = $derived(act.backward);
+  const blocked = $derived(act.blocked);
+  const ofAGroup = $derived(act.ofAGroup);
+  const gap = $derived(act.gap);
+  const gapText = $derived(act.gapText);
+  const ready = $derived(act.ready);
+  const target = $derived(act.target);
+  const targetFamilies = $derived(act.targetFamilies);
+  const submitsHere = $derived(act.submitsHere);
+  const submitsThere = $derived(act.submitsThere);
+  const submits = $derived(act.submits);
+  const hint = $derived(act.hint);
+  const call = $derived(act.call);
+  const busy = $derived(act.busy);
+  const failure = $derived(act.failure);
+  const changed = $derived(act.changed);
+  const moved = $derived(act.moved);
+  const refused_ = $derived(act.kafka);
+  const unknown = $derived(act.unknown);
+  const finished = $derived(act.finished);
+  const sent = $derived(act.sent);
+  const force = $derived(act.force);
+  // What the plan shown has to say beside its button, when the form has something to add.
+  const aside = $derived(shown && said ? said(shown) : '');
+
+  let copiedName = $state(false);
   let copied = $state(false);
   // The text of the equivalent call that was copied: the button says so until the text changes.
   let copiedCall = $state('');
-  let asked = 0;
-
-  const name = $derived(clusters.byId(cluster)?.name ?? cluster);
-  const families = $derived(clusters.byId(cluster)?.approval ?? []);
-  const body = $derived(request && (force ? { ...request, force } : request));
-  const key = $derived(body ? JSON.stringify(body) : '');
-  // A form that changes takes the preview away: what is shown is what will run.
-  const shown = $derived(plan && planned === key ? plan : null);
-  // Allowing to move back opens nothing on a group that refuses anyway.
-  const refused = $derived(!!shown?.blockers.some((n) => n.code === 'group_active'));
-  const backward = $derived(!refused && (force || !!shown?.blockers.some((n) => n.code === 'offsets_backward')));
-  const blocked = $derived(!!shown?.blockers.length);
-  // What the plan shown has to say beside its button, when the form has something to add.
-  const aside = $derived(shown && said ? said(shown) : '');
-  const named = $derived(!shown?.destructive || typed === shown.confirm);
-  // What differs in the name typed again, said exactly, and the name copied instead of retyped: the deletion of a group has them (figure 7d);
-  // the other destructive actions ask for the name as they always did.
-  const ofAGroup = $derived(!!shown?.kind.startsWith('group.'));
-  const gap = $derived(ofAGroup && shown?.destructive && shown.confirm ? retypeGap(typed, shown.confirm) : null);
-  const gapText = $derived(gap ? (gap.kind === 'differs' ? t('action.retype.gap.differs', { at: gap.at }) : tn(`action.retype.gap.${gap.kind}` as 'action.retype.gap.missing', gap.n, { typed: gap.typedEnd, wanted: gap.wantedEnd })) : '');
-  let copiedName = $state(false);
   async function copyName() {
     if (shown?.confirm) copiedName = await copyText(shown.confirm);
-  }
-  const ready = $derived(!!shown && !blocked && named && !busy && !changed && !unknown && !finished);
-  // A replay onto another cluster is submitted when a family of either cluster applies: the one it writes to
-  // is read from the summary of that cluster, the server deciding in the end.
-  const target = $derived(request?.kind === 'topic.replay' && request.target_cluster && request.target_cluster !== cluster ? request.target_cluster : '');
-  const targetFamilies = $derived(target ? (clusters.byId(target)?.approval ?? []) : []);
-  const submitsHere = $derived(!!shown && needsApproval(families, shown.kind, shown.destructive));
-  const submitsThere = $derived(!!shown && !!target && needsApproval(targetFamilies, shown.kind, shown.destructive));
-  // The server decides in the end; this says what the button will do.
-  const submits = $derived(submitsHere || submitsThere);
-  const hint = $derived.by(() => {
-    if (!shown) return '';
-    if (blocked) return t('action.hint.blocked');
-    if (!named) return t('action.hint.name');
-    if (submits) return t('approval.hint');
-    // An election runs at once; a balance of the leaders that reorders runs as a job.
-    if (shown.kind.startsWith('placement.') && (shown.kind !== 'placement.leaders' || !!(shown.after as PlacementView | undefined)?.moves?.length)) return t('action.hint.job');
-    return shown.reversible ? t('action.hint.reversible') : shown.destructive ? t('action.hint.final') : t('action.hint.once');
-  });
-
-  // The call that the button sends, written as `api.actionRun` builds it. What only the execution takes
-  // (`atRun`) shows as a fixed text, never its value, typed or not; so do the values of the settings of
-  // a connector that the server says are secrets (`secrets` of the form, which come from its fields, and those of
-  // the plan shown, for a setting typed by hand too), or that a name gives away as secrets, as before the server said it.
-  const call = $derived.by(() => {
-    if (!shown || !body) return null;
-    const hide = t('action.api.atRun');
-    const hidden = atRun ? Object.fromEntries(Object.entries(atRun).filter(([, v]) => v !== undefined).map(([k]) => [k, hide])) : undefined;
-    // `********` is the marker that a connector sends to keep its secret in place, not a secret: it shows and
-    // copies as it is, so that a call replayed keeps the secret. Only a value really typed is replaced.
-    let replaced = false;
-    const said = (shown.after as ConfigView | undefined)?.secrets;
-    const secret = (k: string) => secrets.includes(k) || (said?.includes(k) ?? false) || secretField(k, '');
-    const settings =
-      body.settings &&
-      Object.fromEntries(
-        Object.entries(body.settings).map(([k, v]) => {
-          if (v === '' || v === '********' || !secret(k)) return [k, v];
-          replaced = true;
-          return [k, hide];
-        }),
-      );
-    const sent = executeBody(settings ? { ...body, settings } : body, shown.fingerprint, shown.destructive ? shown.confirm : undefined, hidden as Partial<ActionBody> | undefined, submits ? reason.trim() : undefined, shown.execution_token);
-    return { path: `/api/v1${executePath(cluster)}`, text: JSON.stringify(sent, null, 2), atRun: !!hidden && Object.keys(hidden).length > 0, replaced };
-  });
-
-  // `auto`: a preview that nobody clicked (the address, the seed, the reload) tries nothing on the cluster; the first click does. The reassignments keep their v32 behaviour.
-  const preview = () => ask(false);
-  async function ask(auto: boolean) {
-    if (!body) return;
-    const [sent, id] = [body, ++asked];
-    const wanted = key;
-    busy = 'plan';
-    failure = '';
-    changed = null;
-    unknown = null;
-    finished = null;
-    try {
-      const p = await api.actionPlan(cluster, auto && !sent.kind.startsWith('placement.') ? { ...sent, no_try: true } : sent);
-      if (id !== asked) return;
-      plan = p;
-      planned = wanted;
-    } catch (e) {
-      if (id !== asked) return;
-      plan = null;
-      changed = clusterChange(e);
-      if (!changed) failure = errorText(e);
-    }
-    busy = null;
-  }
-
-  /** The answer of a message.produce that says nothing of what Kafka did: no answer at all, one that is not the server's, or the server saying it does not know. A refusal that the server makes (4xx, 502 action_failed) is a known one: nothing was written. */
-  function lostAnswer(e: unknown): boolean {
-    return !(e instanceof ApiError) || e.code === 'produce_result_unknown' || e.code === 'http';
-  }
-
-  async function run() {
-    if (!shown || !body || !ready) return;
-    await execute(shown);
-  }
-
-  /** The second call with the token of the preview: it never writes, it gives what the first one recorded. */
-  async function reread() {
-    if (!shown || !body || !unknown || busy) return;
-    await execute(shown);
-  }
-
-  async function execute(done: ActionPlan) {
-    if (!body) return;
-    busy = 'run';
-    failure = '';
-    changed = null;
-    refused_ = null;
-    moved = false;
-    try {
-      const r = await api.actionRun(cluster, body, done.fingerprint, done.destructive ? typed : undefined, atRun, submits ? reason.trim() : undefined, done.execution_token);
-      unknown = null;
-      if (r.approval) {
-        // Submitted, not run: nothing changed on the cluster, so nothing to read again and `ondone` stays unsaid.
-        sent = { approval: r.approval, password: r.generated_password ?? (r.approval as { generated_password?: string }).generated_password };
-        busy = null;
-        return;
-      }
-      if (notify) notice.show(doneNotice(cluster, done, r.result, { fresh: body.fresh }));
-      if (reload) await reloadAll();
-      ondone?.(r.result, done, r.replayed);
-      leave();
-      if (r.result?.job !== undefined) router.go(`/c/${enc(cluster)}/moves?job=${r.result.job}`);
-      if (r.result?.replay !== undefined) router.go(`/c/${enc(cluster)}/replays?job=${r.result.replay}`);
-    } catch (e) {
-      busy = null;
-      if (done.kind === 'message.produce' && lostAnswer(e)) {
-        const audit = e instanceof ApiError ? Number(e.body?.audit_id) : NaN;
-        unknown = { audit: Number.isFinite(audit) && audit > 0 ? audit : undefined };
-      } else if (e instanceof ApiError && e.body?.plan_finished === true) {
-        // The token was consumed and Kafka refused for certain: this plan is over, whatever is corrected on the cluster.
-        finished = { replayed: e.body.replayed === true };
-        failure = errorText(e, body?.kind);
-      } else if (e instanceof ApiError && (e.code === 'plan_stale' || e.code === 'plan_blocked' || e.code === 'execution_token_expired')) {
-        // The cluster moved: what it would do now, to look at before going on.
-        moved = e.code === 'plan_blocked' ? 'blocked' : 'stale';
-        await preview();
-      } else {
-        // A refusal for another cluster: nothing ran, the preview stays and its button gives way to the refusal.
-        changed = clusterChange(e);
-        refused_ = kafkaRefusal(e, body?.kind ?? '');
-        if (!changed && !refused_) failure = errorText(e, body?.kind);
-      }
-    }
   }
 
   async function copyCall() {
@@ -277,64 +162,12 @@
     if (sent?.password) copied = await copyText(sent.password);
   }
 
-  async function toggleForce(e: Event) {
-    force = (e.currentTarget as HTMLInputElement).checked;
-    moved = false;
-    await tick();
-    await preview();
-  }
+  const toggleForce = (e: Event) => act.setForce((e.currentTarget as HTMLInputElement).checked);
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
-    moved = false;
-    preview();
+    act.submit();
   }
-
-  onMount(() => {
-    notice.clear();
-    el?.scrollIntoView({ block: 'nearest' });
-    // The preview of the mount is the first one: previewFirst would ask the same again.
-    if (!children) {
-      if (body) first = false;
-      ask(true);
-    }
-  });
-
-  let first = true;
-  $effect(() => {
-    if (!first || !previewFirst || !body) return;
-    first = false;
-    untrack(() => ask(true));
-  });
-
-  $effect(() => {
-    if (live && key) untrack(() => ask(true));
-  });
-
-  // A new gesture: nothing of the last one stays, not even a preview that would match the same text again.
-  let seen = untrack(() => fresh);
-  $effect(() => {
-    if (fresh === seen) return;
-    seen = fresh;
-    untrack(() => {
-      asked++;
-      plan = null;
-      planned = '';
-      typed = failure = reason = '';
-      moved = false;
-      force = false;
-      refused_ = null;
-      changed = null;
-      unknown = finished = null;
-      sent = null;
-      busy = null;
-    });
-  });
-
-  $effect(() => {
-    const p = shown;
-    untrack(() => onplan?.(p));
-  });
 
   // The right column reminds of the preview while one is shown (not once the request is sent: the preview is gone), unless this panel stands in the column itself (the reminder would fold its form).
   $effect(() => {
@@ -355,7 +188,7 @@
   });
 </script>
 
-<section class="panel action rise" class:danger={shown?.destructive} aria-label={title} data-testid="action-panel" bind:this={el}>
+<section class="panel action rise" class:danger={shown?.destructive} aria-label={title} data-testid="action-panel" use:pageMark={'gesture'} bind:this={el}>
   <header>
     <h2>{title}</h2>
     <span class="on" data-testid="action-where"><Icon name="cluster" size={13} /> {name}</span>
@@ -390,7 +223,7 @@
   {#if children}
     <form class="ask" novalidate onsubmit={submit} data-testid="action-form">
       {@render children()}
-      {#if !live}<button type="submit" class="see" disabled={!request || busy !== null} data-testid="action-preview-button">{previewLabel ?? t('action.preview')}</button>{/if}
+      {#if !live}<div class:send={long}><button type="submit" class="see" disabled={!request || busy !== null} data-testid="action-preview-button">{previewLabel ?? t('action.preview')}</button></div>{/if}
     </form>
   {/if}
 
@@ -407,6 +240,22 @@
     {@render refusal(changed)}
     <p class="muted hint" data-testid="action-hint">{t('action.clusterChanged.hint')}</p>
   {/if}
+  {#snippet lost(u: { audit?: number; call: { cluster: string; body: { kind: string } } })}
+    {@const produce = u.call.body.kind === 'message.produce'}
+    <div class="banner warn unknown" role="alert" data-testid="action-unknown">
+      <p><b>{t('action.unknown.title')}</b> {t(produce ? 'action.unknown.text' : 'action.unknown.gesture')}</p>
+      {#if u.audit}<p class="muted small" data-testid="action-unknown-audit">{t('action.unknown.audit', { id: u.audit })} <span class="mono">produce_result_unknown</span></p>{/if}
+      <p class="tools">
+        {#if produce}
+          <button type="button" onclick={reread} disabled={busy !== null} data-testid="action-unknown-read">{busy === 'run' ? t('action.running') : t('action.unknown.read')}</button>
+        {/if}
+        <button type="button" onclick={startAgain} disabled={busy !== null} data-testid="action-unknown-again">{t('action.unknown.again')}</button>
+        <a href={href(`/c/${enc(u.call.cluster)}/journal`)} data-testid="action-unknown-journal">{t('action.unknown.journal')} ↗</a>
+      </p>
+    </div>
+  {/snippet}
+  <!-- A lost answer is said with or without a preview: the form may have changed while the run was in flight. -->
+  {#if unknown && !shown}{@render lost(unknown)}{/if}
   {#if moved}<p class="banner warn" role="status" data-testid="action-stale" data-kind={moved}>{t(moved === 'blocked' ? 'action.stale.blocked' : 'action.stale')}</p>{/if}
   {#if refused_}
     <div class="banner bad" role="alert" data-testid="action-kafka-refused">
@@ -447,7 +296,7 @@
           </p>
           <label>
             <span>{t('action.retype.ask')} <code>{shown.confirm}</code></span>
-            <input type="text" autocomplete="off" spellcheck="false" bind:value={typed} data-testid="action-typed" />
+            <input type="text" autocomplete="off" spellcheck="false" bind:value={act.typed} data-testid="action-typed" />
           </label>
           {#if ofAGroup}
             <p class="copyname">
@@ -476,19 +325,12 @@
         {/if}
         <label class="why">
           <span>{t('approval.reason')}</span>
-          <input type="text" maxlength="200" autocomplete="off" bind:value={reason} data-testid="approval-reason" />
+          <input type="text" maxlength="200" autocomplete="off" bind:value={act.reason} data-testid="approval-reason" />
         </label>
       {/if}
       {#if changed}{@render refusal(changed)}{/if}
       {#if unknown}
-        <div class="banner warn unknown" role="alert" data-testid="action-unknown">
-          <p><b>{t('action.unknown.title')}</b> {t('action.unknown.text')}</p>
-          {#if unknown.audit}<p class="muted small" data-testid="action-unknown-audit">{t('action.unknown.audit', { id: unknown.audit })} <span class="mono">produce_result_unknown</span></p>{/if}
-          <p class="tools">
-            <button type="button" onclick={reread} disabled={busy !== null} data-testid="action-unknown-read">{busy === 'run' ? t('action.running') : t('action.unknown.read')}</button>
-            <button type="button" onclick={preview} disabled={busy !== null} data-testid="action-unknown-again">{t('action.unknown.again')}</button>
-          </p>
-        </div>
+        {@render lost(unknown)}
       {:else if finished}
         <div class="banner warn unknown" role="alert" data-testid="action-finished">
           <p><b>{t('action.finished.title')}</b> {t('action.finished.text')}</p>
@@ -641,6 +483,15 @@
     font-size: var(--t1);
     color: var(--muted);
   }
+  /* A long form keeps its button in the window, above the frieze, on a strip that hides what scrolls under it. */
+  .send {
+    flex: 1 1 100%;
+    position: sticky;
+    bottom: var(--foot-h, 0px);
+    z-index: 1;
+    padding: var(--s1) 0;
+    background: var(--panel);
+  }
   .see {
     font-weight: 500;
     padding-block: var(--s1);
@@ -753,6 +604,19 @@
     flex-wrap: wrap;
     gap: var(--s1) var(--s3);
     margin-top: var(--s2);
+  }
+  /* A phone: the button that writes stays on screen, above the frieze. */
+  @media (max-width: 700px) {
+    .go {
+      position: sticky;
+      bottom: var(--foot-h, 0px);
+      z-index: 2;
+      padding: var(--s1) 0;
+      background: var(--panel);
+    }
+  }
+  .retype p .mono {
+    font-size: var(--t1);
   }
   .confirm {
     font-weight: 600;

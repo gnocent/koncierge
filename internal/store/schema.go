@@ -678,4 +678,53 @@ CREATE UNIQUE INDEX IF NOT EXISTS user_oidc_subject ON user_oidc (subject);
 `, `
 -- v0.53, the group that gave the roles of an OIDC session, as JSON ({"g": global group, "c": {cluster: group}}); empty for the other sources.
 ALTER TABLE session ADD COLUMN role_origin TEXT NOT NULL DEFAULT '';
+`, `
+-- v0.59, what each broker that receives has copied, beside move_sample and at the same dates. A broker has a row only when its
+-- value or its silence changes: its value at a date is its last row at or before it. Created if missing, so that the tests
+-- that rewind the migrations of the tables before it still apply.
+CREATE TABLE IF NOT EXISTS move_sample_broker (
+  job    INTEGER NOT NULL,
+  at_ms  INTEGER NOT NULL,            -- the date of a reading of move_sample
+  broker INTEGER NOT NULL,
+  copied INTEGER NOT NULL,            -- bytes copied to this broker so far
+  muted  INTEGER NOT NULL DEFAULT 0,  -- 1: set aside by the collection, its sizes are those of before the silence
+  PRIMARY KEY (job, at_ms, broker)
+) WITHOUT ROWID;
+`, `
+-- v0.59, the worst figures an episode reached, as JSON; '' when nothing was measured.
+ALTER TABLE alert_episode ADD COLUMN measures TEXT NOT NULL DEFAULT '';
+`, `
+-- v0.59, what each channel sent for each cluster, by hour of the clock (a day is cut in the time zone of its reader). channel is
+-- the name of a channel, never its address. Filled from the trail: a reminder that went left no line there, so what is counted
+-- is complete from alert_sent_since only. Created if missing, so that the tests that rewind the migrations before it still apply.
+CREATE TABLE IF NOT EXISTS alert_sent_hour (
+  channel TEXT NOT NULL,
+  cluster TEXT NOT NULL,
+  hour_ms INTEGER NOT NULL,
+  sent    INTEGER NOT NULL,
+  PRIMARY KEY (channel, cluster, hour_ms)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS alert_sent_since (one INTEGER PRIMARY KEY CHECK (one = 1), since_ms INTEGER NOT NULL);
+INSERT OR IGNORE INTO alert_sent_hour(channel, cluster, hour_ms, sent)
+  SELECT json_extract(details, '$.channel'), coalesce(cluster, ''), ts - ts % 3600000, count(*) FROM audit
+  WHERE action = 'alert.sent' AND CASE WHEN json_valid(details) THEN json_extract(details, '$.channel') END IS NOT NULL
+  GROUP BY 1, 2, 3;
+`, `
+-- v0.59, when a unit was marked done; 0: unknown. Read back from the audit for the markings made before it was kept.
+ALTER TABLE operation_unit ADD COLUMN marked_at INTEGER NOT NULL DEFAULT 0;
+UPDATE operation_unit SET marked_at = COALESCE((SELECT MAX(a.ts) FROM audit a, operation o WHERE o.id = operation_unit.operation
+  AND a.action = 'operation.mark' AND a.target = o.cluster || '/' || o.id || '/' || operation_unit.unit), 0) WHERE state = 'marked';
+`, `
+-- v0.59, the template of the draft a message was made from ('' on the lines of before). The table is built again rather than
+-- altered, so that the tests that rewind the migrations before it still apply.
+CREATE TABLE message_sent_new (id INTEGER PRIMARY KEY, draft INTEGER NOT NULL DEFAULT 0, author TEXT NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+  at_ms INTEGER NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, pieces TEXT NOT NULL, channels TEXT NOT NULL, recipients TEXT NOT NULL,
+  clusters TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', audit INTEGER NOT NULL,
+  refused_addr TEXT NOT NULL DEFAULT '', refused_code INTEGER NOT NULL DEFAULT 0, template TEXT NOT NULL DEFAULT '');
+INSERT INTO message_sent_new(id, draft, author, state, reason, detail, at_ms, subject, text, pieces, channels, recipients, clusters, about, audit, refused_addr, refused_code)
+  SELECT id, draft, author, state, reason, detail, at_ms, subject, text, pieces, channels, recipients, clusters, about, audit, refused_addr, refused_code FROM message_sent;
+DROP TABLE message_sent;
+ALTER TABLE message_sent_new RENAME TO message_sent;
+CREATE INDEX message_sent_when ON message_sent (at_ms);
+CREATE INDEX message_sent_draft ON message_sent (draft);
 `}

@@ -9,14 +9,13 @@
   import type { Issue, Issues } from '../lib/api';
   import OpEnd from './fleet/OpEnd.svelte';
   import { windowHelp } from '../lib/flow';
-  import { bytes, duration, num, pct, rate, timeOfDay } from '../lib/format';
+  import { bytes, duration, num, pct, rate, sinceClock, timeOfDay } from '../lib/format';
   import { t, tk, tn } from '../lib/i18n';
-  import { certFull, certLabel, certLeft, certLine, certRole, connectTarget, factsWrap, futureLine, issueFacts, issueHelp, issueTitle, itemPath, itemUnit, lagLine, onlyGroup, partialLabel, rebalanceLine, retentionLine, stuckLine, unbalancedLine } from '../lib/issues';
+  import { certFull, certLabel, certLeft, certLine, certRole, connectTarget, factsWrap, futureLine, issueFacts, issueHelp, issueTitle, itemPath, itemUnit, itemValue, lagLine, onlyGroup, partialLabel, rebalanceLine, retentionLine, stuckLine, unbalancedLine, dated } from '../lib/issues';
   import { relativeReading, ruleCondition, ruleReading, ruleScope } from '../lib/rules';
   import { declaredLine, kindLabel } from '../lib/operations';
   import { motion } from '../lib/prefs.svelte';
   import { enc, router } from '../lib/router.svelte';
-  import { fullDelayHours } from '../lib/saturation';
   import { tip } from '../lib/tip';
   import { issuePhoto } from '../lib/photo';
   import PhotoButton from './compose/PhotoButton.svelte';
@@ -27,6 +26,7 @@
   import JustBeforeCounts from './JustBeforeCounts.svelte';
   import { beforeObject } from '../lib/justBefore';
   import { constat, type Constat } from '../lib/incidentCopy';
+  import { kindKey } from '../lib/groupFacts';
 
   let {
     issues,
@@ -85,8 +85,6 @@
     return c;
   }
 
-  /** A problem has a start when it is dated and is not a state of the cluster itself. */
-  const dated = (it: Issue) => !!it.since && it.kind !== 'broker_mute' && it.kind !== 'cert_expiring' && it.kind !== 'cluster_changed' && it.kind !== 'storage_failed';
 
   const items = $derived(issues.items ?? []);
   // A problem that coincides with a root (not caused by it): its root, found from what the roots say they are linked to.
@@ -106,18 +104,12 @@
   const others = $derived(shown.length - severe);
   const tone = $derived(severe ? 'severe' : shown.length ? 'calm' : 'good');
   const c = $derived(issues.counts);
+  // No severe problem, but orange points: the verdict warns. A list of information alone keeps the green tick.
+  const watch = $derived(!severe && shown.some((i) => i.severity === 'warn'));
   const fleet = $derived(waiting || scoped ? '' : t('panel.fleet', { brokers: num(c.brokers), topics: num(c.topics), partitions: num(c.partitions) }));
   const title = $derived(scoped ? scoped.title : severe ? t('panel.title.major') : t('panel.title.risk'));
 
   const icons: Record<Issue['severity'], string> = { severe: 'cross', warn: 'losses', info: 'info' };
-
-  function itemValue(i: Issue, value: number | undefined): string {
-    const unit = itemUnit(i);
-    if (value === undefined || unit === null) return '';
-    if (unit === 'duration') return duration(value);
-    if (unit === 'hours') return fullDelayHours(value);
-    return unit === 'percent' ? pct(value) : tn(unit, value);
-  }
 
   function pick(it: Issue) {
     const group = onlyGroup(it);
@@ -146,12 +138,12 @@
 
 <section class="panel issues" aria-label={title} data-testid="issues-panel">
   <div class="verdict {tone}" data-testid="verdict" data-tone={tone}>
-    <span class="mark"><Icon name={severe ? 'cross' : 'check'} size={26} /></span>
+    <span class="mark" class:watch><Icon name={severe ? 'cross' : watch ? 'losses' : 'check'} size={26} /></span>
     <div class="words">
-      <strong>{severe ? tn('panel.severe', severe) : shown.length ? t('panel.calm') : t('panel.allGood')}</strong>
+      <strong>{severe ? tn('panel.severe', severe) : watch ? tn('panel.toWatch', shown.length) : shown.length ? t('panel.calm') : t('panel.allGood')}</strong>
       <span>
-        {#if shown.length}
-          {severe && others ? tn('panel.toWatch', others) : !severe ? tn('panel.toWatch', shown.length) : fleet}
+        {#if severe ? others : !watch && shown.length}
+          {tn('panel.toWatch', severe ? others : shown.length)}
         {:else}
           {fleet}
         {/if}
@@ -184,7 +176,8 @@
   {/if}
 
   {#if shown.length}
-    <h2>{title}</h2>
+    <!-- In a column the verdict already counts these points: the title only names the panel. -->
+    {#if !scoped}<h2>{title}</h2>{/if}
     <ul>
       {#each shown as it (it.id)}
         <li animate:flip={{ duration: motion(320) }} in:fade={{ duration: motion(320) }}>
@@ -205,7 +198,7 @@
                 {#each issueFacts(it) as f, i (i)}
                   <span class={f.tone} use:tip={f.title}>{f.text}</span>
                 {/each}
-                {#if it.since && it.kind !== 'broker_mute' && it.kind !== 'cert_expiring' && it.kind !== 'cluster_changed' && it.kind !== 'storage_failed'}<span class="since">{t('issue.since', { d: duration(issues.at - it.since) })}</span>{/if}
+                {#if it.since && it.kind !== 'broker_mute' && it.kind !== 'cert_expiring' && it.kind !== 'cluster_changed' && it.kind !== 'storage_failed'}<span class="since">{t('issue.since', { at: sinceClock(it.since, issues.at) })}</span>{/if}
               </span>
             </span>
             <span class="chev" class:open={selected === it.id}><Icon name="chevron" size={14} /></span>
@@ -261,7 +254,7 @@
                         </span>
                       </li>
                     {:else}
-                    <li class:wide={it.kind === 'group_stuck' || it.kind === 'members_unbalanced' || it.kind === 'producer_silent' || it.kind === 'future_timestamp' || (it.kind === 'retention_risk' && !!retentionLine(o)) || ((it.kind === 'growing_lag' || it.kind === 'stopped_with_lag' || it.kind === 'retention_risk') && !!o.trend) || (it.kind === 'rule_crossed' && !!it.rule?.vs)}>
+                    <li class:wide={it.kind === 'group_stuck' || it.kind === 'members_unbalanced' || it.kind === 'producer_silent' || it.kind === 'future_timestamp' || (it.kind === 'retention_risk' && !!retentionLine(o)) || ((it.kind === 'growing_lag' || it.kind === 'group_late' || it.kind === 'stopped_with_lag' || it.kind === 'retention_risk') && !!o.trend) || (it.kind === 'rule_crossed' && !!it.rule?.vs)}>
                       {#if it.kind === 'controller_lost'}
                         <!-- a controller has no screen: its name, and since when it is silent -->
                         <span class="obj" data-testid="issue-controller">{o.name}</span>
@@ -295,13 +288,13 @@
                       {:else if it.kind === 'members_unbalanced'}
                         <span class="val" data-testid="issue-unbalanced-line">{unbalancedLine(o)}</span>
                       {:else if it.kind === 'stopped_with_lag' && o.verdict}
-                        <span class="val"><span class="vtag" data-testid="issue-verdict" data-verdict={o.verdict}>{tk(`verdict.${o.verdict}`, {}, o.verdict)}</span>{o.value !== undefined ? ` · ${itemValue(it, o.value)}` : ''}</span>
+                        <span class="val"><span class="vtag" data-testid="issue-verdict" data-verdict={o.verdict}>{tk(kindKey(o.verdict), {}, o.verdict)}</span>{o.value !== undefined ? ` · ${itemValue(it, o.value)}` : ''}</span>
                         <span class="meter" aria-hidden="true" style:--w={(o.value ?? 0) / scale(it)}></span>
                       {:else if o.value !== undefined}
                         <span class="val">{itemValue(it, o.value)}</span>
                         {#if itemUnit(it) !== 'hours'}<span class="meter" aria-hidden="true" style:--w={o.value / scale(it)}></span>{/if}
                       {/if}
-                      {#if (it.kind === 'growing_lag' || it.kind === 'stopped_with_lag' || it.kind === 'retention_risk') && lagLine(o, issues.at)}
+                      {#if (it.kind === 'growing_lag' || it.kind === 'group_late' || it.kind === 'stopped_with_lag' || it.kind === 'retention_risk') && lagLine(o, issues.at)}
                         <span class="val lagline" data-testid="issue-lag-line" data-trend={o.trend}>{lagLine(o, issues.at)}</span>
                       {/if}
                     </li>
@@ -377,6 +370,9 @@
   .verdict.calm .mark {
     color: var(--ok);
   }
+  .verdict.calm .mark.watch {
+    color: var(--warn);
+  }
   .verdict.severe {
     background: var(--bad);
     color: var(--on-bad);
@@ -416,24 +412,25 @@
   }
   .line {
     display: flex;
-    align-items: flex-start;
-    gap: var(--s1);
+    flex-wrap: wrap;
   }
   .line .issue {
-    flex: 1;
-    width: auto;
+    flex: 1 0 100%;
     min-width: 0;
   }
+  /* Under the text, on one line: beside it, the narrow column folds a title on six lines. */
   .side {
-    display: grid;
-    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1);
+    margin-left: var(--s5);
+    padding-left: var(--s2);
   }
   .ask {
     display: inline-flex;
     flex: none;
     align-items: center;
     gap: var(--s1);
-    margin-top: var(--s1);
     padding: var(--s1) var(--s2);
     font-size: var(--t1);
     white-space: nowrap;

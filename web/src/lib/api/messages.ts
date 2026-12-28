@@ -6,8 +6,19 @@ import type { Dated } from './common';
 export interface LogGroup {
   group: string;
   offset: number;
-  lag: number;
+  /** Absent when the end of the partition is not known. */
+  lag?: number;
   active: boolean;
+  /** Age (ms) of the oldest message not read: 0 when nothing waits, null when it is not dated or the view is at a date. */
+  behind?: number | null;
+  /** The five below come only when the partitions are asked by name. `rate`: msg/s read of the partition, absent when not measured. */
+  rate?: number;
+  /** client.id, machine and client.rack of the member that holds the partition; absent when none does. */
+  member?: string;
+  host?: string;
+  rack?: string;
+  /** Time to read what waits at `rate`: 0 when nothing waits, absent when it cannot be told. */
+  wait_ms?: number;
 }
 
 export interface LogPartition {
@@ -24,6 +35,10 @@ export interface TopicLog extends Dated {
   /** This user may open the messages. */
   readable: boolean;
   enabled: boolean;
+  /** When the offsets were read, which `behind` is counted from; absent at a date. */
+  offsets_at?: number;
+  /** Some consumer groups did not answer: groups may be missing. */
+  groups_incomplete?: boolean;
 }
 
 export interface ShownValue {
@@ -275,6 +290,18 @@ export interface RawView {
   headers?: Record<string, RawBytes>;
 }
 
+/** Where the groups stand on the partitions of the messages of a page, read after them. */
+export interface ReadBy {
+  at: number;
+  /** 100 at most, the most behind first. */
+  groups: string[];
+  /** `commits[i]` is the committed offset of `groups[i]`; null: not known. */
+  positions: { partition: number; commits: (number | null)[] }[];
+  groups_total: number;
+  /** Some groups did not answer: one that reads the topic may be missing. */
+  incomplete: boolean;
+}
+
 export interface MessagePage {
   items: Message[] | null;
   from: number;
@@ -285,6 +312,8 @@ export interface MessagePage {
   scanned_bytes?: number;
   /** With `last`: what the reading of the last N offsets went over. */
   last?: LastInfo;
+  /** With `readers=1`. Absent: who read is not known, which is not the same as nobody (`groups_total` 0). */
+  read_by?: ReadBy;
   /** With `connecting`: the node whose connection was not made yet when the reading handed back. */
   broker?: number;
   /** With a filter on a field or `decoded`: how many of the messages scanned have a value that is not JSON (and so fit no such filter). */
@@ -297,6 +326,8 @@ export interface MessagePage {
   /** The reading of every partition (the request has no `partition`): how many were read, which could not be (and why), and where to go on. */
   partitions_read?: number;
   partitions_failed?: PartitionFailure[] | null;
+  /** The partitions that neither gave a message to judge nor had an empty window, and did not fail. */
+  incomplete?: number[];
   /** Opaque: sent back as `cursor` to read what follows. Absent when nothing follows. */
   cursor?: string;
   /** When the server read the page (ms): the ages are counted from it. Absent on a `bare` reading. */
@@ -452,14 +483,16 @@ export const messagesApi = {
   examineBatches: (c: string, name: string) => send<TopicBatches>('POST', `/clusters/${enc(c)}/topics/${enc(name)}/batches`),
   topicMasking: (c: string, name: string, s?: AbortSignal) => get<TopicMasking>(`/clusters/${enc(c)}/topics/${enc(name)}/masking`, {}, s),
   topicLog: (c: string, name: string, at?: number, s?: AbortSignal) => get<TopicLog>(`/clusters/${enc(c)}/topics/${enc(name)}/log`, { at }, s),
-  /** A page of one partition, or (no `partition`, `from` and the date of the end) of every partition merged by date, which goes on with `cursor`. Every reading goes to the audit trail. */
-  messages: (c: string, name: string, q: { partition?: number; cursor?: string; offset?: number; from?: number; until?: number; until_offset?: number; around?: number; before?: number; after?: number; last?: number; id?: string; key?: string; value?: string; header?: string; field?: string; decoded?: string; where?: string; key_as?: KeyFormat; value_as?: ValueFormat; schema_context?: string; bare?: boolean; limit: number }, s?: AbortSignal) =>
+  /** The log of these partitions alone (100 at most), with every group, who reads them and how long the wait is. */
+  topicLogOf: (c: string, name: string, partitions: number[], at?: number, s?: AbortSignal) => get<TopicLog>(`/clusters/${enc(c)}/topics/${enc(name)}/log`, { at, partition: partitions.join(',') }, s),
+  /** A page of one partition, or (no `partition`, `from` and the date of the end) of every partition merged by date (a `partition` such as `5,8-15`: of these), which goes on with `cursor`. Every reading goes to the audit trail. */
+  messages: (c: string, name: string, q: { partition?: number | string; cursor?: string; offset?: number; from?: number; until?: number; until_offset?: number; around?: number; before?: number; after?: number; last?: number; id?: string; key?: string; value?: string; header?: string; field?: string; decoded?: string; where?: string; key_as?: KeyFormat; value_as?: ValueFormat; schema_context?: string; bare?: boolean; readers?: 1; limit: number }, s?: AbortSignal) =>
     get<MessagePage>(`/clusters/${enc(c)}/topics/${enc(name)}/messages`, { ...q }, s),
   /** A reading read to its end by the server, in one request (10,000 messages, 50 MiB or 2 minutes at most): one entry `messages.export` in the audit trail. */
-  messagesExport: (c: string, name: string, q: { partition: number; offset?: number; from?: number; until?: number; until_offset?: number; around?: number; before?: number; after?: number; last?: number; key?: string; value?: string; header?: string; field?: string; decoded?: string; where?: string; key_as?: KeyFormat; value_as?: ValueFormat }, s?: AbortSignal) =>
+  messagesExport: (c: string, name: string, q: { partition: number; offset?: number; from?: number; until?: number; until_offset?: number; around?: number; before?: number; after?: number; last?: number; key?: string; value?: string; header?: string; field?: string; decoded?: string; where?: string; key_as?: KeyFormat; value_as?: ValueFormat; schema_context?: string }, s?: AbortSignal) =>
     get<MessageExportPage>(`/clusters/${enc(c)}/topics/${enc(name)}/messages/export`, { ...q }, s),
   /** What a reading would cost, from the collection alone: no call to the cluster. */
-  messagesEstimate: (c: string, name: string, q: { mode: ReadMode; partition?: number | 'all'; last?: number; from?: number; until?: number; around?: number; before?: number; after?: number; offset?: number; limit?: number } & MessageFilters, s?: AbortSignal) =>
+  messagesEstimate: (c: string, name: string, q: { mode: ReadMode; /** A number, `all`, or a subset such as `5,8-15`. */ partition?: number | string; last?: number; from?: number; until?: number; around?: number; before?: number; after?: number; offset?: number; limit?: number } & MessageFilters, s?: AbortSignal) =>
     get<ReadEstimate>(`/clusters/${enc(c)}/topics/${enc(name)}/messages/estimate`, { ...q }, s),
   /** How far a reading that the caller named (`id` of `messages`) is, by partition; 404 once it is over. */
   messagesProgress: (c: string, name: string, id: string, s?: AbortSignal) =>
@@ -477,7 +510,7 @@ export const messagesApi = {
     return `/api/v1/clusters/${enc(c)}/topics/${enc(name)}/messages/raw?${q.toString()}`;
   },
   /** The address of a live tail, for an EventSource: of one partition when `partition` is given. Every tail goes to the audit trail. */
-  tailUrl: (c: string, name: string, key: string, value: string, header = '', field = '', partition?: number, where = '', decoded = '', keyAs = '', valueAs = '') => {
+  tailUrl: (c: string, name: string, key: string, value: string, header = '', field = '', partition?: number, where = '', decoded = '', keyAs = '', valueAs = '', schemaContext = '') => {
     const q = new URLSearchParams();
     if (partition !== undefined) q.set('partition', String(partition));
     if (key) q.set('key', key);
@@ -488,6 +521,7 @@ export const messagesApi = {
     if (where) q.set('where', where);
     if (keyAs && keyAs !== 'auto') q.set('key_as', keyAs);
     if (valueAs) q.set('value_as', valueAs);
+    if (schemaContext) q.set('schema_context', schemaContext);
     const s = q.toString();
     return `/api/v1/clusters/${enc(c)}/topics/${enc(name)}/tail${s ? `?${s}` : ''}`;
   },

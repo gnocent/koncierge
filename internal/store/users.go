@@ -238,3 +238,28 @@ func (s *Store) SetUserPrefs(ctx context.Context, name, prefs string) error {
 	}
 	return nil
 }
+
+// UpdateUserPrefs reads the stored preferences of an account and writes what change makes of them, in one transaction (the
+// writer is a single connection): two updates that cross do not lose each other's. A change that fails writes nothing.
+func (s *Store) UpdateUserPrefs(ctx context.Context, name string, change func(stored string) (string, error)) error {
+	tx, err := s.Meta.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var stored sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT prefs FROM user WHERE name = ?`, name).Scan(&stored); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	next, err := change(stored.String)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE user SET prefs = ? WHERE name = ?`, nullStr(next), name); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

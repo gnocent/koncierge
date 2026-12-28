@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
+import { closePiece, openPiece } from './messages-ask';
 
 // The proof of the whole lot: on a topic that a rule of the masking aims at, an account that is not
 // exempted reads the clear text on NO output of the lot: the page, the bare reading of the jump, the export of the server, the live tail, the file of a selection,
@@ -84,17 +85,23 @@ test('the live tail gives the masked text, with no clear one', async ({ page }) 
 
 test('the file of a selection holds the masked text, and the screen shows no clear one', async ({ page }) => {
   await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=0&offset=0`);
-  await expect(page.locator('li.message').first()).toBeVisible();
-  await page.getByTestId('message-select').first().check();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('selection-export').click()]);
+  await page.getByTestId('message-pick-0-0').check();
+  await page.getByTestId('messages-export').locator('summary').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('messages-export-selection').click()]);
   const file = readFileSync(await download.path(), 'utf8');
   for (const clear of CLEAR) expect(file, `the file holds ${clear}`).not.toContain(clear);
   // The screen, unfolded, searched and copied.
-  await page.locator('li.message').first().getByRole('button').first().click();
-  const text = await page.locator('main').innerText();
+  await page.getByTestId('message-row-0-0').click();
+  const detail = page.getByTestId('message-detail');
+  await expect(detail.getByTestId('message-partition')).toHaveText('offset 0');
+  const text = await page.locator('body').innerText();
   for (const clear of CLEAR) expect(text, `the screen holds ${clear}`).not.toContain(clear);
-  await expect(page.getByTestId('raw-download')).toBeDisabled();
+  await expect(detail.getByRole('button', { name: 'Octets', exact: true })).toBeDisabled();
+  await expect(page.locator('[data-testid^="raw-download"], a[href*="/messages/raw"]')).toHaveCount(0);
+  await openPiece(page, 'what');
   await expect(page.getByTestId('messages-keyas-long')).toBeDisabled();
+  await closePiece(page, 'what');
+  await page.getByTestId('messages-top-shapes').click();
   await expect(page.getByTestId('schema-counts-masked')).toBeVisible();
 });
 

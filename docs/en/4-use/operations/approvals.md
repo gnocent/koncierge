@@ -1,27 +1,24 @@
 # Approvals
 
-This page answers: which actions wait for a second operator, and what was decided?
+This page answers: what will this request change, and can I accept it?
 
 ## What it shows
 
-On a cluster configured for it, some families of actions are not run by whoever starts them: they become a request.
-The counter of the menu shows the pending requests you can decide. Views: **Deadlines**, **By kind and requester**,
-**Table**. Filters: kind, requester, nature, destructive.
+On a cluster set up for it, some families of actions are not run by whoever launches them: they become a request. The menu
+counter shows the requests you can decide. At the top, what waits for your decision; the requests are ranked **By deadline**,
+**By kind** or **By requester**, or as a **Table**, and are also found by state: waiting, running, done, failed, refused,
+withdrawn, expired (24 h without a decision).
 
-States: Pending, Running, Executed, Failed, Refused, Withdrawn, Expired (24 h without a decision).
-
-## How to read it
-
-A request shows two previews: the one made at request time, and the one computed again now on a fresh reading. A banner
-says when they differ. What is approved is the preview of now: if the cluster moved, Koncierge refuses and says so. The plan of a request stays found by its fingerprint for 24 h, even after other previews.
+The chosen request shows the preview computed again on a fresh reading, and says when it changed since the request. You
+approve the preview as it is now: if the cluster moved again, Koncierge refuses and says so.
 
 ## What you can do
 
-- Approve (the action runs under your name; a destructive one asks you to type the name again) or refuse with a reason
-  the author reads. You cannot approve your own request.
-- Withdraw your own request.
+- **Approve and run** (a destructive action asks you to type the name again) or **Refuse** with a reason the author reads. You
+  cannot approve your own request.
+- **Withdraw my request**.
 
-Nothing notifies a request: the approver sees it here. With no authentication mode, nobody can approve.
+Nothing notifies a request: the approver sees it here. Without an authentication mode, nobody can approve.
 
 ## See also
 

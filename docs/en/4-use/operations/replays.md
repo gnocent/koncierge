@@ -1,27 +1,29 @@
 # Replays
 
-This page answers: which replays of a range of a topic are running, paused or done, and did any lose data?
+This page answers: where does the copy of a range of a topic to another stand, and what does it lose?
 
 ## What it shows
 
-The replays started from a topic, with indicators: partitions finished, lost offsets. Views: **Flow** (source topics,
-replays, target topics), **Progress** (by partition, for one replay) and **Table**. Filters: state, started by, target.
+The replays **Running**, **Paused** and **Past**. At the top, where the replay stands: share copied, expected end, lost
+offsets. The drawing shows what is read again, partition by partition, the replay, and the topic it is written into; the past
+ones sit on their date. The **Table** view lists them.
 
-## How to read it
-
-- The state line says "No replay in trouble", or counts replays paused on an error and lost offsets.
-- Lost offsets are those the retention of the source took before they were read.
-- A silent source means what you see dates from the last read.
-- Open the sheet of a replay to read the reason of a pause. Duplicates are possible on the target after a restart
-  of a running job; the preview names the groups that will read the messages again.
+Lost offsets are those the retention of the source erased before they were read again. Duplicates are possible on the target
+after a running replay restarts; the preview names the consumer groups that will read the messages again.
 
 ## What you can do
 
-- "Replay a topic…": choose the range and filters, read the preview, confirm by typing the target name.
-- Pause, resume or cancel a job (what was written stays).
-- Jump to the source, the messages of the target, the journal or the consumers.
+- **Replay a topic…**: choose the range and filters, read the preview, confirm by typing the name of the target. One replay at
+  a time.
+- Pause, resume or cancel (what was written stays).
 
-Replays need a cluster open to actions, and may need a second operator ([Approvals](approvals.md)). A replay to another cluster also needs `actions.produce: true` on the target cluster (otherwise `produce_actions_disabled`). A masked source can only go to a target covered by the same [masking](../../3-configure/masking.md) rules.
+Replays need a cluster open to actions, and may need a second operator ([Approvals](approvals.md)). A replay to another
+cluster also needs `actions.produce: true` on the target cluster (otherwise `produce_actions_disabled`). A masked source can
+only go to a target covered by the same [masking](../../3-configure/masking.md) rules.
+
+## Shortcuts
+
+The right column opens the topic read, the topic written and the rights.
 
 ## See also
 

@@ -136,12 +136,12 @@ func TestTheNodesTellWhatTheirCurvesAreMadeOf(t *testing.T) {
 	if o := got["f:orders.eu"]; len(o.Produced) != 2 {
 		t.Errorf("a family of topics: %+v", o)
 	}
-	// In the physical view with the members: a broker takes in what it leads and gives what is read from it, a member has its share.
+	// In the physical view with the members: a broker takes in what it leads and gives what is read from it, a member the partitions that it holds.
 	got = seriesOf(lagInput(), f, FlowQuery{Topic: "orders.eu.events", View: ViewPhysical, Members: true, Series: true})
 	if b := got["b:0"]; len(b.Produced) != 1 || !near(weight(b.Produced), 1) || len(b.Read) != 2 || b.Lag {
 		t.Errorf("a broker: %+v", b)
 	}
-	if m := got["m:billing/"]; len(m.Read) != 1 || !near(weight(m.Read), 1) || !m.Lag {
+	if m := got["m:billing/"]; len(m.Read) != 0 || len(m.Held) == 0 || !m.Lag {
 		t.Errorf("a member (here the node of what none holds): %+v", m)
 	}
 	// Without the ask, nothing.

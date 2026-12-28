@@ -5,14 +5,14 @@
   // and after. Removing a quota is a plan of its own, on the same entity.
   import { untrack } from 'svelte';
   import type { ActionBody, Quota, QuotaEntity } from '../lib/api';
-  import { num } from '../lib/format';
+  import { byteUnit, bytes, num } from '../lib/format';
+  import { limitBytes, limitSent, limitShown } from '../lib/formKeeps';
   import { t, type Key } from '../lib/i18n';
   import { entityWords, quotaKeys, type QuotaKind } from '../lib/security';
   import ActionPanel from './ActionPanel.svelte';
   import Blocks, { type Choice } from './Blocks.svelte';
   import StepSlider from './StepSlider.svelte';
 
-  const MIB = 1024 * 1024;
   // The notches of each limit, in the unit it is said in: MiB/s for the bytes.
   const NOTCHES: Record<string, number[]> = {
     producer_byte_rate: [1, 2, 5, 10, 25, 50, 100, 200, 500, 1000],
@@ -22,10 +22,11 @@
     connection_creation_rate: [1, 5, 10, 25, 50, 100, 500, 1000],
   };
   const inBytes = (k: string) => k.endsWith('_byte_rate');
-  const unit = (k: string) => (inBytes(k) ? 'MiB/s' : k === 'request_percentage' ? '%' : '/s');
-  // A limit the way the form says it, and the way the API takes it.
-  const toForm = (k: string, v: number) => (inBytes(k) ? Math.round((v / MIB) * 1000) / 1000 : v);
-  const toApi = (k: string, v: number) => (inBytes(k) ? Math.round(v * MIB) : v);
+  const unit = (k: string) => (inBytes(k) ? `${byteUnit(2)}/s` : k === 'request_percentage' ? '%' : '/s');
+  function said(k: string, v: number): string {
+    const small = limitBytes(k, v, quota?.values[k as keyof Quota['values']]);
+    return small === null ? `${num(v)} ${unit(k)}` : `${bytes(small)}/s`;
+  }
 
   let {
     cluster,
@@ -46,7 +47,7 @@
   let names = $state<Record<string, string>>(untrack(() => Object.fromEntries((quota?.entity ?? []).map((e) => [e.type, e.name]))));
   let defaults = $state<Record<string, boolean>>(untrack(() => Object.fromEntries((quota?.entity ?? []).map((e) => [e.type, e.name === '']))));
   // The limits set: a key present is a limit, null while its exact entry says nothing usable.
-  let limits = $state<Record<string, number | null>>(untrack(() => Object.fromEntries(Object.entries(quota?.values ?? {}).map(([k, v]) => [k, toForm(k, v)]))));
+  let limits = $state<Record<string, number | null>>(untrack(() => Object.fromEntries(Object.entries(quota?.values ?? {}).map(([k, v]) => [k, limitShown(k, v)]))));
 
   const parts = $derived<string[]>(kind === 'user+client-id' ? ['user', 'client-id'] : [kind]);
   const keys = $derived(quotaKeys(kind));
@@ -63,7 +64,7 @@
     if (!named) return null;
     if (remove) return { kind: 'quota.delete', entity };
     if (!set.length || set.some(([, v]) => v === null)) return null;
-    return { kind: 'quota.set', entity, limits: Object.fromEntries(set.map(([k, v]) => [k, toApi(k, v as number)])) };
+    return { kind: 'quota.set', entity, limits: Object.fromEntries(set.map(([k, v]) => [k, limitSent(k, v as number, quota?.values[k as keyof Quota['values']])])) };
   });
 
   function toggle(k: string, on: boolean) {
@@ -97,7 +98,7 @@
         marks={NOTCHES[k]}
         value={limits[k]}
         onchange={(v) => (limits = { ...limits, [k]: v })}
-        words={(v) => `${num(v)} ${unit(k)}`}
+        words={(v) => said(k, v)}
         exact={{ unit: unit(k), decimals: inBytes(k) }}
         name={`quota-${k}`}
       />

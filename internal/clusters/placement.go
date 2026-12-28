@@ -179,9 +179,16 @@ func rated(by []placement.Criterion) bool {
 // plan of more, or better.
 func sparesMuch(less, more int64) bool { return more > 0 && less*5 <= more*4 }
 
-// looserKey is the key of the wide plan: all the request that shapes the plan (the ceilings too), and the size of the cluster.
+// looserKey is the key of the wide plan: all the request that shapes the plan (the ceilings too, and the brokers they leave
+// out now: the same ceiling leaves out others when the measures change), and the size of the cluster.
 func looserKey(cluster string, b actionBody, pc placement.Cluster) string {
-	key, _ := json.Marshal([]any{cluster, b.Kind, b.Criteria, b.Within, b.Avoid, b.CapCPU, b.CapNet, len(pc.Partitions), len(pc.Brokers)})
+	var capped []int32
+	for _, br := range pc.Brokers {
+		if br.Capped {
+			capped = append(capped, br.ID)
+		}
+	}
+	key, _ := json.Marshal([]any{cluster, b.Kind, b.Criteria, b.Within, b.Avoid, b.CapCPU, b.CapNet, capped, len(pc.Partitions), len(pc.Brokers)})
 	return string(key)
 }
 
@@ -1078,10 +1085,10 @@ func planLeaders(ctx context.Context, c *Cluster, topo *source.Topology, b actio
 		}
 		for j := range tp.Partitions {
 			x := &tp.Partitions[j]
-			if len(x.Replicas) == 0 || x.Leader == x.Replicas[0] {
+			switch x.Away() {
+			case source.AwayNone:
 				continue
-			}
-			if !slices.Contains(x.ISR, x.Replicas[0]) {
+			case source.AwayWaiting:
 				outOfISR++
 				continue
 			}
@@ -1282,12 +1289,32 @@ func (h *handlers) moveJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	short := q.Get("rows") == "short"
+	most := store.MaxAuditPage
+	if short {
+		most = maxShortMoveRows
+	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	offset, _ := strconv.Atoi(q.Get("offset"))
-	if limit <= 0 || limit > store.MaxAuditPage {
+	if limit <= 0 || limit > most {
 		limit = 200
 	}
-	items, err := h.s.Store().MoveItemsFailing(r.Context(), id, q.Get("state"), q.Get("error"), limit, max(offset, 0))
+	var broker *int32
+	if q.Has("broker") {
+		id, err := strconv.ParseInt(q.Get("broker"), 10, 32)
+		if err != nil || id < 0 {
+			h.s.Fail(w, r, api.BadRequest("broker is the id of a broker"))
+			return
+		}
+		b := int32(id)
+		broker = &b
+	}
+	var items []store.MoveItem
+	if broker != nil {
+		items, err = h.s.Store().MoveItemsOfBroker(r.Context(), id, q.Get("state"), q.Get("error"), *broker, limit, max(offset, 0))
+	} else {
+		items, err = h.s.Store().MoveItemsFailing(r.Context(), id, q.Get("state"), q.Get("error"), limit, max(offset, 0))
+	}
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
@@ -1301,23 +1328,86 @@ func (h *handlers) moveJob(w http.ResponseWriter, r *http.Request) {
 		// Failures groups the failed partitions of the job by their error.
 		Failures []store.MoveFailure `json:"failures,omitempty"`
 	}{Job: job, Items: make([]moveItemOut, len(items))}
-	if job.Counts[store.ItemFailed] > 0 {
-		if page.Failures, err = h.s.Store().MoveFailures(r.Context(), id); err != nil {
+	if !short && job.Counts[store.ItemFailed] > 0 {
+		if broker != nil {
+			page.Failures, err = h.s.Store().MoveFailuresOfBroker(r.Context(), id, *broker)
+		} else {
+			page.Failures, err = h.s.Store().MoveFailures(r.Context(), id)
+		}
+		if err != nil {
 			h.s.Fail(w, r, err)
 			return
 		}
 	}
-	page.Scope = c.jobScopeOf(job)
 	for i, it := range items {
 		page.Items[i].MoveItem = it
 	}
-	if c.moves != nil {
-		if page.Progress, page.Summary, err = c.moveProgress(r.Context(), job, page.Items); err != nil {
+	if !short {
+		page.Scope = c.jobScopeOf(job)
+	}
+	if !short && c.moves != nil {
+		if page.Progress, page.Summary, err = c.moveProgress(r.Context(), job, page.Items, q.Get("series") == "1"); err != nil {
 			h.s.Fail(w, r, err)
 			return
 		}
 	}
-	api.WriteJSON(w, http.StatusOK, page)
+	// The progress stands on the whole job; only the counts that page the list are the broker's.
+	if broker != nil {
+		if err := h.s.Store().CountMoveJobOfBroker(r.Context(), &page.Job, *broker); err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+	}
+	if !short {
+		api.WriteJSON(w, http.StatusOK, page)
+		return
+	}
+	api.WriteJSON(w, http.StatusOK, struct {
+		Job   store.MoveJob `json:"job"`
+		Items []moveRow     `json:"items"`
+	}{page.Job, c.moveRows(items)})
+}
+
+// moveRows cuts the lines short. The progress of the job is not worked out for them: the screen reads it apart and more
+// often, and only the copied bytes of the partitions in progress come from the last capture.
+func (c *Cluster) moveRows(items []store.MoveItem) []moveRow {
+	var moving []store.MoveItem
+	for _, it := range items {
+		if it.State == store.ItemMoving {
+			moving = append(moving, it)
+		}
+	}
+	var copied map[source.PartitionRef]int64
+	if c.moves != nil && len(moving) > 0 {
+		var sizes []source.ReplicaSize
+		if t := c.moves.Capture(); t != nil {
+			sizes = t.ReplicaSizes
+		}
+		_, copied, _ = moves.Copied(0, moving, sizes)
+	}
+	out := make([]moveRow, len(items))
+	for i, it := range items {
+		out[i] = moveRow{Topic: it.Topic, Partition: it.Partition, Before: it.Before, After: it.After, Bytes: it.Bytes, State: it.State, Error: it.Error}
+		if n, ok := copied[source.PartitionRef{Topic: it.Topic, Partition: it.Partition}]; ok && it.State == store.ItemMoving {
+			out[i].Copied = &n
+		}
+	}
+	return out
+}
+
+// maxShortMoveRows bounds a page of rows=short: a rebalance plans 5,000 partitions at most.
+const maxShortMoveRows = 10_000
+
+// moveRow is a line of a job asked with rows=short.
+type moveRow struct {
+	Topic     string  `json:"t"`
+	Partition int32   `json:"p"`
+	Before    []int32 `json:"before"`
+	After     []int32 `json:"after"`
+	Bytes     int64   `json:"bytes"`
+	Copied    *int64  `json:"copied,omitempty"`
+	State     string  `json:"state"`
+	Error     string  `json:"error,omitempty"`
 }
 
 // moveCommand runs what an operator asks of a job: the job follows at once, the

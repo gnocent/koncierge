@@ -6,7 +6,18 @@ import (
 	"time"
 
 	"koncierge/internal/cleanup"
+	"koncierge/internal/diag"
+	"koncierge/internal/security"
+	"koncierge/internal/sim"
 )
+
+// watch moves the clock on while the collection reads, often enough to leave no gap that hides anything.
+func (r *rig) watch(d time.Duration) {
+	for ; d > 0; d -= 12 * time.Hour {
+		r.clk.Advance(min(d, 12*time.Hour) - time.Minute)
+		r.run(2)
+	}
+}
 
 // The cleanup is drawn from the collection alone, at the time of the test clock: what the simulated cluster writes
 // is not idle, and what nobody wrote about for the whole delay is, once the clock has moved on without a reading.
@@ -44,7 +55,7 @@ func TestCleanupFromTheCollection(t *testing.T) {
 		}
 	}
 
-	rep, known, err := r.c.cleanupReport(r.ctx, 1)
+	rep, known, err := r.c.cleanupReport(r.ctx, r.server.Store(), 1)
 	if err != nil || !known {
 		t.Fatalf("report: %v %v", known, err)
 	}
@@ -55,7 +66,7 @@ func TestCleanupFromTheCollection(t *testing.T) {
 	// 40 days later with no new reading, nothing more is judged: the data are those of the reading, and so is the time.
 	before := len(rep.Candidates)
 	r.clk.Advance(40 * 24 * time.Hour)
-	rep, _, err = r.c.cleanupReport(r.ctx, 30)
+	rep, _, err = r.c.cleanupReport(r.ctx, r.server.Store(), 30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +78,8 @@ func TestCleanupFromTheCollection(t *testing.T) {
 	}
 	// Once a reading is taken at that time, the group that was never seen with a member is not read any more.
 	r.run(2)
-	rep, _, err = r.c.cleanupReport(r.ctx, 30)
+	r.watch(31 * 24 * time.Hour)
+	rep, _, err = r.c.cleanupReport(r.ctx, r.server.Store(), 30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,14 +96,13 @@ func TestCleanupFromTheCollection(t *testing.T) {
 func TestCleanupRoute(t *testing.T) {
 	r := newRig(t)
 	r.run(8)
-	r.clk.Advance(40 * 24 * time.Hour)
-	r.run(2)
+	r.watch(40 * 24 * time.Hour)
 	var rep cleanup.Report
 	if code := r.get("/api/v1/clusters/demo/cleanup?idle_days=30", &rep); code != 200 || len(rep.Candidates) == 0 || rep.Totals.Candidates != len(rep.Candidates) || rep.Context.ObservedDays == nil || *rep.Context.ObservedDays < 30 {
 		t.Fatalf("cleanup: %d %+v", code, rep)
 	}
-	if c := rep.Context; c.TopicsTotal == 0 || c.TopicsPartitions < c.TopicsTotal || c.GroupsTotal == 0 || c.GroupsIncomplete || rep.KeptTotal+rep.Totals.Candidates < c.TopicsTotal {
-		t.Errorf("the totals of the cluster: %+v, kept %d", c, rep.KeptTotal)
+	if c := rep.Context; c.TopicsTotal == 0 || c.TopicsPartitions < c.TopicsTotal || c.GroupsTotal == 0 || c.GroupsIncomplete || rep.KeptTotal+rep.HeldTotal+rep.Totals.Candidates < c.TopicsTotal {
+		t.Errorf("the totals of the cluster: %+v, kept %d, held back %d", c, rep.KeptTotal, rep.HeldTotal)
 	}
 	var dflt cleanup.Report
 	if code := r.get("/api/v1/clusters/demo/cleanup", &dflt); code != 200 || len(dflt.Candidates) != len(rep.Candidates) {
@@ -114,12 +125,12 @@ func TestCleanupRoute(t *testing.T) {
 
 // The preset cleanup holds a case of each reason: a topic never written, one emptied by its retention, one that stopped
 // being written and nobody reads, one that stopped and is idle for good, and a group without member. The simulated
-// clock moves on without a reading, as in the test above.
+// clock moves on while the collection reads.
 func TestCleanupOnThePreset(t *testing.T) {
 	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: cleanup\n")
 	r.run(12) // three minutes: the producers of the three topics that stop have stopped
 	reasons := func(days int) map[string]string {
-		rep, known, err := r.c.cleanupReport(r.ctx, days)
+		rep, known, err := r.c.cleanupReport(r.ctx, r.server.Store(), days)
 		if err != nil || !known {
 			t.Fatalf("report: %v %v", known, err)
 		}
@@ -137,12 +148,12 @@ func TestCleanupOnThePreset(t *testing.T) {
 		}
 	}
 
-	r.clk.Advance(10 * 24 * time.Hour)
-	r.run(2)
+	r.watch(10 * 24 * time.Hour)
 	got := reasons(30)
-	check("10 days", got, map[string]string{
-		"geo.vehicle-positions": cleanup.ReasonNoReader,
-	})
+	// Nothing is proposed before the collection has watched for the delay, and a topic still written is held.
+	if len(got) != 0 {
+		t.Errorf("10 days watched of 30: %v", got)
+	}
 	for _, name := range []string{"pricing.promo-campaigns-2027", "reports.quarterly-2025q3"} {
 		if _, ok := got[name]; ok {
 			t.Errorf("%s is too recent to be said never written or empty: %v", name, got)
@@ -152,8 +163,7 @@ func TestCleanupOnThePreset(t *testing.T) {
 		t.Errorf("a topic that a group reads is no candidate within the delay: %v", got)
 	}
 
-	r.clk.Advance(30 * 24 * time.Hour)
-	r.run(2)
+	r.watch(30 * 24 * time.Hour)
 	check("40 days", reasons(30), map[string]string{
 		"pricing.promo-campaigns-2027": cleanup.ReasonNeverWritten,
 		"reports.quarterly-2025q3":     cleanup.ReasonEmpty,
@@ -183,7 +193,8 @@ func TestCleanupInputUnknowns(t *testing.T) {
 		t.Fatal(err)
 	}
 	const geo = "geo.vehicle-positions"
-	if tp := topicOf(base, geo); tp.Open || tp.Compacted || !tp.BytesKnown || !tp.NoReader {
+	// Brokers of the rig are down: six of the eighteen replicas of this topic have no size, so it is not known.
+	if tp := topicOf(base, geo); tp.Open || tp.Compacted || tp.BytesKnown || !tp.ReadersKnown || len(tp.Readers) != 0 {
 		t.Fatalf("the starting point: %+v", tp)
 	}
 
@@ -235,8 +246,8 @@ func TestCleanupInputUnknowns(t *testing.T) {
 			t.Errorf("group %s judged on an incomplete reading", g.Name)
 		}
 	}
-	if topicOf(in, geo).NoReader {
-		t.Error("no_reader on an incomplete reading")
+	if topicOf(in, geo).ReadersKnown {
+		t.Error("readers said known on an incomplete reading")
 	}
 
 	// Sizes kept from before a silence: the topics with a replica there have no known size.
@@ -246,5 +257,102 @@ func TestCleanupInputUnknowns(t *testing.T) {
 	in, _ = r.c.cleanupInput(r.ctx, s)
 	if tp := topicOf(in, topo.Topics[0].Name); tp.BytesKnown {
 		t.Errorf("a size short of a silent broker must be unknown: %+v", tp)
+	}
+}
+
+// The size of a topic is said the same way by the list and by the cleanup: a topic whose replicas did not all give their
+// size is partial in the first and unknown in the second, and an empty topic is 0, not absent.
+func TestTopicSizesAgreeAcrossReaders(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "empty.one", Partitions: 1, RF: 1}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4)
+	var list struct {
+		Items []topicOut `json:"items"`
+	}
+	if code := r.get("/api/v1/clusters/demo/topics?limit=500&nature=all", &list); code != 200 {
+		t.Fatalf("topics: %d", code)
+	}
+	topo := r.c.coll.Latest().Topology
+	sizes := diag.TopicSizes(topo)
+	in, err := r.c.cleanupInput(r.ctx, r.c.coll.Latest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ct := range in.Topics {
+		if z := sizes[ct.Name]; ct.BytesKnown != (z.State == diag.SizeWhole) || ct.Bytes != z.Bytes {
+			t.Errorf("%s: cleanup says known=%v %d, TopicSizes %+v", ct.Name, ct.BytesKnown, ct.Bytes, z)
+		}
+	}
+	for _, o := range list.Items {
+		z, ok := sizes[o.Name]
+		if !ok {
+			continue
+		}
+		if o.Bytes == nil || *o.Bytes != z.Bytes || o.SizePartial != z.Partial() {
+			t.Errorf("%s: list says %v partial=%v, TopicSizes %+v", o.Name, o.Bytes, o.SizePartial, z)
+		}
+	}
+	if z := sizes["empty.one"]; z.State != diag.SizeWhole || z.Bytes != 0 {
+		t.Errorf("an empty topic is 0 and whole: %+v", z)
+	}
+}
+
+// The ACLs of a topic deleted for the whole delay are proposed, as the collection holds them; before they are read, the
+// report says so.
+func TestCleanupACLsOfADeletedTopic(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "short-lived", Partitions: 2, RF: 3, Messages: 100}); err != nil {
+		t.Fatal(err)
+	}
+	acl := security.ACL{ResourceType: security.Topic, Pattern: security.Literal, Name: "short-lived", Principal: "User:etl", Host: "*", Operation: security.Read, Permission: security.Allow}
+	if err := r.sim.ACLsCreate(r.ctx, []security.ACL{acl}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4)
+	read := func() cleanup.Report {
+		var rep cleanup.Report
+		if code := r.get("/api/v1/clusters/demo/cleanup?idle_days=30", &rep); code != 200 {
+			t.Fatalf("cleanup: %d", code)
+		}
+		return rep
+	}
+	of := func(list []cleanup.Candidate) *cleanup.Candidate {
+		for i := range list {
+			if list[i].Kind == cleanup.KindACL && *list[i].ACL == acl {
+				return &list[i]
+			}
+		}
+		return nil
+	}
+	if rep := read(); rep.Context.ACLs != "pending" || of(rep.Candidates) != nil || of(rep.Held) != nil {
+		t.Fatalf("before the ACLs are read: %q", rep.Context.ACLs)
+	}
+	r.c.coll.CollectACLs(r.ctx)
+	if err := r.sim.DeleteTopic("short-lived"); err != nil {
+		t.Fatal(err)
+	}
+	r.clk.Advance(time.Hour)
+	r.run(2)
+	r.clk.Advance(40 * 24 * time.Hour)
+	r.run(2)
+	rep := read()
+	c := of(rep.Candidates)
+	if rep.Context.ACLs != "" || c == nil || c.Reason != cleanup.ReasonTopicDeleted || c.Since == nil {
+		t.Fatalf("after 40 days: %q %+v, held %+v", rep.Context.ACLs, c, of(rep.Held))
+	}
+}
+
+// An account that may not describe every topic cannot say that a topic is gone: no ACL is judged.
+func TestCleanupACLsWithoutDescribeOnAllTopics(t *testing.T) {
+	r := newRig(t)
+	r.run(4)
+	r.c.coll.CollectACLs(r.ctx)
+	r.c.Cfg.Sim, r.c.Cfg.Principal = "", "nobody"
+	var in cleanup.Input
+	r.c.aclInput(r.ctx, &in)
+	if in.ACLsUnread != aclsTopicsUnseen || in.ACLs != nil {
+		t.Errorf("%q, %d ACLs", in.ACLsUnread, len(in.ACLs))
 	}
 }

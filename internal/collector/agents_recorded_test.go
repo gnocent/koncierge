@@ -86,7 +86,7 @@ func TestTheValuesOfARecordedBrokerAreWhatItsAgentSaid(t *testing.T) {
 
 // Kafka 3.9 has one counter for the pools of every thread of the JVM: on the recorded node, which is a
 // broker and a controller, it climbs by about 2 a second at rest, and the ratio of the broker is
-// half of it. Kafka 4.x counts the broker's own pool, which needs nothing.
+// that minus the pool of the controller. Kafka 4.x counts the broker's own pool, which needs nothing.
 func TestTheIdleTimeOfARecordedCombinedNode(t *testing.T) {
 	t0 := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
 	a, _ := recordedBroker(t, "kafka39-prom-ours-a.txt", t0)
@@ -99,7 +99,7 @@ func TestTheIdleTimeOfARecordedCombinedNode(t *testing.T) {
 		t.Fatalf("the counter of the two pools climbs by %v a second", raw)
 	}
 	combined := brokerValues(a, b, true)[brokermetrics.RequestHandlerIdle]
-	if combined != raw/2 || combined < 0.8 || combined > 1 {
+	if combined != raw-1 || combined < 0.8 || combined > 1 {
 		t.Errorf("a combined node: %v (the counter says %v)", combined, raw)
 	}
 	// A 3.9 node that is no controller has the counter of its pool alone; and a ratio is never over 1.

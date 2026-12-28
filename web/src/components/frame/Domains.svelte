@@ -56,13 +56,13 @@
   function address(d: Domaine): string | undefined {
     const menu = menuOf(d, offre);
     const first = d === 'donnees' && cluster && grouped[cluster] === false ? (menu.find((e) => e.id === 'topics') ?? menu[0]) : menu[0];
-    // The display and the measure of the lists (`as`, `by`) cross the domains, as they crossed the flat tabs of the v33.
-    return first ? entryHref(first, cluster ?? '', true) : undefined;
+    // `as` and `by` do not mean the same from a domain to another: they never cross them.
+    return first ? entryHref(first, cluster ?? '', false) : undefined;
   }
 </script>
 
 {#if cluster}
-  <nav class="domains" aria-label={t('frame.domains.label')}>
+  <nav class="domains" data-anchor="menus" aria-label={t('frame.domains.label')}>
     {#each five as d (d)}
       <a href={address(d)} class:active={d === courant} aria-current={d === courant ? 'true' : undefined} data-testid={`dom-${d}`} use:tip={t(`frame.dom.${d}` as Key)}>
         <CurveIcon name={PICTOS[d] ?? 'cluster'} size={16} testid="dom-picto" />

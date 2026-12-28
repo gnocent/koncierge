@@ -1,0 +1,89 @@
+{
+  "id": "connect",
+  "ecran": "connect",
+  "quand": {},
+  "essai": "/c/atelier/connect",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Vos connecteurs, en une ligne.",
+        "regarder": "La première case : combien sont en échec, et depuis quand."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "Your connectors, in one line.",
+        "regarder": "The first box: how many have failed, and since when."
+      }
+    },
+    {
+      "ancre": "source",
+      "fr": {
+        "titre": "D’où viennent les données",
+        "quoi": "Un topic Kafka, ou un système extérieur.",
+        "regarder": "Violet : lu dans Kafka. Gris : lu ailleurs."
+      },
+      "en": {
+        "titre": "Where the data come from",
+        "quoi": "A Kafka topic, or an outside system.",
+        "regarder": "Purple: read from Kafka. Grey: read elsewhere."
+      }
+    },
+    {
+      "ancre": "connecteur",
+      "premier": true,
+      "fr": {
+        "titre": "Le connecteur et ses tâches",
+        "quoi": "Une case par tâche.",
+        "regarder": "Hachures rouges : cette tâche est arrêtée ; sa cause est écrite dessous.",
+        "ensuite": "Cliquez-le."
+      },
+      "en": {
+        "titre": "The connector and its tasks",
+        "quoi": "One box per task.",
+        "regarder": "Red hatching: this task has stopped; its cause is written below.",
+        "ensuite": "Click it."
+      }
+    },
+    {
+      "ancre": "cible",
+      "fr": {
+        "titre": "Où elles vont",
+        "quoi": "Le système ou le topic qui reçoit les données.",
+        "regarder": "Bleu : écrit dans Kafka."
+      },
+      "en": {
+        "titre": "Where they go",
+        "quoi": "The system or the topic that receives the data.",
+        "regarder": "Blue: written into Kafka."
+      }
+    },
+    {
+      "ancre": "semaine",
+      "fr": {
+        "titre": "La semaine",
+        "quoi": "Ses pannes des derniers jours.",
+        "regarder": "Des hachures rouges qui reviennent : redémarrer ne suffit pas, cherchez la cause."
+      },
+      "en": {
+        "titre": "The week",
+        "quoi": "Its failures of the last days.",
+        "regarder": "Red hatching that comes back: a restart is not enough, look for the cause."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Le connecteur choisi, et la cause de son échec.",
+        "regarder": "« Que faire ? » : la réparation, puis le redémarrage."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen connector, and the cause of its failure.",
+        "regarder": "“What to do?”: the repair, then the restart."
+      }
+    }
+  ]
+}

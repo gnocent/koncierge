@@ -57,7 +57,8 @@ test('an environment is picked in blocks, saved with the section and read again'
   const toggle = (value: string) => page.getByTestId(`settings-toggle:[${at}].environment:${value}`);
   const before = (await overview(page)).saved;
 
-  await page.locator('[data-testid^="settings-cluster-card:"][data-id="closed"]').getByRole('button', { name: 'Modifier' }).click();
+  await page.goto('/settings?section=clusters&edit=closed');
+  await page.getByTestId('settings-cluster-group:identity').locator('summary').first().click();
   // Seven blocks, "Non déclaré" taken, and no drop-down list.
   await expect(page.locator(`[data-testid^="settings-toggle:[${at}].environment:"]`)).toHaveCount(7);
   await expect(toggle('')).toHaveText('Non déclaré');
@@ -78,7 +79,8 @@ test('an environment is picked in blocks, saved with the section and read again'
   // Read again, from the section and from the form.
   expect((await clusters(page)).find((c) => c.id === 'closed')?.environment).toBe('qualification');
   await page.goto('/settings?section=clusters');
-  await page.locator('[data-testid^="settings-cluster-card:"][data-id="closed"]').getByRole('button', { name: 'Modifier' }).click();
+  await page.goto('/settings?section=clusters&edit=closed');
+  await page.getByTestId('settings-cluster-group:identity').locator('summary').first().click();
   await expect(toggle('qualification')).toHaveAttribute('aria-pressed', 'true');
   await expect(toggle('')).toHaveAttribute('aria-pressed', 'false');
 });

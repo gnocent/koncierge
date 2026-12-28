@@ -12,6 +12,8 @@ import (
 	"koncierge/internal/cleanup"
 	"koncierge/internal/collector"
 	"koncierge/internal/diag"
+	"koncierge/internal/model"
+	"koncierge/internal/security"
 	"koncierge/internal/source"
 	"koncierge/internal/store"
 )
@@ -34,7 +36,7 @@ func (h *handlers) cleanup(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	rep, known, err := c.cleanupReport(r.Context(), days)
+	rep, known, err := c.cleanupReport(r.Context(), h.s.Store(), days)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
@@ -47,8 +49,9 @@ func (h *handlers) cleanup(w http.ResponseWriter, r *http.Request) {
 }
 
 // cleanupReport finds the candidates of the latest reading. known is false before the first reading of the topology.
-// Nothing is asked of the cluster: the positions, the sizes and the last dates are those the collection holds.
-func (c *Cluster) cleanupReport(ctx context.Context, idleDays int) (cleanup.Report, bool, error) {
+// Nothing is asked of the cluster: the positions, the sizes and the last dates are those the collection holds; st gives
+// the marks and the replays.
+func (c *Cluster) cleanupReport(ctx context.Context, st *store.Store, idleDays int) (cleanup.Report, bool, error) {
 	snap := c.coll.Latest()
 	if snap.Topology == nil {
 		return cleanup.Report{}, false, nil
@@ -57,6 +60,8 @@ func (c *Cluster) cleanupReport(ctx context.Context, idleDays int) (cleanup.Repo
 	if err != nil {
 		return cleanup.Report{}, true, err
 	}
+	c.storeUses(ctx, st, &in)
+	c.aclInput(ctx, &in)
 	return cleanup.Find(in, cleanup.Options{IdleDays: idleDays}), true, nil
 }
 
@@ -77,16 +82,21 @@ func (c *Cluster) cleanupInput(ctx context.Context, snap collector.Snapshot) (cl
 	if at := c.coll.ObservedSince(); at > 0 {
 		in.ObservedSince = time.UnixMilli(at)
 	}
-	// The same reading of the groups as the diagnosis, for the topics that nobody reads.
+	in.GapsUnread = c.hist == nil
+	if c.hist != nil {
+		gaps, ok := c.streamsCollectionGaps(ctx, 0, c.clk.Now().UnixMilli())
+		in.GapsUnread = !ok
+		for _, g := range gaps {
+			in.Gaps = append(in.Gaps, [2]time.Time{time.UnixMilli(g[0]), time.UnixMilli(g[1])})
+		}
+	}
+	// The same reading of the groups as the diagnosis, for who reads each topic.
 	v := &view{Live: true, At: topo.At, Topology: topo, Snapshot: snap}
 	a := c.coll.Live()
-	din := diag.Input{Topology: topo, Lags: withoutIdleRates(a.Lags, topo, a.Manual), Ends: a.Ends, ShareUnreadable: a.ShareUnreadable}
+	din := diag.Input{Topology: topo, Lags: withoutIdleRates(a.Lags, topo, a.Manual, true), Ends: a.Ends, ShareUnreadable: a.ShareUnreadable}
 	din.ShareNotRead = shareNotRead(v, din.Lags)
-	noReader := diag.NoReaderTopics(din)
-	if topo.GroupsIncomplete {
-		// A group that did not answer may be the one that reads: no topic is said unread.
-		noReader = nil
-	}
+	readers, readersKnown := cleanupReaders(din, off)
+	families := model.NewFamilies(c.Cfg.Families)
 
 	var writes map[string]lastWrite
 	if off != nil {
@@ -96,22 +106,23 @@ func (c *Cluster) cleanupInput(ctx context.Context, snap collector.Snapshot) (cl
 			c.log.Warn("cleanup: the last writes could not be read", "cluster", c.Cfg.ID, "err", err)
 		}
 	}
-	stored := map[string]int64{}
-	for _, s := range topo.ReplicaSizes {
-		stored[s.Topic] += s.Size
-	}
+	sizes := diag.TopicSizes(topo)
 	declared := c.declaredTopics()
 	created, firstCapture := c.topicsFirstSeen(ctx)
-	// A broker that did not give its sizes (kept from before a silence) or a topic with a replica in a failed log directory
-	// without size: the sum of the replicas is short, so the size is not told.
-	silent := map[int32]bool{}
-	for _, b := range topo.LogDirsKept {
-		silent[b] = true
+	names := make([]string, len(topo.Topics))
+	for i := range topo.Topics {
+		names[i] = topo.Topics[i].Name
 	}
-	gaps := map[string]bool{}
-	for _, n := range topo.SizeGaps {
-		gaps[n] = true
+	topicUses, groupUses, usesUnknown := c.connectorUses(names)
+	in.UsesUnknown = usesUnknown
+	groupNames := make([]string, len(topo.Groups))
+	for i := range topo.Groups {
+		groupNames[i] = topo.Groups[i].Name
 	}
+	for name, uses := range c.checkpointUses(groupNames) {
+		groupUses[name] = append(groupUses[name], uses...)
+	}
+	in.TopicFamily = families.Topic
 	in.Topics = make([]cleanup.Topic, 0, len(topo.Topics))
 	for i := range topo.Topics {
 		tp := &topo.Topics[i]
@@ -119,12 +130,18 @@ func (c *Cluster) cleanupInput(ctx context.Context, snap collector.Snapshot) (cl
 			Name:       tp.Name,
 			User:       declared.natureOf(tp) == NatureUser,
 			Partitions: len(tp.Partitions),
-			BytesKnown: topo.ReplicaSizes != nil && !gaps[tp.Name] && !hasReplicaOn(tp, silent),
+			// A size that is short of a replica, or kept from before a silence, is not told.
+			BytesKnown: topo.ReplicaSizes != nil && sizes[tp.Name].State == diag.SizeWhole,
 			// A policy not read, or one without delete, is never judged idle or empty.
 			Compacted: tp.ConfigUnread || tp.CleanupPolicy == "" || !strings.Contains(tp.CleanupPolicy, "delete"),
-			Bytes:     stored[tp.Name],
-			NoReader:  noReader[tp.Name],
+			Bytes:     sizes[tp.Name].Bytes,
 			Open:      true, // until a write date says otherwise
+
+			Readers:      readers[tp.Name],
+			ReadersKnown: readersKnown,
+			PolicyUnread: tp.ConfigUnread || tp.CleanupPolicy == "",
+			Uses:         topicUses[tp.Name],
+			Family:       families.Topic(tp.Name),
 		}
 		if off != nil {
 			if kept := messagesKept(tp, off); kept != nil {
@@ -140,7 +157,7 @@ func (c *Cluster) cleanupInput(ctx context.Context, snap collector.Snapshot) (cl
 		}
 		// A creation the history recorded, else the topic was there at the first capture (it left no creation event).
 		if ms := cmp.Or(created[tp.Name], firstCapture); ms > 0 {
-			t.FirstSeen = time.UnixMilli(ms)
+			t.FirstSeen, t.SinceHistory = time.UnixMilli(ms), created[tp.Name] == 0
 		}
 		in.Topics = append(in.Topics, t)
 	}
@@ -148,7 +165,7 @@ func (c *Cluster) cleanupInput(ctx context.Context, snap collector.Snapshot) (cl
 	in.Groups = make([]cleanup.Group, 0, len(topo.Groups))
 	for i := range topo.Groups {
 		g := &topo.Groups[i]
-		cg := cleanup.Group{Name: g.Name, Members: len(g.Members), Judged: !g.Undescribed}
+		cg := cleanup.Group{Name: g.Name, Members: len(g.Members), Judged: !g.Undescribed, Reads: diag.GroupReads(g, a.Manual), Uses: groupUses[g.Name], Family: families.Group(g.Name)}
 		// A group that assigns its partitions itself and whose commits move is read, members or not.
 		// A reading that missed a coordinator lists only some of the groups: none is judged.
 		if topo.GroupsIncomplete || (len(g.Members) == 0 && diag.GroupReads(g, a.Manual)) {
@@ -180,20 +197,42 @@ func collectedOffsetsRetention(topo *source.Topology) int {
 	return 0
 }
 
-// hasReplicaOn says that a replica of the topic is on one of the brokers.
-func hasReplicaOn(tp *source.Topic, brokers map[int32]bool) bool {
-	if len(brokers) == 0 {
-		return false
+// aclInput adds the ACLs that the collection follows and the deletions of topics that the history recorded; nothing is
+// asked of the cluster. When either cannot be told, it says why and no ACL is judged.
+func (c *Cluster) aclInput(ctx context.Context, in *cleanup.Input) {
+	switch state := c.coll.ACLTracking().State; {
+	case state != security.StateOK:
+		in.ACLsUnread = string(cmp.Or(state, security.StatePending))
+		return
+	case c.coll.Health().ReadingIncomplete != nil:
+		// A topic that the reading misses is not gone.
+		in.ACLsUnread = aclsReadingIncomplete
+		return
 	}
-	for _, p := range tp.Partitions {
-		for _, r := range p.Replicas {
-			if brokers[r] {
-				return true
-			}
-		}
+	// A topic that the account cannot describe is not gone either.
+	settings, _ := settingsOf(c.coll.Latest().Topology)
+	if all := c.seesAllTopics(security.NewIndex(c.coll.ACLsHeld()), settings); all == nil || !*all {
+		in.ACLsUnread = aclsTopicsUnseen
+		return
 	}
-	return false
+	deleted, ok := c.latestTopicEvents(ctx, store.EvTopicDeleted)
+	if !ok {
+		in.ACLsUnread = aclsHistoryUnread
+		return
+	}
+	in.Deleted = make(map[string]time.Time, len(deleted))
+	for name, ms := range deleted {
+		in.Deleted[name] = time.UnixMilli(ms)
+	}
+	in.ACLs = c.coll.ACLsHeld()
 }
+
+// Why the ACLs are not judged, besides the states of their tracking.
+const (
+	aclsReadingIncomplete = "reading_incomplete"
+	aclsHistoryUnread     = "history"
+	aclsTopicsUnseen      = "topics_unseen"
+)
 
 // read at each call; to measure at scale.
 // topicsFirstSeen gives, by topic, when the history recorded its creation (ms; the latest for a topic created again), and
@@ -207,19 +246,31 @@ func (c *Cluster) topicsFirstSeen(ctx context.Context) (map[string]int64, int64)
 	if err != nil {
 		first = 0
 	}
+	out, ok := c.latestTopicEvents(ctx, store.EvTopicCreated)
+	if !ok {
+		return nil, 0
+	}
+	return out, first
+}
+
+// latestTopicEvents gives, by topic, the latest date (ms) of the events of a type in the history; false when it cannot be read.
+func (c *Cluster) latestTopicEvents(ctx context.Context, kind string) (map[string]int64, bool) {
+	if c.hist == nil {
+		return nil, false
+	}
 	out := map[string]int64{}
 	var cur *store.EventCursor
 	for {
-		page, next, err := c.hist.Events(ctx, 0, c.clk.Now().UnixMilli(), []string{store.EvTopicCreated}, 1000, cur)
+		page, next, err := c.hist.Events(ctx, 0, c.clk.Now().UnixMilli(), []string{kind}, 1000, cur)
 		if err != nil {
-			c.log.Warn("cleanup: the creation of the topics could not be read", "cluster", c.Cfg.ID, "err", err)
-			return nil, 0
+			c.log.Warn("cleanup: the events of the topics could not be read", "cluster", c.Cfg.ID, "type", kind, "err", err)
+			return nil, false
 		}
 		for _, ev := range page {
 			out[ev.Subject] = max(out[ev.Subject], ev.TsHi)
 		}
 		if next == nil || len(page) == 0 {
-			return out, first
+			return out, true
 		}
 		cur = next
 	}

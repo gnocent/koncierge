@@ -5,6 +5,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { fallbackURL, startFallbackServer, type FallbackServer } from './fallback-server';
 import { panel, prefs } from './frame-helpers';
+import { chooseHow } from './messages-ask';
 
 // What the start does with a version of the settings that it cannot apply, seen on a second server of the specs that this spec stops and
 // starts again over its own database (fallback-server.ts): a version is saved whose file of a secret is not there (the save opens no
@@ -79,7 +80,7 @@ test('a version that the start refused is said with its reason, the version in f
   await expect(page.getByTestId('settings-versions-line')).toContainText('refusée au démarrage');
   // The section that holds it says so, and which version is in force.
   const block = page.locator('[data-section="masking"]');
-  await expect(block.locator('.tg')).toHaveAttribute('data-state', 'refused');
+  await expect(block.locator('.sign')).toHaveAttribute('data-state', 'refused');
   await expect(block).toContainText('refusée au démarrage');
   await block.click();
   await expect(page.getByTestId('settings-state')).toContainText('Refusée au démarrage');
@@ -111,7 +112,7 @@ test('a version that the start refused is said with its reason, the version in f
   expect(after.fallback.current_refused).toBe(false);
   await expect(page.getByTestId('settings-fallback')).toHaveAttribute('data-mode', 'past');
   await expect(page.getByTestId('settings-fallback')).toContainText('la version 3 est en vigueur');
-  await expect(page.locator('[data-section="masking"] .tg')).not.toHaveAttribute('data-state', 'refused');
+  await expect(page.locator('[data-section="masking"] .sign')).not.toHaveAttribute('data-state', 'refused');
   const everywhere = await page.evaluate(() => JSON.stringify([document.documentElement.outerHTML, location.href, { ...localStorage }, { ...sessionStorage }]));
   expect(everywhere).not.toContain(password);
   expect(logs.join('\n')).not.toContain(password);
@@ -153,6 +154,7 @@ test('no version holds: the screen says that only the sections of the file are i
   await expect(page.getByTestId('settings-repair-versions').getByRole('link', { name: 'Aller à l’import' })).toBeVisible();
   await panel(page, 'settings-view-exchange');
   const tryIt = page.getByRole('button', { name: 'Essayer sans rien enregistrer' });
+  await page.getByRole('button', { name: 'coller son texte' }).click();
   await page.getByTestId('settings-import-text').fill(`masking:\n  hash_key_file: ${server.secrets}/hash.key\n  rules:\n    - {name: pii-key, topics: ['masked.*'], fields: [key], method: last-4, category: PII}\n    - {name: pii-mail, topics: ['masked.*'], fields: [value.mail], method: email, category: PII}\n`);
   await expect(tryIt).toBeEnabled();
 
@@ -221,6 +223,7 @@ test('with -settings-from-yaml the screen says the same of the file, and the imp
   await expect(banner).toContainText('seul l’import');
   await expect(page.getByTestId('settings-text')).toHaveAttribute('readonly', '');
   await panel(page, 'settings-view-exchange');
+  await page.getByRole('button', { name: 'coller son texte' }).click();
   await page.getByTestId('settings-import-text').fill('masking:\n  rules: []\n');
   await expect(page.getByRole('button', { name: 'Essayer sans rien enregistrer' })).toBeEnabled();
   // Whatever the server answers is shown as it is: a preview, or its refusal.
@@ -230,6 +233,12 @@ test('with -settings-from-yaml the screen says the same of the file, and the imp
 
 test('the masking that the database owns is not loaded: the messages, the tail, the export and the actions say it in clear, the settings say it for everybody', async ({ page }) => {
   await login(page, 'admin');
+  // An export takes a reading that was made: a second tab reads the messages while the masking is still in force, and is kept.
+  // The cluster writes a secret inline: it is in the file only, which keeps it here for a normal start.
+  await server.restart({ bootstrapOnly: true, keepClusters: true });
+  const held = await page.context().newPage();
+  await held.goto('/c/banc/t/orders?tab=messages&partition=0&offset=0');
+  await expect(held.getByTestId('messages-status')).toBeVisible();
   // The database holds the masking; the file that the server is started on (-settings-from-yaml) holds the cluster, which writes a secret
   // inline and so is not in the database: the cluster is there, the masking is not loaded. Every answer below is the one of the real server.
   await server.restart({ fromYaml: true, keepClusters: true });
@@ -247,31 +256,35 @@ test('the masking that the database owns is not loaded: the messages, the tail, 
   await expect(banner.getByTestId('settings-masking-closed')).toContainText('fermés pour tout le monde jusqu’à la réparation');
   await expect(page.getByTestId('settings-masking-closed')).toHaveCount(1);
 
-  // Reading: the sentence, not "Erreur : the masking rules are not in force (...)" in English with a code.
+  // Reading: a closed state, said by the sentence alone, not "Erreur : the masking rules are not in force (...)" in English with a code.
   const reads: string[] = [];
   page.on('request', (r) => {
     if (r.url().includes('/messages?')) reads.push(r.url());
   });
   await page.goto('/c/banc/t/orders?tab=messages&partition=0&offset=0');
-  await expect(page.getByTestId('messages-error')).toHaveText(`Erreur : ${CLOSED}`);
+  await expect(page.getByTestId('messages-error')).toHaveText(CLOSED);
   // Nothing asks again by itself.
   await page.waitForTimeout(1500);
   expect(reads).toHaveLength(1);
 
   // The live tail (the browser gives an EventSource no body: the screen asks once to know why).
-  await page.getByTestId('tail-toggle').click();
-  await expect(page.getByTestId('tail-ended')).toHaveText(CLOSED);
-  await expect(page.getByTestId('tail-toggle')).toContainText('En continu');
+  await chooseHow(page, 'tail');
+  await page.getByTestId('messages-read').click();
+  await expect(page.getByTestId('messages-top-verdict')).toContainText(CLOSED);
+  await expect(page.getByTestId('messages-read')).toHaveText('Lire');
 
-  // The export.
-  await page.getByTestId('export-button').click();
-  await page.getByTestId('export-go').click();
-  await expect(page.getByTestId('export-error')).toContainText(CLOSED);
-  await expect(page.getByTestId('export-error')).not.toContainText('503');
+  // The export, from the reading made before: the screen that was refused has nothing to export.
+  await expect(page.getByTestId('messages-export')).toHaveCount(0);
+  await held.getByTestId('messages-export').locator('summary').click();
+  await held.getByTestId('export-button').click();
+  await held.getByTestId('export-go').click();
+  await expect(held.getByTestId('export-error')).toContainText(CLOSED);
+  await expect(held.getByTestId('export-error')).not.toContainText('503');
+  await held.close();
 
   // Producing a message: the preview is the action that is refused.
   await page.goto('/c/banc/messages?mode=produce&topic=orders');
-  await page.getByTestId('produce-msg-0-value').fill('{"n":1}');
+  await page.getByTestId('produce-value').fill('{"n":1}');
   await page.getByTestId('action-preview-button').click();
   await expect(page.getByTestId('action-error')).toHaveText(CLOSED);
 

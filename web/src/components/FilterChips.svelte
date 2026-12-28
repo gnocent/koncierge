@@ -8,13 +8,14 @@
   import type { GroupType, VerdictName } from '../lib/api';
   import { stateWord } from '../lib/groupStateText';
   import { GROUP_TYPES } from '../lib/shareGroup';
-  import { VERDICTS, verdictWord } from '../lib/verdict';
+  import { VERDICTS, verdictKind } from '../lib/verdict';
 
   let {
     view = 'topics',
     items,
     prefix = 'org',
     count = true,
+    skip = [],
   }: {
     view?: ListView;
     /** The chips to show instead of those of the filters of an organization list: what a screen has in its address and no block to show. */
@@ -22,6 +23,8 @@
     /** Names the pieces for the tests: `<prefix>-chips`, `<prefix>-chip-<param>`. */
     prefix?: string;
     count?: boolean;
+    /** The filters that the screen already shows elsewhere. */
+    skip?: readonly string[];
   } = $props();
 
   const get = (k: string) => router.query.get(k) ?? '';
@@ -60,10 +63,11 @@
     if (coordination && view === 'groups') out.push({ param: 'coordination', text: t(`filter.coordination.${coordination}` as Key) });
     if (activity && view === 'groups') out.push({ param: 'activity', text: `${t('filter.activity')} : ${t(`filter.activity.${activity}` as Key)}` });
     const verdict = get('verdict');
-    if (verdict && view === 'groups' && VERDICTS.includes(verdict as VerdictName)) out.push({ param: 'verdict', text: `${t('filter.verdict')} : ${verdictWord(verdict as VerdictName)}` });
+    if (verdict && view === 'groups' && VERDICTS.includes(verdict as VerdictName)) out.push({ param: 'verdict', text: `${t('filter.verdict')} : ${verdictKind(verdict as VerdictName)}` });
     const type = get('type');
     if (type && view === 'groups' && GROUP_TYPES.includes(type as GroupType)) out.push({ param: 'type', text: `${t('filter.type')} : ${type}` });
     if (get('topic') && view === 'groups') out.push({ param: 'topic', text: t('filter.chip.topic', { name: get('topic') }) });
+    if (get('topic_family') && view === 'groups') out.push({ param: 'topic_family', text: t('filter.chip.topicFamily', { name: get('topic_family') }) });
     const min = (param: string, label: Key, show: (n: number) => string) => {
       const n = router.num(param);
       if (n) out.push({ param, text: `${t(label)} ${atLeast(show(n))}` });
@@ -75,7 +79,7 @@
     if (view === 'topics' && meanSize) out.push({ param: 'min_mean_size', text: `${t('topiclist.chip.meanSize')} ${atLeast(bytes(meanSize))}` });
     return out;
   });
-  const chips = $derived(items ?? computed);
+  const chips = $derived((items ?? computed).filter((c) => !skip.includes(c.param)));
   const drop = (param: string) => router.set({ [param]: null, offset: null });
   const clear = () => router.set({ ...Object.fromEntries((items ? items.map((c) => c.param) : FILTER_PARAMS).map((p) => [p, null])), offset: null });
 </script>

@@ -128,6 +128,12 @@ func validateSchemaRegistry(where string, cl Cluster) error {
 	if sr.SimContexts && !sr.Sim {
 		return fmt.Errorf("%s.sim_contexts: only a simulated registry (sim: true) has simulated contexts", where)
 	}
+	if sr.SimSubjects < 0 {
+		return fmt.Errorf("%s.sim_subjects: %d is negative", where, sr.SimSubjects)
+	}
+	if sr.SimSubjects > 0 && !sr.SimHistory {
+		return fmt.Errorf("%s.sim_subjects: needs sim_history: true, which dates the subjects", where)
+	}
 	if sr.HistoryTopic != nil && *sr.HistoryTopic != "" && !validTopicName(*sr.HistoryTopic) {
 		return fmt.Errorf("%s.history_topic %q: expected the name of a topic (letters, digits, dots, dashes and underscores, 249 at most), or empty to read none", where, *sr.HistoryTopic)
 	}

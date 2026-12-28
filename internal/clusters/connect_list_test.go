@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,11 @@ func TestConnectListFiltersCountsAndSorts(t *testing.T) {
 	}
 	if got := connectorNames(r.connectList("?sort=failed_tasks").Items); got[0] != "audit-sink" {
 		t.Errorf("sort=failed_tasks: %v", got)
+	}
+	// q finds a connector by the name of a topic it works on too.
+	topic := all.Items[0].Topics[0]
+	if got := connectorNames(r.connectList("?q=" + strings.ToUpper(topic)).Items); !slices.Contains(got, all.Items[0].Name) {
+		t.Errorf("q=%s: %v", topic, got)
 	}
 	for _, bad := range []string{"?type=both", "?sort=colour"} {
 		if status := r.get("/api/v1/clusters/demo/connect"+bad, nil); status != 400 {

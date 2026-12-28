@@ -13,6 +13,9 @@ import (
 const (
 	// BalanceUnbalancedX is the factor of the fair share from which the busiest member makes a group unbalanced.
 	BalanceUnbalancedX = 1.5
+	// BalanceExitX is the factor under which a group already held unbalanced is called balanced again: between it and
+	// BalanceUnbalancedX the group stays as it was, so a reading that falls at 1.46 then 1.48 is not two states.
+	BalanceExitX = 1.4
 	// BalanceNoise is the share of the threshold that the measure of the rates may be off by: 3 members for 4 partitions of equal rates make
 	// exactly 1.5, which the rates read from two samples give as 1.49 half the time. A group is unbalanced from BalanceUnbalancedX less that share.
 	BalanceNoise = 0.02
@@ -55,6 +58,11 @@ type BalanceMember struct {
 	Partitions int      `json:"partitions"`
 	Rate       *float64 `json:"rate,omitempty"` // messages per second to read
 	X          *float64 `json:"x,omitempty"`    // its rate over the fair share
+	// Read is what it reads (msg/s), Lag what waits on its partitions, BehindMs the age of the oldest message it has not read
+	// (AddMemberLags); null when one of them is not collected.
+	Read     *float64 `json:"read"`
+	Lag      *int64   `json:"lag"`
+	BehindMs *int64   `json:"behind_ms"`
 }
 
 // BalanceEven is what would make the load even, for a cause in the partitions: that many partitions in all, or one of those numbers
@@ -79,6 +87,70 @@ type Balance struct {
 	Idle  int          `json:"idle,omitempty"`
 	Cause string       `json:"cause,omitempty"`
 	Even  *BalanceEven `json:"even,omitempty"`
+	// Behind is the number of members with a partition late (AddMemberLags); null when it is not known.
+	Behind *int `json:"behind"`
+}
+
+// PartitionRead is what is collected of the reading of a partition: the speed (msg/s), the lag and the age (ms) of the oldest
+// message not read; nil for what is not.
+type PartitionRead struct {
+	Read          *float64
+	Lag, BehindMs *int64
+}
+
+// AddMemberLags completes the balance of g, as MemberBalance gave it, with what its members read and how late they are. A
+// member is behind when one of its partitions has waited as long as judge takes for a delay (DelayWarn). The count is left
+// unknown when a member not seen late has a partition with no age.
+func AddMemberLags(b *Balance, g *source.Group, at func(topic string, p int32) PartitionRead) {
+	if len(b.Members) == 0 {
+		return
+	}
+	count, known := 0, true
+	for i, m := range g.Members {
+		var read float64
+		var lag, age int64
+		readKnown, lagKnown, ageKnown, late := true, true, true, false
+		for topic, ps := range m.Assigned {
+			for _, p := range ps {
+				po := at(topic, p)
+				if po.Read != nil {
+					read += *po.Read
+				} else {
+					readKnown = false
+				}
+				if po.Lag != nil {
+					lag += *po.Lag
+				} else {
+					lagKnown = false
+				}
+				if po.BehindMs != nil {
+					age = max(age, *po.BehindMs)
+					late = late || *po.BehindMs >= DelayWarn*1000
+				} else {
+					ageKnown = false
+				}
+			}
+		}
+		bm := &b.Members[i]
+		if readKnown {
+			bm.Read = &read
+		}
+		if lagKnown {
+			bm.Lag = &lag
+		}
+		if ageKnown {
+			bm.BehindMs = &age
+		}
+		switch {
+		case late:
+			count++
+		case !ageKnown:
+			known = false
+		}
+	}
+	if known {
+		b.Behind = &count
+	}
 }
 
 // MemberBalance says how evenly the load of a group is shared between its members. rate gives the messages per second

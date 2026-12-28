@@ -44,17 +44,17 @@ func TestOnlyAVoterOfTheQuorumHalvesTheIdleTimeOfThe39Counter(t *testing.T) {
 		quorum     *source.Quorum
 		gauge      *float64
 		controller bool
-		idle       float64 // 1.6 a second: halved, 0.8; else cut to 1
+		idle       float64 // 1.6 a second: the pool of the controller is taken off, 0.6; with a known quorum that says no controller, cut to 1
 	}{
-		{"a voter", &source.Quorum{Voters: []int32{7, 8}}, nil, true, 0.8},
-		{"a voter with the gauge at 0", &source.Quorum{Voters: []int32{7}}, ptr(0), true, 0.8},
+		{"a voter", &source.Quorum{Voters: []int32{7, 8}}, nil, true, 0.6},
+		{"a voter with the gauge at 0", &source.Quorum{Voters: []int32{7}}, ptr(0), true, 0.6},
 		{"no voter, the gauge at 0", &source.Quorum{Voters: []int32{1, 2}}, ptr(0), false, 1},
 		{"no voter, a gauge above 0 that the quorum contradicts", &source.Quorum{Voters: []int32{1, 2}}, ptr(1), false, 1},
-		{"no quorum known, the gauge at 0", nil, ptr(0), false, 1},
-		{"no quorum known, no gauge", nil, nil, false, 1},
-		{"no quorum known, the gauge at 1", nil, ptr(1), true, 0.8},
-		{"a quorum without voters is not known", &source.Quorum{}, ptr(1), true, 0.8},
-		{"a quorum without voters is not known, the gauge at 0", &source.Quorum{}, ptr(0), false, 1},
+		{"no quorum known, the gauge at 0", nil, ptr(0), false, 0.6},
+		{"no quorum known, no gauge", nil, nil, false, 0.6},
+		{"no quorum known, the gauge at 1", nil, ptr(1), true, 0.6},
+		{"a quorum without voters is not known", &source.Quorum{}, ptr(1), true, 0.6},
+		{"a quorum without voters is not known, the gauge at 0", &source.Quorum{}, ptr(0), false, 0.6},
 	} {
 		topo := &source.Topology{Quorum: c.quorum}
 		a, b := idleSamples(c.gauge)
@@ -290,6 +290,53 @@ func TestTheMetricsOfAHostAreKnownBySeriesAfterARestart(t *testing.T) {
 	}{{"kafka-b", from, to}, {"kafka-aa", from, to}, {"kafka-a", from - 7200, from - 3600}} {
 		if keys, err := r.coll.HostMetricKeys(r.ctx, c.host, StepCoarse, c.from, c.to); err != nil || len(keys) != 0 {
 			t.Errorf("%s: %v %v", c.host, keys, err)
+		}
+	}
+}
+
+// A combined node whose controller is nearly free makes the counter climb by 1.04 a second: the broker
+// has 0.04 of its threads free, not 0.52, and the problem of the pools can rise.
+func TestACombinedNodeNearlySaturatedIsSeenSo(t *testing.T) {
+	a, b := idleSamples(nil)
+	b.Counters[brokermetrics.RequestHandlerIdle] = 1.04 * 60e9
+	for name, topo := range map[string]*source.Topology{
+		"a voter":       {Quorum: &source.Quorum{Voters: []int32{7}}},
+		"quorum unread": {},
+	} {
+		rec := &brokerRec{}
+		absorbBroker(rec, topo, 7, a)
+		absorbBroker(rec, topo, 7, b)
+		if got := rec.Values[brokermetrics.RequestHandlerIdle]; math.Abs(got-0.04) > 1e-9 {
+			t.Errorf("%s: idle %v, want 0.04", name, got)
+		}
+	}
+}
+
+// A point of five minutes keeps what its metric is read by: the mean of a rate, the worst of a percentile, of a queue or
+// of a count of partitions, the lowest of the free threads.
+func TestAPointOfFiveMinutesKeepsWhatItsMetricIsReadBy(t *testing.T) {
+	r := newRig(t)
+	c := r.coll
+	t0 := (start.Unix()/300 + 1) * 300
+	keys := []string{"1|bytes_in", "1|produce_p99_ms", "1|request_handler_idle", "1|offline_partitions"}
+	for i := 0; i < 5; i++ {
+		idle, p99, off, in := 0.9, 10.0, 0.0, 100.0
+		if i == 2 {
+			idle, p99, off, in = 0.05, 500, 1, 200
+		}
+		c.putAgents(KindBrokerMetric, []put{{keys[0], t0 + int64(60*i), in}, {keys[1], t0 + int64(60*i), p99}, {keys[2], t0 + int64(60*i), idle}, {keys[3], t0 + int64(60*i), off}})
+	}
+	want := map[string]float64{keys[0]: 120, keys[1]: 500, keys[2]: 0.05, keys[3]: 1}
+	c.bufMu.RLock()
+	defer c.bufMu.RUnlock()
+	for k, w := range want {
+		b, ok := c.bm300.Get(k)
+		if !ok {
+			t.Fatalf("%s: no series", k)
+		}
+		pts := b.Points(0, t0+600)
+		if got := float64(pts[len(pts)-1].V) / MetricScale; math.Abs(got-w) > 1e-6 {
+			t.Errorf("%s: %v, want %v", k, got, w)
 		}
 	}
 }

@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { menuOuvert } from '../../lib/menu';
   // The button « Photo » of an object (figure 1): three gestures, none of which writes on the cluster. It adds the photo the screen
   // takes to the mail in progress, copies the constat as text, or opens the mail to the team that owns the object. A gesture whose
   // input is not given is not offered: the constat text (`copy`) and the team (`notify`) come from the screens that have them.
+  import { PANEL, onEscape } from '../../lib/keys';
   import CurveIcon from '../CurveIcon.svelte';
   import type { MessagePhotoBody } from '../../lib/api';
   import { copyText } from '../../lib/clipboard';
   import { draft } from '../../lib/draft.svelte';
   import { t, tn } from '../../lib/i18n';
   import { samePhoto, takenOf } from '../../lib/photoObjects';
+  import { popOut } from '../../lib/popOut';
 
   let {
     photo,
@@ -40,13 +41,10 @@
   let busy = $state(false);
 
   const taken = $derived(object ? takenOf(draft.current?.pieces ?? [], object.cluster, object.name) : draft.taken(title));
-  /** Where the menu opens: fixed to the window, so that no list or panel around the button cuts it (the last problem, or the only one). */
-  let at = $state('');
-  function place() {
-    const r = toggle?.getBoundingClientRect();
-    if (!r) return;
-    const right = Math.max(8, window.innerWidth - r.right);
-    at = r.bottom + 240 > window.innerHeight && r.top > 240 ? `bottom:${window.innerHeight - r.top + 4}px;right:${right}px` : `top:${r.bottom + 4}px;right:${right}px`;
+  /** The menu opens under its button, above it near the bottom of the window. */
+  function hang(node: HTMLElement) {
+    const r = toggle!.getBoundingClientRect();
+    return popOut(node, toggle!, { upward: r.bottom + 240 > window.innerHeight && r.top > 240 });
   }
 
   /** The menu shuts; a failure stays, said beside the button, until the next gesture or a click elsewhere. */
@@ -55,12 +53,11 @@
     if (said?.ok !== false) said = null;
   }
 
-  /** A scroll (the page, or the list around the button) moves the button: the menu follows it, and shuts when the button has left the window. */
+  /** A scroll (the page, or the list around the button) moves the button: the menu follows it (popOut), and shuts when the button has left the window. */
   function follow() {
     if (!open) return;
     const r = toggle?.getBoundingClientRect();
     if (!r || r.bottom < 0 || r.top > window.innerHeight) shut();
-    else place();
   }
 
   function outside(e: MouseEvent) {
@@ -69,12 +66,14 @@
     else if (said) said = null;
   }
 
-  function escape(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !open || menuOuvert()) return;
-    e.stopPropagation();
-    shut();
-    toggle?.focus();
-  }
+  $effect(() =>
+    onEscape(PANEL, () => {
+      if (!open) return false;
+      shut();
+      toggle?.focus();
+      return true;
+    }),
+  );
 
   async function add() {
     if (busy) return;
@@ -106,18 +105,15 @@
   }
 </script>
 
-<svelte:window onclick={outside} onkeydowncapture={escape} onresize={shut} onscrollcapture={follow} />
+<svelte:window onclick={outside} onresize={shut} onscrollcapture={follow} />
 
 <span class="photo" bind:this={root}>
-  <button type="button" class="act cam" bind:this={toggle} aria-expanded={open} aria-haspopup="true" aria-label={t('compose.photo')} title={t('compose.photo.title')} data-testid={`${testid}-toggle`} onclick={() => {
-      if (!open) place();
-      open = !open;
-    }}>
+  <button type="button" class="act cam" bind:this={toggle} aria-expanded={open} aria-haspopup="true" aria-label={t('compose.photo')} title={t('compose.photo.title')} data-testid={`${testid}-toggle`} onclick={() => (open = !open)}>
     <CurveIcon name="camera" size={15} testid={`${testid}-icon`} /><span class="lab" data-testid={`${testid}-label`}>{t('compose.photo')}</span>
   </button>
   {#if !open && said && !said.ok}<p class="fail" role="status" data-testid={`${testid}-fail`}>{said.text}</p>{/if}
   {#if open}
-    <div class="menu" role="group" aria-label={t('compose.photo')} style={at} data-testid={`${testid}-menu`}>
+    <div class="menu" role="group" aria-label={t('compose.photo')} use:hang data-testid={`${testid}-menu`}>
       <button type="button" disabled={busy} data-testid={`${testid}-add`} onclick={add}>
         <b>{t('compose.photo.add')}</b>
         {#if taken > 0}<span>{tn('compose.photo.has', taken, { title })}</span>{/if}
@@ -155,6 +151,10 @@
     .lab {
       display: none;
     }
+    /* At the foot of the column on the right, each button is named. */
+    :global(.pied) .lab {
+      display: inline;
+    }
   }
   .fail {
     position: absolute;
@@ -173,6 +173,9 @@
   }
   .menu {
     position: fixed;
+    margin: 0;
+    overflow-y: auto;
+    color: var(--text);
     z-index: 15;
     display: flex;
     flex-direction: column;

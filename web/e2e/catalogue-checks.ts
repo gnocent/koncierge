@@ -104,9 +104,9 @@ const KAFKA_NAMES = new Set<string>([
 // ------------------------------------------------------------------------------------------------------------------------------
 // The units (e).
 
-const UNIT = String.raw`(?:[KMGTP]iB|[kKMGTP]B|[KMGTP]o|B)(?:/s)?`;
+const UNIT = String.raw`(?:[KMGTP]iB|[KMGTP]io|[kKMGTP]B|[KMGTP]o|B|o)(?:/s)?`;
 const QTY_SOURCE = String.raw`(\d[\d .,]*)\s?(${UNIT})(?![A-Za-z])`;
-const BINARY = /\b[KMGTP]iB\b/;
+const BINARY = /\b[KMGTP](?:iB|io)\b/;
 const DECIMAL = /\d\s?(?:[kKMGTP]B|[KMGTP]o)\b/;
 
 interface Quantity {

@@ -17,7 +17,7 @@ func TestHistoryOfABroker(t *testing.T) {
 	}
 	for _, m := range []string{"broker_in", "broker_out"} {
 		h := b.run("history", `{"cluster":"demo","measure":"`+m+`","object":"1","from":"-40m"}`)
-		if len(h["points"].([]any)) == 0 || h["unit"] != "bytes per second (estimated)" || h["max"].(float64) <= 0 {
+		if len(h["points"].([]any)) == 0 || h["unit"] != "bytes per second" || h["max"].(float64) <= 0 {
 			t.Errorf("%s: %v", m, h)
 		}
 	}
@@ -38,5 +38,18 @@ func TestHistoryOfWhatABrokerReplicates(t *testing.T) {
 	h := b.run("history", `{"cluster":"demo","measure":"broker_replicated","object":"1","from":"-40m"}`)
 	if len(h["points"].([]any)) == 0 || h["unit"] != "bytes per second (estimated)" || h["max"].(float64) <= 0 {
 		t.Errorf("broker_replicated: %v", h)
+	}
+}
+
+// What a broker sends to its followers is read the same way, and drawn with its unit.
+func TestHistoryOfWhatABrokerServes(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
+	b.collect(200)
+	h := b.run("history", `{"cluster":"demo","measure":"broker_served","object":"1","from":"-40m"}`)
+	if len(h["points"].([]any)) == 0 || h["unit"] != "bytes per second (estimated)" || h["max"].(float64) <= 0 {
+		t.Errorf("broker_served: %v", h)
+	}
+	if chartUnits["broker_served"] != "bytes/s" {
+		t.Errorf("unit of the chart: %q", chartUnits["broker_served"])
 	}
 }

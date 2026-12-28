@@ -5,6 +5,7 @@ package clusters
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -41,8 +42,17 @@ import (
 // Cluster is one configured cluster.
 type Cluster struct {
 	// restarts is the count of the returns of each broker over 24 hours, read in the history once a capture (the seuil broker_restarts).
+	stops    stopsMemo
 	restarts restartsMemo
-	Cfg      config.Cluster
+	// replicaGrowth is what the tab Replicas of a broker compares with (broker_replicas.go).
+	replicaGrowth sharedMemo[growthKey, comparison]
+	// brokerChangesMemo keeps what touched a broker over a period (broker_changes.go).
+	brokerChangesMemo sharedMemo[changesKey, brokerChangesRead]
+	// replicaLate keeps the dates of the copies out of the ISR (same file).
+	replicaLate sharedMemo[lateKey, map[string]int64]
+	// rebalanceJournal keeps the counted rebalances of the journal, by group, that complete the hour of the groups (rebalance_journal.go).
+	rebalanceJournal sharedMemo[journalKey, journalRebalances]
+	Cfg              config.Cluster
 
 	// counts is the memo of the morning check: the findings by severity of the topology read at counts.At.
 	countsMu sync.Mutex
@@ -51,10 +61,12 @@ type Cluster struct {
 	// logWaits is, by line of levels, why the last attempt of the return waited when the line itself does not say (the journal refused).
 	logWaits sync.Map
 
-	src     source.Source
-	hist    *store.History
-	coll    *collector.Cluster
-	moves   *moves.Runner
+	src   source.Source
+	hist  *store.History
+	coll  *collector.Cluster
+	moves *moves.Runner
+	// outside keeps the readings of the reassignments that no job of Koncierge started (outside.go), in memory only.
+	outside moves.OutsideTrack
 	ops     *operations.Runner  // the operation declared on it (v31, F2), followed by the captures
 	seen    *operations.Watcher // the restarts nobody declared (v32, F2b)
 	replays *replay.Runner      // its replays of messages, apart from the moves: neither holds the other up
@@ -136,22 +148,36 @@ type Cluster struct {
 	// remedies is what the last pass that read the cluster says to do about its problems (remedies_routes.go), kept after the cluster
 	// stops answering, with its date; nil before the first such pass.
 	remedies atomic.Pointer[remedySet]
-	// preferredSince is when the leaders were first seen away from their preferred replica, without a break since, in ms of
-	// the clock of the cluster; 0 when they are not (preferred.go).
-	preferredSince atomic.Int64
+	// preferredSince is since when each partition has its leader away from its preferred replica, in ms of the clock of the cluster (preferred.go).
+	preferredAt preferredDates
 	// unbalanced is since when each group has been unbalanced, without a break (group_issues.go).
 	unbalanced unbalancedWatch
 	// failingSince is when the pass of the alerts began to fail, in ms of the clock of the cluster, without a success since:
 	// the memo is then the last one that went through, and the home screen says so (fleet.go). 0: it goes through.
 	failingSince atomic.Int64
-	ivs          issueTrack    // its open intervals of problems, in memory (fleet_intervals.go)
-	startedAt    int64         // when this run opened it, Unix ms of its clock
-	probe        registryProbe // the last probe of its Schema Registry, every minute (registry_probe.go)
-	schemaSt     schemaState   // what the last passes read of that registry (schema_state.go)
-	schemaHist   schemaHistory // the reader of the topic where it keeps its schemas (schema_history.go)
-	flowRates    ratesMemo     // the rates of its block, kept for five minutes (fleet_rates.go)
-	levelMemo    levelsMemo    // the strip of the levels of the home screen (fleet_levels.go)
-	bands        bandMemo      // the band of the health of its block, kept for a minute (fleet_blocks.go)
+	// readersUnread says that the last pass could not tell who reads the topics: it raises no no_reader, and ends none.
+	readersUnread atomic.Bool
+	// resumeChecked says that the first pass of the alerts of this run looked for a stop of Koncierge before it (observe).
+	resumeChecked atomic.Bool
+	ivs           issueTrack    // its open intervals of problems, in memory (fleet_intervals.go)
+	startedAt     int64         // when this run opened it, Unix ms of its clock
+	probe         registryProbe // the last probe of its Schema Registry, every minute (registry_probe.go)
+	schemaSt      schemaState   // what the last passes read of that registry (schema_state.go)
+	schemaHist    schemaHistory // the reader of the topic where it keeps its schemas (schema_history.go)
+	flowRates     ratesMemo     // the rates of its block, kept for five minutes (fleet_rates.go)
+	weekRates     ratesMemo     // those of 7 days, kept for an hour
+	levelMemo     levelsMemo    // the strip of the levels of the home screen (fleet_levels.go)
+	bands         bandMemo      // the band of the health of its block, kept for a minute (fleet_blocks.go)
+
+	unevenMemo topoMemo // the brokers, machines and racks apart from their peers (broker_lot.go)
+	adviceMemo topoMemo // what the advice of the brokers, machines and racks rests on (advice_index.go)
+	exposeMemo topoMemo // the loss of failure domains, for the latest topology alone
+	ledMemo    topoMemo // the leaders of each broker just before a departure, for the latest topology alone
+	// who led what before a reading, for every scope of the activity (through_leaders.go), and the same at past dates
+	ledOverMemo, ledOverPastMemo topoMemo
+	exchangeMemo                 topoMemo     // who exchanges with whom, by unit, for the latest reading of the topology and of the offsets
+	goneMemo                     topoMemo     // the deletions of the journal, read once per reading (notes_gone.go)
+	courses                      courseMemory // the captures of the courses of operations (operations_course.go)
 }
 
 // teamsNow is the teams in force (nil: none).
@@ -186,6 +212,8 @@ func layoutWith(topo *source.Topology, hosts config.Hosts, stale map[int32]sourc
 
 // Registry holds every configured cluster in configuration order.
 type Registry struct {
+	// diskTargets is alerts.disk_target as set, which tells the clusters that have an objective of their own.
+	diskTargets  atomic.Pointer[config.DiskTarget]
 	metricsToken string                             // server.metrics_token_file; empty: /metrics is open
 	procedures   atomic.Pointer[[]config.Procedure] // alerts.procedures, in force without a restart (remedies_routes.go)
 	list         []*Cluster
@@ -220,6 +248,8 @@ type Registry struct {
 	orgMemo orgMemo
 	// chronicleMem keeps the answers of the chronicle a minute (chronicle_assemble.go).
 	chronicleMem chronicleCache
+	lanesMem     lanesCache
+	aroundMem    lanesCache // the lanes read for the audit of every cluster
 }
 
 // alertEvery is how often the problems of a cluster are compared with its
@@ -231,6 +261,18 @@ func (r *Registry) SetAlerts(e *alerts.Engine) {
 	r.alerts = e
 	if e != nil {
 		e.SetRuleFollowed(r.ruleFollowed)
+		e.SetMeasures(func(cluster, alert string) []byte {
+			c, ok := r.Get(cluster)
+			if !ok {
+				return nil
+			}
+			m := firstMeasures(c.measuresOf(alert))
+			if len(m) == 0 {
+				return nil
+			}
+			raw, _ := json.Marshal(m)
+			return raw
+		})
 		e.SetExpected(func(cluster string, iss *diag.Issue) (alerts.Expectation, bool) {
 			if c, ok := r.Get(cluster); ok && c.ops != nil {
 				id, kind, ok := c.ops.Expects(iss)
@@ -303,6 +345,9 @@ func (r *Registry) SetTeams(cfg []config.Team) {
 	r.teams.Store(model.NewTeams(cfg))
 	cp := slices.Clone(cfg)
 	r.teamCfg.Store(&cp)
+	for _, c := range r.list {
+		c.topoMemo.drop()
+	}
 }
 
 // teamsNow is the teams in force.
@@ -328,11 +373,13 @@ func (r *Registry) runOperations(st *store.Store) {
 		}
 		c.ops = operations.New(operations.Deps{
 			Cluster: c.Cfg.ID, Store: st, Clock: c.clk, Log: r.log,
-			EveryMs: everyOr(c.Cfg.Collect.TopologyInterval, 30*time.Second),
-			Input:   c.operationInput,
-			Latest:  c.latestCaptureAt,
-			Agents:  c.agentsAnswering,
-			Around:  c.aroundOf(st),
+			EveryMs:  everyOr(c.Cfg.Collect.TopologyInterval, 30*time.Second),
+			Interval: c.seenEvery,
+			Input:    c.operationInput,
+			Latest:   c.latestCaptureAt,
+			Agents:   c.agentsAnswering,
+			Around:   c.aroundOf(st),
+			Usual:    c.usualStops,
 		})
 		c.seen = c.seenWatchOf(st)
 		c.coll.SetReleaseStore(st) // the versions of the brokers are kept with the operations they are read for
@@ -343,6 +390,18 @@ func (r *Registry) runOperations(st *store.Store) {
 func (c *Cluster) latestCaptureAt() int64 {
 	if t := c.coll.Latest().Topology; t != nil {
 		return t.At
+	}
+	return 0
+}
+
+// lastReadAt is latestCaptureAt, else the last capture of the history that read the cluster: a restart in front of a cluster
+// that does not answer must still say since when nothing is read.
+func (c *Cluster) lastReadAt(ctx context.Context, now int64) int64 {
+	if at := c.latestCaptureAt(); at != 0 || c.hist == nil {
+		return at
+	}
+	if last, err := c.hist.CaptureAt(ctx, now); err == nil && last != nil {
+		return last.TS
 	}
 	return 0
 }
@@ -459,6 +518,17 @@ func (r *Registry) open(ctx context.Context, c *Cluster, dataDir string) error {
 		r.log.Warn(w, "cluster", c.Cfg.ID)
 	}
 	c.src, c.hist, c.clk = src, hist, clk
+	if kn, ok := src.(source.TopicKnower); ok {
+		if topo, _, err := hist.StateAt(ctx, clk.Now().UnixMilli()); err != nil {
+			r.log.Warn("the topics of the history could not be read", "cluster", c.Cfg.ID, "err", err)
+		} else if topo != nil {
+			names := make([]string, len(topo.Topics))
+			for i := range topo.Topics {
+				names[i] = topo.Topics[i].Name
+			}
+			kn.KnowTopics(names)
+		}
+	}
 	c.startedAt = clk.Now().UnixMilli()
 	c.bgCtx, c.bgStop = context.WithCancel(context.Background())
 	c.producers.clk = clk.Now
@@ -723,8 +793,21 @@ func (r *Registry) observe(ctx context.Context, c *Cluster) {
 	if r.alerts == nil {
 		return
 	}
+	if c.resumeChecked.CompareAndSwap(false, true) && c.hist != nil {
+		// The first pass of this run: whatever the stop, the problems are judged anew; one longer than three rhythms of the
+		// alerts hides the end of the problems that went away.
+		var lastTS int64
+		if last, err := c.hist.CaptureAt(ctx, c.startedAt); err == nil && last != nil {
+			lastTS = last.TS
+		}
+		r.alerts.Restart(c.Cfg.ID, c.startedAt, lastTS, lastTS != 0 && c.startedAt-lastTS > 3*alertEvery.Milliseconds())
+	}
 	if err == nil {
-		err = r.alerts.Observe(ctx, c.Cfg.ID, issues, known)
+		var unjudged []string
+		if c.readersUnread.Load() {
+			unjudged = []string{diag.KindNoReader}
+		}
+		err = r.alerts.Observe(ctx, c.Cfg.ID, issues, known, unjudged...)
 	}
 	if err != nil && ctx.Err() == nil {
 		r.log.Error("alerts", "cluster", c.Cfg.ID, "err", err)

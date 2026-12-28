@@ -1,32 +1,36 @@
 # Sécurité
 
-Cette page répond à : quelles ACL, quels comptes et quels quotas Kafka rapporte-t-il maintenant, et que peut faire un principal ?
+Cette page répond à : qui peut lire et écrire quoi, avec quels comptes et quelles limites ?
 
 ## Ce que l'écran montre
 
-Le cluster tel que Kafka le dit maintenant. L'écran n'a pas d'historique. Trois onglets : **ACL**, **Comptes** (comptes SCRAM :
-nom, mécanisme, itérations, jamais un secret) et **Quotas**. Le bouton **Droits d’un principal…** liste chaque ressource
-atteinte par les ACL qui le nomment. Vues : **Flux des droits** et **Tableau**. Les pages de topic et de groupe ont une
-section « Qui y a accès ».
+Le cluster tel que Kafka le dit maintenant, sans historique. Trois onglets :
 
-## Comment lire
+- **ACL** : qui peut écrire et lire chaque ressource, **Par ressource** ou **Par compte**, avec les droits donnés à tout compte,
+  les refus et les super.users.
+- **Comptes** : les comptes SCRAM, ce qu'ils lisent et écrivent, leur mécanisme et leurs itérations, ceux à revoir d'abord.
+  Jamais un secret.
+- **Quotas** : les limites par broker, la règle la plus précise d'abord, et celles sans effet.
 
-Les droits sont calculés comme le fait l'autorizer standard de Kafka : un refus l'emporte ; Read, Write, Delete et Alter
-autorisent Describe. Ce que Koncierge ne peut pas savoir (les super users), il le dit au lieu de le deviner. Une partie qui
-ne peut pas être lue dit pourquoi (pas d'autorizer, un droit manquant) au lieu de s'afficher vide. Un changement d'ACL fait
-hors de Koncierge apparaît dans les [Événements](../operations/events.md).
+Chaque onglet se lit en **Dessin** ou en **Tableau**. Les droits sont calculés comme le fait l'autorizer standard de Kafka : un
+refus l'emporte ; Read, Write, Delete et Alter autorisent Describe. Ce qui ne peut pas être lu (pas d'autorizer, droit
+manquant, super.users non dits par les brokers) est annoncé, pas deviné.
 
 ## Ce que tu peux faire
 
-- Filtrer par principal, ressource, opération ou équipe.
-- Sur un cluster ouvert aux actions de sécurité : **Nouvelle ACL…**, **Compte…**, **Quota…** et les suppressions
-  correspondantes ; créer ou supprimer des ACL (aussi depuis une recette de producteur ou de consommateur), créer, réinitialiser
-  ou retirer des comptes SCRAM, poser ou retirer des quotas. L'aperçu dit qui gagne et perd des droits ; un changement qui
-  verrouillerait Koncierge est refusé. Le mot de passe n'est montré qu'une fois.
+- Chercher un compte ou un topic ; poser la question **Qui peut ?**.
+- Sur un cluster ouvert aux actions de sécurité : **Nouvelle ACL…**, **Retirer des ACL…**, **Nouveau compte…**,
+  **Changer son secret…**, **Retirer le compte…**, **Nouveau quota…**, **Changer la limite…**, **Retirer un quota…**. L'aperçu
+  dit qui gagne et perd des droits ; un changement qui verrouillerait Koncierge est refusé. Un mot de passe n'est montré qu'une
+  fois.
 - L'assistant peut préparer une ACL, jamais l'exécuter.
+
+## Raccourcis
+
+La colonne de droite ouvre **Ses droits, un par un**, les topics, les consumer groups, les fiches et le journal.
 
 ## Voir aussi
 
 - [Sécurité et approbations](../../3-configure/security-and-approvals.md)
 - [Approbations](../operations/approvals.md)
-- [Assistant](../assistant.md)
+- [Événements](../operations/events.md)

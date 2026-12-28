@@ -1,7 +1,7 @@
 // Unit tests of the model of the first view of a broker: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brokerFil, fallbackToEstimate, brokerResources, brokerDisk, daysLeftText, diskOver, topicBranches, type BrokerRef } from '../src/lib/brokerFil.ts';
+import { brokerFil, brokerResources, brokerDisk, daysLeftText, diskOver, topicBranches, type BrokerRef } from '../src/lib/brokerFil.ts';
 import type { Grid } from '../src/lib/api/flow.ts';
 import type { SaturationItem } from '../src/lib/api/home.ts';
 
@@ -148,7 +148,7 @@ test('resources: a null median gives a null level', () => {
 
 const GB = 1e9;
 const dg = (cells: C): Grid => ({ kind: 'broker_disk', from: 100, step: 60, cols: 3, speed: false, rows: [{ key: '4', cells }] }) as unknown as Grid;
-const item = (o: Partial<SaturationItem> = {}): SaturationItem => ({ scope: 'broker', name: '4', status: 'full_in', days_left: 10, full_at: 5000, per_day: 0.05, target_days: 4, target_at: 4000, ...o });
+const item = (o: Partial<SaturationItem> = {}): SaturationItem => ({ scope: 'broker', name: '4', status: 'full_in', days_left: 10, full_at: 5000, full_on: 1000 + 10 * 86_400_000, per_day: 0.05, target_days: 4, target_at: 4000, ...o });
 const disk = (o: Partial<Parameters<typeof brokerDisk>[0]> = {}) => brokerDisk({ disk: dg([100 * GB, 200 * GB, 300 * GB]), id: 4, total: 1000 * GB, threshold: 0.85, item: item(), live: true, now: 1000, ...o });
 
 test('reservoir with a projection', () => {
@@ -157,7 +157,7 @@ test('reservoir with a projection', () => {
   assert.equal(d.ratioNow, 0.3);
   assert.equal(d.thresholdBytes, 850 * GB);
   assert.equal(d.projectionState, 'ok');
-  assert.deepEqual(d.projection, { perDayBytes: 50 * GB, daysLeft: 10, fullAt: 5000, thresholdAt: 4000 });
+  assert.deepEqual(d.projection, { perDayBytes: 50 * GB, daysLeft: 10, fullAt: 1000 + 10 * 86_400_000, thresholdAt: 4000 });
 });
 
 test('reservoir: unknown capacity, no projection, short history, past date', () => {
@@ -215,18 +215,4 @@ test('topicBranches: none, one, six, ties, null rates', () => {
   // Topics the api left out of its list: counted, their rate is what the total says.
   const o = topicBranches(six.slice(0, 5), 100, 7);
   assert.deepEqual(o[5], { topic: '', rate: 100 - (10 + 9 + 8 + 7 + 6), count: 7, others: true });
-});
-
-test('with agents, a broker without a measured line takes its estimated one, line by line', () => {
-  const m = wr({ 1: [10, 20, 30], 2: [null, null, null] });
-  const e = grid('broker_est', 'bytes_in', { 1: [1, 1, 1], 2: [5, 6, 7], 3: [8, 8, 8] });
-  const { grid: g, estimated } = fallbackToEstimate(m, e, 'bytes_in');
-  assert.deepEqual(estimated.sort(), [2, 3]);
-  const f = brokerFil(g, null, 2, bs([1], [2], [3], [4]), true);
-  assert.deepEqual(f.written, [5, 6, 7]);
-  assert.deepEqual(brokerFil(g, null, 1, bs([1]), true).written, [10, 20, 30]);
-  assert.equal(f.mean.n, 4);
-  assert.equal(f.mean.valued, 3);
-  assert.deepEqual(fallbackToEstimate(m, null, 'bytes_in'), { grid: m, estimated: [] });
-  assert.deepEqual(fallbackToEstimate(null, e, 'bytes_in').estimated.sort(), [1, 2, 3]);
 });

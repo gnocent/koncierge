@@ -362,3 +362,21 @@ func TestRetentionsFollowWhatKafkaResolves(t *testing.T) {
 		t.Errorf("topics: %v", got)
 	}
 }
+
+// A share group has no commit: each partition is dated at the message its lag counts back from the
+// end, and a partition that is not read is not dated.
+func TestCommitDatesOfAShareGroup(t *testing.T) {
+	m := newShareRig(t)
+	m.step(0, 5)
+	m.step(0, 5)
+	read := m.coll.Latest().Offsets.At
+	dates := m.coll.CommitDates("share-g", "orders")
+	if len(dates) != 2 || dates[0].At != read || dates[1].At >= read {
+		t.Fatalf("read at %d: %+v", read, dates)
+	}
+	m.src.lag = map[string]map[int32]source.SharePartition{"orders": {0: {Lag: 3}, 1: {Start: -1, Lag: -1, Unreadable: "not given"}}}
+	m.coll.CollectOffsets(m.ctx)
+	if dates := m.coll.CommitDates("share-g", "orders"); len(dates) != 1 {
+		t.Errorf("a partition not read is dated: %+v", dates)
+	}
+}

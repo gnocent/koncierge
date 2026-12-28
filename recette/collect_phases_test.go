@@ -287,7 +287,7 @@ func (r *colRun) compareHost(cluster, host string, tap *colTap) {
 		}
 		got, at := *it.Value, time.UnixMilli(it.At)
 		before := at.Add(-time.Minute)
-		s1, s0 := tap.near(at), tap.near(before)
+		s1 := tap.near(at)
 		check := func(what string, want, tol float64) {
 			kinds[it.Metric]++
 			if math.Abs(got-want) > tol {
@@ -297,13 +297,28 @@ func (r *colRun) compareHost(cluster, host string, tap *colTap) {
 				report = append(report, fmt.Sprintf("%s %s %.4g/%.4g", it.Metric, it.Item, got, want))
 			}
 		}
+		// The date of a value is the start of its minute, and the reading fell somewhere in it: the value is the rate of the minute
+		// that ended at that reading. On counters that go by bursts (the disk, the network of a machine), the minute that ends at the
+		// date is another one: the value is held against the span of the minutes that end within that of the date, the nearest of it.
 		rate := func(key string, tol, floor float64) {
-			v1, ok1 := tap.value(key, at)
-			v0, ok0 := tap.value(key, before)
-			if !ok1 || !ok0 {
+			lo, hi := math.Inf(1), math.Inf(-1)
+			for end := at; !end.After(at.Add(time.Minute)); end = end.Add(time.Second) {
+				v1, ok1 := tap.value(key, end)
+				v0, ok0 := tap.value(key, end.Add(-time.Minute))
+				if ok1 && ok0 {
+					lo, hi = math.Min(lo, (v1-v0)/60), math.Max(hi, (v1-v0)/60)
+				}
+			}
+			if math.IsInf(lo, 1) {
 				return
 			}
-			want := (v1 - v0) / 60
+			want := math.Min(math.Max(got, lo), hi)
+			if v1, ok1 := tap.value(key, at); ok1 {
+				if v0, ok0 := tap.value(key, before); ok0 && math.Abs(got-(v1-v0)/60) > math.Max(floor, tol*math.Abs((v1-v0)/60)) {
+					t.Logf("[%s] host %s: %s %s is %.5g in Koncierge; the minute that ends at %s gives %.5g, those that end in the next one from %.5g to %.5g",
+						cluster, host, it.Metric, it.Item, got, at.Format("15:04:05"), (v1-v0)/60, lo, hi)
+				}
+			}
 			check("rate", want, math.Max(floor, tol*math.Abs(want)))
 		}
 		switch it.Metric {
@@ -312,8 +327,8 @@ func (r *colRun) compareHost(cluster, host string, tap *colTap) {
 				return colSum(s, "node_cpu_seconds_total{", `mode="idle"`, `mode="iowait"`)
 			}
 			total := func(s colSnap) float64 { return colSum(s, "node_cpu_seconds_total{") }
-			if dt := total(s1) - total(s0); dt > 0 && s1.at.After(s0.at) {
-				check("cpu", (busy(s1)-busy(s0))/dt, 0.06)
+			if lo, hi, ok := tap.ratioSpan(busy, total, at, at.Add(time.Minute)); ok {
+				check("cpu", math.Min(math.Max(got, lo), hi), 0.06)
 			}
 		case "cpu_cores":
 			n := 0
@@ -625,10 +640,10 @@ func (r *colRun) exportedFigures() {
 		return colSum(s, "node_cpu_seconds_total{", `mode="idle"`, `mode="iowait"`)
 	}
 	total := func(s colSnap) float64 { return colSum(s, "node_cpu_seconds_total{") }
-	s1, s0 := tap.near(lastCPU.at), tap.near(lastCPU.at.Add(-time.Minute))
-	if dt := total(s1) - total(s0); dt > 0 && s1.at.After(s0.at) {
-		if want := (busy(s1) - busy(s0)) / dt; math.Abs(want-lastCPU.value) > 0.08 {
-			t.Errorf("OTLP: system.cpu.utilization is %.3f, the node_exporter says %.3f over the same minute", lastCPU.value, want)
+	// The point is dated by its export, and tells the last reading of the machine: a minute that ended within the one before it.
+	if lo, hi, ok := tap.ratioSpan(busy, total, lastCPU.at.Add(-time.Minute), lastCPU.at); ok {
+		if want := math.Min(math.Max(lastCPU.value, lo), hi); math.Abs(want-lastCPU.value) > 0.08 {
+			t.Errorf("OTLP: system.cpu.utilization is %.3f, the node_exporter says from %.3f to %.3f over the minutes that end in the one before the point", lastCPU.value, lo, hi)
 		}
 	}
 	t.Logf("fact: OTLP: kafka.broker.bytes_in_rate of the broker 1 %.0f B/s and system.cpu.utilization of lab-a %.3f, what the agents said over the same minute; %d points of the agents received, %d host documents sent to Elasticsearch", lastBytes.value, lastCPU.value, len(pts), hostDocs)

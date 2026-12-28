@@ -18,16 +18,16 @@ func fleetTools() []*Tool {
 			Name: "list_clusters",
 			Description: "The clusters that Koncierge watches, each with its environment (empty when undeclared) and its priority (1 production first, 7 undeclared), its size, its problems by severity and the worst of them (three at most, all for a single cluster; problems_not_listed counts the others): " +
 				"the first call to answer \"is everything fine?\" over the whole fleet. Also gives the current date. " +
-				"Each cluster says its state: ok, or unreachable, never (never joined), reading (not read yet) and failed (did not start), which are not problems and are never counted as such; its problems by level (high, medium, low) and the risks to come that are not counted with them; the lags being absorbed; the operations under way (the one a person declared, first, with its units done and its advice; a reassignment; a limit of rate). " +
+				"level is that of the points of the cluster: bad when one is high (a risk to come included), else warn when one is medium, else ok; mute while it is being read. Each cluster says its state: ok, or unreachable, never (never joined), reading (not read yet) and failed (did not start), which are not problems and are never counted as such; its problems by level (high, medium, low) and the risks to come that are not counted with them; the lags being absorbed; the operations under way (the one a person declared, first, with its units done and its advice; a reassignment; a limit of rate). " +
 				"environment keeps one environment (production, backup, preproduction, qualification, integration, development, none), q the clusters by name, or by an object of their problems. " +
 				"Each cluster also carries what the home screen draws, as /fleet and /fleet/blocks give it: levels_strip, the strip of its levels over span (24h: 48 slots of 30 minutes, the default; 7d: 56 slots of 3 hours; a slot's level \"\" is nothing open, no_history is no record; absent without a history); " +
-				"rates, its throughput over the last 24 hours (48 points of 30 minutes, null is a gap); topology, its racks, each with its hosts, each with its brokers.",
+				"rates, its throughput in msg/s over span (24h: 48 points of 30 minutes; 7d: 56 points of 3 hours; null is a gap; absent without a history or while it is being computed, so ask again later); topology, its racks, each with its hosts, each with its brokers.",
 			Params: object(nil, map[string]any{"environment": argEnvironment, "q": argFleetQuery, "span": argFleetSpan}),
 			run:    listClusters,
 		},
 		{
 			Name: "next_actions",
-			Description: "What to look at first across the whole fleet, in the order of the home screen: the environment first (production, then the others), the clusters that cannot be seen (unreachable, never joined), the objects an operator marked critical, then the level (high, to come, medium, low). " +
+			Description: "What to look at first across the whole fleet, in the order of the home screen: the severe (red) problems first, all environments together; then, within them and within the rest, by environment (production, then the others), the clusters that cannot be seen (unreachable, never joined), the objects an operator marked critical, then the level (high, to come, medium, low). " +
 				"One line per problem or risk to come, each with its link; a lag that is being absorbed and a reassignment under way are not here (list_clusters tells them). Read from what Koncierge already knows: no cluster is read.",
 			Params: object(nil, map[string]any{"environment": argEnvironment, "q": argFleetQuery, "limit": argLimit}),
 			run:    nextActions,
@@ -48,7 +48,7 @@ func fleetTools() []*Tool {
 
 var (
 	argEnvironment = prop("string", "Keep one environment: production, backup, preproduction, qualification, integration, development, or none for the clusters that declare none.")
-	argFleetSpan   = prop("string", "Span of levels_strip: 24h (default) or 7d.")
+	argFleetSpan   = prop("string", "Span of levels_strip and rates: 24h (default) or 7d.")
 	argFleetQuery  = prop("string", "Keep the clusters whose name, id or environment contains this text, or an object (topic, group, connector) of whose problems does, without case.")
 )
 
@@ -115,7 +115,7 @@ type ref struct {
 	// for group_coordinator_lost: the broker that coordinated it at the last reading.
 	Cause  string `json:"cause,omitempty"`
 	Broker *int32 `json:"broker,omitempty"`
-	// The problems of the lag (growing_lag, stopped_with_lag, retention_risk): the slope of the lag of the group (rising, stable,
+	// The problems of the lag (growing_lag, group_late, stopped_with_lag, retention_risk): the slope of the lag of the group (rising, stable,
 	// falling), (production - reading) over production in % (positive: it rises), since when it rises and the time it needs to empty,
 	// from its catch-up. The API gives a date as milliseconds: Since says it as a date for every kind (the milliseconds are read
 	// into sinceMs, see objects), and for a rise of the lag it is RisingSince.
@@ -210,7 +210,8 @@ var meanings = map[string]string{
 	"exposed_rack":          "Topics that the loss of a single rack would stop, or put under their minimum ISR.",
 	"stopped_with_lag":      "Groups that nothing reads (no member, or a manual group whose commits do not move) and that have messages left to read. Each object says its verdict (the one of the list of consumer groups): stopped, retention (caught by the retention) or unknown (a consumer group that assigns its partitions itself and whose commits do not say whether it runs: not necessarily stopped); by_verdict counts them.",
 	"growing_lag":           "Groups whose lag grows: they read slower than it is produced. Each object says the slope of its lag (trend), net_pct (production less reading over production, in %, positive: it rises), since when it rises and the time to empty (drain_s) when it catches up.",
-	"group_rebalancing":     "Groups that rebalance too often or for too long: at least 5 rebalances in an hour, one longer than 5 minutes, or a consumer group that stays in PreparingRebalance (classic) or Assigning or Reconciling (consumer protocol, KIP-848) for more than 5 minutes. For a KIP-848 consumer group the count is the gap of the consumer group epoch in the hour, in changes of assignment (10 make the problem): one restart of a member makes 2. The objects are groups, with that count.",
+	"group_late":            "Groups that read but are late: 5 minutes or more behind (age of the oldest unread message, or lag over speed when the age is not known), and no other problem of lag names them. Same fields as growing_lag.",
+	"group_rebalancing":     "Groups that rebalance too often or for too long: at least 5 restarts of a member in an hour (in both protocols), one rebalance longer than 5 minutes, or a consumer group that stays in PreparingRebalance (classic) or Assigning or Reconciling (consumer protocol, KIP-848) for more than 5 minutes. The objects are groups, with their restarts.",
 	"group_stuck":           "Groups whose members are present but whose positions no longer move on a partition they hold that lags, while messages wait: a consumer wedged, not stopped. It may commit the same offset again. The objects are groups, with their lag; each says how many of its partitions are frozen out of those its members hold, and since when.",
 	"retention_risk":        "Groups so far behind that the retention deletes, or is about to delete, messages they have not read. Each object also says the slope of its lag and the time it needs to empty (drain_s): a consumer group that empties before the retention reaches it is not lost.",
 	"future_timestamp":      "Topics where a message is dated further ahead than alerts.future_timestamp.ahead (1 hour by default, from the clock of the reading) and that keep their data by age (cleanup.policy with delete, retention.ms read and not negative, no remote storage): the purge by age stops at that segment and at the next ones until the date plus retention.ms. One warning for the cluster, objects are the topics, value is the date from which the purge goes on (ms) and of is the number of partitions that hold such a message. A compacted-only topic, one with no limit or whose configuration was not read is not signalled. The fix is a purge of the partition (a link, never a gesture); message.timestamp.after.max.ms only stops new ones.",
@@ -291,8 +292,12 @@ type fleetState struct {
 	// Levels is the strip of the levels over the span asked, as /fleet gives it (kept as is).
 	Levels      json.RawMessage `json:"levels"`
 	LastContact int64           `json:"last_contact"`
-	Error       string          `json:"error"`
-	MemoAt      int64           `json:"memo_at"`
+	// Summary is the line of the home screen, SummaryAt the date of the reading it comes from when the cluster is not ok.
+	Summary   json.RawMessage `json:"summary"`
+	SummaryAt int64           `json:"summary_at"`
+	Logical   json.RawMessage `json:"logical"`
+	Error     string          `json:"error"`
+	MemoAt    int64           `json:"memo_at"`
 	// FailingSince is when the pass that makes the memo began to fail: what is said is then the state of MemoAt.
 	FailingSince int64 `json:"failing_since"`
 }
@@ -335,13 +340,14 @@ type fleetOp struct {
 	Rate       int64   `json:"rate,omitempty"`
 	Brokers    []int32 `json:"brokers,omitempty"`
 	// declared: the operation a person declared and that is in progress (always first).
-	Operation  int64  `json:"operation,omitempty"`
-	Op         string `json:"op,omitempty"`
-	Done       int    `json:"done,omitempty"`
-	Of         int    `json:"of,omitempty"`
-	Advice     string `json:"advice,omitempty"`
-	AdviceUnit string `json:"advice_unit,omitempty"`
-	Expected   int    `json:"expected,omitempty"`
+	Operation     int64  `json:"operation,omitempty"`
+	Op            string `json:"op,omitempty"`
+	Done          int    `json:"done,omitempty"`
+	Of            int    `json:"of,omitempty"`
+	Advice        string `json:"advice,omitempty"`
+	AdviceUnit    string `json:"advice_unit,omitempty"`
+	Expected      int    `json:"expected,omitempty"`
+	AdviceReserve bool   `json:"advice_reserve,omitempty"`
 }
 
 // readFleet asks Koncierge for the states of the clusters that match, then for their bodies, in as many calls as the blocks
@@ -376,7 +382,11 @@ func readFleet(x *exec, env, q, span string) (ids []string, f fleetRead, err err
 		var blocks struct {
 			Blocks []fleetBody `json:"blocks"`
 		}
-		if x.get("/fleet/blocks", url.Values{"ids": {strings.Join(chunk, ",")}}, &blocks) == nil {
+		asked := url.Values{"ids": {strings.Join(chunk, ",")}}
+		if span != "" {
+			asked.Set("span", span)
+		}
+		if x.get("/fleet/blocks", asked, &blocks) == nil {
 			for _, b := range blocks.Blocks {
 				f.blocks[b.ID] = b
 			}
@@ -493,6 +503,11 @@ func listClusters(x *exec, a args) (any, error) {
 		// LeadersOffPercent is the share of the partitions led away from their preferred replica, when it is a problem.
 		LeadersOffPercent float64 `json:"leaders_off_percent,omitempty"`
 		LastContact       string  `json:"last_contact,omitempty"`
+		// Logical is the topics that are not internal and their partitions. LastFigures and SummaryAt are, for a cluster that
+		// is not ok, what its last reading said and when.
+		Logical     json.RawMessage `json:"logical,omitempty"`
+		SummaryAt   string          `json:"summary_at,omitempty"`
+		LastFigures json.RawMessage `json:"last_figures,omitempty"`
 		// LevelsStrip, Rates and Topology are what /fleet and /fleet/blocks give (levels is already the counts here).
 		LevelsStrip json.RawMessage `json:"levels_strip,omitempty"`
 		Rates       json.RawMessage `json:"rates,omitempty"`
@@ -517,6 +532,7 @@ func listClusters(x *exec, a args) (any, error) {
 			if fs.LastContact > 0 {
 				o.LastContact = x.date(fs.LastContact)
 			}
+			o.Logical = nonNull(fs.Logical)
 			if fs.Error != "" {
 				o.Error = fs.Error
 			}
@@ -529,6 +545,13 @@ func listClusters(x *exec, a args) (any, error) {
 		}
 		// A cluster that cannot be seen has no problems to count: its last readings are not its state.
 		if known && fs.State != "ok" && fs.State != "reading" {
+			if fs.SummaryAt > 0 {
+				o.SummaryAt, o.LastFigures = x.date(fs.SummaryAt), nonNull(fs.Summary)
+			}
+			if fs.Totals != (counts{}) { // zero: no figure was ever read
+				o.Counts = &fs.Totals
+			}
+			o.Topology = nonNull(fleet.blocks[c.ID].Topology)
 			res = append(res, o)
 			continue
 		}
@@ -592,7 +615,7 @@ func listClusters(x *exec, a args) (any, error) {
 		res = append(res, o)
 	}
 	return fit(map[string]any{"now": x.date(x.env.Now.UnixMilli()), "clusters_in_fleet": len(res),
-		"note": "levels is the count of the problems of a cluster that was read (high, medium, low, and the risks to come apart); worst gives three problems a cluster at most (ten for a single cluster), without information ones; problems_not_listed counts those left out: cluster_status gives them all, with their meaning; the guide tool explains each kind; severities: severe, warn, info. A cluster that cannot be seen (unreachable, never joined, not started) or is being read carries no count: that is not a problem of the cluster. memo_at is when the answer was made; reading_fails_since says that the problems could not be made again since, so the answer is old."}, "clusters", res), nil
+		"note": "levels is the count of the problems of a cluster that was read (high, medium, low, and the risks to come apart); worst gives three problems a cluster at most (ten for a single cluster), without information ones; problems_not_listed counts those left out: cluster_status gives them all, with their meaning; the guide tool explains each kind; severities: severe, warn, info. A cluster that cannot be seen (unreachable, never joined, not started) or is being read carries no count of problems; one that is unreachable gives the counts and last_figures of its last reading, dated by summary_at (absent when Koncierge never read it). memo_at is when the answer was made; reading_fails_since says that the problems could not be made again since, so the answer is old."}, "clusters", res), nil
 }
 
 func clusterStatus(x *exec, a args) (any, error) {
@@ -605,10 +628,12 @@ func clusterStatus(x *exec, a args) (any, error) {
 		return nil, err
 	}
 	var sum struct {
-		At         int64 `json:"at"`
-		Live       bool  `json:"live"`
-		Counts     counts
-		Collection struct {
+		At            int64 `json:"at"`
+		Live          bool  `json:"live"`
+		Counts        counts
+		Technical     int `json:"technical"`
+		GroupsStopped int `json:"groups_stopped"`
+		Collection    struct {
 			LastTopologyOK bool `json:"last_topology_ok"`
 			LastOffsetsOK  bool `json:"last_offsets_ok"`
 			PartialErrors  int  `json:"partial_errors"`
@@ -686,7 +711,7 @@ func clusterStatus(x *exec, a args) (any, error) {
 			Counts: it.Counts, ByVerdict: it.ByVerdict, Objects: x.objects(id, it, top(it.Items, n)), Condition: it.Rule.condition(), Link: x.link("/c/"+esc(id), lq)})
 	}
 	ans := map[string]any{
-		"cluster": id, "at": x.date(sum.At), "live": sum.Live, "counts": sum.Counts,
+		"cluster": id, "at": x.date(sum.At), "live": sum.Live, "counts": sum.Counts, "technical_topics": sum.Technical, "groups_stopped": sum.GroupsStopped,
 		"collection_ok": sum.Collection.LastTopologyOK && sum.Collection.LastOffsetsOK && sum.Collection.PartialErrors == 0,
 		"link":          x.link("/c/"+esc(id), q), "problems_total": len(is.Items),
 	}
@@ -797,11 +822,13 @@ func nextActions(x *exec, a args) (any, error) {
 // or has nothing to say.
 func (x *exec) diskProjection(cluster string) []map[string]any {
 	var sat struct {
+		At    int64 `json:"at"`
 		Items []struct {
 			Scope      string   `json:"scope"`
 			Name       string   `json:"name"`
 			Status     string   `json:"status"`
-			DaysLeft   *float64 `json:"days_left"`
+			FullOn     int64    `json:"full_on"`
+			FullBasis  string   `json:"full_basis"`
 			TargetDays *float64 `json:"target_days"`
 		} `json:"items"`
 	}
@@ -814,8 +841,11 @@ func (x *exec) diskProjection(cluster string) []map[string]any {
 			continue
 		}
 		o := map[string]any{"broker": it.Name, "status": it.Status}
-		if it.DaysLeft != nil {
-			o["days_to_full"] = *it.DaysLeft
+		if it.FullOn > 0 {
+			// The one date that every page tells: the nearer of the last day and of the week.
+			o["days_to_full"] = max(float64(it.FullOn-sat.At)/86_400_000, 0)
+			o["full_on"] = x.date(it.FullOn)
+			o["full_basis"] = it.FullBasis
 		}
 		if it.TargetDays != nil {
 			o["days_to_objective"] = *it.TargetDays

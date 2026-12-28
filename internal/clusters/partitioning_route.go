@@ -24,6 +24,8 @@ type partRow struct {
 	Shares     *partShares   `json:"shares,omitempty"`
 	Proposal   *partProposal `json:"proposal,omitempty"`
 	NoProposal string        `json:"no_proposal,omitempty"`
+	// LargestDiskShare: see partitioning.
+	LargestDiskShare *float64 `json:"largest_disk_share,omitempty"`
 }
 
 // heavyRow is one of the heaviest partitions of the cluster.
@@ -74,6 +76,97 @@ type partitioningView struct {
 		Read     []heavyRow `json:"read"`
 		Size     []heavyRow `json:"size"`
 	} `json:"heaviest"`
+	// Lists says what the lists of topics hold in all, when top cut them.
+	Lists *partLists `json:"lists,omitempty"`
+}
+
+type partLists struct {
+	Under        partList `json:"under"`
+	Over         partList `json:"over"`
+	Concentrated partList `json:"concentrated"`
+}
+
+// partList is what a whole list holds: its topics by family, the most first, and the reason that more than half of them share.
+type partList struct {
+	Families []partFamily `json:"families"`
+	Cause    *partCause   `json:"cause,omitempty"`
+	// Shares is what the whole list of the over partitioned topics weighs: their added parts of the replicas of the cluster and of
+	// its writes. Absent for the other lists and when no topic of the list has its shares.
+	Shares *partShares `json:"shares,omitempty"`
+}
+
+type partFamily struct {
+	Family string `json:"family"`
+	Topics int    `json:"topics"`
+}
+
+type partCause struct {
+	Kind   string `json:"kind"`
+	Group  string `json:"group,omitempty"`
+	Topics int    `json:"topics"`
+}
+
+// overSharesOf adds up the shares of the rows that have them; nil when none has.
+func overSharesOf(rows []partRow) *partShares {
+	var sum *partShares
+	for _, r := range rows {
+		if r.Shares == nil {
+			continue
+		}
+		if sum == nil {
+			sum = &partShares{}
+		}
+		sum.Replicas += r.Shares.Replicas
+		sum.Writes += r.Shares.Writes
+	}
+	return sum
+}
+
+// partListOf sums up the n rows of a list, the topic and the reasons of each given by row.
+func partListOf(n int, row func(int) (string, []partReason), family func(string) string) partList {
+	families, causes := map[string]int{}, map[partCause]int{}
+	for i := range n {
+		topic, reasons := row(i)
+		families[family(topic)]++
+		seen := map[partCause]bool{}
+		for _, x := range reasons {
+			if k := (partCause{Kind: x.Kind, Group: x.Group}); !seen[k] {
+				seen[k] = true
+				causes[k]++
+			}
+		}
+	}
+	out := partList{Families: []partFamily{}}
+	for f, topics := range families {
+		out.Families = append(out.Families, partFamily{f, topics})
+	}
+	slices.SortFunc(out.Families, func(a, b partFamily) int {
+		return cmp.Or(cmp.Compare(b.Topics, a.Topics), cmp.Compare(a.Family, b.Family))
+	})
+	// Several reasons may pass the half: the most shared one, then by name.
+	for k, topics := range causes {
+		k.Topics = topics
+		if c := out.Cause; 2*topics > n && (c == nil || cmp.Or(cmp.Compare(topics, c.Topics), cmp.Compare(c.Kind, k.Kind), cmp.Compare(c.Group, k.Group)) > 0) {
+			out.Cause = &k
+		}
+	}
+	return out
+}
+
+// top is a copy of the view with each list cut to its first n, and what the lists of topics hold in all. The view itself is
+// the one of the memo: it is left as it is.
+func (v *partitioningView) top(n int, family func(string) string) *partitioningView {
+	out := *v
+	out.Lists = &partLists{
+		Under:        partListOf(len(v.Under), func(i int) (string, []partReason) { return v.Under[i].Topic, v.Under[i].Reasons }, family),
+		Over:         partListOf(len(v.Over), func(i int) (string, []partReason) { return v.Over[i].Topic, v.Over[i].Reasons }, family),
+		Concentrated: partListOf(len(v.Concentrated), func(i int) (string, []partReason) { return v.Concentrated[i].Topic, nil }, family),
+	}
+	out.Lists.Over.Shares = overSharesOf(v.Over)
+	out.Under, out.Over, out.Concentrated = v.Under[:min(n, len(v.Under))], v.Over[:min(n, len(v.Over))], v.Concentrated[:min(n, len(v.Concentrated))]
+	h := &out.Heaviest
+	h.Produced, h.Read, h.Size = h.Produced[:min(n, len(h.Produced))], h.Read[:min(n, len(h.Read))], h.Size[:min(n, len(h.Size))]
+	return &out
 }
 
 // worstUnder orders the under partitioned topics: the highest figure over its threshold first.
@@ -105,7 +198,7 @@ func partitioningViewOf(w *partWorld, keep func(*source.Topic) bool, team func(s
 		out.Header.Judged++
 		switch v.Verdict {
 		case "under", "over":
-			row := partRow{Topic: tp.Name, Partitions: len(tp.Partitions), Team: team(tp.Name), Reasons: v.Reasons, Shares: v.Shares, Proposal: v.Proposal, NoProposal: v.NoProposal}
+			row := partRow{Topic: tp.Name, Partitions: len(tp.Partitions), Team: team(tp.Name), Reasons: v.Reasons, Shares: v.Shares, Proposal: v.Proposal, NoProposal: v.NoProposal, LargestDiskShare: v.LargestDiskShare}
 			if v.Verdict == "under" {
 				out.Header.Under++
 				out.Under = append(out.Under, row)
@@ -195,16 +288,26 @@ func (h *handlers) partitioning(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
+	top, err := api.IntParam(r, "top", 0, 1, 10000)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
 	// The same filters as the list of the topics, so that the counts are those of the list: the nature (the topics of the users, or all
 	// of them for a search by name), the name, the family, the team and the tag.
 	q := strings.ToLower(r.URL.Query().Get("q"))
 	if nature == "" {
 		nature = NatureUser
-		if api.BoolParam(r, "internal", false) || q != "" {
+		if api.BoolParam(r, "internal", false) || q != "" || r.URL.Query().Get("group") != "" {
 			nature = NatureAll
 		}
 	}
 	family := r.URL.Query().Get("family")
+	scope, err := c.topicScopeOf(r, v, nil)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
 	team, byTeam := teamParam(r)
 	tag := tagParam(r)
 	var catalog map[string]store.CatalogEntry
@@ -218,16 +321,19 @@ func (h *handlers) partitioning(w http.ResponseWriter, r *http.Request) {
 	teams := h.reg.teamsNow()
 	declared := c.declaredTopics()
 	keep := func(tp *source.Topic) bool {
-		return (nature == NatureAll || declared.natureOf(tp) == nature) && (family == "" || families.Topic(tp.Name) == family) &&
-			(!byTeam || teams.Topic(tp.Name) == team) && (q == "" || strings.Contains(strings.ToLower(tp.Name), q)) &&
+		return scope.keeps(tp) && (nature == NatureAll || declared.natureOf(tp) == nature) && (family == "" || families.Topic(tp.Name) == family) &&
+			(!byTeam || teams.Topic(tp.Name) == team) && (q == "" || topicMatches(q, tp.Name, families.Topic(tp.Name), teams.Topic(tp.Name))) &&
 			(tag == "" || slices.Contains(catalog[tp.Name].Tags, tag))
 	}
-	key := nature + "|" + family + "|" + team + "|" + q + "|" + tag
+	key := nature + "|" + family + "|" + team + "|" + q + "|" + tag + "|" + scope.key()
 	if byTeam {
 		key += "|t"
 	}
 	out := c.partMemo.viewOf(r.Context(), c, v, key, func(w *partWorld) *partitioningView {
 		return partitioningViewOf(w, keep, teams.Topic)
 	})
+	if top > 0 {
+		out = out.top(top, families.Topic)
+	}
 	api.WriteJSON(w, http.StatusOK, out)
 }

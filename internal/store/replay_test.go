@@ -206,3 +206,25 @@ func TestAReplayKeepsTheClusterItWritesTo(t *testing.T) {
 		t.Errorf("listed: %+v", jobs)
 	}
 }
+
+// A finished partition that the retention cut short leaves nothing to produce.
+func TestWhatIsLeftOfAReplayLeavesTheFinishedPartitionsOut(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, t.TempDir(), clock.NewManual(time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id, err := s.CreateReplayJob(ctx, ReplayJob{Cluster: "c", Source: "in", Target: "out"}, []ReplayItem{
+		{Partition: 0, Until: 100, Messages: 100}, {Partition: 1, Until: 50, Messages: 50}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(s.SetReplayProgress(ctx, id, 0, 100, 60, 1), s.SetReplayProgress(ctx, id, 1, 20, 20, 1)); err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.ReplayJobByID(ctx, "c", id)
+	if err != nil || j.LeftMessages != 30 || j.Filtered {
+		t.Errorf("job: %+v %v", j, err)
+	}
+}

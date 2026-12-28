@@ -62,8 +62,8 @@ test('the last messages are kept: the preview says where each log will start, th
 
   await expect(done(page)).toContainText(`Messages de ${topic} supprimés`);
   // The start is on the screen at once, without waiting for the next poll.
-  await page.goto(`${base}/t/${topic}?tab=partitions&view=table`);
-  await expect(page.getByTestId('partition-row-0').locator('td.num').nth(1)).toHaveText('3');
+  await page.goto(`${base}/t/${topic}?tab=partitions&form=table`);
+  await expect(page.getByTestId('partition-row-0').locator('td[data-col="start"]')).toHaveText(/^\s*3\s*↗\s*$/);
   expect(await starts(page, topic)).toEqual([3, 3, 3]);
 
   // The journal keeps the table the operator saw.
@@ -72,9 +72,13 @@ test('the last messages are kept: the preview says where each log will start, th
   const entry = page.locator(`[data-testid="journal-entry"][data-target="${topic}"]`).first();
   await expect(entry).toHaveAttribute('data-action', 'action.topic.purge');
   await expect(entry).toContainText('Purge de topic');
-  await expect(entry.getByTestId('plan-purge-total')).toContainText('9 messages supprimés sur 12');
+  // The table the operator saw is in the column of the line chosen.
+  await entry.click();
+  const kept = page.getByTestId('audit-sheet-entry');
+  await expect(kept.getByTestId('plan-purge-total')).toContainText('9 messages supprimés sur 12');
+  await expect(kept.getByTestId('plan-purge-row')).toHaveCount(3);
   // What was done does not speak of the run to come: the sentence of the figures that may change is for a preview only.
-  await expect(entry.getByTestId('plan-purge-recomputed')).toHaveCount(0);
+  await expect(kept.getByTestId('plan-purge-recomputed')).toHaveCount(0);
 });
 
 test('the preview of a purge says that its figures are computed again when it runs', async ({ page }) => {

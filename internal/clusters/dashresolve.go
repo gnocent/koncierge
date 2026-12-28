@@ -51,7 +51,7 @@ const maxPairs = 10
 // the other forms keep the groups.
 func pairForm(f string) bool {
 	switch f {
-	case "line", "heat", "multiples", "ranking", "beforeafter", "deviation", "horizon":
+	case "line", "heat", "peaks", "multiples", "ranking", "beforeafter", "deviation", "horizon":
 		return true
 	}
 	return false

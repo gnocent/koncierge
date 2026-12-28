@@ -74,6 +74,7 @@
           <li>{t('operation.preview.held.4')}</li>
         </ul>
         <p class="small muted">{t('operation.preview.held.note', { kind: kindLabel(body.kind) })}</p>
+        <p class="small muted" data-testid="operation-preview-late">{t('operation.preview.held.late')}</p>
       </div>
       <div data-testid="operation-preview-sent">
         <b class="bad-ink">{t('operation.preview.sent')}</b>
@@ -114,10 +115,11 @@
       </div>
     {/if}
 
-    <div class="co {preview.safe ? 'ok' : 'warn'}" data-testid="operation-preview-safe" data-safe={preview.safe}>
-      <Icon name={preview.safe ? "check" : "bolt"} size={18} />
+    {@const reserve = preview.safe && !!preview.units?.some((u) => u.quorum_unplaced)}
+    <div class="co {preview.safe && !reserve ? 'ok' : 'warn'}" data-testid="operation-preview-safe" data-safe={preview.safe}>
+      <Icon name={preview.safe && !reserve ? "check" : "bolt"} size={18} />
       <div>
-        <b>{preview.safe ? t('operation.preview.safe') : t('operation.preview.unsafe')}</b>
+        <b>{preview.safe ? t('operation.preview.safe') : t('operation.preview.unsafe')}{reserve ? ` ${t('operation.advice.reserve')}` : ''}</b>
         <p>{t('operation.preview.before', { brokers: preview.before.brokers, offline: num(preview.before.offline), under: num(preview.before.under_min_isr), replicated: num(preview.before.under_replicated) })}</p>
       </div>
     </div>

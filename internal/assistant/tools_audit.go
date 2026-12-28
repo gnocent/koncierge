@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // auditTools is the tool on the journal of audit: who did what, on what, when.
@@ -18,6 +19,10 @@ func auditTools() []*Tool {
 			"the object and a link, the values before and after for a gesture and, for a change that Koncierge made, the gesture that explains it (a correlation of object, kind and dates, " +
 			"never a proof; a change with none is by an author unknown). A change of replicas (a reassignment of a partition) says explained_by_job: the job of moves of Koncierge that sent that partition while it ran, with its kind, target and author, tied by correlation; with none, it is outside Koncierge (Kafka does not say who). The content of messages is never given: a reading says the topic, the partitions, how many messages and the offsets, nothing of the messages nor of the filters typed. " +
 			"With actor \"me\", the actions of the person who asks (and the decisions taken on their requests), whatever their role. " +
+			"With by (actor or object, one cluster, operators): instead of lines, the rows of the gestures of the period, each with its counts and first gestures, under the same filters. " +
+			"With entry (the number of a line, one cluster, operators): that gesture, its result, the values before and after, the events that answer it (effects absent: not read yet) and the alerts it closed. " +
+			"With normal: true, what the screen Audit says instead of lines: the rows by account (or object, or cluster with by), each with its usual hours of the weekdays and weekends when known, what lies outside them (off), the connections, the rights given and the unusual moment; over every cluster the person operates, 30 days at the most, without addresses; with actor \"me\", those of the person alone. " +
+			"In the rows and an entry, an entry of leaders says in leaders whether it was a balance or away (a removal from brokers); absent: the preferred ones. " +
 			"A search of a text that used its budget says so (stopped, with the date reached and the cursor to go on).",
 		Params: object(nil, map[string]any{
 			"cluster": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Only these clusters (list_clusters); all the clusters the person operates when left out."},
@@ -28,6 +33,9 @@ func auditTools() []*Tool {
 			"text":    prop("string", "Only the lines that contain this (author, action, object, details), whatever the case."),
 			"since":   prop("string", "Start, RFC 3339 with its offset or a duration before now such as -24h; 24 hours before to when left out."),
 			"until":   prop("string", "End; now when left out."),
+			"by":      enum("Rows of gestures by account or by object instead of lines; give one cluster. With normal, the axis of the rows, cluster included, over every cluster.", "actor", "object", "cluster"),
+			"normal":  prop("boolean", "What the screen Audit says: who usually does what and when, and what is unusual."),
+			"entry":   prop("integer", "The number of one gesture of the journal, to read what it changed; give one cluster."),
 			"limit":   argLimit,
 			"cursor":  prop("string", "To go on: the cursor of the previous answer."),
 			"summary": prop("boolean", "Counts instead of lines: by nature, family, author and cluster, the retention of the journal and of the changes of each cluster. At most the last 30 days (a longer period is cut and the answer says so); a text counts nothing."),
@@ -42,7 +50,23 @@ type auditCursor struct {
 	CBefore string `json:"c,omitempty"`
 }
 
+// oneCluster is the cluster of a reading that takes one.
+func oneCluster(x *exec, a args) (string, error) {
+	list := strs(a, "cluster")
+	if len(list) != 1 {
+		return "", fmt.Errorf("with by or entry, give one cluster")
+	}
+	return x.cluster(args{"cluster": list[0]})
+}
+
 func auditTool(x *exec, a args) (any, error) {
+	if n, ok := a.num("entry"); ok {
+		id, err := oneCluster(x, a)
+		if err != nil {
+			return nil, err
+		}
+		return gestureRead(x, id, int64(n))
+	}
 	since, err := x.when(a, "since")
 	if err != nil {
 		return nil, err
@@ -90,6 +114,18 @@ func auditTool(x *exec, a args) (any, error) {
 			q.Set("cbefore", cur.CBefore)
 		}
 	}
+	if by := a.str("by"); by != "" && !a.flag("normal") {
+		id, err := oneCluster(x, a)
+		if err != nil {
+			return nil, err
+		}
+		if actor := a.str("actor"); actor == "me" {
+			q.Set("actor", x.env.User.Name)
+		} else if actor != "" {
+			q.Set("actor", actor)
+		}
+		return gestureRows(x, id, by, q)
+	}
 	path := "/audit"
 	switch actor := a.str("actor"); actor {
 	case "me":
@@ -103,6 +139,12 @@ func auditTool(x *exec, a args) (any, error) {
 		}
 	default:
 		q.Set("actor", actor)
+	}
+	if a.flag("normal") {
+		if nature == "changes" || a.str("actor") == "unknown" {
+			return nil, fmt.Errorf("normal reads no change: leave out normal to read the changes, those made outside Koncierge included")
+		}
+		return auditNormal(x, a, q, path == "/audit/mine")
 	}
 	var items []auditItem
 	if err := x.get(path, q, &items); err != nil {
@@ -344,4 +386,119 @@ func auditSummaryTool(x *exec, a args, since, until int64) (any, error) {
 		ans["changes_not_counted"] = sum.Missing
 	}
 	return ans, nil
+}
+
+// auditNormal is what the screen Audit says (normal: true): its rows without the columns of the drawing, its dates and usual
+// hours written in the zone of the person, and no address. The route holds back what the account may not read.
+func auditNormal(x *exec, a args, q url.Values, mine bool) (any, error) {
+	path := "/audit/gestures"
+	if mine {
+		path += "/mine"
+	}
+	q.Del("limit")
+	q.Set("rows", fmt.Sprint(a.limit(12, 40)))
+	if by := a.str("by"); by != "" {
+		q.Set("by", by)
+	}
+	_, offset := x.env.Now.In(x.env.Loc).Zone()
+	q.Set("tz", fmt.Sprint(offset/60))
+	if name := x.env.Loc.String(); name != "Local" {
+		if _, err := time.LoadLocation(name); err == nil {
+			q.Set("zone", name)
+		}
+	}
+	var out map[string]any
+	if err := x.get(path, q, &out); err != nil {
+		return nil, err
+	}
+	for _, k := range []string{"step_ms", "focus"} {
+		delete(out, k)
+	}
+	x.dates(out, "from", "to")
+	if rest, ok := out["rest"].(map[string]any); ok {
+		delete(rest, "cells")
+	}
+	rows, _ := out["rows"].([]any)
+	for _, r := range rows {
+		row, ok := r.(map[string]any)
+		if !ok {
+			continue
+		}
+		delete(row, "cells")
+		if spans, ok := row["usual"].([]any); ok {
+			row["usual_hours"] = x.usualHours(spans)
+			delete(row, "usual")
+		}
+		items, _ := row["items"].([]any)
+		items = top(items, gestureToolItems)
+		for _, it := range items {
+			if m, ok := it.(map[string]any); ok {
+				x.dates(m, "ts")
+				// The target of a connection is the address of the client.
+				if action, _ := m["action"].(string); strings.HasPrefix(action, "login") {
+					delete(m, "target")
+				}
+			}
+		}
+		row["items"] = items
+	}
+	if m, ok := out["moment"].(map[string]any); ok {
+		x.dates(m, "from", "to", "refused_from")
+		for _, step := range []string{"entered", "gives", "then"} {
+			if s, ok := m[step].(map[string]any); ok {
+				delete(s, "ip")
+				x.dates(s, "at")
+			}
+		}
+	}
+	if r, ok := out["rights"].(map[string]any); ok {
+		entries, _ := r["entries"].([]any)
+		r["entries"] = top(entries, gestureToolEffects)
+	}
+	out["link"] = x.link("/audit", nil)
+	return fit(out, "rows", rows), nil
+}
+
+// dates writes in full the dates in ms that m holds under keys.
+func (x *exec) dates(m map[string]any, keys ...string) {
+	for _, k := range keys {
+		if ms, ok := m[k].(float64); ok {
+			m[k] = x.date(int64(ms))
+		}
+	}
+}
+
+// usualHours tells spans of dates as hours of the day, those of the weekdays apart from those of the weekends.
+func (x *exec) usualHours(spans []any) map[string][]string {
+	var seen [2][24]bool
+	for _, s := range spans {
+		span, ok := s.([]any)
+		if !ok || len(span) != 2 {
+			continue
+		}
+		from, _ := span[0].(float64)
+		to, _ := span[1].(float64)
+		for at := int64(from); at < int64(to); at += time.Hour.Milliseconds() {
+			t := time.UnixMilli(at).In(x.env.Loc)
+			day := 0
+			if wd := t.Weekday(); wd == time.Saturday || wd == time.Sunday {
+				day = 1
+			}
+			seen[day][t.Hour()] = true
+		}
+	}
+	out := map[string][]string{}
+	for day, name := range []string{"weekdays", "weekends"} {
+		for h := 0; h < 24; h++ {
+			if !seen[day][h] {
+				continue
+			}
+			first := h
+			for h+1 < 24 && seen[day][h+1] {
+				h++
+			}
+			out[name] = append(out[name], fmt.Sprintf("%02d:00-%02d:00", first, h+1))
+		}
+	}
+	return out
 }

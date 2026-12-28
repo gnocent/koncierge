@@ -17,7 +17,8 @@ test.beforeEach(async ({ page }) => {
 async function openTodo(page: Page) {
   const todo = page.getByTestId('side-todo');
   await expect(todo).toBeVisible();
-  await expect(todo.getByRole('button').first()).toBeVisible();
+  await expect(todo.locator('.titre')).toBeVisible();
+  if (await todo.locator('h2.titre').count()) return; // at the head of the column, always open
   if ((await todo.getByRole('button').first().getAttribute('aria-expanded')) !== 'true') await todo.getByRole('button').first().click();
   await expect(todo.getByRole('button').first()).toHaveAttribute('aria-expanded', 'true');
 }
@@ -25,7 +26,7 @@ async function openTodo(page: Page) {
 const members = (extra: Record<string, string> = {}) => groupUrl('convergence', 'orders-enrichment', 'members', { sub: 'balance', ...extra });
 
 // 0.57: the card of a member (what it holds against its target) is in the sheet of the member, opened by a click on its row of the balance table.
-type Card = { id: string; client: string; token: string | null; behind: string | null; epoch: string; late: boolean; sentence: string; kept: number; give: number; await: number; cells: { kind: string; topic: string; partition: string }[]; arrived: boolean; arrivedText: string; hasTarget: boolean };
+type Card = { id: string; client: string; behind: string | null; epoch: string; late: boolean; sentence: string; kept: number; give: number; await: number; cells: { kind: string; topic: string; partition: string }[]; arrived: boolean; arrivedText: string; hasTarget: boolean };
 async function cards(page: Page, cluster: string, group: string): Promise<Card[]> {
   // A member that holds nothing has no row in the table: every member is opened by the address (`member=`), whose sheet opens on any pane.
   const real = (await (await page.request.get(`/api/v1/clusters/${cluster}/groups/${group}`)).json()) as { group: { members?: { id: string }[] } };
@@ -42,7 +43,6 @@ async function cards(page: Page, cluster: string, group: string): Promise<Card[]
         return {
           id,
           client: q('group-member-sheet-client')?.textContent ?? '',
-          token: q('group-target-token')?.textContent ?? null,
           behind: target?.getAttribute('data-behind') ?? null,
           epoch: q('group-target-epoch')?.textContent ?? '',
           late: q('group-target-epoch')?.classList.contains('late') ?? false,
@@ -69,14 +69,12 @@ test('a group moving its assignment: four members, the one behind is marked, wha
   const all = await cards(page, 'convergence', 'orders-enrichment');
   expect(all).toHaveLength(4);
   expect(all.every((c) => c.hasTarget)).toBe(true);
-  // The tokens are numbered 1 to 4 and the member behind is the only one marked.
-  expect(all.map((c) => c.token).sort()).toEqual(['1', '2', '3', '4']);
+  // The member behind is the only one marked.
   const behinds = all.filter((c) => c.behind === 'yes');
   expect(behinds).toHaveLength(1);
   const behind = behinds[0];
   expect(behind.epoch).toBe('époque 41, en retard d’une époque');
   expect(behind.late).toBe(true);
-  expect(behind.token).toBe('3');
   // The third keeps one partition and gives one back: its sentence, and never « holds nothing » for a member that holds something.
   expect(behind.sentence).toBe('Tient 2 partitions, doit en rendre 1.');
   expect(behind.kept).toBe(1);
@@ -90,15 +88,16 @@ test('a group moving its assignment: four members, the one behind is marked, wha
   expect(awaited).toHaveLength(1);
   expect(awaited[0].partition).toBe(gave.partition);
   expect(awaited[0].topic).toBe(gave.topic);
-  await expect(page.getByTestId('group-target-legend').first()).toContainText('tenue, mais plus dans la cible');
   // The member that arrived holds nothing yet, and its sentence says whom it waits for.
   const arrived = ok.filter((c) => c.arrived);
   expect(arrived).toHaveLength(1);
   expect(arrived[0].arrivedText).toMatch(/^Arrivé/);
   expect(arrived[0].sentence).toMatch(/^Attend 1 partition que .+ n’a pas encore rendue\.$/);
-  // The partition changing hands is in no assignment the broker tells: the zone says so, and does not say that nobody reads it.
-  await expect(page.getByTestId('group-orphans')).toHaveAttribute('data-handover', '');
-  await expect(page.getByTestId('group-orphans')).toContainText('Partitions en cours de transfert');
+  // The partition changing hands is in no assignment the broker tells: the drawing shows the move, not a row of partitions without a reader.
+  await page.goto(groupUrl('convergence', 'orders-enrichment', 'members'));
+  await expect(page.getByTestId('group-chain').locator('path.move')).toHaveCount(1);
+  await expect(page.getByTestId('group-chain')).not.toContainText('partition sans lecteur');
+  await expect(page.getByTestId('group-members-verdict')).toContainText('bloque');
 });
 
 test('a group at rest: no member behind, no cell to give or awaited, no date of arrival', async ({ page }) => {
@@ -130,49 +129,42 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `../captures/v054-membres/${name}.png`, fullPage: true });
 }
 
-test('the rail of the epochs: the member behind sits to the left of the epoch of the group, the state line and the balance tile say the same', async ({ page }) => {
+const noteOfClassic = 'Un consumer group classic n’a ni époque par membre ni affectation cible';
+
+test('the epochs: the verdict counts the members at the epoch of the group, the column marks the one behind', async ({ page }) => {
   await page.goto(members());
-  await expect(page.getByTestId('group-epoch')).toHaveText('époque 42');
-  const rail = page.getByTestId('group-epoch-rail');
-  await expect(rail).toHaveAttribute('data-stable', 'no');
-  await expect(page.getByTestId('group-epoch-token')).toHaveCount(4);
-  const late = page.locator('[data-testid="group-epoch-token"][data-behind="yes"]');
-  await expect(late).toHaveCount(1);
-  await expect(page.getByTestId('group-epoch-rail-text')).toContainText('3 membres sur 4 ont rejoint l’époque 42');
-  await expect(page.getByTestId('group-epoch-rail-text')).toContainText('doit encore rendre 1 partition');
-  await expect(page.getByTestId('group-epoch-rail-since')).toContainText('En retard depuis');
-  await expect(page.getByTestId('group-epoch-rail-legend')).toContainText('3 membres à jour · 1 en retard');
-  // A rail is not a link: nothing in it leaves the tab.
-  await expect(rail.locator('a')).toHaveCount(0);
-  // The tile Équilibre tells what each member holds, with the hatched and dotted segments.
-  await expect(page.getByTestId('group-summary-balance')).toContainText(' · ');
-  await expect(page.getByTestId('group-balance-eq')).toBeVisible();
-  expect(await page.locator('[data-testid="group-balance-eq"] [data-kind="give"]').count()).toBeGreaterThan(0);
-  expect(await page.locator('[data-testid="group-balance-eq"] [data-kind="await"]').count()).toBeGreaterThan(0);
-  // The member behind is told in « Que faire ? » once the minute of delay has passed: the capture shows it.
+  const verdict = page.getByTestId('group-members-verdict');
+  await expect(verdict).toContainText('3 membres sur 4 à l’époque 42');
+  await expect(verdict).toContainText('bloque');
+  await expect(page.getByTestId('balance-member')).toHaveCount(4);
+  await expect(page.getByTestId('balance-member').filter({ hasText: '42 ✓' })).toHaveCount(3);
+  await expect(page.getByTestId('balance-member').filter({ hasText: 'doit rendre' })).toHaveCount(1);
+  await expect(page.getByTestId('balance-member').filter({ hasText: 'doit rendre' })).toContainText('41');
+  await expect(page.getByTestId('group-members-since')).toContainText('depuis');
+  // The member that holds back a partition is told in « Que faire ? »: the capture shows it.
   await openTodo(page);
-  await expect(page.getByTestId('group-advice-member-lagging')).toBeVisible();
+  // Said as the partition it holds, then, once it has been waited for a minute, as the member the rebalance waits for: the same member.
+  const real = (await (await page.request.get('/api/v1/clusters/convergence/groups/orders-enrichment')).json()) as { group: { members: { client_id: string; to_give_up?: object }[] } };
+  const holder = real.group.members.find((m) => m.to_give_up && Object.keys(m.to_give_up).length)!.client_id;
+  await expect(page.getByTestId(/^group-advice-(do-holder|member-lagging)$/)).toContainText(holder);
   await shot(page, 'en-mouvement');
 });
 
-test('a group at rest: one line for the rail, the tile Équilibre as it was', async ({ page }) => {
+test('a group at rest: every member at the epoch of the group, nothing to give back', async ({ page }) => {
   await page.goto(groupUrl('convergence', 'payments-ledger-sync', 'members', { sub: 'balance' }));
-  await expect(page.getByTestId('group-epoch')).toHaveText(/^époque \d+$/);
-  await expect(page.getByTestId('group-epoch-rail')).toHaveAttribute('data-stable', 'yes');
-  await expect(page.getByTestId('group-epoch-rail-text')).toContainText('Tous les membres sont à l’époque');
-  await expect(page.getByTestId('group-epoch-token')).toHaveCount(0);
-  await expect(page.getByTestId('group-balance-eq')).toHaveCount(0);
+  await expect(page.getByTestId('group-members-verdict')).toContainText(/3 membres sur 3 à l’époque \d+/);
+  await expect(page.getByTestId('balance-member').filter({ hasText: '✓' })).toHaveCount(3);
+  await expect(page.getByTestId('balance-member').filter({ hasText: 'doit rendre' })).toHaveCount(0);
   await shot(page, 'stable');
 });
 
-test('a classic group: no epoch pill, no rail, one note that says why', async ({ page }) => {
+test('a classic group: no epoch in the head nor in the table, one note that says why', async ({ page }) => {
   await page.goto(groupUrl('banc', 'billing', 'members', { sub: 'balance' }));
   await expect(page.getByTestId('balance-member')).toHaveCount(2);
-  await expect(page.getByTestId('group-epoch')).toHaveCount(0);
-  await expect(page.getByTestId('group-epoch-rail')).toHaveCount(0);
-  await expect(page.getByTestId('group-target-note')).toHaveCount(1);
-  await expect(page.getByTestId('group-target-note')).toHaveAttribute('data-why', 'classic');
-  await expect(page.getByTestId('group-target-note')).toContainText('Un groupe classic n’a ni époque par membre ni cible');
+  await expect(page.getByTestId('group-members-verdict')).not.toContainText('époque');
+  await expect(page.locator('th[data-head="epoch"]')).toHaveCount(0);
+  await page.locator('th[data-head="name"]').hover();
+  await expect(page.locator('#tip-bubble')).toContainText(noteOfClassic);
   await shot(page, 'classic');
 });
 
@@ -189,16 +181,18 @@ test('a member behind for a minute: the verdict is to watch, the advice names it
   await openTodo(page);
   // The advice names the member, since when, and the partition it must give back (the topic and its number).
   await expect(advice).toContainText(`Le rééquilibrage attend ${behindName!} depuis`);
-  await expect(advice).toContainText(/Il tient encore 1 partition qui n’est plus dans sa cible : \S+ \d+\./);
+  await expect(advice).toContainText(/Il tient encore 1 partition qui n’est plus dans sa cible\s: \S+ \d+\./);
   await expect(advice).toContainText('max.poll.interval.ms');
-  await expect(page.getByTestId('state-pill')).toContainText('À surveiller');
+  await expect(page.getByTestId('state-pill')).toHaveAttribute('aria-label', /À surveiller/);
   const link = page.getByTestId('group-advice-member-link');
-  await expect(link.locator('[data-testid="group-advice-member-icon"]')).toHaveAttribute('data-icon', 'people');
+  await expect(link).toHaveText(/^\s*Membres\s*↗$/);
   await link.click();
   await expect(page).toHaveURL(/view=members/);
-  await expect(page).toHaveURL(/member=orders-enrichment-/);
+  await expect(page).toHaveURL(/lu=member(:|%3A)orders-enrichment-/);
+  // The link picks the member: the column shows it.
+  const picked = new URL(page.url()).searchParams.get('lu')!.replace(/^member:/, '');
+  await expect(page.getByTestId('group-member-sheet')).toHaveAttribute('data-member', picked);
   // The member of the address opens its sheet, beside the balance table.
-  const picked = new URL(page.url()).searchParams.get('member')!;
   await page.goto(members({ member: picked }));
   await expect(page.getByTestId('balance-member')).toHaveCount(4);
   await expect(page.getByTestId('group-member-sheet')).toHaveAttribute('data-member', picked);
@@ -215,7 +209,7 @@ test('a group at rest: no member behind, no advice on one', async ({ page }) => 
   await page.goto(groupUrl('convergence', 'payments-ledger-sync'));
   await expect(page.getByTestId('state-pill')).toBeVisible();
   await expect(page.getByTestId('group-advice-member-lagging')).toHaveCount(0);
-  await expect(page.getByTestId('state-pill')).not.toContainText('À surveiller');
+  await expect(page.getByTestId('state-pill')).not.toHaveAttribute('aria-label', /À surveiller/);
   const todo = page.getByTestId('side-todo');
   if (await todo.count()) await openTodo(page);
   await expect(page.getByTestId('group-advice-member-lagging')).toHaveCount(0);
@@ -229,6 +223,6 @@ test('a group without member: the balance says so, no row drawn from the positio
     await route.fulfill({ response: res, json: d });
   });
   await page.goto(members());
-  await expect(page.getByTestId('balance-empty')).toBeVisible();
+  await expect(page.getByTestId('group-members-nobody')).toBeVisible();
   await expect(page.getByTestId('balance-member')).toHaveCount(0);
 });

@@ -599,7 +599,8 @@ func TestReassign(t *testing.T) {
 	if !slices.Equal(p.ISR, []int32{target[1], target[2], before.Replicas[0]}) || p.Leader != before.Replicas[0] {
 		t.Errorf("during the move: %+v", p)
 	}
-	if c := read(t, c).Counts(); c.UnderReplicated != 1 {
+	// The replica being added is out of the ISR but not a missing copy: the old ones are all there.
+	if c := read(t, c).Counts(); c.UnderReplicated != 0 || c.Replicas != 387 {
 		t.Errorf("counts: %+v", c)
 	}
 	mustFail(t, c.Reassign("orders", 0, []int32{1, 5, 9}), "second move of a partition")

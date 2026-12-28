@@ -57,3 +57,7 @@ with it, and otherwise refuses them all, login included. The session cookie gets
 (`X-Forwarded-Proto` is not read). The login throttle counts per client address, which behind a proxy is the proxy's; it keeps 100,000 keys in memory at most, the oldest evicted (a first sign-in is never refused).
 
 See also: [backup and restore](backup-restore.md), [full disk](full-disk.md), [first run](first-run.md).
+
+## Version and updates
+
+Your version is in the account menu, at the bottom: « About » gives it with its date, and leads to the list of the versions published on GitHub (the most recent first, with what it changes). Koncierge checks nothing itself: it never calls GitHub.

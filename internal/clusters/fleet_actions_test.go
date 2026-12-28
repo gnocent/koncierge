@@ -48,15 +48,19 @@ func TestFleetServesNoPathToAReader(t *testing.T) {
 // the last. A cluster that was never joined is not blind: its low line takes its place among the low ones.
 func TestSortActions(t *testing.T) {
 	line := func(cluster string, prio int, level string, id string, unseen, critical bool) FleetAction {
-		a := FleetAction{Cluster: cluster, Priority: prio, Level: level, Unseen: unseen, Critical: critical, Issue: diag.Issue{ID: id}}
+		sev := map[string]string{LevelSevere: diag.Severe, LevelUpcoming: diag.Warn, LevelWarn: diag.Warn, LevelInfo: diag.Info}[level]
+		a := FleetAction{Cluster: cluster, Priority: prio, Level: level, Unseen: unseen, Critical: critical, Issue: diag.Issue{ID: id, Severity: sev}}
 		if unseen {
 			a.Kind = KindClusterUnreachable
 		}
 		return a
 	}
-	never := line("never1", 1, LevelInfo, "state:never", true, false)
+	never := line("never1", 1, LevelWarn, "state:never", true, false)
 	never.Kind = KindClusterNever
+	deadline := line("p4", 1, LevelUpcoming, "a", false, false)
+	deadline.Severity = diag.Severe
 	list := []FleetAction{
+		deadline,
 		line("z-dev", 6, LevelSevere, "a", false, false),
 		line("none", 7, LevelSevere, "a", true, false),
 		line("p2", 1, LevelInfo, "a", false, false),
@@ -74,12 +78,13 @@ func TestSortActions(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s/%s/%s", a.Cluster, a.Level, a.ID))
 	}
 	want := []string{
+		// the high ones of every environment, the deadline included
 		"gone/severe/state:unreachable", // not seen: first of the production
-		"p1/info/c",                     // marked: before the levels
-		"p3/severe/a", "p1/upcoming/a", "p1/warn/a", "p1/warn/b",
-		"never1/info/state:never", // never joined: at its own level (low), not before the problems of the others
+		"p3/severe/a", "p4/upcoming/a", "z-dev/severe/a", "none/severe/a",
+		"p1/info/c",                                         // marked: before the severities
+		"never1/warn/state:never", "p1/warn/a", "p1/warn/b", // never joined: a medium line like another
+		"p1/upcoming/a", // a risk after the problems of its severity
 		"p2/info/a",
-		"z-dev/severe/a", "none/severe/a",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("order:\n got %v\nwant %v", got, want)
@@ -112,7 +117,7 @@ func TestFleetActionsOfTheRoute(t *testing.T) {
 		if a.Kind == KindClusterUnreachable && (a.Cluster != "gone" || a.Level != LevelSevere || !a.Unseen) {
 			t.Errorf("unreachable: %+v", a)
 		}
-		if a.Kind == KindClusterNever && (a.Cluster != "never" || a.Level != LevelInfo || !a.Unseen) {
+		if a.Kind == KindClusterNever && (a.Cluster != "never" || a.Level != LevelWarn || !a.Unseen) {
 			t.Errorf("never: %+v", a)
 		}
 		if len(a.Items) > actionItems {
@@ -140,7 +145,7 @@ func TestFleetActionsOfTheRoute(t *testing.T) {
 	}
 }
 
-// An object marked critical takes its problem before the others of its cluster and its level.
+// An object marked critical takes its problem before the others of its cluster, among the high ones and among the rest.
 func TestFleetActionsPutTheMarkedObjectsFirst(t *testing.T) {
 	rr := fleetRig(t)
 	c, _ := rr.reg.Get("prod-b")
@@ -167,11 +172,14 @@ func TestFleetActionsPutTheMarkedObjectsFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := rr.fleet("root", "?env=production&q=bravo")
-	// every line that holds the object comes before the first that does not
+	// every line that holds the object comes before the first that does not, the high ones apart from the rest
 	marked := target.Items[0].Name
 	seenPlain := false
 	hits := 0
-	for _, a := range after.Actions.Items {
+	for i, a := range after.Actions.Items {
+		if i > 0 && (a.Severity == diag.Severe) != (after.Actions.Items[i-1].Severity == diag.Severe) {
+			seenPlain = false
+		}
 		holds := false
 		for _, it := range a.Items {
 			holds = holds || it.Name == marked

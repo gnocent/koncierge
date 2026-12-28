@@ -22,6 +22,8 @@ type Scope struct {
 	Brokers []int32 `json:"brokers"`
 	Rack    string  `json:"rack,omitempty"`
 	Machine string  `json:"machine,omitempty"`
+	// Version is the one an upgrade goes to, when it was declared.
+	Version string `json:"version,omitempty"`
 }
 
 // Deps is what the runner of a cluster is given. It reads nothing from the cluster: the captures come from the collection.
@@ -39,8 +41,12 @@ type Deps struct {
 	Agents func() map[int32]bool
 	// Around works out what happened near an operation that ended; ready false: not yet due. nil: not worked out.
 	Around func(ctx context.Context, op store.Operation, now int64) (a Around, ready bool, err error)
+	// Usual gives what is usual for a stop of some brokers; nil: not known.
+	Usual func(ctx context.Context) (func(brokers []int32) *Usual, error)
 	// EveryMs is the interval of the captures, to say the advice old after three of them.
 	EveryMs int64
+	// Interval, when given, is the rhythm in force, ms: longer than EveryMs when the collection slowed down.
+	Interval func() int64
 }
 
 // State is what the runner knows of the operation in progress, as of the last capture it took in.
@@ -55,6 +61,10 @@ type State struct {
 	Cur     Snapshot              `json:"-"`
 	Samples []Sample              `json:"-"`
 	At      int64                 `json:"at"` // the capture it comes from; 0: none yet
+	// Held are the alerts expected that lasted long enough to go out and were not sent, one per episode (heldOf).
+	Held []ExpectedAlert `json:"-"`
+	// Overdue are the units down for so long that their alerts are no longer expected (Overdue), at the last step.
+	Overdue []string `json:"-"`
 }
 
 // Runner follows the operation of a cluster: it starts it and ends it by the clock, and moves its units at each new capture.
@@ -122,6 +132,8 @@ func (s *State) clone() State {
 	c.Within = slices.Clone(s.Within)
 	c.Beyond = slices.Clone(s.Beyond)
 	c.Samples = slices.Clone(s.Samples)
+	c.Held = slices.Clone(s.Held)
+	c.Overdue = slices.Clone(s.Overdue)
 	c.Advice.Touch = slices.Clone(s.Advice.Touch)
 	c.Advice.Beyond = slices.Clone(s.Advice.Beyond)
 	c.Advice.Go = slices.Clone(s.Advice.Go)
@@ -148,6 +160,26 @@ func (r *Runner) Step(ctx context.Context) error {
 	for _, op := range ops {
 		if op.Active() || (op.Programmed() && now >= op.Start) {
 			in, have = r.fetch(ctx)
+			break
+		}
+	}
+	// The episodes are read out of the lock: Expects, on the path of the alerts, waits for the same one.
+	var episodes []store.Episode
+	var episodesOf int64 // the operation they were read for, 0: not read
+	// The usual durations are read from the journal, out of the lock too.
+	var usualOf func([]int32) *Usual
+	for _, op := range ops {
+		if op.Active() {
+			if eps, err := r.d.Store.EpisodesBetween(ctx, []string{r.d.Cluster}, op.Started, now+1); err != nil {
+				r.d.Log.Error("operations: episodes", "cluster", r.d.Cluster, "err", err)
+			} else {
+				episodes, episodesOf = eps, op.ID
+			}
+			if r.d.Usual != nil {
+				if usualOf, err = r.d.Usual(ctx); err != nil {
+					r.d.Log.Error("operations: usual durations", "cluster", r.d.Cluster, "err", err)
+				}
+			}
 			break
 		}
 	}
@@ -197,7 +229,26 @@ func (r *Runner) Step(ctx context.Context) error {
 	if err := r.capture(ctx, now, in, have); err != nil {
 		return err
 	}
+	if r.st.Op.ID == episodesOf {
+		r.st.Held = heldAlerts(r.expected, episodes, r.st.Op.Started)
+	}
+	r.st.overdue(usualOf, now)
 	return r.saveExpected(ctx)
+}
+
+// overdue dates the units that stayed down too long against the clock; an old advice says nothing of them.
+func (s *State) overdue(usualOf func([]int32) *Usual, now int64) {
+	s.Overdue = nil
+	if s.Advice.Kind == AdviceStale {
+		return
+	}
+	usual := map[string]*Usual{}
+	if usualOf != nil {
+		for _, d := range s.Defs {
+			usual[d.ID] = usualOf(d.Brokers)
+		}
+	}
+	s.Overdue = Overdue(s.Units, usual, now)
 }
 
 // fetch gives the input of the latest capture, unless it is not newer than the one taken in (the comparison is on its date alone).
@@ -299,7 +350,7 @@ func (r *Runner) Mark(ctx context.Context, id int64, unit, user string) error {
 	for i := range r.st.Units {
 		if r.st.Units[i].Unit == unit {
 			u := r.st.Units[i]
-			u.State, u.MarkedBy = store.UnitMarked, user
+			u.State, u.MarkedBy, u.MarkedAt = store.UnitMarked, user, r.d.Clock.Now().UnixMilli()
 			if err := r.d.Store.SetUnit(ctx, u); err != nil {
 				return err
 			}

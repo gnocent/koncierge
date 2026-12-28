@@ -46,7 +46,7 @@ test('an empty text is refused where it is written, and nothing is posted', asyn
 test('a reader has a grey button that says why: annotating needs the operator role', async ({ page }) => {
   await login(page, 'lecteur');
   await page.goto(TOPIC);
-  await expect(page.getByTestId('topic-reassign-action').or(page.getByTestId('marks-none')).first()).toBeVisible();
+  await expect(page.getByTestId('topic-reassign-action').or(page.getByTestId('foot-compare-button')).first()).toBeVisible();
   await expect(page.getByTestId('object-annotate')).toHaveCount(0);
   await expect(page.getByTestId('object-annotate-locked')).toBeDisabled();
   await expect(page.getByTestId('object-annotate-why')).toContainText('rôle d’opérateur');
@@ -61,12 +61,28 @@ for (const width of [1280, 1500]) {
     const panel = page.getByTestId('note-panel');
     await expect(panel).toBeVisible();
     await expect(page.locator('.head [data-testid="note-panel"]')).toHaveCount(0);
-    const button = (await page.getByTestId('object-annotate').boundingBox())!;
+    // The button stands at the foot of the column; the form opens under the title of the page.
+    const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
     const box = (await panel.boundingBox())!;
-    expect(box.y).toBeGreaterThanOrEqual(button.y + button.height);
+    expect(box.y).toBeGreaterThanOrEqual(title.y + title.height);
     expect(box.width).toBeGreaterThan(width * 0.6);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath(`note-panel-${width}.png`) });
+  });
+}
+
+// The form is written in the page wherever its button stands: it was in the column of the right on two screens, and nowhere on the journal.
+for (const [name, path] of [['the journal', '/c/chronique/journal'], ['the checks', '/c/chronique/checks'], ['the approvals', '/c/approvals/approvals'], ['a broker', '/c/chronique/b/1']] as const) {
+  test(`on ${name} the form opens in the page, and the drawing under it keeps a height one can read`, async ({ page }) => {
+    await login(page);
+    await page.goto(path);
+    await page.getByTestId('object-annotate').click();
+    const panel = page.getByTestId('note-panel');
+    await expect(panel).toBeVisible();
+    expect((await panel.boundingBox())!.width).toBeGreaterThan(700);
+    if (name === 'a broker') expect((await page.getByTestId('broker-description-card').boundingBox())!.height).toBeGreaterThan(300);
+    await page.getByTestId('note-cancel').click();
+    await expect(panel).toHaveCount(0);
   });
 }
 
@@ -145,17 +161,22 @@ test('a long text is cut at two lines and opens with "read more"; the reference 
 test('an operator changes the text and the server holds it; then removes it, and it is gone from the server', async ({ page }) => {
   await login(page);
   const made = await post(page, 'avant la modification');
-  await openCard(page, 'avant la modification');
-  await page.getByTestId('note-edit').click();
-  await page.getByTestId('note-text').fill('après la modification');
-  await page.getByTestId('note-card-save').click();
-  await expect(page.getByTestId('note-card-text')).toHaveText('après la modification');
-  expect((await notes(page)).find((n) => n.id === made.id)?.text).toBe('après la modification');
-  await page.getByTestId('note-remove').click();
-  await page.getByTestId('note-remove-yes').click();
-  expect((await notes(page)).some((n) => n.id === made.id)).toBe(false);
-  // The marks of the curve are read again at once: the removed note leaves the curve without the minute of the page.
-  await expect(page.locator('[data-testid="curve-mark-foot"][data-kind="note"]')).toHaveCount(0);
+  try {
+    await openCard(page, 'avant la modification');
+    await page.getByTestId('note-edit').click();
+    await page.getByTestId('note-text').fill('après la modification');
+    await page.getByTestId('note-card-save').click();
+    await expect(page.getByTestId('note-card-text')).toHaveText('après la modification');
+    expect((await notes(page)).find((n) => n.id === made.id)?.text).toBe('après la modification');
+    await page.getByTestId('note-remove').click();
+    await page.getByTestId('note-remove-yes').click();
+    expect((await notes(page)).some((n) => n.id === made.id)).toBe(false);
+    // The marks of the curve are read again at once: the removed note leaves the curve without the minute of the page.
+    await expect(page.locator('[data-testid="curve-mark-foot"][data-kind="note"]')).toHaveCount(0);
+  } finally {
+    // Already removed when the test passes: the answer is not checked. Left there, it would pile up with the note of the next test.
+    await page.request.delete(`/api/v1/clusters/chronique/annotations/${made.id}`, { headers: await hdr(page) });
+  }
 });
 
 for (const choice of ['take', 'keep'] as const) {
@@ -309,7 +330,7 @@ test('from broker 1 to broker 2 inside the page, the form is the one of broker 2
   await login(page);
   await page.goto('/c/chronique/b/1');
   await page.getByTestId('object-annotate').click();
-  await expect(page.getByTestId('note-panel')).toContainText('Annoter 1');
+  await expect(page.getByTestId('note-panel')).toContainText('Annoter le broker 1');
   // The address changes without a reload of the page, as a click on a link of the page does.
   await page.evaluate(() => {
     history.pushState({}, '', '/c/chronique/b/2');
@@ -317,7 +338,7 @@ test('from broker 1 to broker 2 inside the page, the form is the one of broker 2
   });
   await expect(page.getByTestId('note-panel')).toHaveCount(0);
   await page.getByTestId('object-annotate').click();
-  await expect(page.getByTestId('note-panel')).toContainText('Annoter 2');
+  await expect(page.getByTestId('note-panel')).toContainText('Annoter le broker 2');
   const text = `broker deux ${Date.now()}`;
   await page.getByTestId('note-text').fill(text);
   await page.getByTestId('note-save').click();
@@ -405,20 +426,38 @@ test('a note being written in the bubble stays when the address changes its comp
   }
 });
 
-test('an annotation removed from a card of Activity leaves the ribbon at once, not at the next reading', async ({ page }) => {
+/** The card of one annotation in the column of the tab History, found by its words. */
+const historyCard = (page: Page, text: string) => page.getByTestId('topic-past-notes').locator(':scope > div').filter({ hasText: text });
+
+/** A card is built when its date is clicked: every one is opened, the words being in the card. */
+async function openNotes(page: Page) {
+  const shut = page.getByTestId('topic-past-notes').locator('.open-note[aria-expanded="false"]');
+  await shut.first().waitFor();
+  while (await shut.count()) await shut.first().click();
+}
+
+/** How many annotations the drawing of History says it marks. */
+async function marked(page: Page): Promise<number> {
+  return Number((await page.getByTestId('topic-past-show-notes').innerText()).match(/\d+/)![0]);
+}
+
+test('an annotation removed from a card of History leaves the drawing at once, not at the next reading', async ({ page }) => {
   await login(page);
-  const a = await post(page, `retirée depuis Activité ${Date.now()}`, 37);
+  const text = `retirée depuis Historique ${Date.now()}`;
+  const a = await post(page, text, 37);
   let gone = false;
   try {
     await page.goto('/c/chronique/t/payments.orders?tab=activity&win=1h');
-    const dots = page.locator('[data-testid="act-pile"][data-kind="note"], [data-testid="act-span"][data-kind="note"]');
-    await expect(dots.first()).toBeVisible();
-    const before = await dots.count();
-    await dots.first().click();
-    await page.getByTestId('note-remove').click();
-    await page.getByTestId('note-remove-yes').click();
+    await openNotes(page);
+    const card = historyCard(page, text);
+    await expect(card).toBeVisible();
+    const before = await marked(page);
+    await card.getByTestId('note-remove').click();
+    await card.getByTestId('note-remove-yes').click();
     gone = true;
-    await expect(dots).toHaveCount(before - 1);
+    // Well under the minute of the next reading of the page.
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => marked(page)).toBe(before - 1);
   } finally {
     if (!gone) await drop(page, `/api/v1/clusters/chronique/annotations/${a.id}`);
   }
@@ -460,23 +499,28 @@ test('a note being written in the bubble survives a new mark that joins its pile
   }
 });
 
-test('an annotation removed from Activity is gone from the rail of the curves tab reached inside the page', async ({ page }) => {
+test('an annotation removed from History is gone from the rail of the curves tab reached inside the page', async ({ page }) => {
   await login(page);
-  const a = await post(page, `retirée avant la rampe ${Date.now()}`, 37);
+  const text = `retirée avant la rampe ${Date.now()}`;
+  const a = await post(page, text, 37);
   let gone = false;
   try {
     await page.goto(TOPIC);
     await timeline(page);
     await expect(page.getByTestId(`rail-mark-${a.id}`)).toBeVisible();
-    await topicTab(page, 'activity');
-    const dots = page.locator('[data-testid="act-pile"][data-kind="note"], [data-testid="act-span"][data-kind="note"]');
-    await expect(dots.first()).toBeVisible();
-    await dots.first().click();
-    await page.getByTestId('note-remove').click();
-    await page.getByTestId('note-remove-yes').click();
+    // The tab opens on its curves at this address: back to the drawing, inside the page.
+    await page.getByTestId('topic-past-curves-back').click();
+    await openNotes(page);
+    const card = historyCard(page, text);
+    await card.getByTestId('note-remove').click();
+    await card.getByTestId('note-remove-yes').click();
     gone = true;
+    await expect(card).toHaveCount(0);
+    // The band unfolded lies over the foot of the column, where the way to the curves stands: folded for the press, unfolded after it.
+    await page.getByTestId('time-band').locator('[aria-expanded="true"]').first().click();
     await topicTab(page, 'curves');
     await expect(page).toHaveURL(/(?=.*tab=activity)(?=.*view=curves)/);
+    await timeline(page);
     await expect(page.getByTestId(`rail-mark-${a.id}`)).toHaveCount(0);
   } finally {
     if (!gone) await drop(page, `/api/v1/clusters/chronique/annotations/${a.id}`);

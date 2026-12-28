@@ -48,6 +48,8 @@ type Impact struct {
 	LeadersMoved    int            `json:"leaders_moved"`
 	Topics          []ExposedTopic `json:"topics,omitempty"`
 	TopicsTotal     int            `json:"topics_total"`
+	// MinUnknown are the topics of the broker whose minimum is not read: UnderMinISR is then only a floor.
+	MinUnknown int `json:"min_unknown,omitempty"`
 	// Groups are the groups that read partitions the broker leads (potential, live only); Coordinated the groups it coordinates.
 	Groups      []BrokerGroup      `json:"groups,omitempty"`
 	Coordinated []CoordinatedGroup `json:"coordinated,omitempty"`
@@ -56,12 +58,17 @@ type Impact struct {
 
 // PotentialImpact is the loss of the broker now (Expose) with the groups that depend on it.
 func PotentialImpact(in Input, id int32, groups []BrokerGroup) (Impact, bool) {
-	e, ok := Expose(in, "broker", itoa(id))
+	e, topics, ok := expose(in, "broker", itoa(id))
 	if !ok {
 		return Impact{}, false
 	}
-	out := Impact{Mode: ImpactPotential, Offline: e.Offline, UnderMinISR: e.UnderMinISR, UnderReplicated: e.UnderReplicated,
-		LeadersMoved: e.LeadersMoved, Topics: e.Topics[:min(len(e.Topics), maxImpactTopics)], TopicsTotal: e.TopicsTotal}
+	// The whole counts what is closed anywhere in the cluster: here only the topics of the broker are summed.
+	out := Impact{Mode: ImpactPotential, UnderReplicated: e.UnderReplicated, LeadersMoved: e.LeadersMoved, MinUnknown: e.MinUnknown,
+		Topics: topics[:min(len(topics), maxImpactTopics)], TopicsTotal: e.TopicsHit}
+	for _, t := range topics {
+		out.Offline += t.Offline
+		out.UnderMinISR += t.UnderMinISR
+	}
 	for _, g := range groups {
 		if g.Coordinator {
 			out.Coordinated = append(out.Coordinated, CoordinatedGroup{Group: g.Group, Now: id})
@@ -80,10 +87,9 @@ func RealImpact(now, before *source.Topology, id int32) Impact {
 		before = now // only the present state: the partitions that hold the broker, as they are
 	}
 	nowOf := map[string]*source.Partition{}
-	minISR := map[string]int32{}
+	bounded := now.MinBounded()
 	for i := range now.Topics {
 		tp := &now.Topics[i]
-		minISR[tp.Name] = max(tp.MinISR, 1)
 		for j := range tp.Partitions {
 			nowOf[source.PartitionKey(tp.Name, tp.Partitions[j].ID)] = &tp.Partitions[j]
 		}
@@ -92,6 +98,9 @@ func RealImpact(now, before *source.Topology, id int32) Impact {
 	for i := range before.Topics {
 		tp := &before.Topics[i]
 		et := ExposedTopic{Name: tp.Name}
+		if cur := now.Topic(tp.Name); cur != nil && minUnread(cur) && slices.ContainsFunc(tp.Partitions, func(q source.Partition) bool { return slices.Contains(q.Replicas, id) }) {
+			out.MinUnknown++
+		}
 		for j := range tp.Partitions {
 			b := &tp.Partitions[j]
 			if !slices.Contains(b.Replicas, id) {
@@ -102,13 +111,14 @@ func RealImpact(now, before *source.Topology, id int32) Impact {
 				continue // the partition is gone
 			}
 			et.Partitions++
+			h := p.Health(tp.MinISR, bounded)
 			switch {
-			case p.Leader < 0:
+			case h.Offline:
 				et.Offline++
-			case int32(len(p.ISR)) < minISR[tp.Name]:
+			case h.UnderMin:
 				et.UnderMinISR++
 			}
-			if len(p.ISR) < len(p.Replicas) {
+			if h.UnderReplicated {
 				et.UnderReplicated++
 			}
 			if b.Leader == id && p.Leader >= 0 && p.Leader != id && before != now {

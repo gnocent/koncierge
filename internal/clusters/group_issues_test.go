@@ -50,3 +50,26 @@ func TestUnbalancedKeepsAGroupTheReadingCouldNotRead(t *testing.T) {
 		t.Fatalf("kept: %+v", got)
 	}
 }
+
+// A group whose worst member sits around the threshold (1.42 to 1.52, 20 readings) is one state: it enters at the threshold and
+// leaves only under 1.4, so the count of thirty minutes is not started anew by every reading that falls back to 1.46.
+func TestUnbalancedDoesNotFlipAroundTheThreshold(t *testing.T) {
+	var w unbalancedWatch
+	min := time.Minute.Milliseconds()
+	var due []diag.UnbalancedGroup
+	for i := range 20 {
+		x := 1.42 + 0.1*float64(i%2) // 1.42, 1.52, ...
+		b := diag.Balance{State: diag.BalanceBalanced, WorstX: &x}
+		if x >= 1.5 {
+			b.State, b.Cause = diag.BalanceUnbalanced, diag.CauseAssignment
+		}
+		due = w.observe(int64(i)*2*min, map[string]diag.Balance{"g": b}, nil)
+	}
+	if len(due) != 1 || due[0].Since != 2*min*1 {
+		t.Fatalf("one state over 38 minutes: %+v", due)
+	}
+	x := 1.3
+	if got := w.observe(41*min, map[string]diag.Balance{"g": {State: diag.BalanceBalanced, WorstX: &x}}, nil); len(got) != 0 {
+		t.Fatalf("under 1.4 it leaves: %+v", got)
+	}
+}

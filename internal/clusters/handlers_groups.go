@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"cmp"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"sort"
@@ -21,21 +22,38 @@ type groupOut struct {
 	State string `json:"state"`
 	// Type is the type of the group in Kafka (classic, consumer, share or streams): "classic" for a broker
 	// that does not say it (before ListGroups v5). ProtocolType and Protocol are those of its protocol.
-	Type         string   `json:"type,omitempty"`
-	ProtocolType string   `json:"protocol_type,omitempty"`
-	Protocol     string   `json:"protocol,omitempty"`
-	Members      int      `json:"members"`
-	Topics       []string `json:"topics"`
+	Type         string `json:"type,omitempty"`
+	ProtocolType string `json:"protocol_type,omitempty"`
+	Protocol     string `json:"protocol,omitempty"`
+	Members      int    `json:"members"`
+	// Stops says that every rebalance of the group stops all its members (diag.StopsEveryone); left out otherwise.
+	Stops bool `json:"stops,omitempty"`
+	// Undescribed: the broker did not describe the group. Members is then left out, not 0 (MarshalJSON).
+	Undescribed bool     `json:"undescribed,omitempty"`
+	Topics      []string `json:"topics"`
+	// TopicsTotal counts the topics of a brief list, whose Topics are cut.
+	TopicsTotal *int `json:"topics_total,omitempty"`
 	// Lag is known live and at a date, LagMax live only. A share group whose lag the broker did not
 	// give has none (it is unknown, not 0): LagUnreadable says why.
 	Lag           *int64 `json:"lag,omitempty"`
 	LagMax        *int64 `json:"lag_max,omitempty"`
 	LagUnreadable string `json:"lag_unreadable,omitempty"`
+	// ReadBytes is what it reads in bytes per second and LagBytes what it has not read in bytes, both estimates (addBytes); live
+	// only, left out when no topic of the sum has a mean size. BytesPartial: a topic with something to count is not in them.
+	ReadBytes    *float64 `json:"read_bytes,omitempty"`
+	LagBytes     *float64 `json:"lag_bytes,omitempty"`
+	BytesPartial bool     `json:"bytes_partial,omitempty"`
 	// Partitions are those of the topics it reads, Rate what it reads of
 	// them in msg/s, Health its worst position.
 	Partitions int     `json:"partitions,omitempty"`
 	Rate       float64 `json:"rate,omitempty"`
 	Health     string  `json:"health,omitempty"`
+	// reads and made add up what it reads and what is produced for it, live, with the size of the messages of each topic.
+	reads, made sizeSum
+	// Produced is what is written to the topics it reads, msg/s, those whose speed is measured; RateUnknown says that no
+	// topic has a measured speed of reading, so Rate is not a speed of 0. The list only.
+	Produced    *float64 `json:"produced,omitempty"`
+	RateUnknown bool     `json:"rate_unknown,omitempty"`
 	// Level is the level of the group (diag.LevelsOf), beside its verdict and its health, which stay.
 	Level *diag.Level `json:"level,omitempty"`
 	// TopicsByLag are the topics it reads with the most lag, a list only.
@@ -82,6 +100,11 @@ type groupOut struct {
 	// RetentionLeft is when the retention reaches what the group has not read, over all its topics: live only, left out
 	// for a group with nothing waiting (diag.RetentionLeft).
 	RetentionLeft *diag.RetentionLeftOut `json:"retention_left,omitempty"`
+	// Behind is, on the page of a group and the list, its delay on its worst topic; left out when none is dated (in the list at
+	// a date, when the age was not kept).
+	Behind *diag.Behind `json:"behind,omitempty"`
+	// Lost is, on the page of a group and in the list live, the messages of Lag deleted before they were read; left out when unknown.
+	Lost *int64 `json:"lost,omitempty"`
 	// CommitsRefused says that the broker refused the commits of the group at the last reading of the offsets (a right missing, a
 	// coordinator out of reach: Snapshot GroupErrors): its lag is unknown, not 0, and so is what stands on it. Live, a list only.
 	CommitsRefused bool `json:"commits_refused,omitempty"`
@@ -104,6 +127,23 @@ type groupOut struct {
 	// validations in the stream; ReprocessReason says why it is left out (collector.Reprocess* ), live only, none at a date.
 	Reprocess       *collector.Reprocess `json:"reprocess,omitempty"`
 	ReprocessReason string               `json:"reprocess_reason,omitempty"`
+	// membersUnknown says that Members is not known (see membersUnknown).
+	membersUnknown bool
+	// stopped is diag.KnownStopped: nobody reads the group, which the board counts as stopped.
+	stopped bool
+}
+
+// MarshalJSON leaves out a count of members that is not known.
+func (o groupOut) MarshalJSON() ([]byte, error) {
+	type plain groupOut
+	out := struct {
+		plain
+		Members *int `json:"members,omitempty"`
+	}{plain: plain(o)}
+	if !o.membersUnknown {
+		out.Members = &o.Members
+	}
+	return json.Marshal(out)
 }
 
 // withCatchUp gives a group its catch-up, and, to one that does not catch up, the hypothesis at its usual speed of
@@ -134,6 +174,14 @@ func catchRank(c *diag.CatchUp) int {
 	return 4
 }
 
+// behindAge is what `sort=behind` compares; a group with no dated delay is left to the end by sortList.
+func behindAge(o *groupOut) int64 {
+	if o.Behind == nil {
+		return 0
+	}
+	return o.Behind.Age()
+}
+
 // topicLag is the lag of a group on one of its topics.
 type topicLag struct {
 	Topic string `json:"topic"`
@@ -150,8 +198,10 @@ func mostBehind(list []topicLag) []topicLag {
 	return list[:min(len(list), laggingTopics)]
 }
 
-func summarizeGroup(g *source.Group, snap *collector.Snapshot) groupOut {
-	o := groupOut{Name: g.Name, State: g.State, Type: groupType(g.Type), ProtocolType: g.ProtocolType, Protocol: g.Protocol, Members: len(g.Members)}
+// summarizeGroup is the line of a group; rows are its pairs of the live aggregates, where its lag is read, one reading of it for
+// the list, the table, the flow and the sheet.
+func summarizeGroup(g *source.Group, snap *collector.Snapshot, rows []diag.GroupLag) groupOut {
+	o := groupOut{Name: g.Name, State: g.State, Type: groupType(g.Type), ProtocolType: g.ProtocolType, Protocol: g.Protocol, Members: len(g.Members), Stops: diag.StopsEveryone(g.Type, g.ProtocolType, g.Protocol)}
 	topics := map[string]bool{}
 	for _, m := range g.Members {
 		for t := range m.Assigned {
@@ -161,18 +211,12 @@ func summarizeGroup(g *source.Group, snap *collector.Snapshot) groupOut {
 	if sl, ok := shareReading(g, snap); ok {
 		o.addShare(sl, topics)
 	} else if snap != nil && snap.Offsets != nil && g.Type != "share" {
-		var lag, lagMax int64
-		for topic, parts := range snap.Offsets.Commits[g.Name] {
+		for topic := range snap.Offsets.Commits[g.Name] {
 			topics[topic] = true
-			for p := range parts {
-				if l, ok := snap.Lag(g.Name, topic, p); ok {
-					lag += l
-					if l > lagMax {
-						lagMax = l
-					}
-				}
-			}
 		}
+		// A partition without a leader keeps its last known end, which only the pairs hold: no group without pairs has a lag
+		// but 0.
+		lag, lagMax := lagOfRows(rows), lagMaxOfRows(rows)
 		o.Lag, o.LagMax = &lag, &lagMax
 	}
 	for t := range topics {
@@ -180,6 +224,71 @@ func summarizeGroup(g *source.Group, snap *collector.Snapshot) groupOut {
 	}
 	sort.Strings(o.Topics)
 	return o
+}
+
+// addBytes estimates the bytes of a group from its pairs: the speed of reading and the lag of each topic times the mean
+// size of a message of that topic (nil means at a date in the past). A topic with no mean size, or a speed or a lag that was
+// not read, is not counted: the sums are then floors.
+func (o *groupOut) addBytes(rows []diag.GroupLag, means map[string]int64) {
+	var read, lag float64
+	var readSeen, lagSeen, missed bool
+	for _, l := range rows {
+		m, sized := means[l.Topic]
+		switch {
+		case l.Unreadable != "":
+			missed = true
+		case !sized:
+			missed = missed || l.Lag > 0 || (!l.RateUnknown && l.Rate > 0)
+		default:
+			lag, lagSeen = lag+float64(l.Lag)*float64(m), true
+			if l.RateUnknown {
+				missed = true
+			} else {
+				read, readSeen = read+l.Rate*float64(m), true
+			}
+		}
+	}
+	if readSeen {
+		o.ReadBytes = &read
+	}
+	if lagSeen {
+		o.LagBytes = &lag
+	}
+	o.BytesPartial = missed && (readSeen || lagSeen)
+}
+
+// producedFor is what is written to the topics of the pairs of a group, msg/s, those whose speed is measured (nil for
+// none), and whether no pair has a measured speed of reading.
+func producedFor(rows []diag.GroupLag, in diag.Input) (*float64, bool) {
+	var sum float64
+	seen, unread := false, true
+	for _, l := range rows {
+		if l.RateUnknown {
+			continue
+		}
+		unread = false
+		if rate, ok := in.Rates[l.Topic]; ok && !in.RateUnknown[l.Topic] {
+			sum, seen = sum+rate, true
+		}
+	}
+	if !seen {
+		return nil, unread
+	}
+	return &sum, unread
+}
+
+// pacesFor adds up what the pairs of a group read and what producedFor counts, each topic with the mean size of its messages.
+func pacesFor(rows []diag.GroupLag, in diag.Input) (reads, made sizeSum) {
+	for _, l := range rows {
+		if l.RateUnknown {
+			continue
+		}
+		reads.add([]*float64{&l.Rate}, in.Means[l.Topic])
+		if rate, ok := in.Rates[l.Topic]; ok && !in.RateUnknown[l.Topic] {
+			made.add([]*float64{&rate}, in.Means[l.Topic])
+		}
+	}
+	return reads, made
 }
 
 // groupRowsOut is the groups of a view that the filters of the request keep, with what the list says beside them.
@@ -199,6 +308,7 @@ func (h *handlers) groupRows(w http.ResponseWriter, r *http.Request, c *Cluster,
 	q := strings.ToLower(r.URL.Query().Get("q"))
 	family := r.URL.Query().Get("family")
 	topic := r.URL.Query().Get("topic")
+	topicFamily := r.URL.Query().Get("topic_family") // not family, which is that of the name of the group
 	team, byTeam := teamParam(r)
 	only, err := groupFiltersOf(r)
 	if err != nil {
@@ -258,18 +368,23 @@ func (h *handlers) groupRows(w http.ResponseWriter, r *http.Request, c *Cluster,
 			rd.partitions += len(tp.Partitions)
 		}
 	}
+	ofFamily := map[string]bool{} // the groups with a position on a topic of topic_family
+	if topicFamily != "" {
+		for _, l := range in.Lags {
+			if families.Topic(l.Topic) == topicFamily {
+				ofFamily[l.Group] = true
+			}
+		}
+	}
 	states := diag.GroupStates(in)
 	// The list keeps the count by age of retention_close: the corridor of each group would cost too much at the scale of the list.
 	verdicts := c.verdicts(v, in)
 	counts := newGroupCounts()
 	withActivity := v.Live && api.BoolParam(r, "seen", false) // what is kept of the activity of each group, on request (groupactivity.go): not "activity", the filter of the groups that run
 	catchups := diag.GroupCatchUps(in)
-	var lagRows map[string][]diag.GroupLag // the positions of each group, for the time the retention leaves (live only)
-	if v.Live {
-		lagRows = map[string][]diag.GroupLag{}
-		for _, l := range in.Lags {
-			lagRows[l.Group] = append(lagRows[l.Group], l)
-		}
+	lagRows := map[string][]diag.GroupLag{} // the pairs of each group
+	for _, l := range in.Lags {
+		lagRows[l.Group] = append(lagRows[l.Group], l)
 	}
 	usual := c.usualForList(v)
 	sinks := c.connectSinkGroups()
@@ -317,14 +432,16 @@ func (h *handlers) groupRows(w http.ResponseWriter, r *http.Request, c *Cluster,
 		if !where.keeps(g, exposed) {
 			continue
 		}
-		if (q != "" && !strings.Contains(strings.ToLower(g.Name), q)) || (family != "" && families.Group(g.Name) != family) {
+		if family != "" && families.Group(g.Name) != family {
 			continue
 		}
 		owner := h.reg.teamsNow().Group(g.Name)
 		if (byTeam && owner != team) || (onlyCritical && !critical[g.Name]) {
 			continue
 		}
-		o := summarizeGroup(g, snap)
+		o := summarizeGroup(g, snap, lagRows[g.Name])
+		o.Undescribed, o.membersUnknown = g.Undescribed, membersUnknown(g, v.Live)
+		o.stopped = diag.KnownStopped(g, in.Manual, in.Past)
 		o.Coordinator, o.CoordinatorUnreachable = g.Coordinator, diag.CoordinatorUnreachable(v.Topology, stale, g.Coordinator)
 		o.Balance = balanceOut(diag.MemberBalance(g, rate))
 		if b := v.Topology.Broker(g.Coordinator); b != nil {
@@ -338,6 +455,16 @@ func (h *handlers) groupRows(w http.ResponseWriter, r *http.Request, c *Cluster,
 		// a member is assigned.
 		if topic != "" && (reads[g.Name] == nil || !reads[g.Name].reads) && !slices.Contains(o.Topics, topic) {
 			continue
+		}
+		if topicFamily != "" && !ofFamily[g.Name] && !slices.ContainsFunc(o.Topics, func(t string) bool { return families.Topic(t) == topicFamily }) {
+			continue
+		}
+		if q != "" {
+			holds := func(name string) bool { return strings.Contains(strings.ToLower(name), q) }
+			rd := reads[g.Name]
+			if !holds(g.Name) && !slices.ContainsFunc(o.Topics, holds) && (rd == nil || !slices.ContainsFunc(rd.topics, func(tl topicLag) bool { return holds(tl.Topic) })) {
+				continue
+			}
 		}
 		o.Health, o.Family, o.Team, o.Judgement, o.Critical = states[g.Name], families.Group(g.Name), owner, in.JudgementOf(g), critical[g.Name]
 		if rb, ok := in.RebalancesOf(g.Name); ok {
@@ -357,9 +484,14 @@ func (h *handlers) groupRows(w http.ResponseWriter, r *http.Request, c *Cluster,
 		if reprocessOf != nil {
 			o.Reprocess, o.ReprocessReason = reprocessOfGroup(reprocessOf, g)
 		}
-		if lagRows != nil {
+		o.Behind = worstBehindOf(lagRows[g.Name])
+		o.Produced, o.RateUnknown = producedFor(lagRows[g.Name], in)
+		if v.Live {
 			o.RetentionLeft = diag.RetentionLeft(lagRows[g.Name])
 			o.LagContext = lagContextOf(usual, &o)
+			o.Lost = lostOf(lagRows[g.Name])
+			o.addBytes(lagRows[g.Name], in.Means)
+			o.reads, o.made = pacesFor(lagRows[g.Name], in)
 		}
 		if rd := reads[g.Name]; rd != nil {
 			// At a date, the topics come from the positions, not the commits;
@@ -378,7 +510,10 @@ func (h *handlers) groupRows(w http.ResponseWriter, r *http.Request, c *Cluster,
 		if _, bad := refusedBy[g.Name]; bad {
 			// What the last readings kept of its positions is not a reading of now: nothing that stands on the lag is said.
 			o.Lag, o.LagMax, o.CommitsRefused = nil, nil, true
-			o.CatchUp, o.Class, o.RetentionLeft, o.LagContext, o.Growing = nil, "", nil, nil, false
+			o.Rate, o.RateUnknown, o.Produced = 0, true, nil
+			o.ReadBytes, o.LagBytes, o.BytesPartial, o.Lost = nil, nil, false, nil
+			o.reads, o.made = sizeSum{}, sizeSum{}
+			o.CatchUp, o.Class, o.RetentionLeft, o.LagContext, o.Growing, o.Behind = nil, "", nil, nil, false, nil
 		}
 		if !only.keep(&o, &counts) {
 			continue
@@ -410,6 +545,10 @@ func (h *handlers) groups(w http.ResponseWriter, r *http.Request) {
 		"members":    func(a, b *groupOut) int { return cmp.Compare(a.Members, b.Members) },
 		"lag":        func(a, b *groupOut) int { return cmp.Compare(orZero(a.Lag), orZero(b.Lag)) },
 		"state":      func(a, b *groupOut) int { return cmp.Compare(a.State, b.State) },
+		// The age of the oldest unread message, then by name.
+		"behind": func(a, b *groupOut) int {
+			return cmp.Or(cmp.Compare(behindAge(a), behindAge(b)), cmp.Compare(a.Name, b.Name))
+		},
 		// Those that do not catch up, then the longest to the shortest, those that keep pace, then those up to date.
 		"catchup": func(a, b *groupOut) int {
 			ra, rb := catchRank(a.CatchUp), catchRank(b.CatchUp)
@@ -430,7 +569,9 @@ func (h *handlers) groups(w http.ResponseWriter, r *http.Request) {
 			return cmp.Or(cmp.Compare(diag.VerdictRank(verdictName(a)), diag.VerdictRank(verdictName(b))), cmp.Compare(a.Name, b.Name))
 		},
 	}, map[string]func(*groupOut) bool{
+		"members":   func(o *groupOut) bool { return o.membersUnknown },
 		"lag":       func(o *groupOut) bool { return o.Lag == nil },
+		"behind":    func(o *groupOut) bool { return o.Behind == nil },
 		"catchup":   func(o *groupOut) bool { return catchRank(o.CatchUp) == 4 },
 		"trend":     noNetRate,
 		"retention": noRetentionFigure,
@@ -444,9 +585,19 @@ func (h *handlers) groups(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
+	if api.BoolParam(r, "brief", false) { // after the sort and the page: both count every topic
+		for i := range page.Items {
+			n := len(page.Items[i].Topics)
+			page.Items[i].TopicsTotal = &n
+			page.Items[i].Topics = page.Items[i].Topics[:min(n, laggingTopics)]
+		}
+	}
 	api.WriteJSON(w, http.StatusOK, struct {
 		At   int64 `json:"at"`
 		Live bool  `json:"live"`
+		// ReadAt is the date (Unix ms) of the reading that the list shows at a date in the past (the slice of 5 minutes of the
+		// lags and ages, not the minute asked); absent live.
+		ReadAt int64 `json:"read_at,omitempty"`
 		// Now is the clock of the server, to date a reading by: the browser's is not the server's. OffsetsAt is when the offsets
 		// that the lags and the speeds stand on were read (live; left out until a reading is there, OffsetsPending says so);
 		// Refused counts the groups whose commits the broker refused.
@@ -458,7 +609,7 @@ func (h *handlers) groups(w http.ResponseWriter, r *http.Request) {
 		LeadersCut bool `json:"leaders_cut,omitempty"`
 		api.Page[groupOut]
 		Counts groupCounts `json:"counts"`
-	}{v.At, v.Live, nowIfLive(c, v), offsetsAt, offsetsPending, refused, rows.leadersCut, page, counts})
+	}{v.At, v.Live, c.readAtOf(r.Context(), v), nowIfLive(c, v), offsetsAt, offsetsPending, refused, rows.leadersCut, page, counts})
 }
 
 // verdicts gives the verdict of every group of a view: live from the reading as it is now, at a date from what

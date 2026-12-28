@@ -72,3 +72,13 @@ func TestInstancesAssignedMergesThreads(t *testing.T) {
 		t.Fatalf("assigned %v", p)
 	}
 }
+
+// The instance gone keeps its name and its machine.
+func TestDepartureNamesWhoLeft(t *testing.T) {
+	stay := Instance{ID: "a", Host: "h1"}
+	gone := Instance{ID: "b", Host: "h2", Threads: []Thread{{Assigned: map[string][]int32{"in": {0, 1}, "app-x-repartition": {0}}}}}
+	d := DepartureOf([]Instance{stay, gone}, []Instance{stay})
+	if len(d.Carried) != 1 || d.Carried[0] != (Left{ID: "b", Host: "h2", Share: Share{Read: 2, Rep: 1}}) {
+		t.Fatalf("%+v", d.Carried)
+	}
+}

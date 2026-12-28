@@ -24,7 +24,7 @@
   import { closed, leadersAway } from '../../lib/actions';
   import { clusters } from '../../lib/clusters.svelte';
   import { ApiError, platformApi, sessionApi, type AuditEntry, type AuditQuery, type AuditSummary } from '../../lib/api';
-  import { awaitsChange, cursorsOf, splitTarget, filtersOf, bounds, noFilters, paramsOf, queryOf, stopOf, fold, linesOf, missingOf, SCAN_MISSING, chosen, retentionOf, type AuditFilters, type Context, type Show } from '../../lib/audit';
+  import { awaitsChange, cursorsOf, splitTarget, filtersOf, bounds, noFilters, paramsOf, queryOf, stopOf, fold, linesOf, missingOf, SCAN_MISSING, chosen, retentionOf, auditPages, type AuditFilters, type Context, type Show } from '../../lib/audit';
   import { EXPORT_PAGE, listJob, type Format } from '../../lib/export';
   import { dateTime, shortDate } from '../../lib/format';
   import { t, tk, type Key } from '../../lib/i18n';
@@ -60,7 +60,7 @@
   const view = $derived(router.query.get('plan') || asParam === 'table' || (asParam !== 'frieze' && wanted) ? 'table' : 'frieze');
   const views = $derived([
     { id: 'frieze', titre: t('audit.view.frieze'), picto: 'events' as const, testid: 'audit-view-frieze' },
-    { id: 'table', titre: t('audit.view.table'), picto: 'configuration' as const, testid: 'audit-view-table' },
+    { id: 'table', titre: t('audit.view.table'), picto: 'table' as const, testid: 'audit-view-table' },
   ]);
   const context = $derived<Context>({ platform, mine, entry: !!wanted, me: session.info?.user });
 
@@ -263,29 +263,14 @@
   // stopped on its budget is not the last: the export goes on from the cursors of its stop until the journal really ends.
   function exportJob(format: Format, when: number) {
     const f: AuditFilters = filters.periodChosen ? filters : { ...filters, period: 'all' };
-    type Cursor = { before?: number; cbefore?: string };
-    return listJob<Cursor>({
+    return listJob<{ before?: number; cbefore?: string }>({
       cluster: cluster ?? 'audit',
       view: 'journal',
       at: when,
       filters: said,
       format: format === 'json' ? 'json' : 'csv',
       first: {},
-      read: async (cursor, signal) => {
-        const page = await read({ ...queryOf(f, when, context), limit: EXPORT_PAGE, ...cursor }, signal);
-        const r = linesOf(page);
-        const flat = r.map((e) => ({ id: e.change_id ?? e.id, ts: e.ts, actor: e.actor, action: e.action, target: e.target, details: e.details }));
-        const stopped = stopOf(page);
-        let next: Cursor | undefined;
-        if (stopped) next = { before: stopped.before || undefined, cbefore: stopped.cbefore };
-        else if (r.length >= EXPORT_PAGE) {
-          // Each stream goes on from the last line it gave; a page without one of them keeps the cursor it had.
-          const got = cursorsOf(r);
-          next = { before: got.before ?? cursor.before, cbefore: got.cbefore ?? cursor.cbefore };
-        }
-        if (next && next.before === cursor.before && next.cbefore === cursor.cbefore) throw new Error(t('audit.export.stuck'));
-        return { items: flat, next };
-      },
+      read: auditPages(read, () => queryOf(f, when, context), EXPORT_PAGE, () => t('audit.export.stuck')),
     });
   }
 
@@ -407,7 +392,7 @@
   });
   const barItems = $derived<ActionItem[]>([
     ...(platform ? [{ id: 'back', libelle: t('settings.platform.audit.back'), href: '/settings?section=platform', testid: 'audit-back' }] : []),
-    ...(session.info?.mode !== 'none' && !platform && !mine ? [{ id: 'mine', libelle: t('audit.mine.title'), href: '/audit?mine=1', testid: 'audit-to-mine' }] : []),
+    ...(session.info?.mode !== 'none' && !platform && !mine ? [{ id: 'mine', libelle: t('audit.mine.title'), href: '/audit?mine=1', testid: 'audit-to-mine', picto: { name: 'gesture' as const, testid: 'audit-to-mine-picto' } }] : []),
     ...(canLift && (cluster || platform || mine) ? [{ id: 'all', libelle: t('audit.all'), href: allHref, testid: 'audit-all-clusters' }] : []),
   ]);
 
@@ -420,11 +405,11 @@
     const refused = figures.denied ?? 0;
     const noAuthor = mine || platform ? 0 : figures.unexplained;
     const conseils: NonNullable<Etat['conseils']> = [];
-    if (refused > 0) conseils.push({ texte: t('audit.advice.refused', { n: refused }), texteTestid: 'audit-advice-denied', href: toShow('denied'), lien: t('audit.advice.refused.link'), testid: 'audit-advice-denied-link' });
+    if (refused > 0) conseils.push({ texte: t('audit.advice.refused', { n: refused }), texteTestid: 'audit-advice-denied', href: toShow('denied'), voir: { more: t('xway.refused') }, testid: 'audit-advice-denied-link' });
     if (noAuthor > 0) {
       const p = paramsOf({ ...filters, show: 'changes', actor: 'unknown' }, cluster);
       if (view === 'table' || asParam === 'frieze') p.set('as', view);
-      conseils.push({ texte: t('audit.advice.noAuthor', { n: noAuthor }), texteTestid: 'audit-advice-noauthor', href: router.path + `?${p}`, lien: t('audit.advice.noAuthor.link'), testid: 'audit-advice-noauthor-link' });
+      conseils.push({ texte: t('audit.advice.noAuthor', { n: noAuthor }), texteTestid: 'audit-advice-noauthor', href: router.path + `?${p}`, voir: { more: t('xway.noAuthor') }, testid: 'audit-advice-noauthor-link' });
     }
     if (refused > 0) return { niveau: 'bad', texte: t('audit.state.refused', { n: refused }), conseils };
     if (noAuthor > 0) return { niveau: 'warn', texte: t('audit.state.noAuthor', { n: noAuthor }), conseils };

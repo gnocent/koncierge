@@ -92,7 +92,8 @@ func TestTwoSeparateCrossingsAreTwoEpisodes(t *testing.T) {
 }
 
 // A slice that has no point is no crossing and does not end an episode by itself: what happens is
-// what the tracker does with a value that was not measured, the object going out after the duration.
+// what the tracker does with a value that was not measured, the object staying in while it has later points and going
+// out after the duration once past its last (it is gone).
 func TestAHoleIsTreatedAsTheTrackerTreatsAMissingValue(t *testing.T) {
 	r := rule(t, "<", 0.3, 10*time.Minute)
 	// A hole of two slices (7, 8) is shorter than the duration: the object is still in.
@@ -100,16 +101,23 @@ func TestAHoleIsTreatedAsTheTrackerTreatsAMissingValue(t *testing.T) {
 	if got.Count != 1 || got.Episodes[0].Start != at(2) || got.Episodes[0].End != at(13) {
 		t.Errorf("short hole: %+v", got.Episodes)
 	}
-	// A hole of three slices (7 to 9) is as long as the duration: it leaves, and enters again later.
+	// A hole of three slices (7 to 9) is as long as the duration, and is still no return under the threshold: it stays in
+	// (not measured) and leaves when the values above hold for the duration.
 	got = Replay(r, map[string][]Point{"a": pts(0, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, absent, absent, absent, 0.1, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9)})
-	if got.Count != 2 || got.Episodes[0].End != at(9) || got.Episodes[1].Start != at(12) {
+	if got.Count != 1 || got.Episodes[0].Start != at(2) || got.Episodes[0].End != at(16) {
 		t.Errorf("long hole: %+v", got.Episodes)
 	}
-	// Slices where no object has a point, between two that have, are stepped too: the object is out
-	// after the duration (slice 5), well before the next point.
+	// Slices where no object has a point, between two that have, are stepped too: the object has later points, so it
+	// is still in, not measured, until the one above.
 	got = Replay(r, map[string][]Point{"a": append(pts(0, 0.1, 0.1, 0.1), pts(10, 0.9)...)})
-	if got.Count != 1 || got.Episodes[0].Start != at(2) || got.Episodes[0].End != at(5) {
+	if got.Count != 1 || got.Episodes[0].Start != at(2) || !got.Episodes[0].Open || got.Episodes[0].Duration != at(10)-at(2) {
 		t.Errorf("empty slices: %+v", got.Episodes)
+	}
+	// Past its last point an object is gone: it is out after the duration (slice 5), the slices still being stepped for
+	// another one.
+	got = Replay(r, map[string][]Point{"a": pts(0, 0.1, 0.1, 0.1), "b": pts(0, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9)})
+	if got.Count != 1 || got.Episodes[0].Start != at(2) || got.Episodes[0].End != at(5) {
+		t.Errorf("gone: %+v", got.Episodes)
 	}
 	if got.From != at(0) || got.To != at(10) {
 		t.Errorf("window %d %d", got.From, got.To)
@@ -295,3 +303,51 @@ func TestAReplayHoldsTheAddedConditionsToo(t *testing.T) {
 }
 
 func ptr(v float64) *float64 { return &v }
+
+// A minute over the threshold every hour sounds at each of them replayed by the minute, as live; the mean of 5 minutes that
+// holds it does not.
+func TestAMinuteOverTheThresholdEveryHourIsOneCrossingEach(t *testing.T) {
+	r := rule(t, ">", 0.8, 0)
+	var minutes, fives []Point
+	for i := range 70 * 60 {
+		v := 0.5
+		if i%60 == 30 {
+			v = 0.9
+		}
+		minutes = append(minutes, Point{At: int64(i+1) * 60000, Value: v})
+	}
+	for i := 0; i < len(minutes); i += 5 {
+		sum := 0.0
+		for _, p := range minutes[i : i+5] {
+			sum += p.Value
+		}
+		fives = append(fives, Point{At: minutes[i+4].At, Value: sum / 5})
+	}
+	var live Tracker
+	crossings := 0
+	was := false
+	for _, p := range minutes {
+		in := len(live.Step(r, p.At, []Reading{{Object: "1", Value: p.Value}})) > 0
+		if in && !was {
+			crossings++
+		}
+		was = in
+	}
+	if got := ReplayAt(r, map[string][]Point{"1": minutes}, time.Minute); got.Count != crossings || crossings != 70 {
+		t.Errorf("by the minute: %d, live %d", got.Count, crossings)
+	}
+	if got := Replay(r, map[string][]Point{"1": fives}); got.Count != 0 {
+		t.Errorf("at 5 minutes: %d", got.Count)
+	}
+}
+
+// A point that stands for the minutes of a slice is stepped but not drawn.
+func TestAHeldPointStandsForItsSlicesAndIsDrawnOnce(t *testing.T) {
+	r := rule(t, ">", 0.8, 0)
+	// Five minutes held from the first, one measured, two without a measure (the object stays in, not measured), one more.
+	pts := []Point{{At: 60000, Value: 0.9, Hold: 5}, {At: 360000, Value: 0.9}, {At: 540000, Value: 0.9}}
+	got := ReplayAt(r, map[string][]Point{"1": pts}, time.Minute)
+	if got.Top == nil || len(got.Top.Points) != 3 || len(got.Top.Spans) != 1 || got.Top.Spans[0] != (Span{Start: 60000, End: 540000, Open: true}) {
+		t.Errorf("%+v", got.Top)
+	}
+}

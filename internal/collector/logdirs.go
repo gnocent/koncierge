@@ -75,8 +75,16 @@ func (c *Cluster) rememberSizes(t *source.Topology) {
 	if t.LogDirsAt == 0 || t.LogDirsAt == c.sizesAt {
 		return
 	}
+	// The first capture of a reading: a broker taken back later is still listed as kept here.
+	var read []int32
+	for _, d := range t.LogDirs {
+		if d.Err == "" && !d.Offline && !slices.Contains(t.LogDirsKept, d.Broker) && !slices.Contains(read, d.Broker) {
+			read = append(read, d.Broker)
+		}
+	}
 	if c.sizesAt != 0 {
 		c.latest.SizesBefore, c.latest.SizesBeforeAt = c.sizes, c.sizesAt
+		c.latest.SizesSteady = slices.DeleteFunc(slices.Clone(read), func(b int32) bool { return !slices.Contains(c.sizesRead, b) })
 	}
-	c.sizes, c.sizesAt = t.ReplicaSizes, t.LogDirsAt
+	c.sizes, c.sizesAt, c.sizesRead = t.ReplicaSizes, t.LogDirsAt, read
 }

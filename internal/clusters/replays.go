@@ -3,10 +3,13 @@ package clusters
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"koncierge/internal/api"
 	"koncierge/internal/auth"
@@ -140,14 +143,62 @@ func (h *handlers) replayID(w http.ResponseWriter, r *http.Request) (int64, bool
 	return id, true
 }
 
-// heldReplays gives the jobs the state they have in memory: a pause that the base could not take (a full disk) is told all the same.
-func heldReplays(c *Cluster, jobs ...*store.ReplayJob) {
+// topology is that of the last reading, nil with none.
+func (c *Cluster) topology() *source.Topology {
+	if c.coll == nil {
+		return nil
+	}
+	return c.coll.Latest().Topology
+}
+
+// speed adds how fast a job that runs goes, and when it would end at that speed.
+func speed(c *Cluster, job *store.ReplayJob) {
 	if c.replays == nil {
 		return
 	}
-	for _, job := range jobs {
-		c.replays.Show(job)
+	// A pause that the base could not take (a full disk) is told all the same.
+	if c.replays.Show(job); job.State != store.ReplayRunning {
+		return
 	}
+	rate, ok := c.replays.Rate(job.ID)
+	if !ok {
+		return
+	}
+	job.RateNow = rate
+	job.EndsAt = endsAt(c.clk.Now(), rate, *job)
+}
+
+// endsAt is when what is left is produced at that rate (Unix ms); 0 when nothing is left, or when the bound of the job
+// stops it before.
+func endsAt(now time.Time, rate float64, job store.ReplayJob) int64 {
+	left := job.LeftMessages
+	if rate <= 0 || left <= 0 || job.Spec.Limit > 0 && left > int64(job.Spec.Limit)-job.DoneMessages {
+		return 0
+	}
+	return now.Add(time.Duration(float64(left) / rate * float64(time.Second))).UnixMilli()
+}
+
+// keptUntil is until when the retention of the source keeps what a job has left to replay: the oldest date of the
+// range plus retention.ms, which holds for all of them; -1 when nothing expires. 0 when that cannot be said: no
+// reading, a size limit or a compaction that may take messages at any time, or a range given without a date.
+func keptUntil(topo *source.Topology, job store.ReplayJob) int64 {
+	if topo == nil || job.LeftMessages <= 0 || job.State != store.ReplayRunning && job.State != store.ReplayPaused {
+		return 0
+	}
+	i := slices.IndexFunc(topo.Topics, func(t source.Topic) bool { return t.Name == job.Source })
+	if i < 0 {
+		return 0
+	}
+	t := topo.Topics[i]
+	switch {
+	case !t.RetentionRead || t.RetentionBytes > 0 || strings.Contains(t.CleanupPolicy, "compact"):
+		return 0
+	case t.RetentionMs < 0:
+		return -1
+	case job.Spec.Since <= 0:
+		return 0
+	}
+	return job.Spec.Since + t.RetentionMs
 }
 
 // hide takes the filters out of a job for a caller who does not read the
@@ -171,9 +222,11 @@ func (h *handlers) replayJobs(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
+	topo := c.topology()
 	for i := range jobs {
-		heldReplays(c, &jobs[i])
+		jobs[i].KeptUntil = keptUntil(topo, jobs[i])
 		h.hide(r, c, &jobs[i])
+		speed(c, &jobs[i])
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
 		Items []store.ReplayJob `json:"items"`
@@ -198,8 +251,9 @@ func (h *handlers) replayJob(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	heldReplays(c, &job)
+	job.KeptUntil = keptUntil(c.topology(), job)
 	h.hide(r, c, &job)
+	speed(c, &job)
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	offset, _ := strconv.Atoi(q.Get("offset"))
@@ -211,10 +265,119 @@ func (h *handlers) replayJob(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	api.WriteJSON(w, http.StatusOK, struct {
-		Job   store.ReplayJob    `json:"job"`
-		Items []store.ReplayItem `json:"items"`
-	}{job, items})
+	view := replayDetail{Job: job, Items: items}
+	if job.Partitions > rowsShown {
+		all, err := h.s.Store().ReplayItems(r.Context(), id, 1<<30, 0)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		view.Progress = progressOf(all)
+	}
+	h.replayTargetOf(r, c, job, &view)
+	api.WriteJSON(w, http.StatusOK, view)
+}
+
+// rowsShown is how many partitions a screen draws one by one; beyond, the progress comes in three rows.
+const rowsShown = 14
+
+type replayDetail struct {
+	Job      store.ReplayJob    `json:"job"`
+	Items    []store.ReplayItem `json:"items"`
+	Progress *replayProgress    `json:"progress,omitempty"`
+	// TargetPartitions and TargetReaders come from the last reading of the target cluster: absent when the
+	// caller does not see it or when the reading does not say.
+	TargetPartitions int      `json:"target_partitions,omitempty"`
+	TargetReaders    []string `json:"target_readers,omitzero"`
+}
+
+// replayRows adds up the partitions of one row of the progress.
+type replayRows struct {
+	Partitions int   `json:"partitions"`
+	Messages   int64 `json:"messages"`
+	Done       int64 `json:"done"`
+}
+
+func (g *replayRows) add(it store.ReplayItem) {
+	g.Partitions++
+	g.Messages += it.Messages
+	g.Done += it.DoneMessages
+}
+
+// replayProgress is the job in three rows: the partitions before the one being read, that one, and those after.
+type replayProgress struct {
+	Before  replayRows `json:"before"`
+	Current replayRows `json:"current"`
+	After   replayRows `json:"after"`
+}
+
+// progressOf splits the partitions, in the order the job reads them, at the first one not read to its end.
+func progressOf(items []store.ReplayItem) *replayProgress {
+	k := slices.IndexFunc(items, func(it store.ReplayItem) bool { return !it.Finished() })
+	if k < 0 {
+		k = len(items)
+	}
+	out := &replayProgress{}
+	for i, it := range items {
+		switch {
+		case i < k:
+			out.Before.add(it)
+		case i == k:
+			out.Current.add(it)
+		default:
+			out.After.add(it)
+		}
+	}
+	return out
+}
+
+// replayTargetOf adds what the last reading of the target cluster says of the target topic.
+func (h *handlers) replayTargetOf(r *http.Request, c *Cluster, job store.ReplayJob, view *replayDetail) {
+	to := c
+	if job.TargetCluster != "" && job.TargetCluster != c.Cfg.ID {
+		var ok bool
+		if to, ok = h.reg.Get(job.TargetCluster); !ok || !h.visible(r, job.TargetCluster) || to.coll == nil {
+			return
+		}
+	}
+	snap := to.coll.Latest()
+	if snap.Topology == nil {
+		return
+	}
+	for _, t := range snap.Topology.Topics {
+		if t.Name == job.Target {
+			view.TargetPartitions = len(t.Partitions)
+		}
+	}
+	if view.TargetPartitions == 0 || snap.Offsets == nil {
+		return
+	}
+	readers := readersOf(snap.Topology.Groups, snap.Offsets, job.Target)
+	// A coordinator that did not answer hides groups: none found is then not none.
+	if len(readers) > 0 || !snap.Topology.GroupsIncomplete {
+		view.TargetReaders = readers
+	}
+}
+
+// readersOf are the consumer groups that will read what comes on the topic: they have a position on it, or members
+// that are assigned some of it. Never nil.
+func readersOf(groups []source.Group, offs *source.OffsetsSample, topic string) []string {
+	readers := map[string]bool{}
+	if offs != nil {
+		for group, topics := range offs.Commits {
+			if _, ok := topics[topic]; ok {
+				readers[group] = true
+			}
+		}
+	}
+	for _, g := range groups {
+		for _, m := range g.Members {
+			if _, ok := m.Assigned[topic]; ok {
+				readers[g.Name] = true
+			}
+		}
+	}
+	return append([]string{}, slices.Sorted(maps.Keys(readers))...)
 }
 
 // resumeBlock says why the caller cannot resume a replay that writes to another cluster, "" when

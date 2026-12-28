@@ -96,13 +96,13 @@ func (f topicFilters) keep(o *topicOut) bool {
 	if f.health != "" && !hasHealth(o, f.health) {
 		return false
 	}
-	if (f.readers == "any" && o.Readers == 0) || (f.readers == "none" && o.Readers > 0) {
+	if (f.readers == "any" && o.Readers == 0) || (f.readers == "none" && (o.NoReader == nil || !*o.NoReader)) {
 		return false
 	}
 	if f.minMeanSize > 0 && (o.MeanSize == nil || *o.MeanSize < f.minMeanSize) {
 		return false
 	}
-	return o.Bytes >= f.minBytes && o.Lag >= f.minLag && int64(o.Partitions) >= f.minPartitions
+	return orZero(o.Bytes) >= f.minBytes && o.Lag >= f.minLag && int64(o.Partitions) >= f.minPartitions
 }
 
 // hasHealth says whether a topic is in a state, by inclusion: a partition offline is also under its
@@ -227,6 +227,8 @@ type groupCounts struct {
 	// others on and its own off.
 	Class map[string]int `json:"class"`
 	Trend map[string]int `json:"trend"`
+	// Late counts the groups listed whose oldest unread message has waited lateAgeMs or more: the late ones of the board.
+	Late int `json:"late"`
 	// Nature has app, connect and streams; State the five states of the classic protocol always, and the others
 	// (Assigning, Reconciling, NotReady, Unknown) when a group is in one. The other filters on, its own off.
 	Nature map[string]int `json:"nature"`
@@ -351,6 +353,9 @@ func (f groupFilters) keep(o *groupOut, c *groupCounts) bool {
 			c.Class[classNone]++
 		} else {
 			c.Class[o.Class]++
+		}
+		if o.Behind != nil && o.Behind.Age() >= lateAgeMs {
+			c.Late++
 		}
 	}
 	return keep

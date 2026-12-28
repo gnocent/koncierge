@@ -72,7 +72,9 @@ type recurrenceOut struct {
 	Strongest       *recurrenceStrongest `json:"strongest"`
 	Zone            string               `json:"zone"`
 	Truncated       bool                 `json:"truncated"`
-	LoadedFrom      int64                `json:"loaded_from,omitempty"`
+	// UnknownHour counts the failures found after a gap of the readings: they are in no cell and no date, their hour is not known.
+	UnknownHour int   `json:"unknown_hour"`
+	LoadedFrom  int64 `json:"loaded_from,omitempty"`
 }
 
 // namedZone gives a zone that has a name a browser knows, and the one the map is computed in: never "Local" (the name of time.Local
@@ -169,6 +171,15 @@ func recurrenceOf(fails []int64, loc *time.Location, now, journalFrom int64) rec
 	return out
 }
 
+// failedAfterGap says that a failure was found after a gap of the readings.
+func failedAfterGap(e store.Event) bool {
+	var d struct {
+		AfterGap bool `json:"after_gap"`
+	}
+	json.Unmarshal(e.Details, &d)
+	return d.AfterGap
+}
+
 func (h *handlers) connectRecurrence(w http.ResponseWriter, r *http.Request) {
 	c, ok := h.connectOf(w, r)
 	if !ok {
@@ -192,7 +203,12 @@ func (h *handlers) connectRecurrence(w http.ResponseWriter, r *http.Request) {
 		evs = evs[:historyEventsMax] // the newest are kept
 	}
 	fails := make([]int64, 0, len(evs))
+	unknown := 0
 	for _, e := range evs {
+		if failedAfterGap(e) {
+			unknown++ // the hour of the reading is not the hour of the failure: it goes in no cell
+			continue
+		}
 		fails = append(fails, e.TsHi)
 	}
 	journalFrom, _, err := c.hist.OldestEvent(r.Context(), store.EventFilter{Types: connectorEventTypes, Subject: cc.cfg.Name})
@@ -200,24 +216,28 @@ func (h *handlers) connectRecurrence(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
+	// The days read without a failure are followed days: the journal starts at the first reading, not at the first event.
+	read, _, err := c.hist.ConnectReadOf(r.Context(), cc.cfg.Name)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	// The events older than what is kept are gone: the days before were followed, and are no longer known.
+	if since := max(read.SinceMs, now-c.Cfg.Retention.EventsKept().Milliseconds()); read.SinceMs > 0 && (journalFrom == 0 || since < journalFrom) {
+		journalFrom = since
+	}
 	gapEvs, _, err := c.hist.SearchEvents(r.Context(), from, now, store.EventFilter{Types: []string{store.EvConnectGap}, Subject: cc.cfg.Name}, 500, nil)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
 	}
 	out := recurrenceOf(fails, c.usualLocation(), now, journalFrom)
-	out.Connect, out.Connector, out.Truncated = cc.cfg.Name, name, truncated
+	out.Connect, out.Connector, out.Truncated, out.UnknownHour = cc.cfg.Name, name, truncated, unknown
 	if truncated && len(evs) > 0 {
 		out.LoadedFrom = evs[len(evs)-1].TsHi
 	}
 	for _, e := range gapEvs {
-		var d map[string]any
-		json.Unmarshal(e.Details, &d)
-		dur, _ := d["duration_ms"].(float64)
-		reason, _ := d["reason"].(string)
-		lo, _ := d["read_lo"].(float64)
-		hi, _ := d["read_hi"].(float64)
-		out.Gaps = append(out.Gaps, connectGapOut{From: int64(lo), To: int64(hi), DurationMs: int64(dur), Reason: reason})
+		out.Gaps = append(out.Gaps, connectGapOf(e))
 	}
 	slices.SortFunc(out.Gaps, func(a, b connectGapOut) int { return cmp.Compare(b.From, a.From) })
 	api.WriteJSON(w, http.StatusOK, out)

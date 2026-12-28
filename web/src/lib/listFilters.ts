@@ -2,13 +2,14 @@
 // is a parameter of the address, and the same one of the API, so that a copied
 // address, an export and the assistant all say the same thing.
 import { TOPIC_NATURES, type BalanceState, type GroupListQuery, type GroupType, type ListQuery, type VerdictName } from './api';
+import { TOPOLOGY } from './criteres';
 import { GROUP_TYPES } from './shareGroup';
 import { VERDICTS } from './verdict';
 
 export type ListView = 'topics' | 'groups' | 'families';
 
-export type ListFilters = Pick<ListQuery, 'family' | 'team' | 'tag' | 'health' | 'readers' | 'state' | 'coordination' | 'activity' | 'verdict' | 'topic' | 'type' | 'min_bytes' | 'min_lag' | 'min_partitions' | 'min_mean_size' | 'nature' | 'split' | 'read_idle'> &
-  Pick<GroupListQuery, 'trend' | 'host' | 'net' | 'coordinator' | 'broker' | 'balance'>;
+export type ListFilters = Pick<ListQuery, 'family' | 'team' | 'tag' | 'health' | 'readers' | 'state' | 'coordination' | 'activity' | 'verdict' | 'topic' | 'group' | 'type' | 'min_bytes' | 'min_lag' | 'min_partitions' | 'min_mean_size' | 'nature' | 'split' | 'read_idle'> &
+  Pick<GroupListQuery, 'trend' | 'topic_family' | 'host' | 'net' | 'coordinator' | 'broker' | 'balance'>;
 
 /** The shares of the load between the members the groups are filtered by (the same names as the server's). */
 export const BALANCES: BalanceState[] = ['balanced', 'unbalanced', 'idle', 'no_member', 'unmeasured', 'not_applicable'];
@@ -32,13 +33,13 @@ const NUMBERS = ['min_bytes', 'min_lag', 'min_partitions', 'min_mean_size'] as c
 
 /** What each list takes: a parameter that another list takes is not sent to it. */
 const TAKES: Record<ListView, (keyof ListFilters)[]> = {
-  topics: ['family', 'team', 'tag', 'health', 'readers', 'nature', 'split', 'min_bytes', 'min_lag', 'min_partitions', 'min_mean_size', 'read_idle'],
-  groups: ['family', 'team', 'topic', 'state', 'coordination', 'activity', 'verdict', 'type', 'health', 'min_lag', 'trend', 'nature', 'host', 'net', 'coordinator', 'broker', 'balance'],
+  topics: ['family', 'team', 'tag', 'group', 'broker', 'health', 'readers', 'nature', 'split', 'min_bytes', 'min_lag', 'min_partitions', 'min_mean_size', 'read_idle'],
+  groups: ['family', 'team', 'topic', 'topic_family', 'state', 'coordination', 'activity', 'verdict', 'type', 'health', 'min_lag', 'trend', 'nature', 'host', 'net', 'coordinator', 'broker', 'balance'],
   families: ['health', 'min_lag', 'min_bytes'],
 };
 
-/** Every filter of the lists, for what clears them all. */
-export const FILTER_PARAMS = ['family', 'team', 'tag', 'health', 'readers', 'state', 'coordination', 'activity', 'verdict', 'topic', 'type', 'trend', 'nature', 'split', 'read_idle', 'host', 'net', 'coordinator', 'broker', 'balance', ...NUMBERS] as const;
+/** Every filter of the lists, for what clears them all; `on` names the rack or the machine of the brokers asked. */
+export const FILTER_PARAMS = ['family', 'team', 'tag', 'health', 'readers', 'state', 'coordination', 'activity', 'verdict', 'topic', 'topic_family', 'group', 'type', 'trend', 'nature', 'split', 'read_idle', 'host', 'net', 'coordinator', 'broker', 'on', 'balance', ...NUMBERS] as const;
 
 /** The filters of a list, as the address holds them. */
 export function listFilters(q: URLSearchParams, view: ListView): ListFilters {
@@ -56,9 +57,7 @@ export function listFilters(q: URLSearchParams, view: ListView): ListFilters {
     // The nature has values of its own on each list: a topic's on the groups, a group's on the topics, would be a 400 of the whole list.
     if (k === 'nature' && !NATURES[view]?.includes(v)) continue;
     // A value of the topology that the server would refuse (a 400 of the whole list): an identifier, a list of them, a sub-network, a share.
-    if (k === 'coordinator' && !/^\d+$/.test(v)) continue;
-    if (k === 'broker' && !/^\d+(,\d+)*$/.test(v)) continue;
-    if (k === 'net' && !/^[0-9a-fA-F:.]+\/\d{1,3}$/.test(v)) continue;
+    if (TOPOLOGY[k]?.test(v) === false) continue;
     if (k === 'balance' && !BALANCES.includes(v as BalanceState)) continue;
     if ((NUMBERS as readonly string[]).includes(k)) {
       const n = Number(v);

@@ -512,3 +512,190 @@ func TestApprovalOfAPurgeUpToTheLatestPositionsOfAGroupRuns(t *testing.T) {
 		t.Errorf("no start of the log was moved: %v then %v", before.Start["orders"], after.Start["orders"])
 	}
 }
+
+func TestPlanMovedIgnoresTheSizeOfATopicToDelete(t *testing.T) {
+	kept := json.RawMessage(`{"fingerprint":"f","before":{"partitions":3,"bytes":10,"messages":4,"readers":[]}}`)
+	now := func(partitions int, readers ...string) *previewNow {
+		return &previewNow{planOut: &planOut{Fingerprint: "f", Before: map[string]any{"partitions": partitions, "bytes": 99, "messages": 40, "readers": append([]string{}, readers...)}}}
+	}
+	for _, tc := range []struct {
+		name string
+		kind string
+		now  *previewNow
+		want bool
+	}{
+		{"only the size grew", actTopicDelete, now(3), false},
+		{"a reader came", actTopicDelete, now(3, "g"), true},
+		{"a partition came", actTopicDelete, now(4), true},
+		{"the size counts for another kind", actTopicPurge, now(3), true},
+	} {
+		if got := planMoved(tc.kind, kept, tc.now); got == nil || *got != tc.want {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+	if got := planMoved(actTopicDelete, json.RawMessage(`{"before":{}}`), now(3)); got != nil {
+		t.Errorf("no fingerprint kept: %v", *got)
+	}
+	if got := planMoved(actTopicDelete, kept, &previewNow{}); got != nil {
+		t.Errorf("no preview of now: %v", *got)
+	}
+}
+
+func TestPlanMovedOfAReplayWhoseLogGrew(t *testing.T) {
+	r := newCrossRig(t, crossOpts{bActions: ", approval: [messages]"})
+	fill(t, r.fa, "t", 3, 4)
+	body := replayBody("t-in", "b")
+	p, _ := r.planned(r.olga, "a", body)
+	status, out := r.execute(r.olga, "a", body, p)
+	var made struct {
+		Approval approvalOut `json:"approval"`
+	}
+	if status != 202 || json.Unmarshal([]byte(out), &made) != nil {
+		t.Fatalf("execute: %d %s", status, out)
+	}
+	moved := func() (bool, string) {
+		status, out := r.rita.do("GET", fmt.Sprintf("/api/v1/clusters/a/approvals/%d", made.Approval.ID), nil)
+		var d struct {
+			PlanMoved *bool `json:"plan_moved"`
+		}
+		if status != 200 || json.Unmarshal([]byte(out), &d) != nil || d.PlanMoved == nil {
+			t.Fatalf("detail: %d %s", status, out)
+		}
+		return *d.PlanMoved, out
+	}
+	if got, out := moved(); got {
+		t.Errorf("nothing changed: %s", out)
+	}
+	fill(t, r.fa, "t", 3, 4)
+	if got, out := moved(); !got {
+		t.Errorf("the log grew: %s", out)
+	}
+}
+
+func (r *approvalRig) checks(who *person, cluster string) map[int64]string {
+	r.t.Helper()
+	var got struct {
+		Items []approvalCheck `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(r.get(r.t, who, "/api/v1/clusters/"+cluster+"/approvals?check=1")), &got); err != nil {
+		r.t.Fatal(err)
+	}
+	out := map[int64]string{}
+	for _, it := range got.Items {
+		out[it.ID] = it.Check
+	}
+	return out
+}
+
+// Beyond one page of the list, the requests that expire first are read again like the others.
+func TestApprovalCheckReadsBeyondOnePage(t *testing.T) {
+	r := newApprovalRig(t)
+	first := r.accepted(r.alice, "a", deleteOrders, "")
+	row, err := r.st.Approval(t.Context(), "a", first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.clk.Advance(time.Second)
+	for range store.MaxApprovalPage {
+		if _, err := r.st.AddApproval(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := r.checks(r.carol, "a"); got[first.ID] != checkOK {
+		t.Errorf("the oldest was not read again: %q of %d", got[first.ID], len(got))
+	}
+}
+
+func TestApprovalCheckReadsThePreviewsAgain(t *testing.T) {
+	r := newApprovalRig(t)
+	same := r.accepted(r.alice, "a", deleteOrders, "")
+	gone := r.accepted(r.alice, "b", actionBody{Kind: actTopicCreate, Topic: "fresh", Partitions: 1, Replication: 1}, "")
+	said := r.accepted(r.alice, "b", actionBody{Kind: actProduce, Topic: "orders", Value: "x"}, "")
+	if got := r.checks(r.alice, "a"); len(got) != 0 {
+		t.Errorf("the author decides nothing: %v", got)
+	}
+	if got := r.checks(r.carol, "a"); got[same.ID] != checkOK {
+		t.Errorf("unchanged: %v", got)
+	}
+	// The topic of the request to create appears: the preview of now is blocked; a message is never read.
+	c, _ := r.reg.Get("b")
+	if err := c.src.TopicCreate(t.Context(), "fresh", 1, 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.checks(r.carol, "b"); got[gone.ID] != checkBlocked || got[said.ID] != "" {
+		t.Errorf("blocked, and no message read: %v", got)
+	}
+	// The verdict is remembered.
+	ca, _ := r.reg.Get("a")
+	if err := ca.src.TopicDelete(t.Context(), "orders"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.checks(r.carol, "a"); got[same.ID] != checkOK {
+		t.Errorf("remembered: %v", got)
+	}
+}
+
+func TestCheckOfAPreview(t *testing.T) {
+	a := store.Approval{Kind: actTopicConfig, Preview: json.RawMessage(`{"fingerprint":"f","changes_total":0}`)}
+	for _, tc := range []struct {
+		pn   previewNow
+		want string
+	}{
+		{previewNow{planOut: &planOut{Fingerprint: "f"}}, checkOK},
+		{previewNow{planOut: &planOut{Fingerprint: "g"}}, checkMoved},
+		{previewNow{planOut: &planOut{Fingerprint: "f", Blockers: []note{{Code: "x"}}}}, checkBlocked},
+		{previewNow{Error: &previewError{status: 404}}, checkBlocked},
+		{previewNow{Error: &previewError{status: 502}}, ""},
+		{previewNow{Error: &previewError{}}, ""},
+	} {
+		if got := checkOf(a, &tc.pn); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.pn, got, tc.want)
+		}
+	}
+}
+
+func TestApprovalStatsOfSevenDays(t *testing.T) {
+	r := newApprovalRig(t)
+	stats := func() *approvalStats {
+		t.Helper()
+		var got struct {
+			Stats *approvalStats `json:"stats"`
+		}
+		if err := json.Unmarshal([]byte(r.get(t, r.carol, "/api/v1/clusters/a/approvals")), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.Stats
+	}
+	refuse := func(after time.Duration) {
+		t.Helper()
+		a := r.accepted(r.alice, "a", deleteOrders, "")
+		r.clk.Advance(after)
+		if status, out := r.carol.do("POST", fmt.Sprintf("/api/v1/clusters/a/approvals/%d/refuse", a.ID), map[string]string{"reason": "no"}); status != 200 {
+			t.Fatalf("refuse: %d %s", status, out)
+		}
+	}
+	r.accepted(r.alice, "a", deleteOrders, "")
+	if got := stats(); got != nil {
+		t.Fatalf("nothing decided: %+v", got)
+	}
+	for _, after := range []time.Duration{time.Minute, 9 * time.Minute, 2 * time.Minute} {
+		refuse(after)
+	}
+	if got := stats(); got == nil || *got != (approvalStats{Days: 7, Decided: 3}) {
+		t.Errorf("odd: %+v", got)
+	}
+	refuse(4 * time.Minute)
+	if got := stats(); got == nil || got.Decided != 4 || got.MedianMs != nil {
+		t.Errorf("even: %+v", got)
+	}
+	refuse(3 * time.Minute)
+	if got := stats(); got == nil || got.Decided != 5 || got.MedianMs == nil || *got.MedianMs != 180_000 {
+		t.Errorf("five: %+v", got)
+	}
+	r.clk.Advance(8 * 24 * time.Hour)
+	// The session of carol does not outlive the week.
+	r.carol = r.must("carol", ldaptest.CarolPassword)
+	if got := stats(); got != nil {
+		t.Errorf("out of the window: %+v", got)
+	}
+}

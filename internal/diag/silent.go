@@ -43,6 +43,25 @@ type Silent struct {
 	Rate    float64
 }
 
+// judgeable says whether the silence of s can be counted at a reading made at at: its last write has a sure date.
+func (s SilentTopic) judgeable(at int64) bool {
+	return s.LastWrite > 0 && !s.Open && s.Silence > 0 && s.LastWrite <= at
+}
+
+// JudgeableSilent is how many topics SilentTopics can judge: none while the collection is late or the reading is
+// not known.
+func JudgeableSilent(in Input) (n int) {
+	if in.SilentAt == 0 || len(in.Stale) > 0 {
+		return 0
+	}
+	for _, s := range in.Silent {
+		if s.judgeable(in.SilentAt) {
+			n++
+		}
+	}
+	return n
+}
+
 // SilentTopics gives the topics that went silent, the longest silence first. Nothing while
 // the collection is late or when the reading is not known.
 func SilentTopics(in Input) []Silent {
@@ -51,7 +70,7 @@ func SilentTopics(in Input) []Silent {
 	}
 	var out []Silent
 	for _, s := range in.Silent {
-		if s.LastWrite <= 0 || s.Open || s.Silence <= 0 || s.LastWrite > in.SilentAt {
+		if !s.judgeable(in.SilentAt) {
 			continue
 		}
 		if age := in.SilentAt - s.LastWrite; age > s.Silence {

@@ -11,6 +11,7 @@ import (
 	"koncierge/internal/api"
 	"koncierge/internal/collector"
 	"koncierge/internal/diag"
+	"koncierge/internal/model"
 	"koncierge/internal/source"
 	"koncierge/internal/store"
 )
@@ -26,6 +27,14 @@ type positionOut struct {
 	// Produced is the rate at which the partition is written (msg/s), live and measured; left out otherwise.
 	Produced *float64 `json:"produced,omitempty"`
 	Member   string   `json:"member,omitempty"`
+	// Behind is the estimated age (ms) of the oldest message not read, 0 when nothing waits; null when it is not dated (and in
+	// a view at a date).
+	Behind *int64 `json:"behind"`
+	// BehindOpen says that Behind is a lower bound: the series of the ends do not reach back to the message and the list has no older age either.
+	BehindOpen bool `json:"behind_open,omitempty"`
+	// Lost is how many messages of Lag the retention deleted before they were read (diag.LostBefore). On the page of a group
+	// and live only; left out without the lag or the start of the log: unknown, not 0.
+	Lost *int64 `json:"lost,omitempty"`
 	// Leader is the broker that leads the partition (the way from the logical side to the physical one); left out when it has none online.
 	Leader *int32 `json:"leader,omitempty"`
 	// StartOffset and Members: for a share group, which has no commit, where the broker holds the
@@ -51,7 +60,7 @@ type positionOut struct {
 	Trend   string   `json:"trend,omitempty"`
 	NetRate *float64 `json:"net_rate,omitempty"`
 	// RetentionLeftMs is the time the retention of the topic leaves before it deletes the message this position is about to
-	// read: the retention less the age of that message (its upper bound, as for the group's retention_left), 0 when it is
+	// read: the retention less the estimated age of that message (as for the group's retention_left), 0 when it is
 	// reached. Live only; left out when the position has nothing waiting, when the topic keeps its messages for ever or by
 	// compaction, or when the age of the message is not known yet.
 	RetentionLeftMs *int64 `json:"retention_left_ms,omitempty"`
@@ -61,6 +70,8 @@ type positionOut struct {
 	// RetentionBytesToo says that the topic also keeps a retention in bytes, which can delete before this one: the time is by
 	// time alone (as bytes_too of the summary).
 	RetentionBytesToo bool `json:"retention_bytes_too,omitempty"`
+	// past marks a position of a view at a date: a speed it lacks was not measured (withPastReads).
+	past bool
 }
 
 func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +107,13 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	summary := summarizeGroup(g, snap)
+	var pairs []diag.GroupLag
+	for _, l := range in.Lags {
+		if l.Group == g.Name {
+			pairs = append(pairs, l)
+		}
+	}
+	summary := summarizeGroup(g, snap, pairs)
 	summary.Team, summary.Judgement = h.reg.teamsNow().Group(g.Name), in.JudgementOf(g)
 	if summary.Critical, err = h.isCritical(r, c.Cfg.ID, store.CriticalGroup, g.Name); err != nil {
 		h.s.Fail(w, r, err)
@@ -138,24 +155,51 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		summary.RetentionLeft = diag.RetentionLeft(rows)
+		if summary.RetentionLeft != nil && summary.RetentionLeft.BytesToo && c.coll != nil {
+			// The purge by size is told by the projection of the corridor (kept five minutes): the sheet alone reads it.
+			if _, next, ok := c.retentionOutlook(r.Context(), v, g.Name); ok {
+				summary.RetentionLeft.WithProjection(next, v.At)
+			}
+		}
+		summary.Behind = worstBehindOf(rows)
+		summary.Lost = lostOf(rows)
 		summary.LagContext = lagContextOf(c.usualFor(v), &summary)
+		if o := v.Snapshot.Offsets; o == nil || o.GroupErrors[g.Name] == "" {
+			summary.addBytes(rows, in.Means)
+		}
 	}
 	all := h.positionsOf(r.Context(), c, v, g, ownerOf(g), "")
 	withLeaders(v.Topology, all)
 	if v.Live && v.Snapshot.Offsets != nil {
 		o := v.Snapshot.Offsets
-		withRetentionLeft(all, rows, func(topic string) map[int32]collector.Bracket { return c.commitDatesOf(g.Name, topic) }, o.At, cmp.Or(o.Done, o.At))
+		withRetentionLeft(all, rows, func(topic string) map[int32]collector.Bracket { return c.commitDatesOf(g.Name, topic) }, o.At)
+		withLost(all, o.Start)
 	}
-	withProduced(all, v.partitionRate())
+	written := v.partitionRate()
+	if !v.Live {
+		if written, err = h.withPastReads(r.Context(), c, v, g, all, &summary); err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		if len(g.Members) > 0 { // the age of the page is read by partition: its pill never contradicts it
+			l := summary.Level.WithAge(summary.Behind)
+			summary.Level = &l
+		}
+	}
+	withProduced(all, written)
 	axes := concentrationOf(g, v.Topology, all)
 	byTopic := sumByTopic(all)
-	if v.Live {
-		withWindowRates(byTopic, g.Name, in.Lags)
-	}
 	if g.Type == "share" && summary.Lag == nil && summary.LagUnreadable == "" {
 		// No reading of it, at a date or not yet: the series say the lag of each topic, like the list.
 		if by := summary.addSeries(g.Name, in.Lags); len(all) == 0 {
 			byTopic = by
+		}
+	}
+	families := model.NewFamilies(c.Cfg.Families)
+	for i := range byTopic {
+		byTopic[i].Family = families.Topic(byTopic[i].Topic)
+		if m, ok := in.Means[byTopic[i].Topic]; ok && v.Live {
+			byTopic[i].MeanSize = &m
 		}
 	}
 	if v.Live {
@@ -176,7 +220,12 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 	}
 	// Whether the group is a Kafka Streams application, by the deduction of the route of the applications: the
 	// page asks for its topology only then, and no longer asks about every group to be told 404.
-	streamsApp := c.groupIsStreams(r.Context(), v, in, g)
+	app := c.streamsAppIn(r.Context(), v, in, g)
+	streamsApp := app != nil
+	var need *diag.GroupMembersNeed
+	if v.Live {
+		need = in.MembersNeedOf(g, streamsTasks(app))
+	}
 	// The session timeout that each member declared, when the stream of __consumer_offsets gives it (live, classic groups).
 	var sessions map[string]int32
 	if v.Live {
@@ -187,7 +236,8 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	balance := diag.MemberBalance(g, v.partitionRate())
+	balance := diag.MemberBalance(g, written)
+	diag.AddMemberLags(&balance, g, readOf(all))
 	suite := groupSuite{Brokers: groupBrokersOf(v.Topology, all)}
 	if v.Live {
 		suite.StaticGone, suite.StaticReason = c.staticGoneOf(g, all, func() int64 {
@@ -209,13 +259,15 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		// Lagging gives, by member id, the date (ms) of the first capture that saw the member behind the epoch of its group or
 		// holding what is no longer in its target; live only, left out when no member is. It stays out of Group, which is the
 		// shared topology.
-		Lagging         map[string]int64  `json:"lagging,omitempty"`
-		Positions       []positionOut     `json:"positions"`
-		PositionsTotal  int               `json:"positions_total"`
-		Topics          []topicPositions  `json:"topics"`
-		Readings        []diag.GroupTopic `json:"readings"`
-		StreamsApp      bool              `json:"streams_app,omitempty"`
-		SessionTimeouts map[string]int32  `json:"session_timeouts,omitempty"`
+		Lagging        map[string]int64  `json:"lagging,omitempty"`
+		Positions      []positionOut     `json:"positions"`
+		PositionsTotal int               `json:"positions_total"`
+		Topics         []topicPositions  `json:"topics"`
+		Readings       []diag.GroupTopic `json:"readings"`
+		StreamsApp     bool              `json:"streams_app,omitempty"`
+		// MembersNeed is how many members the group needs to read what is written, bounded by the members that can work; live only.
+		MembersNeed     *diag.GroupMembersNeed `json:"members_need,omitempty"`
+		SessionTimeouts map[string]int32       `json:"session_timeouts,omitempty"`
 		// Roles are the coordinator (a broker) and the leader (a member); Balance how evenly the load is shared between the members;
 		// Timeouts the delays that each member declared, live, classic protocol.
 		Roles   rolesOut     `json:"roles"`
@@ -229,7 +281,44 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		CoordLost *coordLostOut `json:"coord_lost,omitempty"`
 		groupSuite
 	}{v.At, v.Live, summary, g, laggingOf(v, in, g.Name), pageOfPositions(all, strings.ToLower(r.URL.Query().Get("q")), limit, offset),
-		len(all), byTopic, diag.GroupTopics(in, g.Name), streamsApp, sessions, roles, balance, axes, c.timeoutsOf(v, g.Name), offsetsAtOf(v), lost, suite})
+		len(all), byTopic, diag.GroupTopics(in, g.Name), streamsApp, need, sessions, roles, balance, axes, c.timeoutsOf(v, g.Name), offsetsAtOf(v), lost, suite})
+}
+
+// readOf gives what the positions of a group say of a partition; nothing for one without a position.
+func readOf(positions []positionOut) func(topic string, p int32) diag.PartitionRead {
+	by := make(map[string]diag.PartitionRead, len(positions))
+	for _, po := range positions {
+		by[source.PartitionKey(po.Topic, po.Partition)] = diag.PartitionRead{Read: po.Rate, Lag: po.Lag, BehindMs: po.Behind}
+	}
+	return func(topic string, p int32) diag.PartitionRead { return by[source.PartitionKey(topic, p)] }
+}
+
+// withLost says for each position with a lag how many of its messages are gone, when the start of its log was read.
+func withLost(positions []positionOut, starts map[string]map[int32]int64) {
+	for i := range positions {
+		po := &positions[i]
+		start, ok := starts[po.Topic][po.Partition]
+		if !ok || po.Lag == nil || po.Commit == nil || po.End == nil {
+			continue
+		}
+		n := diag.LostBefore(start, *po.Commit, *po.End)
+		po.Lost = &n
+	}
+}
+
+// lostOf sums the messages lost over the pairs of a group; nil when there is none or one of them is not known.
+func lostOf(rows []diag.GroupLag) *int64 {
+	var sum int64
+	for _, l := range rows {
+		if !l.LostKnown {
+			return nil
+		}
+		sum += l.LostMessages
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return &sum
 }
 
 // withToGiveUp gives g with, for each member behind whose last stable assignment the collection saw, what it must still give
@@ -274,31 +363,20 @@ const (
 // topicPositions sums the positions of a group on one topic: how many, their
 // lag, and what the group reads of them in msg/s when any is known.
 type topicPositions struct {
-	Topic      string   `json:"topic"`
+	Topic string `json:"topic"`
+	// Family is that of the topic, as the rules of the cluster name it.
+	Family     string   `json:"family"`
 	Partitions int      `json:"partitions"`
 	Lag        int64    `json:"lag"`
 	Rate       *float64 `json:"rate,omitempty"`
+	// MeanSize is the mean size of a message of the topic, live only: for the bytes beside the rates of its partitions.
+	MeanSize *int64 `json:"mean_size,omitempty"`
 	// LagUnreadable: the lag of a partition of a share group on this topic was not read, so Lag
 	// is that of the others.
 	LagUnreadable bool `json:"lag_unreadable,omitempty"`
-}
-
-// withWindowRates gives each topic the speed that the list gives its pair group-topic, over the window of the pair
-// (the last readings), in place of the sum of the speeds of the last two readings of each partition: a client that
-// commits once a minute would read 0 three samples out of four, and four times its pace the fourth. A pair whose
-// speed is not known yet keeps the sum.
-func withWindowRates(topics []topicPositions, group string, lags []diag.GroupLag) {
-	for _, l := range lags {
-		if l.Group != group || l.RateUnknown {
-			continue
-		}
-		for i := range topics {
-			if topics[i].Topic == l.Topic {
-				rate := l.Rate
-				topics[i].Rate = &rate
-			}
-		}
-	}
+	// Behind is the age (ms) of the oldest message of a share group on the topic, in a view with no
+	// reading of its partitions (addSeries); left out when not kept.
+	Behind *int64 `json:"behind,omitempty"`
 }
 
 // sumByTopic sums positions, sorted by topic as positionsOf gives them, one
@@ -543,7 +621,7 @@ func (h *handlers) crossing(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		o := v.Snapshot.Offsets
-		withRetentionLeft(positions, rows, func(topic string) map[int32]collector.Bracket { return c.commitDatesOf(g.Name, topic) }, o.At, cmp.Or(o.Done, o.At))
+		withRetentionLeft(positions, rows, func(topic string) map[int32]collector.Bracket { return c.commitDatesOf(g.Name, topic) }, o.At)
 	}
 	win, ok := h.crossingTrend(w, r, c, v, g, tp, in, positions)
 	if !ok {
@@ -572,7 +650,7 @@ func (h *handlers) crossing(w http.ResponseWriter, r *http.Request) {
 	if v.Live {
 		act, known := in.Activity[g.Name]
 		reb, rebKnown := in.RebalancesOf(g.Name)
-		verdict = crossingVerdictOf(tp.Name, positions, act, known, diag.GroupReads(g, in.Manual), reb, rebKnown)
+		verdict = crossingVerdictOf(tp.Name, positions, act, known, diag.GroupReads(g, in.Manual), reb, rebKnown, g.Members...)
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
 		At        int64            `json:"at"`
@@ -684,12 +762,45 @@ func (c *Cluster) groupOrLost(ctx context.Context, v *view, name string) (*sourc
 	return g, lost
 }
 
-// withRetentionLeft gives each position that has messages waiting the time its topic's retention leaves before it deletes
-// the message the position is about to read: retention less age, the age being the upper bound of the bracket that dates
-// the message at the commit (read and done are the instants of the reading, Unix ms), as nearestRetention counts it for the
-// group (the larger of the two bounds, Behind.Age); an open bracket makes it a lower bound of the age, flagged. rows say the retention of each topic; a topic without one (kept for ever, or compacted alone) gives nothing, nor
-// does a partition whose message is not dated yet.
-func withRetentionLeft(positions []positionOut, rows []diag.GroupLag, dates func(topic string) map[int32]collector.Bracket, read, done int64) {
+// lagOfRows is the lag of a group: the sum of the lag of its topics, as the diagnosis holds them (the flow and the alerts read
+// the same), where an end that did not answer keeps its last one.
+func lagMaxOfRows(rows []diag.GroupLag) int64 {
+	var top int64
+	for _, r := range rows {
+		top = max(top, r.LagMax)
+	}
+	return top
+}
+
+func lagOfRows(rows []diag.GroupLag) int64 {
+	var sum int64
+	for _, r := range rows {
+		sum += r.Lag
+	}
+	return sum
+}
+
+// worstBehindOf is the delay of the group on its worst topic, as the group_behind series merges it: nil when none is dated.
+func worstBehindOf(rows []diag.GroupLag) *diag.Behind {
+	var w *diag.Behind
+	for _, r := range rows {
+		if r.Behind == nil {
+			continue
+		}
+		if w == nil {
+			w = &diag.Behind{}
+		}
+		w.Lo, w.Hi, w.Est = max(w.Lo, r.Behind.Lo), max(w.Hi, r.Behind.Hi), max(w.Est, r.Behind.Est)
+		w.Open = w.Open || r.Behind.Open
+	}
+	return w
+}
+
+// withRetentionLeft gives each dated position the age of the message it is about to read (dates, at the reading read, Unix
+// ms) and, to one with messages waiting, the time its topic's retention leaves before it deletes that message: retention
+// less that age; an open bracket makes the age a lower bound, flagged. rows say the retention of each topic; a topic without
+// one (kept for ever, or compacted alone) gives no such time, and a position whose message is not dated yet gives nothing.
+func withRetentionLeft(positions []positionOut, rows []diag.GroupLag, dates func(topic string) map[int32]collector.Bracket, read int64) {
 	retention, bytesToo := map[string]int64{}, map[string]bool{}
 	for _, r := range rows {
 		if r.Retention > 0 {
@@ -699,8 +810,7 @@ func withRetentionLeft(positions []positionOut, rows []diag.GroupLag, dates func
 	byTopic := map[string]map[int32]collector.Bracket{}
 	for i := range positions {
 		po := &positions[i]
-		ret, ok := retention[po.Topic]
-		if !ok || po.Lag == nil || *po.Lag == 0 {
+		if po.Lag == nil {
 			continue
 		}
 		d, seen := byTopic[po.Topic]
@@ -712,7 +822,19 @@ func withRetentionLeft(positions []positionOut, rows []diag.GroupLag, dates func
 		if !ok {
 			continue
 		}
-		left := max(ret-max(read-b.Until, done-b.Since, 0), 0)
+		age := max(read-b.At, 0)
+		if *po.Lag == 0 {
+			age = 0
+			po.Behind = &age
+			continue
+		}
+		// Dated in the last reading: an age of 0, which is not the unknown one of a position without a date.
+		po.Behind, po.BehindOpen = &age, b.Open
+		ret, ok := retention[po.Topic]
+		if !ok {
+			continue
+		}
+		left := max(ret-age, 0)
 		po.RetentionLeftMs, po.RetentionLeftOpen, po.RetentionBytesToo = &left, b.Open, bytesToo[po.Topic]
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"koncierge/internal/auth"
 	"koncierge/internal/collector"
 	"koncierge/internal/diag"
 	"koncierge/internal/source"
@@ -139,4 +140,45 @@ func TestFleetMemoOfAnUnreachableCluster(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	r.clk.Advance(time.Minute)
+}
+
+// A cluster that is lost keeps the figures of its last reading, dated; what moves (the lags in resorption, the leaders
+// away) is not kept.
+func TestAnUnreachableClusterKeepsItsLastFigures(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	pass := func() *fleetMemo {
+		if _, _, err := r.c.liveIssues(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+		return r.c.fleetNow()
+	}
+	read := pass()
+	topics := 0
+	for _, tp := range r.c.coll.Latest().Topology.Topics {
+		if !tp.Internal {
+			topics++
+		}
+	}
+	if read.Logical == nil || read.Logical.Topics != topics || read.Logical.Partitions == 0 || read.Summary.Produce == nil || read.Summary.Storage == nil {
+		t.Fatalf("read: %+v %+v", read.Logical, read.Summary)
+	}
+	if it := entryOf(r.c, auth.RoleOperator).item; it.SummaryAt != 0 || it.Logical == nil {
+		t.Errorf("ok line: %+v", it)
+	}
+	read.Summary.LeadersOff, read.Summary.Resorbing = 3, []FleetResorption{{Group: "g"}}
+	r.c.health = func() collector.Health {
+		return collector.Health{LastTopologyAt: r.clk.Now().UnixMilli(), TopologyError: "dial tcp: refused", LastOffsetsAt: 1}
+	}
+	for range 2 {
+		r.clk.Advance(time.Minute)
+		m := pass()
+		if m.State != StateUnreachable || m.SummaryAt != read.At || m.Logical == nil || m.Summary.Produce == nil || m.Summary.Storage == nil ||
+			m.Summary.Resorbing != nil || m.Summary.LeadersOff != 0 {
+			t.Fatalf("lost: %d %+v %+v", m.SummaryAt, m.Logical, m.Summary)
+		}
+	}
+	if it := entryOf(r.c, auth.RoleOperator).item; it.SummaryAt != read.At || it.Logical == nil || it.Summary.Produce == nil {
+		t.Errorf("lost line: %+v", it)
+	}
 }

@@ -119,3 +119,28 @@ func TestSizesBeforeIsTheReadingBeforeAndOnlyWhenTheSizesAreReadAgain(t *testing
 		t.Errorf("third reading: before at %d, want %d", third.SizesBeforeAt, second.Topology.LogDirsAt)
 	}
 }
+
+// Only a broker read at both readings is steady: not one that has just come back.
+func TestSizesSteadyLeavesOutABrokerNotReadAtBoth(t *testing.T) {
+	r := newRig(t)
+	read := func() Snapshot {
+		r.clk.Advance(time.Minute)
+		r.coll.CollectTopology(r.ctx)
+		return r.coll.Latest()
+	}
+	first := read()
+	id := first.Topology.Brokers[0].ID
+	if got := read(); !slices.Contains(got.SizesSteady, id) {
+		t.Fatalf("steady: %v", got.SizesSteady)
+	}
+	if err := r.sim.BrokerDown(id); err != nil {
+		t.Fatal(err)
+	}
+	read()
+	if err := r.sim.BrokerUp(id); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); slices.Contains(got.SizesSteady, id) || len(got.SizesSteady) == 0 {
+		t.Errorf("just back: %v", got.SizesSteady)
+	}
+}

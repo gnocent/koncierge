@@ -147,6 +147,14 @@ async function lasting(page: Page, topic = 'orders') {
   await expect(job(page)).toHaveAttribute('data-state', 'running');
 }
 
+import { problems as firstProblems } from './physique-helpers';
+
+/** What a line of the journal did is told in the column: chooses the line, and returns that telling. */
+async function firstSheet(page: Page, entry: ReturnType<Page['locator']>) {
+  await entry.click();
+  return page.getByTestId('audit-sheet-entry');
+}
+
 test('a reassignment is read on the map, broker by broker, then runs and is followed to its end', async ({ page }) => {
   test.setTimeout(120_000);
   const topic = 'payments';
@@ -219,7 +227,7 @@ test('a reassignment is read on the map, broker by broker, then runs and is foll
   await expect(job(page)).toContainText('Réassignation de payments');
   await expect(page.getByTestId('move-state')).toHaveText('En cours');
   await expect(page.getByTestId('move-partitions')).toContainText('sur 3');
-  await jobView(page, 'items');
+  await tableView(page, 'moves');
   await expect(page.getByTestId('move-item')).toHaveCount(3);
   await expect(page.getByTestId('move-rate')).toHaveValue('50');
 
@@ -241,18 +249,20 @@ test('a reassignment is read on the map, broker by broker, then runs and is foll
   await view(page, 'audit-view-table');
   const action = page.locator('[data-testid="journal-entry"][data-action="action.placement.move"]').first();
   await expect(action).toContainText('Réassignation');
-  await expect(action.getByTestId('placement-summary')).toContainText('3 partitions à déplacer');
+  // What it planned is told in the column, once the line is chosen.
+  const told = await firstSheet(page, action);
+  await expect(told.getByTestId('placement-summary')).toContainText('3 partitions à déplacer');
   // The map of now is not the one of that day: the brokers touched, as a list.
-  await expect(action.getByTestId('placement-apart')).toBeVisible();
-  await expect(action.getByTestId('placement-map')).toHaveCount(0);
-  await expect(action.getByTestId('plan-job')).toBeVisible();
+  await expect(told.getByTestId('placement-apart')).toBeVisible();
+  await expect(told.getByTestId('placement-map')).toHaveCount(0);
+  await expect(told.getByTestId('plan-job')).toBeVisible();
   const started = page.locator('[data-testid="journal-entry"][data-action="move.started"]').first();
   await expect(started).toContainText('Réassignation lancée');
-  await expect(started).toContainText('3 partitions · Throttle : 50 Mio/s');
+  await expect(await firstSheet(page, started)).toContainText('3 partitions · Throttle : 50 Mio/s');
   const ended = page.locator('[data-testid="journal-entry"][data-action="move.done"]').first();
   await expect(ended).toContainText('Réassignation terminée');
-  await expect(ended).toContainText('3 déplacées');
-  await action.getByTestId('plan-job').click();
+  await expect(await firstSheet(page, ended)).toContainText('3 déplacées');
+  await (await firstSheet(page, action)).getByTestId('plan-job').click();
   await expect(job(page)).toHaveAttribute('data-state', 'done');
 });
 
@@ -278,9 +288,12 @@ test('a job pauses and goes on, its throttle changes, and the problem panel says
 
   // In the problems, with the way to it.
   await page.goto(base);
+  await firstProblems(page, 'move_paused');
   await expect(page.getByTestId('issue-move_paused')).toContainText('Réassignation en pause : demandée par un opérateur');
   await page.getByTestId('issue-move_paused').click();
-  await page.getByTestId('issue-move-link').click();
+  // The way to it is in what to do about the problem.
+  await page.locator('[data-testid="issue-ask"][data-issue^="move_paused"]').click();
+  await page.locator('[data-testid="remedy-link"][data-link="moves"]').first().click();
   await expect(page).toHaveURL(/\/moves/);
 
   await page.getByTestId('move-resume').click();
@@ -301,7 +314,8 @@ test('a job pauses and goes on, its throttle changes, and the problem panel says
   ]) {
     const entry = page.locator(`[data-testid="journal-entry"][data-action="${action}"]`).first();
     await expect(entry).toContainText(words);
-    await expect(entry).toContainText(`Réassignation n° ${id}`);
+    // The object of the line is the number of the job.
+    await expect(entry).toHaveAttribute('data-target', String(id));
   }
 });
 
@@ -322,7 +336,7 @@ test('a job is cancelled after a question: what moved comes back, the throttle g
   await expect(page.getByTestId('move-state')).toHaveText('Annulée');
   await expect(page.getByTestId('move-reason')).toContainText('le throttle est retiré');
   await expect(page.getByTestId('move-cancel')).toHaveCount(0);
-  await jobView(page, 'items');
+  await tableView(page, 'moves');
   await expect(page.locator('[data-testid="move-item"][data-state="cancelled"]')).toHaveCount(6);
 
   // The filter of the partitions stays in the address.
@@ -341,7 +355,7 @@ test('a job is cancelled after a question: what moved comes back, the throttle g
   await page.goto(`${base}/journal`);
   await view(page, 'audit-view-table');
   await expect(page.locator('[data-testid="journal-entry"][data-action="move.cancel"]').first()).toContainText('Annulation demandée');
-  await expect(page.locator('[data-testid="journal-entry"][data-action="move.cancelled"]').first()).toContainText('6 annulées');
+  await expect(await firstSheet(page, page.locator('[data-testid="journal-entry"][data-action="move.cancelled"]').first())).toContainText('6 annulées');
 });
 
 test('the leaders balance in a mode of their own: orders only, the plan of the API, then a job that copies nothing', async ({ page }) => {
@@ -425,7 +439,7 @@ test('the leaders balance in a mode of their own: orders only, the plan of the A
   await view(page, 'audit-view-table');
   const entry = page.locator('[data-testid="journal-entry"][data-action="action.placement.leaders"]').first();
   await expect(entry).toContainText('Équilibrage des leaders');
-  await expect(entry.getByTestId('placement-summary')).toContainText('réordonnée');
+  await expect((await firstSheet(page, entry)).getByTestId('placement-summary')).toContainText('réordonnée');
 });
 
 test('a broker is drained by typing its number, and the end says it can be stopped', async ({ page }) => {
@@ -889,7 +903,7 @@ test('the spreads of a rebalance read in words, one past its tolerance tinted, a
 
 test('the action on the leaders is named for both its modes', async ({ page }) => {
   await page.goto(base);
-  await expect(page.getByTestId('cluster-leaders-action')).toHaveText('Leaders');
+  await expect(page.getByTestId('cluster-leaders-action')).toHaveText('Élire les leaders');
   await page.goto(`${base}/t/orders?tab=placement`);
   await expect(page.getByTestId('topic-leaders-action')).toHaveText('Leaders');
   await topicAct(page, 'topic-leaders-action');
@@ -1017,7 +1031,7 @@ test('a plan that cannot hold the rule is refused, with the reason in words', as
   await reassign(page, topic, [first]);
   const refusal = page.getByTestId('action-blocker-plan_refused');
   await expect(refusal).toContainText('Plan refusé : 6 partitions n’ont pas de place, dont orders/');
-  await expect(refusal).toContainText('Les copies d’une partition restent aussi réparties entre racks et hôtes que Kafka les placerait');
+  await expect(refusal).toContainText('Les copies d’une partition restent aussi réparties entre racks et machines que Kafka les placerait');
   await expect(refusal).not.toContainText('no_broker_keeps_the_rule');
   await expect(confirm(page)).toBeDisabled();
   await expect(page.getByTestId('action-hint')).toContainText('Bloqué');
@@ -1097,6 +1111,14 @@ test('a preview of a large cluster lists the brokers a plan touches and counts t
   await expect(rest).toContainText('dc-a 3 · dc-b 3 · dc-c 4');
 });
 
+/** The partitions of the job shown: the Table view of the screen (the drawing, or the orders of a balance of the leaders, hold no page, filter or error). */
+async function secondItems(page: Page) {
+  const table = page.getByTestId('moves-view-table');
+  await table.click();
+  await expect(table).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('move-table')).toBeVisible();
+}
+
 test('a job says why it stopped, a page of partitions at a time', async ({ page }) => {
   const of = (state: string, reason: string, counts: Record<string, number>) => ({
     id: 7,
@@ -1125,7 +1147,7 @@ test('a job says why it stopped, a page of partitions at a time', async ({ page 
 
   await page.goto(`${base}/moves`);
   await expect(page.getByTestId('move-reason')).toContainText('En pause : le broker 5 est perdu');
-  await jobView(page, 'items');
+  await secondItems(page);
   await expect(page.getByTestId('move-range')).toHaveText('1 à 50 sur 120');
   await expect(page.getByTestId('move-item')).toHaveCount(50);
   await expect(page.getByTestId('move-prev')).toBeDisabled();
@@ -1189,7 +1211,7 @@ test('a balance of the leaders shows no throttle, says what its cancel leaves, a
   await expect(job(page)).toHaveAttribute('data-state', 'running');
   await expect(page.getByTestId('move-rate')).toHaveCount(0);
   await expect(page.getByTestId('move-throttle')).toHaveCount(0);
-  await jobView(page, 'items');
+  await secondItems(page);
   await expect(page.locator('[data-testid="move-item"][data-state="failed"]').getByTestId('move-item-error')).toHaveText('Les réplicas ne sont pas ceux du plan.');
   await page.getByTestId('move-cancel').click();
   await expect(page.getByTestId('move-cancel-ask')).toContainText('déjà réordonnées gardent leur nouvel ordre');
@@ -1210,20 +1232,21 @@ test('a closed cluster and a reader see the jobs, and nothing to act on', async 
 
   await page.goto('/c/banc');
   await expect(page.getByTestId('cluster-readonly')).toBeVisible();
-  await expect(page.getByTestId('cluster-map')).toBeVisible();
+  await expect(page.getByTestId('board-plan')).toBeVisible();
+  await expect(page.getByTestId('board-plan').locator('[data-testid^="board-broker-"]').first()).toBeVisible();
   await expect(page.getByTestId('cluster-rebalance-action')).toHaveCount(0);
   await expect(page.getByTestId('cluster-leaders-action')).toHaveCount(0);
   await page.goto('/c/banc/t/orders');
-  await expect(page.getByTestId('topic-fil')).toBeVisible();
+  await expect(page.getByTestId('topic-live')).toBeVisible();
   await expect(page.getByTestId('topic-reassign-action')).toHaveCount(0);
   await expect(page.getByTestId('topic-replication-action')).toHaveCount(0);
   await expect(page.getByTestId('topic-leaders-action')).toHaveCount(0);
-  await page.goto('/c/banc/b/1?tab=health');
+  await page.goto('/c/banc/b/1?tab=health&view=curves');
   await expect(page.getByTestId('broker-curves')).toBeVisible();
   await expect(page.getByTestId('broker-drain-action')).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByTestId('broker-move-action')).toHaveAttribute('aria-disabled', 'true');
   await page.goto('/c/banc/moves');
-  await expect(page.getByTestId('moves-empty')).toContainText('Aucune réassignation');
+  await expect(page.getByTestId('moves-empty')).toContainText('Aucune partition ne se déplace');
 
   // At a past date, the gestures wait for the present.
   await page.goto(`${base}?at=${Date.now() - 60_000}`);
@@ -1235,13 +1258,16 @@ test('a closed cluster and a reader see the jobs, and nothing to act on', async 
   await page.goto(`${base}/moves`);
   await tableView(page, 'moves');
   await expect(page.getByTestId('moves-list')).toBeVisible();
+  // A job that copied, opened by its address: the last one may be a balance of the leaders, which has no throttle to read.
+  const copy = ((await jobs(page)) as (Job & { kind: string })[]).find((j) => j.kind !== 'placement.leaders')!;
+  await page.goto(`${base}/moves?job=${copy.id}`);
   await expect(page.getByTestId('move-state')).toBeVisible();
   await expect(page.getByTestId('move-pause')).toHaveCount(0);
   await expect(page.getByTestId('move-cancel')).toHaveCount(0);
   await expect(page.getByTestId('move-rate')).toHaveCount(0);
   await expect(page.getByTestId('move-throttle')).toBeVisible();
   await page.goto(`${base}/t/orders`);
-  await expect(page.getByTestId('topic-fil')).toBeVisible();
+  await expect(page.getByTestId('topic-live')).toBeVisible();
   await expect(page.getByTestId('topic-reassign-action')).toHaveCount(0);
 });
 
@@ -1288,7 +1314,8 @@ test('the preview reads in both themes', async ({ browser }) => {
     await page.screenshot({ path: `test-results/placement/suivi-1440-${theme}.png`, fullPage: true });
     await page.goto(`${base}/journal`);
     await view(page, 'audit-view-table');
-    await expect(page.getByTestId('journal')).toBeVisible();
+    await expect(page.getByTestId('audit-table')).toBeVisible();
+    await expect(page.locator('[data-testid="journal-entry"]').first()).toBeVisible();
     await page.waitForTimeout(600);
     await page.screenshot({ path: `test-results/placement/journal-1440-${theme}.png` });
     await page.context().close();

@@ -493,6 +493,7 @@ type cstate struct {
 	lastSeenTs int64   // last non-failed capture: ts_lo of the events
 	configAt   int64   // last full reading of the topics, for the sources that date no reading; 0 after a restart
 	movesAt    int64   // last successful reading of the moves in progress, for the sources that date it; kept in meta
+	keptAll    bool    // the brokers were stored with every setting away from its default (keptConfig); kept in meta
 	runsSaved  string  // the runs as last written in meta, and the week that holds them: written again only when they change
 	runsWeek   string
 	kafkaID    string               // cluster id reported by Kafka
@@ -531,7 +532,7 @@ func (cs *cstate) counts() source.Counts {
 			switch {
 			case p.leader < 0:
 				c.Offline++
-			case len(p.isr) < len(p.replicas):
+			case (source.Partition{Replicas: p.replicas, ISR: p.isr, Adding: p.adding}).UnderReplicated():
 				c.UnderReplicated++
 			}
 			if p.leader >= 0 && tv.minISR > 0 && int32(len(p.isr)) < tv.minISR {

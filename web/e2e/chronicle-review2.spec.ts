@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { beforeCounts } from '../src/lib/justBefore';
-import { topicTab } from './donnees-helpers';
+import { afterAChange, topicTab } from './donnees-helpers';
 import { groupTab } from './conso-helpers';
 
 // Corrections of the second web review of the lot D4a (v33): what an answer says about itself is said where it is read, a failure is not kept
@@ -41,7 +41,7 @@ test('« Just before » says what its answer says of itself: what may arrive, th
 
 test('a retry does not show the failure of the reading before it, and the reading in progress is said', async ({ page }) => {
   await login(page);
-  const before = await theDate(page);
+  const before = await afterAChange(page);
   let n = 0;
   let release: () => void = () => undefined;
   const gate = new Promise<void>((r) => (release = r));
@@ -60,14 +60,15 @@ test('a retry does not show the failure of the reading before it, and the readin
   await expect(page.getByTestId('jb-lane-self')).toBeVisible();
 });
 
-test('the date of « Just before » is kept when the topic goes to Messages and back, and let go when it leaves Activity', async ({ page }) => {
+test('the date of « Just before » goes from Messages to Activity, and is let go when it leaves Activity', async ({ page }) => {
   await login(page);
   await page.goto('/c/chronique/t/payments.orders?tab=messages&before=5');
-  await topicTab(page, 'curves');
-  await expect(page).toHaveURL(/before=5/);
+  await page.getByTestId('topic-tab-activity').click();
+  await expect(page).toHaveURL(/tab=activity.*before=5/);
   const before = await theDate(page);
   await page.goto(`${TAB}&before=${before}`);
-  await topicTab(page, 'curves');
+  await topicTab(page, 'messages');
+  await expect(page).toHaveURL(/tab=messages/);
   await expect(page).not.toHaveURL(/before=/);
 });
 

@@ -1,11 +1,14 @@
 package assistant
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"koncierge/internal/auth"
 )
 
 // The fields added by v33 are given as the route gives them: the cause of a null, the dates of the pass, the history, the lag now.
@@ -81,5 +84,65 @@ func TestStreamsAppChecksSayTheCopiesProposed(t *testing.T) {
 	b, _ := json.Marshal(streamsAppAnswer(x, "demo", "a", url.Values{}, 20, &p))
 	if s := string(b); !strings.Contains(s, `"copies_proposed":2`) || !strings.Contains(s, `"gesture_more_copies_ready":true`) {
 		t.Errorf("%s", s)
+	}
+}
+
+// The instance gone is named with its machine and what it carried; unknown when the history does not give it. A finding
+// keeps its value under the name of what it is.
+func TestStreamsAppSaysWhoLeftAndWhatIsWrong(t *testing.T) {
+	x := &exec{env: Env{Loc: time.UTC}}
+	answer := func(raw string) string {
+		var p streamsAppIn
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(streamsAppAnswer(x, "demo", "a", url.Values{}, 20, &p))
+		return string(b)
+	}
+	const before = `"known":true,"items":[],"before":{"state":"dropped","now":1,"count":2}`
+	s := answer(`{"name":"a","live":true,"findings":[{"code":"behind","level":"bad","step":0,"value":400000}],"instances":{` + before + `,"carried":[{"id":"a-2","host":"","read":3,"rep":1}]}}`)
+	for _, want := range []string{`"client_id":"a-2","address":"unknown"`, `"partitions_of_topics_read":3`, `"oldest_unread_age_s":400,"step":0`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("%s missing: %s", want, s)
+		}
+	}
+	if s := answer(`{"name":"a","live":true,"instances":{` + before + `,"carried":null}}`); !strings.Contains(s, `"gone":"unknown: the history does not give the assignment of before"`) {
+		t.Errorf("%s", s)
+	}
+}
+
+// A delay that is not judged is said so, with its reason: an empty list of findings does not say the application is on time.
+func TestStreamsAppSaysTheDelayIsNotJudged(t *testing.T) {
+	x := &exec{env: Env{Loc: time.UTC}}
+	var p streamsAppIn
+	if err := json.Unmarshal([]byte(`{"name":"a","live":true,"behind_ms":null,"behind_judged":false}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(streamsAppAnswer(x, "demo", "a", url.Values{}, 20, &p))
+	for _, want := range []string{`"oldest_unread_age_s":"unknown: behind is not judged`, `; behind is not judged`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("missing %q in %s", want, b)
+		}
+	}
+}
+
+type streamsAnswer string
+
+func (a streamsAnswer) Call(context.Context, auth.User, string, string, any) (int, []byte, error) {
+	return 200, []byte(a), nil
+}
+
+// A size refused is said with its reason on each store of the list, as on the total.
+func TestStreamsAppsSaysWhyASizeOfAStoreIsUnknown(t *testing.T) {
+	raw := `{"live":true,"items":[{"name":"a","kept_total":null,"kept_total_why":"describe_denied",
+	 "steps":[{"index":0,"stores":[{"name":"s","bytes":null,"copies":2}]}]}]}`
+	x := &exec{c: New(streamsAnswer(raw)), ctx: context.Background(), env: Env{Loc: time.UTC}}
+	got, err := streamsApps(x, args{"cluster": "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(got)
+	if !strings.Contains(string(b), `"bytes":"unknown: the right Describe is missing"`) {
+		t.Errorf("%s", b)
 	}
 }

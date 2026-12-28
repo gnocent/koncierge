@@ -67,7 +67,7 @@ func (c *Cluster) LeaveInstance(name string, k int) error {
 	if g.frozen == nil {
 		g.frozen = map[tpart]bool{}
 	}
-	for _, id := range c.partitionsOfRanks(ranks, g.members, g.topics, g.idle) {
+	for _, id := range c.partitionsOfRanks(ranks, g.members, g.ranged, g.topics, g.idle) {
 		g.frozen[id] = true
 		g.paused = append(g.paused, id)
 	}

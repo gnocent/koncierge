@@ -310,3 +310,18 @@ func TestTheHourOfTheSizesIsNotMadeWithoutASize(t *testing.T) {
 		t.Errorf("t/0: %d (%v), the capture that has a size writes the hour", v, ok)
 	}
 }
+
+// What a broker sends in replication is the rise of the partitions it leads, once a follower.
+func TestTheLeaderServesEachOfItsFollowers(t *testing.T) {
+	c := &Cluster{est: map[int32]*brokerEst{1: newBrokerEst(1), 4: newBrokerEst(4)}}
+	r := &route{leader: []int32{1, 4}, followers: [][]int32{{2, 3}, nil}, perMsg: []float64{10, 10}}
+	c.estimate(r, 0, 100, false)
+	c.estimate(r, 1, 7, false)
+	c.estimate(r, 0, 50, true) // a reading by a group is not replication
+	if got, none := c.est[1].n[estBytesServed], c.est[4].n[estBytesServed]; got != 2000 || none != 0 {
+		t.Errorf("served %v and %v, want 2000 and 0", got, none)
+	}
+	if c.est[1].keys[estBytesServed] != "1|bytes_served" {
+		t.Errorf("key %q", c.est[1].keys[estBytesServed])
+	}
+}

@@ -1,10 +1,8 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { during, login, scenario, tile } from './helpers';
-import { expectSummaryBand } from './communs-band';
-import { domain } from './frame-helpers';
-import { brokerTab, expectMapView, mapView } from './physique-helpers';
+import { during, login, scenario } from './helpers';
+import { domain, showColumns } from './frame-helpers';
 
-// The overview of v28 (lot 2): each broker is a card of health, the overview has its six blocks and its tab of evolution.
+// The overview of the physical domain (0.59): the drawing of the racks and brokers, its table, its column, its band of figures.
 test.use({ viewport: { width: 1500, height: 950 } });
 
 test.beforeEach(async ({ page }) => {
@@ -37,283 +35,283 @@ async function rewriteMap(page: Page, cluster: string, edit: (brokers: Record<st
   });
 }
 
-test('without agents: a half-dial of the disk, the produced and the read estimated (≈) and hatched', async ({ page }) => {
+/** A broker on the drawing (big or small tile), its frame, its line in the table and one cell of it. */
+const tile = (page: Page, id: number) => page.getByTestId(`board-broker-${id}`);
+const frame = (page: Page, id: number) => tile(page, id).locator('rect.frame');
+const tiles = (page: Page) => page.locator('[data-testid^="board-broker-"]');
+const cell = (page: Page, id: number, col: string) => page.getByTestId(`board-row-${id}`).locator(`td[data-col="${col}"]`);
+/** What the column on the right says of the object chosen. */
+const column = (page: Page) => page.getByRole('complementary');
+const READ_ESTIMATED = 'Lu estimé d’après la hausse des positions des consumer groups';
+
+/** The lot of the brokers rewritten by the test: the values and what stands out are judged by the server. */
+async function rewriteLot(page: Page, cluster: string, edit: (brokers: Record<string, any>[]) => void) {
+  await page.route(`**/api/v1/clusters/${cluster}/brokers/lot*`, async (route: Route) => {
+    const res = await route.fetch();
+    const lot = await res.json();
+    if (new URL(route.request().url()).searchParams.get('by') === 'broker') edit([...lot.brokers].sort((a: any, b: any) => a.id - b.id));
+    await route.fulfill({ response: res, json: lot });
+  });
+}
+
+test('without agents: the disk, the leaders and the replicas, no CPU, the produced and the read said estimated', async ({ page }) => {
   // `streams` has no agent and a history of estimates (a counter needs a slice of 5 minutes before it says anything).
   await volumeRead(page, 'streams');
   await page.goto('/c/streams');
-  const t1 = tile(page, 1);
-  await expect(t1).toBeVisible();
-  // One half-dial, the disk: no CPU, no RAM without an agent.
-  await expect(t1.locator('.dl')).toHaveCount(1);
-  await expect(page.getByTestId('dial-disk-1')).toContainText('Disque');
-  // Replicas keep their stacked bar, the figures in words, and the mean of the cluster as a tick.
-  await expect(t1.locator('.seg.leaders')).toHaveCount(1);
-  await expect(t1).toContainText(/\d+ L · \d+ S/);
-  await expect(t1.locator('.rows .g').first().locator('.bar u')).toHaveCount(1);
-  // The produced and the read are estimates (≈), hatched, from the partitions the broker leads.
-  for (const [i, what] of [[1, 'produced'], [2, 'read']] as const) {
-    await expect(page.getByTestId(`tile-${what}-1`)).toContainText('≈');
-    const row = t1.locator('.rows .g').nth(i);
-    await expect(row).toHaveClass(/\bhat\b/);
-    expect(await row.locator('.bar i').first().evaluate((e) => getComputedStyle(e).backgroundImage)).toContain('repeating-linear-gradient');
-  }
-  await page.getByTestId('tile-read-1').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('estimés d’après la hausse des positions');
-  // The cards are the ones of the brokers: all of them, with the same structure.
-  await expect(page.locator('[data-testid^="dial-disk-"]')).toHaveCount(await page.locator('[data-testid^="map-broker-"]').count());
+  await expect(tile(page, 1)).toContainText(/\d+\/\d+/);
+  await expect(tile(page, 1)).toContainText('%');
+  // The cards are the ones of the brokers: all of them.
+  await expect(tiles(page)).toHaveCount(12);
+  await page.goto('/c/streams?as=table');
+  await showColumns(page, 'board-table', 'leaders', 'replicas', 'cpu', 'out', 'disk');
+  await expect(cell(page, 1, 'disk')).toContainText('%');
+  await expect(cell(page, 1, 'leaders')).toHaveText(/\d+/);
+  await expect(cell(page, 1, 'replicas')).toHaveText(/\d+/);
+  // No CPU without an agent.
+  await expect(cell(page, 1, 'cpu')).toHaveText('–');
+  await expect(cell(page, 1, 'in')).toHaveAttribute('aria-description', 'estimé');
+  await expect(cell(page, 1, 'out')).toHaveAttribute('aria-description', READ_ESTIMATED);
 });
 
-test('the disk dial takes its colour from the thresholds of the alert', async ({ page }) => {
-  await rewriteMap(page, 'banc', (brokers) => {
-    const disk = (i: number, used: number) => Object.assign(brokers[i], { disk_total: T, disk_usable: Math.round(T * (1 - used)) });
-    disk(0, 0.5);
-    disk(1, 0.9);
-    disk(2, 0.97);
-    Object.assign(brokers[3], { disk_total: -1, disk_usable: -1 });
+test('the disk takes its colour from the thresholds of the alert', async ({ page }) => {
+  let ids: number[] = [];
+  await rewriteLot(page, 'banc', (brokers) => {
+    ids = brokers.slice(0, 4).map((b) => b.id);
+    [0.5, 0.9, 0.97].forEach((v, i) => (brokers[i].cells.disk = { value: v, estimated: false, uneven: false }));
+    delete brokers[3].cells.disk;
   });
-  await page.goto('/c/banc');
-  const ids = await page.locator('[data-testid^="map-broker-"]').evaluateAll((els) => els.slice(0, 4).map((e) => Number(e.getAttribute('data-testid')!.replace('map-broker-', ''))));
-  await expect(page.getByTestId(`dial-disk-${ids[0]}`)).toHaveAttribute('data-fill', 'ok');
-  await expect(page.getByTestId(`dial-disk-${ids[0]}`)).toContainText('50 %');
-  await expect(page.getByTestId(`dial-disk-${ids[1]}`)).toHaveAttribute('data-fill', 'warn');
-  await expect(page.getByTestId(`dial-disk-${ids[2]}`)).toHaveAttribute('data-fill', 'bad');
-  await expect(page.getByTestId(`dial-disk-${ids[3]}`)).toContainText('—');
-  const colour = (id: number) => page.getByTestId(`dial-disk-${id}`).locator('path:not(.trk)').evaluate((e) => getComputedStyle(e).stroke);
-  const [ok, warn, bad] = await Promise.all([colour(ids[0]), colour(ids[1]), colour(ids[2])]);
-  expect(new Set([ok, warn, bad]).size).toBe(3);
-  // A disk of 90 % is a hot point, a disk of 50 % is not.
-  await expect(tile(page, ids[1])).toHaveAttribute('data-hot', /disk/);
-  await expect(tile(page, ids[0])).toHaveAttribute('data-hot', '');
+  await rewriteMap(page, 'banc', (brokers) => {
+    for (const b of brokers) if (b.id === 4) Object.assign(b, { disk_total: -1, disk_usable: -1 });
+  });
+  await page.goto('/c/banc?by=disk&as=table');
+  await showColumns(page, 'board-table', 'disk');
+  await expect(cell(page, 1, 'disk')).toBeVisible();
+  const [a, b, c, d] = ids;
+  expect(d).toBe(4);
+  await expect(cell(page, a, 'disk')).toContainText('50 %');
+  await expect(cell(page, b, 'disk').locator('span.warn')).toContainText('90 %');
+  await expect(cell(page, c, 'disk').locator('span.bad')).toContainText('97 %');
+  await expect(cell(page, d, 'disk')).toContainText('–');
+  const colour = (id: number) => cell(page, id, 'disk').locator('.meter > span').evaluate((e) => getComputedStyle(e).color);
+  expect(new Set(await Promise.all([colour(a), colour(b), colour(c)])).size).toBe(3);
+  // A disk of 90 % stands out on the drawing, a disk of 50 % does not.
+  await page.goto('/c/banc?by=disk');
+  await expect(frame(page, b)).toHaveClass(/\bhot\b/);
+  await expect(frame(page, c)).toHaveClass(/\bred\b/);
+  await expect(frame(page, a)).not.toHaveClass(/\b(hot|red)\b/);
 });
 
 test('with agents: the produced is exact, the broker whose agent is silent says it and falls back to an estimate', async ({ page }) => {
   await volumeRead(page, 'agents');
-  await page.goto('/c/agents');
-  await expect(page.getByTestId('tile-produced-1')).not.toContainText('≈');
-  await expect(page.getByTestId('tile-produced-1')).toContainText('/s');
-  await expect(tile(page, 1).locator('.rows .g').nth(1)).not.toHaveClass(/\bhat\b/);
-  await expect(page.getByTestId('tile-read-1')).toContainText('/s');
-  // Broker 3: the agent is silent.
-  await expect(page.getByTestId('broker-agent-mute-3')).toContainText('agent muet depuis');
-  // Its produced and its read are estimates (≈), from the partitions it leads: the others are exact.
-  await expect(page.getByTestId('tile-produced-3')).toContainText('≈');
-  await expect(page.getByTestId('tile-read-3')).toContainText('≈');
-  await expect(page.getByTestId('tile-read-1')).not.toContainText('≈');
-  await expect(page.getByTestId('broker-agent-mute-1')).toHaveCount(0);
+  await page.goto('/c/agents?as=table');
+  await showColumns(page, 'board-table', 'out');
+  await expect(cell(page, 3, 'in')).toHaveAttribute('aria-description', 'estimé');
+  await expect(cell(page, 3, 'out')).toHaveAttribute('aria-description', READ_ESTIMATED);
+  for (const col of ['in', 'out']) {
+    await expect(cell(page, 1, col)).toContainText(/\d/);
+    await expect(cell(page, 1, col)).not.toHaveAttribute('aria-description', /estimé/);
+  }
+  // Broker 3: the agent is silent; the column says it and since when.
+  await page.goto('/c/agents?lu=broker:3');
+  await expect(column(page)).toContainText(/agent muet depuis \d\d:\d\d/);
+  await page.goto('/c/agents?lu=broker:1');
+  await expect(column(page)).toContainText('broker 1');
+  await expect(column(page)).not.toContainText('agent muet');
 });
 
-test('a broker that is offline is hatched, says since when, and its gauges are "—"', async ({ page }) => {
+test('a broker that is offline is marked, says since when, and its figures are "–"', async ({ page }) => {
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${during(s)}`);
   for (const id of [5, 6, 7, 8]) {
-    const t5 = tile(page, id);
-    await expect(t5).toHaveAttribute('data-lost', 'true');
-    await expect(t5).toHaveClass(/hatch-lost/);
-    await expect(t5).toContainText(/hors ligne depuis \d\d:\d\d/);
-    await expect(page.getByTestId(`tile-produced-${id}`)).toHaveText('—');
-    await expect(page.getByTestId(`tile-read-${id}`)).toHaveText('—');
-    await expect(page.getByTestId(`dial-disk-${id}`)).toContainText('—');
-    await expect(t5).not.toContainText('perdu');
+    await expect(frame(page, id)).toHaveClass(/\blost\b/);
+    await expect(tile(page, id)).toContainText('absent');
+    await expect(tile(page, id)).toContainText(/depuis \d\d:\d\d/);
+    await expect(tile(page, id)).not.toContainText('perdu');
   }
-  await expect(tile(page, 1)).toHaveAttribute('data-lost', 'false');
-  await expect(tile(page, 1)).not.toContainText('hors ligne');
-  // At a date in the past the estimate of the partitions of a broker is read at that date: ≈ everywhere, for a cluster without agents.
-  await expect(page.getByTestId('tile-produced-1')).toContainText('≈', { timeout: 30_000 });
-  await page.getByTestId('tile-produced-1').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('estimés (messages/s × taille moyenne)');
-  // `demo` reads from the replica of the rack (RackAwareReplicaSelector): no read is given to a leader, and the bubble says why.
-  await expect(page.getByTestId('tile-read-1')).toHaveText('—');
-  await page.getByTestId('tile-read-1').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('RackAwareReplicaSelector');
+  await expect(frame(page, 1)).not.toHaveClass(/\blost\b/);
+  await expect(tile(page, 1)).not.toContainText('absent');
+  await page.goto(`/c/demo?at=${during(s)}&as=table`);
+  await showColumns(page, 'board-table', 'out', 'disk');
+  for (const id of [5, 6, 7, 8]) {
+    await expect(cell(page, id, 'state').locator('[data-state]')).toHaveAttribute('data-state', 'lost');
+    for (const col of ['in', 'out', 'disk']) await expect(cell(page, id, col)).toHaveText('–');
+  }
+  // At a date in the past the estimate of the partitions of a broker is read at that date: estimated, for a cluster without agents.
+  await expect(cell(page, 1, 'in')).toHaveAttribute('aria-description', 'estimé', { timeout: 30_000 });
+  // `demo` reads from the replica of the rack (RackAwareReplicaSelector): no read is given to a leader.
+  await expect(cell(page, 1, 'out')).toHaveText('–');
 });
 
-test('a hot point has its triangle, its words and its amber edge; it is off on a cluster at rest', async ({ page }) => {
-  await rewriteMap(page, 'banc', (brokers) => {
-    brokers[0].leaders *= 2;
-    brokers[0].replicas += brokers[0].leaders / 2;
+test('a hot point has its words and its amber edge; it is off on a broker that does not stand out', async ({ page }) => {
+  let ids: number[] = [];
+  await rewriteLot(page, 'banc', (brokers) => {
+    ids = brokers.map((b) => b.id);
+    for (const b of brokers) for (const m of ['leaders', 'replicas']) if (b.cells[m]) b.cells[m].uneven = false;
+    brokers[0].cells.leaders = { value: brokers[0].cells.leaders.value * 3, estimated: false, uneven: true, out: 'over', times: 3 };
   });
-  await page.goto('/c/banc');
-  const hot = await page.locator('[data-testid^="map-broker-"]').first().getAttribute('data-testid');
-  const id = Number(hot!.replace('map-broker-', ''));
-  await expect(tile(page, id)).toHaveAttribute('data-hot', /leaders/);
-  await expect(page.getByTestId(`broker-hot-${id}`)).toContainText(/point chaud : .*leaders/);
-  await expect(tile(page, id).locator('.hotl img, .hotl svg')).toHaveCount(1);
-  const edge = (n: number) => tile(page, n).evaluate((e) => getComputedStyle(e).borderTopColor);
-  const other = Number((await page.locator('[data-testid^="map-broker-"]').nth(5).getAttribute('data-testid'))!.replace('map-broker-', ''));
-  await expect(tile(page, other)).not.toHaveAttribute('data-hot', /leaders/);
+  await page.goto('/c/banc?by=leaders');
+  await expect(tile(page, 1)).toBeVisible();
+  const [id, other] = [ids[0], ids[5]];
+  await expect(tile(page, id)).toContainText('3 × les leaders');
+  await expect(frame(page, id)).toHaveClass(/\bhot\b/);
+  await expect(frame(page, other)).not.toHaveClass(/\bhot\b/);
+  const edge = (n: number) => frame(page, n).evaluate((e) => getComputedStyle(e).stroke);
   expect(await edge(id)).not.toBe(await edge(other));
 });
 
-test('a figure that stands out on a cluster at rest is no hot point: the mean must reach 1', async ({ page }) => {
-  await rewriteMap(page, 'banc', (brokers) => {
-    for (const b of brokers) Object.assign(b, { leaders: 0, followers: 0, replicas: 0, out_of_isr: 0, adding: 0 });
-    brokers[0].leaders = 5;
+test('a figure that stands out on a cluster at rest is no hot point: the screen judges nothing the server has not', async ({ page }) => {
+  // The floor of the server (a median of 1 at least) is the one that says `uneven`: see TestBrokerLots.
+  await rewriteLot(page, 'banc', (brokers) => {
+    for (const b of brokers) for (const m of ['leaders', 'replicas']) b.cells[m] = { value: b.id === 1 ? 5 : 0, estimated: false, uneven: false, ...(b.id === 1 ? { out: 'over' } : {}) };
   });
-  await page.goto('/c/banc');
+  await page.goto('/c/banc?by=leaders');
   await expect(tile(page, 1)).toBeVisible();
-  const hot = await page.locator('[data-testid^="map-broker-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-hot') ?? ''));
-  expect(hot.filter((h) => /leaders|replicas/.test(h))).toEqual([]);
+  await expect(page.locator('[data-testid^="board-broker-"] rect.frame.hot')).toHaveCount(0);
 });
 
-test('a compact card (17 to 64 brokers): the number and four micro-bars, the values in the tooltip, a bolt without words', async ({ page }) => {
+test('a small tile (36 brokers): the number and its measure, the values in the column, no words', async ({ page }) => {
   test.setTimeout(90_000);
   // `large` has 36 brokers.
   await page.goto('/c/large');
-  await expect(page.locator('[data-testid^="map-broker-"]')).toHaveCount(36, { timeout: 40_000 });
-  const t1 = tile(page, 1);
-  await expect(t1).toHaveClass(/compact/);
-  await expect(t1.locator('.mb')).toHaveCount(4);
-  await expect(t1.locator('.dl')).toHaveCount(0);
-  await expect(t1.locator('.bolt-label')).toHaveCount(0);
-  await expect(page.getByTestId('sim-broker-1')).toBeVisible();
-  expect(await t1.evaluate((e) => e.getBoundingClientRect().width)).toBeLessThan(190);
-  // The key of the four micro-bars is in the legend, which says exact or estimated as the cluster is.
-  await expect(page.getByTestId('map-legend-micro')).toContainText('réplicas, disque, produit, lu');
-  await t1.locator('a.body').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('Broker 1 sur');
-  await expect(page.locator('#tip-bubble')).toContainText('Produit');
+  await expect(tiles(page)).toHaveCount(36, { timeout: 40_000 });
+  await expect(tile(page, 1).locator('text').first()).toHaveText('1');
+  await expect(tile(page, 1)).not.toContainText('du débit');
+  expect((await frame(page, 1).boundingBox())!.width).toBeLessThan(190);
+  // The legend stands under the drawing, in its card.
+  await expect(page.getByTestId('board-card')).toContainText(/écrit par s|écrit, sur/);
+  await tile(page, 2).click();
+  await expect(column(page)).toContainText('broker 2');
+  await expect(column(page)).toContainText('Écrit, lu / s');
+  await expect(column(page)).toContainText('Leaders / réplicas');
+  await expect(column(page)).toContainText('Disque');
 });
 
-test('at 1920 px the full card shows its « Si ça tombe » in words, and the legend is that of the mock-up', async ({ page }) => {
+test('at 1920 px the full tile says its share, its stop is said in words, and the legend is that of the mock-up', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/c/banc');
-  await expect(tile(page, 1)).toHaveClass(/full/);
-  for (const id of [1, 5, 12]) await expect(tile(page, id).locator('.bolt-label')).toBeVisible();
-  const legend = page.getByTestId('map-legend');
-  await expect(legend).toContainText('pleine = le broker le plus chargé');
-  await expect(legend).toContainText('barre plus soutenue, liseré ambre');
-  await expect(page.getByTestId('map-legend-estimated')).toBeVisible();
-  await expect(page.getByTestId('map-legend-exact')).toHaveCount(0);
-  await expect(page.getByTestId('map-legend-micro')).toHaveCount(0);
-  await page.goto('/c/agents');
-  await expect(page.getByTestId('map-legend-exact')).toContainText('valeurs exactes (agents)');
-  await expect(page.getByTestId('map-legend-estimated')).toHaveCount(0);
+  await expect(tile(page, 1)).toContainText('broker 1');
+  const plan = page.getByTestId('board-card');
+  for (const word of ['écrit, sur 24 h', 'lu, sur 24 h', '≥ 2 × ses voisins', 'leaders / réplicas', 'processeur', 'contrôleur']) await expect(plan).toContainText(word);
+  await page.goto('/c/banc?as=table');
+  for (const id of [1, 5, 12]) await expect(cell(page, id, 'loss')).toHaveText(/\S{3,}/);
+  await page.goto('/c/banc?lu=broker:1');
+  await expect(column(page)).toContainText('S’il s’arrête');
+  // With agents the figures are exact.
+  await page.goto('/c/agents?as=table');
+  await expect(cell(page, 1, 'in')).toContainText(/\d/);
+  await expect(cell(page, 1, 'in')).not.toHaveAttribute('aria-description', 'estimé');
 });
 
-test('the legend tells the card, and says when there is no agent for CPU and RAM', async ({ page }) => {
+test('the legend tells the drawing, and the axis of the load says when there is no agent', async ({ page }) => {
   await page.goto('/c/banc');
-  const legend = page.getByTestId('map-legend');
-  await expect(legend).toContainText('repère = moyenne du cluster');
-  await expect(legend).toContainText('pleine = le broker le plus chargé');
-  await expect(legend).toContainText('estimé sans agent');
-  await expect(legend).toContainText('point chaud');
-  await expect(legend).toContainText('contrôleur actif');
-  await expect(legend).toContainText('CPU et RAM : pas d’agents sur ce cluster');
-  await expect(legend).not.toContainText('occupé à moins de');
+  const plan = page.getByTestId('board-card');
+  await expect(plan).toContainText('≥ 2 × ses voisins');
+  await expect(plan).toContainText('contrôleur');
+  await expect(page.getByRole('button', { name: /Charge.*Aucun agent ne le mesure/ })).toBeDisabled();
+  await expect(plan).not.toContainText('occupé à moins de');
   await page.goto('/c/agents');
-  await expect(page.getByTestId('map-legend')).toBeVisible();
-  await expect(page.getByTestId('map-legend-noagents')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Charge/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /Aucun agent ne le mesure/ })).toHaveCount(0);
 });
 
 test('the racks and the hosts are named by their kind and their picture; the selector of what the map shows is gone', async ({ page }) => {
   await page.goto('/c/banc');
-  const rack = page.locator('[data-testid^="map-rack-"] > header a.name').first();
-  await expect(rack).toContainText('Rack');
-  await expect(rack.locator('[data-icon="rack"]')).toHaveCount(1);
-  const host = page.locator('[data-testid^="map-machine-"] > header a.name').first();
-  await expect(host).toContainText('Host');
-  await expect(host.locator('[data-icon="host"]')).toHaveCount(1);
-  await expect(tile(page, 1).locator('[data-icon="broker"]')).toHaveCount(1);
+  const rack = page.getByTestId('board-rack-dc-a');
+  await expect(rack).toContainText('rack dc-a');
+  await expect(rack).toContainText('kafka-a');
+  const picto = (nth: number) => rack.locator('svg.picto').nth(nth).innerHTML();
+  // The picture of the rack, then that of the host, then that of the broker: three different drawings.
+  expect(new Set([await picto(0), await picto(1), await tile(page, 1).locator('svg.picto').first().innerHTML()]).size).toBe(3);
   await expect(page.getByTestId('map-show')).toHaveCount(0);
   await expect(page.getByTestId('brokers-volume')).toHaveCount(0);
-  // The brain and the diamond of the controller leader, on one card only.
-  await expect(page.locator('[data-testid^="broker-brain-"]')).toHaveCount(1);
+  // The controller leader, on one tile only (the voters are faded).
+  await expect(page.locator('[data-testid^="board-broker-"] g:not(.voter)[aria-description="contrôleur"]')).toHaveCount(1);
 });
 
-test('the bar of the view chooses the map or the evolution in the address, and nothing is on two lines at 1280 px', async ({ page }) => {
+test('the views choose the drawing, the time or the table in the address, and nothing is on two lines at 1280 px', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/c/banc');
-  await expectMapView(page, 'map');
-  await expect(page.getByTestId('cluster-map')).toBeVisible();
-  // Each line holds on one line: what it holds is level, and the bar is as high as one button.
-  const oneLine = async (selector: string) => {
-    const levels = await page.locator(selector).evaluateAll((els) =>
-      els.map((e) => {
-        const tops = [...e.children].filter((c) => (c as HTMLElement).offsetParent !== null).map((c) => c.getBoundingClientRect()).map((r) => r.top + r.height / 2);
-        return Math.max(...tops) - Math.min(...tops);
-      }),
-    );
-    expect(levels.length, selector).toBeGreaterThan(0);
-    for (const l of levels) expect(l, `${selector} on one line`).toBeLessThan(10);
-  };
-  await oneLine('[data-testid^="map-rack-"] > header');
-  await oneLine('[data-testid^="map-machine-"] > header');
-  await oneLine('[data-testid^="map-broker-"] .bh');
-  await oneLine('[data-testid="viewbar"]');
-  await expect(page.getByTestId('viewbar')).not.toContainText('brokers ·');
-
-  await mapView(page, 'evolution');
-  await expect(page).toHaveURL(/[?&]map=evolution/);
-  await expectMapView(page, 'evolution');
-  await expect(page.getByTestId('cluster-map')).toHaveCount(0);
-  await mapView(page, 'map');
-  await expect(page).not.toHaveURL(/map=/);
-  await expect(page.getByTestId('cluster-map')).toBeVisible();
-  // Zoomed on a rack, the choice is not there and the map keeps its cards.
-  await page.locator('[data-testid^="map-rack-"] > header a.name').first().click();
-  await expect(page.getByTestId('map-view')).toHaveCount(0);
-  await expect(page.getByTestId('cluster-map')).toBeVisible();
+  await expect(page.getByTestId('board-view-drawing')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('board-plan')).toBeVisible();
+  // The line of the choices holds on one line.
+  const middles = await page.getByTestId('board-line').evaluate((e) =>
+    [...e.children].filter((c) => (c as HTMLElement).offsetParent !== null).map((c) => c.getBoundingClientRect()).map((r) => r.top + r.height / 2),
+  );
+  expect(middles.length).toBeGreaterThan(1);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(10);
+  await page.getByTestId('board-view-time').click();
+  await expect(page).toHaveURL(/[?&]as=time/);
+  await expect(page.getByTestId('board-plan')).toHaveCount(0);
+  await page.getByTestId('board-view-table').click();
+  await expect(page).toHaveURL(/[?&]as=table/);
+  await expect(page.getByTestId('board-table')).toBeVisible();
+  await page.getByTestId('board-view-drawing').click();
+  await expect(page).not.toHaveURL(/[?&]as=/);
+  await expect(page.getByTestId('board-plan')).toBeVisible();
+  // On a rack, the drawing keeps its tiles, those of the rack alone.
+  await page.goto('/c/banc/rack/dc-a');
+  await expect(page.getByTestId('board-plan')).toBeVisible();
+  await expect(tiles(page)).toHaveCount(4);
+  await expect(page.getByTestId('board-view-time')).toHaveCount(0);
 });
 
-test('the six blocks: tiles of 150 px at least, one or two even rows at 1280 px above the bar, and neither the band nor the map overflows', async ({ page }) => {
-  await page.goto('/c/banc');
-  await expect(page.getByTestId('summary-brokers')).toContainText('12 en ligne');
-  // Criterion 6 of the plan 0.42: a tile keeps 150 px at 1280 px, beyond that the band makes two even rows (checked by expectSummaryBand).
-  await expectSummaryBand(page);
-  const labels = await page.getByTestId('summary-band').locator('.name').allTextContents();
-  expect(labels).toEqual(['Brokers', 'Topics', 'Consommateurs', 'Produit', 'Lu', 'Stockage']);
-  await expect(page.getByTestId('summary-brokers-detail')).toContainText('contrôleur :');
+test('the band: the verdict and five figures in order, on one line at 1280 px, and neither the band nor the drawing overflows', async ({ page }) => {
+  await volumeRead(page, 'streams');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/c/streams');
+  const band = page.getByTestId('summary-band');
+  await expect(page.getByTestId('summary-band-verdict')).toContainText('12 brokers en ligne');
+  const ids = await band.locator(':scope > [data-testid^="summary-"]:not([data-testid="summary-band-verdict"])').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+  expect(ids).toEqual(['summary-topics', 'summary-groups', 'summary-produced', 'summary-read', 'summary-storage']);
   await expect(page.getByTestId('summary-topics')).toContainText('partitions');
   await expect(page.getByTestId('summary-topics')).toContainText('topics');
   await expect(page.getByTestId('summary-groups')).toContainText('consumer groups');
   await expect(page.getByTestId('summary-produced')).toContainText('msg/s');
-  await expect(page.getByTestId('summary-read')).toContainText('msg/s');
-  // Produced and read carry no deviation chip and no "≈" for the read.
-  await expect(page.getByTestId('summary-read-detail')).not.toContainText('≈');
+  await expect(page.getByTestId('summary-read')).not.toContainText('≈');
   await expect(page.getByTestId('summary-storage')).toContainText('sur');
-  await expect(page.getByTestId('summary-storage-detail')).toContainText('le plus plein : broker');
-  // Nothing sticks out: the page, the band in the column, the cards in their machines.
+  const boxes = await band.locator(':scope > *').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: r.top, left: r.left, right: r.right })));
+  expect(boxes).toHaveLength(6);
+  for (const [i, b] of boxes.entries()) {
+    expect(Math.abs(b.top - boxes[0].top), `block ${i} on the line`).toBeLessThan(10);
+    if (i) expect(b.left, `block ${i} on the right of the previous one`).toBeGreaterThanOrEqual(boxes[i - 1].right - 1);
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const out = await page.evaluate(() => {
-    const bad: string[] = [];
-    const inside = (child: Element, parent: Element, what: string) => {
-      const [c, p] = [child.getBoundingClientRect(), parent.getBoundingClientRect()];
-      if (c.right > p.right + 1 || c.left < p.left - 1) bad.push(what);
-    };
-    const band = document.querySelector('[data-testid="summary-band"]')!;
-    for (const b of band.children) inside(b, band, 'a block out of the band');
-    for (const m of document.querySelectorAll('[data-testid^="map-machine-"]'))
-      for (const c of m.querySelectorAll('[data-testid^="map-broker-"]')) inside(c, m, `a card out of ${m.getAttribute('data-testid')}`);
-    const map = document.querySelector('[data-testid="cluster-map"]')!;
-    if (map.scrollWidth > map.clientWidth + 1) bad.push('the map scrolls');
-    return bad;
-  });
-  expect(out).toEqual([]);
+  const plan = (await page.getByTestId('board-plan').boundingBox())!;
+  const card = (await page.getByTestId('board-card').boundingBox())!;
+  expect(plan.x + plan.width).toBeLessThanOrEqual(card.x + card.width + 1);
+  for (const r of await tiles(page).locator('rect.frame').all()) {
+    const b = (await r.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(plan.x + plan.width + 1);
+  }
 });
 
-test('the brokers block names those that are offline, and the version of Kafka comes with the features', async ({ page }) => {
+test('the verdict names the brokers that are offline, and the version of Kafka comes with the features', async ({ page }) => {
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${during(s)}`);
-  await expect(page.getByTestId('summary-brokers')).toContainText('8 en ligne');
-  await expect(page.getByTestId('summary-brokers-detail')).toContainText('4 hors ligne : brokers 5, 6, 7, 8');
-  // The version of Kafka is not read at a past date: the bubble says it.
-  await expect(page.getByTestId('summary-brokers-detail')).not.toContainText('Kafka ');
-  await page.getByTestId('summary-brokers').locator('.fig').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('Version de Kafka : non lue');
-  await page.goto('/c/kafka4');
-  await expect(page.getByTestId('summary-brokers-detail')).toContainText('Kafka 4.4', { timeout: 30_000 });
-  await page.goto('/c/kafka4/versions');
+  await expect(page.getByTestId('summary-band-verdict')).toContainText('Brokers 5, 6, 7 et 8 absents');
+  await expect(tiles(page)).toHaveCount(12);
+  await expect(page.locator('[data-testid^="board-broker-"] rect.frame.lost')).toHaveCount(4);
+  // The features stand behind the lock of the gate of the versions.
+  const levels = page.getByTestId('versions-levels');
+  const open = async (address: string) => {
+    await page.goto(address);
+    await page.getByTestId('versions-features').click();
+  };
+  await open('/c/kafka4/versions');
   // The panel of the features: the order of the mock-up, and the quorum said whether the broker gives it or not.
-  const names = await page.locator('[data-testid^="feature-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.slice('feature-'.length)));
-  expect(names.slice(0, 2)).toEqual(['metadata.version', 'kraft.version']);
-  expect(names.indexOf('group.version')).toBeLessThan(names.indexOf('share.version'));
-  await expect(page.getByTestId('feature-kraft.version').locator('.badge')).toHaveText('0');
-  await expect(page.getByTestId('feature-kraft.version')).toContainText('quorum statique');
-  // A date in the past does not read them, and says why in the bubble.
-  await page.goto(`/c/demo/versions?at=${during(s)}`);
-  await expect(page.getByTestId('features-unread')).toHaveAttribute('aria-description', 'Les features ne sont pas conservées dans l’historique : elles se lisent en direct seulement.');
-  await page.goto('/c/banc/versions');
-  await expect(page.getByTestId('features-unread')).toHaveAttribute('aria-description', 'Aucun broker n’a répondu à la demande de features.');
+  await expect(levels.locator('dt').first()).toContainText('metadata.version');
+  await expect(levels.locator('dt').nth(1)).toContainText('kraft.version');
+  const names = await levels.locator('dt').allTextContents();
+  const place = (name: string) => names.findIndex((n) => n.startsWith(name));
+  expect(place('group.version')).toBeGreaterThan(-1);
+  expect(place('group.version')).toBeLessThan(place('share.version'));
+  await expect(levels.locator('dd').nth(1)).toHaveText('0');
+  await expect(levels.locator('dt').nth(1)).toContainText('quorum statique');
+  // A date in the past does not read them, and says why.
+  await open(`/c/demo/versions?at=${during(s)}`);
+  await expect(levels).toContainText('Les features ne sont pas conservées dans l’historique : elles se lisent en direct seulement.');
+  await open('/c/banc/versions');
+  await expect(levels).toContainText('Aucun broker n’a répondu à la demande de features.');
 });
 
 // The same count on the v34 frame: on the domain Exploitation, then on the entry Alertes once the domain is open.
@@ -345,7 +343,7 @@ test.describe('the alerts under way', () => {
   });
 });
 
-test('with agents: three half-dials, the CPU of the broker and the memory of its machine, "—" where an agent says nothing', async ({ page }) => {
+test('with agents: the CPU of the broker, that of its machine where its agent says none, and the memory of its machine', async ({ page }) => {
   await volumeRead(page, 'agents');
   const to = Date.now();
   await expect
@@ -357,140 +355,83 @@ test('with agents: three half-dials, the CPU of the broker and the memory of its
       { timeout: 90_000, intervals: [1000] },
     )
     .not.toBeNull();
-  await page.goto('/c/agents');
-  for (const id of [1, 2, 3]) await expect(tile(page, id).locator('.dl')).toHaveCount(3);
-  await expect(page.getByTestId('dial-disk-1')).toContainText('Disque');
-  await expect(page.getByTestId('dial-cpu-1')).toContainText('CPU');
-  await expect(page.getByTestId('dial-ram-1')).toContainText('RAM');
-  await expect(page.getByTestId('dial-cpu-1')).toContainText('%');
-  await expect(page.getByTestId('dial-ram-1')).toContainText('%');
-  // Broker 2 exports no CPU, the agent of broker 3 is silent, the node_exporter of kafka-c is silent.
-  await expect(page.getByTestId('dial-cpu-2')).toContainText('—');
-  await expect(page.getByTestId('dial-cpu-3')).toContainText('—');
-  for (const id of [9, 10, 11, 12]) await expect(page.getByTestId(`dial-ram-${id}`)).toContainText('—');
-  await page.getByTestId('dial-ram-9').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('pas de mesure de la machine kafka-c');
-  await page.getByTestId('dial-cpu-1').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('le pic des 15 dernières minutes');
-  // A dial is coloured by its level; no CPU dial without agents.
-  await expect(page.getByTestId('dial-cpu-1')).toHaveAttribute('data-fill', /ok|warn|bad/);
-  await page.goto('/c/banc');
-  await expect(tile(page, 1)).toBeVisible();
-  await expect(page.locator('[data-testid^="dial-cpu-"]')).toHaveCount(0);
-  await expect(page.locator('[data-testid^="dial-ram-"]')).toHaveCount(0);
+  await page.goto('/c/agents?by=load');
+  await expect(tile(page, 1)).toContainText(/\d %/);
+  await expect(tile(page, 1)).toContainText(/mémoire \d+ %/);
+  // The peak of the period.
+  await expect(tile(page, 1)).toContainText(/pic \d+ % en 24 h/);
+  await page.goto('/c/agents?by=load&as=table');
+  await showColumns(page, 'board-table', 'cpu');
+  await expect(cell(page, 1, 'cpu')).toContainText('%');
+  // Broker 2 exports no CPU and the agent of broker 3 is silent: both show that of their machine, kafka-a, the same figure.
+  // The node_exporter of kafka-c is silent: its memory is not known.
+  await expect(cell(page, 2, 'cpu')).toContainText('%');
+  await expect(cell(page, 3, 'cpu')).toHaveText(((await cell(page, 2, 'cpu').textContent()) ?? '').trim());
+  await page.goto('/c/agents?lu=machine:kafka-c');
+  await expect(column(page)).toContainText(/Mémoire\s*–/);
+  await page.goto('/c/agents?lu=machine:kafka-a');
+  await expect(column(page)).toContainText(/Mémoire\s*\d+\s%/);
+  // No CPU without agents.
+  await page.goto('/c/banc?as=table');
+  await showColumns(page, 'board-table', 'cpu');
+  await expect(cell(page, 1, 'cpu')).toHaveText('–');
 });
 
-test('a CPU or a RAM of 85 % is a hot point', async ({ page }) => {
+test('a CPU of 85 % is a hot point', async ({ page }) => {
+  // The reading of the server comes before the grid: both say the same CPU.
+  await rewriteLot(page, 'agents', (brokers) => brokers.forEach((b, i) => (b.cells.cpu = { value: i === 0 ? 0.91 : 0.2, estimated: false, uneven: false })));
   await page.route('**/api/v1/clusters/agents/grid*', async (route: Route) => {
     const url = new URL(route.request().url());
     const res = await route.fetch();
     const g = await res.json();
-    if (url.searchParams.get('kind') === 'broker_metric') for (const r of g.rows ?? []) r.cells = [r.key.startsWith('1|') ? 0.91 : 0.2];
-    else for (const r of g.rows ?? []) r.cells = [r.key.startsWith('kafka-a|') ? 0.5 : 0.3];
+    const metric = url.searchParams.get('kind') === 'broker_metric';
+    for (const r of g.rows ?? []) {
+      delete r.now;
+      r.cells = [metric ? (r.key.startsWith('1|') ? 0.91 : 0.2) : r.key.startsWith('kafka-a|') ? 0.5 : 0.3];
+    }
     await route.fulfill({ response: res, json: g });
   });
-  await page.goto('/c/agents');
-  await expect(page.getByTestId('dial-cpu-1')).toHaveAttribute('data-fill', 'bad');
-  await expect(tile(page, 1)).toHaveAttribute('data-hot', /cpu/);
-  await expect(page.getByTestId('broker-hot-1')).toContainText('CPU');
-  await expect(page.getByTestId('dial-ram-1')).toHaveAttribute('data-fill', 'ok');
-  await expect(tile(page, 4)).not.toHaveAttribute('data-hot', /cpu/);
+  await page.goto('/c/agents?by=load');
+  await expect(frame(page, 1)).toHaveClass(/\bhot\b/);
+  await expect(tile(page, 1)).toContainText('91 %');
+  await expect(tile(page, 1).locator('text.bad', { hasText: 'à bout de souffle' })).toBeVisible();
+  await expect(frame(page, 4)).not.toHaveClass(/\b(hot|red)\b/);
 });
 
-/** Moves over the canvas of the replicas until a tile answers with its bubble. */
-async function hoverATile(page: Page) {
-  const box = (await page.getByTestId('replica-canvas').boundingBox())!;
-  await expect
-    .poll(
-      async () => {
-        for (let y = 24; y < Math.min(box.height, 160); y += 7)
-          for (let x = 6; x < Math.min(box.width, 300); x += 7) {
-            await page.mouse.move(box.x + x, box.y + y);
-            if (await page.getByTestId('replica-tip').isVisible()) return true;
-          }
-        return false;
-      },
-      { timeout: 20_000 },
-    )
-    .toBe(true);
-}
-
-test('the page of a broker with agents: the throughput, the CPU and the RAM in its strip, each with a bubble', async ({ page }) => {
+test('the page of a broker with agents: the throughput, exact or estimated, each with a bubble', async ({ page }) => {
   await volumeRead(page, 'agents');
   await page.goto('/c/agents/b/1');
-  // The leaders are a line of the Balance tile of the band (the first tile is now the Load).
-  await expect(page.getByTestId('broker-leaders')).toContainText('leaders');
-  await expect(page.getByTestId('broker-produced')).toContainText('/s');
-  await expect(page.getByTestId('broker-produced')).not.toContainText('≈');
-  await expect(page.getByTestId('broker-read')).toContainText('/s');
-  await page.getByTestId('broker-produced').hover();
+  const head = page.getByTestId('broker-description-top');
+  const traffic = page.getByTestId('broker-description-traffic');
+  await expect(head).toContainText(/leaders|dirigées|menées/);
+  await expect(traffic.locator('b')).toContainText('/s');
+  await expect(traffic.locator('b')).not.toContainText('≈');
+  await expect(traffic).toContainText(/lus/);
+  await traffic.hover();
   await expect(page.locator('#tip-bubble')).toContainText('Valeur exacte, mesurée par un agent');
-  await expect(page.locator('#tip-bubble')).toContainText('Moyenne du cluster');
-  await expect(page.locator('#tip-bubble')).toContainText('À la date : Maintenant');
   // The broker whose agent is silent says why, and falls back to an estimate for what it takes in.
   await page.goto('/c/agents/b/3');
-  await expect(page.getByTestId('broker-produced')).toContainText('≈');
-  await expect(page.getByTestId('broker-read')).toContainText('≈');
-  await page.getByTestId('broker-read').hover();
+  await expect(traffic.locator('b')).toContainText('≈');
+  await expect(traffic).toContainText(/≈[^≈]*lus/);
+  await traffic.hover();
   await expect(page.locator('#tip-bubble')).toContainText('Valeur estimée : la hausse des positions');
-  // The CPU and the RAM of the process head the Santé pane.
-  await page.goto('/c/agents/b/1?tab=health');
-  await expect(page.getByTestId('broker-cpu')).toContainText('%', { timeout: 30_000 });
-  await expect(page.getByTestId('broker-ram')).toContainText('%');
+  // The CPU of the process and the memory of its machine, in the Health pane.
+  await page.goto('/c/agents/b/1?tab=health&lu=cpu');
+  await expect(page.getByTestId('broker-health-side')).toContainText(/Processeur du broker\s*\d+\s%/, { timeout: 30_000 });
+  await expect(page.getByTestId('broker-health-side')).toContainText(/Mémoire de la machine\s*\d+\s%/);
 });
 
-test('the page of a broker without agents: the produced is an estimate, no CPU, and a tile says the rate of its partition', async ({ page }) => {
+test('the page of a broker without agents: the produced is an estimate, and Health has no CPU and no RAM', async ({ page }) => {
   await volumeRead(page, 'streams');
   await page.goto('/c/streams/b/1');
-  await expect(page.getByTestId('broker-produced')).toContainText('≈', { timeout: 30_000 });
-  await page.getByTestId('broker-produced').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('Valeur estimée');
-  await expect(page.getByTestId('broker-read')).toContainText('≈');
-  await page.getByTestId('broker-read').hover();
+  const traffic = page.getByTestId('broker-description-traffic');
+  await expect(traffic.locator('b')).toContainText('≈', { timeout: 30_000 });
+  await expect(traffic).toContainText(/≈[^≈]*lus/);
+  await traffic.hover();
+  await expect(page.locator('#tip-bubble')).toContainText('Valeur estimée : messages/s');
   await expect(page.locator('#tip-bubble')).toContainText('Valeur estimée : la hausse des positions');
-  await brokerTab(page, 'health');
-  await expect(page.getByTestId('broker-curves')).toBeVisible();
-  await expect(page.getByTestId('broker-cpu')).toHaveCount(0);
-  await expect(page.getByTestId('broker-ram')).toHaveCount(0);
-  await brokerTab(page, 'replicas');
-  // A tile: the topic, the partition, the role, the rate in msg/s, and the way to the topic with the picture of the topics.
-  await expect(page.getByTestId('replica-canvas')).toBeVisible();
-  // A tile that is large enough carries the number of its partition (the bubble below is for the others as well).
-  await expect(page.getByTestId('replica-canvas')).not.toHaveAttribute('data-numbered', '0');
-  await hoverATile(page);
-  const tipBox = page.getByTestId('replica-tip');
-  await expect(tipBox).toContainText('Partition');
-  await expect(tipBox).toContainText('msg/s produits');
-  await expect(tipBox.getByTestId('replica-tip-picto')).toHaveAttribute('data-icon', 'cylinder');
-  await expect(tipBox.getByTestId('replica-tip-go')).toContainText('↗');
-});
-
-test('a tile too small for its number does not carry it, a tile that is large enough does', async ({ page }) => {
-  // A number that does not fit in its tile (six digits in a tile of 14 px) is not written, the others are.
-  await page.route('**/api/v1/clusters/banc/brokers/1*', async (route: Route) => {
-    const res = await route.fetch();
-    const b = await res.json();
-    b.items[0].partition = 123456;
-    await route.fulfill({ response: res, json: b });
-  });
-  await page.goto('/c/banc/b/1?tab=replicas');
-  const canvas = page.getByTestId('replica-canvas');
-  await expect(canvas).toBeVisible();
-  await expect(canvas).not.toHaveAttribute('data-numbered', '0');
-  const [tiles, numbered] = [Number(await canvas.getAttribute('data-tiles')), Number(await canvas.getAttribute('data-numbered'))];
-  expect(numbered).toBe(tiles - 1);
-});
-
-test('thousands of replicas make tiles of less than 14 px: no number', async ({ page }) => {
-  await page.route('**/api/v1/clusters/banc/brokers/1*', async (route: Route) => {
-    const res = await route.fetch();
-    const b = await res.json();
-    const base = b.items as { topic: string; partition: number }[];
-    b.items = Array.from({ length: 4000 }, (_, i) => ({ ...base[i % base.length], partition: i }));
-    await route.fulfill({ response: res, json: b });
-  });
-  await page.goto('/c/banc/b/1?tab=replicas');
-  const canvas = page.getByTestId('replica-canvas');
-  await expect(canvas).toHaveAttribute('data-tiles', '4000');
-  await expect(canvas).toHaveAttribute('data-numbered', '0');
+  // Without an agent the processor and the memory are unknown, never a figure.
+  await page.goto('/c/streams/b/1?tab=health&lu=cpu');
+  await expect(page.getByTestId('broker-health-side')).toContainText(/Processeur du broker\s*inconnu/);
+  await expect(page.getByTestId('broker-health-side')).toContainText(/Mémoire de la machine\s*inconnu/);
 });

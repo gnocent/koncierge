@@ -44,6 +44,8 @@ type Before struct {
 	// DropFrom and DropTo bracket the drop between two readings; both 0 when the date is unknown (a reading is
 	// missing or unknown between the run and the lower count).
 	DropFrom, DropTo int64
+	// SeenSince: instances above the count now were seen again after the drop, which then does not date the present count.
+	SeenSince bool
 	// HoleMs is the length of the hole between the run before and the lower count when the date is unknown for lack of readings.
 	HoleMs int64
 	// Red: a drop under 7 days old, or an application without any instance. Older drops say the same sentence, neutral.
@@ -135,7 +137,7 @@ func BeforeOf(iv []Interval, now int64) Before {
 				best = l
 			}
 		}
-		b.Count = best.count
+		b.Count, b.SeenSince = best.count, k < len(periods)-1
 		// the drop is the first passage to the count now or under that follows the period
 		last, next := known[q.end], known[q.end+1]
 		if next.From-last.To <= gapMs {

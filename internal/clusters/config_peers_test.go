@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -50,7 +51,7 @@ func TestConfigGapsRouteFromTheViewWithoutACall(t *testing.T) {
 		t.Fatalf("status %d", status)
 	}
 	topo := r.c.coll.Latest().Topology
-	if want := diag.ComparePeers(topo.Brokers, topo.At); fmt.Sprint(live.ConfigPeers) != fmt.Sprint(want) || !live.Live || live.At != topo.At {
+	if want := diag.ComparePeers(topo.Brokers, topo.At); peersJSON(t, live.ConfigPeers) != peersJSON(t, want) || !live.Live || live.At != topo.At {
 		t.Fatalf("answer %+v, want the comparison of the view %+v", live, want)
 	}
 	g := gapOf(live, "num.partitions")
@@ -90,4 +91,14 @@ func TestConfigGapsRouteRoles(t *testing.T) {
 	if status, _ := alice.do("GET", "/api/v1/clusters/c/brokers/config-gaps", nil); status != 403 && status != 404 {
 		t.Errorf("no right: %d", status)
 	}
+}
+
+// peersJSON compares two comparisons by what they say: their optional fields are pointers.
+func peersJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

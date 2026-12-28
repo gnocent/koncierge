@@ -27,3 +27,22 @@ func TestSchemaRegistryHistorySettings(t *testing.T) {
 		}
 	}
 }
+
+// sim_subjects asks the simulated registry for more subjects; it wants the history that dates them.
+func TestSchemaRegistrySimSubjects(t *testing.T) {
+	parse := func(settings string) (*Config, error) {
+		return Parse([]byte("clusters:\n  - id: a\n    sim: small\n    schema_registry: {" + settings + "}\n"))
+	}
+	cfg, err := parse("sim: true, sim_history: true, sim_subjects: 20")
+	if err != nil || cfg.Clusters[0].SchemaRegistry.SimSubjects != 20 {
+		t.Fatalf("%v", err)
+	}
+	for settings, want := range map[string]string{
+		"sim: true, sim_subjects: 20":                    "sim_history",
+		"sim: true, sim_history: true, sim_subjects: -1": "negative",
+	} {
+		if _, err := parse(settings); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", settings, err, want)
+		}
+	}
+}

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
-import { expectGroupView } from './conso-helpers';
+import { problems } from './physique-helpers';
 
 // The rebalances of a group on its page (v16, C1.4), on the preset storm of the simulator:
 // stock-reservations loses a member and gets it back every two minutes (48 s per rebalance), fraud-scorer-v2 is of
@@ -40,26 +40,19 @@ test('a group whose member leaves and comes back in a loop shows its rebalances,
   expect(rb.source).toBe('stream');
   expect(rb.longest_ms).toBe(48_000);
   expect(rb.top_member).toBeTruthy();
-  await page.goto('/c/storm/g/stock-reservations');
-  const banner = page.getByTestId('group-rebalances-banner');
-  await expect(banner).toContainText('Rééquilibrages répétés :');
-  await expect(banner).toContainText('le plus long 48 s');
-  await expect(banner).toContainText('le dernier il y a');
-  await expect(banner).toContainText(`Un membre qui part et revient sans cesse (${rb.top_member}`);
-  // The figure of the rebalances is in the History pane.
+  // What the banner of before said is read in the History tab: the count over the period shown, the longest, the last one and who leaves.
   await page.goto('/c/storm/g/stock-reservations?view=activity');
-  const figure = page.getByTestId('group-rebalances');
-  await expect(figure).toContainText('Rééquilibrages');
-  await expect(figure).toContainText('en 1 h');
-  await expect(figure).toContainText('le plus long 48 s');
-  await expect(page.getByTestId('group-rebalances-count')).toHaveText(/^\d+ en 1 h$/);
-  // The link opens the curves of the group (Lag, v34), where its rebalances are bands; the changes that list them are in the Activity.
-  await page.getByTestId('group-rebalances-history').click();
-  await expectGroupView(page, 'history', 'stock-reservations');
-  await expect(page.getByTestId('group-trajectory')).toBeVisible();
-  await page.goto('/c/storm/g/stock-reservations?view=activity');
-  await expect(page.getByTestId('group-changes')).toBeVisible();
-  await expect(page.getByTestId('group-change').first()).toHaveAttribute('data-type', 'group_rebalanced');
+  const verdict = page.getByTestId('group-history-top-verdict');
+  await expect(verdict).toContainText(/\d+ rééquilibrages en \d+ (min|h)/);
+  // The screen names a member by its client.id, not by its identifier: the one the loop takes out is the third, named by the group alone while it is away.
+  expect(rb.top_member).toMatch(/^stock-reservations-[0-9a-f]{32}$/);
+  await expect(verdict).toContainText(/stock-reservations(-3)? part et revient/);
+  await expect(page.getByTestId('group-history')).toContainText('48 s chacun');
+  await expect(page.getByTestId('group-rebalance-body')).toContainText(/Rééquilibrage|Un départ, un retour/);
+  // The figure leads to the table of the rebalances.
+  await page.getByTestId('group-history-stopped').click();
+  await expect(page).toHaveURL(/rbview=table/);
+  await expect(page.getByTestId('group-rebalance').first()).toHaveAttribute('data-type', 'group_rebalanced');
   // The same group is a problem of the cluster.
   const issues = await (await page.request.get('/api/v1/clusters/storm/issues')).json();
   const named = (issues.items as { kind: string; items?: { name: string }[] }[]).filter((i) => i.kind === 'group_rebalancing').flatMap((i) => i.items ?? []);
@@ -74,29 +67,31 @@ test('a group of the consumer protocol counts the changes of its assignment, and
   const rb = await rebalancesOf(page, 'fraud-scorer-v2', 10);
   expect(rb.source).toBe('epoch');
   expect(rb.top_member).toBeUndefined();
-  await page.goto('/c/storm/g/fraud-scorer-v2');
-  const banner = page.getByTestId('group-rebalances-banner');
-  await expect(banner).toContainText('Changements d’affectation répétés :');
-  await expect(banner).not.toContainText('Un membre qui part');
   await page.goto('/c/storm/g/fraud-scorer-v2?view=activity');
-  await expect(page.getByTestId('group-rebalances')).toContainText('Changements d’affectation');
-  await expect(page.getByTestId('group-rebalances')).toHaveAttribute('data-source', 'epoch');
-  // The card of the home page, with the line of each group: its count in the hour and its longest.
+  // Changes that Kafka counts without their hour nor their member: the answer says how many, the drawing marks the hour they were counted over, and no member is named.
+  const verdict = page.getByTestId('group-history-top-verdict');
+  await expect(verdict).toContainText(/\d+ changements d’affectation en 1 h/);
+  await expect(verdict).toContainText('Kafka ne dit pas quel membre part ou revient');
+  await expect(verdict).not.toContainText('part et revient');
+  await expect(page.getByTestId('group-ribbon-changes')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('group-history-changes').locator('xpath=..')).toContainText('entre deux captures');
+  await expect(page.getByTestId('group-advice-do-churnUnnamed')).toContainText('dans les journaux des clients');
+  // The problem of the map, with the line of each group: its count in the hour and its longest.
   await page.goto('/c/storm');
+  await problems(page, 'group_rebalancing');
   const card = page.getByTestId('issue-group_rebalancing');
   await expect(card).toContainText('consumer groups aux rééquilibrages répétés');
   await card.click();
   const lines = page.getByTestId('issue-rebalance-line');
-  await expect(lines.filter({ hasText: 'le plus long 48 s' }).first()).toHaveText(/^\d+ en 1 h, le plus long 48 s$/);
-  await expect(lines).toHaveText([/^\d+ en 1 h(, le plus long .+)?$/, /^\d+ en 1 h(, le plus long .+)?$/]);
+  await expect(lines.filter({ hasText: 'le plus long 48 s' }).first()).toHaveText(/^\d+ redémarrages? en 1 h, rééquilibrage le plus long 48 s$/);
+  await expect(lines).toHaveText([/^\d+ redémarrages? en 1 h(, rééquilibrage le plus long .+)?$/, /^\d+ redémarrages? en 1 h(, rééquilibrage le plus long .+)?$/]);
 });
 
-test('a calm group says 0 in 1 h, without a banner', async ({ page }) => {
+test('a calm group says it has no rebalance', async ({ page }) => {
   test.setTimeout(120_000);
   await rebalancesOf(page, 'stock-reservations', 5); // the replay has made its rebalances: a calm group has none to show
   await page.goto('/c/storm/g/billing?view=activity');
-  await expect(page.getByTestId('group-members-figure').or(page.getByTestId('group-state'))).toBeVisible();
-  await expect(page.getByTestId('group-rebalances')).toContainText('Rééquilibrages');
-  await expect(page.getByTestId('group-rebalances-count')).toHaveText('0 en 1 h');
-  await expect(page.getByTestId('group-rebalances-banner')).toHaveCount(0);
+  await expect(page.getByTestId('group-history-top-verdict')).toBeVisible();
+  await expect(page.getByTestId('group-ribbon-count')).toHaveText('aucun');
+  await expect(page.getByTestId('group-history').getByRole('group', { name: 'Rééquilibrages' }).getByRole('button')).toHaveCount(0);
 });

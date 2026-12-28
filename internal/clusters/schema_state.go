@@ -43,6 +43,8 @@ type schemaDetail struct {
 	// LoMs is, for a subject listed and not yet detailed, the last listing that did not have it: what it holds when it is
 	// first read was registered after that.
 	LoMs int64 `json:"lo_ms,omitempty"`
+	// Shapes are the versions in numbers of fields (schema_shapes.go).
+	Shapes []schemaShape `json:"shapes,omitempty"`
 }
 
 // Deleted says that every version of the subject was deleted without being removed.
@@ -71,6 +73,8 @@ type schemaState struct {
 	wokenFor map[string]int64
 	// put writes the rows and the states of a pass; nil: the history of the cluster. A test puts a write that fails here.
 	put func(ctx context.Context, states []store.SchemaSubjectState, changes []store.SchemaChange, gone []string) error
+	// lastChanges replaces the reading of the last changes in the tests
+	lastChanges func(context.Context, int64) (map[string]store.SchemaLastChange, error)
 	// late are the events of passes whose rows were written and whose events could not be (the journal was not there yet).
 	late []lateEvents
 
@@ -86,6 +90,8 @@ type schemaState struct {
 	failingSince      int64    // when the passes began to fail, without a success since; 0: they go through
 	// detailed is how many subjects the last pass read in detail, out of how many were listed.
 	detailed, ofTotal int
+	// failedTries are the passes that failed in a row.
+	failedTries int
 
 	pass     sync.Mutex // one pass at a time
 	followMu sync.Mutex // one write of schema_follow at a time: the pass and the reader of the topic both make one
@@ -213,26 +219,36 @@ func (c *Cluster) schemaPassOf(ctx context.Context, only []string) {
 	if c.schemas == nil {
 		return
 	}
+	due := c.readRegistry(ctx, only)
+	if only == nil { // a gesture waits for its answer: it reads no text
+		c.countShapes(ctx, due)
+	}
+}
+
+// readRegistry is the part of a pass that holds it; it gives the subjects whose detail it has read.
+func (c *Cluster) readRegistry(ctx context.Context, only []string) []string {
 	s := &c.schemaSt
 	s.pass.Lock()
 	defer s.pass.Unlock()
 	c.loadSchemaStates(ctx)
 	now := c.clk.Now().UnixMilli()
-	err := c.readSchemaPass(ctx, now, only)
+	due, err := c.readSchemaPass(ctx, now, only)
 	if err != nil && ctx.Err() != nil {
-		return // the pass was cut short by whoever asked it (shutdown): the registry did not fail
+		return nil // the pass was cut short by whoever asked it (shutdown): the registry did not fail
 	}
 	s.mu.Lock()
 	s.tried, s.triedMs, s.err = true, now, err
 	if err == nil {
-		s.failingSince, s.readMs = 0, now
-	} else if s.failingSince == 0 {
-		s.failingSince = now
+		s.failingSince, s.readMs, s.failedTries = 0, now, 0
+	} else {
+		s.failingSince = cmp.Or(s.failingSince, now)
+		s.failedTries++
 	}
 	s.mu.Unlock()
 	if err == nil {
 		c.retrySchemaPending(ctx) // the records of the topic that waited for this reading
 	}
+	return due
 }
 
 // failSchemaPass records a pass that was not made because the probe, which came first, found the registry down. What the base
@@ -246,25 +262,24 @@ func (c *Cluster) failSchemaPass(ctx context.Context, err error) {
 	defer s.mu.Unlock()
 	now := c.clk.Now().UnixMilli()
 	s.tried, s.triedMs, s.err = true, now, err
-	if s.failingSince == 0 {
-		s.failingSince = now
-	}
+	s.failingSince = cmp.Or(s.failingSince, now)
+	s.failedTries++
 }
 
-func (c *Cluster) readSchemaPass(ctx context.Context, now int64, only []string) error {
+func (c *Cluster) readSchemaPass(ctx context.Context, now int64, only []string) ([]string, error) {
 	s := &c.schemaSt
 	live, err := c.schemas.Subjects(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	all, err := c.schemas.AllSubjects(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	names := mergeSubjects(live, all)
 	global, err := c.schemas.Level(ctx, "")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// Some registries do not give their mode: it is left out then.
 	mode, _ := c.schemas.Mode(ctx)
@@ -300,8 +315,10 @@ func (c *Cluster) readSchemaPass(ctx context.Context, now int64, only []string) 
 		switch {
 		case dirty[name]:
 			return -2
-		case st == nil || st.ReadMs == 0:
+		case st == nil || st.ReadMs == 0 || st.Detail.Deleted() != names.deleted[name]: // or the listing contradicts the detail
 			return -1
+		case st.Detail.missingShapes():
+			return 0
 		}
 		return st.ReadMs
 	}
@@ -317,9 +334,10 @@ func (c *Cluster) readSchemaPass(ctx context.Context, now int64, only []string) 
 
 	details, errs, err := c.readSchemaDetails(ctx, due)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return c.commitSchemaPass(ctx, now, names, global, mode, first, gone, details, errs)
+	c.fillShapes(due, details)
+	return due, c.commitSchemaPass(ctx, now, names, global, mode, first, gone, details, errs)
 }
 
 // lateEvents are the events of an observation whose rows were written and whose events were not: the journal was not there.
@@ -596,6 +614,8 @@ type schemaSnap struct {
 	GlobalLevel, Mode string
 	Detailed, Total   int
 	Since             int64 // when the following of the registry began; 0: not yet
+	FailedTries       int
+	Addresses         []string // where the registry is asked, without credentials
 	names             registrySubjects
 	subject           map[string]subjectState
 }
@@ -608,7 +628,10 @@ func (c *Cluster) schemaSnapshot() schemaSnap {
 	out := schemaSnap{Tried: s.tried, TriedMs: s.triedMs, ListedMs: s.listedMs, ReadMs: s.readMs, FailingSince: s.failingSince, Err: s.err,
 		Contexts: slices.Clone(s.contexts), GlobalLevel: s.globalLevel, Mode: s.mode, Detailed: s.detailed, Total: s.ofTotal, Since: s.since,
 		names:   registrySubjects{names: s.listed, deleted: s.deleted},
-		subject: make(map[string]subjectState, len(s.subject))}
+		subject: make(map[string]subjectState, len(s.subject)), FailedTries: s.failedTries}
+	if sr := c.Cfg.SchemaRegistry; sr != nil {
+		out.Addresses = bareAddresses(sr.URLs)
+	}
 	for name, st := range s.subject {
 		out.subject[name] = *st
 	}

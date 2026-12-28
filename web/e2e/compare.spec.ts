@@ -27,7 +27,7 @@ test('comparing around a lost machine shows what went with it', async ({ page })
   await expect(line).toContainText(`${first.leaders} leaders`);
 
   await line.click();
-  await expect(losses.getByRole('link').filter({ hasText: /\/\d+$/ }).first()).toBeVisible();
+  await expect(losses.getByRole('link').filter({ hasText: /\/\d+.*ISR/ }).first()).toBeVisible();
 });
 
 test('a line of the journal compares before and after', async ({ page }) => {
@@ -35,7 +35,8 @@ test('a line of the journal compares before and after', async ({ page }) => {
   await page.goto(`/c/demo/events?at=${after(s)}&win=1h`);
   await eventsList(page);
   const line = page.locator('[data-testid="events-line"][data-type="broker_left"]');
-  await line.getByTestId('events-diff').click();
+  await line.click();
+  await page.getByTestId('events-diff').getByRole('link').click();
   await expect(page).toHaveURL(/\/c\/demo\/compare\?/);
   await expect(page.getByTestId('compare-left')).toHaveText('4');
   await expect(listLevel(page, 'Événements')).toBeVisible();
@@ -48,12 +49,16 @@ test('the replicas of a reassignment are followed from broker to broker', async 
   expect(started.length).toBeGreaterThan(0);
   const done = Date.now();
   await page.goto(`/c/demo/compare?from=${started[0].ts_lo}&to=${done}`);
-  // v34 P6 w7: the moves are a view of the drawing, no longer a block of the page (expectation changed by an intended evolution).
-  await page.getByTestId('compare-view-flux').click();
-  const moves = page.getByTestId('compare-moves');
-  await expect(moves).toBeVisible();
+  // 0.59: the moves are on the drawing of the brokers, no longer a view of their own. A replica that no broker gives (a factor raised)
+  // has no arc: the foot of the drawing counts it (expectation changed by an intended evolution).
+  const diff = await (await page.request.get(`/api/v1/clusters/demo/diff?from=${started[0].ts_lo}&to=${done}`)).json();
+  const moved = (diff.moves ?? []) as { from: number; to: number; count: number }[];
+  const added = moved.filter((m) => m.from < 0).reduce((n, m) => n + m.count, 0);
+  expect(moved.length).toBeGreaterThan(0);
+  if (added) await expect(page.getByTestId('compare-added')).toContainText(`${added} réplicas ajoutés`);
+  if (moved.some((m) => m.from >= 0 && m.to >= 0)) await expect(page.getByTestId('compare-moves')).toBeVisible();
   await tableView(page, 'compare');
-  await expect(page.getByTestId('compare-partitions')).toContainText('legacy-events/');
+  await expect(page.getByTestId('compare-partitions')).toContainText(/legacy-events p\d+/);
 });
 
 test('nothing changed says so, and two dates the wrong way round too', async ({ page }) => {
@@ -68,13 +73,20 @@ test('the dates of a comparison can be changed, and replayed on the map', async 
   const s = await scenario(page);
   await page.goto(`/c/demo/compare?from=${s.lost - 40_000}&to=${s.lost + 5_000}`);
   await expect(page.getByTestId('compare-left')).toHaveText('4');
+  const brokers = page.locator('[data-testid^="compare-broker-"]');
+  const gone = page.locator('[data-testid^="compare-broker-"][aria-label*="parti"]');
+  await expect(gone).toHaveCount(4);
   // To the minute: a value of the field is its normal form, and the seconds of a round minute are
   // not in it ("…T20:40:00" is refused by fill() as malformed, one second in sixty). The date is the
   // minute that holds the one wanted: still past the end of the incident.
+  await page.getByTestId('compare-dates-open').first().click();
   await page.getByTestId('compare-to').fill(new Date(s.healed + 60_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
   await page.getByTestId('compare-to').blur();
   await expect(page).toHaveURL(new RegExp(`to=${Math.floor((s.healed + 60_000) / 60_000) * 60_000}`));
-  await expect(page.getByTestId('compare-left')).toHaveText('0');
+  // A figure that is nothing is not written: the four brokers are all there again, and none is said gone.
+  await expect(page.getByTestId('compare-left')).toHaveCount(0);
+  await expect(brokers).toHaveCount(12);
+  await expect(gone).toHaveCount(0);
 
   await page.getByTestId('compare-play').click();
   await expect(page).toHaveURL(/\/c\/demo(\?|$)/);

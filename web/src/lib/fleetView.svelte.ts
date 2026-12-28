@@ -1,8 +1,9 @@
 // The state of the home screen of the fleet: what GET /api/v1/fleet says (every 10 s, from the memo of the server), the bodies
-// of the blocks in view (GET /api/v1/fleet/blocks, the visible ones only), and the filters. The server filters, searches and
-// orders: nothing is sorted here.
+// of all its clusters (GET /api/v1/fleet/blocks: the screen draws each one and counts over them), and the filters. The server
+// filters and searches.
 import { api, FLEET_SORTS, type ChecksMorning, type Fleet, type FleetSpan, type FleetBlock, type FleetQuery, type FleetSort } from './api';
 import { fleetViewOf, openedOf, spanOf, spanParam, viewParams, type FleetViewName } from './fleetAddress';
+import { currentSummary } from './fleetSummary';
 import { Poll } from './poll.svelte';
 
 /** The most blocks one request asks for (the server refuses more): more than that are asked for in several requests. */
@@ -13,7 +14,7 @@ const GATHER_MS = 80;
 class FleetView {
   /** The clusters of the caller, in order, with the counts of the fleet and the next actions; null before the first answer. */
   fleet = $state<Fleet | null>(null);
-  /** The bodies of the blocks that were in view, by cluster. */
+  /** The bodies of the blocks that were read, by cluster. */
   blocks = $state<Record<string, FleetBlock>>({});
   /** Why the last reading failed; empty while it goes through. The last answers stay on screen. */
   error = $state('');
@@ -64,7 +65,8 @@ class FleetView {
     this.started = true;
     this.poll.start(async (signal) => {
       try {
-        this.fleet = await api.fleet(this.query, signal);
+        const fleet = await api.fleet(this.query, signal);
+        this.fleet = { ...fleet, items: fleet.items.map(currentSummary) };
         await this.loadMorning(signal);
         await this.loadBlocks(signal);
         this.error = '';
@@ -164,16 +166,15 @@ class FleetView {
   private async fetchBlocks(ids: string[], signal?: AbortSignal) {
     const chunks: string[][] = [];
     for (let i = 0; i < ids.length; i += MAX_BLOCKS) chunks.push(ids.slice(i, i + MAX_BLOCKS));
-    const got = (await Promise.all(chunks.map((c) => api.fleetBlocks(c, signal)))).flat();
+    const got = (await Promise.all(chunks.map((c) => api.fleetBlocks(c, signal, this.span)))).flat();
     const next = { ...this.blocks };
-    for (const b of got) next[b.id] = b;
+    for (const b of got) next[b.id] = currentSummary(b);
     this.blocks = next;
   }
 
   private async loadBlocks(signal: AbortSignal) {
-    const ids = new Set(this.visible);
-    if (this.opened) ids.add(this.opened);
-    if (ids.size) await this.fetchBlocks([...ids], signal);
+    const ids = this.fleet?.items.map((c) => c.id) ?? [];
+    if (ids.length) await this.fetchBlocks(ids, signal);
   }
 }
 

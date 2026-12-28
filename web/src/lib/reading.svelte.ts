@@ -56,6 +56,7 @@ export class Reading {
 
   readonly poll = new Poll();
   private cluster = '';
+  private subject = '';
 
   /** Reads a cluster at a date; returns the way to stop. */
   watch(cluster: string, at: number | undefined, sim: Sim | undefined): () => void {
@@ -64,6 +65,13 @@ export class Reading {
       this.map = this.issues = this.early = this.exposure = null;
       this.changed = new Set();
     }
+    // The effect of a stop is that of one date and one object: never shown under another.
+    const subject = `${cluster}|${at ?? ''}|${sim ? formatSim(sim) : ''}`;
+    if (subject !== this.subject) {
+      this.subject = subject;
+      this.exposure = null;
+      this.exposureFailed = false;
+    }
     this.poll.start(async (signal) => {
       const [issuesR, mapR, exposureR] = await Promise.allSettled([
         api.issues(cluster, at, signal),
@@ -71,6 +79,10 @@ export class Reading {
         sim ? api.exposure(cluster, sim.scope, sim.name, at, signal).catch(() => null) : null,
       ]);
       if (signal.aborted) return;
+      if (sim && (mapR.status === 'rejected' || exposureR.status === 'rejected' || !exposureR.value)) {
+        this.exposure = null;
+        this.exposureFailed = true;
+      }
       if (mapR.status === 'rejected') {
         // No map yet, but the problems that need none may be there: the screen that waits shows them.
         if (mapR.reason instanceof ApiError && mapR.reason.code === 'no_reading' && issuesR.status === 'fulfilled' && issuesR.value.reading === false) this.early = issuesR.value;

@@ -1,6 +1,7 @@
 import type { Snippet } from 'svelte';
 import { clusters } from './clusters.svelte';
 import type { Offre } from './tree';
+import type { Way } from './ways';
 
 /** The four states of a screen: a word and a shape each, never a color alone. */
 export type Niveau = 'ok' | 'warn' | 'bad' | 'mute';
@@ -11,7 +12,11 @@ export interface Etat {
   texte: string;
   /** A short word of the state for the pill of the header, when the sentence is too long for the line (the sentence stays in the side panel). */
   court?: string;
-  conseils?: { texte: string; texteTestid?: string; /** A bubble on the sentence (what the icon of the origin said in the v33). */ bulle?: string; href?: string; lien?: string; testid?: string; action?: { texte: string; run: () => void }; /** What follows the sentence (details, links, preparations) when a sentence and one link are not enough. */ suite?: Snippet }[];
+  /** The bubble of the pill, instead of its words. */
+  bulle?: string;
+  /** What « Que faire ? » says when there is no advice, instead of the common sentence. */
+  rien?: string;
+  conseils?: { texte: string; /** The names the sentence says, in bold. */ gras?: (string | null | undefined)[]; texteTestid?: string; /** A bubble on the sentence (what the icon of the origin said in the v33). */ bulle?: string; href?: string; /** What the address of `href` cannot say (see lib/ways.ts). */ voir?: Partial<Way>; lien?: string; testid?: string; action?: { texte: string; run: () => void }; /** What follows the sentence (details, links, preparations) when a sentence and one link are not enough. */ suite?: Snippet }[];
 }
 
 /** The key of the Svelte context that `pages/Cluster.svelte` sets and `Screen` reads (what comes from the cluster, not from the screen). */
@@ -56,3 +61,9 @@ class Bandes {
   versions = $state.raw<Bande | undefined>();
 }
 export const frameBandes = new Bandes();
+
+/** Context of the bar of actions: the length its names are cut at, raised by the screen as far as the row holds them. */
+export const BAR_CUT = 'bar-cut';
+export type BarCut = { max: number };
+/** The length a name is cut at when nothing says otherwise: « Déplacer ses réplicas… » stays whole. */
+export const NAME_MAX = 24;

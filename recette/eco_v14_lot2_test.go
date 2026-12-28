@@ -69,7 +69,7 @@ func TestEcosystemStreamsAndCrossReplayOfTheV14(t *testing.T) {
 
 	// Koncierge, without approval: the two operators of both clusters, and one of the first only. Each
 	// criterion is a test of its own: one that fails does not hide the others.
-	s := v14xStart(t, "{enabled: true}")
+	s := v14xStart(t, "{enabled: true, produce: true}")
 	t.Run("streams", func(t *testing.T) {
 		auteur := v14xPerson(t, s, "auteur")
 		v14xWaitClusters(t, auteur)
@@ -83,7 +83,7 @@ func TestEcosystemStreamsAndCrossReplayOfTheV14(t *testing.T) {
 
 	// Koncierge again, the target now submits the messages to approval, the source does not.
 	t.Run("approval", func(t *testing.T) {
-		v14xApproval(t, a, b, v14xStart(t, "{enabled: true, approval: [messages]}"))
+		v14xApproval(t, a, b, v14xStart(t, "{enabled: true, produce: true, approval: [messages]}"))
 	})
 }
 
@@ -223,7 +223,8 @@ func (k *v14xKafka) fetch(topic string, partition int32) []*kgo.Record {
 // --- Koncierge -------------------------------------------------------------------------------------
 
 // v14xStart runs Koncierge on the two clusters, with local accounts: auteur and approbateur operate
-// both, solo operates the first only. eco2Actions is the `actions` of the second cluster.
+// both, solo operates the first only. eco2Actions is the `actions` of the second cluster: a replay from the first is messages
+// written there, which `produce` opens.
 func v14xStart(t *testing.T, eco2Actions string) *server {
 	t.Helper()
 	dir := t.TempDir()

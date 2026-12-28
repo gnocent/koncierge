@@ -40,6 +40,12 @@ test('mini: no left column, the readers reduced to the most behind, two ticks at
   assert.ok(m.ticks.length <= 2);
 });
 
+test('mini: the peak of the lag has its line above the drawing, that a thread without reader does not lose', () => {
+  assert.equal(layoutThread(rich, 670, 194, 6, 2).plot.y, 20);
+  assert.equal(layoutThread(thread(cells), 670, 194, 6, 2).plot.y, 4);
+  assert.equal(layoutThread(rich, 900, 300, 8, 3).plot.y, 4);
+});
+
 test('maxi: one band per reader, three at most, the most behind first', () => {
   const four = thread(cells, [...rich.readers, reader('d', 7, cells, [0, 0, 0, 7])]);
   const m = layoutThread(four, 1360, 424, 12, 4);

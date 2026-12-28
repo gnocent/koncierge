@@ -99,3 +99,46 @@ func TestMembersSharingAClientIDStayApart(t *testing.T) {
 		t.Errorf("member keys: %v, want %v", keys, want)
 	}
 }
+
+// The age of a position and the racks of its member and of its leader reach the axes; a partition with no member has no rack of a
+// reader, hence does not count in cross_rack.
+func TestTheAxesSayTheAgeAndTheRacksOfThePositions(t *testing.T) {
+	ms := func(n int64) *int64 { return &n }
+	broker := func(n int32) *int32 { return &n }
+	g := &source.Group{Members: []source.Member{
+		{ID: "a", ClientID: "a", ClientHost: "10.0.0.1", Rack: "r1"},
+		{ID: "b", ClientID: "b", ClientHost: "10.0.0.2"},
+	}}
+	topo := &source.Topology{Brokers: []source.Broker{{ID: 1, Rack: "r1"}, {ID: 2, Rack: "r2"}}}
+	pos := []positionOut{
+		{Topic: "t", Partition: 0, Member: "a", Leader: broker(1), Behind: ms(10_000)},
+		{Topic: "t", Partition: 1, Member: "a", Leader: broker(2), Behind: ms(400_000)},
+		{Topic: "t", Partition: 2, Member: "b", Leader: broker(2)},
+		{Topic: "t", Partition: 3, Leader: broker(2), Behind: ms(60_000)},
+	}
+	c := concentrationOf(g, topo, pos)
+	if c == nil {
+		t.Fatal("no axes")
+	}
+	if x := c.CrossRack; x == nil || x.Count != 1 || x.Known != 2 {
+		t.Errorf("cross rack: %+v", x)
+	}
+	want := map[string][]int64{"a": {1, 1, 400_000}, "": {1, 0, 60_000}}
+	for _, a := range c.Axes {
+		if a.Axis != diag.AxisMember {
+			continue
+		}
+		for _, v := range a.Values {
+			if v.Key == "b" {
+				if v.Late != nil || v.Beyond != nil || v.Behind != nil {
+					t.Errorf("no age: %+v", v)
+				}
+				continue
+			}
+			w := want[v.Key]
+			if v.Late == nil || v.Beyond == nil || v.Behind == nil || int64(*v.Late) != w[0] || int64(*v.Beyond) != w[1] || *v.Behind != w[2] {
+				t.Errorf("%q: %+v", v.Key, v)
+			}
+		}
+	}
+}

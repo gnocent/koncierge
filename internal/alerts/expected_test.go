@@ -115,3 +115,24 @@ func TestExpectedEventsAreLeftOut(t *testing.T) {
 		t.Fatal("an event that is not expected must be sent")
 	}
 }
+
+// An alert held back that then puts partitions under their minimum is not expected any more at the next pass: it goes out.
+func TestAHeldLossThatGoesUnderTheMinimumIsSent(t *testing.T) {
+	r := newRig(t)
+	r.e.SetExpected(func(_ string, iss *diag.Issue) (Expectation, bool) {
+		return Expectation{Operation: 7}, iss.Counts.UnderMinISR == 0
+	})
+	r.tick(lost)
+	r.clk.Advance(3 * time.Minute)
+	r.tick(lost)
+	if got := r.phases(); got != "" {
+		t.Fatalf("sent while held: %q", got)
+	}
+	worse := lost
+	worse.Counts.UnderMinISR = 2
+	r.clk.Advance(time.Minute)
+	r.tick(worse)
+	if got := r.phases(); got != "machine_lost:kafka-b:start" {
+		t.Fatalf("sent: %q", got)
+	}
+}

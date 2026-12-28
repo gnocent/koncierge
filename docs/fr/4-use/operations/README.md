@@ -1,27 +1,27 @@
 # Exploitation
 
-Le menu Exploitation répond à : qu'est-ce qui ne va pas, qu'est-ce qui s'est passé, qu'est-ce qu'on fait au cluster, et qui
+Le menu Exploitation répond à : qu'est-ce qui ne va pas, qu'est-ce qui s'est passé, qu'est-ce qu'on fait au cluster, et qui
 l'a accepté.
 
 | Écran | Il répond à |
 |---|---|
-| [Alertes](alerts.md) | Quels problèmes sont ouverts maintenant, et que faire ? |
-| [Événements](events.md) | Qu'est-ce qui s'est passé sur le cluster, dans l'ordre ? |
-| [Opérations](operations.md) | Quelle maintenance est déclarée ou en cours, et comment s'est-elle passée ? |
-| [Rejeux](replays.md) | Quels rejeux d'une plage de topic sont en cours, en pause ou finis ? |
-| [Ménage](cleanup.md) | Quels topics et groupes ne servent plus ? Lu sur l'écran, par MCP et par l'API. |
-| [Approbations](approvals.md) | Quelles demandes attendent un second opérateur ? |
-| [Journal](journal.md) | Qui a fait quoi sur ce cluster ? |
+| [Alertes](alerts.md) | Qu'est-ce qui sonne, et qui s'en occupe ? |
+| [Événements](events.md) | Que s'est-il passé sur le cluster ? |
+| [Opérations](operations.md) | Quelle maintenance est en cours, et quelles interventions ont eu lieu ? |
+| [Rejeux](replays.md) | Où en est la copie d'un topic vers un autre ? |
+| [Ménage](cleanup.md) | Qu'est-ce qui ne sert plus, et qu'est-ce qui le retient ? |
+| [Approbations](approvals.md) | Quelles demandes attendent un second opérateur ? |
+| [Contrôles](config-checks.md) | Quelle configuration s'écarte du reste du cluster ? |
+| [Journal](journal.md) | Qu'a-t-on fait sur ce cluster ? |
 
-Rejeux et Approbations n'apparaissent que si le cluster est ouvert aux actions ; Approbations seulement s'il demande un second
-opérateur ; le Journal seulement si le cluster est exploité depuis Koncierge.
+Rejeux n'apparaît que si le cluster est ouvert aux actions ; Approbations seulement si tu opères un cluster qui demande un
+second opérateur ; le Journal seulement si tu l'opères.
 
-Chaque écran suit la date de la barre du temps (voir le [voyage dans le temps](../time-travel.md)), sauf Alertes, Rejeux et
-Approbations, qui suivent le présent, et le Journal, qui liste toutes les actions.
+Événements, Opérations et Journal suivent la date de la barre du temps (voir le [voyage dans le temps](../time-travel.md)).
+Alertes, Rejeux, Ménage, Approbations et Contrôles se lisent au présent.
 
 ## Voir aussi
 
-- [Contrôles de configuration](config-checks.md)
 - [Organisation](../organization/README.md)
 - [Alertes et seuils](../../3-configure/alerts-and-thresholds.md)
 - [Parcours](../../5-journeys/README.md)

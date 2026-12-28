@@ -18,15 +18,19 @@ const episodeColumns = `e.id, e.cluster, e.alert, e.kind, e.severity, e.subject,
 	CASE WHEN e.closed_ms = 0 THEN coalesce(a.total, 0) ELSE e.total END,
 	e.total_peak, e.opened_ms, e.notified_ms, e.closed_ms, e.closed_by, e.root, e.root_touch, e.root_of, e.taken_by, e.taken_ms, e.taken_note,
 	CASE WHEN e.closed_ms = 0 THEN coalesce(a.diagnosis, '') ELSE coalesce(e.diagnosis, '') END,
-	CASE WHEN e.closed_ms = 0 THEN coalesce(a.comment, '') ELSE coalesce(e.comment, '') END
+	CASE WHEN e.closed_ms = 0 THEN coalesce(a.comment, '') ELSE coalesce(e.comment, '') END,
+	e.measures
 	FROM alert_episode e LEFT JOIN alert a ON e.closed_ms = 0 AND a.cluster = e.cluster AND a.id = e.alert`
 
 func scanEpisode(r *sql.Rows) (Episode, error) {
 	var e Episode
-	var items, diagnosis, comment string
+	var items, diagnosis, comment, measures string
 	if err := r.Scan(&e.ID, &e.Cluster, &e.Alert, &e.Kind, &e.Severity, &e.Subject, &items, &e.Total, &e.TotalPeak, &e.Opened, &e.Notified,
-		&e.Closed, &e.ClosedBy, &e.Root, &e.RootTouch, &e.RootOf, &e.TakenBy, &e.Taken, &e.TakenNote, &diagnosis, &comment); err != nil {
+		&e.Closed, &e.ClosedBy, &e.Root, &e.RootTouch, &e.RootOf, &e.TakenBy, &e.Taken, &e.TakenNote, &diagnosis, &comment, &measures); err != nil {
 		return e, err
+	}
+	if measures != "" {
+		e.Measures = json.RawMessage(measures)
 	}
 	for _, f := range []struct {
 		raw string
@@ -70,6 +74,38 @@ func clusterFilter(clusters []string) (string, []any) {
 func (s *Store) OpenEpisodes(ctx context.Context, clusters []string) ([]Episode, error) {
 	f, args := clusterFilter(clusters)
 	return s.episodes(ctx, "e.closed_ms = 0 AND "+f, args, ` ORDER BY e.opened_ms, e.id`)
+}
+
+// EpisodesOpenAt lists the episodes of the clusters (all when none is named) that were going on at at (ms), the
+// latest to open first, with no limit.
+func (s *Store) EpisodesOpenAt(ctx context.Context, clusters []string, at int64) ([]Episode, error) {
+	f, args := clusterFilter(clusters)
+	args = append(args, at, at)
+	return s.episodes(ctx, f+" AND e.opened_ms < ? AND (e.closed_ms = 0 OR e.closed_ms > ?)", args, ` ORDER BY e.opened_ms DESC, e.id DESC`)
+}
+
+// RootEpisodes lists, going on or closed, the episodes named by ids and those of the kinds that opened from..to
+// (ms), in the clusters (all when none is named), oldest first.
+func (s *Store) RootEpisodes(ctx context.Context, clusters []string, ids []int64, kinds []string, from, to int64) ([]Episode, error) {
+	f, args := clusterFilter(clusters)
+	var or []string
+	if len(ids) > 0 {
+		or = append(or, "e.id IN ("+placeholders(len(ids))+")")
+		for _, id := range ids {
+			args = append(args, id)
+		}
+	}
+	if len(kinds) > 0 {
+		or = append(or, "(e.kind IN ("+placeholders(len(kinds))+") AND e.opened_ms BETWEEN ? AND ?)")
+		for _, k := range kinds {
+			args = append(args, k)
+		}
+		args = append(args, from, to)
+	}
+	if len(or) == 0 {
+		return []Episode{}, nil
+	}
+	return s.episodes(ctx, f+" AND ("+strings.Join(or, " OR ")+")", args, ` ORDER BY e.opened_ms, e.id`)
 }
 
 // EpisodesBetween lists the episodes that cover some of the period from..to (ms), going on or closed,

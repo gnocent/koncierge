@@ -111,7 +111,7 @@ func TestAlertDiagnosisFrench(t *testing.T) {
 	iss := b.issue("stopped_with_lag")
 	d := diagnose(iss)
 	lag := frInt(iss.Counts.Lag)
-	if want := fmt.Sprintf("Le groupe reporting-batch est arrêté avec %s messages en attente. Aucun membre n’est connecté et %s messages attendent : rien ne lit, le retard ne peut que croître.", lag, lag); d.Summary != want {
+	if want := fmt.Sprintf("Le consumer group reporting-batch est arrêté avec %s messages en attente. Aucun membre n’est connecté et %s messages attendent : rien ne lit, le retard ne peut que croître.", lag, lag); d.Summary != want {
 		t.Errorf("summary %q, want %q", d.Summary, want)
 	}
 	if f := fact(t, d.Facts, "Groupe"); f.Value != "reporting-batch" || f.Link != "/c/prod/g/reporting-batch" {
@@ -136,7 +136,7 @@ func TestAlertDiagnosisFrench(t *testing.T) {
 	// A lag that grows: the topic most behind, the delay in French.
 	iss = b.issue("growing_lag")
 	d = diagnose(iss)
-	if want := "Le groupe clickstream-agg prend de plus en plus de retard : " + frInt(iss.Counts.Lag) + " messages en attente. Sur clickstream, "; !strings.HasPrefix(d.Summary, want) || !strings.Contains(d.Summary, " msg/s produits et ") {
+	if want := "Le consumer group clickstream-agg prend de plus en plus de retard : " + frInt(iss.Counts.Lag) + " messages en attente. Sur clickstream, "; !strings.HasPrefix(d.Summary, want) || !strings.Contains(d.Summary, " msg/s produits et ") {
 		t.Errorf("summary %q, want it to start with %q", d.Summary, want)
 	}
 	if f := fact(t, d.Facts, "État"); f.Value != "Stable, 1 membre" {
@@ -146,7 +146,8 @@ func TestAlertDiagnosisFrench(t *testing.T) {
 		f.Link != "/c/prod/g/clickstream-agg/t/clickstream" {
 		t.Errorf("most behind: %+v", f)
 	}
-	if f := fact(t, d.Facts, "Où regarder"); !strings.HasPrefix(f.Value, "Accélérer le traitement, ou ajouter des consommateurs jusqu’aux 12 partitions de clickstream") {
+	// One member: its machine is named, as on the screens, and no consumer is to be added.
+	if f := fact(t, d.Facts, "Où regarder"); !strings.HasPrefix(f.Value, "Regarder la machine ") || strings.Contains(f.Value, "consommateurs") {
 		t.Errorf("remedy: %+v", f)
 	}
 
@@ -178,7 +179,7 @@ func TestAlertDiagnosisFrench(t *testing.T) {
 	if d = diagnose(b.issue("exposed_machine")); d.Summary != "Le topic hot-events serait arrêté par la perte d’une machine. La perte d’une machine laisserait certaines partitions avec moins de 2 réplicas : elles n’accepteraient plus d’écriture." {
 		t.Errorf("exposed machine: %q", d.Summary)
 	}
-	if d = diagnose(b.issue("no_reader")); d.Summary != "3 topics contiennent des données qu’aucun groupe ne lit." {
+	if d = diagnose(b.issue("no_reader")); d.Summary != "3 topics contiennent des données qu’aucun consumer group ne lit." {
 		t.Errorf("no reader: %q", d.Summary)
 	}
 
@@ -243,7 +244,7 @@ func TestAlertDiagnosisFrenchFromTheProblem(t *testing.T) {
 		{"paused by a refusal", diag.Issue{ID: "move_paused", Kind: diag.KindMovePaused, Subject: "kafka:INVALID_REPLICA_ASSIGNMENT"},
 			"Une réassignation est en pause.", map[string]string{"Raison": "Kafka a refusé (INVALID_REPLICA_ASSIGNMENT)"}},
 		{"group without position", diag.Issue{ID: "group_no_position", Kind: diag.KindGroupNoPosition, Total: 1, Items: []diag.Item{{Name: "billing", Value: 1, Topics: topicsPtr("orders")}}},
-			"Le groupe billing a des membres affectés au topic orders, qui reçoit des messages, et n’a commité aucune position dessus. Redémarrez les consommateurs du groupe : un client qui redémarre redemande le topic au broker. Un consommateur qui ne commite jamais par choix est signalé aussi.",
+			"Le consumer group billing a des membres affectés au topic orders, qui reçoit des messages, et n’a commité aucune position dessus. Redémarrez les consommateurs du consumer group : un client qui redémarre redemande le topic au broker. Un consommateur qui ne commite jamais par choix est signalé aussi.",
 			map[string]string{"Groupe": "billing", "Topics sans position": "orders"}},
 		{"replay paused", diag.Issue{ID: "replay_paused", Kind: diag.KindReplayPaused, Subject: "operator"},
 			"Un rejeu de messages est en pause.", map[string]string{"Raison": "operator"}},
@@ -259,14 +260,22 @@ func TestAlertDiagnosisFrenchFromTheProblem(t *testing.T) {
 			"Le topic ghost serait arrêté par la perte d’un rack.", map[string]string{}},
 		{"exposed several", diag.Issue{ID: "exposed_broker", Kind: diag.KindExposedBroker, Total: 3, Items: []diag.Item{{Name: "a"}, {Name: "b"}, {Name: "c"}}},
 			"3 topics seraient arrêtés par la perte d’un broker.", map[string]string{}},
-		{"retention", diag.Issue{ID: "retention_risk", Kind: diag.KindRetentionRisk, Total: 2, Counts: diag.Counts{Lag: 4200}, Items: []diag.Item{{Name: "ghost", Value: 3000}, {Name: "spook", Value: 1200}}},
-			"2 groupes sont rattrapés par la rétention : des messages non lus sont en train d’être supprimés.",
+		{"retention", diag.Issue{ID: "retention_risk", Kind: diag.KindRetentionRisk, Total: 2, Counts: diag.Counts{Lag: 4200}, Items: []diag.Item{{Name: "ghost", Value: 3000, Overrun: 2}, {Name: "spook", Value: 1200, Overrun: 1}}},
+			"2 consumer groups sont rattrapés par la rétention : des messages non lus sont en train d’être supprimés.",
+			map[string]string{"Groupes": "ghost, spook", "Retard total": "4 200"}},
+		{"retention near", diag.Issue{ID: "retention_risk", Kind: diag.KindRetentionRisk, Total: 2, Counts: diag.Counts{Lag: 4200}, Items: []diag.Item{{Name: "ghost", Value: 3000}, {Name: "spook", Value: 1200}}},
+			"2 consumer groups sont menacés par la rétention : des messages non lus approchent de leur suppression, ou sont déjà supprimés.",
+			map[string]string{"Groupes": "ghost, spook", "Retard total": "4 200"}},
+		{"retention, one of the two caught", diag.Issue{ID: "retention_risk", Kind: diag.KindRetentionRisk, Total: 2, Counts: diag.Counts{Lag: 4200}, Items: []diag.Item{{Name: "ghost", Value: 3000, Overrun: 2}, {Name: "spook", Value: 1200}}},
+			"2 consumer groups sont menacés par la rétention : des messages non lus approchent de leur suppression, ou sont déjà supprimés.",
 			map[string]string{"Groupes": "ghost, spook", "Retard total": "4 200"}},
 		// The group has left since the problem was read: the problem's own figures.
 		{"group gone", diag.Issue{ID: "stopped_with_lag", Kind: diag.KindStoppedWithLag, Total: 1, Counts: diag.Counts{Lag: 12}, Items: []diag.Item{{Name: "ghost", Value: 12}}},
-			"Le groupe ghost est arrêté avec 12 messages en attente.", map[string]string{"Groupes": "ghost", "Retard total": "12"}},
+			"Le consumer group ghost est arrêté avec 12 messages en attente.", map[string]string{"Groupes": "ghost", "Retard total": "12"}},
 		{"growing several gone", diag.Issue{ID: "growing_lag", Kind: diag.KindGrowingLag, Total: 10, Counts: diag.Counts{Lag: 123456}, Items: []diag.Item{{Name: "a"}, {Name: "b"}}},
-			"10 groupes prennent de plus en plus de retard : 123 456 messages en attente.", map[string]string{"Groupes": "a, b et 8 autres", "Retard total": "123 456"}},
+			"10 consumer groups prennent de plus en plus de retard : 123 456 messages en attente.", map[string]string{"Groupes": "a, b et 8 autres", "Retard total": "123 456"}},
+		{"late several gone", diag.Issue{ID: "group_late", Kind: diag.KindGroupLate, Total: 2, Counts: diag.Counts{Lag: 4200}, Items: []diag.Item{{Name: "ghost"}, {Name: "spook"}}},
+			"2 consumer groups sont en retard : le plus ancien message non lu a plus de 5 minutes ; messages en attente : 4 200.", map[string]string{"Groupes": "ghost, spook", "Retard total": "4 200"}},
 	} {
 		d, err := dg.Diagnose(ctx, "prod", tc.iss)
 		if err != nil {

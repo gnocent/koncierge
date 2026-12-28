@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"koncierge/internal/diag"
 	"koncierge/internal/store"
 )
 
@@ -100,4 +101,26 @@ func TestAroundPanicReleasesTheLock(t *testing.T) {
 		t.Fatal("aroundMu still held after a panic")
 	}
 	aroundMu.Unlock()
+}
+
+func TestExpectedNowCountsTheHeld(t *testing.T) {
+	g := newRig(t)
+	g.declare(1000, 100_000, "broker")
+	g.step()
+	g.f.at = 2000
+	g.step()
+	g.f.at = 3000
+	g.f.stop(1)
+	g.clk.Set(time.UnixMilli(3000))
+	g.step()
+	iss := &diag.Issue{ID: "broker_lost:1", Kind: diag.KindBrokerLost, Subject: "1", Focus: diag.Focus{Brokers: []int32{1}}}
+	_, _, ok := g.r.Expects(iss)
+	must(t, ok, "not expected")
+	g.step()
+	must(t, g.r.ExpectedNow() == 0, "a brief alert is counted: %d", g.r.ExpectedNow())
+	_, err := g.st.EnsureEpisode(context.Background(), store.Alert{Cluster: "c", ID: iss.ID, Kind: iss.Kind, Subject: "1", Since: 3000})
+	must(t, err == nil, "%v", err)
+	g.step()
+	st, _ := g.r.Current()
+	must(t, g.r.ExpectedNow() == 1 && len(st.Held) == 1 && st.Held[0].ID == iss.ID && st.Held[0].Unit[0] == "1", "%d %+v", g.r.ExpectedNow(), st.Held)
 }

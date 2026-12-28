@@ -1,6 +1,7 @@
 <script lang="ts">
   // The personal tokens of the account, which an outside assistant presents
   // to /mcp: created (shown once), listed, revoked.
+  import { PANEL, onEscape } from '../lib/keys';
   import { onMount } from 'svelte';
   import { sessionApi, type ApiToken } from '../lib/api';
   import { copyText } from '../lib/clipboard';
@@ -58,9 +59,14 @@
   async function copy(what: string, text: string) {
     copied = (await copyText(text)) ? what : '';
   }
-</script>
+  $effect(() =>
+    onEscape(PANEL, () => {
+      onclose();
+      return true;
+    }),
+  );
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
+</script>
 
 <div class="veil" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div class="card dialog" role="dialog" aria-label={t('user.tokens')} data-testid="tokens-dialog">

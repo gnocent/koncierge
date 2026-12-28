@@ -1,10 +1,15 @@
 package assistant
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
+
+	"koncierge/internal/diag"
+	kmoves "koncierge/internal/moves"
 )
 
 // miscTools are the other reads: the metrics of a broker, the search and the reassignments.
@@ -18,7 +23,8 @@ func miscTools() []*Tool {
 				"the CPU and the heap of its JVM; for a host its CPU, memory, file systems (share used by mount point), disks and network. Each metric comes " +
 				"with its latest value, its mean over the last 15 minutes and its trend (rising, falling, steady); also whether the agent answers, since " +
 				"when it does not, and the metrics it lacks. Says so when the cluster declares no agents. Answers \"is this broker saturated?\" and \"is " +
-				"this host short of disk?\"; the values at a date in the past come from the series kept (a minute apart for three days, five minutes beyond).",
+				"this host short of disk?\"; for a host, live, disk_pace says for each file system what it takes in a day (negative when it empties), " +
+				"the day it is full at that pace and since when it is at 85 % or more; a field absent is not measured or does not apply. The values at a date in the past come from the series kept (a minute apart for three days, five minutes beyond).",
 			Params: object(nil, map[string]any{
 				"cluster": argCluster,
 				"broker":  prop("integer", "Id of the broker: its metrics. Give this or host."),
@@ -45,8 +51,10 @@ func miscTools() []*Tool {
 				"(how many moves a broker takes at once, in each direction), brokers (what each still has to receive and to send as leader, and the places it holds now: " +
 				"read from the last capture, nothing is asked of the cluster) and, in pause for the health of the cluster, pause: the partitions that caused it and what " +
 				"the last capture says of each, what they have in common (no cause is claimed) and health_back_since once nothing has held the job for 10 minutes. " +
+				"The job that is not over says for each broker that receives (receivers, the worst first) what arrives on it, its speed, its pace against the throttle and its estimated end; a broker that waits its turn, is silent or lost, or is not yet measured has no speed and no end. " +
+				"slow_host is the machine that holds the job back, faster what a higher throttle would gain. A job of leaders that is not over says leaders: what each broker leads before and after it (before is absent once it cannot be told). Every end_ms and estimated end is an estimate; end_is_at_least true says the job ends no earlier than that, not when. " +
 				"A job that ended with failures says failures: the errors grouped, each with the code and the text of Kafka and how many partitions (plan_retry runs them again). " +
-				"outside says what the last capture shows that no job of Koncierge started: partitions moving and throttles of other tools (plan_cancel_outside, plan_unthrottle). " +
+				"outside says what the last capture shows that no job of Koncierge started: partitions moving, what they do to each broker (receivers, givers), since when and what has arrived, and throttles of other tools (plan_cancel_outside, plan_unthrottle). " +
 				"Nothing resumes by itself: only a click in the interface does. " +
 				"With job (the number of a job) and pairs true, the answer is instead the pairs of that job: from which broker each replica leaves and on which it arrives " +
 				"(from the partitions of the job, nothing is asked of the cluster), with for each pair the partitions, the bytes, what is copied and what is left; " +
@@ -141,6 +149,7 @@ func moves(x *exec, a args) (any, error) {
 				EndHighMs       int64   `json:"end_high_ms"`
 				SizesAt         int64   `json:"sizes_at"`
 				Muted           []int32 `json:"muted"`
+				AtLeast         bool    `json:"at_least"`
 			} `json:"eta"`
 		} `json:"items"`
 	}
@@ -177,6 +186,11 @@ func moves(x *exec, a args) (any, error) {
 		PerBrokerMoves int              `json:"per_broker_moves,omitempty"`
 		Brokers        []map[string]any `json:"brokers,omitempty"`
 		Pause          map[string]any   `json:"pause,omitempty"`
+		Receivers      []map[string]any `json:"receivers,omitempty"`
+		SlowHost       map[string]any   `json:"slow_host,omitempty"`
+		Faster         map[string]any   `json:"faster,omitempty"`
+		// Of a job of leaders, what each broker leads before and after it.
+		Leaders []kmoves.BrokerLeads `json:"leaders,omitempty"`
 	}
 	res := []out{}
 	for _, m := range top(list.Items, a.limit(10, 30)) {
@@ -188,6 +202,11 @@ func moves(x *exec, a args) (any, error) {
 				"speed_bytes_s": int64(m.ETA.Rate), "speed_bytes_s_per_receiving_broker": int64(m.ETA.RatePerReceiver), "receiving_brokers": m.ETA.Receivers}
 			if m.ETA.EndMs > 0 {
 				e["end"], e["end_earliest"], e["end_latest"] = x.date(m.ETA.EndMs), x.date(m.ETA.EndLowMs), x.date(m.ETA.EndHighMs)
+				if m.ETA.AtLeast { // no range: only the floor is known
+					e["end_is_at_least"] = true
+					delete(e, "end_earliest")
+					delete(e, "end_latest")
+				}
 			}
 			switch m.ETA.State {
 			case "interrupted":
@@ -208,7 +227,9 @@ func moves(x *exec, a args) (any, error) {
 		}
 		if m.Ended == 0 {
 			o.PerBrokerMoves = m.PerBroker
-			o.Brokers, o.Pause = x.moveLive(id, m.ID)
+			live := x.moveLive(id, m.ID)
+			o.Brokers, o.Pause, o.Receivers, o.SlowHost, o.Faster = live.brokers, live.pause, live.receivers, live.slowHost, live.faster
+			o.Leaders = live.leaders
 		}
 		res = append(res, o)
 	}
@@ -216,7 +237,7 @@ func moves(x *exec, a args) (any, error) {
 	if o := x.moveOutside(id); o != nil {
 		answer["outside"] = o
 	}
-	return answer, nil
+	return fitLists(answer), nil
 }
 
 // movePairs says where the replicas of a job leave from and arrive: the route of the pairs, as it is.
@@ -278,10 +299,16 @@ func (x *exec) moveFailures(cluster string, job int64) []map[string]any {
 // nil when there is none; a failed reading is said (reading_failed), never read as "nothing outside". To act: plan_cancel_outside, plan_unthrottle.
 func (x *exec) moveOutside(cluster string) map[string]any {
 	var o struct {
-		MovesAt     int64 `json:"moves_at"`
-		MovesUnread bool  `json:"moves_unread"`
-		MoveParts   int   `json:"move_partitions"`
-		MoveTopics  int   `json:"move_topics"`
+		MovesAt     int64                 `json:"moves_at"`
+		Receivers   []kmoves.Receiver     `json:"receivers"`
+		Givers      []kmoves.Giver        `json:"givers"`
+		ETA         *kmoves.ETA           `json:"eta"`
+		SinceMs     int64                 `json:"since_ms"`
+		Arrived     *int                  `json:"arrived"`
+		Arrivals    []diag.OutsideArrival `json:"arrivals"`
+		MovesUnread bool                  `json:"moves_unread"`
+		MoveParts   int                   `json:"move_partitions"`
+		MoveTopics  int                   `json:"move_topics"`
 		Moves       []struct {
 			Topic      string `json:"topic"`
 			Partitions int    `json:"partitions"`
@@ -321,6 +348,37 @@ func (x *exec) moveOutside(cluster string) map[string]any {
 		out["moving_partitions"], out["moving_topics"], out["moving"] = o.MoveParts, o.MoveTopics, list
 		if len(list) < o.MoveTopics {
 			out["moving_listed"] = fmt.Sprintf("%d topics of %d (the %d partitions are all counted)", len(list), o.MoveTopics, o.MoveParts)
+		}
+	}
+	if len(o.Receivers) > 0 {
+		out["receivers"] = x.receiversView(o.Receivers)
+	}
+	if len(o.Givers) > 0 {
+		out["givers"] = giversView(o.Givers)
+	}
+	if o.ETA != nil { // the estimate of a job, over all the moves: the same end as the page of the moves and the operations
+		est := map[string]any{"state": o.ETA.State}
+		if o.ETA.EndMs > 0 {
+			est["end"] = x.date(o.ETA.EndMs)
+			if o.ETA.AtLeast {
+				est["end_at_least"] = true
+			}
+		}
+		if o.ETA.EndLowMs > 0 && o.ETA.EndHighMs > 0 {
+			est["end_between"] = []string{x.date(o.ETA.EndLowMs), x.date(o.ETA.EndHighMs)}
+		}
+		out["estimate"] = est
+	}
+	if o.SinceMs > 0 {
+		out["since"] = x.date(o.SinceMs)
+	}
+	if o.Arrived != nil { // absent when the history does not go back far enough: not zero
+		out["arrived"] = *o.Arrived
+		if len(o.Arrivals) > 0 {
+			out["arrivals"] = top(o.Arrivals, 20)
+			if len(o.Arrivals) > 20 {
+				out["arrivals_total"] = *o.Arrived
+			}
 		}
 	}
 	if o.ThrottleTopics > 0 {
@@ -363,9 +421,10 @@ func (x *exec) moveSummary(cluster string, job int64) map[string]any {
 			Today      bool    `json:"criteria_today"`
 			Gone       string  `json:"gone"`
 			Criteria   []struct {
-				Name      string  `json:"name"`
-				Tolerance float64 `json:"tolerance"`
-				Spread    float64 `json:"spread"`
+				Name      string   `json:"name"`
+				Tolerance float64  `json:"tolerance"`
+				Spread    float64  `json:"spread"`
+				Before    *float64 `json:"before"`
 			} `json:"criteria"`
 		} `json:"summary"`
 	}
@@ -382,14 +441,15 @@ func (x *exec) moveSummary(cluster string, job int64) map[string]any {
 	}
 	if len(s.Criteria) > 0 {
 		type left struct {
-			Criterion    string  `json:"criterion"`
-			SpreadPct    float64 `json:"spread_pct"`
-			TolerancePct float64 `json:"tolerance_pct"`
-			Above        bool    `json:"above_tolerance"`
+			Criterion    string   `json:"criterion"`
+			SpreadPct    float64  `json:"spread_pct"`
+			TolerancePct float64  `json:"tolerance_pct"`
+			Above        bool     `json:"above_tolerance"`
+			BeforePct    *float64 `json:"spread_before_pct,omitempty"`
 		}
 		var list []left
 		for _, c := range s.Criteria {
-			list = append(list, left{c.Name, c.Spread, c.Tolerance, c.Spread > c.Tolerance})
+			list = append(list, left{c.Name, c.Spread, c.Tolerance, c.Spread > c.Tolerance, c.Before})
 		}
 		out["spread_left"] = list
 		out["spread_left_measured"] = x.date(s.At)
@@ -405,10 +465,14 @@ func (x *exec) moveSummary(cluster string, job int64) map[string]any {
 
 // moveLive reads what a job that is not over still asks of each broker and what caused its pause, from the page of the job (the
 // last capture and the readings: nothing is asked of the cluster); nil when it says nothing.
-func (x *exec) moveLive(cluster string, job int64) (brokers []map[string]any, pause map[string]any) {
+func (x *exec) moveLive(cluster string, job int64) (out liveMove) {
 	var page struct {
 		Progress *struct {
-			CaptureAt int64 `json:"capture_at"`
+			CaptureAt int64                `json:"capture_at"`
+			Leaders   []kmoves.BrokerLeads `json:"leaders"`
+			Receivers []kmoves.Receiver    `json:"receivers"`
+			SlowHost  *kmoves.SlowHost     `json:"slow_host"`
+			Faster    *kmoves.Faster       `json:"faster"`
 			Brokers   []struct {
 				Broker       int32 `json:"broker"`
 				ReceiveBytes int64 `json:"receive_bytes"`
@@ -437,9 +501,19 @@ func (x *exec) moveLive(cluster string, job int64) (brokers []map[string]any, pa
 		} `json:"progress"`
 	}
 	if err := x.get("/clusters/"+esc(cluster)+"/moves/"+fmt.Sprint(job), url.Values{"limit": {"1"}}, &page); err != nil || page.Progress == nil {
-		return nil, nil
+		return out
 	}
 	p := page.Progress
+	var brokers []map[string]any
+	var pause map[string]any
+	out.receivers = x.receiversView(p.Receivers)
+	out.leaders = p.Leaders
+	if h := p.SlowHost; h != nil {
+		out.slowHost = map[string]any{"host": h.Host, "brokers": h.Brokers, "speed_bytes_s": int64(h.Rate)}
+	}
+	if f := p.Faster; f != nil {
+		out.faster = map[string]any{"throttle_bytes_s": f.Rate, "last_broker": f.Broker, "end": x.date(f.EndMs), "note": "estimate: ends at the earliest then"}
+	}
 	for _, b := range p.Brokers {
 		brokers = append(brokers, map[string]any{"broker": b.Broker, "bytes_still_to_receive": b.ReceiveBytes, "bytes_still_to_send_as_leader": b.SendBytes,
 			"moves_received_now": b.Receiving, "moves_given_now": b.Giving})
@@ -462,6 +536,8 @@ func (x *exec) moveLive(cluster string, job int64) (brokers []map[string]any, pa
 		for _, pp := range q.Partitions {
 			state := "back_above_minimum"
 			switch {
+			case pp.Known && !pp.Under && len(q.Named) > 0: // a lost broker: no minimum caused the pause
+				state = "at_or_above_minimum"
 			case !pp.Known:
 				state = "gone_from_the_cluster"
 			case pp.Under:
@@ -481,5 +557,85 @@ func (x *exec) moveLive(cluster string, job int64) (brokers []map[string]any, pa
 			pause["health_back_note"] = "nothing has held the job for at least 10 minutes: the operator may resume it from the interface"
 		}
 	}
-	return brokers, pause
+	out.brokers, out.pause = brokers, pause
+	return out
+}
+
+// liveMove is what the page of a job that is not over says of it, in the words of the tool.
+type liveMove struct {
+	brokers, receivers []map[string]any
+	leaders            []kmoves.BrokerLeads
+	pause, slowHost    map[string]any
+	faster             map[string]any
+}
+
+// receiversView gives what moves bring to each broker, the worst first: those lost, with failures or slow, then the last to end.
+// A speed or an end that is not measured is absent, never zero.
+func (x *exec) receiversView(list []kmoves.Receiver) []map[string]any {
+	rank := func(r kmoves.Receiver) int {
+		switch {
+		case r.Lost || r.Failed > 0:
+			return 0
+		case r.State == kmoves.ETAStalled || r.State == kmoves.ETAPartial || r.Pace == kmoves.PaceSlow:
+			return 1
+		case r.Moving+r.Pending > 0:
+			return 2
+		}
+		return 3
+	}
+	list = slices.Clone(list)
+	slices.SortStableFunc(list, func(a, b kmoves.Receiver) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(b.EndMs, a.EndMs), cmp.Compare(b.TotalBytes-b.CopiedBytes, a.TotalBytes-a.CopiedBytes))
+	})
+	var out []map[string]any
+	for _, r := range list {
+		m := map[string]any{"broker": r.Broker, "host": r.Host, "partitions": r.Partitions, "done": r.Done, "total_bytes": r.TotalBytes, "copied_bytes": r.CopiedBytes}
+		if r.CopiedAtLeast {
+			m["copied_at_least"] = true
+		}
+		if r.Failed > 0 {
+			m["failed"] = r.Failed
+		}
+		if r.Fresh {
+			m["new_broker"] = true
+		}
+		if r.Lost {
+			m["lost"] = true
+		}
+		if r.State != "" {
+			m["state"] = r.State
+		}
+		if r.Rate > 0 {
+			m["speed_bytes_s"] = int64(r.Rate)
+		}
+		if r.Pace != "" {
+			m["pace"] = r.Pace
+		}
+		if r.EndMs > 0 {
+			m["estimated_end"] = x.date(r.EndMs)
+		}
+		if r.EndedMs > 0 {
+			m["ended"] = x.date(r.EndedMs)
+		}
+		if d := r.Disk; d != nil {
+			m["disk_bytes"] = map[string]int64{"used": d.Used, "total": d.Total, "after": d.After}
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// giversView gives what moves take away from each broker, the most bytes first.
+func giversView(list []kmoves.Giver) []map[string]any {
+	list = slices.Clone(list)
+	slices.SortStableFunc(list, func(a, b kmoves.Giver) int { return cmp.Compare(b.Bytes, a.Bytes) })
+	var out []map[string]any
+	for _, g := range list {
+		m := map[string]any{"broker": g.Broker, "host": g.Host, "partitions": g.Partitions, "done": g.Done, "bytes": g.Bytes, "bytes_to_serve_as_leader": g.ServeBytes}
+		if d := g.Disk; d != nil {
+			m["disk_bytes"] = map[string]int64{"used": d.Used, "total": d.Total, "after": d.After}
+		}
+		out = append(out, m)
+	}
+	return out
 }

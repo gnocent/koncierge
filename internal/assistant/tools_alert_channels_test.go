@@ -134,3 +134,57 @@ func (capAPI) Call(context.Context, auth.User, string, string, any) (int, []byte
 	})
 	return 200, b, nil
 }
+
+// outgoingAPI answers what left by the channels, and the alerts with their delay.
+type outgoingAPI struct{}
+
+func (outgoingAPI) Call(_ context.Context, _ auth.User, _, path string, _ any) (int, []byte, error) {
+	switch {
+	case strings.HasPrefix(path, "/api/v1/messages/outgoing"):
+		return 200, []byte(`{"channels":[{"id":"webhook","kind":"webhook","state":"ok","alerts":{"severe":2,"warn":1,"info":0},"undelivered":{"waiting":1,"given_up":3},` +
+			`"refused":0,"unsure":1,"last_trial":{"at":1790000000000,"ok":false,"reason":"timeout","duration_ms":10000},"last_title":"topic_offline orders"}],` +
+			`"rung":{"severe":{"n":2},"warn":{"n":1},"info":{"n":0}},"scope":{"clusters":1,"all":false},"counted_since":0,"total":{"sent":0,"waiting":2,"failed":0,"unsure":0,"alerts_waiting":1}}`), nil
+	case strings.HasPrefix(path, "/api/v1/alerts"):
+		return 200, []byte(`{"items":[],"channel_settings":[],"delay":{"hold_ms":120000,"watch_ms":30000,"send_ms":5000,"rule":"disks-full"}}`), nil
+	}
+	return 200, []byte(`{"items":[]}`), nil
+}
+
+// The last trial of a channel, what it counts and how much of the estate that speaks of reach the model, and so does
+// the delay of the alerts.
+func TestChannelsToolSaysTheLastTrial(t *testing.T) {
+	for tool, wants := range map[string][]string{
+		"message_sends": {`"last_trial":{"at":1790000000000,"ok":false,"reason":"timeout","duration_ms":10000}`, `"undelivered":{"waiting":1,"given_up":3}`,
+			`"alerts":{"severe":2,"warn":1,"info":0}`, `"unsure":1`, `"rung":{"severe":{"n":2}`, `"scope":{"clusters":1,"all":false}`},
+		"alert_channels": {`"delay":{"hold_ms":120000,"watch_ms":30000,"send_ms":5000,"rule":"disks-full"}`},
+	} {
+		out, err := New(outgoingAPI{}).Run(context.Background(), Env{User: operator, Base: "https://k.local"}, tool, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatalf("%s: %v", tool, err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%s: no %s in %s", tool, want, out)
+			}
+		}
+	}
+}
+
+// What the screen says of a channel beyond its counts reaches the model: the last title, the alerts that wait once
+// each, the rule that makes the delay, and that a cap holds what passes it.
+func TestChannelsToolSaysWhatTheScreenSays(t *testing.T) {
+	for tool, wants := range map[string][]string{
+		"message_sends":  {`"last_title":"topic_offline orders"`, `"alerts_waiting":1`},
+		"alert_channels": {`"rule":"disks-full"`, `max_per_hour: what passes it waits for the end of the hour`},
+	} {
+		out, err := New(outgoingAPI{}).Run(context.Background(), Env{User: operator, Base: "https://k.local"}, tool, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatalf("%s: %v", tool, err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%s: no %s in %s", tool, want, out)
+			}
+		}
+	}
+}

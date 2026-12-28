@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -13,6 +14,88 @@ import (
 	"koncierge/internal/auth"
 	"koncierge/internal/store"
 )
+
+// alertDelay is the worst a notification can take: how long a problem must hold, how often it is looked for, how
+// often the queue is read.
+type alertDelay struct {
+	HoldMs  int64 `json:"hold_ms"`
+	WatchMs int64 `json:"watch_ms"`
+	SendMs  int64 `json:"send_ms"`
+	// Rule names the rule that holds longer than the minimal duration; absent when that one is the longest.
+	Rule string `json:"rule,omitempty"`
+}
+
+// worstDelay is the delay of what takes the longest to be told: the minimal duration of the alerts, or the duration of a
+// rule followed on one of the clusters, to which that one is not added.
+func (h *handlers) worstDelay(minDuration time.Duration, clusters []string) *alertDelay {
+	d := &alertDelay{HoldMs: minDuration.Milliseconds(), WatchMs: alertEvery.Milliseconds(), SendMs: alerts.PollEvery.Milliseconds()}
+	for _, id := range clusters {
+		c, ok := h.reg.Get(id)
+		if !ok {
+			continue
+		}
+		set := c.rules.Load()
+		if set == nil {
+			continue
+		}
+		for _, rule := range set.rules {
+			if ms := rule.For.Milliseconds(); ms > d.HoldMs {
+				d.HoldMs, d.Rule = ms, rule.Name
+			}
+		}
+	}
+	return d
+}
+
+// channelTeam is a team as the screen of the channels shows it: its own channels and what it owns on a cluster.
+type channelTeam struct {
+	Name string `json:"name"`
+	// Topics (the internal ones apart) and Groups are absent while the collection has not read them.
+	Topics   *int     `json:"topics,omitempty"`
+	Groups   *int     `json:"groups,omitempty"`
+	Channels []string `json:"channels,omitempty"`
+}
+
+// channelTeams reads the collection alone, never the cluster: the list is read again every few seconds.
+func (h *handlers) channelTeams(cluster string, channels []string) []channelTeam {
+	teams := h.reg.teamsNow()
+	names := teams.Names()
+	out := make([]channelTeam, len(names))
+	for i, name := range names {
+		out[i].Name = name
+		for _, kind := range []string{alerts.ChannelWebhook, alerts.ChannelMail} {
+			if slices.Contains(channels, alerts.TeamChannel(name, kind)) {
+				out[i].Channels = append(out[i].Channels, kind)
+			}
+		}
+	}
+	c, ok := h.reg.Get(cluster)
+	if !ok || c.coll == nil {
+		return out
+	}
+	topo := c.coll.Latest().Topology
+	if topo == nil {
+		return out
+	}
+	topics, groups := map[string]int{}, map[string]int{}
+	for i := range topo.Topics {
+		if !topo.Topics[i].Internal {
+			topics[teams.Topic(topo.Topics[i].Name)]++
+		}
+	}
+	for i := range topo.Groups {
+		groups[teams.Group(topo.Groups[i].Name)]++
+	}
+	for i, name := range names {
+		n := topics[name]
+		out[i].Topics = &n
+		if !topo.GroupsIncomplete {
+			g := groups[name]
+			out[i].Groups = &g
+		}
+	}
+	return out
+}
 
 // maxSilence bounds a silence: one that is forgotten must end.
 const maxSilence = 30 * 24 * 60
@@ -60,6 +143,11 @@ func (h *handlers) alerts(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.NotFound("unknown cluster"))
 		return
 	}
+	on, err := askedOn(r)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
 	st := h.s.Store()
 	ctx := r.Context()
 	items, err := st.Alerts(ctx, cluster)
@@ -93,9 +181,20 @@ func (h *handlers) alerts(w http.ResponseWriter, r *http.Request) {
 		byAlert[views[i].Cluster+"/"+views[i].Alert] = &views[i]
 	}
 	out := make([]alertView, len(items))
+	places := h.ofTheirPlaces(ctx, on)
 	for i, a := range items {
-		out[i] = alertView{Alert: a, Worse: a.Worse, Episode: byAlert[a.Cluster+"/"+a.ID],
-			Silenced: alerts.Silenced(silencesOf(silences, a.Cluster), a.Kind, a.Subject, a.Items, a.Total)}
+		out[i] = alertView{Alert: a, Worse: a.Worse, Episode: byAlert[a.Cluster+"/"+a.ID]}
+		if cover, ok := alerts.CoveredBy(silencesOf(silences, a.Cluster), a.Kind, a.Subject, a.Items, a.Total); ok {
+			out[i].Silenced, out[i].Silence = true, &cover
+		}
+		c, ok := h.reg.Get(a.Cluster)
+		if !ok {
+			c = &Cluster{} // a cluster that left the configuration: its rules are not known
+		}
+		out[i].ProblemSince = c.problemSince(a)
+		out[i].Measures = firstMeasures(c.measuresOf(a.ID))
+		out[i].Object = objectOf(c, store.Episode{Kind: a.Kind, Subject: a.Subject, Items: a.Items, Total: a.Total})
+		out[i].About = h.aboutWhich(a.Cluster, a.ID, a.Kind, a.Subject, &out[i].Object, a.Items, a.Gone == 0, on, places(a.Cluster))
 		if eng := h.reg.alerts; eng != nil {
 			if x, ok := eng.ExpectedBy(a.Cluster, a.ID); ok {
 				out[i].Expected = &x
@@ -103,6 +202,16 @@ func (h *handlers) alerts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	withLinks(out)
+	follows, err := h.follows(ctx, h.visibleClusters(r, cluster), open)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	for i := range out {
+		if e := out[i].Episode; e != nil {
+			out[i].Follows = follows[e.ID]
+		}
+	}
 	for i := range out {
 		if l := out[i].LinkOut; l != nil && l.Ended && l.RootEpisode > 0 {
 			if ep, err := h.s.Store().EpisodeByID(ctx, l.RootEpisode); err == nil {
@@ -128,24 +237,99 @@ func (h *handlers) alerts(w http.ResponseWriter, r *http.Request) {
 	var minDuration time.Duration
 	var publicURL string
 	settings := []channelSetting{}
+	var delay *alertDelay
 	if eng := h.reg.alerts; eng != nil {
 		channels = eng.Channels()
 		minDuration, publicURL = eng.MinDuration(), eng.PublicURL()
+		delay = h.worstDelay(minDuration, h.visibleClusters(r, cluster))
 		var err error
 		if settings, err = h.channelSettings(r.Context(), eng, h.visibleClusters(r, cluster), h.s.User(r).Super); err != nil {
 			h.s.Fail(w, r, err)
 			return
 		}
 	}
+	var teams []channelTeam
+	if cluster != "" && me.RoleOn(cluster) != auth.RoleNone {
+		teams = h.channelTeams(cluster, channels)
+	}
+	var summary *alertsNow
+	if cluster != "" {
+		if summary, err = h.alertsSummary(ctx, cluster, me.Name, out, views, on); err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+	}
 	api.WriteJSON(w, http.StatusOK, struct {
+		Summary         *alertsNow       `json:"summary,omitempty"`
 		Items           []alertView      `json:"items"`
 		Silences        []store.Silence  `json:"silences"`
 		Channels        []string         `json:"channels"`
 		MinDurationMs   int64            `json:"min_duration_ms"`
 		ChannelSettings []channelSetting `json:"channel_settings"`
 		PublicURL       string           `json:"public_url"`
-	}{out, silences, channels, minDuration.Milliseconds(), settings, publicURL})
+		Delay           *alertDelay      `json:"delay,omitempty"`
+		Teams           []channelTeam    `json:"teams,omitempty"`
+	}{summary, out, silences, channels, minDuration.Milliseconds(), settings, publicURL, delay, teams})
 }
+
+// followed reads the roots that are followed, of one cluster, and gives the cluster: an empty one when it has left
+// the configuration.
+func (h *handlers) followed(ctx context.Context, cluster string, follows []*followsOut) (*Cluster, []store.Episode, error) {
+	var ids []int64
+	for _, f := range follows {
+		if f != nil && !slices.Contains(ids, f.Episode) {
+			ids = append(ids, f.Episode)
+		}
+	}
+	c, ok := h.reg.Get(cluster)
+	if !ok {
+		c = &Cluster{}
+	}
+	if len(ids) == 0 {
+		return c, nil, nil
+	}
+	roots, err := h.s.Store().RootEpisodes(ctx, []string{cluster}, ids, nil, 0, 0)
+	return c, roots, err
+}
+
+// alertsSummary reads what summarizeNow asks for beside the list: the roots followed and the last readings. With objects
+// asked for (on), the summary is that of the alerts about them.
+func (h *handlers) alertsSummary(ctx context.Context, cluster, me string, all []alertView, open []alertEpisodeOut, on []alerts.On) (*alertsNow, error) {
+	list := all
+	if len(on) > 0 {
+		list = slices.DeleteFunc(slices.Clone(all), func(a alertView) bool { return len(a.About) == 0 })
+		open = slices.DeleteFunc(slices.Clone(open), func(v alertEpisodeOut) bool {
+			return !slices.ContainsFunc(list, func(a alertView) bool { return a.Episode != nil && a.Episode.ID == v.ID })
+		})
+	}
+	follows := make([]*followsOut, len(list))
+	for i := range list {
+		follows[i] = list[i].Follows
+	}
+	c, roots, err := h.followed(ctx, cluster, follows)
+	if err != nil {
+		return nil, err
+	}
+	var reads lastReads
+	if m := c.fleetNow(); m != nil {
+		reads.all = m.LastContact
+	}
+	if c.coll != nil {
+		if o := c.coll.Latest().Offsets; o != nil {
+			reads.groups = o.At
+		}
+	}
+	s := summarizeNow(c, list, open, me, roots, reads)
+	if len(on) > 0 {
+		s.Frozen = summarizeNow(c, all, nil, me, nil, reads).Frozen // a cluster no longer read is so for every object
+	}
+	return s, nil
+}
+
+// shownMeasures bounds the figures that an alert gives, and that its episode keeps.
+const shownMeasures = 5
+
+func firstMeasures(m []NamedMeasure) []NamedMeasure { return m[:min(len(m), shownMeasures)] }
 
 // silencesOf keeps the silences of a cluster.
 func silencesOf(all []store.Silence, cluster string) []store.Silence {
@@ -165,9 +349,21 @@ type alertView struct {
 	Worse int64 `json:"worse,omitempty"`
 	// Silenced says that a silence covers it: nothing is sent, the page shows it.
 	Silenced bool `json:"silenced,omitempty"`
+	// Silence is what covers it, until when; left out when nothing does.
+	Silence *alerts.Cover `json:"silence,omitempty"`
+	Object  alertObject   `json:"object"`
+	// Measures is what its objects measure now, the worst first; left out when nothing is measured.
+	Measures []NamedMeasure `json:"measures,omitempty"`
 	// Expected names the operation declared on the cluster that expects this alert: nothing is sent for it, the page shows it (v31, F2).
 	Expected *alerts.Expectation `json:"expected,omitempty"`
 	Episode  *alertEpisodeOut    `json:"episode,omitempty"`
+	// About says which of the objects asked for (on) the alert is about.
+	About []string `json:"about,omitempty"`
+	// ProblemSince is when the problem began when that is older than the alert (a rule created on a problem already there, a lag
+	// that rose before the rule concluded); left out when the alert opened with the problem or when no earlier start is known.
+	ProblemSince int64 `json:"problem_since,omitempty"`
+	// Follows is the root that the episode follows; left out when no cause is known.
+	Follows *followsOut `json:"follows,omitempty"`
 	// Link says which root alert this one is linked to and what it was held back from; Linked, on a root, the alerts linked to it.
 	// Both are left out when there is no link: the answer is then what it was.
 	LinkOut *alertLinkOut    `json:"link,omitempty"`
@@ -177,6 +373,40 @@ type alertView struct {
 	// Lag, for an alert of the lag (growing_lag, stopped_with_lag, retention_risk): what the live problem says of each group it
 	// names, the slope, the time to empty and what coincides with the rise (lagAlertOf). Left out when the cluster says nothing.
 	Lag []alertLagObject `json:"lag,omitempty"`
+}
+
+// followsOut says which root an alert follows and how: alerts.HowEstablished or alerts.HowTime.
+type followsOut struct {
+	Episode int64  `json:"episode"`
+	How     string `json:"how"`
+}
+
+// follows gives, by episode, the root that each of eps follows. The roots are read whether they are over or not.
+func (h *handlers) follows(ctx context.Context, clusters []string, eps []store.Episode) (map[int64]*followsOut, error) {
+	out := map[int64]*followsOut{}
+	if len(eps) == 0 {
+		return out, nil
+	}
+	oldest, newest := eps[0].Opened, eps[0].Opened
+	var named []int64
+	for _, e := range eps {
+		oldest, newest = min(oldest, e.Opened), max(newest, e.Opened)
+		if e.Root != 0 {
+			named = append(named, e.Root)
+		}
+	}
+	// The window of a root, seen from what follows it: LinkWindow goes from the root to the alert, this goes back.
+	before, after := alerts.LinkWindow(0)
+	roots, err := h.s.Store().RootEpisodes(ctx, clusters, named, alerts.RootKinds, oldest-after, newest-before)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range eps {
+		if id, how := alerts.Follow(e, roots); how != "" {
+			out[e.ID] = &followsOut{id, how}
+		}
+	}
+	return out, nil
 }
 
 // alertLinkOut is the link of a linked alert: its root (the alert it coincides with, not the cause), the objects that touch it, and
@@ -336,7 +566,7 @@ func (h *handlers) silenceDelete(w http.ResponseWriter, r *http.Request) {
 	if !h.operates(w, r, cluster) {
 		return
 	}
-	if err := h.s.Store().DeleteSilence(r.Context(), id); err != nil {
+	if err := h.s.Store().LiftSilence(r.Context(), id); err != nil {
 		fail(err)
 		return
 	}

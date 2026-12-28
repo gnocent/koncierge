@@ -2,8 +2,6 @@
 // of a scale that the legend writes in numbers. Nothing here draws.
 import { bytes, duration, num, tz } from './format';
 import { t } from './i18n';
-import { lagSeconds } from './lagtime';
-import { DELAY_STEPS } from './period';
 import { prefs } from './prefs.svelte';
 import { rowClassifier } from './heatRow';
 
@@ -43,25 +41,6 @@ const gradient = (stops: string[]) => `linear-gradient(to top, ${stops.join(', '
 const stepA = (pos: number, top = STEPS_A - 1) => `a${Math.min(top, Math.max(0, Math.floor(pos * STEPS_A)))}`;
 const GRADIENT_A = gradient(Array.from({ length: STEPS_A }, (_, i) => stop(`a${i}`, i / (STEPS_A - 1))));
 
-/**
- * The scale A of the lag of a partition, in messages. With the thresholds of the group (what a delay of its warn and bad
- * duration makes in messages at the speed it reads), the colour goes from green at 0 to yellow at the first, then to red at
- * the second and above, the same for every row. Without them (the group read nothing) there is no amber and no red: only
- * the greens, by decades.
- */
-export function lagScale(th: { warn: number; bad: number } | null): Scale {
-  if (!th || !(th.warn > 0)) {
-    const pos = (v: number) => (v <= 0 ? 0 : Math.min(0.25, 0.05 + 0.05 * Math.log10(v)));
-    return {
-      kind: 'excess',
-      cls: (v) => stepA(pos(v)),
-      ticks: [{ at: 0, text: '0' }, { at: 0.25, text: `≥ ${num(10_000)}` }],
-      gradient: gradient(Array.from({ length: 11 }, (_, i) => stop(`a${i}`, (i / 10) * 0.25))),
-    };
-  }
-  return thresholdScale(th.warn, th.bad, t('heat.lag.warnMark', { n: num(th.warn) }), t('heat.lag.badMark', { n: num(th.bad) }));
-}
-
 /** The scale A between two thresholds: green at 0, yellow at `warn`, red at `bad` and above, the same for every row. */
 function thresholdScale(warn: number, bad: number, warnText: string, badText: string): Scale {
   const pos = (v: number) => (v <= 0 ? 0 : v >= bad ? 1 : v <= warn ? (0.5 * v) / warn : 0.5 + (0.5 * (v - warn)) / (bad - warn));
@@ -74,31 +53,6 @@ function thresholdScale(warn: number, bad: number, warnText: string, badText: st
       { at: 0.5, text: warnText, tone: 'warn' },
       { at: 1, text: badText, tone: 'bad' },
     ],
-    gradient: GRADIENT_A,
-  };
-}
-
-/**
- * The scale A of a delay in time, for a row of messages that `rateRef` (messages a second) turns into seconds: green at 0, then
- * through the steps of DELAY_STEPS (1 min, 5 min, 15 min and more) to the last step. The conversion is `lagSeconds` (lib/lagtime.ts).
- * Contract: `rateRef` must be positive. Without a rate there is nothing to convert, so the caller does not ask for this scale: its
- * row has `cells: null` and a `na` word (HeatRow). A rate that is not positive gets the plain scale of «0» (`zeroScale()`), which
- * colours nothing wrongly when the caller has followed the contract, and never breaks the page.
- */
-export function delayScale(rateRef: number): Scale {
-  if (!(rateRef > 0)) return zeroScale();
-  const last = DELAY_STEPS.length - 1;
-  const pos = (v: number) => {
-    const s = lagSeconds(v, rateRef) ?? 0;
-    if (s <= 0) return 0;
-    if (s >= DELAY_STEPS[last]) return 1;
-    const k = DELAY_STEPS.findIndex((x, i) => i < last && s < DELAY_STEPS[i + 1]);
-    return (k + (s - DELAY_STEPS[k]) / (DELAY_STEPS[k + 1] - DELAY_STEPS[k])) / last;
-  };
-  return {
-    kind: 'excess',
-    cls: (v) => (pos(v) >= 1 ? `a${STEPS_A - 1}` : stepA(pos(v), STEPS_A - 2)),
-    ticks: DELAY_STEPS.map((s, i) => ({ at: i / last, text: i === 0 ? '0' : i === last ? t('heat.delay.top', { d: duration(s * 1000) }) : duration(s * 1000) })),
     gradient: GRADIENT_A,
   };
 }

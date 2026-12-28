@@ -302,3 +302,21 @@ func TestACutTraceSaysItsSize(t *testing.T) {
 		t.Error("a trace that is whole says it was cut")
 	}
 }
+
+// A failure found after a gap of 6 h dates only the reading that saw it: it is told as found after a gap, and the mark
+// kept says so; after a normal interval it is not.
+func TestAFailureFoundAfterAGapIsOnlyABound(t *testing.T) {
+	was := conn("a", connect.Running, connect.Running, connect.Running)
+	p := first(was)
+	now := conn("a", connect.Running, connect.Running, connect.Failed)
+	late := Reading{Connect: "main", Lo: 1000, Hi: 1000 + 6*3600_000, Wall: 1000 + 6*3600_000, Day: "2026-11-02"}
+	next, ch := Compare(p, &now, late)
+	if len(ch) != 1 || ch[0].Details["after_gap"] != true || !next.FailedGap[1] || next.FailedAt[1] != late.Hi {
+		t.Fatalf("%+v %+v", ch, next)
+	}
+	p2 := first(was)
+	next, ch = Compare(p2, &now, rd(31_000))
+	if len(ch) != 1 || ch[0].Details["after_gap"] != nil || len(next.FailedGap) != 0 {
+		t.Fatalf("%+v %+v", ch, next)
+	}
+}

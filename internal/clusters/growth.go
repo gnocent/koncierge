@@ -12,12 +12,6 @@ import (
 // give the growth of the period. A column with no measure is absent, not zero. It does not go through orgKeyRun, which keeps the
 // peaks of the gauges and the means of the counters.
 
-// Rows of the growth grid: the 36 greatest growths and the 12 greatest falls, the places left free by one side going to the other.
-const (
-	growthUp   = 36
-	growthDown = orgHeatRows - growthUp
-)
-
 // growthRun takes the points of one series block by block (time order, the first ones may be before from) and keeps what the columns
 // need of them: the first and the last value of each, and the last value known before the period.
 type growthRun struct {
@@ -115,17 +109,17 @@ type growthItem struct {
 	o    *orgCells
 }
 
-// rankGrowth sorts the rows from the greatest growth to the greatest fall, keeps the 36 greatest growths and the 12 greatest falls
-// (the places one side leaves free go to the other) and gives the others in rest. after is how many drawn rows stand before the
+// rankGrowth sorts the rows from the greatest growth to the greatest fall, keeps rows of them, three quarters for the greatest
+// growths and one for the greatest falls (36 and 12 of 48; the places one side leaves free go to the other) and gives the others in rest. after is how many drawn rows stand before the
 // folded one: those that grew. positive is the growth of all the rows that grew, folded ones included.
-func rankGrowth(list []growthItem) (drawn, rest []growthItem, after int, positive float64) {
+func rankGrowth(list []growthItem, rows int) (drawn, rest []growthItem, after int, positive float64) {
 	slices.SortFunc(list, func(a, b growthItem) int {
 		return cmp.Or(cmp.Compare(b.o.total(), a.o.total()), cmp.Compare(a.name, b.name))
 	})
 	for _, it := range list {
 		positive += max(it.o.total(), 0)
 	}
-	if len(list) <= orgHeatRows {
+	if len(list) <= rows {
 		for _, it := range list {
 			if it.o.total() > 0 {
 				after++
@@ -140,12 +134,13 @@ func rankGrowth(list []growthItem) (drawn, rest []growthItem, after int, positiv
 		}
 	}
 	downs := len(list) - ups
-	up, down := min(ups, growthUp), min(downs, growthDown)
+	quota := (3*rows + 3) / 4
+	up, down := min(ups, quota), min(downs, rows-quota)
 	// The places one side leaves free go to the other.
-	if up < growthUp {
-		down = min(downs, orgHeatRows-up)
-	} else if down < growthDown {
-		up = min(ups, orgHeatRows-down)
+	if up < quota {
+		down = min(downs, rows-up)
+	} else if down < rows-quota {
+		up = min(ups, rows-down)
 	}
 	drawn = append(slices.Clone(list[:up]), list[len(list)-down:]...)
 	return drawn, list[up : len(list)-down], up, positive

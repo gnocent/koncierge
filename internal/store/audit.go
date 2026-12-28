@@ -19,6 +19,8 @@ type AuditEntry struct {
 	// Nature and Family are what the page says of the entry (see ClassifyAudit); the routes that serve the new filters fill them.
 	Nature string `json:"nature,omitempty"`
 	Family string `json:"family,omitempty"`
+	// Off says that the entry is outside the usual hours of its actor; absent when the actor is not judged or it was not asked.
+	Off *bool `json:"off,omitempty"`
 }
 
 // Audit records an action. details is stored as JSON (nil: none).
@@ -60,6 +62,33 @@ func (s *Store) AuditOf(ctx context.Context, action, target string) (AuditEntry,
 		a.Details = json.RawMessage(details)
 	}
 	return a, true, nil
+}
+
+// Trial is how the last try of a channel went, as the audit trail keeps it: neither its author nor the answer of the
+// remote server.
+type Trial struct {
+	At         int64  `json:"at"`
+	OK         bool   `json:"ok"`
+	Reason     string `json:"reason,omitempty"`
+	DurationMs int64  `json:"duration_ms"`
+}
+
+// LastTrials gives the newest try of each channel since since (ms), by channel.
+func (s *Store) LastTrials(ctx context.Context, since int64) (map[string]Trial, error) {
+	out := map[string]Trial{}
+	err := queryRows(ctx, s.rdb, `SELECT coalesce(target, ''), ts, coalesce(details, '') FROM audit INDEXED BY audit_ts
+		WHERE ts >= ? AND action = 'alert.test' ORDER BY ts, id`, []any{since}, func(r *sql.Rows) error {
+		var channel, details string
+		var t Trial
+		if err := r.Scan(&channel, &t.At, &details); err != nil {
+			return err
+		}
+		if json.Unmarshal([]byte(details), &t) == nil {
+			out[channel] = t
+		}
+		return nil
+	})
+	return out, err
 }
 
 // MaxAuditPage bounds the limit of Audits.

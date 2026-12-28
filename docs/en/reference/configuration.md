@@ -17,7 +17,7 @@ Two files show the configuration, at the root of the repository:
 | `alerts` | minimum duration, saturation days, disk target, silent topics, notification channels, certificates, rules of your own, procedures |
 | `teams` | owners of topics, groups and principals by name |
 | `export` | OTLP and Elasticsearch targets |
-| `assistant` | the chat panel's endpoint and models, MCP, voice dictation (`transcription`) |
+| `assistant` | the chat panel's endpoint and models, MCP, voice dictation (`transcription`), voice of the server for the read-aloud (`speech`: `url`, `model`, `voice`, `voices`, `api_key_file`) |
 | `masking` | fields masked in messages |
 | `clusters` | per cluster: `bootstrap`, `sasl`, `tls`, `principal`, `hosts`, `controller`, `schema_registry`, `connect`, `metrics`, `families`, `collect`, `retention`, `access`, `actions`, `messages` |
 

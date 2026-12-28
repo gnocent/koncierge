@@ -91,3 +91,56 @@ export function ageOf(timestamp: number, readAt: number | undefined): string {
   if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
   return duration(s * 1000);
 }
+
+// The fields a person keeps as columns in the reader, by topic; no choice: the reader takes what its width holds.
+const FSTORE = 'koncierge.messages.fieldColumns';
+function loadFields(): Record<string, string[]> {
+  try {
+    const kept = JSON.parse(localStorage.getItem(FSTORE) ?? '{}');
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+  } catch {
+    return {};
+  }
+}
+const fieldKept = $state<Record<string, string[]>>(loadFields());
+
+export function fieldColumns(cluster: string, topic: string): string[] | null {
+  const v = fieldKept[topicKey(cluster, topic)];
+  return Array.isArray(v) && v.length ? v : null;
+}
+
+export function setFieldColumns(cluster: string, topic: string, names: string[]) {
+  fieldKept[topicKey(cluster, topic)] = names;
+  try {
+    localStorage.setItem(FSTORE, JSON.stringify({ ...fieldKept }));
+  } catch {
+    /* the browser keeps nothing: the choice lasts until the page is closed */
+  }
+}
+
+// Columns or JSON text, by topic, when a person has chosen; no choice: the reader decides from what it read.
+export type ReadView = 'columns' | 'json';
+const VSTORE = 'koncierge.messages.readView';
+function loadViews(): Record<string, ReadView> {
+  try {
+    const kept = JSON.parse(localStorage.getItem(VSTORE) ?? '{}');
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+  } catch {
+    return {};
+  }
+}
+const viewKept = $state<Record<string, ReadView>>(loadViews());
+
+export function readView(cluster: string, topic: string): ReadView | null {
+  const v = viewKept[topicKey(cluster, topic)];
+  return v === 'columns' || v === 'json' ? v : null;
+}
+
+export function setReadView(cluster: string, topic: string, view: ReadView) {
+  viewKept[topicKey(cluster, topic)] = view;
+  try {
+    localStorage.setItem(VSTORE, JSON.stringify({ ...viewKept }));
+  } catch {
+    /* the browser keeps nothing: the choice lasts until the page is closed */
+  }
+}

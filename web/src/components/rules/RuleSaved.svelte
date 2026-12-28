@@ -1,4 +1,5 @@
 <script lang="ts">
+  import See from '../frame/See.svelte';
   // What a write of the rules came to, in words: in force (with its version and a way to its difference), written but not in force, a conflict,
   // a section kept by the file, the repair mode, a refusal. Used by the editor and by the panel of a shipped problem.
   import { fieldMessage, type Outcome } from '../../lib/ruleSave';
@@ -13,14 +14,14 @@
   {#if outcome.kind === 'saved'}
     <span data-testid="rule-saved">{outcome.unchanged ? t('rules.saved.unchanged') : t(outcome.hot ? 'rules.saved.inForce' : 'rules.saved.restart', { n: outcome.version ?? '' })}</span>
     {#if outcome.version && !outcome.unchanged}
-      <a href={href('/settings', { view: 'versions', version: outcome.version })} data-testid="rule-saved-diff">{t('rules.saved.diff')} ↗</a>
+      <See href={href('/settings', { view: 'versions', version: outcome.version })} more={t('xway.diff')} testid="rule-saved-diff" />
       <span class="muted small" data-testid="rule-saved-scope">{t('rules.saved.scope')}</span>
     {/if}
   {:else if outcome.kind === 'not_applied'}
     <span>{t('rules.saved.notApplied', { n: outcome.version ?? '' })}</span>
   {:else if outcome.kind === 'conflict'}
     <span>{t('rules.refused.conflict', { n: outcome.current ?? '', by: outcome.by ? t('rules.refused.conflictBy', { name: outcome.by }) : '' })}{outcome.ts ? ` (${dateTime(outcome.ts)})` : ''}</span>
-    {#if outcome.current}<a href={href('/settings', { view: 'versions', version: outcome.current })} data-testid="rule-conflict-diff">{t('rules.refused.see')} ↗</a>{/if}
+    {#if outcome.current}<See href={href('/settings', { view: 'versions', version: outcome.current })} more={t('xway.diff')} testid="rule-conflict-diff" />{/if}
     {#if ontake && outcome.current}<button type="button" onclick={ontake} data-testid="rule-take">{t('rules.refused.take', { n: outcome.current })}</button>{/if}
   {:else if outcome.kind === 'file'}
     <span data-testid="rule-file">{t('rules.refused.file')}</span>

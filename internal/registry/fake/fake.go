@@ -61,6 +61,7 @@ type Registry struct {
 	ownMode  map[string]string         // the modes set on subjects
 	journal  func(Record)              // where the changes are written, when the registry keeps a history (schemalog.go)
 	contexts map[string]map[int]schema // the schemas of the contexts other than the default one, by identifier (context.go)
+	days     map[string]int            // the days before now of its own that History dates its records with (crowd.go)
 }
 
 // New is an empty registry, at the level BACKWARD and in the mode READWRITE.

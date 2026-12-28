@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"koncierge/internal/buildinfo"
 	"net/http"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ func TestSessionAnswerOfAnOIDCSignIn(t *testing.T) {
 	e, srv := oidcEnv(t, "ops", "prod-read")
 	e.srv.auth.SetClusters([]config.Cluster{{ID: "prod", Access: &config.Access{ReaderGroups: []string{"prod-read"}}}, {ID: "dr"}})
 	host := strings.TrimPrefix(srv.URL, "http://")
-	if info := e.session(nil); info.Authenticated || info.OIDCIssuer != host || info.SignedInBy != "" || info.RoleGroup != "" || info.ClusterRoles != nil || info.ExpiresMs != 0 {
+	if info := e.session(nil); info.Authenticated || info.OIDCIssuer != host || info.SignedInBy != "" || info.RoleGroup != "" || info.ClusterRoles != nil || info.ExpiresMs != 0 || info.BuiltMs != 0 {
 		t.Errorf("before sign-in: %+v", info)
 	}
 	cb, flow := e.oidcStart(t, srv)
@@ -29,6 +30,9 @@ func TestSessionAnswerOfAnOIDCSignIn(t *testing.T) {
 	if info.OIDCIssuer != host || info.SignedInBy != "oidc" || info.RoleGroup != "ops" || len(info.ClusterRoles) != 1 ||
 		info.ClusterRoles[0] != (ClusterRole{Cluster: "prod", Role: auth.RoleReader, Group: "prod-read"}) {
 		t.Errorf("session: %+v", info)
+	}
+	if info.BuiltMs != buildinfo.BuiltMs() {
+		t.Errorf("built_ms %d, want %d", info.BuiltMs, buildinfo.BuiltMs())
 	}
 	if want := e.clk.Now().Add(authConfig(auth.ModeOIDC).Session.Max).UnixMilli(); info.ExpiresMs != want {
 		t.Errorf("expires_ms %d, want %d", info.ExpiresMs, want)

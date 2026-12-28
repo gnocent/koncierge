@@ -38,6 +38,15 @@ func newFake(minISR int32) *fake {
 	return f
 }
 
+// spread puts the three copies two brokers apart: no pair of brokers holds two of them, so a stop of one leaves two.
+func (f *fake) spread() {
+	for i := range f.topics[0].Partitions {
+		p := &f.topics[0].Partitions[i]
+		p.Replicas = []int32{int32(i%8) + 1, int32((i+2)%8) + 1, int32((i+4)%8) + 1}
+		p.Leader, p.ISR = p.Replicas[0], slices.Clone(p.Replicas)
+	}
+}
+
 func (f *fake) stop(ids ...int32) {
 	for _, id := range ids {
 		f.down[id] = true

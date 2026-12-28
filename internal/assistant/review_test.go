@@ -315,7 +315,7 @@ func TestStreamToolCalls(t *testing.T) {
 	}
 	body := chunk(0, "a", "list_topics", `{"li`) + chunk(0, "", "list_topics", `mit":1}`) +
 		chunk(0, "b", "events", `{}`) + chunk(1, "c", "moves", ``) + "data: [DONE]\n\n"
-	m, _, err := readStream(strings.NewReader(body), func(string) {})
+	m, _, err := readStream(strings.NewReader(body), func(string) {}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

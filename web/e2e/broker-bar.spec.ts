@@ -19,7 +19,7 @@ for (const width of [1440, 1280]) {
       test(`the bar of broker ${id} holds on one line, nothing cut`, async ({ page }) => {
         await page.goto(`/c/demo/b/${id}`);
         await expect(page.getByTestId('broker-tab-activity')).toBeVisible();
-        await expect(page.getByTestId('broker-leaders-action')).toBeVisible();
+        await expect(page.getByTestId('broker-drain-action')).toBeVisible();
 
         // The name is whole.
         const h1 = await page.locator('.entete h1').first().evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));
@@ -37,12 +37,8 @@ for (const width of [1440, 1280]) {
         const acts = await page.getByTestId('action-bar').locator('.act').evaluateAll((els) =>
           els.map((e) => ({ id: e.getAttribute('data-testid'), icon: !!e.querySelector('svg') && e.getBoundingClientRect().width <= 36, whole: e.scrollWidth <= e.clientWidth + 1 })),
         );
-        expect(acts.length).toBeGreaterThanOrEqual(6);
+        expect(acts.length).toBeGreaterThanOrEqual(3);
         for (const a of acts) expect(a.icon || a.whole, a.id ?? '').toBe(true);
-        // The order of the fold: the main action gives up its words last, once the way up is its icon alone.
-        const ready = acts.find((x) => x.id === 'broker-ready-action')!;
-        expect(ready).toBeTruthy();
-        if (ready.icon) await expect(page.locator('.entete .fil .dest')).toBeHidden();
         // The line itself is not cut.
         const line = await page.locator('.entete.objet').evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));
         expect(line.sw).toBeLessThanOrEqual(line.cw + 1);
@@ -75,10 +71,9 @@ for (const width of [1440, 1280]) {
       expect(await overflows(page)).toBe(false);
     });
 
-    test('the leaders action has an icon, and moving the replicas and draining do not share theirs', async ({ page }) => {
+    test('moving the replicas and draining do not share their icon', async ({ page }) => {
       await page.goto('/c/demo/b/1');
-      await expect(page.getByTestId('broker-leaders-action')).toBeVisible();
-      await expect(page.getByTestId('broker-leaders-action').locator('svg')).toHaveCount(1);
+      await expect(page.getByTestId('broker-drain-action')).toBeVisible();
       const [move, drain] = [await iconOf(page, 'broker-move-action'), await iconOf(page, 'broker-drain-action')];
       expect(move).not.toBe('');
       expect(drain).not.toBe('');

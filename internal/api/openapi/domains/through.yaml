@@ -1,0 +1,286 @@
+paths:
+  /api/v1/clusters/{id}/through:
+    get:
+      summary: What goes through a broker, a machine or a rack over a period
+      description: >-
+        Column by column, in bytes per second, added up over the brokers of the scope. Read from what the collection kept
+        (the agent of a broker where it measured, the estimate of the collection otherwise), never from the cluster. A
+        value that is not collected is null and a field that is not measured is absent, never 0. A sum that leaves a broker
+        or messages of unknown size out is a minimum and carries `partial`. The window is the last 24 hours by default, and
+        ends at `at` for a past date. Over 7 days or more of the present, the answer is kept and made again in the background
+        after 5 minutes: its `to` is the date it was made.
+      tags: [brokers]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: scope
+          in: query
+          required: true
+          schema: {type: string, enum: [broker, machine, rack]}
+        - name: name
+          in: query
+          required: true
+          description: Id of the broker, or name of the machine or of the rack.
+          schema: {type: string}
+        - $ref: "#/components/parameters/At"
+        - name: from
+          in: query
+          description: Start of the window, Unix ms.
+          schema: {type: integer, format: int64}
+        - name: to
+          in: query
+          description: End of the window, Unix ms.
+          schema: {type: integer, format: int64}
+        - name: cols
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 1000, default: 96}
+        - name: rows
+          in: query
+          description: How many lines of topics at most, the line of the others apart.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 5}
+        - name: family
+          in: query
+          description: Gives the topics of this family instead of one line per family.
+          schema: {type: string}
+        - name: q
+          in: query
+          description: Keeps the topics whose name, family or team holds this text, whatever the case; the families whose name, or the name or team of one of their topics, holds it, whole. It does not filter the consumer groups.
+          schema: {type: string}
+      responses:
+        "200":
+          description: What goes through the brokers of the scope.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [from, to, cols, flow]
+                    properties:
+                      from: {type: integer, format: int64, description: "Start of the window, ms. Column i starts at from + i * (to - from) / cols."}
+                      to: {type: integer, format: int64}
+                      cols: {type: integer}
+                      flow: {$ref: "#/components/schemas/ThroughFlow"}
+                      brokers:
+                        type: array
+                        description: The brokers of a machine or of a rack, by id; absent with `scope=broker`.
+                        items: {$ref: "#/components/schemas/ThroughBroker"}
+                      racks: {$ref: "#/components/schemas/ThroughRacks"}
+                      crossing: {$ref: "#/components/schemas/ThroughCrossing"}
+                      topics: {$ref: "#/components/schemas/ThroughTopics"}
+                      groups: {$ref: "#/components/schemas/ThroughGroups"}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    ThroughSeries:
+      type: array
+      description: One value per column, bytes per second; null is not collected.
+      items: {type: number, nullable: true}
+    ThroughFlow:
+      type: object
+      required: [written, copied, estimated]
+      properties:
+        written: {$ref: "#/components/schemas/ThroughSeries"}
+        read:
+          allOf: [{$ref: "#/components/schemas/ThroughSeries"}]
+          description: What the brokers give out; absent with `read_unknown`.
+        copied:
+          allOf: [{$ref: "#/components/schemas/ThroughSeries"}]
+          description: What the brokers take in as followers of partitions led elsewhere, always estimated.
+        estimated: {type: boolean, description: "One value of `written` or `read` at least, of one broker at least, is estimated."}
+        partial: {type: boolean, description: "The last column measured of `written` or `read` leaves out a broker or messages of unknown size: it is a minimum."}
+        copied_partial: {type: boolean, description: "The same for the last column measured of `copied`."}
+        read_unknown:
+          type: string
+          enum: [rack_aware, config_unread]
+          description: "Why nothing is said of what is read, anywhere in the answer: the consumer groups read the copy of their rack, or the configuration of a broker was never read."
+        usual:
+          type: object
+          description: >-
+            The same hour over the seven days before, by column; null where one of the brokers added up has none, a lost one
+            included unless all are lost. Absent with `usual_missing`.
+          properties:
+            written: {$ref: "#/components/schemas/ThroughSeries"}
+            read: {$ref: "#/components/schemas/ThroughSeries"}
+        ratio: {type: number, description: "The last hour of `written` over its usual, in the columns that both know. Absent without one."}
+        usual_missing: {type: string, enum: [short_history, few_days]}
+        age_days: {type: integer, description: "Days of history, with `short_history`."}
+    ThroughBroker:
+      type: object
+      required: [id, machine, leaders, written, estimated]
+      properties:
+        id: {type: integer, format: int32}
+        machine: {type: string}
+        leaders: {type: integer, description: "Partitions it leads at the date of the view."}
+        partial: {type: boolean, description: "The last column measured of its `written` or `read` leaves out messages of unknown size."}
+        written: {$ref: "#/components/schemas/ThroughSeries"}
+        read: {$ref: "#/components/schemas/ThroughSeries"}
+        estimated: {type: boolean}
+        mute_since: {type: integer, format: int64, description: "Ms. Set while the broker does not answer the collection; its flat counters give null, not 0."}
+        usual:
+          allOf: [{$ref: "#/components/schemas/ThroughSeries"}]
+          description: The usual of what it takes in, for `scope=machine`.
+        top:
+          type: object
+          description: The topic it carries most of.
+          properties:
+            topic: {type: string}
+            share: {type: number, description: "From 0 to 1."}
+    ThroughRacks:
+      type: object
+      description: The part of each rack, for `scope=rack`.
+      required: [state]
+      properties:
+        state: {type: string, enum: [ok, alone, undeclared], description: "`alone`: the cluster has one rack; `undeclared`: a broker has none. Both have no part."}
+        expected: {type: number, description: "The part of the live brokers that are in the rack, from 0 to 1. Absent when it is lost."}
+        partial_cols: {type: array, description: "Columns whose parts leave messages of unknown size out.", items: {type: integer}}
+        rows:
+          type: array
+          items:
+            type: object
+            required: [name, share]
+            properties:
+              name: {type: string}
+              share: {type: array, description: "Part of what is written, by column, from 0 to 1.", items: {type: number, nullable: true}}
+              usual: {type: array, items: {type: number, nullable: true}}
+    ThroughCrossing:
+      type: object
+      description: >-
+        Copies between racks, for `scope=rack`; the copies inside the rack are left out. A column where a broker of the rack
+        has no value is a minimum (`partial_cols`), and null when none of them has one.
+      properties:
+        partial_cols: {type: array, description: "Columns where `sent` or `received` leaves a broker of the rack, or messages of unknown size, out: a minimum.", items: {type: integer}}
+        sent: {$ref: "#/components/schemas/ThroughSeries"}
+        received: {$ref: "#/components/schemas/ThroughSeries"}
+        sent_partial: {type: boolean, description: "The last column measured of `sent` leaves out a broker of the rack: it is a minimum, as its values in `by`. That of `received` is `flow.copied_partial`."}
+        by:
+          type: array
+          description: With each other rack, now; absent at a past date.
+          items:
+            type: object
+            required: [rack]
+            properties:
+              rack: {type: string}
+              sent: {type: number, description: "Bytes per second."}
+              received: {type: number, description: "Bytes per second."}
+    ThroughTopics:
+      type: object
+      description: >-
+        The topics that the scope led, internal ones included. Their rates are estimated: the messages of the topic times
+        the part of it that the scope led, times the mean size of a message.
+      required: [total, rows]
+      properties:
+        total: {type: integer, description: "Topics led."}
+        families: {type: integer, description: "Families, when there are more than 24 topics and a line is one family."}
+        leaders: {type: string, enum: [now], description: "The changes of leader could not all be read: the leaders of the view stand for the whole window."}
+        unsized: {type: integer, description: "Topics whose size of message is unknown; they count in `others`."}
+        odd_partial: {type: boolean, description: "At a past date, `ratio` is only looked for in the lines kept by rate."}
+        first:
+          type: object
+          description: >-
+            The line that carries most, whether or not it is among `rows` (those out of their usual come first there). Its share
+            is of the known rates when `unsized` is not 0. Absent when nothing of a known size is written.
+          required: [kind, key, share]
+          properties:
+            kind: {type: string, enum: [topic, family]}
+            key: {type: string}
+            share: {type: number, description: "As in a row, from 0 to 1."}
+        rows:
+          type: array
+          items: {$ref: "#/components/schemas/ThroughTopic"}
+        others:
+          type: object
+          description: The topics that have no line of their own, added up.
+          properties:
+            n: {type: integer}
+            odd: {$ref: "#/components/schemas/ThroughOdd"}
+            partial: {type: boolean}
+            partial_cols: {type: array, items: {type: integer}, description: "As in a row."}
+            written: {$ref: "#/components/schemas/ThroughSeries"}
+            read: {$ref: "#/components/schemas/ThroughSeries"}
+            usual: {$ref: "#/components/schemas/ThroughSeries"}
+            ratio: {type: number}
+    ThroughOdd:
+      type: object
+      description: The topics at twice their usual or more inside a line that adds several up.
+      properties:
+        n: {type: integer}
+        topic: {type: string, description: "The one furthest from its usual."}
+        ratio: {type: number}
+    ThroughTopic:
+      type: object
+      required: [key, kind, written]
+      properties:
+        key: {type: string, description: "Name of the topic or of the family."}
+        kind: {type: string, enum: [topic, family]}
+        topics: {type: integer, description: "Topics of a family."}
+        led: {type: integer, description: "Partitions that the scope leads at the date of the view."}
+        partitions: {type: integer}
+        share: {type: number, description: "Of the sum of the topics, `others` included, not of `flow`. From 0 to 1."}
+        partial: {type: boolean, description: "A series or a size is missing, or `partial_cols` is not empty: the values are a minimum."}
+        partial_cols:
+          type: array
+          items: {type: integer}
+          description: >-
+            Columns where a silent broker leads some partitions of a topic of the line: `written` is a minimum. Where it leads
+            them all, and around its return (which takes all that was kept in one slice), the topic is not known: null.
+        written: {$ref: "#/components/schemas/ThroughSeries"}
+        read:
+          allOf: [{$ref: "#/components/schemas/ThroughSeries"}]
+          description: The sum of the consumer groups; absent when their commits cannot be read.
+        usual: {$ref: "#/components/schemas/ThroughSeries"}
+        ratio: {type: number, description: "The last hour over its usual. Absent without a usual, or with a usual of 0."}
+        odd_since: {type: integer, format: int64, description: "Ms. Start of the last columns, up to the last one, at twice the usual or more."}
+        odd: {$ref: "#/components/schemas/ThroughOdd", description: "Also on the line of a topic that is out of its usual, whether or not `odd_since` is given."}
+        hot:
+          type: object
+          description: The partition led here that takes most now, when two at least are led and one has a measured rate over 0.
+          properties:
+            partition: {type: integer, format: int32}
+            rate: {type: number}
+            share: {type: number}
+        unit: {type: string, enum: [msgs], description: "The size of a message is unknown: the values are messages per second."}
+    ThroughGroups:
+      type: object
+      description: The consumer groups that read what the scope leads.
+      required: [total, late, stopped]
+      properties:
+        total: {type: integer}
+        late: {type: integer}
+        stopped: {type: integer}
+        rows:
+          type: array
+          description: With `scope=broker` only, the late ones first.
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: {type: string}
+              topics: {type: integer}
+              partial: {type: boolean}
+              read: {$ref: "#/components/schemas/ThroughSeries"}
+              wanted:
+                allOf: [{$ref: "#/components/schemas/ThroughSeries"}]
+                description: What is written here for the topics where it has a position.
+              behind_ms: {type: integer, format: int64}
+              late: {type: boolean}
+              stopped_at: {type: integer, format: int64, description: "Ms. Its last advance, when it is stopped."}
+              stopped: {type: boolean, description: "The group is stopped, whether or not `stopped_at` is known. Absent when it is not."}
+              lag_unknown: {type: boolean, description: "The age of its oldest unread message is not known: it is not said to be on time."}
+              unread: {type: integer, format: int64, description: "Messages not read yet here; absent at a past date."}
+        others:
+          type: object
+          properties:
+            n: {type: integer}
+            late: {type: integer}
+            partial:
+              type: boolean
+              description: "A group added up lacks a series, a size or a right: `read` and `wanted`, which add up the same groups, are a minimum."
+            read: {$ref: "#/components/schemas/ThroughSeries"}
+            wanted: {$ref: "#/components/schemas/ThroughSeries"}

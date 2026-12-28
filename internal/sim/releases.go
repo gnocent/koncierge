@@ -13,7 +13,7 @@ import (
 // upper bound that a broker of the line supports).
 const defaultRelease = "4.0"
 
-var releaseMetadata = map[string]string{"3.9": "3.9-IV0", "4.0": "4.0-IV3", "4.1": "4.1-IV1", "4.4": "4.4-IV2"}
+var releaseMetadata = map[string]string{"3.8": "3.8-IV0", "3.9": "3.9-IV0", "4.0": "4.0-IV3", "4.1": "4.1-IV1", "4.2": "4.2-IV1", "4.3": "4.3-IV0", "4.4": "4.4-IV2"}
 
 // Releases tells the release of each broker asked, as ApiVersions would: a broker that is stopped, or unknown, does not
 // answer. Simulated source.ReleaseReader.

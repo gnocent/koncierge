@@ -23,6 +23,9 @@ type Store struct {
 	rdb  *sql.DB
 	// secrets are the server secrets already read (see Secret).
 	secrets sync.Map
+	// jobBrokers are the brokers of the jobs of moves already read (see ThrottledBrokers).
+	jobBrokersMu sync.Mutex
+	jobBrokers   map[jobKey][]int32
 }
 
 // ErrNotFound is returned for an unknown account, session or audit entry.
@@ -48,6 +51,11 @@ func Open(ctx context.Context, dir string, clk clock.Clock) (*Store, error) {
 		return nil, fmt.Errorf("meta.db: %w", err)
 	}
 	if err := Migrate(ctx, w, metaSchema); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("meta.db: %w", err)
+	}
+	// The date from which the sent alerts are all counted, by the clock of the store: written once, at the first opening.
+	if _, err := w.ExecContext(ctx, `INSERT OR IGNORE INTO alert_sent_since(one, since_ms) VALUES (1, ?)`, clk.Now().UnixMilli()); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("meta.db: %w", err)
 	}

@@ -33,8 +33,9 @@ func (h *handlers) clusterMeasure(ctx context.Context, c *Cluster, measure strin
 	switch measure {
 	case "cluster_issues":
 		if read {
-			v.Parts = map[string]float64{"severe": float64(m.Counts.Severe), "warn": float64(m.Counts.Warn), "info": float64(m.Counts.Info)}
-			v.Value = v.Parts["severe"] + v.Parts["warn"] + v.Parts["info"]
+			v.Parts = map[string]float64{"severe": float64(m.Counts.Severe), "warn": float64(m.Counts.Warn), "info": float64(m.Counts.Info),
+				"upcoming": float64(m.Counts.Upcoming)}
+			v.Value = float64(m.Counts.Attention())
 		}
 	case "cluster_partitions":
 		if read {
@@ -48,9 +49,18 @@ func (h *handlers) clusterMeasure(ctx context.Context, c *Cluster, measure strin
 		if err != nil {
 			return v, err
 		}
+		// An alert is open when it has lasted: its episode is open (summarizeNow reads the same).
+		eps, err := h.s.Store().OpenEpisodes(ctx, []string{c.Cfg.ID})
+		if err != nil {
+			return v, err
+		}
+		lasted := make(map[string]bool, len(eps))
+		for _, e := range eps {
+			lasted[e.Alert] = true
+		}
 		v.Parts = map[string]float64{}
 		for _, a := range items {
-			if a.Gone == 0 {
+			if a.Gone == 0 && lasted[a.ID] {
 				v.Parts[a.Severity]++
 				v.Value++
 			}

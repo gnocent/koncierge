@@ -85,17 +85,31 @@ func (c *Cluster) streamsOf(ctx context.Context, v *view) ([]streams.Application
 	return streamsFrom(v, in, c.streamsAbandonedOn(v), seen), nil
 }
 
+// streamsRead is the report that a request reads, the same from its first reading to its last: a pass published in
+// the middle does not mix two reports in an answer.
+func (c *Cluster) streamsRead(v *view) *streamsReport {
+	if !v.streamsPinned {
+		v.streamsRep, v.streamsPinned = c.streamsLast(), true
+	}
+	return v.streamsRep
+}
+
 // streamsAbandonedOn names the internal topics that the last pass judged abandoned, for a live view. A view at a date
 // of the past does not take the report of today: nothing is judged there. Nil too while the first pass is not over
-// (the screens then say that the calculation is under way, see streamsComputing).
+// (the screens then say that the calculation is under way, see streamsComputing). After a pass the map is never nil:
+// nil says that the abandoned are not judged.
 func (c *Cluster) streamsAbandonedOn(v *view) map[string]bool {
 	if !v.Live {
 		return nil
 	}
-	if rep := c.streamsLast(); rep != nil {
-		return rep.Abandoned
+	rep := c.streamsRead(v)
+	if rep == nil {
+		return nil
 	}
-	return nil
+	if rep.Abandoned == nil {
+		return map[string]bool{}
+	}
+	return rep.Abandoned
 }
 
 // streamsSeenOn gives the names of the groups seen in the 15 days up to the view: those the last pass saw for a live view,
@@ -103,7 +117,7 @@ func (c *Cluster) streamsAbandonedOn(v *view) map[string]bool {
 // caller then affirms nothing, no application is deduced with topics attached to the wrong groups.
 func (c *Cluster) streamsSeenOn(ctx context.Context, v *view) (seen []string, ok bool) {
 	if v.Live {
-		if rep := c.streamsLast(); rep != nil {
+		if rep := c.streamsRead(v); rep != nil {
 			return rep.Seen, true
 		}
 		return nil, true
@@ -117,12 +131,36 @@ func (c *Cluster) streamsSeenOn(ctx context.Context, v *view) (seen []string, ok
 // groupIsStreams says whether a group is a Kafka Streams application, for the page of the group. The groups seen are read
 // (at a date of the past, in the history) only for a group that can be one.
 func (c *Cluster) groupIsStreams(ctx context.Context, v *view, in diag.Input, g *source.Group) bool {
-	return groupIsStreamsWith(v.Topology, g,
+	return c.streamsAppIn(ctx, v, in, g) != nil
+}
+
+// streamsAppIn is the application that a group is (groupIsStreams), nil when it is none.
+func (c *Cluster) streamsAppIn(ctx context.Context, v *view, in diag.Input, g *source.Group) *streams.Application {
+	return streamsAppWith(v.Topology, g,
 		func() ([]string, bool) { return c.streamsSeenOn(ctx, v) },
 		func(seen []string) []streams.Application { return streamsFrom(v, in, c.streamsAbandonedOn(v), seen) })
 }
 
 func groupIsStreamsWith(topo *source.Topology, g *source.Group, seenOn func() ([]string, bool), deduce func(seen []string) []streams.Application) bool {
+	return streamsAppWith(topo, g, seenOn, deduce) != nil
+}
+
+// streamsTasks gives the tasks of an application, one for each partition of each of its sub-topologies; 0 when one is not known.
+func streamsTasks(a *streams.Application) int {
+	if a == nil {
+		return 0
+	}
+	n := 0
+	for _, st := range a.Subtopologies {
+		if st.Partitions <= 0 {
+			return 0
+		}
+		n += st.Partitions
+	}
+	return n
+}
+
+func streamsAppWith(topo *source.Topology, g *source.Group, seenOn func() ([]string, bool), deduce func(seen []string) []streams.Application) *streams.Application {
 	var names []string
 	if topo != nil {
 		names = make([]string, len(topo.Topics))
@@ -131,10 +169,17 @@ func groupIsStreamsWith(topo *source.Topology, g *source.Group, seenOn func() ([
 		}
 	}
 	if !streams.MayBeApp(g.ProtocolType, g.Protocol, g.Name, names) {
-		return false
+		return nil
 	}
 	seen, ok := seenOn()
-	return ok && slices.ContainsFunc(deduce(seen), func(a streams.Application) bool { return a.Name == g.Name })
+	if !ok {
+		return nil
+	}
+	apps := deduce(seen)
+	if i := slices.IndexFunc(apps, func(a streams.Application) bool { return a.Name == g.Name }); i >= 0 {
+		return &apps[i]
+	}
+	return nil
 }
 
 // groupsSeener is what the history gives of the groups that existed in a period.
@@ -151,14 +196,14 @@ func streamsSeenAt(ctx context.Context, h groupsSeener, at int64) ([]string, boo
 // streamsPassAt is the date of the background pass that the live view holds (ms): 0 at a date of the past and before the
 // first pass, where nothing of a pass is held.
 func (c *Cluster) streamsPassAt(v *view) int64 {
-	if rep := c.streamsLast(); v.Live && rep != nil {
+	if rep := c.streamsRead(v); v.Live && rep != nil {
 		return rep.At
 	}
 	return 0
 }
 
 // streamsComputing says that the first pass is not over: the view is live and nothing is judged yet.
-func (c *Cluster) streamsComputing(v *view) bool { return v.Live && c.streamsLast() == nil }
+func (c *Cluster) streamsComputing(v *view) bool { return v.Live && c.streamsRead(v) == nil }
 
 // streamsFrom deduces the applications of a view whose input is already read. abandoned are the internal topics left
 // by an old topology, out of everything that is deduced; seen are the groups of the 15 days, which attach the topics.
@@ -170,7 +215,122 @@ func streamsFrom(v *view, in diag.Input, abandoned map[string]bool, seen []strin
 	si := streamsInput(v.Topology, sample, in.Lags)
 	si.Abandoned = abandoned
 	si.SeenGroups = seen
-	return streams.Deduce(si)
+	apps := streams.Deduce(si)
+	if abandoned != nil {
+		in.Lags = streamsDatable(v.Topology, apps, in.Lags)
+	}
+	streamsPace(apps, in, abandoned != nil)
+	return apps
+}
+
+// streamsDatable takes the age off the repartitions that may be left behind: those that no member holds, and all of
+// them where the consumer group cannot be judged (not Stable, members not read). The lags given are not written.
+func streamsDatable(topo *source.Topology, apps []streams.Application, lags []diag.GroupLag) []diag.GroupLag {
+	if len(apps) == 0 {
+		return lags
+	}
+	own := make(map[string]bool, len(apps))
+	for i := range apps {
+		own[apps[i].Name] = true
+	}
+	held := map[[2]string]bool{}
+	for i := range topo.Groups {
+		g := &topo.Groups[i]
+		if !own[g.Name] || g.State != "Stable" || g.Undescribed || topo.GroupUnread(g.Name) {
+			continue
+		}
+		for _, m := range g.Members {
+			for t, ps := range m.Assigned {
+				if len(ps) > 0 {
+					held[[2]string{g.Name, t}] = true
+				}
+			}
+		}
+	}
+	left := map[[2]string]bool{}
+	for i := range apps {
+		for _, r := range apps[i].Repartitions {
+			if k := [2]string{apps[i].Name, r.Topic}; !held[k] {
+				left[k] = true
+			}
+		}
+	}
+	out := slices.Clone(lags)
+	for i := range out {
+		if left[[2]string{out[i].Group, out[i].Topic}] {
+			out[i].Behind = nil
+		}
+	}
+	return out
+}
+
+// streamsPace dates the lags of the applications and gives their speeds, from the positions of the diagnosis. Where the
+// abandoned topics are not judged (a date of the past, before the first pass), a repartition is not dated: it may be one
+// left behind, whose old messages say nothing of the application.
+func streamsPace(apps []streams.Application, in diag.Input, abandonedJudged bool) {
+	if len(apps) == 0 {
+		return
+	}
+	own := make(map[string]bool, len(apps))
+	for i := range apps {
+		own[apps[i].Name] = true
+	}
+	rows := map[[2]string]diag.GroupLag{} // the positions of the applications only, not those of the cluster
+	for _, l := range in.Lags {
+		if own[l.Group] {
+			rows[[2]string{l.Group, l.Topic}] = l
+		}
+	}
+	for i := range apps {
+		a := &apps[i]
+		late := false // unread messages somewhere whose age is not known
+		age := func(topic string, lag int64, known bool) *int64 {
+			b := rows[[2]string{a.Name, topic}].Behind
+			if b == nil {
+				late = late || known && lag > 0
+				return nil
+			}
+			ms := b.Age()
+			if a.BehindMs == nil || ms > *a.BehindMs {
+				a.BehindMs = &ms
+			}
+			return &ms
+		}
+		if abandonedJudged {
+			for k := range a.Repartitions {
+				r := &a.Repartitions[k]
+				r.BehindMs = age(r.Topic, r.Lag, r.LagKnown)
+			}
+		}
+		var read, produced float64
+		reads, writes := len(a.Sources) > 0, len(a.Sources) > 0
+		for k := range a.Sources {
+			s := &a.Sources[k]
+			s.BehindMs = age(s.Topic, s.Lag, s.LagKnown)
+			if l, ok := rows[[2]string{a.Name, s.Topic}]; ok && !l.RateUnknown {
+				s.Read = &l.Rate
+				read += l.Rate
+			} else {
+				reads = false
+			}
+			if r, ok := in.Rates[s.Topic]; ok && !in.RateUnknown[s.Topic] {
+				s.Produced = &r
+				produced += r
+			} else {
+				writes = false
+			}
+		}
+		a.BehindJudged = !late || a.BehindMs != nil && *a.BehindMs >= diag.DelayWarn*1000
+		if !a.BehindJudged {
+			a.BehindMs = nil // the age of the others would pass for that of the application
+		}
+		if reads {
+			a.Read = &read
+		}
+		if writes {
+			a.Produced = &produced
+		}
+	}
 }
 
 // streamOrphan is a topic left behind, as the list says it. LastWrite is 0 when it is not known.
@@ -197,7 +357,7 @@ type streamOrphans struct {
 
 // streamOrphansOn gives the orphans of the last pass for a live view; nil at a date and while the first pass is not over.
 func (c *Cluster) streamOrphansOn(v *view) *streamOrphans {
-	rep := c.streamsLast()
+	rep := c.streamsRead(v)
 	if !v.Live || rep == nil {
 		return nil
 	}
@@ -229,20 +389,32 @@ type streamItem struct {
 	WrittenSeen   bool               `json:"written_seen"`
 	Lag           int64              `json:"lag"`
 	LagKnown      bool               `json:"lag_known"`
-	Anomalies     []streams.Anomaly  `json:"anomalies"`
+	// LagLeftOut and LagLeftOutTopics as in streams.Application.
+	LagLeftOut       int64             `json:"lag_left_out"`
+	LagLeftOutTopics int               `json:"lag_left_out_topics"`
+	Anomalies        []streams.Anomaly `json:"anomalies"`
+	// BehindMs, Read and Produced as in streams.Application.
+	BehindMs     *int64   `json:"behind_ms"`
+	BehindJudged bool     `json:"behind_judged"`
+	Read         *float64 `json:"read"`
+	Produced     *float64 `json:"produced"`
+	// Steps are the sub-topologies, at least.
+	Steps []streamStep `json:"steps"`
+	// Day and Hours are the curves of the application, null at a date and before the first pass.
+	Day   *streamsGrid `json:"day"`
+	Hours *streamsGrid `json:"hours"`
 	// What the pass adds for the card, each null when it is not known (a date of the past, no pass yet).
 	Instances *streamCardInstances `json:"instances"`
 	KeptTotal *int64               `json:"kept_total"`
 	// KeptTotalWhy says why KeptTotal is null when a size is unknown (broker_silent, describe_denied, unknown); absent otherwise.
 	KeptTotalWhy string            `json:"kept_total_why,omitempty"`
 	Checks       []streamCheckView `json:"checks"`
-	// Stores are the sizes of the stores the pass already knows (at most streamsCardStores), null when it has not said.
-	StoreSizes []streamCardStore `json:"store_sizes"`
+	// Findings is what is wrong with it, bad before warn; empty when nothing is found in what is judged.
+	Findings []streamFinding `json:"findings"`
 	// LagRising: the pass judged that the lag rises (at least 1000 and double the start of the period); null when it did not judge every step.
 	LagRising *bool `json:"lag_rising"`
-	// LagHour is the lag of the last hour, at the grain collected (null when unknown); Back the range of the return of an instance.
-	LagHour []int64         `json:"lag_hour"`
-	Back    *streamBackView `json:"back"`
+	// Back is the range of the return of an instance.
+	Back *streamBackView `json:"back"`
 }
 
 func (h *handlers) streamsList(w http.ResponseWriter, r *http.Request) {
@@ -265,7 +437,8 @@ func (h *handlers) streamsList(w http.ResponseWriter, r *http.Request) {
 		a := &apps[i]
 		items[i] = streamItem{Name: a.Name, Confidence: a.Confidence, Basis: a.Basis, State: a.State, Members: a.Members,
 			Subtopologies: len(a.Subtopologies), Stores: len(a.Stores), Sources: make([]string, len(a.Sources)),
-			Written: a.Written, WrittenSeen: a.WrittenSeen, Lag: a.Lag, LagKnown: a.LagKnown, Anomalies: a.Anomalies}
+			Written: a.Written, WrittenSeen: a.WrittenSeen, Lag: a.Lag, LagKnown: a.LagKnown, LagLeftOut: a.LagLeftOut, LagLeftOutTopics: a.LagLeftOutTopics, Anomalies: a.Anomalies,
+			BehindMs: a.BehindMs, BehindJudged: a.BehindJudged, Read: a.Read, Produced: a.Produced}
 		for k, s := range a.Sources {
 			items[i].Sources[k] = s.Topic
 		}
@@ -276,10 +449,18 @@ func (h *handlers) streamsList(w http.ResponseWriter, r *http.Request) {
 				items[i].KeptTotalWhy = WhyUnknown // the history of the sizes does not say why a size or a factor is missing
 			}
 		}
-		if rep := c.streamsLast(); v.Live && rep != nil {
-			items[i].LagHour, items[i].Back = streamCardExtraOf(rep, a)
-			items[i].StoreSizes = streamCardStoresOf(rep, a)
+		var pass *streamsReport
+		if v.Live {
+			pass = c.streamsRead(v)
+		}
+		items[i].Steps = streamCardStepsOf(pass, a)
+		items[i].Findings = streamFindingsOf(pass, a, items[i].Checks)
+		if rep := c.streamsRead(v); v.Live && rep != nil {
+			items[i].Back = streamCardBackOf(rep, a)
 			items[i].LagRising = streamCardRisingOf(rep, a)
+			if r := rep.Apps[a.Name]; r != nil {
+				items[i].Day, items[i].Hours = r.Grids.ListDay, r.Grids.ListHours
+			}
 		}
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
@@ -314,10 +495,15 @@ func (h *handlers) streamsApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// what the pass holds of the application: live only, a date of the past does not take today's report
-	var lags []streamsSubLag
-	if rep := c.streamsLast(); v.Live && rep != nil && rep.Apps[name] != nil {
-		lags = rep.Apps[name].Lags
+	var pass *streamsReport
+	if v.Live {
+		pass = c.streamsRead(v)
 	}
+	var lags []streamsSubLag
+	if pass != nil && pass.Apps[name] != nil {
+		lags = pass.Apps[name].Lags
+	}
+	app := c.streamsAppViewOf(r.Context(), v, &apps[i])
 	api.WriteJSON(w, http.StatusOK, struct {
 		At     int64 `json:"at"`
 		Live   bool  `json:"live"`
@@ -326,8 +512,9 @@ func (h *handlers) streamsApp(w http.ResponseWriter, r *http.Request) {
 		streams.Application
 		Lags []streamsSubLag `json:"lags"`
 		streamsAppView
-		Computing bool `json:"computing"`
-	}{v.At, v.Live, c.streamsPassAt(v), c.clk.Now().UnixMilli(), apps[i], lags, c.streamsAppViewOf(r.Context(), v, &apps[i]), c.streamsComputing(v)})
+		Findings  []streamFinding `json:"findings"`
+		Computing bool            `json:"computing"`
+	}{v.At, v.Live, c.streamsPassAt(v), c.clk.Now().UnixMilli(), apps[i], lags, app, streamFindingsOf(pass, &apps[i], app.Checks), c.streamsComputing(v)})
 }
 
 // streamsAppOf is the Kafka Streams application that a group is, by what the last reading of the offsets lets

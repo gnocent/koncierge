@@ -68,6 +68,8 @@ type partitioning struct {
 	// NoProposal says why none is made: "group_not_reading", "enough" (the number needed does not exceed the current
 	// one), "not_fewer" (an over partitioned topic would not get fewer).
 	NoProposal string `json:"no_proposal,omitempty"`
+	// LargestDiskShare is the percent of a disk that the heaviest partition takes; absent when no size or no disk is known.
+	LargestDiskShare *float64 `json:"largest_disk_share,omitempty"`
 	// Partitions and Brokers are the figures the proposal stands on.
 	Partitions int `json:"partitions"`
 	Brokers    int `json:"brokers"`
@@ -149,6 +151,7 @@ func partitioningOf(in partInput) *partitioning {
 		p := maxPart
 		out.Reasons = append(out.Reasons, partReason{Kind: "rate", Partition: &p, Value: maxRate, Threshold: th.UnderRate})
 	}
+	sizeSaid := false
 	for _, l := range in.Loads {
 		if l.Size < 0 {
 			continue
@@ -159,10 +162,15 @@ func partitioningOf(in partInput) *partitioning {
 				share = max(share, float64(l.Size)/float64(d)*100)
 			}
 		}
-		if share >= th.UnderDiskShare {
+		onDisk := slices.ContainsFunc(l.Replicas, func(id int32) bool { return in.DiskOf[id] > 0 })
+		if onDisk && (out.LargestDiskShare == nil || share > *out.LargestDiskShare) {
+			v := share
+			out.LargestDiskShare = &v
+		}
+		if share >= th.UnderDiskShare && !sizeSaid {
+			sizeSaid = true
 			p := l.Partition
 			out.Reasons = append(out.Reasons, partReason{Kind: "size", Partition: &p, Value: share, Threshold: th.UnderDiskShare})
-			break
 		}
 	}
 	var ceiling []partReader

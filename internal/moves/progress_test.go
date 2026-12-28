@@ -74,3 +74,29 @@ func TestReceivers(t *testing.T) {
 		t.Errorf("nothing moves")
 	}
 }
+
+// A partition whose arriving broker was never read has no copied bytes at all: not zero. A replica not there yet on a broker
+// that was read has nothing: zero.
+func TestCopiedOfAnUnreadReplicaIsAbsent(t *testing.T) {
+	moving := []store.MoveItem{movingItem("a", 0, []int32{1}, []int32{2}, 100), movingItem("a", 1, []int32{1}, []int32{3}, 100)}
+	_, by, _ := Copied(0, moving, []source.ReplicaSize{size("b", 0, 2, 50), size("a", 1, 1, 100)})
+	if n, ok := by[source.PartitionRef{Topic: "a", Partition: 0}]; !ok || n != 0 {
+		t.Errorf("a replica not there yet: %d %v", n, ok)
+	}
+	if n, ok := by[source.PartitionRef{Topic: "a", Partition: 1}]; ok {
+		t.Errorf("a broker not read: %d", n)
+	}
+}
+
+// One of the two arriving brokers not read: the partition has no figure, and the receiver that was not read is named.
+func TestCopiedWithOneArrivingBrokerUnread(t *testing.T) {
+	moving := []store.MoveItem{movingItem("a", 0, []int32{1}, []int32{2, 3}, 200)}
+	sizes := []source.ReplicaSize{size("a", 0, 2, 50)}
+	total, by, known := Copied(0, moving, sizes)
+	if _, ok := by[source.PartitionRef{Topic: "a", Partition: 0}]; ok || total != 50 || !known {
+		t.Errorf("total %d by %v known %v", total, by, known)
+	}
+	if got := Unread(moving, sizes); got[2] || !got[3] {
+		t.Errorf("unread receivers: %v", got)
+	}
+}

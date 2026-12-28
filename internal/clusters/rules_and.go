@@ -119,7 +119,7 @@ func (c *Cluster) joinReplayAdded(ctx context.Context, r *rules.Rule, src *ruleS
 			for i, o := range chunk {
 				keys[i] = o.key
 			}
-			rows, err := c.coll.SlotValues(ctx, spec.kind, keys, slots)
+			rows, err := c.coll.SlotValuesAt(ctx, spec.kind, keys, int32(step), slots)
 			if err != nil {
 				return err
 			}

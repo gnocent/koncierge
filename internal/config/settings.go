@@ -741,8 +741,9 @@ type RefusedSetting struct {
 	Line    int    `json:"line,omitempty"`
 }
 
-// SettingsCounts counts what some sections of a document of settings hold: clusters, teams and
-// masking (its rules). A text that does not decode counts nothing.
+// SettingsCounts counts what some sections of a document of settings hold: clusters, teams, masking
+// (its rules) and alerts (its rules, those on events included). A text that does not decode counts
+// nothing.
 func SettingsCounts(text string) map[string]int {
 	out := map[string]int{}
 	cfg, err := decodeConfig(text)
@@ -750,6 +751,7 @@ func SettingsCounts(text string) map[string]int {
 		return out
 	}
 	out["clusters"], out["teams"], out["masking"] = len(cfg.Clusters), len(cfg.Teams), len(cfg.Masking.Rules)
+	out["alerts"] = len(cfg.Alerts.Rules) + len(cfg.Alerts.Events)
 	return out
 }
 

@@ -260,3 +260,59 @@ func TestTheApprovalPreviewOfAnEncodedMessageHasNoKey(t *testing.T) {
 		t.Errorf("preview: %v", after)
 	}
 }
+
+func TestPlanProduceListsTheFieldsRefused(t *testing.T) {
+	r, fr := encodedRig(t)
+	p := r.plan(actionBody{Kind: actProduce, Topic: "orders", Value: `{"id":"nope","customer":{},"amount":"12.5","colour":1}`,
+		ValueSchema: &producedSchema{Subject: "events-value", Latest: true}})
+	if len(p.Blockers) != 1 || p.Blockers[0].Fields == nil || p.Blockers[0].FieldsMore != 0 {
+		t.Fatalf("blockers: %+v", p.Blockers)
+	}
+	var got []string
+	for _, f := range *p.Blockers[0].Fields {
+		got = append(got, f.Path+"|"+f.Code+"|"+f.Expected)
+	}
+	want := "colour|unknown| id|value|uuid customer.birth|missing|date at|missing|timestamp-millis"
+	if strings.Join(got, " ") != want {
+		t.Errorf("fields: %q, want %q", strings.Join(got, " "), want)
+	}
+	// The sentence of the reason is the one of the first field alone, as before.
+	if !strings.HasPrefix(p.Blockers[0].Detail, "value: colour: ") {
+		t.Errorf("detail: %q", p.Blockers[0].Detail)
+	}
+
+	// 50 fields at most, and how many more there are.
+	fr.Add("wide-value", fake.Avro, `{"type":"record","name":"W","fields":[{"name":"a","type":"int"}]}`)
+	var extra []string
+	for i := range 60 {
+		extra = append(extra, fmt.Sprintf(`"x%02d":1`, i))
+	}
+	wide := r.plan(actionBody{Kind: actProduce, Topic: "orders", Value: "{" + strings.Join(extra, ",") + "}",
+		ValueSchema: &producedSchema{Subject: "wide-value", Latest: true}})
+	if f := wide.Blockers[0].Fields; f == nil || len(*f) != 50 || wide.Blockers[0].FieldsMore != 11 {
+		t.Errorf("sixty one fields: %+v", wide.Blockers[0])
+	}
+	// A refusal of no field lists none.
+	broken := r.plan(actionBody{Kind: actProduce, Topic: "orders", Value: `{"id":`, ValueSchema: &producedSchema{Subject: "events-value", Latest: true}})
+	if !broken.blockedBy("encode_failed") || broken.Blockers[0].Fields != nil {
+		t.Errorf("not JSON: %+v", broken.Blockers)
+	}
+}
+
+func TestPlanProduceSaysThePartRefused(t *testing.T) {
+	r, _ := encodedRig(t)
+	value := &producedSchema{Subject: "events-value", Latest: true}
+	p := r.plan(actionBody{Kind: actProduce, Topic: "orders", Key: `1`, Value: `{}`, ValueSchema: value,
+		KeySchema: &producedSchema{Subject: "events-key", Latest: true}})
+	var got []string
+	for _, b := range p.Blockers {
+		got = append(got, b.Code+"|"+b.Part)
+	}
+	if want := "encode_failed|value encode_failed|key"; strings.Join(got, " ") != want {
+		t.Errorf("parts: %q, want %q", strings.Join(got, " "), want)
+	}
+	unknown := r.plan(actionBody{Kind: actProduce, Topic: "orders", Value: `{}`, KeySchema: &producedSchema{Subject: "nobody-key", Latest: true}})
+	if len(unknown.Blockers) != 1 || unknown.Blockers[0].Part != "key" {
+		t.Errorf("an unknown subject: %+v", unknown.Blockers)
+	}
+}

@@ -70,6 +70,10 @@ paths:
           schema:
             type: string
             enum: [allow, deny]
+        - $ref: "#/components/parameters/ACLAccount"
+        - $ref: "#/components/parameters/ACLExact"
+        - $ref: "#/components/parameters/ACLText"
+        - $ref: "#/components/parameters/ACLEveryone"
         - $ref: "#/components/parameters/Team"
         - name: limit
           in: query
@@ -120,6 +124,10 @@ paths:
         - {name: match, in: query, schema: {type: string, enum: [text, resource], default: text}}
         - {name: operation, in: query, schema: {type: string}}
         - {name: permission, in: query, schema: {type: string, enum: [allow, deny]}}
+        - $ref: "#/components/parameters/ACLAccount"
+        - $ref: "#/components/parameters/ACLExact"
+        - $ref: "#/components/parameters/ACLText"
+        - $ref: "#/components/parameters/ACLEveryone"
         - $ref: "#/components/parameters/Team"
       responses:
         "200":
@@ -153,6 +161,62 @@ paths:
           $ref: "#/components/responses/Error"
         "503":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/security/rights:
+    get:
+      summary: Who may write and read which topics, and what each account holds
+      description: |
+        Worked out from every ACL, as the standard authorizer of Kafka does. The filters (those of the list of
+        ACLs, and team) choose the rows and accounts listed, never what is made of them. Internal topics are
+        neither counted nor named. Everything but state, at and message is absent when the ACLs are not read.
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: principal
+          in: query
+          schema: {type: string}
+        - name: name
+          in: query
+          schema: {type: string}
+        - name: match
+          in: query
+          schema: {type: string, enum: [text, resource]}
+        - name: type
+          in: query
+          schema: {type: string}
+        - name: operation
+          in: query
+          schema: {type: string}
+        - name: permission
+          in: query
+          schema: {type: string, enum: [allow, deny]}
+        - $ref: "#/components/parameters/ACLAccount"
+        - $ref: "#/components/parameters/ACLExact"
+        - $ref: "#/components/parameters/ACLText"
+        - $ref: "#/components/parameters/ACLEveryone"
+        - name: team
+          in: query
+          schema: {type: string}
+        - name: row
+          in: query
+          description: literal:<name> or prefixed:<name>, that row alone with all its accounts.
+          schema: {type: string}
+      responses:
+        "200":
+          description: The rows of topics, the accounts and the figures around them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityRights"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/security/access:
     get:
       summary: Who may do what on a resource, or what a principal may do
@@ -178,6 +242,12 @@ paths:
         - name: principal
           in: query
           schema: {type: string}
+        - name: touches
+          in: query
+          description: >-
+            0 leaves out the activity of the last 24 hours that a principal reaches, which is slow to read:
+            `touches` is then absent and `touches_absent` is not_asked.
+          schema: {type: string, enum: ["0"]}
       responses:
         "200":
           description: Who may do what on the resource, or what the principal may do.
@@ -215,8 +285,16 @@ paths:
         - $ref: "#/components/parameters/Team"
         - name: no_acl
           in: query
-          description: With 1, keep the accounts that no ACL names (their principal is User:<name>). An ACL on User:* (everyone) names no account and does not empty the list; `wildcard_acls` counts those ACLs, which apply to the accounts kept as to all. When the ACLs cannot be read the page says why in `state` and holds no account.
+          description: With 1, keep the accounts that no ACL names (their principal is User:<name>), the known super users aside. An ACL on User:* (everyone) names no account and does not empty the list; `wildcard_acls` counts those ACLs, which apply to the accounts kept as to all. When the ACLs cannot be read the page says why in `state` and holds no account.
           schema: {type: boolean, default: false}
+        - name: account
+          in: query
+          description: A name to the letter; that account alone, with its effective quotas even when `quotas=0` is given. `summary` and `families` still count every account.
+          schema: {type: string}
+        - name: quotas
+          in: query
+          description: 0 leaves out the effective quotas of the accounts listed (`quotas` is then absent); with `account` they are given all the same.
+          schema: {type: string, enum: ["0"]}
         - name: limit
           in: query
           schema: {type: integer}
@@ -238,6 +316,41 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/SCRAMUser"
+                      summary:
+                        type: object
+                        description: Every account, whatever the filters.
+                        properties:
+                          accounts: {type: integer}
+                          weak: {type: integer, description: Accounts with a mechanism at 4096 iterations.}
+                          sha256: {type: integer, description: Accounts that have SCRAM-SHA-256.}
+                          sha512_only: {type: integer}
+                          supers: {type: integer, description: Absent when the brokers hide super.users.}
+                          review:
+                            type: object
+                            description: Accounts by reason; absent when the ACLs are not read.
+                            properties:
+                              no_acl: {type: integer}
+                              all_rights: {type: integer}
+                              gone_topic: {type: integer, description: Absent when the gone topics cannot be told.}
+                      families:
+                        type: array
+                        description: Rows of topics with how many accounts read and write each, the super users and those that may do everything aside; 48 at most. Absent when the ACLs are not read.
+                        items:
+                          type: object
+                          properties:
+                            pattern: {type: string, enum: [literal, prefixed]}
+                            name: {type: string}
+                            readers: {type: integer}
+                            writers: {type: integer}
+                      families_more: {type: integer}
+                      acls:
+                        $ref: "#/components/schemas/SecurityRead"
+                        description: "How the reading of the ACLs ended and when (Unix ms): `acl_count`, `review` and `families` rest on it, and may be older than the accounts."
+                      topology_at:
+                        type: integer
+                        description: |
+                          When the topics compared with the ACLs were read (Unix ms). `review.gone_topic` is absent when the last
+                          collection failed, or when these topics are older than the ACLs by more than a collection period.
                       wildcard_acls:
                         type: integer
                         description: With `no_acl=1` and the ACLs read, the number of ACLs whose principal is User:*; they apply to the accounts listed too, though they do not name them.
@@ -291,6 +404,8 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/QuotaWithScope"
+                      summary:
+                        $ref: "#/components/schemas/QuotaSummary"
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -335,6 +450,166 @@ components:
         allow_everyone_if_no_acl:
           type: boolean
           description: allow.everyone.if.no.acl.found; absent when the brokers do not give it.
+    SecurityNamed:
+      type: object
+      description: A count with a few of the names counted.
+      required: [count, sample]
+      properties:
+        count: {type: integer}
+        sample: {type: array, items: {type: string}}
+    SecurityHostScope:
+      type: object
+      description: The machines a right holds from; all three absent means every machine.
+      properties:
+        only_from: {type: array, items: {type: string}}
+        except_from: {type: array, items: {type: string}}
+        by_host: {type: boolean, description: It changes from a topic to another.}
+        topics:
+          type: integer
+          description: The topics it holds on; absent when the topics are not read.
+    SecurityParty:
+      allOf:
+        - $ref: "#/components/schemas/SecurityHostScope"
+        - type: object
+          required: [principal, effect, acls, acls_total]
+          properties:
+            principal: {type: string}
+            effect: {type: string, enum: [allow, deny], description: deny when no topic is left to it from any machine.}
+            acls: {type: array, description: "Those that decide, denials first when cut: 10 at most, all with row=; none for a super user.", items: {type: object}}
+            acls_total: {type: integer, description: How many decide in all.}
+            super_user: {type: boolean, description: Absent when the brokers hide super.users.}
+    SecurityRowKey:
+      type: object
+      required: [pattern, name]
+      properties:
+        pattern: {type: string, enum: [literal, prefixed]}
+        name: {type: string}
+    SecurityTopicRow:
+      allOf:
+        - $ref: "#/components/schemas/SecurityRowKey"
+        - type: object
+          required: [acls, writers, readers]
+          properties:
+            topics: {type: integer, description: Topics covered; absent when the topics are not read.}
+            sample: {type: array, items: {type: string}}
+            acls: {type: integer}
+            writers: {type: array, items: {$ref: "#/components/schemas/SecurityParty"}, description: 60 at most.}
+            readers: {type: array, items: {$ref: "#/components/schemas/SecurityParty"}, description: 60 at most.}
+            writers_more: {type: integer}
+            readers_more: {type: integer}
+            everyone:
+              type: object
+              description: What User:* is given by the ACLs of the row; absent when nothing.
+              properties:
+                read: {$ref: "#/components/schemas/SecurityHostScope"}
+                write: {$ref: "#/components/schemas/SecurityHostScope"}
+            refused:
+              type: array
+              description: "Refusals that no party shows: operations other than Read and Write, and those two refused to User:*."
+              items:
+                type: object
+                required: [operation, principal]
+                properties:
+                  operation: {type: string}
+                  principal: {type: string}
+                  hosts: {type: array, items: {type: string}, description: Absent for every machine.}
+    SecurityAccount:
+      type: object
+      required: [principal, kind, acls, acls_kept, denies, writes, reads, other, refused, scram]
+      properties:
+        principal: {type: string}
+        kind: {type: string, enum: [admin, everywhere, write, read, group, other, denied, none]}
+        acls: {type: integer, description: ACLs in its name.}
+        acls_kept: {type: integer, description: Those that pass the filters.}
+        denies: {type: integer}
+        writes: {type: array, items: {$ref: "#/components/schemas/SecurityRowKey"}, description: 5 at most.}
+        writes_more: {type: integer}
+        reads: {type: array, items: {$ref: "#/components/schemas/SecurityRowKey"}, description: 5 at most.}
+        reads_more: {type: integer}
+        other: {type: array, items: {type: string}, description: Operations held besides Read and Write of topics.}
+        refused: {type: array, items: {type: string}, description: Operations that its ACLs deny.}
+        everywhere:
+          type: object
+          description: By an ACL on the topic *. Each side is absent when nothing is left of it.
+          properties:
+            read: {$ref: "#/components/schemas/SecurityReach"}
+            write: {$ref: "#/components/schemas/SecurityReach"}
+        super_user: {type: boolean, description: Absent when the brokers hide super.users.}
+        scram:
+          type: array
+          nullable: true
+          items: {type: string}
+          description: Mechanisms; empty without a SCRAM account, null when the accounts are not read.
+    SecurityReach:
+      allOf:
+        - $ref: "#/components/schemas/SecurityHostScope"
+        - type: object
+          properties:
+            except: {$ref: "#/components/schemas/SecurityNamed"}
+    SecurityRights:
+      allOf:
+        - $ref: "#/components/schemas/SecurityRead"
+        - type: object
+          properties:
+            topology: {type: boolean, description: False when the topics are not read; nothing about them is then counted.}
+            rows: {type: array, items: {$ref: "#/components/schemas/SecurityTopicRow"}, description: 48 at most.}
+            rows_more:
+              type: object
+              properties:
+                rows: {type: integer}
+                topics: {type: integer}
+            accounts: {type: array, items: {$ref: "#/components/schemas/SecurityAccount"}, description: 500 at most.}
+            accounts_more: {type: integer}
+            everyone:
+              allOf: [{$ref: "#/components/schemas/SecurityAccount"}]
+              description: |
+                What `User:*` is given, judged over all its ACLs with the denials taken off, as any account;
+                absent when no ACL names it.
+            all_topics: {type: boolean, nullable: true, description: No topic is hidden from Koncierge; null when its account is not known.}
+            topology_at:
+              type: integer
+              description: |
+                When the topics counted were read (Unix ms); absent when they are not. `beyond.gone` is absent when
+                the last collection failed, or when these topics are older than the ACLs by more than a collection period.
+            beyond:
+              type: object
+              properties:
+                supers: {$ref: "#/components/schemas/SecurityNamed"}
+                admins: {$ref: "#/components/schemas/SecurityNamed"}
+                everywhere: {$ref: "#/components/schemas/SecurityNamed"}
+                groups:
+                  type: object
+                  properties:
+                    named:
+                      type: object
+                      description: The patterns of consumer group names that ACLs name, denials included; an exact name and a prefix of the same text are two.
+                      required: [count, sample]
+                      properties:
+                        count: {type: integer}
+                        sample: {type: array, items: {$ref: "#/components/schemas/SecurityRowKey"}, description: 5 at most.}
+                    accounts: {$ref: "#/components/schemas/SecurityNamed"}
+                uncovered: {$ref: "#/components/schemas/SecurityNamed"}
+                star_only: {$ref: "#/components/schemas/SecurityNamed"}
+                gone: {$ref: "#/components/schemas/SecurityNamed"}
+            summary:
+              type: object
+              properties:
+                accounts: {type: integer}
+                acls: {type: integer}
+                denies: {type: integer}
+                denied: {$ref: "#/components/schemas/SecurityNamed"}
+                fallback: {type: string, enum: [allow, deny, unknown]}
+                everyone:
+                  type: object
+                  properties:
+                    read: {type: integer, description: Topics; absent when they are not read.}
+                    written: {type: integer, description: Topics; absent when they are not read.}
+                    sample: {type: array, items: {type: string}}
+                    read_from: {$ref: "#/components/schemas/SecurityHostScope", description: "The machines `read` holds from; absent when from every one."}
+                    written_from: {$ref: "#/components/schemas/SecurityHostScope", description: "The machines `written` holds from; absent when from every one."}
+                    any: {type: integer, description: "Every allowing ACL of User:*, Describe and DescribeConfigs included, denials aside."}
+                    grants: {type: integer, description: "Allowing ACLs of User:* that its denials do not take back, Describe and DescribeConfigs aside."}
+                    operations: {type: array, items: {type: string}}
     Security:
       type: object
       required: [acls, users, quotas, settings]
@@ -343,11 +618,15 @@ components:
           allOf:
             - $ref: "#/components/schemas/SecurityRead"
             - type: object
-              required: [count, by_type, denies, tracking]
+              required: [count, by_type, by_operation, denies, tracking]
               properties:
                 count: {type: integer}
                 by_type:
                   type: object
+                  additionalProperties: {type: integer}
+                by_operation:
+                  type: object
+                  description: ACLs by operation (All, Read, Write, Describe...), over all the ACLs; an operation that no ACL gives is absent.
                   additionalProperties: {type: integer}
                 denies: {type: integer}
                 tracking:
@@ -433,6 +712,38 @@ components:
         team:
           type: string
           description: The team that owns the principal User:<name>; left out when none does.
+        super_user:
+          type: boolean
+          description: Whether User:<name> is in super.users. Absent when the brokers hide super.users. Only in the answer of the accounts route.
+        admin:
+          type: boolean
+          description: A super user, or one that administers the cluster. Like reads, writes and review, absent when the ACLs are not read, and only in the answer of the accounts route.
+        reads:
+          type: array
+          description: The rows of topics (see the rights) that the account reads, 5 at most.
+          items: {$ref: "#/components/schemas/SecurityRowKey"}
+        reads_more: {type: integer}
+        writes:
+          type: array
+          items: {$ref: "#/components/schemas/SecurityRowKey"}
+        writes_more: {type: integer}
+        review:
+          type: array
+          description: >-
+            Why the account is to be looked at, empty for a known super user. no_acl: no ACL names it. all_rights:
+            it may read and write the topic *, denials counted. gone_topic: an ACL gives it, by name, a topic that
+            does not exist and that it cannot create; only when Koncierge sees every topic.
+          items:
+            type: object
+            required: [reason]
+            properties:
+              reason: {type: string, enum: [no_acl, all_rights, gone_topic]}
+              topic: {type: string, description: The first gone topic.}
+              more: {type: integer, description: The other gone topics.}
+        weak:
+          type: array
+          items: {type: string}
+          description: The mechanisms at 4096 iterations, the least that Kafka takes. Only in the answer of the accounts route.
         acl_count:
           type: integer
           description: The number of ACLs that name the principal User:<name> (those on User:* are not counted); left out when the ACLs could not be read. Only in the answer of the accounts route.
@@ -491,8 +802,13 @@ components:
       allOf:
         - $ref: "#/components/schemas/Quota"
         - type: object
-          required: [applies]
+          required: [applies, limits]
           properties:
+            limits:
+              type: object
+              description: "What each limit comes to for the connections of this entry, by limit (`producer_byte_rate`, `consumer_byte_rate`...), as Kafka reads the entries: the first present wins, limit by limit. The keys are those that an entry of the same family (accounts and clients, or addresses) sets. A key left out means that no entry covers all these connections; some of them may still be limited (see `applies.except`)."
+              additionalProperties:
+                $ref: "#/components/schemas/QuotaLimit"
             applies:
               type: object
               required: [level, default, except, except_more, nobody]
@@ -518,6 +834,60 @@ components:
                 nobody:
                   type: boolean
                   description: Entries placed before it cover all its connections for all its limits; it is never read.
+    QuotaLimit:
+      type: object
+      properties:
+        value: {type: number, description: "The value this entry sets (bytes per second for the byte rates, percent for `request_percentage`, per second for the rates of connections and of controller mutations); absent when it sets none."}
+        masked:
+          type: object
+          description: The first entry placed before it that covers all its connections and sets this limit, so that its value is never read; absent when there is none.
+          required: [level, entity]
+          properties:
+            level: {type: string}
+            entity: {$ref: "#/components/schemas/QuotaEntities"}
+        fallback:
+          type: object
+          description: What applies to all its connections when it sets no value; absent when no entry covers them all.
+          required: [value, level, entity, default]
+          properties:
+            value: {type: number}
+            level: {type: string, description: "The entry of the precedence, or `ip` for the default of the addresses."}
+            entity: {$ref: "#/components/schemas/QuotaEntities"}
+            default: {type: boolean}
+        by_account: {type: boolean, description: "For an entry of a client only: the limit depends on the account that connects. Absent when it does not."}
+    QuotaEntities:
+      type: array
+      items:
+        type: object
+        required: [type, name]
+        properties:
+          type: {type: string, enum: [user, client-id, ip]}
+          name: {type: string, description: Empty for the default of the type.}
+    QuotaSummary:
+      type: object
+      description: The figures of every quota of the cluster, whatever the filters and the page. Absent when the quotas are not read.
+      required: [quotas, limits, masked, own]
+      properties:
+        quotas: {type: integer}
+        limits: {type: integer, description: The limits that the entries set.}
+        masked: {type: integer, description: The limits that are never read.}
+        own: {type: integer, description: "The accounts that have a quota of their own, whatever the client."}
+        at_default:
+          type: object
+          description: The SCRAM accounts without a quota of their own; absent when the accounts are not read.
+          required: [count, names, limited]
+          properties:
+            count: {type: integer}
+            names: {type: array, description: The first 40., items: {type: string}}
+            limited: {type: boolean, description: "A default of the accounts exists. False: they have no limit of their account (a quota of a client may still apply)."}
+        lowest:
+          type: object
+          description: The lowest limit in bytes per second that is read; absent when no byte rate is set.
+          required: [value, entity, key]
+          properties:
+            value: {type: number, description: Bytes per second.}
+            entity: {$ref: "#/components/schemas/QuotaEntities"}
+            key: {type: string}
     Right:
       type: object
       required: [operation, effect, acls]
@@ -566,6 +936,9 @@ components:
             required: [principal, rights]
             properties:
               principal: {type: string}
+              super:
+                type: boolean
+                description: In super.users, so above the ACLs; absent otherwise, or when the brokers hide super.users.
               rights:
                 type: array
                 items:
@@ -636,3 +1009,23 @@ components:
               $ref: "#/components/schemas/ResourceAccess"
             principal:
               $ref: "#/components/schemas/PrincipalReport"
+            touches:
+              type: object
+              description: >-
+                What the patterns of a principal reach among the objects used over [from, to], the last 24 hours.
+                Absent for a resource, and for a principal when `touches_absent` says why.
+              properties:
+                topics:
+                  type: object
+                  description: The topics that the principal may write (covered) and, among them, those written (used).
+                  properties: {covered: {type: integer}, used: {type: integer}}
+                groups:
+                  type: object
+                  description: The consumer groups that it may read (covered) and, among them, the active ones (used).
+                  properties: {covered: {type: integer}, used: {type: integer}}
+                from: {type: integer, format: int64, description: Epoch milliseconds.}
+                to: {type: integer, format: int64, description: Epoch milliseconds.}
+                last: {type: integer, format: int64, description: The date of the last measure that the collection holds, epoch milliseconds.}
+            touches_absent:
+              type: string
+              enum: [acls_unreadable, no_collection, not_asked]

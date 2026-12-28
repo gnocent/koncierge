@@ -126,7 +126,7 @@ func familyOf(topic string) string {
 //   - a contractor who may read a family but not one of its topics, and write
 //     to it from one host only; a family that anyone may read, another that
 //     nobody may delete from; an operator of the cluster; a few transactional IDs;
-//   - SCRAM accounts for the services of the first families, and the quotas of
+//   - SCRAM accounts for the services of the first families and one that no ACL names, and the quotas of
 //     users, clients and addresses, with their defaults.
 //
 // Called once, with the topics and groups of the creation.
@@ -239,6 +239,8 @@ func (c *Cluster) seedAccess() {
 	user("contractor", security.SCRAMMechanism{Mechanism: sha256, Iterations: 4096})
 	user("koncierge", security.SCRAMMechanism{Mechanism: sha512, Iterations: 8192})
 	user("ops", security.SCRAMMechanism{Mechanism: sha512, Iterations: 4096})
+	// An account that no ACL names: created, never given a right.
+	user("reporting", security.SCRAMMechanism{Mechanism: sha512, Iterations: 8192})
 	slices.SortFunc(a.users, func(x, y security.SCRAMUser) int { return strings.Compare(x.Name, y.Name) })
 
 	const MiB = 1 << 20

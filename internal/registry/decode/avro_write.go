@@ -69,7 +69,7 @@ func (e *valueError) Unwrap() error { return e.err }
 func Redacted(err error) string {
 	var f *fieldError
 	if errors.As(err, &f) {
-		return marks.Replace(valueText.ReplaceAllString(f.marked(), valueHidden))
+		return hidden(f.marked())
 	}
 	var v *valueError
 	if errors.As(err, &v) {
@@ -86,6 +86,13 @@ func markedText(err error) string {
 	}
 	return err.Error()
 }
+
+// authored marks a name that the author of a message wrote (a key of a map, a property unknown to the
+// schema) as a value is, for Redacted to take it out of a path.
+func authored(name string) string { return valueOpen + marks.Replace(name) + valueClose }
+
+// hidden is a marked text without what the author wrote.
+func hidden(text string) string { return valueText.ReplaceAllString(text, valueHidden) }
 
 // sub is the path of a member of the object at at.
 func sub(at, name string) string {
@@ -175,11 +182,11 @@ func writeAvro(w *avro.Writer, s avro.Schema, v any, at string) error {
 		}
 		b, err := base64.StdEncoding.DecodeString(str)
 		if err != nil {
-			return bad(at, "not base64 (%v)", err)
+			return bad(at, "not base64 (%s)", valueOpen+err.Error()+valueClose)
 		}
 		if fx, ok := s.(*avro.FixedSchema); ok {
 			if len(b) != fx.Size() {
-				return bad(at, "a fixed of %d bytes is expected, not %d", fx.Size(), len(b))
+				return bad(at, "a fixed of %d bytes is expected, not %s", fx.Size(), num(int64(len(b))))
 			}
 			_, _ = w.Write(b)
 		} else {
@@ -219,7 +226,7 @@ func writeAvro(w *avro.Writer, s avro.Schema, v any, at string) error {
 			w.WriteLong(int64(len(m)))
 			for _, k := range slices.Sorted(maps.Keys(m)) {
 				w.WriteString(k)
-				if err := writeAvro(w, s.(*avro.MapSchema).Values(), m[k], sub(at, k)); err != nil {
+				if err := writeAvro(w, s.(*avro.MapSchema).Values(), m[k], sub(at, authored(k))); err != nil {
 					return err
 				}
 			}
@@ -235,7 +242,7 @@ func writeAvro(w *avro.Writer, s avro.Schema, v any, at string) error {
 		// swallow it and write the default): it is refused.
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if !slices.ContainsFunc(fields, func(f *avro.Field) bool { return f.Name() == k }) {
-				return bad(sub(at, k), "not a field of the schema")
+				return bad(sub(at, authored(k)), "not a field of the schema")
 			}
 		}
 		for _, f := range fields {
@@ -244,7 +251,7 @@ func writeAvro(w *avro.Writer, s avro.Schema, v any, at string) error {
 				if !f.HasDefault() {
 					return bad(sub(at, f.Name()), "missing, and the schema gives no default")
 				}
-				fv = f.Default()
+				fv = plain(f.Default(), f.Type())
 			}
 			if err := writeAvro(w, f.Type(), fv, sub(at, f.Name())); err != nil {
 				return err

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"koncierge/internal/config"
 	"koncierge/internal/source"
 )
 
@@ -19,5 +20,31 @@ func TestTheGroupsToAskAboutAreTheDescribedOnes(t *testing.T) {
 	}
 	if got := describedGroups(nil); got != nil {
 		t.Errorf("%v", got)
+	}
+}
+
+// The account of the rights is the principal of the configuration; without one it is not known, and nothing is said of super.users.
+func TestTheRightsTargetNamesTheAccount(t *testing.T) {
+	if got := (&Cluster{Cfg: config.Cluster{Principal: "CN=kc"}}).rightsTarget().Account; got != "User:CN=kc" {
+		t.Errorf("%q", got)
+	}
+	if tg := (&Cluster{}).rightsTarget(); tg.Account != "" || tg.SuperUser != nil {
+		t.Errorf("%+v", tg)
+	}
+}
+
+func TestTheRightsSuperUserIsNeverGuessed(t *testing.T) {
+	topo := &source.Topology{Brokers: []source.Broker{{Config: map[string]string{"super.users": "User:kc;User:admin"}}}}
+	if v := superUserOf(topo, "User:kc"); v == nil || !*v {
+		t.Errorf("in the list: %v", v)
+	}
+	if v := superUserOf(topo, "User:other"); v == nil || *v {
+		t.Errorf("not in the list: %v", v)
+	}
+	if v := superUserOf(topo, ""); v != nil {
+		t.Errorf("no account: %v", *v)
+	}
+	if v := superUserOf(&source.Topology{}, "User:kc"); v != nil {
+		t.Errorf("the brokers do not say: %v", *v)
 	}
 }

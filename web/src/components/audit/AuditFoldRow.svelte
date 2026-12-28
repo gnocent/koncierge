@@ -5,7 +5,7 @@
   import Info from '../Info.svelte';
   import { jobTitle } from '../../lib/actions';
   import type { Series } from '../../lib/audit';
-  import { splitTarget } from '../../lib/audit';
+  import { foldCount, splitTarget } from '../../lib/audit';
   import { dateTime } from '../../lib/format';
   import { t, tn } from '../../lib/i18n';
   import { enc, href } from '../../lib/router.svelte';
@@ -33,7 +33,7 @@
     {:else}
       <b data-testid="audit-fold-outside">{t('audit.fold.outside')}</b>
     {/if}
-    <div class="cnt" data-testid="audit-fold-count">{tn('audit.fold.changes', n)} ({tn('unit.partitions', series.partitions)}{series.job ? '' : `, ${what}`})</div>
+    <div class="cnt" data-testid="audit-fold-count">{foldCount(series, tn)}{#if series.replicas}{' '}({tn('unit.partitions', series.partitions)}{series.job ? '' : `, ${what}`}){/if}</div>
     <Info text={series.job ? t('audit.fold.jobHelp', { id: series.job }) : t('audit.change.outsideWay')} />
     {#if !series.job}<div class="muted small">{t('audit.fold.outsideText')}</div>{/if}
     <div class="acts2">
@@ -59,7 +59,7 @@
     {:else}
       <b data-testid="audit-fold-outside">{t('audit.fold.outside')}</b>
     {/if}
-    · <span class="cnt"><i style:width={`${share}px`}></i>{tn('audit.fold.changes', n)} ({tn('unit.partitions', series.partitions)}{series.job ? '' : `, ${what}`})</span>
+    · <span class="cnt"><i style:width={`${share}px`}></i>{foldCount(series, tn)}{#if series.replicas}{' '}({tn('unit.partitions', series.partitions)}{series.job ? '' : `, ${what}`}){/if}</span>
     <Info text={series.job ? t('audit.fold.jobHelp', { id: series.job }) : t('audit.change.outsideWay')} />
     {#if !series.job}<div class="muted small">{t('audit.fold.outsideText')}</div>{/if}
     <div class="acts2">

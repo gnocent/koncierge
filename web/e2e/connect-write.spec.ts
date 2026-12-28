@@ -24,7 +24,7 @@ test.afterEach(async ({ page }) => {
 });
 
 const read = async (page: Page, name: string) => (await page.request.get(`/api/v1/clusters/atelier/connect/main/${name}`)).json();
-const row = (page: Page, name: string) => page.locator(`[data-testid="connector-row"][data-connector="${name}"]`);
+const row = (page: Page, name: string) => page.locator(`[data-testid="connect-row"][data-connector="${name}"]`);
 const plugin = (page: Page, cls: string) => page.getByTestId(`connector-create-plugin-${cls}`);
 const field = (page: Page, name: string) => page.getByTestId(`connector-field-${name}`);
 
@@ -105,7 +105,8 @@ test('a connector is created from the plugin chosen in blocks, the error of a se
   await view(page, 'audit-view-table');
   const entry = page.locator('[data-testid="journal-entry"][data-action="action.connector.create"][data-target="main/e2e-file-source"]').first();
   await expect(entry).toContainText('Connecteur créé');
-  await expect(entry.getByTestId('plan-connector-create')).toContainText('/tmp/e2e-in.txt');
+  await entry.click();
+  await expect(page.getByTestId('plan-connector-create')).toContainText('/tmp/e2e-in.txt');
 });
 
 test('a secret typed in its field is masked and never leaves in the preview, the journal or the connector read', async ({ page }) => {
@@ -127,7 +128,7 @@ test('a secret typed in its field is masked and never leaves in the preview, the
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
   await expect(page.getByTestId('connector-name')).toHaveText('e2e-secret-sink');
   await page.goto(connectorUrl('atelier', 'main', 'e2e-secret-sink', 'config', { config: 'raw' }));
-  await expect(page.locator('[data-testid="connector-config"] tr[data-key="connection.password"]')).toContainText('********');
+  await expect(page.getByTestId('connector-config-raw')).toContainText('"connection.password": "********"');
   await expect(page.locator('body')).not.toContainText(secret);
   expect(JSON.stringify(await read(page, 'e2e-secret-sink'))).not.toContain(secret);
   const journal = await (await page.request.get('/api/v1/audit?cluster=atelier&limit=100')).text();
@@ -219,8 +220,8 @@ test('a configuration is changed without losing its secret, which is changed onl
   // Read again: the change is there, and the secret still is one that Connect holds, as the mask says.
   const after = (await read(page, 'e2e-secret-sink')).config;
   expect([after['insert.mode'], after['batch.size'], after.topics, after['connection.password']]).toEqual(['upsert', '3000', undefined, '********']);
-  await expect(page.locator('[data-testid="connector-config"] tr[data-key="insert.mode"]')).toContainText('upsert');
-  await expect(page.locator('[data-testid="connector-config"] tr[data-key="connection.password"]')).toContainText('********');
+  await expect(page.getByTestId('connector-config-raw')).toContainText('"insert.mode": "upsert"');
+  await expect(page.getByTestId('connector-config-raw')).toContainText('"connection.password": "********"');
 
   // A secret typed again is a change, whose value is not shown.
   await page.getByTestId('connector-action-edit').click();
@@ -236,7 +237,7 @@ test('a configuration is changed without losing its secret, which is changed onl
   await expect(page.getByTestId('action-preview')).not.toContainText(typed);
   await page.getByTestId('action-confirm').click();
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
-  await expect(page.locator('[data-testid="connector-config"] tr[data-key="connection.password"]')).toContainText('********');
+  await expect(page.getByTestId('connector-config-raw')).toContainText('"connection.password": "********"');
 
   // A part of a masked value is refused, in words: the secret is typed whole.
   await page.getByTestId('connector-action-edit').click();
@@ -253,9 +254,13 @@ test('a configuration is changed without losing its secret, which is changed onl
   expect(trail).not.toContain(typed);
   await page.goto('/c/atelier/journal');
   await view(page, 'audit-view-table');
-  const entry = page.locator('[data-testid="journal-entry"][data-action="action.connector.config"][data-target="main/e2e-secret-sink"]').filter({ hasText: 'insert.mode' }).first();
+  // The line of the change of insert.mode, which the later one of the secret holds in its settings and not in its changes:
+  // what changed is read once it is chosen.
+  const written = (JSON.parse(trail) as { id: number; action: string; target?: string; details?: unknown }[]).find((e) => e.action === 'action.connector.config' && e.target === 'atelier/main/e2e-secret-sink' && JSON.stringify(e.details).includes('"key":"insert.mode"'));
+  const entry = page.locator(`[data-testid="journal-entry"][data-id="${written!.id}"]`);
   await expect(entry).toContainText('Configuration d’un connecteur modifiée');
-  await expect(entry.getByTestId('plan-connector-config')).toContainText('insert.mode');
+  await entry.click();
+  await expect(page.getByTestId('plan-connector-config')).toContainText('insert.mode');
 });
 
 // The equivalent call of the panel, read from the page, and the request that the click sends.
@@ -400,16 +405,18 @@ test('a connector is deleted after its name is typed again, and what stays is sa
   await expect(page).toHaveURL((u) => u.pathname === '/c/atelier/connect');
   await view(page, 'connect-view-table');
   await expect(row(page, 'e2e-file-source')).toHaveCount(0);
-  // The invitation to pick one is the one of the tiles (the table has no panel of its own any more).
-  await view(page, 'connect-view-tiles');
-  await expect(page.getByTestId('connector-pick')).toBeVisible();
+  // There is no invitation to pick one any more: the column shows a connector of the list, or says the one of the address is gone.
+  await view(page, 'connect-view-draw');
+  await expect(page.getByTestId('connector-side-name').or(page.getByTestId('connector-gone'))).toBeVisible();
+  await expect(row(page, 'e2e-file-source')).toHaveCount(0);
   expect((await page.request.get('/api/v1/clusters/atelier/connect/main/e2e-file-source')).status()).toBe(404);
 
   await page.goto('/c/atelier/journal');
   await view(page, 'audit-view-table');
   const entry = page.locator('[data-testid="journal-entry"][data-action="action.connector.delete"][data-target="main/e2e-file-source"]').first();
   await expect(entry).toContainText('Connecteur supprimé');
-  await expect(entry.getByTestId('plan-connect-delete')).toContainText('supprimé');
+  await entry.click();
+  await expect(page.getByTestId('plan-connect-delete')).toContainText('supprimé');
 });
 
 test('the topic that a source names in `topic` (singular) is one of the topics of its page', async ({ page }) => {
@@ -419,5 +426,8 @@ test('the topic that a source names in `topic` (singular) is one of the topics o
   await expect.poll(async () => (await read(page, 'e2e-file-source')).config?.topic).toBe('orders');
   await page.goto(connectorUrl('atelier', 'main', 'e2e-file-source', 'flow', { flow: 'table' }));
   await expect(page.getByTestId('connector-no-topics')).toHaveCount(0);
-  await expect(page.locator('[data-testid="connector-topic"]', { hasText: 'orders' })).toHaveCount(1);
+  // One line per consumer group that reads it: every line is of `orders`.
+  const lines = page.getByTestId('connector-flow-topic');
+  await expect(lines.first()).toBeVisible();
+  expect(new Set((await lines.allInnerTexts()).map((x) => x.replace('↗', '').trim()))).toEqual(new Set(['orders']));
 });

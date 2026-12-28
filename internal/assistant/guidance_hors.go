@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"koncierge/internal/selfwatch"
 )
 
 // healthSources are the six sources of the screen health (web/src/lib/api, HealthCell).
@@ -15,16 +17,18 @@ var healthSources = []string{"metadata", "offsets", "metalog", "agents", "connec
 // source are the names that no other domain declares (cluster and q are those of guidance.go).
 var paramsHors = map[string]any{
 	"environment": argEnvironment,
+	"edit":        prop("string", "Screen settings: open the form (the identifier of the cluster in the section clusters, 1 elsewhere)."),
 	"section":     prop("string", "Screen settings: the section to open (its identifier, as the page lists it); an unknown one falls back on the first section."),
-	"draft":       prop("integer", "Screen courriers: the identifier of the draft to open (the draft tab only; an identifier that is not one of the person's is said by the page)."),
+	"draft":       prop("integer", "Screen courriers: the identifier of the draft to open (it opens the draft tab; an identifier that is not one of the person's is said by the page)."),
 	"source":      enum("Screen health, with cluster: open the detail of this source of the cluster.", healthSources...),
+	"lu":          prop("string", "Screen rights: what the right side shows, a function (its identifier, as koncierge_rights lists it) or a right written Operation.Resource (Describe.Group), or Operation.Name for an internal topic (Read.__consumer_offsets). Screen broker, tab health: the band chosen, kafka, replication, leaders, cpu, disk or disk:<log directory>; pane health of a machine: kafka, cpu, io, net or disk:<mount point>; tab activity of a broker: change:<id>, a change of broker_detail. Without it the screen chooses what its verdict says. Screen settings: what the right column shows, the identifier of a cluster, a threshold, or team:<name>."),
 }
 
 // parcViews are the views of the screen clusters besides the blocks (the default): dense is the Compacte, table the Table.
 var parcViews = []string{"dense", "table"}
 
 // settingsViews are the views of the screen settings besides the sections (the default); horsTabs are the tabs of these screens
-// besides the default one: yaml for the settings (besides the form), sent for courriers (besides the draft).
+// besides the settings' default one (yaml, besides the form) and the two of courriers (sent, the default, and draft).
 var (
 	settingsViews = []string{"versions", "exchange"}
 	horsTabs      = []string{"yaml", "sent"}
@@ -107,11 +111,57 @@ func rightsAddress(x *exec, a args, q url.Values) error {
 	return nil
 }
 
+// rightsViewAddress sets in q the address of the screen rights: the cluster, as=table and lu, what the right side shows.
+func rightsViewAddress(x *exec, a args, q url.Values) error {
+	if err := rightsAddress(x, a, q); err != nil {
+		return err
+	}
+	if v := strings.ToLower(strings.TrimSpace(a.str("as"))); v != "" {
+		if v != "table" {
+			return fmt.Errorf("as of the screen rights must be table")
+		}
+		q.Set("as", v)
+	}
+	if v := strings.TrimSpace(a.str("lu")); v != "" {
+		if !rightsShown(v) {
+			return fmt.Errorf("lu of the screen rights must be a function or a right (Operation.Resource) of koncierge_rights")
+		}
+		q.Set("lu", v)
+	}
+	return nil
+}
+
+// rightsShown says whether v names a function of Koncierge or one of the rights that they ask. Describe and Read also take the name of
+// a topic: the one of the history of the schemas is set cluster by cluster.
+func rightsShown(v string) bool {
+	op, on, named := strings.Cut(v, ".")
+	for _, f := range selfwatch.Functions {
+		if f.ID == v {
+			return true
+		}
+		for _, n := range f.Needs {
+			on2 := n.Name
+			if on2 == "" || on2 == "*" {
+				on2 = n.Resource
+			}
+			if named && n.Operation == op && (on == on2 || on != "" && n.Name != "" && n.Name != "*") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // settingsAddress sets in q the address of the screen settings: the section (free: the page falls back on the first one), the
 // view (versions or exchange, the sections are the default) and the tab (yaml; the form is the default and writes nothing).
 func settingsAddress(a args, q url.Values) error {
 	if v := strings.TrimSpace(a.str("section")); v != "" {
 		q.Set("section", v)
+	}
+	for _, k := range []string{"edit", "lu"} {
+		if v := strings.TrimSpace(a.str(k)); v != "" {
+			q.Set(k, v)
+		}
 	}
 	if v := strings.ToLower(strings.TrimSpace(a.str("view"))); v != "" {
 		if v != "sections" && !slices.Contains(settingsViews, v) {
@@ -133,16 +183,12 @@ func settingsAddress(a args, q url.Values) error {
 	return nil
 }
 
-// courriersAddress sets in q the address of the screen courriers: the tab (sent; the draft is the default and writes nothing) and
-// the draft to open (a positive whole number, read by the page on the draft tab only).
+// courriersAddress sets in q the address of the screen courriers: the tab (draft; the sent ones are the default and write
+// nothing) and the draft to open (a positive whole number, which opens the draft tab by itself).
 func courriersAddress(a args, q url.Values) error {
-	sent := false
-	switch v := strings.ToLower(strings.TrimSpace(a.str("tab"))); v {
-	case "", "draft":
-	case "sent":
-		sent = true
-	default:
-		return fmt.Errorf("tab of the screen courriers must be draft or sent (the draft is the default)")
+	tab := strings.ToLower(strings.TrimSpace(a.str("tab")))
+	if tab != "" && tab != "draft" && tab != "sent" {
+		return fmt.Errorf("tab of the screen courriers must be draft or sent (sent is the default)")
 	}
 	if a.given("draft") {
 		var n int64
@@ -158,13 +204,13 @@ func courriersAddress(a args, q url.Values) error {
 		if n < 1 {
 			return fmt.Errorf("draft must be a positive whole number: the identifier of a draft")
 		}
-		if sent {
+		if tab == "sent" {
 			return fmt.Errorf("draft does not go with the tab sent: the page reads it on the draft tab only")
 		}
 		q.Set("draft", strconv.FormatInt(n, 10))
 	}
-	if sent {
-		q.Set("tab", "sent")
+	if tab == "draft" {
+		q.Set("tab", "draft")
 	}
 	return nil
 }

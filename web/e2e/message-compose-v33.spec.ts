@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { login } from './helpers';
+import { problems } from './physique-helpers';
 import { composeURL, startComposeServer, type ComposeServer } from './compose-server';
 
 // The composed message (lot J1a of v33). One describe per block of the plan: « photo » is the button of a problem.
@@ -28,8 +29,10 @@ test.describe('photo', () => {
   test('the button of a problem adds its photo to a draft started on the way, and offers only the gestures it can do', async ({ page }) => {
     await page.goto('/c/retard');
     const issue = page.getByTestId('issue-growing_lag');
-    await expect(issue).toBeVisible({ timeout: 90_000 });
-    const row = page.locator('li', { has: issue });
+    // The gestures of a problem are under its line once it is taken, in the column of the problems.
+    await problems(page, 'growing_lag');
+    await issue.click();
+    const row = page.getByTestId('issues-panel');
     const toggle = row.getByTestId('issue-photo-toggle');
     // Beside the line, never inside it, and shut by default.
     await expect(issue.getByTestId('issue-photo-toggle')).toHaveCount(0);
@@ -79,8 +82,10 @@ test.describe('alerte', () => {
     await page.goto('/c/banc/alerts');
     const card = page.getByTestId('alert').first();
     await expect(card).toBeVisible({ timeout: 45_000 });
-    await card.getByTestId('alert-detail-toggle').click();
-    const sheet = page.getByTestId('side-detail');
+    await card.click();
+    // The photo of the alert is at the end of « Étapes et envois », under the alert chosen.
+    const sheet = page.getByTestId('alert-more');
+    await sheet.getByTestId('alert-more-course').locator('summary').click();
     const toggle = sheet.getByTestId('alert-photo-toggle');
     await toggle.click();
     const menu = sheet.getByTestId('alert-photo-menu');
@@ -140,7 +145,9 @@ test.describe('en-tête', () => {
       const toggle = page.getByTestId('header-photo-toggle');
       await expect(page.getByTestId('header-photo-count')).toHaveText('2');
       // Read once at the start, whatever the screen mounts (the buttons « Photo » do not read again).
-      await expect(page.getByTestId('issue-growing_lag')).toBeVisible({ timeout: 90_000 });
+      await problems(page, 'growing_lag');
+      await page.getByTestId('issue-growing_lag').click();
+      await expect(page.getByTestId('issue-photo-toggle')).toBeVisible();
       expect(lists).toBe(1);
       // An icon of about 40 px, and the header holds on one line: nothing leaves it, nothing sticks out to the right.
       const box = await toggle.boundingBox();
@@ -172,6 +179,9 @@ test.describe('en-tête', () => {
     await expect(page.getByTestId('tray-current')).toHaveCount(0);
     await page.getByTestId('tray-new').click();
     await expect(page).toHaveURL(/\/courriers\?tpl=new$/);
+    await expect(page.getByTestId('compose-templates')).toBeVisible();
+    // The empty state is the one of the pane of the drafts, not of the choice of a template.
+    await page.goto('/courriers?tab=draft');
     await expect(page.getByTestId('compose-empty')).toContainText('Aucun courrier en préparation');
   });
 });
@@ -269,7 +279,7 @@ test.describe('photos', () => {
 
   test('a draft of one photo says « 1 photo », not « 1 photos »', async ({ page }) => {
     await draftWith(page, ['Seule']);
-    await page.goto('/courriers');
+    await page.goto('/courriers?tab=draft');
     await expect(page.getByTestId('piece-title')).toHaveText(['Seule']);
     await page.getByTestId('header-photo-toggle').click();
     await expect(page.getByTestId('tray-current')).toContainText('1 photo');
@@ -357,6 +367,8 @@ test.describe('feuille', () => {
     await page.goto(`/courriers?draft=${id}`);
     await expect(page.getByTestId('sheet-norelay')).toContainText('Aucun courriel n’est réglé');
     await expect(page.getByTestId('sheet-norelay').getByRole('link')).toHaveAttribute('href', '/settings?section=alerts');
+    // The sheet is made all the same: once it is there, what it lacks to leave has been said.
+    await expect(page.getByTestId('sheet-frame')).toBeVisible();
     await expect(page.getByTestId('sheet-need')).toHaveCount(0);
   });
 
@@ -859,7 +871,7 @@ test.describe('envoi', () => {
   test('relecture 2.3 : the result of a send is seen on the draft that was open, without ?draft= in the address', async ({ page }) => {
     await draftWith(page, ['Autre']);
     const id = await sendable(page, ['Retard']); // the most recent: the current one
-    await page.goto('/courriers');
+    await page.goto('/courriers?tab=draft');
     await expect(page.getByTestId('sheet-frame')).toBeVisible();
     await page.getByTestId('compose-review').click();
     await page.getByTestId('send-go').click();
@@ -875,7 +887,7 @@ test.describe('envoi', () => {
     await draftWith(page, ['Un']);
     const sent = await sendable(page, ['Deux', 'Trois']);
     await sendByApi(page, sent);
-    await page.goto('/courriers');
+    await page.goto('/courriers?tab=draft');
     await expect(page.getByTestId('piece')).toHaveCount(1);
     await expect(page.getByTestId('pieces-empty')).toHaveCount(0);
   });
@@ -989,7 +1001,7 @@ test.describe('relecture web 11 à 20', () => {
   test('brouillons : a list that cannot be read is said and nothing is started on it; an unknown draft in the address is said', async ({ page }) => {
     const id = await draftWith(page, ['Retard']);
     await page.route('**/api/v1/messages/drafts', (route) => (route.request().method() === 'GET' ? route.abort() : route.continue()));
-    await page.goto('/courriers');
+    await page.goto('/courriers?tab=draft');
     await expect(page.getByTestId('compose-unreadable')).toBeVisible();
     await expect(page.getByTestId('compose-empty')).toHaveCount(0);
     await page.unroute('**/api/v1/messages/drafts');
@@ -1008,7 +1020,7 @@ test.describe('relecture web 11 à 20', () => {
     page.on('request', (r) => {
       if (r.method() === 'GET' && /\/api\/v1\/messages\/drafts\/\d+$/.test(r.url())) read.add(r.url());
     });
-    await page.goto('/courriers');
+    await page.goto('/courriers?tab=draft');
     await expect(page.getByTestId('compose-draft')).toHaveCount(3);
     await expect(page.getByTestId('compose-draft').first()).toContainText('photo');
     expect(read.size).toBeLessThanOrEqual(1);
@@ -1032,10 +1044,18 @@ test.describe('relecture web 11 à 20', () => {
     const items = ((await (await page.request.get('/api/v1/messages/drafts')).json()) as { items: { id: number }[] }).items;
     return ((await readDraft(page, items[0].id)).pieces ?? [])[0];
   }
+  /** Takes a problem of `retard` in the column, the first or the last of its lines: its button « Photo » is then under it. */
+  async function takeProblem(page: Page, which: 'first' | 'last' = 'first') {
+    await page.goto('/c/retard');
+    await problems(page, 'growing_lag');
+    const fold = page.getByTestId('issues-lesser');
+    if (which === 'last' && (await fold.isVisible()) && !(await fold.evaluate((el) => (el.parentElement as HTMLDetailsElement).open))) await fold.click();
+    const lines = page.getByTestId('issues-panel').locator('button[aria-pressed]');
+    await (which === 'last' ? lines.last() : page.getByTestId('issue-growing_lag')).click();
+  }
   /** The button of the first problem of `retard`; returns the photo it adds. */
   async function issuePhoto(page: Page) {
-    await page.goto('/c/retard');
-    await page.getByTestId('issue-growing_lag').waitFor({ timeout: 90_000 });
+    await takeProblem(page);
     await page.getByTestId('issue-photo-toggle').first().click();
     await page.getByTestId('issue-photo-add').first().click();
     await expect(page.getByTestId('issue-photo-said')).toContainText('Photo ajoutée');
@@ -1064,8 +1084,7 @@ test.describe('relecture web 11 à 20', () => {
 
   test('menu : the menu of the last problem is whole in the visible zone at 1280', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto('/c/retard');
-    await page.getByTestId('issue-growing_lag').waitFor({ timeout: 90_000 });
+    await takeProblem(page, 'last');
     await page.getByTestId('issue-photo-toggle').last().click();
     const menu = page.getByTestId('issue-photo-menu');
     await expect(menu).toBeVisible();
@@ -1084,8 +1103,7 @@ test.describe('relecture web 11 à 20', () => {
 
   test('menu : the camera is alone at 1280 so that the line of a problem keeps its width', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto('/c/retard');
-    await page.getByTestId('issue-growing_lag').waitFor({ timeout: 90_000 });
+    await takeProblem(page);
     const toggle = page.getByTestId('issue-photo-toggle').first();
     await expect(page.getByTestId('issue-photo-label').first()).toBeHidden();
     await expect(toggle).toHaveAccessibleName('Photo');
@@ -1176,7 +1194,7 @@ test.describe('relecture web J1a bis', () => {
     // Another account, in the same tab, without a reload: the page keeps nothing of the previous one (the bar of the camera has no count).
     await login(page, 'alice');
     await expect(page.getByTestId('header-photo-count')).toHaveCount(0);
-    await page.goto('/courriers');
+    await page.goto('/courriers?tab=draft');
     await expect(page.getByTestId('header-photo-count')).toHaveCount(0);
     expect(await page.content()).not.toContain('Retard secret');
     expect(await page.content()).not.toContain('Sujet du compte précédent');
@@ -1198,7 +1216,7 @@ test.describe('relecture web J1a bis', () => {
     await login(page, 'alice');
     // Without a reload, to the page of the mail: the list cannot be read, and what the previous account left is not what is shown.
     await page.evaluate(() => {
-      history.pushState({}, '', '/courriers');
+      history.pushState({}, '', '/courriers?tab=draft');
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     await expect(page.getByTestId('compose-unreadable')).toBeVisible();

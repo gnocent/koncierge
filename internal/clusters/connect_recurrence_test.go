@@ -182,3 +182,9 @@ func TestRecurrenceCountsByDateAndSaysWhereTheJournalBegins(t *testing.T) {
 		t.Errorf("no journal: %+v", none)
 	}
 }
+
+func TestFailedAfterAGapIsRead(t *testing.T) {
+	if !failedAfterGap(store.Event{Details: []byte(`{"after_gap":true}`)}) || failedAfterGap(store.Event{Details: []byte(`{"state":"FAILED"}`)}) {
+		t.Fatal("after_gap is not read")
+	}
+}

@@ -137,6 +137,7 @@ func (h *handlers) annotationAdd(w http.ResponseWriter, r *http.Request) {
 	a.Cluster, a.Author = id, h.s.User(r).Name
 	a, err = h.s.Store().AddAnnotation(r.Context(), a)
 	h.reg.chronicleMem.forget(id) // the chronicles of the cluster are read again with the note
+	h.reg.lanesMem.forget(id)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
@@ -191,6 +192,7 @@ func (h *handlers) annotationPut(w http.ResponseWriter, r *http.Request) {
 	a.ID, a.Cluster, a.Author, a.Updated = was.ID, was.Cluster, h.s.User(r).Name, body.Updated
 	a, err = h.s.Store().UpdateAnnotation(r.Context(), a)
 	h.reg.chronicleMem.forget(was.Cluster)
+	h.reg.lanesMem.forget(was.Cluster)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		if now, gerr := h.s.Store().Annotation(r.Context(), was.ID); gerr == nil { // who saved it, when, and what it is now
@@ -218,6 +220,7 @@ func (h *handlers) annotationDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	delErr := h.s.Store().DeleteAnnotation(r.Context(), a.ID)
 	h.reg.chronicleMem.forget(a.Cluster)
+	h.reg.lanesMem.forget(a.Cluster)
 	if err := delErr; err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			err = api.NotFound("unknown annotation")

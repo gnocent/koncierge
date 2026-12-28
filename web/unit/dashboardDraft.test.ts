@@ -1,11 +1,12 @@
 // Unit tests of the choices of the block menu: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blockOf, savedBlockOf, choicesOf, formChoices, groupForms, measureGroups, midCut, newId, placeLine, selectionLine, sizeLadder, startChoices, stepSize, withForm, withObject, measuresWithout, withQuadrantAxes } from '../src/lib/dashboardDraft.ts';
+import { blockOf, savedBlockOf, choicesOf, formChoices, groupForms, measureGroups, midCut, newId, placeLine, selectionLine, sizeLadder, startChoices, stepSize, withForm, withObject, measuresWithout, withQuadrantAxes, axesOf, chosenAxes, toggleAxis, withParallelAxes, withCatalogue } from '../src/lib/dashboardDraft.ts';
 import type { DashboardBlock, DashboardCatalogue, DashboardDraft, DashboardView, DraftVerdict } from '../src/lib/api/dashboard.ts';
 
-const FORMS = ['indicator', 'line', 'bars', 'heat', 'multiples', 'treemap', 'topology', 'saturation', 'flow', 'thread', 'events', 'cluster_state', 'partitions', 'matrix', 'calendar', 'quadrant', 'ranking', 'beforeafter', 'waterfall', 'deviation', 'balance', 'horizon'];
+const FORMS = ['indicator', 'line', 'bars', 'heat', 'multiples', 'treemap', 'topology', 'saturation', 'flow', 'thread', 'events', 'cluster_state', 'partitions', 'matrix', 'calendar', 'quadrant', 'ranking', 'beforeafter', 'waterfall', 'deviation', 'balance', 'horizon', 'cumulative', 'candles', 'ridges', 'parallel', 'marimekko'];
 const QUADRANT = { measure_y: 'broker_out', measure_size: 'broker_disk' };
+const PARALLEL = { measures: ['broker_out', 'broker_disk'] };
 const block = (x: Partial<DashboardBlock>): DashboardBlock => ({
   id: 'b0123456789', form: 'line', title: 'T', w: 6, h: 4, clusters: ['prod'], object: 'broker',
   selection: { mode: 'all' }, measure: 'broker_in', reduce: 'each', window: '24h', ...x,
@@ -13,7 +14,7 @@ const block = (x: Partial<DashboardBlock>): DashboardBlock => ({
 
 test('round trip on a block of each form', () => {
   for (const form of FORMS) {
-    const b = block({ form, ...(form === 'multiples' ? { scale: 'own' as const } : {}), ...(form === 'line' ? { usual: true } : {}), ...(form === 'quadrant' ? QUADRANT : {}) });
+    const b = block({ form, ...(form === 'multiples' ? { scale: 'own' as const } : {}), ...(form === 'line' ? { usual: true } : {}), ...(form === 'quadrant' ? QUADRANT : {}), ...(form === 'parallel' ? PARALLEL : {}) });
     assert.deepEqual(blockOf(choicesOf(b)), b, form);
   }
 });
@@ -115,6 +116,8 @@ test('form choices: every refusal code', () => {
   assert.deepEqual(r[1].why, { key: 'dashboard.menu.why.atMost', params: { max: 1 } });
   assert.deepEqual(r[2].why, { key: 'dashboard.menu.why.atLeast', params: { min: 2 } });
   assert.deepEqual(r[3].why, { key: 'dashboard.menu.why.window', params: { windows: '24h' } });
+  // The windows of the measure chosen, when the server says them.
+  assert.deepEqual(formChoices(cat, [v('line', { code: 'window', windows: ['1h'] })])[0].why?.params, { windows: '1h' });
   const o = formChoices(cat, [v('bars', { code: 'object' }), v('line', { code: 'agent' }), v('heat', {})]);
   assert.deepEqual(o[2].why, { key: 'dashboard.menu.why.object', params: { objects: 'topic' } });
   assert.equal(o[0].why?.key, 'dashboard.refusal.agent');
@@ -175,4 +178,98 @@ test('a form admitted only without a measure is saved with none, the choices kee
   assert.equal(c.measure, 'group_lag');
   assert.equal(savedBlockOf(c, { ...v, bare: undefined }).measure, 'group_lag');
   assert.equal(savedBlockOf(c).measure, 'group_lag');
+});
+
+// Four families of topic measures, topic_growth and an agent that is absent; two measures only for the groups.
+const measure = (name: string, object: string, family: string, agent = '') => ({ name, object, unit: '', family, series: true, agent, available: !agent, usual: false });
+const axesCat: DashboardCatalogue = {
+  ...cat,
+  objects: [{ name: 'broker', count: 3 }, { name: 'topic', count: 3 }, { name: 'group', count: 2 }],
+  measures: [
+    measure('topic_size', 'topic', 'size'),
+    measure('topic_growth', 'topic', 'size'),
+    measure('topic_rate', 'topic', 'rate'),
+    measure('topic_bytes_in', 'topic', 'rate'),
+    measure('topic_readers', 'topic', 'reading'),
+    measure('topic_readers_lag', 'topic', 'reading'),
+    measure('topic_disk', 'topic', 'storage'),
+    measure('topic_cpu', 'topic', 'process', 'broker'),
+    measure('group_lag', 'group', 'lag'),
+    measure('group_read', 'group', 'reading'),
+    measure('broker_in', 'broker', 'traffic'),
+    measure('broker_disk', 'broker', 'storage'),
+  ],
+};
+const parallel = (x: object = {}) => ({ ...startChoices('a', axesCat), form: 'parallel', object: 'topic' as const, measure: '', ...x });
+const FOUR = ['topic_disk', 'topic_rate', 'topic_size', 'topic_readers'];
+
+test('parallel axes: neither topic_growth nor the measure of an absent agent', () => {
+  const names = axesOf(axesCat, 'topic').flatMap((g) => g.measures.map((m) => m.name));
+  assert.deepEqual(names, ['topic_disk', 'topic_rate', 'topic_bytes_in', 'topic_size', 'topic_readers', 'topic_readers_lag']);
+});
+
+test('parallel axes: four by default, one per family, those chosen and still offered kept', () => {
+  assert.deepEqual(chosenAxes(withParallelAxes(parallel(), axesCat)), FOUR);
+  // A measure kept counts for its family.
+  assert.deepEqual(chosenAxes(withParallelAxes(parallel({ measure: 'topic_bytes_in' }), axesCat)), ['topic_bytes_in', 'topic_disk', 'topic_size', 'topic_readers']);
+  const three = parallel({ measure: 'topic_size', measures: ['topic_rate', 'topic_readers'] });
+  assert.deepEqual(chosenAxes(withParallelAxes(three, axesCat)), ['topic_size', 'topic_rate', 'topic_readers']);
+  const other = parallel({ object: 'broker' as const, measure: 'topic_size', measures: ['topic_rate', 'topic_readers'] });
+  assert.deepEqual(chosenAxes(withParallelAxes(other, axesCat)), ['broker_in', 'broker_disk']);
+  assert.equal(withParallelAxes({ ...parallel(), form: 'line' }, axesCat).measures, undefined);
+  // Two families only: the next measures complete the four.
+  const two = { ...axesCat, measures: axesCat.measures.filter((m) => m.family === 'rate' || m.family === 'reading') };
+  assert.deepEqual(chosenAxes(withParallelAxes(parallel(), two)), ['topic_rate', 'topic_readers', 'topic_bytes_in', 'topic_readers_lag']);
+});
+
+test('parallel axes: ticking adds at the end, never under 3 nor over 6, the first unticked leaves its place to the next', () => {
+  const c = withParallelAxes(parallel(), axesCat);
+  const without = toggleAxis(c, 'topic_disk');
+  assert.equal(without.measure, 'topic_rate');
+  assert.deepEqual(without.measures, ['topic_size', 'topic_readers']);
+  assert.deepEqual(toggleAxis(without, 'topic_rate'), without);
+  const six = toggleAxis(toggleAxis(c, 'topic_bytes_in'), 'topic_readers_lag');
+  assert.deepEqual(chosenAxes(six), [...FOUR, 'topic_bytes_in', 'topic_readers_lag']);
+  assert.deepEqual(toggleAxis(six, 'broker_in'), six);
+});
+
+test('changing the object of a quadrant or a parallel: the top 5 by the first measure, even for a few objects', () => {
+  const from = withParallelAxes(parallel(), axesCat);
+  const g = withObject(from, 'group', axesCat);
+  assert.deepEqual(chosenAxes(g), ['group_read', 'group_lag']);
+  assert.deepEqual(g.selection, { mode: 'top', n: 5, by: 'group_read' });
+  const t = withObject(g, 'topic', axesCat);
+  assert.deepEqual(chosenAxes(t), FOUR);
+  assert.deepEqual(t.selection, { mode: 'top', n: 5, by: 'topic_disk' });
+  const q = withObject({ ...from, form: 'quadrant', measures: undefined, measureY: 'topic_rate' }, 'broker', axesCat);
+  assert.equal(q.measureY, undefined);
+  assert.deepEqual(q.selection, { mode: 'top', n: 5, by: 'broker_in' });
+  assert.deepEqual(withObject({ ...from, form: 'line' }, 'broker', axesCat).selection, { mode: 'all' });
+});
+
+// `axesCat` is a cluster with no agent (topic_cpu is not available); this one has it.
+const agentCat: DashboardCatalogue = { ...axesCat, measures: axesCat.measures.map((m) => ({ ...m, available: true })) };
+
+test('withCatalogue replaces an agent axis that is absent', () => {
+  const c = parallel({ measure: 'topic_size', measures: ['topic_rate', 'topic_cpu', 'topic_readers'], selection: { mode: 'top', n: 5, by: 'topic_cpu' } });
+  const out = withCatalogue(c, axesCat);
+  const offered = axesOf(axesCat, 'topic').flatMap((g) => g.measures.map((m) => m.name));
+  assert.ok(chosenAxes(out).length >= 3);
+  assert.deepEqual(chosenAxes(out).filter((a) => !offered.includes(a)), []);
+  assert.deepEqual(out.selection, { mode: 'top', n: 5, by: 'topic_size' });
+});
+
+test('withCatalogue replaces an absent measure and axes of a quadrant, and changes nothing of choices that are offered', () => {
+  const c = { ...startChoices('a', axesCat), object: 'topic' as const, measure: 'topic_cpu', usual: true, selection: { mode: 'top' as const, n: 5, by: 'topic_cpu' } };
+  const alone = withCatalogue(c, axesCat);
+  assert.equal(alone.measure, 'topic_size');
+  assert.deepEqual(alone.selection, { mode: 'top', n: 5, by: 'topic_size' });
+  assert.equal(alone.usual, undefined);
+  const q = { ...c, form: 'quadrant', measure: 'topic_rate', usual: undefined, measureY: 'topic_cpu', measureSize: 'topic_cpu', selection: { mode: 'all' as const } };
+  const out = withCatalogue(q, axesCat);
+  assert.equal(out.measure, 'topic_rate');
+  assert.equal(out.measureY, 'topic_disk');
+  assert.equal(out.measureSize, undefined);
+  assert.equal(withCatalogue({ ...q, measureY: 'topic_size' }, axesCat).measureSize, undefined);
+  for (const kept of [c, { ...q, usual: true, measureSize: 'topic_size' }]) assert.deepEqual(withCatalogue(kept, agentCat), kept);
 });

@@ -161,14 +161,99 @@ test.describe('labels of the strip whole at 1280 px', () => {
     test(`no label cut on ${path}`, async ({ page }) => {
       await login(page);
       await page.goto(path);
-      const strip = page.locator('[data-testid="group-summary-band"], .band.indicateurs').first();
+      // The joined strip of the screens of 0.59 (verdict and figures), or the band of tiles.
+      const strip = page.locator('nav.joined, .band.indicateurs').first();
       await expect(strip).toBeVisible({ timeout: 30_000 });
-      await expect(strip.locator('.tile').first()).toBeVisible();
-      const cut = await strip.locator('.name').evaluateAll((ls) =>
+      await expect(strip.locator('.tile, .figure').first()).toBeVisible();
+      const cut = await strip.locator('.name, .verdict > b, .verdict > span, .figure > span:not(.mot)').evaluateAll((ls) =>
         (ls as HTMLElement[]).filter((l) => l.scrollWidth > l.clientWidth || l.scrollHeight > l.clientHeight + 1).map((l) => l.textContent),
       );
       expect(cut, 'labels cut').toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'sideways').toBeLessThanOrEqual(0);
     });
   }
+});
+
+// v59 L0.10: the pieces of lot 0, one example of each.
+test.describe('the pieces of the screens of 0.59', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await page.goto('/_briques');
+    await expect(page.getByTestId('bricks-title')).toBeVisible();
+  });
+
+  test('each piece is shown, and a line of choice with nothing to choose draws nothing', async ({ page }) => {
+    for (const id of ['verdict-verdict', 'choice-line', 'card', 'table', 'empty-action', 'empty-plain']) await expect(page.getByTestId(`bricks-${id}`)).toBeVisible();
+    await expect(page.getByTestId('bricks-choiceline-single').locator('*')).toHaveCount(0);
+    await expect(page.getByTestId('bricks-empty-plain').locator('button, a')).toHaveCount(0);
+    await page.getByTestId('bricks-empty-clear').click();
+    await expect(page.getByTestId('bricks-empty-count')).toHaveText('1');
+  });
+
+  test('the table sorts both ways, takes the row clicked and hides a column', async ({ page }) => {
+    const table = page.getByTestId('bricks-table');
+    const first = table.locator('tbody tr td:first-child').first();
+    await expect(first).toHaveText('topic-01');
+    await table.getByTestId('sort-name').click();
+    await expect(first).toHaveText('topic-20');
+    await table.getByTestId('sort-name').click();
+    await expect(first).toHaveText('topic-01');
+    const row = table.locator('tbody tr').nth(2);
+    await expect(row).toHaveAttribute('aria-selected', 'false');
+    await row.locator('td').nth(1).click();
+    await expect(row).toHaveAttribute('aria-selected', 'true');
+    await expect(table.locator('th[data-head="owner"]')).toBeVisible();
+    await page.getByTestId('bricks-table-columns').click();
+    await page.getByTestId('bricks-table-column-owner').uncheck();
+    await expect(table.locator('th[data-head="owner"], td[data-col="owner"]')).toHaveCount(0);
+  });
+
+  for (const width of [1280, 390]) {
+    test(`the page is not wider than the window at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.getByTestId('bricks-table')).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+});
+
+// v59 L0.12: the buttons of the foot of the column on the right.
+test.describe('the foot of the column', () => {
+  const open = async (page: import('@playwright/test').Page, width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    await login(page);
+    await page.goto('/_briques');
+    await expect(page.getByTestId('side-foot')).toBeVisible();
+  };
+
+  for (const width of [1440, 1280]) {
+    test(`it stands at the bottom of the column, in the window, at ${width} px`, async ({ page }) => {
+      await open(page, width);
+      const column = (await page.getByTestId('side-panel').boundingBox())!;
+      const foot = (await page.getByTestId('side-foot').boundingBox())!;
+      expect(column.width).toBeLessThanOrEqual(261);
+      expect(Math.abs(column.y + column.height - (foot.y + foot.height))).toBeLessThanOrEqual(1);
+      expect(foot.y + foot.height).toBeLessThanOrEqual(900);
+      expect(await page.getByTestId('side-foot').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+
+  test('it follows the content at 390 px and does not widen the page', async ({ page }) => {
+    await open(page, 390);
+    const column = (await page.getByTestId('side-panel').boundingBox())!;
+    const content = (await page.getByTestId('bricks-pane-body').boundingBox())!;
+    expect(column.y).toBeGreaterThanOrEqual(content.y + content.height - 1);
+    await expect(page.getByTestId('side-foot')).toHaveCSS('position', 'static');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
+  test('the open assistant takes its place, and gives it back', async ({ page }) => {
+    await open(page, 1440);
+    await page.getByTestId('assistant-toggle').click();
+    await expect(page.getByTestId('assistant-panel')).toBeVisible();
+    await expect(page.getByTestId('side-foot')).toHaveCount(0);
+    await page.getByTestId('assistant-toggle').click();
+    await expect(page.getByTestId('side-foot')).toBeVisible();
+  });
 });

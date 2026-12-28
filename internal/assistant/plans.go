@@ -148,7 +148,7 @@ func planTools() []*Tool {
 						"name":          enum("The criterion.", "disk", "replicas", "leaders", "produced", "read"),
 						"tolerance_pct": prop("number", "The gap tolerated around the mean, in percent; 10 by default."),
 					})},
-				"cap_cpu_pct": prop("number", "Ceiling of CPU, in percent (the process of the broker, else its host): a broker over it receives no copy. None by default."),
+				"cap_cpu_pct": prop("number", "Ceiling of CPU, in percent (the process of the broker, else its host when its agent says none): a broker over it receives no copy. None by default."),
 				"cap_net_mib": prop("number", "Ceiling of network, in MiB/s (the greater of the bytes received and sent by the host of the broker): a broker over it receives no copy. None by default."),
 				"rate_mib":    rate,
 				"family":      prop("string", "Only the topics of this family (the first segments of the name, or the rules of the cluster)."),

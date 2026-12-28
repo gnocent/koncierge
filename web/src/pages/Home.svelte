@@ -1,174 +1,133 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { FleetAction, FleetSpan, Issue } from '../lib/api';
   import type { Etat } from '../lib/frame.svelte';
+  import PhotoButton from '../components/compose/PhotoButton.svelte';
+  import ExportButton from '../components/ExportButton.svelte';
   import Icon from '../components/Icon.svelte';
+  import ObjectActs from '../components/ObjectActs.svelte';
   import NoClusterDoors from '../components/wizard/NoClusterDoors.svelte';
   import Screen from '../components/frame/Screen.svelte';
-  import FleetBlock from '../components/fleet/FleetBlock.svelte';
-  import FleetRow from '../components/fleet/FleetRow.svelte';
-  import FleetTable from '../components/fleet/FleetTable.svelte';
-  import FleetDetail from '../components/fleet/FleetDetail.svelte';
-  import NextActions from '../components/fleet/NextActions.svelte';
-  import SummaryBand from '../components/fleet/SummaryBand.svelte';
-  import SynthesisBar from '../components/fleet/SynthesisBar.svelte';
-  import ControlTile from '../components/fleet/ControlTile.svelte';
-  import TopologyTile from '../components/fleet/TopologyTile.svelte';
-  import HorizonPanel from '../components/fleet/HorizonPanel.svelte';
   import { clusters } from '../lib/clusters.svelte';
-  import type { FleetViewName } from '../lib/fleetAddress';
+  import { snapshotJob, type Format } from '../lib/export';
   import { fleetView } from '../lib/fleetView.svelte';
   import { dateTime } from '../lib/format';
-  import { lostCount } from '../lib/fleetSummary';
-  import { fleetViewOf, openedOf, spanOf } from '../lib/fleetAddress';
+  import { lineTarget } from '../lib/fleet';
   import { t, tn, type Key } from '../lib/i18n';
   import { issueTitle } from '../lib/issues';
-  import { lineTarget } from '../lib/fleet';
-  import { href, router } from '../lib/router.svelte';
+  import { clusterLevel } from '../lib/level';
+  import { screenPhoto } from '../lib/photoObjects';
+  import { enc, href, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
+  import { choose, readAddress, translate } from './fleet/address';
+  import Board from './fleet/Board.svelte';
+  import Detail from './fleet/Detail.svelte';
+  import { figures } from './fleet/detail';
+  import { exportRows } from './fleet/export';
+  import Points from './fleet/Points.svelte';
+  import { advice, point, problems, type Words } from './fleet/says';
+  import { lostFirst, topline } from './fleet/top';
+
   // The doors stay once shown: the end screen of an add (« Collecte lancée ») is theirs, and the cluster that shows in the list meanwhile must not replace it.
   let doorsOn = $state(false);
   $effect(() => {
     if (clusters.loaded && clusters.list.length === 0 && session.info?.super) doorsOn = true;
   });
 
-  // Once, on arrival: the filters come from the address, the reading starts. What the reading touches is not this effect's to follow.
+  // Once, on arrival: an old address is rewritten, the filters come from it, the reading starts. What the reading touches is not this effect's to follow.
   $effect(() => {
     clusters.load();
     untrack(() => {
+      const old = translate(router.query);
+      if (old) router.set(old);
       fleetView.fromUrl(router.query);
+      // The order of the screen is the sickest first; the table sorts on its own.
+      fleetView.sort = 'sick';
       fleetView.start();
     });
     return () => fleetView.stop();
   });
 
-  // The cluster whose detail is open is the address's, at every change of it (a click on a block, a link, the back button).
+  const address = $derived(readAddress(router.query));
+  // What the server filters on follows the address: the back button of the browser changes it with no click.
   $effect(() => {
-    const id = openedOf(router.query);
-    untrack(() => fleetView.open(id));
-  });
-
-  // The view and the span follow the address too: the back button of the browser changes them with no click.
-  $effect(() => {
-    const view = fleetViewOf(router.query);
-    const span = spanOf(router.query);
+    const { env, q, span } = address;
     untrack(() => {
-      if (view !== fleetView.view) fleetView.view = view;
-      if (span !== fleetView.span) {
-        fleetView.span = span;
-        fleetView.reload();
-      }
+      if ((fleetView.env[0] ?? null) === env && fleetView.q === q && fleetView.span === span) return;
+      fleetView.env = env ? [env] : [];
+      fleetView.q = q;
+      fleetView.span = span;
+      fleetView.reload();
     });
   });
 
-  /** Back to every cluster: the filters at their defaults, in the address too. */
-  function clear() {
-    fleetView.env = [];
-    fleetView.q = '';
-    fleetView.sort = 'sick';
-    router.set(fleetView.toUrl());
-    fleetView.reload();
-  }
+  /** Back to every cluster: the filters at their defaults. */
+  const clear = () => router.set({ env: null, q: null });
 
-  // The blocks that are in view ask for their bodies, and no other does (the server never reads a cluster for them).
-  const inView = new Set<string>();
-  function watch(node: HTMLElement, id: string) {
-    const obs = new IntersectionObserver((entries) => {
-      for (const e of entries) (e.isIntersecting ? inView.add(id) : inView.delete(id));
-      fleetView.see([...inView]);
-    });
-    obs.observe(node);
-    return {
-      destroy() {
-        obs.disconnect();
-        inView.delete(id);
-      },
-    };
-  }
+  const words: Words = {
+    t: (key, vars) => t(key as Key, vars),
+    tn: (key, n, vars) => tn(key as Parameters<typeof tn>[0], n, vars),
+    title: (line) => issueTitle(line),
+  };
 
-  // The blocks: the order is the server's. Until its first answer the list of the clusters stands, in its own order.
-  // The one place that decides the component of a view (table is drawn on its own). The tiles of the three views take `item` and
-  // `block`; the former blocks and the rows take `c` and `body`.
-  const cardOf = {
-    controle: ControlTile,
-    topologie: TopologyTile,
-    full: FleetBlock,
-    dense: FleetRow,
-  } as const;
-  /** The rows of the grid that a tile spans (its sections sit on them, by subgrid); 0: a tile that is a flex column of its own. */
-  const SUBROWS = { controle: 8, topologie: 0, full: 0, dense: 0 } as const;
-  const tiled = (v: FleetViewName): v is 'controle' | 'topologie' => v === 'controle' || v === 'topologie';
-  // The right column: its panel by view; the detail of an open cluster takes the place of the panel of the three new views.
-  const panelItems = $derived(fleetView.fleet?.actions.items ?? []);
-  function setSpan(s: FleetSpan) {
-    fleetView.span = s;
-    router.set(fleetView.toUrl());
-    fleetView.reload();
-  }
-  const items = $derived(fleetView.fleet?.items ?? null);
-  const sum = $derived(fleetView.fleet?.fleet);
-  // The cluster that the address opens, if the answer holds it (a filtered or unknown one opens nothing and stays in the address).
-  // A fleet of one cluster opens it of itself, with nothing to close.
-  const alone = $derived(items?.length === 1 && (fleetView.fleet?.environments ?? []).reduce((n, e) => n + e.clusters, 0) === 1);
-  const opened = $derived(fleetView.opened ? (items?.find((c) => c.id === fleetView.opened) ?? null) : alone ? items![0] : null);
+  const items = $derived(fleetView.fleet ? lostFirst(fleetView.fleet.items) : null);
+  const chosen = $derived(choose(address.cluster, items?.map((c) => c.id) ?? []));
+  const opened = $derived(items?.find((c) => c.id === chosen) ?? null);
+  const head = $derived(topline(items ?? [], (id) => fleetView.blocks[id]?.topology, words, (id) => fleetView.blocks[id]?.lines));
 
-  // The state of the screen, from the same figures: bad for a cluster not reached or high problems, warn for medium ones; the first
-  // next action is the advice. Mute until the first answer and while the reading fails.
+  const first = $derived(items?.[0]);
+  const todo = $derived(advice(first, first ? (fleetView.blocks[first.id]?.lines ?? []) : [], words));
+  const way = $derived.by(() => {
+    if (todo.cluster === null) return '';
+    const to = todo.line ? lineTarget(todo.cluster, todo.line) : { path: `/c/${enc(todo.cluster)}`, query: undefined };
+    return href(to.path, to.query);
+  });
+
+  // The gestures of the foot: the photo and the note are on the cluster chosen, the file holds the clusters shown.
+  let noteHost = $state<HTMLElement>();
+  // The photo is dated by the reading, never by the moment of the click; none when no reading is known.
+  const readAt = $derived(opened && opened.state !== 'never' ? (opened.last_contact ?? opened.summary_at ?? opened.memo_at) : undefined);
+  function photo() {
+    const c = opened!;
+    const body = fleetView.blocks[c.id];
+    const said = problems(body?.lines ?? []).map((l) => ({ valeur: '·', libelle: point(l, words).text }));
+    const own = figures(c, body?.summary ?? c.summary, { now: Date.now(), writable: true, info: 0 }, words).map((f) => ({ valeur: f.value, libelle: f.label }));
+    return screenPhoto(c.id, '', c.name, readAt!, { nom: c.name, texte: t(`park.row.level.${clusterLevel(c).niveau}` as Key) }, [...said, ...own]);
+  }
+  const exportJob = (format: Format, when: number) =>
+    snapshotJob({ cluster: 'all', view: 'clusters', at: when, filters: { env: address.env, q: address.q }, format: format === 'json' ? 'json' : 'csv', items: () => exportRows(items ?? [], fleetView.blocks) });
+
+  // Mute until the first answer and while the reading fails: nothing is said of clusters that are not read.
   const etat = $derived.by<Etat>(() => {
-    const first = fleetView.fleet?.actions.items[0];
-    const advice = (a: FleetAction) => {
-      const to = lineTarget(a.cluster, a);
-      const kind = a.kind === 'cluster_unreachable' || a.kind === 'cluster_failed' || a.kind === 'cluster_never';
-      return [{ texte: t('fleet.state.first'), href: href(to.path, to.query), lien: `${a.cluster_name} · ${kind ? t(`fleet.action.${a.kind}` as Key) : issueTitle(a as unknown as Issue)}`, testid: 'fleet-state-first' }];
-    };
-    if (!sum || !clusters.loaded) return { niveau: 'mute', texte: t('fleet.state.loading'), court: t('fleet.state.loading.short') };
-    if (clusters.list.length === 0) return { niveau: 'mute', texte: t('fleet.state.empty'), court: t('fleet.state.empty.short') };
-    if (fleetView.error) return { niveau: 'mute', texte: t('fleet.state.failing'), court: t('fleet.state.failing.short') };
-    const lost = lostCount(sum);
-    const conseils = first ? advice(first) : undefined;
-    if (sum.severe > 0 || lost > 0) {
-      const high = `${sum.severe} ${tn('fleet.ind.severe', sum.severe)}`;
-      return { niveau: 'bad', texte: t('fleet.state.bad', { high, lost: `${lost} ${tn('fleet.ind.unreachable', lost)}` }), court: t('fleet.state.bad.short'), conseils };
-    }
-    if (sum.warn > 0) return { niveau: 'warn', texte: t('fleet.state.warn', { warn: `${sum.warn} ${tn('fleet.ind.warn', sum.warn)}` }), court: t('fleet.state.warn.short'), conseils };
-    return { niveau: 'ok', texte: t('fleet.state.ok'), court: t('fleet.state.ok.short'), conseils };
+    const mute = (key: Key, short: Key): Etat => ({ niveau: 'mute', texte: t(key), court: t(short) });
+    if (!fleetView.fleet || !clusters.loaded) return mute('fleet.state.loading', 'fleet.state.loading.short');
+    if (clusters.list.length === 0) return mute('fleet.state.empty', 'fleet.state.empty.short');
+    if (fleetView.error) return mute('fleet.state.failing', 'fleet.state.failing.short');
+    if (!head.etat) return mute('fleet.state.loading', 'fleet.state.loading.short');
+    const conseil = todo.cluster === null ? { texte: todo.text } : { texte: todo.text, gras: [first?.name], href: way, testid: 'fleet-state-first' };
+    return { ...head.etat, court: head.etat.texte, conseils: [conseil] };
   });
-
-  // The title pill says how many high points there are (« À traiter : 3 élevés »); the tiled views have their own column, which says what to do:
-  // the advice of the foot would only repeat it.
-  const etatScreen = $derived.by<Etat>(() => {
-    if (!sum || etat.niveau !== 'bad') return tiled(fleetView.view) ? { ...etat, conseils: undefined } : etat;
-    const lost = lostCount(sum);
-    const what = [sum.severe > 0 ? `${sum.severe} ${tn('fleet.ind.severe', sum.severe)}` : '', lost > 0 ? `${lost} ${tn('fleet.ind.unreachable', lost)}` : ''].filter(Boolean).join(', ');
-    return { ...etat, court: t('fleet.state.bad.n', { what }), conseils: tiled(fleetView.view) ? undefined : etat.conseils };
-  });
-
-  /** The bar says the environments by their names. */
-  function envChanged(next: string[]) {
-    fleetView.env = next;
-    router.set(fleetView.toUrl());
-    fleetView.reload();
-  }
 </script>
 
-<Screen id="parc" etat={etatScreen} aide={t('fleet.help')} droiteSansTitre={tiled(fleetView.view) && !opened}>
+{#snippet foot()}
+  {#if opened}
+    {#if readAt}<PhotoButton {photo} title={opened.name} object={{ cluster: opened.id, name: opened.name }} testid="fleet-photo" />{/if}
+    {#key opened.id}<ObjectActs cluster={opened.id} object={{ kind: 'cluster', name: opened.name }} host={noteHost} />{/key}
+  {/if}
+  <ExportButton cluster="all" view="clusters" title={t('export.title.list')} at={undefined} filters={{ env: address.env ?? undefined, q: address.q || undefined }} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportJob} what={t('export.what.list')} />
+{/snippet}
+
+<Screen id="parc" {etat} aide={t('fleet.help')} pied={items?.length && !doorsOn ? foot : undefined} tient conseilsEnTete>
 {#snippet titre()}<h1><Icon name="home" size={20} /> {t('home.title')}</h1>{/snippet}
 {#snippet actions()}
   {#if session.info?.role === 'operator'}
-    <a class="btn" href={href('/settings', { section: 'clusters' })} data-testid="fleet-declare-bar">{t('fleet.declare.bar')}</a>
+    <a class="declare" href={href('/settings', { section: 'clusters' })} data-testid="fleet-declare-bar">{t('fleet.declare.bar')}</a>
   {:else}
     <button type="button" disabled title={t('fleet.declare.off')} aria-label={`${t('fleet.declare.bar')} ${t('fleet.declare.off')}`} data-testid="fleet-declare-bar">{t('fleet.declare.bar')}</button>
   {/if}
 {/snippet}
 {#snippet droite()}
-  {#if opened}<FleetDetail c={opened} body={fleetView.blocks[opened.id]} closable={!alone} />{/if}
-  {#if tiled(fleetView.view) && opened}
-    <!-- The detail stands in place of the panel. -->
-  {:else if fleetView.view === 'controle' || fleetView.view === 'topologie'}
-    {#if fleetView.fleet}<HorizonPanel actions={panelItems} total={fleetView.fleet.actions.total} items={items ?? []} />{/if}
-  {:else}
-    <NextActions />
-  {/if}
+  {#if opened}<Detail c={opened} body={fleetView.blocks[opened.id]} {words} />{/if}
+  {#if fleetView.fleet && items}<Points {items} actions={fleetView.fleet.actions} {chosen} {words} />{/if}
 {/snippet}
 {#if clusters.error}<div class="banner warn">{t('common.error', { msg: clusters.error })}</div>{/if}
 {#if !clusters.loaded}
@@ -194,47 +153,9 @@
       <button onclick={() => fleetView.reload()} data-testid="fleet-retry">{t('fleet.retry')}</button>
     </div>
   {/if}
-  <!-- The same order in every view: the bar (views, order, environments, search), the summary, then the grid or the table. -->
-  {#if fleetView.fleet}
-    <SynthesisBar onenv={envChanged} />
-    <div class="under-band"><SummaryBand fleet={fleetView.fleet} span={fleetView.span} onspan={setSpan} /></div>
-  {/if}
-  {#if items.length === 0}
-    <p class="muted" data-testid="fleet-nomatch">{t('fleet.noMatch')} <button class="link" onclick={clear} data-testid="fleet-clear">{t('fleet.clear')}</button></p>
-  {/if}
-  {#if fleetView.view === 'table'}
-    <FleetTable {items} bodies={fleetView.blocks} opened={fleetView.opened} onopen={(id) => router.set({ cluster: fleetView.opened === id ? null : id })} {watch} />
-  {:else}
-    {#if fleetView.view === 'topologie'}
-      <p class="legend topo muted" data-testid="fleet-topo-legend">
-        {t('fleet.topo.legend.lead')}
-        <span><i class="sw" style="--c: var(--ok)"></i>{t('fleet.topo.legend.ok')}</span>
-        <span><i class="sw" style="--c: var(--warn)"></i>{t('fleet.topo.legend.hot')}</span>
-        <span><i class="sw" style="--c: var(--bad)"></i>{t('fleet.topo.legend.full')}</span>
-        <span><i class="sw off" style="--c: var(--muted)"></i>{t('fleet.topo.legend.off')}</span>
-        <span><i class="sw flow"></i>{t('fleet.topo.legend.flow')}</span>
-      </p>
-    {/if}
-    <div class="grid {fleetView.view}" class:dense={fleetView.dense} data-testid="fleet-grid" data-density={fleetView.dense ? 'dense' : 'full'}>
-      {#each items as c (c.id)}
-        {@const view = fleetView.view as Exclude<FleetViewName, 'table'>}
-        {@const rows = SUBROWS[view]}
-        <div class="cell" class:sub={rows > 0} style:grid-row={rows ? `span ${rows}` : undefined} use:watch={c.id}>
-          {#if view === 'controle'}<ControlTile item={c} block={fleetView.blocks[c.id]} />
-          {:else if view === 'topologie'}<TopologyTile item={c} block={fleetView.blocks[c.id]} />
-          {:else}{@const Card = cardOf[view] as typeof FleetBlock}<Card {c} body={fleetView.blocks[c.id]} />{/if}
-        </div>
-      {/each}
-    </div>
-  {/if}
-  <!-- The key of the colours is under the grid: the grid starts at the same place in every density. -->
-  {#if fleetView.dense}
-    <p class="legend muted" data-testid="fleet-legend">
-      {t('fleet.legend.lead')}
-      {#each ['severe', 'warn', 'info', 'upcoming'] as l (l)}<span class="key" data-level={l}>{tn(`fleet.ind.${l}` as 'fleet.ind.info', 2)}</span>{/each}
-      <span class="key">{t('fleet.legend.band')}</span>
-    </p>
-  {/if}
+  <!-- Over the board: the last block of the screen is the one that takes the height left and scrolls. -->
+  <div class="note-host" bind:this={noteHost} data-testid="note-host"></div>
+  <Board {items} {head} {address} {chosen} {words} onclear={clear} />
 {:else if fleetView.error}
   <div class="banner warn" data-testid="fleet-error" role="alert">
     {t('fleet.error.first', { msg: fleetView.error })}
@@ -246,97 +167,24 @@
 </Screen>
 
 <style>
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: var(--s3);
-    align-items: start;
+  /* The note form scrolls in itself: the board under it keeps a readable height. */
+  .note-host {
+    max-height: 45vh;
+    overflow: auto;
   }
-  /* No view touches the summary block above it: the same space for the tiles, the rows, the table and the legend of the topology,
-     so that every view starts at the same height. */
-  .under-band {
-    margin-bottom: var(--s3);
+  .note-host:empty {
+    display: none;
   }
-  /* The tiles with sections on shared rows: the rows are the tiles' (subgrid), the space between two lines of tiles is a margin. */
-  .grid.controle {
-    row-gap: 0;
-    align-items: stretch;
-  }
-  .grid.controle {
-    grid-template-columns: repeat(auto-fill, minmax(262px, 1fr));
-  }
-  .grid.topologie {
-    grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
-    align-items: stretch;
-  }
-  /* The tiles of a line are as high as the tallest, their footers on the same line. */
-  .grid.topologie .cell {
-    display: flex;
-  }
-  .grid.topologie .cell > :global(.tile) {
-    flex: 1;
-  }
-  /* The column of the home is wider (about 400 px at 1600 px): its cards breathe. */
-  :global([data-screen='parc'] .droite.large:not(.folded)) {
-    width: clamp(320px, 25vw, 400px);
-  }
-  .legend.topo {
-    gap: var(--s1) var(--s3);
-    margin-bottom: var(--s2);
-  }
-  .sw {
-    display: inline-block;
-    width: var(--s3);
-    height: var(--s3);
-    border-radius: var(--r1);
-    margin-right: var(--s1);
-    vertical-align: -2px;
-    border: 1.5px solid var(--c);
-    background: color-mix(in srgb, var(--c) 22%, var(--surface));
-  }
-  .sw.off {
-    border-style: dashed;
-    background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 4px);
-  }
-  .sw.flow {
-    width: var(--s5);
-    height: var(--s1);
-    border: 0;
-    background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  }
-  .cell {
-    min-width: 0;
-  }
-  .cell.sub {
-    display: grid;
-    grid-template-rows: subgrid;
-    row-gap: 0;
-    margin-bottom: var(--s3);
-  }
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--s1) var(--s2);
-    font-size: var(--t1);
-    margin: 0;
-  }
-  .key {
-    padding: 0 var(--s1);
-    border: 1px solid var(--border);
-    border-radius: var(--r1);
-  }
-  .key[data-level='severe'] {
-    background: color-mix(in srgb, var(--bad) 22%, transparent);
-    color: var(--bad-ink);
-  }
-  .key[data-level='warn'] {
-    background: color-mix(in srgb, var(--warn) 24%, transparent);
-    color: var(--warn-ink);
-  }
-  .grid.dense {
-    /* Two blocks a row at most, whatever the width (4K too), one under about 1100 px of useful zone. */
-    grid-template-columns: repeat(auto-fill, minmax(max(540px, calc(50% - var(--s4))), 1fr));
-    gap: var(--s1) var(--s4);
+  .declare {
+    align-self: center;
+    padding: var(--s1) var(--s3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r2);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
   }
 </style>
+

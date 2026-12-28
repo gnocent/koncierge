@@ -2,10 +2,12 @@ package clusters
 
 import (
 	"cmp"
+	"math"
 	"slices"
 
 	"koncierge/internal/diag"
 	"koncierge/internal/source"
+	"koncierge/internal/store"
 )
 
 // resorbingFrom is the shortest catch-up that the home screen shows as a lag that is being absorbed: under a
@@ -45,13 +47,18 @@ type FleetSummary struct {
 	Racks int `json:"racks,omitempty"`
 	// Produce and Read are the messages per second written into the topics that are not internal, and read by the
 	// groups that someone reads (the unit of the overview); nil while the offsets were not read twice.
-	Produce *float64      `json:"produce,omitempty"`
-	Read    *float64      `json:"read,omitempty"`
-	Storage *FleetStorage `json:"storage,omitempty"`
-	// Replication is the replicas over the partitions, to one decimal.
+	Produce *float64 `json:"produce,omitempty"`
+	Read    *float64 `json:"read,omitempty"`
+	// ReadPartial says that a group is not measured yet (a share group, one just seen): Read is a floor.
+	ReadPartial bool          `json:"read_partial,omitempty"`
+	Storage     *FleetStorage `json:"storage,omitempty"`
+	// Replication is the replicas over the partitions of the topics that are not internal (those of `logical`), to the nearest tenth.
 	Replication float64 `json:"replication,omitempty"`
 	// Version is metadata.version, which only a KRaft cluster has.
 	Version string `json:"version,omitempty"`
+	// Kafka is the versions that the brokers in place run, as last read from each, the newest first ("3.9.1", or "3.9" when its fix
+	// is not known): several during a rolling upgrade; nil when none was read.
+	Kafka []string `json:"kafka,omitempty"`
 	// LeadersOff is the share of the partitions of the cluster led away from their preferred replica, in percent with one
 	// decimal, when the problem leaders_not_preferred stands (preferred.go); 0 and left out otherwise.
 	LeadersOff float64 `json:"leaders_off,omitempty"`
@@ -85,7 +92,7 @@ func leadersOffOf(items []FleetIssue, partitions int) float64 {
 	}
 	for _, fi := range items {
 		if fi.Kind == diag.KindLeadersNotPreferred {
-			return float64(fi.Counts.Partitions*1000/partitions) / 10
+			return math.Round(float64(fi.Counts.Partitions)*1000/float64(partitions)) / 10
 		}
 	}
 	return 0
@@ -103,16 +110,18 @@ func (c *Cluster) summarize(topo *source.Topology, in *diag.Input) FleetSummary 
 			}
 		}
 		s.Racks = len(racks)
-		if n := topo.Counts(); n.Partitions > 0 {
-			s.Replication = float64(n.Replicas*10/n.Partitions) / 10
-		}
+		s.Replication = replicationOf(topo)
 		if topo.Features != nil {
 			s.Version = topo.Features.MetadataVersion
 		}
-		s.Storage = storageOf(topo.LogDirs)
+		s.Storage = storageOf(topo)
+		if c.coll != nil {
+			s.Kafka = runBy(topo, c.coll.Releases())
+		}
 	}
 	if in != nil {
 		s.Produce, s.Read = ratesOf(topo, in)
+		s.ReadPartial = readPartialOf(topo, in)
 		s.Resorbing = resorbingOf(in)
 	}
 	s.Connect = c.connectOf()
@@ -120,13 +129,50 @@ func (c *Cluster) summarize(topo *source.Topology, in *diag.Input) FleetSummary 
 	return s
 }
 
-// storageOf adds up the log directories that answered; nil when none did.
-func storageOf(dirs []source.LogDir) *FleetStorage {
+// runBy is the versions of the brokers of the topology, each once, the newest first; nil when none was read.
+func runBy(topo *source.Topology, rels []store.BrokerRelease) []string {
+	in := make(map[int32]bool, len(topo.Brokers))
+	for _, b := range topo.Brokers {
+		in[b.ID] = true
+	}
+	var read []string
+	for _, r := range rels {
+		if v := cmp.Or(r.Patch, r.Line); in[r.Broker] && v != "" {
+			read = append(read, v)
+		}
+	}
+	return distinctVersions(read)
+}
+
+// replicationOf is the replicas over the partitions of the topics that are not internal: the partitions that the block shows
+// beside it (logicalOf), to one decimal; 0 without any.
+func replicationOf(topo *source.Topology) float64 {
+	partitions, replicas := 0, 0
+	for _, tp := range topo.Topics {
+		if tp.Internal {
+			continue
+		}
+		for _, p := range tp.Partitions {
+			partitions++
+			replicas += len(p.Replicas)
+		}
+	}
+	if partitions == 0 {
+		return 0
+	}
+	return math.Round(float64(replicas)*10/float64(partitions)) / 10
+}
+
+// storageOf adds up what the brokers say of their log directories, by the one reading of it (DiskBytes: two directories on
+// one disk count once); nil when none answered.
+func storageOf(topo *source.Topology) *FleetStorage {
 	var st FleetStorage
-	for _, d := range dirs {
-		if d.Err == "" && d.Total > 0 {
-			st.Total += d.Total
-			st.Used += max(0, d.Total-d.Usable)
+	seen := map[int32]bool{}
+	for _, d := range topo.LogDirs {
+		if !seen[d.Broker] {
+			seen[d.Broker] = true
+			used, total, _ := topo.DiskBytes(d.Broker)
+			st.Used, st.Total = st.Used+used, st.Total+total
 		}
 	}
 	if st.Total == 0 {
@@ -135,21 +181,69 @@ func storageOf(dirs []source.LogDir) *FleetStorage {
 	return &st
 }
 
-// ratesOf adds up what is written into the topics (not the internal ones) and what the groups read, in msg/s.
+// ratesOf adds up what is written into the topics and what the groups read of them (not the internal ones), in msg/s. A side
+// that nothing measures is nil: a zero would say that nothing goes through.
 func ratesOf(topo *source.Topology, in *diag.Input) (produce, read *float64) {
-	if len(in.Rates) == 0 {
-		return nil, nil
-	}
 	var p, r float64
+	written := false
 	for topic, rate := range in.Rates {
-		if t := topo.Topic(topic); t == nil || !t.Internal {
+		if countedTopic(topo, in, topic) {
 			p += rate
+			written = written || !in.RateUnknown[topic]
 		}
 	}
+	if !written {
+		return nil, nil
+	}
+	pairs, measured := 0, 0
 	for _, l := range in.Lags {
+		// The internal topics are out of both sides: what is read of them is not what is written into the others.
+		if !countedPair(topo, in, l) {
+			continue
+		}
 		r += l.Rate
+		pairs++
+		if !l.RateUnknown {
+			measured++
+		}
+	}
+	if in.Lags == nil || pairs > 0 && measured == 0 {
+		return &p, nil
 	}
 	return &p, &r
+}
+
+// countedTopic and countedPair leave out of the rates the internal topics and, at a date, what was no longer there: the
+// points read cover the hour before it.
+func countedTopic(topo *source.Topology, in *diag.Input, topic string) bool {
+	if t := topo.Topic(topic); t != nil {
+		return !t.Internal
+	}
+	return !in.Past
+}
+
+func countedPair(topo *source.Topology, in *diag.Input, l diag.GroupLag) bool {
+	return countedTopic(topo, in, l.Topic) && (!in.Past || topo.Group(l.Group) != nil)
+}
+
+// producePartialOf says that a topic is not measured, so that the produce of ratesOf is a floor.
+func producePartialOf(topo *source.Topology, in *diag.Input) bool {
+	for topic := range in.RateUnknown {
+		if countedTopic(topo, in, topic) {
+			return true
+		}
+	}
+	return false
+}
+
+// readPartialOf says that a group that reads a topic that is not internal is not measured, so that the read of ratesOf is a floor.
+func readPartialOf(topo *source.Topology, in *diag.Input) bool {
+	for _, l := range in.Lags {
+		if l.RateUnknown && countedPair(topo, in, l) {
+			return true
+		}
+	}
+	return false
 }
 
 // resorbingOf lists the groups whose catch-up gives a time of a minute or more, the longest first.
@@ -161,7 +255,8 @@ func resorbingOf(in *diag.Input) []FleetResorption {
 	var out []FleetResorption
 	for name, cu := range diag.GroupCatchUps(*in) {
 		if cu.State == diag.CatchEta && cu.ETA >= resorbingFrom && lag[name] > 0 {
-			out = append(out, FleetResorption{Group: name, Lag: lag[name], ETAMs: cu.ETA, Topic: cu.Topic, Read: cu.Read, Produced: cu.Produced})
+			read, produced := cu.OfTopic()
+			out = append(out, FleetResorption{Group: name, Lag: lag[name], ETAMs: cu.ETA, Topic: cu.Topic, Read: read, Produced: produced})
 		}
 	}
 	slices.SortFunc(out, func(a, b FleetResorption) int {

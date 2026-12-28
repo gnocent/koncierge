@@ -15,13 +15,12 @@ test('the list counts the machines, not the threads, and a null state is a dash'
     a.kept_total = null;
     await route.fulfill({ response: res, json: body });
   });
-  await page.goto('/c/streams33/streams');
-  const card = page.locator('[data-testid="stream-row"][data-app="orders-enricher"]');
-  await expect(card.getByTestId('stream-count')).toContainText('2 instances, 3 avant', { timeout: 120000 });
-  await expect(card.getByTestId('stream-count')).not.toContainText('8');
-  await expect(card).not.toContainText('NaN');
+  await page.goto('/c/streams33/streams?lu=app:orders-enricher');
+  const detail = page.getByTestId('stream-detail');
+  await expect(detail).toContainText('2 sur 3', { timeout: 120000 });
+  await expect(detail).not.toContainText('NaN');
   await page.goto('/c/streams33/streams?as=table');
   const row = page.locator('[data-testid="stream-table-row"][data-app="orders-enricher"]');
-  await expect(row.getByTestId('stream-table-inst')).toHaveText('2 / 3', { timeout: 120000 });
+  await expect(row.getByTestId('stream-table-inst')).toHaveText(/^2\s+sur 3$/, { timeout: 120000 });
   await expect(row).not.toContainText('NaN');
 });

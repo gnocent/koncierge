@@ -46,17 +46,33 @@ const authzFailed = "_AUTHORIZATION_FAILED"
 // and "action.partial.<kind>" at its end.
 var actionPrefixes = []string{"action.", "action.started.", "action.failed.", "action.partial."}
 
+// AuditActionKind is an action without the prefix that says how an action of a cluster ended: "topic.create".
+func AuditActionKind(action string) string {
+	for _, p := range actionPrefixes[1:] {
+		if kind, ok := strings.CutPrefix(action, p); ok {
+			return kind
+		}
+	}
+	return strings.TrimPrefix(action, actionPrefixes[0])
+}
+
 type auditRule struct{ prefix, value string }
 
+// AuditRights are the actions that give somebody a right in Koncierge.
+var AuditRights = []string{"user.add", "user.role", "platform.create", "token.create"}
+
 // Natures: the first that matches (an entry that matches none is a gesture). The refusals of Koncierge are written by G1b
-// (auth.denied); platform.refused_* is a door of a platform access that said no.
+// (auth.denied); platform.refused_* is a door of a platform access that said no, login.failure a refused connection.
 var natureRules = []auditRule{
 	{"auth.denied", NatureDenied},
 	{"platform.refused_", NatureDenied},
+	{"login.failure", NatureDenied},
 	// Keeping, changing or deleting a saved reading is a gesture (as the saved views are): no message is read.
 	{"messages.saved.", NatureGesture},
 	{"messages.", NatureRead},
 	{"assistant.tool", NatureRead},
+	// A sentence read aloud is not a gesture: it is kept as a tool of reading is, once a minute at most for each person.
+	{"assistant.speech", NatureRead},
 }
 
 // Families: the first that matches. The kinds of action are listed once, without the "action." that precedes them.

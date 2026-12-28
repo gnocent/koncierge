@@ -12,14 +12,34 @@ test.describe('the height where the content starts', () => {
     test(`${p.path} (${p.id}, ${p.compte}): the content starts at the constant of its group`, async ({ page }) => {
       await login(page, p.compte);
       await page.goto(p.path);
+      // The assistant to add a cluster is a full page without the frame of the screens (no header, no constant): what holds of the rule there.
+      if (p.id === 'assistant-cluster') {
+        const first = page.getByTestId('wizard-page').locator(':scope > *').first();
+        await expect(first).toBeVisible();
+        const at = await first.evaluate((e) => ({ top: e.getBoundingClientRect().top + window.scrollY, margin: parseFloat(getComputedStyle(e).marginTop), bar: document.querySelector('header.ln1')!.getBoundingClientRect().bottom }));
+        expect(at.top, 'under line 1').toBeGreaterThanOrEqual(at.bar);
+        expect(at.top, `starts at ${at.top}`).toBeLessThanOrEqual(160);
+        expect(at.margin, 'no margin over the first element').toBe(0);
+        return;
+      }
       await expect(page.getByTestId('screen')).toHaveCount(1);
-      const first = page.locator('[data-testid="screen"] .contenu > *').first();
-      await first.waitFor({ state: 'attached' });
-      const m = await page.evaluate(() => {
+      // The first element that is drawn: an empty holder of notes takes no room and has no box; a wrapper without a box (`display: contents`) is
+      // seen through, down to the first box inside it.
+      const first = await page.waitForFunction(() => {
+        const boxed = (els: Iterable<Element>): Element | null => {
+          for (const e of els) {
+            const found = getComputedStyle(e).display === 'contents' ? boxed(e.children) : e.getClientRects().length > 0 ? e : null;
+            if (found) return found;
+          }
+          return null;
+        };
+        return boxed(document.querySelectorAll('[data-testid="screen"] .contenu > *'));
+      });
+      const m = await first.evaluate((el) => {
+        const firstEl = el!;
         const px = (v: string) => parseFloat(getComputedStyle(document.querySelector('[data-testid="screen"]')!).getPropertyValue(v));
         const head = document.querySelector('[data-testid="screen"] .entete')!;
         const contenu = document.querySelector('[data-testid="screen"] .contenu')!;
-        const firstEl = contenu.firstElementChild!;
         return {
           ln1: px('--ln1-h'), ln2: px('--ln2-h'), ln3: px('--ln3-h'), s3: px('--s3'),
           headBottom: head.getBoundingClientRect().bottom + window.scrollY,

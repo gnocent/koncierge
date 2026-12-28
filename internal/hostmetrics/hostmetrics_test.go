@@ -544,3 +544,28 @@ func TestCatalog(t *testing.T) {
 		seen[d.Metric] = true
 	}
 }
+
+// The bytes of a bond, of a VLAN over it, of a LVM volume or a RAID are those of the devices under them: the
+// sums of a machine count each once.
+func TestTheBytesOfAMachineAreCountedOnce(t *testing.T) {
+	spec := defaultSpec()
+	spec.nics = map[string][2]float64{
+		"bond0": {2e9, 2e9}, "eth0": {1e9, 1e9}, "eth1": {1e9, 1e9}, "bond0.100": {1e9, 1e9}, "br0": {1e9, 1e9}, "docker0": {1, 1},
+	}
+	spec.disks = map[string][3]float64{
+		"sda": {1e9, 2e9, 30}, "sda1": {1e9, 2e9, 30}, "dm-0": {1e9, 2e9, 30}, "md0": {1e9, 2e9, 30}, "nvme0n1": {1, 1, 1}, "nvme0n1p1": {1, 1, 1},
+	}
+	s := read(t, spec)
+	if got := items(s.Counters, NetReceived); !slices.Equal(got, []string{"bond0"}) {
+		t.Errorf("interfaces %v: the bond carries the cards under it", got)
+	}
+	if got := items(s.Counters, DiskRead); !slices.Equal(got, []string{"nvme0n1", "sda"}) {
+		t.Errorf("disks %v: the physical ones", got)
+	}
+	// Without a bond, the cards stay; a VLAN and a bridge never count.
+	spec.nics = map[string][2]float64{"eth0": {1e9, 1e9}, "eth1": {1e9, 1e9}, "eth0.100": {1, 1}, "br0": {1, 1}}
+	s = read(t, spec)
+	if got := items(s.Counters, NetReceived); !slices.Equal(got, []string{"eth0", "eth1"}) {
+		t.Errorf("interfaces %v", got)
+	}
+}

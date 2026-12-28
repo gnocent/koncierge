@@ -19,7 +19,7 @@
   let view = $state<'blocks' | 'table'>('blocks');
   const views = [
     { id: 'blocks', titre: t('donnees.orph.view.blocks'), picto: 'overview' as const, testid: 'orphans-view-blocks' },
-    { id: 'table', titre: t('donnees.orph.view.table'), picto: 'configuration' as const, testid: 'orphans-view-table' },
+    { id: 'table', titre: t('donnees.orph.view.table'), picto: 'table' as const, testid: 'orphans-view-table' },
   ];
 
   $effect(() => {

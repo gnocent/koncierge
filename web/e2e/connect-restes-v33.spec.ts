@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
-import { view } from './frame-helpers';
+import { showColumns, view } from './frame-helpers';
 
 // Kafka Connect, the remainder (v33, lot R33). `rebut` is the preset cycle (dlq.shop takes 1 message a second) with the simulated Connect; `parc` has
 // two simulated Connect clusters whose plugins differ (the fake gives the versions: nothing is written by hand). The plugins are read in the
@@ -18,14 +18,15 @@ const read = (page: Page, n: number) =>
   expect.poll(async () => ((await plugins(page)).connects ?? []).filter((c: { at: number }) => c.at > 0).length, { timeout: 120_000 }).toBeGreaterThanOrEqual(n);
 
 test.describe('rebut', () => {
-  test('a sink that writes to a dead letter queue shows its bars in the list', async ({ page }) => {
+  test('a sink that writes to a dead letter queue has its count of rejects in the table', async ({ page }) => {
     test.setTimeout(200_000);
     await login(page);
     await act(page, { kind: 'connector.create', connect: 'main', plugin: SINK, connector: 'e2e-restes-dlq', settings: { topics: 'orders', file: '/tmp/e2e-out.txt', 'errors.deadletterqueue.topic.name': 'dlq.shop' } }, 'rebut');
     await page.goto('/c/rebut/connect?connect=main');
     await view(page, 'connect-view-table');
-    const row = page.locator('[data-testid="connector-row"][data-connector="e2e-restes-dlq"]');
-    await expect(row.getByTestId('rejects')).toHaveAttribute('data-in24h', /^[1-9]\d*$/, { timeout: 120_000 });
+    const row = page.locator('[data-testid="connect-row"][data-connector="e2e-restes-dlq"]');
+    await showColumns(page, 'connect-table', 'rejects');
+    await expect(row.locator('td[data-col="rejects"]')).toHaveText(/^[1-9]/, { timeout: 120_000 });
     await shot(page, 'rejects');
   });
 });
@@ -156,7 +157,7 @@ test.describe('topics internes déclarés', () => {
     await expect(line).toContainText('Topic interne de main', { timeout: 60_000 });
     await expect(page.getByTestId('topic-declared-by-link')).toHaveAttribute('href', /\/c\/declare\/connect\?.*connect=main/);
     await page.goto('/c/declare/t/clics.web.bruts');
-    await expect(page.getByTestId('topic-flow')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('topic-flow-physical')).toBeVisible({ timeout: 60_000 });
     await page.goto('/c/declare/t/clics.web.bruts?tab=description');
     await expect(page.getByTestId('topic-declared-by')).toHaveCount(0);
   });

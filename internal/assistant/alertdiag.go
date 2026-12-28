@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -120,7 +121,7 @@ func (a *AlertDiagnoser) Diagnose(ctx context.Context, cluster string, iss diag.
 	}
 	var cause string
 	switch iss.Kind {
-	case diag.KindStoppedWithLag, diag.KindGrowingLag, diag.KindRetentionRisk, diag.KindRebalancing, diag.KindGroupStuck:
+	case diag.KindStoppedWithLag, diag.KindGrowingLag, diag.KindGroupLate, diag.KindRetentionRisk, diag.KindRebalancing, diag.KindGroupStuck:
 		cause = a.group(ctx, env, d, iss)
 	case diag.KindGroupNoPosition:
 		summary += " " + noPositionAction(iss, d.fr)
@@ -168,7 +169,7 @@ func allStopped(iss diag.Issue) bool {
 }
 
 // verdictCounts words how many groups of a stopped_with_lag problem have each verdict:
-// "1 stopped, 1 caught by retention, 1 undetermined".
+// "1 stopped, 1 threatened by retention, 1 undetermined".
 func verdictCounts(iss diag.Issue, fr bool) string {
 	var parts []string
 	for _, v := range []string{diag.VerdictStopped, diag.VerdictRetention, diag.VerdictUnknown} {
@@ -179,17 +180,23 @@ func verdictCounts(iss diag.Issue, fr bool) string {
 		var word string
 		switch {
 		case !fr:
-			word = map[string]string{diag.VerdictStopped: "stopped", diag.VerdictRetention: "caught by retention", diag.VerdictUnknown: "undetermined"}[v]
+			word = map[string]string{diag.VerdictStopped: "stopped", diag.VerdictRetention: "threatened by retention", diag.VerdictUnknown: "undetermined"}[v]
 		case v == diag.VerdictStopped:
 			word = frPlural(int64(n), "arrêté", "arrêtés")
 		case v == diag.VerdictRetention:
-			word = frPlural(int64(n), "rattrapé par la rétention", "rattrapés par la rétention")
+			word = frPlural(int64(n), "menacé par la rétention", "menacés par la rétention")
 		default:
 			word = frPlural(int64(n), "indéterminé", "indéterminés")
 		}
 		parts = append(parts, fmt.Sprintf("%d %s", n, word))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// overrun says whether the retention is known to have deleted unread messages of each group: while one has none known, it
+// threatens them.
+func overrun(iss diag.Issue) bool {
+	return len(iss.Items) == iss.Total && !slices.ContainsFunc(iss.Items, func(it diag.Item) bool { return it.Overrun == 0 })
 }
 
 // headline is the first words of a diagnosis: the problem in a sentence. Counts
@@ -233,9 +240,14 @@ func headline(iss diag.Issue) string {
 		return fmt.Sprintf("%s stopped with %d messages waiting.", which(iss, "Group", "groups"), c.Lag)
 	case diag.KindGrowingLag:
 		return fmt.Sprintf("%s lagging more and more: %d messages behind.", which(iss, "Group", "groups"), c.Lag)
+	case diag.KindGroupLate:
+		return fmt.Sprintf("%s %s late: the oldest unread message is more than 5 minutes old; messages waiting: %d.", which(iss, "Group", "groups"), is, c.Lag)
 	case diag.KindGroupStuck:
 		return fmt.Sprintf("%s stuck: its members are present but no position moves; messages waiting: %d.", which(iss, "Group", "groups"), c.Lag)
 	case diag.KindRetentionRisk:
+		if !overrun(iss) {
+			return fmt.Sprintf("%s %s threatened by the retention: unread messages are close to being deleted, or already are.", which(iss, "Group", "groups"), is)
+		}
 		return fmt.Sprintf("%s %s caught up by the retention: unread messages are being deleted.", which(iss, "Group", "groups"), is)
 	case diag.KindRebalancing:
 		return fmt.Sprintf("%s %s rebalancing too often or for too long.", which(iss, "Group", "groups"), is)
@@ -701,7 +713,7 @@ func (d *diagnosing) issueFacts(iss diag.Issue) {
 		}
 		d.link("Workers", path)
 		return
-	case diag.KindStoppedWithLag, diag.KindGrowingLag, diag.KindRetentionRisk, diag.KindGroupStuck:
+	case diag.KindStoppedWithLag, diag.KindGrowingLag, diag.KindGroupLate, diag.KindRetentionRisk, diag.KindGroupStuck:
 		d.fact("Groups", d.objectNames(iss, 3, false), "")
 		count("Total lag", c.Lag)
 		return

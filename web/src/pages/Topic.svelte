@@ -3,42 +3,37 @@
   // tile per replica it holds, hovering a partition lights all its replicas, and
   // the groups that read it stand beside it. Then its messages, its configuration
   // and its partitions, each in a tab kept in the address.
+  import Absent from '../components/Absent.svelte';
+  import { absentState } from '../lib/absent';
   import { untrack } from 'svelte';
-  import Access from '../components/Access.svelte';
-  import Activity from './topic/Activity.svelte';
   import ActionPanel from '../components/ActionPanel.svelte';
   import AlignGroups from '../components/AlignGroups.svelte';
   import Icon from '../components/Icon.svelte';
   import { tip } from '../lib/tip';
+  import CurveIcon from '../components/CurveIcon.svelte';
   import ObjectActs from '../components/ObjectActs.svelte';
   import { topicPhoto } from '../lib/photoObjects';
   import { photoSay } from '../lib/photoSay';
   import PlacementAction from '../components/PlacementAction.svelte';
   import StepSlider from '../components/StepSlider.svelte';
-  import TopicConsumers from '../components/TopicConsumers.svelte';
   import TopicCopy from '../components/TopicCopy.svelte';
-  import TopicMasking from '../components/TopicMasking.svelte';
-  import TopicMessages from '../components/TopicMessages.svelte';
   import TopicPurge from '../components/TopicPurge.svelte';
   import TopicReplay from '../components/TopicReplay.svelte';
-  import TopicSchemas from '../components/TopicSchemas.svelte';
-  import { closed, growMarks, guardrails } from '../lib/actions';
+  import { closed, closedWhy, growMarks, guardrails } from '../lib/actions';
   import { paneQuery } from '../lib/topicPanes';
   import { parseMarksScope } from '../lib/marks';
   import { MarksRead, provideMarks } from '../lib/marksRead.svelte';
-  import { api, type ActionBody, type ClusterMap, type CurvePoint, type Flow, type Grid, type TopicDetail, type TopicMasking as Masking, type TopicTimeline } from '../lib/api';
+  import { api, type ActionBody, type ClusterMap, type Flow, type TopicDetail, type TopicMasking as Masking, type TopicTimeline } from '../lib/api';
   import { clusters } from '../lib/clusters.svelte';
   import { preparedPlan } from '../lib/plan.svelte';
   import { topicPlanAction } from '../lib/topicPlans';
-  import { type RateWindow } from '../lib/flow';
   import { hiding } from '../lib/masking';
-  import { num, shortTime } from '../lib/format';
+  import { num, shortTime, sinceClock } from '../lib/format';
+  import { prefs } from '../lib/prefs.svelte';
+  import { objectEtat, type AdviceGesture, type AdviceTarget } from '../lib/objectAdvice';
   import { periodColumns } from '../lib/period';
-  import { bandOff } from '../lib/usualBand';
-  import Config from './topic/Config.svelte';
-  import Description from './topic/Description.svelte';
-  import Partitions, { type PartSeries } from './topic/Partitions.svelte';
-  import Summary from './topic/Summary.svelte';
+  import Messages from './topic/Messages.svelte';
+  import CriticalMark from '../components/CriticalMark.svelte';
   import TopicFuture, { futureOf } from '../components/TopicFuture.svelte';
   import { topicState, type Say } from '../lib/topics/state';
   import { levelOf } from '../lib/level';
@@ -47,11 +42,13 @@
   import PanelTabs from '../components/frame/PanelTabs.svelte';
   import ActionBar, { type ActionItem } from '../components/frame/ActionBar.svelte';
   import type { Snippet } from 'svelte';
-  import ViewSwitch from '../components/frame/ViewSwitch.svelte';
   import { t, tn, type Key } from '../lib/i18n';
-  import { identityOf } from '../lib/topicFilBand';
   import { Poll } from '../lib/poll.svelte';
+  import { topicRedirect } from '../lib/topics/address';
+  import { TABS, type Acting, type Open, type TabProps, type TopicTab } from './topic/tabs';
   import { enc, router } from '../lib/router.svelte';
+  import type { Way } from '../lib/ways';
+  import Around from '../components/frame/Around.svelte';
 
   let {
     cluster,
@@ -84,38 +81,19 @@
   let topicAt = $state(0);
   let map = $state.raw<ClusterMap | null>(null);
   let flow = $state.raw<Flow | null>(null);
-  // The usual produced rate by hour for the thread (points of `usual-band`, `topic_end`, msg/s); empty when not asked or not known.
-  let usualPts = $state.raw<CurvePoint[]>([]);
-  // The size of a copy of the topic over the window of the thread (`topic_bytes`): the points, whether it is being read, the error.
-  let sizePts = $state.raw<CurvePoint[]>([]);
-  let sizeBusy = $state(false);
-  let sizeError = $state<string | undefined>(undefined);
-  let sizeTry = $state(0);
-  const sizeRetry = () => sizeTry++;
-  // The alerts under way that name this topic (the shortcut « Alertes (n) » of the Résumé); undefined while unknown.
-  let alertsN = $state<number | undefined>(undefined);
-  // The alerts of the groups name a group, which may bear the name of a topic: they do not count here. They are read on the Résumé only.
-  const GROUP_ALERTS = new Set(['stopped_with_lag', 'growing_lag', 'group_stuck', 'group_no_position', 'group_rebalancing', 'group_member_lagging', 'group_emptied', 'group_coordinator_lost', 'members_unbalanced']);
-
   $effect(() => {
-    const [c, n, d, th] = [cluster, name, at, filOn ? periodColumns(win) : null];
+    // The Activity and the Description read their own flows.
+    const [c, n, d, own] = [cluster, name, at, tab === 'summary' || tab === 'description'];
     untrack(() => {
       register(poll);
       poll.start(async (signal) => {
         const to = d ?? Date.now();
-        const [a, b, f, al, ub] = await Promise.all([
+        const [a, b, f] = await Promise.all([
           api.topic(c, n, d, signal),
           api.map(c, d, signal),
-          // The thread asks for the series over its window (as the group does); otherwise the call is the plain one.
-          api.flow(c, th ? { topic: n, series: '1', cols: String(th.cols), from: String(to - th.cols * th.step * 1000), to: String(to) } : { topic: n }, d, signal).catch(() => null),
-          d === undefined && tab === 'summary' ? api.alerts(c, signal).catch(() => null) : null,
-          // What the topic usually produces, hour by hour (msg/s): live only, and a failure is an empty list.
-          th && d === undefined && bandOff('topic_end', n, th.cols * th.step * 1000) === undefined ? api.usualBand(c, 'topic_end', n, to - th.cols * th.step * 1000, to, signal).catch((): CurvePoint[] => []) : [],
+          own ? null : api.flow(c, { topic: n }, d, signal).catch(() => null),
         ]);
         if (signal.aborted) return;
-        usualPts = ub;
-        if (d !== undefined) alertsN = undefined;
-        else if (al) alertsN = (al.items ?? []).filter((x) => !x.gone && !GROUP_ALERTS.has(x.kind) && (x.subject === n || x.items?.includes(n))).length;
         topic = a;
         topicAt = Date.now();
         map = b;
@@ -125,45 +103,8 @@
     return () => poll.stop();
   });
 
-  // The reservoir lane of the thread: read on its own, so that its failure leaves the other lanes intact. Live, it is read again at the
-  // pace of the series of the flow; the busy mark and the error only change on the first read and on a retry (no jump on a plain turn).
-  const sizeLoad = new Poll();
-  $effect(() => {
-    const [c, n, d, th] = [cluster, name, at, filOn ? periodColumns(win) : null, sizeTry];
-    if (!th) return;
-    untrack(() => {
-      sizeBusy = true;
-      sizeLoad.start(async (signal) => {
-        const to = d ?? Date.now();
-        try {
-          const r = await api.curve(c, 'topic_bytes', n, to - th.cols * th.step * 1000, to, d, signal);
-          if (signal.aborted) return;
-          sizePts = r;
-          sizeError = undefined;
-        } catch (e) {
-          if (signal.aborted) return;
-          // A failure on a refresh keeps what is drawn; on the first read (or a retry) it says its message.
-          if (!sizePts.length || sizeError !== undefined || sizeBusy) { sizePts = []; sizeError = e instanceof Error ? e.message : String(e); }
-        } finally {
-          if (!signal.aborted) sizeBusy = false;
-        }
-      }, d === undefined);
-    });
-    return () => sizeLoad.stop();
-  });
-
   // The brokers that can hold a copy of a new topic.
   const alive = $derived((map?.racks ?? []).flatMap((d) => d.machines.flatMap((m) => m.brokers)).filter((b) => !b.lost).length);
-
-  const readers = $derived(flow?.groups ?? []);
-  // What is produced into it, live from its last two readings, at a date from
-  // the flow; then what its groups read of it, added up: read by two, it is
-  // read twice as fast as it is produced.
-  const produced = $derived(topic?.summary.rate ?? flow?.topics?.find((n) => n.kind === 'topic')?.rate);
-  // What each is computed over: the last two readings of the offsets for the list's rate, the window of the flow
-  // for the rest (the head falls back on the flow where the list has none), the slices of 5 minutes at a date.
-  const producedOver: RateWindow = $derived(at !== undefined ? 'slice' : topic?.summary.rate !== undefined ? 'last' : 'flux');
-  const readOver: RateWindow = $derived(at === undefined ? 'flux' : 'slice');
 
   // The seven panes of the topic (lot D, decision 1 of the plan): `tab` names the pane, `view` the view or the block shown in it.
   // The schemas of the topic are a block of the settings, there when its cluster declares a Schema Registry.
@@ -199,29 +140,23 @@
   const hidden = $derived(hiding(masking).length);
   const tab = $derived((PANES as readonly string[]).includes(router.query.get('tab') ?? '') ? router.query.get('tab')! : 'summary');
   const view = $derived(router.query.get('view'));
-  // The thread is the Activité pane (`view=fil` is still accepted and changes nothing): only then are the series (and the usual band) asked for. `filOn` is part of what the poll watches, so a change between Activité and another pane restarts the poll (one read with or without the series); between two other panes it does not.
-  const filOn = $derived(tab === 'summary');
-  // What each pane shows by `view`: the history and the curves in Activity, the blocks in the settings.
-  const inActivity = $derived(tab === 'activity' && (view === 'history' || view === 'changes' || view === 'curves' ? view : 'feed'));
-  const inConfig = $derived(tab === 'config' && view !== null && ['schemas', 'access', 'masking'].includes(view) && (view !== 'schemas' || withSchemas) ? view : null);
+  // A tab that is redrawn takes the whole screen; an address of its older views is sent to the one of today.
+  const Tab = $derived(TABS[tab as TopicTab]);
+  // The curves of the History tab are as tall as they are: the page scrolls, the screen does not hold in the window.
+  const curves = $derived(tab === 'activity' && view === 'curves');
+  $effect(() => {
+    const set = topicRedirect(router.query, TABS);
+    if (set) untrack(() => router.set(set));
+  });
+  let droite = $state<Snippet>();
+  let pied = $state<Snippet>();
+  let tabVoies = $state.raw<Way[]>();
+  let conseils = $state.raw<Etat['conseils']>();
+  let edit = $state.raw<TabProps['edit']>();
   // The panes that show one partition keep it in the path; the others leave it,
   // so that the path never names a partition the screen does not show.
   const paneHref = (v: (typeof PANES)[number]) =>
     keep(`${base}/t/${enc(name)}`, paneQuery(v, router.query));
-  // The views that keep the identifier of a tab of v33 (decision 2 of the plan), by pane.
-  const inner = $derived<{ id: string; on: boolean; go: string | null }[]>(
-    tab === 'config'
-          ? [...(withSchemas ? [{ id: 'schemas', on: inConfig === 'schemas', go: 'schemas' }] : []), { id: 'access', on: inConfig === 'access', go: 'access' }, { id: 'masking', on: inConfig === 'masking', go: 'masking' }]
-          : [],
-  );
-  // The three views of the partitions: one at a time, in the same place (the switch picks the first big block).
-  const partsView = $derived(view === 'table' || view === 'balance' ? view : 'placement');
-  const partViews = $derived([
-    { id: 'placement', titre: t('topic.tab.placement'), picto: 'rack' as const, testid: 'topic-tab-placement' },
-    { id: 'balance', titre: t('dist.title'), picto: 'balance' as const, testid: 'partitions-view-balance' },
-    { id: 'table', titre: t('donnees.topic.view.table'), picto: 'configuration' as const, testid: 'partitions-view-table' },
-  ]);
-  const toView = (v: string | null) => router.set({ view: v, partition: tab === 'activity' && (v === 'history' || v === 'curves' || v === 'changes') ? router.query.get('partition') : null, ...(tab === 'activity' && inActivity === 'feed' ? { before: null } : {}) });
   const partition = $derived(router.num('partition'));
 
   // --- the marks of the curves (v33, lot D4a) ------------------------------------------------------------
@@ -230,7 +165,7 @@
   provideMarks(markRead);
   const marksScope = $derived(parseMarksScope(router.query.get('marks')));
   $effect(() => {
-    if (inActivity !== 'curves' && !filOn) return;
+    if (!curves && tab !== 'summary') return;
     const [c, n, d, w, sc] = [cluster, name, at, win, marksScope];
     untrack(() => markRead.start(c, 'topic', n, sc, d, w));
     return () => markRead.stop();
@@ -240,25 +175,32 @@
 
   // --- actions ---------------------------------------------------------------------------
   const shut = $derived(closed(cluster, at));
-  // Producers and last write are read now: a past date does not have them.
-  const live = $derived(at === undefined);
   let noteHost = $state<HTMLElement>();
-  let acting = $state<'partitions' | 'delete' | 'purge' | 'copy' | 'replay' | 'move' | 'replication' | 'leaders' | 'rebalance' | 'align' | null>(null);
+  let acting = $state<Acting | null>(null);
   let total = $state<number | null>(null);
 
-  function open(a: NonNullable<typeof acting>) {
-    total = null;
-    initial = undefined;
+  const open: Open = (a, set = {}) => {
+    total = set.total ?? null;
+    initial = set.initial;
     acting = acting === a ? null : a;
-  }
+  };
 
   // A plan of the assistant on this topic: its form, filled.
   let initial = $state<ActionBody | undefined>(undefined);
   // A plan of the configuration of this topic: the tab of the configuration, the editor open on its settings.
   let configSeed = $state.raw<Record<string, string | null> | undefined>(undefined);
+  // A past date, a reader, a closed cluster: no form stays open to be confirmed.
+  $effect(() => {
+    if (shut !== null) [acting, initial, configSeed] = [null, undefined, undefined];
+  });
   preparedPlan(
     () => cluster,
     (kind, body) => {
+      // Shut: the plan leaves the address and no form opens; the one of the configuration still shows its tab, which reads.
+      if (shut !== null) {
+        if (kind === 'topic.config' && body.topic === name) router.set({ tab: 'config', plan: null });
+        return true;
+      }
       if (kind === 'topic.config') {
         // The editor is drawn for an operator only, and takes its settings when it is: a page that has not yet said so still takes the plan.
         if (body.topic !== name || !body.config) return false;
@@ -283,6 +225,8 @@
       reveal(acting);
       return true;
     },
+    // The list of the clusters says whether actions are open here: until it is read, `shut` is not the answer.
+    () => clusters.loaded,
   );
 
   // A link from the crossing of a group and this topic: the purge opens on its fourth bound, at that group.
@@ -313,42 +257,71 @@
     const v = Object.fromEntries(Object.entries(params ?? {}).map(([k, x]) => [k, typeof x === 'number' ? num(x) : x]));
     return n === undefined ? t(key as Key, v) : tn(key as Parameters<typeof tn>[0], n, v);
   };
-  const etat = $derived.by<Etat | undefined>(() => {
+  // The server judges the topic once for every tab; the page only adds what its own reading says (silent source, tour, messages of the future).
+  const adviceHref = (to: AdviceTarget): string | undefined => {
+    const own = `${base}/t/${enc(name)}`;
+    if (to.to === 'brokers') return keep(base);
+    if (to.to === 'config') return to.topic && to.topic !== name ? keep(`${base}/t/${enc(to.topic)}`, { tab: 'config' }) : tab === 'config' ? undefined : keep(own, { tab: 'config' });
+    if (to.to === 'topic') return to.topic === name ? undefined : keep(`${base}/t/${enc(to.topic)}`);
+    if (to.to === 'group') return keep(`${base}/g/${enc(to.group)}`);
+    if (to.to === 'members') return keep(`${base}/g/${enc(to.group)}`, { view: 'members' });
+    if (to.to === 'connector') return keep(`${base}/connect/${enc(to.connect)}/${enc(to.connector)}`);
+    if (to.to === 'team') return keep(`${base}/org`, { tab: 'teams', lu: `team:${to.team}` });
+    if (to.to === 'partitions') return tab === 'partitions' ? undefined : keep(own, { tab: 'partitions' });
+    return undefined;
+  };
+  const adviceGesture = (g: AdviceGesture) => (g.do === 'elect' || g.do === 'rebalance' ? () => open(g.do === 'elect' ? 'leaders' : 'rebalance') : undefined);
+  const judged = (own: NonNullable<Etat['conseils']>): Etat | undefined => {
     if (!topic) return undefined;
     const past = at !== undefined;
+    const silent = !past && poll.status === 'failed';
     const lone = leaderless[0]?.newest?.read_at;
     const held = futureOf(topic)?.partitions ?? [];
-    const state = topicState(
+    const reading = topicState(
       {
         past,
-        mute: !past && poll.status === 'failed' ? { since: shortTime(topic.at) } : undefined,
+        mute: silent ? { since: shortTime(topic.at) } : undefined,
         tour: topic.tour ? { read: topic.tour.read, total: topic.tour.total, eta: shortTime(topicAt + topic.tour.eta) } : undefined,
-        leaderless: leaderless.map((x, i) => ({ id: x.id, readAt: i === 0 && lone ? shortTime(lone) : undefined })),
+        // The server says the partitions without a leader, unless it did not judge the topic.
+        leaderless: topic.advice ? [] : leaderless.map((x, i) => ({ id: x.id, readAt: i === 0 && lone ? shortTime(lone) : undefined })),
         future: held,
         level: levelOf(topic.summary).niveau,
+        state: topic.summary.state,
       },
       say,
     );
     // The details of the messages of the future (the partitions, the date until which the purge is held, the preparations, the links) follow its sentence.
-    return { ...state, conseils: state.conseils?.map((c) => (c.texteTestid === 'topic-future' ? { ...c, suite: futureSuite } : c)) };
-  });
+    const notices = (reading.conseils ?? []).filter((c) => c.texteTestid !== 'topic-advice-none').map((c) => (c.texteTestid === 'topic-future' ? { ...c, suite: futureSuite } : c));
+    const served = objectEtat(silent ? {} : topic, 'topic', {
+      href: adviceHref,
+      gesture: editable && shut === null ? adviceGesture : undefined,
+      notices,
+      own,
+      tr: { t, tn, num, since: (ms) => sinceClock(ms, topic!.at), lang: prefs.lang },
+    });
+    // A tab with lines of its own: « nothing to do » is then not said above them.
+    const conseils = own.length ? served.conseils?.filter((c) => c.texteTestid !== 'topic-advice-none') : served.conseils;
+    // A silent source, or a server that serves no state: the word of the reading.
+    return silent || !topic.state ? { ...served, niveau: reading.niveau, texte: reading.texte, conseils } : { ...served, conseils };
+  };
+  const etat = $derived(judged([]));
+  const said = $derived(conseils?.length ? judged(conseils) : etat);
+
+  const patch = (summary: Partial<TopicDetail['summary']>) => {
+    if (topic) topic = { ...topic, summary: { ...topic.summary, ...summary } };
+  };
 
   // --- the rate of each partition on the period of the band (v28) --------------------------------------
-  // One reading of the axis of time of the topic, cut into the columns of the period: a micro-curve per row, on a scale shared by
-  // the rows. The partitions are listed 48 at a time, the others when asked.
+  // The messages written in each partition over the columns of the period.
   const win = $derived(router.query.get('win'));
   let timeline = $state.raw<TopicTimeline | null>(null);
-  let showAll = $state(false);
-  // The detail of the partition chosen in the grid, given by the Partitions pane to the column of the screen.
-  let side = $state.raw<Snippet | undefined>();
-  // Read again each minute live, as the heatmap of the partitions is; a failure says its message beside the figures.
+  // Read again each minute live, as the heatmap of the partitions is.
   const rates = new Poll();
   $effect(() => {
-    if (tab !== 'partitions' && tab !== 'summary' && tab !== 'activity') return;
+    if (tab !== 'summary' && !(tab === 'activity' && router.query.get('parts') === '1')) return;
     const [c, n, d, w] = [cluster, name, at, win];
     untrack(() => {
       timeline = null;
-      showAll = false;
       rates.start(
         async (signal) => {
           const r = await api.topicTimeline(c, n, { range: ['1h', '6h', '24h', '7d', '15d'].includes(w ?? '') ? w! : '24h', steps: periodColumns(w).cols, at: d }, signal);
@@ -359,33 +332,6 @@
       );
     });
     return () => rates.stop();
-  });
-  // The size of each partition and the consumers active on it over the same columns (v28, lot 6): two kinds of `grid`, read together.
-  // A null cell is unknown, not a zero.
-  let partSeries = $state.raw<PartSeries | null>(null);
-  const series = new Poll();
-  $effect(() => {
-    if (tab !== 'partitions') return;
-    const [c, n, d, w] = [cluster, name, at, win];
-    untrack(() => {
-      partSeries = null;
-      const { cols, step } = periodColumns(w);
-      series.start(
-        async (signal) => {
-          const to = d ?? Date.now();
-          const [size, readers] = await Promise.all(
-            (['part_bytes', 'part_readers'] as const).map((kind) => api.grid(c, kind, { topic: n }, to - cols * step * 1000, to, cols, d, signal)),
-          );
-          if (signal.aborted) return;
-          const byId = (g: Grid) => new Map(g.rows.map((r) => [Number(r.key.slice(r.key.lastIndexOf('/') + 1)), r.cells]));
-          const counts = byId(readers);
-          partSeries = { from: size.from, step: size.step, size: byId(size), readers: counts, readersMax: Math.max(1, ...[...counts.values()].flatMap((cells) => cells.map((v) => v ?? 0))) };
-        },
-        d === undefined,
-        60_000,
-      );
-    });
-    return () => series.stop();
   });
   // The bar of each pane (lot D, b12): the gestures it carries, in order; the dangerous ones go after the separator. The follow-up (photo, note) is on every pane.
   const BAR: Record<(typeof PANES)[number], string[]> = {
@@ -405,26 +351,32 @@
     const pane = a === 'rebalance' ? 'partitions' : PANES.find((v) => BAR[v].includes(id));
     if (pane) router.set({ tab: pane === 'summary' ? null : pane });
   };
-  // The writing side of the messages: the gesture of the bar and the switch of the log are the same state, and it is closed as the cluster closes it.
-  let producing = $state(false);
+  // The writing side of the messages: the gesture of the bar and the tab « Produire » are the same address, closed as the cluster closes it.
+  const producing = $derived(router.query.get('mode') === 'produce');
   const produceOpen = $derived(!!clusters.byId(cluster)?.actions_produce);
   const ALL = $derived<Record<string, Omit<ActionItem, 'id' | 'presse' | 'onclick'> & { a: NonNullable<typeof acting> }>>({
     reassign: { a: 'move', libelle: t('action.reassign'), testid: 'topic-reassign-action', icone: 'move' },
-    replication: { a: 'replication', libelle: t('action.replication'), testid: 'topic-replication-action', icone: 'copy' },
-    leaders: { a: 'leaders', libelle: t('action.leaders'), testid: 'topic-leaders-action', icone: 'user' },
-    partitions: { a: 'partitions', libelle: t('action.title.partitions'), testid: 'topic-partitions-action', icone: 'plus' },
-    align: { a: 'align', libelle: t('align.action'), testid: 'topic-align-action', icone: 'group' },
+    replication: { a: 'replication', libelle: t('action.replication'), court: t('action.replication.court'), testid: 'topic-replication-action', icone: 'copy' },
+    leaders: { a: 'leaders', libelle: t('action.leaders'), testid: 'topic-leaders-action', icone: 'crown' },
+    partitions: { a: 'partitions', libelle: t('action.title.partitions'), court: t('action.partitions.court'), testid: 'topic-partitions-action', icone: 'plus' },
+    align: { a: 'align', libelle: t('align.action'), testid: 'topic-align-action', icone: 'path' },
     copy: { a: 'copy', libelle: t('action.copy'), testid: 'topic-copy-action', icone: 'topic' },
     replay: { a: 'replay', libelle: t('action.replay'), testid: 'topic-replay-action', icone: 'send' },
     purge: { a: 'purge', libelle: t('action.purge'), danger: true, testid: 'topic-purge-action', icone: 'list' },
     delete: { a: 'delete', libelle: t('action.delete'), danger: true, testid: 'topic-delete-action', icone: 'trash' },
   });
-  const items = $derived<ActionItem[]>(
+  // « Modifier » of the redrawn configuration: it stays for a reader or a shut cluster, closed, and its bubble says why.
+  const change = $derived<ActionItem[]>(
+    tab === 'config' && Tab
+      ? [{ id: 'edit', libelle: t('action.config.edit'), court: t('tset.detail.edit'), testid: 'config-edit', icone: 'pencil', ferme: closedWhy(shut) ?? edit?.blocked, onclick: () => edit?.run() }]
+      : [],
+  );
+  const gestures = $derived<ActionItem[]>(
     shut === null || shut === 'past'
       ? (BAR[tab as (typeof PANES)[number]] ?? []).map((id): ActionItem => {
           if (id === 'produce') {
             const closed = shut === 'past' ? t('action.past') : produceOpen ? undefined : t('msgs.produce.closed', { cluster: clusters.byId(cluster)?.name ?? cluster });
-            return { id, libelle: t('action.produce'), testid: 'produce-action', icone: 'send', primaire: true, presse: producing && produceOpen, ferme: closed, onclick: () => (producing = !producing) };
+            return { id, libelle: t('action.produce'), testid: 'produce-action', icone: 'send', primaire: true, presse: producing && produceOpen, ferme: closed, onclick: () => router.set({ mode: producing ? null : 'produce', saved: null }, false) };
           }
           const { a, ...rest } = ALL[id];
           // At a past date the gestures stay in place, closed, and the bubble says why (the key of v33).
@@ -432,10 +384,15 @@
         })
       : [],
   );
+  // « Aligner »: its short name on the first tab where the row has no room, the whole one in the bubble; closed only where the topic has no reader.
+  const items = $derived<ActionItem[]>(
+    [...change, ...gestures].map((i) => (i.id !== 'align' ? i : { ...i, ...(tab === 'summary' ? { repli: t('align.action.court') } : {}), ...(topic?.groups?.length === 0 && !i.ferme ? { ferme: t('align.action.none') } : {}) })),
+  );
 </script>
 
 {#snippet title()}
   <h1 class="name" data-testid="topic-title"><Icon name="topic" size={20} /> <span use:tip={topic?.summary.name ?? name}>{topic?.summary.name ?? name}</span></h1>
+  {#if topic?.summary.critical}<CriticalMark {cluster} kind="topic" {name} critical editable={false} onchanged={() => {}} />{/if}
 {/snippet}
 
 {#snippet futureSuite()}
@@ -460,7 +417,6 @@
 
 {#snippet bar()}
   <ActionBar {items}>
-    {#if at === undefined && topic}<ObjectActs {cluster} object={{ kind: 'topic', name: topic.summary.name }} photo={() => topicPhoto(topic!, cluster, photoSay)} host={noteHost} onposted={() => markRead.reload()} />{/if}
     {#if shut === 'past'}
       <span class="muted past" data-testid="actions-past">{t('action.past')}</span>
     {/if}
@@ -471,24 +427,19 @@
   <PanelTabs items={PANES.map((v) => ({ id: v, titre: v === 'summary' ? t('donnees.topic.pane.summary') : t(`topic.tab.${v}` as Key), href: paneHref(v), testid: `topic-tab-${v}` }))} courant={tab} />
 {/snippet}
 
-<!-- The views of a pane that are not panes themselves (b8): the switch of the Activity (one view at a time, pressed), the blocks of the settings and the table of the partitions (folded blocks, expanded when open). -->
-{#snippet views()}
-  {#if tab === 'config'}
-    <div class="pick" role="group" aria-label={t('donnees.topic.views')}>
-      <button aria-pressed={inConfig === null} onclick={() => toView(null)} data-testid="config-view-settings">{t('topic.tab.config')}</button>
-      {#each inner as b (b.id)}
-        <button aria-expanded={b.on} onclick={() => toView(b.on ? null : b.go)} data-testid={`topic-tab-${b.id}`}>{t(`topic.tab.${b.id}` as Key)}{#if b.id === 'masking' && hidden} <span class="badge" data-testid="masking-count">{hidden}</span>{/if}</button>
-      {/each}
-    </div>
-  {:else if tab === 'partitions'}
-    <ViewSwitch items={partViews} valeur={partsView} onchange={(id) => toView(id === 'placement' ? null : id)} />
-  {/if}
+<!-- What writes nothing on the cluster: at the foot of the column on the right, on every tab. -->
+{#snippet foot()}
+  {#if at === undefined && topic}<ObjectActs {cluster} object={{ kind: 'topic', name: topic.summary.name }} photo={() => topicPhoto(topic!, cluster, photoSay)} host={noteHost} onposted={() => markRead.reload()} />{/if}
+  {@render pied?.()}
 {/snippet}
 
-<Screen id={screenId} {fil} {etat} titre={title} actions={topic && map ? bar : undefined} volets={poll.status === 'notfound' || ((poll.status === 'nodata' || poll.status === 'failed') && !topic) || topic?.undescribable ? undefined : panes} droite={tab === 'partitions' ? side : undefined}>
+<Screen id={screenId} {fil} etat={poll.status === 'notfound' ? absentState(keep(`${base}/org`, { tab: 'topics' })) : said} conseilsEnTete titre={title} actions={topic && map ? bar : undefined} volets={poll.status === 'notfound' || ((poll.status === 'nodata' || poll.status === 'failed') && !topic) || topic?.undescribable ? undefined : panes} tient={!curves} pied={topic && map ? foot : undefined} voies={topic ? undefined : tabVoies} {droite}>
+  {#snippet liens()}
+    {#if topic}<Around {cluster} target={{ kind: 'topic', name }} {keep} {at} titled extra={tabVoies?.filter((w) => w.testid !== 'topic-live-alerts' && w.testid !== 'activity-events-link')} unread={topic.summary.state === 'no_reader'} testids={{ flowTestid: 'topic-flow-physical', alertsTestid: 'topic-live-alerts', eventsTestid: 'activity-events-link' }} />{/if}
+  {/snippet}
 {@render banners?.()}
 {#if poll.status === 'notfound'}
-  <div class="banner warn" data-testid="topic-unknown">{t('topic.unknown', { name })} <a href={keep(`${base}/org`, { tab: 'topics' })} data-testid="topic-unknown-list">{t('topic.unknownList')}</a></div>
+  <Absent testid="topic-unknown" live={t('absent.topic', { name })} past={t('topic.unknown', { name })} list={keep(`${base}/org`, { tab: 'topics' })} />
 {:else if topic?.undescribable}
   <div class="banner warn" data-testid="topic-undescribable">{t('topic.undescribable')} <a href={keep(`${base}/org`, { tab: 'topics' })} data-testid="topic-undescribable-list">{t('topic.unknownList')}</a></div>
 {:else if poll.status === 'nodata' && !topic}
@@ -553,97 +504,10 @@
   {/if}
 
 
-  {@render views()}
-  {#if tab === 'messages'}
-    <TopicMessages {cluster} {name} {at} canWrite={shut === null} {masking} bind:producing />
-  {:else if tab === 'description'}
-    <Description
-      {topic}
-      {cluster}
-      {base}
-      {name}
-      {at}
-      {win}
-      editable={editable && at === undefined}
-      {keep}
-      {readOver}
-      {readers}
-      identity={identityOf(topic.summary, topic.retention, at !== undefined, readers.length)}
-      {flow}
-      {map}
-      load={(sig) => api.topicConfig(cluster, name, sig)}
-      onsaved={(e) => {
-        if (topic) topic = { ...topic, summary: { ...topic.summary, description: e.description || undefined, tags: e.tags.length ? e.tags : undefined } };
-      }}
-    />
-  {:else if tab === 'activity'}
-    <Activity {cluster} {base} {name} {at} {win} {keep} {topic} mode={inActivity || 'feed'} {partition} before={Number(router.query.get('before')) || undefined} {marksScope} {markRead} {produced} {timeline} {choose} onmode={(m) => toView(m === 'feed' ? null : m)} />
-  {:else if inConfig === 'masking'}
-    <TopicMasking {masking} denied={maskingDenied} />
-  {:else if inConfig === 'schemas'}
-    <TopicSchemas {cluster} {base} {name} />
-  {:else if inConfig === 'access'}
-    <Access {cluster} {base} type="topic" {name} dots act={shut === null && clusters.changesSecurity(cluster)} />
-  {:else if tab === 'consumers'}
-    <TopicConsumers {cluster} {name} {at} {win} {keep} producers={flow?.producers?.find((p) => p.id === `p:t:${name}`) ?? flow?.producers?.[0]} {produced} onalign={shut === null ? () => open('align') : undefined} />
-  {:else if tab === 'config'}
-    {#if view === 'schemas' && !withSchemas}<p class="muted" data-testid="config-schemas-absent">{t('donnees.set.schemasAbsent')}</p>{/if}
-    <Config {cluster} {base} {name} {at} {keep} {topic} {shut} {configSeed} {view} load={(sig) => api.topicConfig(cluster, name, sig)} />
-  {:else if tab === 'partitions'}
-    <Partitions
-      {cluster}
-      {base}
-      {name}
-      {at}
-      {keep}
-      {topic}
-      {map}
-      {view}
-      {live}
-      operator={editable && shut === null}
-      {rates}
-      {series}
-      {timeline}
-      {partSeries}
-      bind:showAll
-      chosen={partition ?? null}
-      onchoose={choose}
-      onside={(d) => (side = d)}
-      onelect={() => open('leaders')}
-      onrebalance={() => {
-        open('rebalance');
-        initial = { kind: 'placement.rebalance', within: { topics: [name] } };
-      }}
-      onprepare={(kind, n) => {
-        open(kind === 'delete' ? 'delete' : kind);
-        if (kind === 'partitions') total = n;
-        else if (kind === 'copy') initial = { kind: 'topic.copy', source: name, topic: '', partitions: n };
-      }}
-    />
+  {#if Tab}
+    <Tab {cluster} {name} {base} {keep} {at} {win} {topic} {map} {flow} {timeline} {etat} mute={at === undefined && poll.status === 'failed' ? topic.at : undefined} {shut} editable={editable && at === undefined} {patch} {withSchemas} {configSeed} propose={(config) => { configSeed = config; router.set({ tab: 'config', lu: null }, false); }} seedDone={() => (configSeed = undefined)} {masking} {maskingDenied} {hidden} {marksScope} {markRead} {open} bind:droite bind:pied bind:conseils bind:edit bind:voies={tabVoies} />
   {:else}
-  <Summary
-    {topic}
-    {cluster}
-    {base}
-    {name}
-    {at}
-    editable={editable && at === undefined}
-    {keep}
-    {producedOver}
-    {flow}
-    {usualPts}
-    {sizePts}
-    {sizeBusy}
-    {sizeError}
-    onSizeRetry={sizeRetry}
-    reader={router.query.get('reader')}
-    {timeline}
-    alerts={alertsN}
-    mute={at === undefined && poll.status === 'failed' ? { since: shortTime(topic.at) } : undefined}
-    oncritical={(v) => {
-      if (topic) topic = { ...topic, summary: { ...topic.summary, critical: v || undefined } };
-    }}
-  />
+    <Messages {cluster} {name} {at} bind:droite bind:pied bind:conseils />
   {/if}
 {/if}
 </Screen>
@@ -665,25 +529,6 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .pick {
-    display: inline-flex;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r1);
-    overflow: hidden;
-  }
-  .pick > button {
-    border: 0;
-    border-radius: 0;
-    background: var(--surface);
-    padding: var(--s1) var(--s2);
-    font-size: var(--t1);
-    cursor: pointer;
-  }
-  .pick > button[aria-pressed='true'],
-  .pick > button[aria-expanded='true'] {
-    background: var(--accent);
-    color: var(--surface);
   }
   .state {
     padding: var(--s5);

@@ -20,9 +20,10 @@ async function lines(page: Page) {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  for (const [name, path] of [['topic sheet', '/c/demo/t/clickstream'], ['topics screen', '/c/demo/org?tab=topics&as=table']] as const) {
+  for (const [name, path] of [['topic sheet', '/c/demo/t/clickstream'], ['topics screen', '/c/large/org?tab=topics&as=table']] as const) {
     test(`the sticky lines are opaque after a scroll: ${name}, ${scheme}`, async ({ page }) => {
-      await page.setViewportSize({ width: 1500, height: 700 });
+      // Under 700 px of height a screen flows: above, these two hold in the window and nothing passes under their lines.
+      await page.setViewportSize({ width: 1500, height: 600 });
       await page.emulateMedia({ colorScheme: scheme });
       await login(page);
       await page.goto(path);
@@ -31,6 +32,8 @@ for (const scheme of ['light', 'dark'] as const) {
       const before = await lines(page);
       expect(before.menu).not.toBeNull();
       expect(before.head).not.toBeNull();
+      // The content is read: there is something to scroll.
+      await expect.poll(() => page.evaluate(() => document.scrollingElement!.scrollHeight - window.innerHeight), { timeout: 20_000 }).toBeGreaterThan(100);
       await page.mouse.move(700, 400);
       await page.mouse.wheel(0, 900);
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);

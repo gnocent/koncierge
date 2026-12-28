@@ -109,8 +109,11 @@ type Prior struct {
 	// TraceSig is the signature of the start of the trace of its last failure. FailedAt is, for each item that is failed
 	// (the connector itself: SelfUnit, or a task by its number), when its failure was seen; RecoveredAt when each item that
 	// was failed last returned to running: the base of a relapse of that item, and the failures that go on in the readings.
-	TraceSig    string
-	FailedAt    map[int]int64
+	TraceSig string
+	FailedAt map[int]int64
+	// FailedGap marks the items of FailedAt that were found failed after a gap of the readings: their date is the reading
+	// that saw them, they failed at some point since the one before.
+	FailedGap   map[int]bool
 	RecoveredAt map[int]int64
 	// Config is its configuration, masked, as the last reading that knew the types of its class left it;
 	// ConfigKnown is false until there is one.
@@ -129,6 +132,7 @@ type stored struct {
 	Group       string        `json:"group,omitempty"`
 	TraceSig    string        `json:"trace_sig,omitempty"`
 	FailedAt    map[int]int64 `json:"failed_at,omitempty"`
+	FailedGap   map[int]bool  `json:"failed_gap,omitempty"`
 	RecoveredAt map[int]int64 `json:"recovered_at,omitempty"`
 	ConfigKnown bool          `json:"config_known,omitempty"`
 }
@@ -139,7 +143,7 @@ func (p Prior) Row(connectName string) (store.ConnectState, error) {
 	if err != nil {
 		return store.ConnectState{}, err
 	}
-	state, err := json.Marshal(stored{After: p.After, Type: p.Type, Class: p.Class, Group: p.Group, TraceSig: p.TraceSig, FailedAt: p.FailedAt, RecoveredAt: p.RecoveredAt, ConfigKnown: p.ConfigKnown})
+	state, err := json.Marshal(stored{After: p.After, Type: p.Type, Class: p.Class, Group: p.Group, TraceSig: p.TraceSig, FailedAt: p.FailedAt, FailedGap: p.FailedGap, RecoveredAt: p.RecoveredAt, ConfigKnown: p.ConfigKnown})
 	if err != nil {
 		return store.ConnectState{}, err
 	}
@@ -165,7 +169,7 @@ func Decode(r store.ConnectState) (Prior, error) {
 		return p, err
 	}
 	p.Config, _ = connect.MaskConfig(p.Config) // what an older mask left in it is neither kept nor seen as a change
-	p.After, p.Type, p.Class, p.Group, p.TraceSig, p.FailedAt, p.RecoveredAt, p.ConfigKnown = s.After, s.Type, s.Class, s.Group, s.TraceSig, s.FailedAt, s.RecoveredAt, s.ConfigKnown
+	p.After, p.Type, p.Class, p.Group, p.TraceSig, p.FailedAt, p.FailedGap, p.RecoveredAt, p.ConfigKnown = s.After, s.Type, s.Class, s.Group, s.TraceSig, s.FailedAt, s.FailedGap, s.RecoveredAt, s.ConfigKnown
 	return p, nil
 }
 
@@ -290,7 +294,7 @@ func Compare(p *Prior, cn *connect.Connector, rd Reading) (*Prior, []Change) {
 	}
 	// The failures and the returns to running, item by item.
 	was, now := p.After.FailedUnits(), after.FailedUnits()
-	next.FailedAt, next.RecoveredAt = maps.Clone(p.FailedAt), maps.Clone(p.RecoveredAt)
+	next.FailedAt, next.FailedGap, next.RecoveredAt = maps.Clone(p.FailedAt), maps.Clone(p.FailedGap), maps.Clone(p.RecoveredAt)
 	for u, at := range next.RecoveredAt {
 		if rd.Hi-at > RelapseWindow {
 			delete(next.RecoveredAt, u)
@@ -313,6 +317,7 @@ func Compare(p *Prior, cn *connect.Connector, rd Reading) (*Prior, []Change) {
 		}
 		for _, u := range gone {
 			delete(next.FailedAt, u)
+			delete(next.FailedGap, u)
 			next.RecoveredAt[u] = rd.Hi
 		}
 		next.RecoveredMs = rd.Hi
@@ -371,8 +376,20 @@ func failure(rd Reading, cn *connect.Connector, after After, next *Prior, before
 	if next.FailedAt == nil {
 		next.FailedAt = map[int]int64{}
 	}
+	// After a gap the failure may be older than the reading that sees it, by as much as the gap: the date is then a bound
+	// ("at least since"), and the failure has no hour of its own.
+	gap := !rd.First && rd.Lo > 0 && rd.Hi-rd.Lo > GapAfter.Milliseconds()
+	if gap {
+		d["after_gap"] = true
+		if next.FailedGap == nil {
+			next.FailedGap = map[int]bool{}
+		}
+	}
 	for _, u := range units {
 		next.FailedAt[u] = rd.Hi
+		if gap {
+			next.FailedGap[u] = true
+		}
 	}
 	return Change{Type: store.EvConnectorFailed, Severity: store.SevWarn, Connector: cn.Name, After: after, Before: before, Units: units, Details: base(rd, cn.Name, after, d)}
 }

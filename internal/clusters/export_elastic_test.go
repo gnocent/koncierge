@@ -173,7 +173,7 @@ func TestTheElasticSinkThroughTheRunner(t *testing.T) {
 		}
 		size, _ := docField(d, "kafka.topic.size_bytes")
 		partitions, _ := docField(d, "kafka.topic.partitions")
-		same(fmt.Sprint("topic ", name, " size"), size, float64(o.Bytes))
+		same(fmt.Sprint("topic ", name, " size"), size, float64(orZero(o.Bytes)))
 		same(fmt.Sprint("topic ", name, " partitions"), partitions, float64(o.Partitions))
 		if o.Rate != nil {
 			rate, _ := docField(d, "kafka.topic.produce_rate")
@@ -208,7 +208,7 @@ func TestTheElasticSinkThroughTheRunner(t *testing.T) {
 		for _, p := range detail.Partitions {
 			k := partKey{name.(string), float64(p.ID)}
 			same(fmt.Sprintf("partition %v/%d replicas", name, p.ID), replicas[k], max(len(p.Replicas), 1))
-			same(fmt.Sprintf("partition %v/%d size", name, p.ID), sizes[k], float64(p.Size))
+			same(fmt.Sprintf("partition %v/%d size", name, p.ID), sizes[k], float64(orZero(p.Size)))
 			checked++
 		}
 	}

@@ -47,7 +47,8 @@ func TestSameDiskNeedsTheFreeSpaceToo(t *testing.T) {
 	a := source.LogDir{Broker: 1, Dir: "/a", Total: 1000000, Usable: 400000}
 	same := source.LogDir{Broker: 1, Dir: "/b", Total: 1000000, Usable: 400500}
 	model := source.LogDir{Broker: 1, Dir: "/c", Total: 1000000, Usable: 700000}
-	if !SameDisk(a, same) || SameDisk(a, model) || SameDisk(a, source.LogDir{Total: -1, Usable: -1}) {
+	none := &source.Topology{}
+	if !none.SameDisk(a, same) || none.SameDisk(a, model) || none.SameDisk(a, source.LogDir{Broker: 1, Total: -1, Usable: -1}) {
 		t.Error("same disk")
 	}
 	got := LogDirContent(contentTopo([]source.LogDir{a, same, model}, nil), 1)

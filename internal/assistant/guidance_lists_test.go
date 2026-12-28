@@ -27,16 +27,23 @@ func TestOpenScreenLists(t *testing.T) {
 
 	for args, want := range map[string]string{
 		// What the person asked, in the words of the filters.
-		`{"screen":"topics","min_bytes":1073741824,"readers":"none"}`:     "/c/demo/org?tab=topics&readers=none&min_bytes=1073741824",
-		`{"screen":"groups","min_lag":10000,"team":"billing"}`:            "/c/demo/org?tab=groups&team=billing&min_lag=10000",
-		`{"screen":"accounts","no_acl":true}`:                             "/c/demo/security?tab=users&no_acl=1&as=table",
-		`{"screen":"accounts","mechanism":"scram-sha-256","no_acl":true}`: "/c/demo/security?tab=users&mechanism=SCRAM-SHA-256&no_acl=1&as=table",
-		`{"screen":"topics"}`: "/c/demo/org?tab=topics",
+		`{"screen":"topics","min_bytes":1073741824,"readers":"none"}`:                        "/c/demo/org?tab=topics&readers=none&min_bytes=1073741824",
+		`{"screen":"groups","broker":"1,2"}`:                                                 "/c/demo/org?tab=groups&broker=1%2C2",
+		`{"screen":"topics","broker":3}`:                                                     "/c/demo/org?tab=topics&broker=3",
+		`{"screen":"topics","broker":"1, 2","group":"billing"}`:                              "/c/demo/org?tab=topics&broker=1%2C2&group=billing",
+		`{"screen":"groups","min_lag":10000,"team":"billing"}`:                               "/c/demo/org?tab=groups&team=billing&min_lag=10000",
+		`{"screen":"accounts","no_acl":true}`:                                                "/c/demo/security?tab=users&no_acl=1&as=table",
+		`{"screen":"accounts","mechanism":"scram-sha-256","no_acl":true}`:                    "/c/demo/security?tab=users&mechanism=SCRAM-SHA-256&no_acl=1&as=table",
+		`{"screen":"topics"}`:                                                                "/c/demo/org?tab=topics",
 		`{"screen":"topics","as":"map","color":"Under_Replicated"}`:                          "/c/demo/org?tab=topics&as=map&color=under_replicated",
-		`{"screen":"topics","as":"split","split":"over"}`:                                    "/c/demo/org?tab=topics&split=over&as=split",
-		`{"screen":"groups","as":"topology","team":"billing"}`:                               "/c/demo/org?tab=groups&team=billing&as=topology",
+		`{"screen":"topics","as":"split","split":"over"}`:                                    "/c/demo/org?tab=topics&split=over&by=split",
+		`{"screen":"topics","by":"Lag","as":"time"}`:                                         "/c/demo/org?tab=topics&by=lag&as=time",
+		`{"screen":"families","by":"lag","as":"table"}`:                                      "/c/demo/org?tab=families&by=lag&as=table",
+		`{"screen":"groups","as":"topology","team":"billing"}`:                               "/c/demo/org?tab=groups&team=billing&by=host",
 		`{"screen":"groups","as":"Blocks"}`:                                                  "/c/demo/org?tab=groups",
-		`{"screen":"groups","as":"time"}`:                                                    "/c/demo/org?tab=groups&as=time",
+		`{"screen":"groups","as":"time"}`:                                                    "/c/demo/org?tab=groups",
+		`{"screen":"groups","as":"topology","by":"broker"}`:                                  "/c/demo/org?tab=groups&by=broker",
+		`{"screen":"groups","by":"Topic","as":"table"}`:                                      "/c/demo/org?tab=groups&by=topic&as=table",
 		`{"screen":"groups","as":"table"}`:                                                   "/c/demo/org?tab=groups&as=table",
 		`{"screen":"families","as":"time"}`:                                                  "/c/demo/org?tab=families&as=time",
 		`{"screen":"families","health":"bad","min_lag":0,"min_bytes":"2048"}`:                "/c/demo/org?tab=families&health=bad&min_bytes=2048",
@@ -53,6 +60,10 @@ func TestOpenScreenLists(t *testing.T) {
 		`{"screen":"quotas","open":"settings"}`:                                              "/c/demo/security?tab=quotas&open=settings",
 		`{"screen":"quotas","open":"q:user=alice"}`:                                          "/c/demo/security?tab=quotas&open=q%3Auser%3Dalice",
 		`{"cluster":"demo","screen":"quotas"}`:                                               "/c/demo/security?tab=quotas",
+		`{"screen":"acls","by":"account"}`:                                                   "/c/demo/security?tab=acls&by=account",
+		`{"screen":"acls","by":"resource","type":"topic"}`:                                   "/c/demo/security?tab=acls&type=topic",
+		`{"screen":"accounts","review":"no_acl"}`:                                            "/c/demo/security?tab=users&review=no_acl&as=table",
+		`{"screen":"quotas","as":"table"}`:                                                   "/c/demo/security?tab=quotas&as=table",
 	} {
 		out := b.run("open_screen", args)
 		if out["link"] != want {
@@ -66,25 +77,21 @@ func TestOpenScreenLists(t *testing.T) {
 			t.Errorf("%s: rows %q", args, out["rows"])
 		}
 	}
-	// The screen teams: the view, the team the drawing is narrowed to and the sheet that opens; a list filter it does not read is refused.
+	// The screen teams: the axis, the table, the team and the object chosen; the former views are translated.
 	for args, want := range map[string]string{
-		`{"screen":"teams","as":"portfolios"}`:                  "/c/demo/org?as=portfolios&tab=teams",
+		`{"screen":"teams","as":"table"}`:                       "/c/demo/org?as=table&tab=teams",
+		`{"screen":"teams","as":"portfolios"}`:                  "/c/demo/org?as=table&tab=teams",
 		`{"screen":"teams","as":"flow","team":"billing"}`:       "/c/demo/org?tab=teams&team=billing",
-		`{"screen":"teams","as":"list","team":"-"}`:             "/c/demo/org?as=objects&tab=teams&team=-",
-		`{"screen":"teams","as":"objects","type":"principal"}`:  "/c/demo/org?as=objects&tab=teams&type=principal",
-		`{"screen":"teams","open":"team:billing"}`:              "/c/demo/org?open=team%3Abilling&tab=teams",
-		`{"screen":"teams","open":"t:orders","team":"billing"}`: "/c/demo/org?open=t%3Aorders&tab=teams&team=billing",
-		`{"screen":"teams","open":"g:billing-app"}`:             "/c/demo/org?open=g%3Abilling-app&tab=teams",
-	} {
-		if out := b.run("open_screen", args); out["link"] != want {
-			t.Errorf("%s: got %v, want %s", args, out["link"], want)
-		}
-	}
-	// The screen notes: the view, the search, the subject and the keyword.
-	for args, want := range map[string]string{
+		`{"screen":"teams","by":"object","team":"-"}`:           "/c/demo/org?by=object&tab=teams&team=-",
+		`{"screen":"teams","as":"list","team":"-"}`:             "/c/demo/org?by=object&tab=teams&team=-",
+		`{"screen":"teams","by":"object","type":"group"}`:       "/c/demo/org?by=object&tab=teams&type=group",
+		`{"screen":"teams","open":"team:billing"}`:              "/c/demo/org?lu=team%3Abilling&tab=teams",
+		`{"screen":"teams","open":"t:orders","team":"billing"}`: "/c/demo/org?lu=topic%3Aorders&tab=teams&team=billing",
+		`{"screen":"teams","open":"g:billing-app"}`:             "/c/demo/org?lu=group%3Abilling-app&tab=teams",
 		`{"screen":"notes"}`:                                    "/c/demo/org?tab=notes",
-		`{"screen":"notes","as":"subjects"}`:                    "/c/demo/org?as=subjects&tab=notes",
-		`{"screen":"notes","as":"list","about":"team:billing"}`: "/c/demo/org?about=team%3Abilling&as=list&tab=notes",
+		`{"screen":"notes","by":"keyword","as":"table"}`:        "/c/demo/org?as=table&by=keyword&tab=notes",
+		`{"screen":"notes","as":"subjects"}`:                    "/c/demo/org?by=subject&tab=notes",
+		`{"screen":"notes","as":"list","about":"team:billing"}`: "/c/demo/org?about=team%3Abilling&as=table&by=subject&tab=notes",
 		`{"screen":"notes","kw":"runbook","q":"lag"}`:           "/c/demo/org?kw=runbook&q=lag&tab=notes",
 		`{"screen":"notes","about":"general"}`:                  "/c/demo/org?about=general&tab=notes",
 	} {
@@ -97,7 +104,7 @@ func TestOpenScreenLists(t *testing.T) {
 			t.Errorf("%s must be refused", args)
 		}
 	}
-	for _, args := range []string{`{"screen":"teams","as":"map"}`, `{"screen":"teams","open":"p:User:alice"}`, `{"screen":"teams","open":"t:"}`, `{"screen":"teams","type":"topic"}`, `{"screen":"teams","as":"portfolios","type":"topic"}`, `{"screen":"teams","as":"objects","type":"connector"}`, `{"screen":"teams","q":"x"}`} {
+	for _, args := range []string{`{"screen":"teams","as":"map"}`, `{"screen":"teams","open":"p:User:alice"}`, `{"screen":"teams","open":"t:"}`, `{"screen":"teams","type":"topic"}`, `{"screen":"teams","as":"table","type":"topic"}`, `{"screen":"teams","by":"object","type":"principal"}`, `{"screen":"teams","by":"subject"}`, `{"screen":"teams","q":"x"}`} {
 		if _, err := b.try("open_screen", args); err == nil {
 			t.Errorf("%s must be refused", args)
 		}
@@ -173,6 +180,9 @@ func TestOpenScreenListsRefuse(t *testing.T) {
 		`{"screen":"acls","type":"table"}`:                "type must be one of",
 		`{"screen":"acls","permission":"maybe"}`:          "permission must be one of [allow deny]",
 		`{"screen":"quotas","entity":"topic"}`:            "entity must be one of [user client-id ip]",
+		`{"screen":"acls","by":"broker"}`:                 "by must be one of [resource account]",
+		`{"screen":"accounts","review":"weak"}`:           "review must be one of",
+		`{"screen":"quotas","as":"map"}`:                  "as must be one of [table]",
 		`{"screen":"topics","min_bytes":-1}`:              "min_bytes: expected a whole number, 0 or more",
 		`{"screen":"topics","min_lag":1.5}`:               "min_lag: expected a whole number",
 		`{"screen":"topics","min_partitions":"a lot"}`:    "min_partitions: expected a whole number",
@@ -187,6 +197,12 @@ func TestOpenScreenListsRefuse(t *testing.T) {
 		`{"screen":"topics","state":"Stable"}`:                 "state is not a filter of the list topics",
 		`{"screen":"topics","topic":"orders"}`:                 "topic is not a filter of the list topics",
 		`{"screen":"groups","group":"billing"}`:                "group is not a filter of the list groups",
+		`{"screen":"families","broker":1}`:                     "broker is not an argument of the list families",
+		`{"screen":"topics","broker":"b1"}`:                    "broker must be a broker number",
+		`{"screen":"topics","broker":1.5}`:                     "broker must be a broker number",
+		`{"screen":"topics","broker":"1,"}`:                    "broker must be a broker number",
+		`{"screen":"topics","group":"nope"}`:                   "not_found",
+		`{"screen":"broker","broker":"1,2"}`:                   "one broker",
 		`{"screen":"families","readers":"none"}`:               "readers is not a filter of the list families",
 		`{"screen":"families","as":"split"}`:                   "as must be one of [map time table]",
 		`{"screen":"families","color":"lag"}`:                  "color is not a filter of the list families",
@@ -344,12 +360,15 @@ func TestOpenScreenListUnreadableGivesItsStateNotATotal(t *testing.T) {
 }
 
 // What a list does not take is refused, even when it is an argument of open_screen: broker 3 on
-// the topics would open the list of every topic, and the model would announce the topics of broker 3.
+// the families would open the list of every family, and the model would announce the families of broker 3.
 func TestOpenScreenListRefusesTheArgumentsOfOtherScreens(t *testing.T) {
 	b := newBench(t, listsConfig)
 	b.collect(2)
 	for _, arg := range []string{`"broker":3`, `"partition":0`, `"tab":"messages"`, `"view":"time"`, `"highlight":"flow"`, `"rack":"r1"`, `"machine":"h1"`, `"note":1`, `"problem":"p1"`, `"physical":true`} {
 		for _, screen := range []string{"topics", "groups", "families", "acls", "accounts", "quotas"} {
+			if arg == `"broker":3` && (screen == "topics" || screen == "groups") { // a filter of these lists
+				continue
+			}
 			args := `{"screen":"` + screen + `",` + arg + `}`
 			_, err := b.cat.Run(context.Background(), b.env(operator), "open_screen", json.RawMessage(args))
 			name := strings.Trim(strings.SplitN(arg, ":", 2)[0], `"`)

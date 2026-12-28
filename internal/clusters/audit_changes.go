@@ -39,7 +39,8 @@ type ChangeSource struct {
 
 // Change is one change that the collection saw.
 type Change struct {
-	// ID names it: <cluster>/<week>/<id>. The id of an event is only unique in the file of its week, so the week is part of it.
+	// ID names it: <cluster>/<week>/<id>. The id of an event is only unique in its week, so the week it comes from is part of it,
+	// for an event of the archive too: the name does not change when the week is archived.
 	ID      string
 	Cluster string
 	store.Event
@@ -179,7 +180,7 @@ func ReadChanges(ctx context.Context, sources []ChangeSource, q ChangeQuery) (Ch
 			continue
 		}
 		for _, ev := range r.evs {
-			all = append(all, Change{ID: src.ID + "/" + ev.Week + "/" + strconv.FormatInt(ev.ID, 10), Cluster: src.ID, Event: ev})
+			all = append(all, Change{ID: src.ID + "/" + ev.Ref().Week + "/" + strconv.FormatInt(ev.ID, 10), Cluster: src.ID, Event: ev})
 		}
 		if r.stopped && r.next != nil {
 			stop := ChangeCursor{TS: r.next.TS, Cluster: src.ID, ID: r.next.ID}
@@ -191,7 +192,7 @@ func ReadChanges(ctx context.Context, sources []ChangeSource, q ChangeQuery) (Ch
 	slices.SortStableFunc(all, func(a, b Change) int {
 		switch {
 		case a.cursorOf() == b.cursorOf():
-			return cmp.Compare(a.Week, b.Week) * -1
+			return cmp.Compare(a.Ref().Week, b.Ref().Week) * -1
 		case a.cursorOf().before(b.cursorOf()):
 			return -1
 		}
@@ -393,6 +394,7 @@ func (h *handlers) readAuditChanges(ctx context.Context, req api.AuditChangeRequ
 	for _, c := range page.Changes {
 		ch := api.AuditChange{ID: c.ID, Cluster: c.Cluster, Event: c.Event, Gesture: tied[c.ID], Cursor: c.cursorOf().String()}
 		if j, ok := jobs[c.ID]; ok {
+			ch.Gesture = 0 // a throttle is the job's, not that of a gesture on the settings of the topic made meanwhile
 			ch.Job, ch.JobKind, ch.JobTarget, ch.JobActor = j.ID, j.Kind, j.Target, j.Actor
 			ch.JobAway = awayOfRequest(j.Kind, j.Request)
 		}

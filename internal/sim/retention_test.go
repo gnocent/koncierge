@@ -110,3 +110,25 @@ func TestRetentionPresetSlowReaderIsCaughtUpWhileReading(t *testing.T) {
 		t.Errorf("no partition caught up between 24 h and 30 h: %v", got[topic])
 	}
 }
+
+// The clusters of the demo say the retention in force of every topic, as a real cluster does; without it the settings
+// compared within a family are not all read, and no family is judged.
+func TestTheClustersOfTheDemoGiveTheRetentionInForce(t *testing.T) {
+	names := []string{"crowd", "dense"}
+	for name := range videoPresets {
+		names = append(names, name)
+	}
+	for _, name := range names {
+		c, _ := preset(t, name)
+		topo, err := c.Topology(context.Background())
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		for _, tp := range topo.Topics {
+			if !tp.Undescribable && (!tp.RetentionRead || tp.RetentionMs == 0) {
+				t.Errorf("%s: the retention of %s is not read", name, tp.Name)
+				break
+			}
+		}
+	}
+}

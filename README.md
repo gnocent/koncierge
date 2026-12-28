@@ -14,15 +14,16 @@
 
 <p align="center">A single binary that is at once the collector, the history store and the monitoring and management tool of your Kafka clusters.<br>It also feeds your observability and plugs into your tools, even without its interface.</p>
 
-<p align="center"><img src="docs/assets/home.png" alt="The cluster fleet: the health of four clusters at a glance, and the points that need attention"></p>
+<p align="center"><img src="docs/assets/home.png" alt="The cluster fleet: the health of every cluster at a glance, and the points that need attention"></p>
 
-<p align="center"><img src="docs/assets/flux.gif" width="720" alt="The flow of messages animated at the real rate"></p>
+<p align="center"><img src="docs/assets/flux.gif" alt="A lag followed to its cause: every flow of the cluster, one topic singled out by a click, its partitions by rack, then the consumers that cannot keep up"><br><i>A lag, followed to its cause in three clicks: every flow, one topic, its partitions, the consumers that cannot keep up.</i></p>
 
 ## Why Koncierge
 
 - **Alive.** Animated flows, the infrastructure drawn, treemaps and heatmaps; every view replays up to 15 days.
 - **Kafka know-how built in.** Problems spotted without rules to write, with their evidence and the action ready to run.
 - **An AI assistant.** Your questions in plain words, typed or spoken; it answers with the figures and builds your dashboards.
+- **It explains itself.** A button lights each main screen zone by zone and says what to look at, aloud if you like.
 - **Self-contained and open.** Its own collection and its own store, no prior observability needed; OTLP, Elasticsearch and Prometheus export, REST API, MCP, webhooks, LDAP and OpenID Connect.
 - **Easy to install.** A single binary, nothing else to deploy; it also runs on a closed, air-gapped network.
 
@@ -30,11 +31,13 @@
 
 <p align="center"><img src="docs/assets/physical.png" alt="The physical view of a cluster: racks, brokers, disks and their risks"><br><i>A cluster as it stands: racks, hosts, brokers and disks, the risks first.</i></p>
 
-<p align="center"><img src="docs/assets/topic-fil.png" alt="The first view of a topic: produced and read rates over time, the lag between them, its consumer groups, its partitions and its size"><br><i>One drawing over time for every object: what a topic takes in, what its consumer groups read, and the lag between them.</i></p>
+<p align="center"><img src="docs/assets/topic.png" alt="The description of a topic: its producers, its partitions rack by rack and broker by broker, the consumer groups that read it and how late they are"><br><i>A topic in one drawing: who writes, where each partition lies, who reads and how late.</i></p>
 
-<p align="center"><img src="docs/assets/dashboard-menu.gif" width="760" alt="The add menu of the dashboard: an object, a measure, the drawing previewed, then the block placed"><br><i>A dashboard of your own: twenty-two drawings, added from a menu or asked of the assistant.</i></p>
+<p align="center"><img src="docs/assets/explain.gif" width="760" alt="The Explain button: the screen darkens, one zone lights at a time, a bubble says what it is and what to look at"><br><i>New to Kafka, or to the screen? It explains itself, one zone at a time. <a href="https://github.com/gnocent/koncierge/releases/download/v0.60.0/koncierge-tour-en.mp4">The guided tour on video</a>, two minutes, read by a synthetic voice.</i></p>
 
-<p align="center"><img src="docs/assets/assistant.gif" width="760" alt="The assistant answers with the cluster's figures and a chart, then builds a whole dashboard"><br><i>The assistant: a question, an answer in figures, or a whole dashboard.</i></p>
+<p align="center"><img src="docs/assets/dashboard-menu.gif" width="760" alt="The add menu of the dashboard: an object, a measure, the drawing previewed, then the block placed"><br><i>A dashboard of your own: twenty-eight drawings, added from a menu or asked of the assistant.</i></p>
+
+<p align="center"><img src="docs/assets/assistant.gif" width="760" alt="The assistant answers with the cluster's figures and a chart, then adds the blocks asked for to the dashboard"><br><i>The assistant: a question, an answer in figures, or blocks added to your dashboard.</i></p>
 
 <p align="center"><img src="docs/assets/wizard.png" width="760" alt="The add-a-cluster assistant: every broker tested, rack by rack"><br><i>Add a cluster step by step: every broker tested, rack by rack.</i></p>
 
@@ -67,7 +70,7 @@ Docker lab, full demo, deployment: [Install](docs/en/2-install/README.md).
 
 ## Status
 
-Version 0.58.1, a beta: checked by its tests on a simulator and Docker labs, never yet on a production cluster
+Version 0.60, a beta: checked by its tests on a simulator and Docker labs, never yet on a production cluster
 ([limits](docs/en/1-understand/limits.md)). Your feedback: [discussions](https://github.com/gnocent/koncierge/discussions) and [issues](https://github.com/gnocent/koncierge/issues).
 
 ## Disclaimer

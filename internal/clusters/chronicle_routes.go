@@ -20,6 +20,13 @@ func registerChronicle(s *api.Server, h *handlers) {
 	s.Handle("PUT /api/v1/clusters/{id}/annotations/{annotation}", api.Operator, h.annotationPut)
 	s.Handle("DELETE /api/v1/clusters/{id}/annotations/{annotation}", api.Operator, h.annotationDelete)
 	s.Handle("GET /api/v1/clusters/{id}/chronicle", api.Reader, h.chronicle)
+	s.Handle("GET /api/v1/clusters/{id}/chronicle/lanes", api.Reader, h.chronicleLanes)
+	s.Handle("GET /api/v1/clusters/{id}/chronicle/gestures", api.Operator, h.chronicleGestures)
+	s.Handle("GET /api/v1/clusters/{id}/chronicle/gestures/{entry}", api.Operator, h.chronicleGesture)
+	s.Handle("GET /api/v1/audit/around", api.Reader, h.auditAround)
+	s.Handle("GET /api/v1/audit/gestures", api.OperatorOrSuperAudit, h.auditGestures)
+	s.Handle("GET /api/v1/audit/gestures/mine", api.Reader, h.auditGesturesMine)
+	s.Handle("GET /api/v1/audit/gestures/{entry}", api.Reader, h.auditGesture) // AuditReader asks for an operator without mine
 }
 
 // chronicle serves what happened around an object (kind=, name=), over [from, to], with its neighbours when near=near. The
@@ -86,7 +93,7 @@ func (h *handlers) chronicle(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.coll != nil {
 			d.Topo = c.coll.Latest().Topology
-			d.SeenUntil, d.Interval = c.latestCaptureAt(), chronicleInterval(c.Cfg.Collect, d.Topo)
+			d.SeenUntil, d.Interval = c.lastReadAt(r.Context(), h.s.Now().UnixMilli()), chronicleInterval(c.Cfg.Collect, d.Topo)
 		}
 		d.Connectors, d.ConnGroups = c.connectorTopics(), c.connectorGroups()
 		ts := h.reg.teamsNow()

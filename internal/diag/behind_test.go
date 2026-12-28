@@ -12,9 +12,11 @@ func TestAnOpenBehindIsServedWithoutItsHighBound(t *testing.T) {
 		b    Behind
 		want string
 	}{
-		{Behind{Lo: 5000, Hi: 9000, Open: true}, `{"lo":5000,"open":true}`},
-		{Behind{Lo: 5000, Hi: 9000}, `{"lo":5000,"hi":9000}`},
-		{Behind{}, `{"lo":0,"hi":0}`},
+		{Behind{Lo: 5000, Hi: 9000, Open: true}, `{"lo":5000,"open":true,"age":9000}`},
+		{Behind{Lo: 5000, Hi: 9000}, `{"lo":5000,"hi":9000,"age":9000}`},
+		{Behind{}, `{"lo":0,"hi":0,"age":0}`},
+		{Behind{Lo: 5000, Hi: 9000, Est: 7000}, `{"lo":5000,"hi":9000,"age":7000}`},
+		{Behind{Lo: 5000, Hi: 9000, Open: true, Est: 7000}, `{"lo":5000,"open":true,"age":7000}`},
 	} {
 		out, err := json.Marshal(c.b)
 		if err != nil || string(out) != c.want {

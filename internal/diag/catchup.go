@@ -53,10 +53,26 @@ type CatchUp struct {
 	NetPct  *float64 `json:"net_pct,omitempty"`
 	NetRate *float64 `json:"net_rate,omitempty"`
 	Since   int64    `json:"since,omitempty"`
+	// For a group, Read, Produced, NetRate, NetPct and Trend are those of all it reads: the positions whose two speeds
+	// are measured, added up (Partial when some are not). Topic is the one that decides the state; when the group reads
+	// several topics TopicRead, TopicProduced and TopicNetRate are the speeds of that topic alone.
+	TopicRead     *float64 `json:"topic_read,omitempty"`
+	TopicProduced *float64 `json:"topic_produced,omitempty"`
+	TopicNetRate  *float64 `json:"topic_net_rate,omitempty"`
+	Partial       bool     `json:"partial,omitempty"`
 
 	lag      int64   // what waits, all pairs
 	produced float64 // what is produced into the topics of its pairs, added up
 	topics   int     // how many of them have a production
+}
+
+// OfTopic gives the speeds of the topic that decides the state: what is read of it and what is produced into it, msg/s.
+// For a group that reads several topics those are TopicRead and TopicProduced, otherwise Read and Produced.
+func (c *CatchUp) OfTopic() (read, produced *float64) {
+	if c.TopicRead != nil {
+		return c.TopicRead, c.TopicProduced
+	}
+	return c.Read, c.Produced
 }
 
 // CatchHypothesis is what a group that does not catch up would take at its usual speed of reading, the 95th percentile
@@ -93,6 +109,8 @@ type pairCatch struct {
 	lag            int64
 	read, produced float64
 	known          bool // the production is known
+	measured       bool // the production and the speed of reading are known: the position counts in the sums of its group
+	growing        bool // the collector says its lag grows
 	eta            int64
 	since          int64 // when its lag began to grow (GroupLag.Since), 0 when unknown or not growing
 }
@@ -104,11 +122,22 @@ func (in Input) catchOf(g GroupLag, grp *source.Group) (pairCatch, bool) {
 		return pairCatch{}, false
 	}
 	produced, known := in.Rates[g.Topic]
+	// A 0 that is not measured is not a production of nothing.
+	known = known && !in.RateUnknown[g.Topic]
 	p := pairCatch{topic: g.Topic, lag: g.Lag, read: g.Rate, produced: produced, known: known}
 	if g.Growing {
 		p.since = g.Since
+		p.growing = true
 	}
-	p.state, p.eta = classifyCatch(g.Lag, g.Rate, produced, known, g.RateUnknown, !GroupReads(grp, in.Manual))
+	// A speed known only roughly is no base for a slope: it counts as not measured here, and is still shown.
+	unknown := g.RateUnknown || g.RateRough
+	p.state, p.eta = classifyCatch(g.Lag, g.Rate, produced, known, unknown, !GroupReads(grp, in.Manual))
+	// Within the margin, a lag that the collector sees grow while more is produced than read does rise: the margin is there
+	// to absorb noise, not a loss that lasts.
+	if p.state == CatchKeepingPace && g.Growing && produced > g.Rate {
+		p.state = CatchNever
+	}
+	p.measured = known && (!unknown || p.state == CatchStopped)
 	return p, true
 }
 
@@ -143,6 +172,9 @@ type catchTally struct {
 	rise                                          pairCatch // the base of a rise: the one that lags most among those that do not catch up, a stopped one only if it is produced into (lagtrend.go)
 	stopUnknown                                   int       // the stopped positions whose production is not measured
 	since                                         int64     // the oldest start of a rise among the positions that rise, 0 when unknown
+	measured, unmeasured                          int       // the positions that count in the sums, those that do not
+	sumRead, sumProduced                          float64   // what is read and produced over the measured positions, a stopped one reading nothing
+	growing                                       bool      // the collector says the lag of one position grows
 }
 
 func (t *catchTally) add(p pairCatch) {
@@ -151,11 +183,21 @@ func (t *catchTally) add(p pairCatch) {
 		t.produced += p.produced
 		t.topics++
 	}
+	if p.measured {
+		t.measured++
+		t.sumProduced += p.produced
+		if p.state != CatchStopped {
+			t.sumRead += p.read
+		}
+	} else {
+		t.unmeasured++
+	}
 	if p.state == CatchUpToDate {
 		return
 	}
 	t.lagging++
 	t.lag += p.lag
+	t.growing = t.growing || p.growing
 	switch p.state {
 	case CatchEta:
 		if t.longest.state == "" || p.eta > t.longest.eta || (p.eta == t.longest.eta && p.topic < t.longest.topic) {
@@ -195,6 +237,11 @@ func (t *catchTally) merge(o catchTally) {
 	t.produced += o.produced
 	t.topics += o.topics
 	t.stopUnknown += o.stopUnknown
+	t.measured += o.measured
+	t.unmeasured += o.unmeasured
+	t.sumRead += o.sumRead
+	t.sumProduced += o.sumProduced
+	t.growing = t.growing || o.growing
 	if o.rise.state != "" && (t.rise.state == "" || o.rise.lag > t.rise.lag) {
 		t.rise = o.rise
 	}

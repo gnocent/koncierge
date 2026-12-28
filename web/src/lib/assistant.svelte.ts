@@ -1,6 +1,10 @@
 // The chat panel: the conversation lives in this tab only (sessionStorage),
 // and goes whole to the server with each question.
 import { stream, ApiError } from './api';
+import { explications } from './aide/index';
+import { etapesGuide, memeAdresse, type GuideAnswer } from './aide/guide';
+import { lecteur } from './aide/lecteur.svelte';
+import type { Etape } from './aide/registre';
 import type { Chart } from './chart';
 import { t } from './i18n';
 import { endLive, onLive } from './dashboard.svelte';
@@ -28,11 +32,18 @@ export interface ChatMessage {
   omitted?: number;
   /** On a question: why it got no answer (an error, or the answer stopped). Kept with the conversation, never sent to the server. */
   failed?: string;
+  /** The zones of the screen the answer opened, to light one after the other; `link` is that screen. Kept with the conversation, never sent to the server. */
+  guide?: ChatGuide;
+}
+
+export interface ChatGuide extends GuideAnswer {
+  link?: string;
 }
 
 interface ChatAnswer {
   reply: string;
   navigate?: string;
+  guide?: GuideAnswer;
   steps: Step[];
   charts?: Chart[];
   charts_omitted?: number;
@@ -73,6 +84,8 @@ function load(): { open: boolean; messages: ChatMessage[] } {
   }
   return { open: false, messages: [] };
 }
+
+const steps = new Map<string, Etape[]>();
 
 class Assistant {
   open = $state(false);
@@ -172,6 +185,39 @@ class Assistant {
     await this.ask(this.messages);
   }
 
+  /** The steps of a guide, the same array each time for the same guide (the reader tells its own by it). */
+  guideEtapes(g: ChatGuide | undefined): Etape[] {
+    if (!g) return [];
+    const k = `${prefs.lang}|${JSON.stringify(g)}`;
+    let l = steps.get(k);
+    if (!l) steps.set(k, (l = etapesGuide(g, explications, prefs.lang)));
+    return l;
+  }
+
+  /** The last guide asked to show: a later one, or a screen reached before this one, wins. */
+  private guideSeq = 0;
+  /** A guide is opening its screen: its lines come one by one, as the zones are lit. */
+  guideOuvre = $state(false);
+
+  /** Opens the screen of a guide when its address is not the one shown (one entry of the history), and lights its zones from the step wanted (the first) once that screen is there. */
+  async showGuide(g: ChatGuide | undefined, step = 0) {
+    const etapes = this.guideEtapes(g);
+    if (!g || !etapes.length) return;
+    const seq = ++this.guideSeq;
+    if (g.link && !memeAdresse(g.link, location.pathname + location.search, location.origin)) {
+      this.guideOuvre = true;
+      lecteur.fermer();
+      try {
+        await router.go(g.link);
+      } finally {
+        if (seq === this.guideSeq) this.guideOuvre = false;
+      }
+      if (seq !== this.guideSeq) return;
+    } else this.guideOuvre = false;
+    lecteur.ouvrir(etapes, { source: 'assistant' });
+    if (step > 0) lecteur.aller(step);
+  }
+
   /** Asks the last question again, to the model chosen now, without the answers given since: a fair comparison. */
   async again() {
     if (this.busy) return;
@@ -185,6 +231,7 @@ class Assistant {
     this.failedModel = '';
     this.markFailed('');
     this.busy = true;
+    const page = location.pathname + location.search;
     this.live = { text: '', tool: '', steps: [], kinds: {} };
     const ctrl = new AbortController();
     this.ctrl = ctrl;
@@ -194,7 +241,7 @@ class Assistant {
     try {
       const body = {
         messages: alternate(history).slice(-HISTORY).map((m) => ({ role: m.role, content: m.content })),
-        page: location.pathname + location.search,
+        page,
         tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
         offset: -new Date().getTimezoneOffset(),
         lang: prefs.lang,
@@ -224,12 +271,17 @@ class Assistant {
       if (failed) throw new Error(failed);
       if (!answer) throw new Error(t('assistant.broken'));
       const a: ChatAnswer = answer;
-      this.messages = [...this.messages, { role: 'assistant', content: a.reply || '…', steps: a.steps, model: a.model, label: a.label, charts: a.charts, omitted: a.charts_omitted }];
+      const target = wroteBoard ? null : a.navigate ? internal(a.navigate) : onlyLink(a.reply);
+      // A guide whose zones the explanation does not know is not kept.
+      const guide: ChatGuide | undefined = a.guide && etapesGuide(a.guide, explications, prefs.lang).length ? { ...a.guide, link: target ?? page } : undefined;
+      this.messages = [...this.messages, { role: 'assistant', content: a.reply || '…', steps: a.steps, model: a.model, label: a.label, charts: a.charts, omitted: a.charts_omitted, guide }];
       // The screen the assistant opened, else the one link of the answer,
       // whatever its length: only a screen of Koncierge, and not the one
       // shown. The panel stays open over it; closed, nothing moves.
-      const target = wroteBoard ? null : a.navigate ? internal(a.navigate) : onlyLink(a.reply);
-      if (this.open && target && target !== location.pathname + location.search) router.go(target);
+      // A guide opens its own screen (showGuide), so that the history gets one entry and the zones wait for it.
+      // The panel is closed meanwhile: nothing lights, the guide stays under the answer.
+      if (this.open && guide) await this.showGuide(this.messages.at(-1)?.guide);
+      else if (this.open && target && target !== location.pathname + location.search) await router.go(target);
     } catch (err) {
       // Given up with the panel: nothing to say.
       if (!ctrl.signal.aborted) {
@@ -330,7 +382,8 @@ function onlyLink(md: string): string | null {
 
 function inline(s: string): string {
   // Escaped first: an answer may repeat names written by third parties.
-  let out = escape(s);
+  // The groups of three digits of a number stay on one line.
+  let out = escape(s).replace(/(\d)[ \u00a0](?=\d{3}(?!\d))/g, '$1\u202f');
   // Some models put spaces inside the parentheses: ]( /c/x ).
   out = out.replace(/\[([^\]]+)\]\(\s*([^)\s]+)\s*\)/g, (whole, label: string, href: string) => {
     const target = internal(href.replace(/&amp;/g, '&'));

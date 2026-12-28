@@ -27,7 +27,7 @@ func TestIssuesWithoutAFirstReading(t *testing.T) {
 	if out.Reading == nil || *out.Reading || !out.Live {
 		t.Errorf("reading: %v live: %v", out.Reading, out.Live)
 	}
-	if c := issue(out.issuesOut, diag.KindCollectionFailed); c == nil || c.Severity != diag.Severe {
+	if c := issue(out.issuesOut, diag.KindCollectionFailed); c == nil || c.Severity != diag.Warn {
 		t.Errorf("collection: %+v", out.Items)
 	}
 	if c := issue(out.issuesOut, diag.KindCertExpiring); c == nil || c.Severity != diag.Severe {
@@ -53,5 +53,23 @@ func TestIssuesWithAReadingHaveNoReadingField(t *testing.T) {
 	}
 	if status := r.get("/api/v1/clusters/demo/issues", &out); status != 200 || out.Reading != nil {
 		t.Errorf("%d %v", status, out.Reading)
+	}
+}
+
+// A cluster never read is to watch; one that the history has read, with no topology in memory, is in trouble.
+func TestACollectionThatNeverReadIsToWatch(t *testing.T) {
+	for _, tc := range []struct {
+		read bool
+		want string
+	}{{false, diag.Warn}, {true, diag.Severe}} {
+		r := newRig(t)
+		if tc.read {
+			r.run(2)
+		}
+		r.c.coll.SetSource(failing{r.sim})
+		r.run(2)
+		if c := issue(issuesOut{Items: r.c.unreadIssues()}, diag.KindCollectionFailed); c == nil || c.Severity != tc.want {
+			t.Errorf("read %v: %+v, want %s", tc.read, c, tc.want)
+		}
 	}
 }

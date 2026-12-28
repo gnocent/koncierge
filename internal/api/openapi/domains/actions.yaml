@@ -2,7 +2,7 @@ paths:
   /api/v1/clusters/{id}/actions/plan:
     post:
       summary: Preview an action
-      description: "Says what an action would do, on a fresh reading of the cluster, and writes nothing. Operators only, on a cluster open to actions. An action on offsets (`offsets.reset`, `align`, `delete`, `clean`, `restore`, `transfer`) that names a share group (`type` share in the topology of the reading), whatever its role (the group, the source or the target of a transfer, a group of an alignment or of the entry to restore), is refused here with 409 `share_group`: the broker holds the positions of a share group, Koncierge does not change them. The gestures of the group page (`offsets.skip`, a reset whose `to` is `shift:<n>`, a reset by `parts` or by `positions`, a new group with `fresh`) are refused the same way for a group of the streams type (KIP-1071), with 409 `streams_group`; the older resets of a whole group are not. `actions/execute` and the approval of a request refuse it the same. While the address of the cluster answers for another Kafka cluster id than the one its history keeps (`cluster_changed` in the problems), it is refused with 409 `cluster_changed`, whose message says to correct the address or to declare the new cluster under another name in the YAML. While the last reading of the topology is said incomplete (`reading_incomplete` in the problems), an action whose plan is computed on all the partitions or all the groups of the cluster (`placement.move`, `drain`, `replication`, `rebalance`, `undo`, `leaders` of the cluster or that balances the leaders, and `offsets.clean`) is refused with 409 `reading_incomplete`, judged on a fresh reading and on the state of the collection, before any plan is computed; the message says to wait for the lagging broker to catch up. The actions that name their topic or their groups are not refused. A cleaning of offsets (`offsets.clean`) whose reading of the groups is incomplete (a coordinator did not answer) has the blocker `groups_incomplete`: the preview answers 200 and says so, the execution is refused (409 plan_blocked). The body of an action weighs 1 MiB at most (400 otherwise), like every body of the API, except that of a `message.produce`, which may weigh 8 MiB: its 1 MiB of bytes, each of which JSON may write as an escape of six."
+      description: "Says what an action would do, on a fresh reading of the cluster, and writes nothing (with `draft`, on the last reading). Operators only, on a cluster open to actions. An action on offsets (`offsets.reset`, `align`, `delete`, `clean`, `restore`, `transfer`) that names a share group (`type` share in the topology of the reading), whatever its role (the group, the source or the target of a transfer, a group of an alignment or of the entry to restore), is refused here with 409 `share_group`: the broker holds the positions of a share group, Koncierge does not change them. The gestures of the group page (`offsets.skip`, a reset whose `to` is `shift:<n>`, a reset by `parts` or by `positions`, a new group with `fresh`) are refused the same way for a group of the streams type (KIP-1071), with 409 `streams_group`; the older resets of a whole group are not. `actions/execute` and the approval of a request refuse it the same. While the address of the cluster answers for another Kafka cluster id than the one its history keeps (`cluster_changed` in the problems), it is refused with 409 `cluster_changed`, whose message says to correct the address or to declare the new cluster under another name in the YAML. While the last reading of the topology is said incomplete (`reading_incomplete` in the problems), an action whose plan is computed on all the partitions or all the groups of the cluster (`placement.move`, `drain`, `replication`, `rebalance`, `undo`, `leaders` of the cluster or that balances the leaders, and `offsets.clean`) is refused with 409 `reading_incomplete`, judged on a fresh reading and on the state of the collection, before any plan is computed; the message says to wait for the lagging broker to catch up. The actions that name their topic or their groups are not refused. A cleaning of offsets (`offsets.clean`) whose reading of the groups is incomplete (a coordinator did not answer) has the blocker `groups_incomplete`: the preview answers 200 and says so, the execution is refused (409 plan_blocked). The body of an action weighs 1 MiB at most (400 otherwise), like every body of the API, except that of a `message.produce`, which may weigh 8 MiB: its 1 MiB of bytes, each of which JSON may write as an escape of six."
       tags: [actions]
       security:
         - session: []
@@ -38,7 +38,8 @@ paths:
             `masking_unavailable`: the masking rules are not in force, so nothing that shows or writes messages
             runs, for anybody. It is the repair mode, or `-settings-from-yaml` over a database, when the database
             owns the section `masking` and the start did not load it (`masking_closed` of `GET /settings`). Also
-            `cluster_failed` and `not_started` where the route reads the cluster.
+            `cluster_failed` and `not_started` where the route reads the cluster. `no_reading`: no reading of the
+            cluster yet, for a `draft`, or none that confirms its address since the start.
           content:
             application/json:
               schema:
@@ -46,7 +47,7 @@ paths:
   /api/v1/clusters/{id}/actions/execute:
     post:
       summary: Run an action
-      description: A `message.produce` runs once (see `execution_token`), so when the answer of a gesture is lost, a second call with the same token writes nothing and gives what the first recorded, or 409 `produce_result_unknown` with `audit_id`, the entry of the journal to read (the same code, 502, answers the call that itself got no word from Kafka about a message, wholly or in part). Computes the preview again and runs it if the cluster is still where the preview found it (409 plan_stale otherwise), if nothing blocks it (409 plan_blocked) and, for a destructive action, if `confirm` repeats the name (400 confirm_mismatch). On a cluster that submits the family of the action to approval, it stops there instead of running, and answers 202 with the request. For a scram.upsert the password is not kept. It is salted at once (the password typed, else one that Koncierge makes, given once in `generated_password`) and the request keeps the salted form until it is decided, which no answer and no trail repeats. The state moves on between the preview and the run, so `latest` is the end of the log at the run. Everything goes to the audit trail, failures included, and the answer comes after a new reading of the cluster. While the address of the cluster answers for another Kafka cluster id than the one its history keeps (`cluster_changed` in the problems), it is refused with 409 `cluster_changed`, whose message says to correct the address or to declare the new cluster under another name in the YAML. Refused the same, with 409 `reading_incomplete`, for an action that is computed on the whole cluster while the reading is said incomplete (see `actions/plan`).
+      description: A `message.produce` runs once (see `execution_token`), so when the answer of a gesture is lost, a second call with the same token writes nothing and gives what the first recorded, or 409 `produce_result_unknown` with `audit_id`, the entry of the journal to read (the same code, 502, answers the call that itself got no word from Kafka about a message, wholly or in part). Computes the preview again and runs it if the cluster is still where the preview found it (409 plan_stale otherwise), if nothing blocks it (409 plan_blocked) and, for a destructive action, if `confirm` repeats the name (400 confirm_mismatch). A body with `draft` is refused (400 draft_plan). On a cluster that submits the family of the action to approval, it stops there instead of running, and answers 202 with the request. For a scram.upsert the password is not kept. It is salted at once (the password typed, else one that Koncierge makes, given once in `generated_password`) and the request keeps the salted form until it is decided, which no answer and no trail repeats. The state moves on between the preview and the run, so `latest` is the end of the log at the run. Everything goes to the audit trail, failures included, and the answer comes after a new reading of the cluster. While the address of the cluster answers for another Kafka cluster id than the one its history keeps (`cluster_changed` in the problems), it is refused with 409 `cluster_changed`, whose message says to correct the address or to declare the new cluster under another name in the YAML. Refused the same, with 409 `reading_incomplete`, for an action that is computed on the whole cluster while the reading is said incomplete (see `actions/plan`).
       tags: [actions]
       security:
         - session: []
@@ -115,6 +116,11 @@ paths:
                       502 and 409 `produce_result_unknown`, which carry the same two fields with `audit_id`): true. The plan is over: confirming it again can only
                       give the same recorded answer, even if the cause of a refusal has been corrected since (a Write right on the topic, say). A client takes
                       its confirmation away and offers a new preview, which is a new decision.
+                  audit_id:
+                    type: integer
+                    format: int64
+                    description: >-
+                      With `plan_finished`: the number of the entry of the journal of this gesture. Absent on every other action.
                   replayed:
                     type: boolean
                     description: >-
@@ -177,19 +183,42 @@ paths:
           in: query
           description: The number of the oldest request of the previous page; the page holds those older than it.
           schema: {type: integer, format: int64}
+        - name: check
+          in: query
+          description: "`1` answers another thing: `items` of `{id, check}`, how each waiting request that the caller may decide stands now. The previews of now are computed again, the first to expire first, over the 1000 latest waiting requests at most (4 at a time, 5 s in all, a verdict is remembered 60 s), so the screen asks for it apart from the list; `state`, `limit` and `before` are ignored. A request that was not read again (too late, or the cluster did not answer) has no item, which never means unchanged; a `topic.replay` and a `message.produce`, whose preview reads messages, never have one."
+          schema: {type: string, enum: ["1"]}
       responses:
         "200":
-          description: The requests, without their preview, and how many there are in each state.
+          description: The requests, without their preview, and how many there are in each state. With `check=1`, only `items`.
           content:
             application/json:
               schema:
                 type: object
-                required: [items, counts]
+                required: [items]
                 properties:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/ApprovalRequest"
+                      anyOf:
+                        - $ref: "#/components/schemas/ApprovalRequest"
+                        - type: object
+                          description: With `check=1`.
+                          required: [id, check]
+                          properties:
+                            id: {type: integer, format: int64}
+                            check:
+                              type: string
+                              enum: [ok, moved, blocked]
+                              description: "`ok`: the plan is the one that was asked. `moved`: it changed (see `plan_moved`). `blocked`: the cluster as it is forbids the approval."
+                  stats:
+                    type: object
+                    description: The requests that a second operator decided over the last days (executed, failed or refused; a withdrawal or an expiry is no decision), whatever the state asked. Absent when none was, and with `check=1`.
+                    required: [days, decided, failed]
+                    properties:
+                      days: {type: integer, description: The window, in days (7).}
+                      decided: {type: integer}
+                      median_ms: {type: integer, format: int64, description: "Median time from the asking to the decision, in ms, over the same `days`; absent under 5 decisions."}
+                      failed: {type: integer, description: "Those of `decided` that failed, over the same `days` (a failure older than the window is not counted)."}
                   counts:
                     type: object
                     description: The requests of the cluster by state; a state with none is absent.
@@ -239,7 +268,7 @@ paths:
                         description: The request waits, the caller may decide it, and the preview of now is computed and has no blocker.
                       plan_moved:
                         type: boolean
-                        description: Only for a message.produce that waits, when the server has a fingerprint of the request to compare and the preview of now is computed. True when the gesture is no more what it was when it was asked (the topic, its limit or its schemas moved), false when it is unchanged; the content of the messages, and what the kept preview has or has not of the key and the digests, are no change. The answer is the same for every reader.
+                        description: "Only for a request that waits, when the server has a fingerprint of the request to compare and the preview of now is computed; absent otherwise, which never means unchanged. True when the plan is no more what it was when it was asked (its fingerprint, `before`, `after`, `changes` or `changes_total` differ; the size of the topic of a `topic.delete`, `before.bytes` and `before.messages`, is left out), false when it is unchanged. For a `message.produce`, the fingerprint and `after` are compared, and the content of the messages, and what the kept preview has or has not of the key and the digests, are no change. The answer is the same for every reader."
                       target_cluster:
                         type: string
                         description: Only for a replay onto another cluster of the configuration (the one it writes to).
@@ -302,7 +331,7 @@ paths:
     post:
       summary: Approve a request, and run its action
       description: |
-        For an operator of the cluster who is not the author (403 approval_own). A replay onto another cluster (`target_cluster`) is decided by an operator of both clusters (403 forbidden otherwise, which names the other one); it holds the action locks of both, in the order of their ids, and is 409 plan_blocked when the other cluster is no longer configured, started and open to actions. It does what `actions/execute` does for the action that the request kept, on a fresh reading of the cluster, under the lock of the cluster: 409 plan_blocked when the preview of now has a blocker (a topic gone, a strict guardrail), 409 plan_stale when `fingerprint` is not the one that `preview_now` gave, 400 confirm_mismatch when a destructive action does not get its name again. A relative request (an `offsets.skip`, an `offsets.reset` to `shift:<n>`) was resolved into positions when it was asked, and the request keeps that plan: if it resolves now to other positions than the ones its author saw (a commit from elsewhere, a log that moved), it is 409 plan_stale and nothing is written. What is approved is the preview of now. The action runs under the name of the approver: the audit trail has `action.<kind>` (or `action.failed.<kind>`) with the usual details plus `requested_by` and `approval`. The request is taken (`running`, one atomic write that only a pending request passes) before the action starts, then `executed`, or `failed` with the message of the error (502 action_failed). A request decided meanwhile (withdrawn, refused, approved, running, expired) answers 409 approval_decided: only one decision wins. What the approver reads and what runs is judged on the clear value of the masked fields only if the author of the request and the approver are both exempted from the masking. While the address of the cluster answers for another Kafka cluster id than the one its history keeps (`cluster_changed` in the problems), it is refused with 409 `cluster_changed`, whose message says to correct the address or to declare the new cluster under another name in the YAML. Refused the same, with 409 `reading_incomplete`, for an action that is computed on the whole cluster while the reading is said incomplete (see `actions/plan`).
+        For an operator of the cluster who is not the author (403 approval_own). A replay onto another cluster (`target_cluster`) is decided by an operator of both clusters (403 forbidden otherwise, which names the other one); it holds the action locks of both, in the order of their ids, and is 409 plan_blocked when the other cluster is no longer configured, started and open to actions. It does what `actions/execute` does for the action that the request kept, on a fresh reading of the cluster, under the lock of the cluster: 409 plan_blocked when the preview of now has a blocker (a topic gone, a strict guardrail), 409 plan_stale when `fingerprint` is not the one that `preview_now` gave, 400 confirm_mismatch when a destructive action does not get its name again. A relative request (an `offsets.skip`, an `offsets.reset` to `shift:<n>`) was resolved into positions when it was asked, and the request keeps that plan: if it resolves now to other positions than the ones its author saw (a commit from elsewhere, a log that moved), it is 409 plan_stale and nothing is written. What is approved is the preview of now. The action runs under the name of the approver: the audit trail has `action.<kind>` (or `action.failed.<kind>`) with the usual details plus `requested_by` and `approval`. The request is taken (`running`, one atomic write that only a pending request passes) before the action starts, then `executed`, or `failed` with the message of the error (502 action_failed). A request decided meanwhile (withdrawn, refused, approved, running, expired) answers 409 approval_decided: only one decision wins. What the approver reads and what runs is judged on the clear value of the masked fields only if the author of the request and the approver are both exempted from the masking. While the address of the cluster answers for another Kafka cluster id than the one its history keeps (`cluster_changed` in the problems), it is refused with 409 `cluster_changed`, whose message says to correct the address or to declare the new cluster under another name in the YAML. Refused the same, with 409 `reading_incomplete`, for an action that is computed on the whole cluster while the reading is said incomplete (see `actions/plan`). When the write got no answer (Kafka Connect, or a commit of offsets), the 502 is `action_result_unknown` instead: it may have been applied.
       tags: [actions]
       security:
         - session: []
@@ -410,7 +439,7 @@ paths:
     get:
       summary: The recent CPU and network of the brokers, as the ceilings of a placement read them
       description: |
-        For each broker the agents know, the CPU (the process of the broker, else its host) and the network of its host, as `cap_cpu` and `cap_net` of a `placement.rebalance` or a `placement.drain` compare them. Only a measure of less than `fresh_ms` is given; a broker without one has no `cpu` or `net`. The form of a rebalance pre-fills its sliders with it. Empty without agents.
+        For each broker the agents know, the CPU of the broker (its process, else the busy share of its host when its agent says none) and the network of its host, as `cap_cpu` and `cap_net` of a `placement.rebalance` or a `placement.drain` compare them. Only a measure of less than `fresh_ms` is given; a broker without one has no `cpu` or `net`. The form of a rebalance pre-fills its sliders with it. Empty without agents.
       tags: [actions]
       security:
         - session: []
@@ -479,8 +508,44 @@ paths:
                   moves_unread: { type: boolean, description: No reading of the reassignments has succeeded yet. }
                   move_partitions: { type: integer }
                   move_topics: { type: integer }
-                  moves: { type: array, items: { type: object, additionalProperties: true } }
+                  moves:
+                    type: array
+                    description: "`parts[]` of each carry `size` (bytes of one replica) and `copied` (bytes the arriving replicas have, all together); each absent when not read."
+                    items: { type: object, additionalProperties: true }
                   moves_truncated: { type: boolean }
+                  receivers:
+                    type: array
+                    description: >-
+                      As for a job, over all the reassignments outside Koncierge, listed or cut. `rate` and `end_ms` (an estimate) come from the
+                      speed of the last 15 minutes of the readings that Koncierge keeps in memory (the same estimate as a job, `MoveETA`: `measuring` until three readings, `stalled` after 15 minutes without a byte), absent while measuring; they start again at each restart of Koncierge; no `pace`. A broker whose directories were not read, or with a
+                      move of unknown size, is left out; absent when no size was read.
+                    items: { $ref: "#/components/schemas/MoveReceiver" }
+                  eta:
+                    description: "The estimate of the end of all these reassignments together (the end of the last receiver), as for a job: bytes per second in all, window of 15 minutes, range of the last hour. The same `end_ms` as the reassignment of `/operations/live` and of the fleet. Absent when no size was read."
+                    $ref: "#/components/schemas/MoveETA"
+                  givers:
+                    type: array
+                    description: "As for a job; left out as `receivers`."
+                    items: { $ref: "#/components/schemas/MoveGiver" }
+                  since_ms:
+                    type: integer
+                    format: int64
+                    description: >-
+                      Since when the oldest reassignment still on the way has been seen (ms), from the events of the history. Absent, with
+                      `arrived` and `arrivals`, when nothing is on the way or the history does not have the start of each move.
+                  arrived: { type: integer, description: "Partitions that arrived since `since_ms`, those of the jobs of Koncierge left out." }
+                  arrivals:
+                    type: array
+                    description: "The latest of them, 200 at most; left out when there is none."
+                    items:
+                      type: object
+                      required: [topic, partition, from, to]
+                      properties:
+                        topic: {type: string}
+                        partition: {type: integer}
+                        from: {type: array, items: {type: integer}, description: "The replicas that left."}
+                        to: {type: array, items: {type: integer}, description: "The replicas that arrived."}
+                        size: {type: integer, format: int64, description: "Bytes of one replica today; absent when not read."}
                   throttle_at: { type: integer, format: int64, description: The oldest reading of a throttle shown, in ms. }
                   throttle_topics: { type: integer }
                   throttle_replicas: { type: integer }
@@ -517,10 +582,25 @@ paths:
             type: string
         - name: limit
           in: query
+          description: "200 by default, 1,000 at most, 10,000 with `rows=short`; out of these bounds, 200."
           schema: {type: integer}
         - name: offset
           in: query
           schema: {type: integer}
+        - name: series
+          in: query
+          description: "`1` to get `progress.series`, the bytes copied to each broker."
+          schema: {type: string, enum: ["1"]}
+        - name: rows
+          in: query
+          description: "`short` for the lines as `MoveRow`, with `job` alone beside them: no `progress`, `summary`, `scope` or `failures`."
+          schema: {type: string, enum: [short]}
+        - name: broker
+          in: query
+          description: >-
+            Keep the partitions which have this broker before or after. `job.counts`, `job.bytes`, `job.elections` and
+            `failures` then count only those; `progress` stays that of the whole job.
+          schema: {type: integer, minimum: 0}
       responses:
         "200":
           description: The job. `failures` groups its failed partitions by error (`error`, `n`; 50 at most, the most frequent first).
@@ -535,7 +615,9 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/MoveItem"
+                      oneOf:
+                        - $ref: "#/components/schemas/MoveItem"
+                        - $ref: "#/components/schemas/MoveRow"
                   progress:
                     $ref: "#/components/schemas/MoveProgress"
                   summary:
@@ -837,6 +919,19 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ReplayItem"
+                  progress:
+                    type: object
+                    description: "Past 14 partitions, the job in three rows: the partitions before the one being read (`before`), that one (`current`), those after (`after`), in the order the job reads them; a row with no partition counts zero. Absent at 14 partitions or fewer."
+                    required: [before, current, after]
+                    properties:
+                      before: {$ref: "#/components/schemas/ReplayRows"}
+                      current: {$ref: "#/components/schemas/ReplayRows"}
+                      after: {$ref: "#/components/schemas/ReplayRows"}
+                  target_partitions: {type: integer, description: "The partitions of the target topic, from the last reading of its cluster. Absent when the caller does not see that cluster or the reading does not say."}
+                  target_readers:
+                    type: array
+                    items: {type: string}
+                    description: "The consumer groups that have a position on the target topic or members assigned to it, from the last reading of its cluster; empty when there are none. Absent when not known: a cluster the caller does not see, no reading, or none found while a coordinator did not answer."
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -941,7 +1036,7 @@ components:
       required: [value, metric, age_ms]
       properties:
         value: {type: number, description: "A share of the CPU from 0 to 1, or bytes per second for the network."}
-        metric: {type: string, enum: [process_cpu, host.cpu_busy, host.net_bytes], description: "`process_cpu` is the CPU of the JVM of the broker; `host.cpu_busy` the CPU of its host, when the process gives none; `host.net_bytes` the greater of the bytes received and sent by the host, the interfaces added but `lo`, as the rules `host.net_*` do."}
+        metric: {type: string, enum: [process_cpu, host.cpu_busy, host.net_bytes], description: "`process_cpu` is the CPU of the process of the broker, a share of the processors it may use (those of its container, quota or cpuset, else the whole machine); `host.cpu_busy` the busy share of its machine, from its host agent, only when the broker's own agent says none; `host.net_bytes` the greater of the bytes received and sent by the host, the interfaces added but `lo`, as the rules `host.net_*` do."}
         age_ms: {type: integer, format: int64, description: Its age, ms.}
     CappedBroker:
       type: object
@@ -1001,6 +1096,23 @@ components:
         can_decide:
           type: boolean
           description: The request waits, the caller is not its author, and, for a replay onto another cluster, the caller operates that cluster too. Every caller of these routes is an operator of the cluster the request is listed under.
+        cannot:
+          type: string
+          enum: [own, target_role]
+          description: "Why the caller does not decide a request that waits: they made it (`own`), or they do not operate `cannot_cluster`, which it writes to (`target_role`). Absent when the caller decides it, and when the request does not wait."
+        cannot_cluster: {type: string, description: "The cluster the caller does not operate, with `cannot` `target_role`."}
+        summary:
+          type: array
+          maxItems: 4
+          description: What the preview kept with the request says it does, for a line of the list. Never the content of a message, nor anything of an account or of a connector. Absent when the preview says nothing of these.
+          items:
+            type: object
+            required: [code]
+            properties:
+              code: {type: string, description: "`partitions`, `bytes`, `messages`, `readers`, `rights` or `config:<key>`."}
+              before: {description: The value before, when it moves. Absent for a setting that was not set.}
+              after: {description: The value asked. Absent for a setting that goes back to its default.}
+              n: {type: integer, format: int64, description: A number, when nothing moves (bytes for `bytes`).}
     ActionRequest:
       type: object
       required: [kind]
@@ -1009,6 +1121,12 @@ components:
         no_try:
           type: boolean
           description: A preview that tries nothing on the cluster (no ValidateOnly), so no `validated` and no `cluster_would_refuse` of a try. The panel asks one without a click (address, seed, reload); the first click on Preview tries. A request for approval is always tried again when it is approved, whatever it says.
+        draft:
+          type: boolean
+          description: >-
+            The preview of a `message.produce` that is still being typed: made of the last reading of the cluster and of the Schema Registry, without
+            a call to the cluster and with no `execution_token` (503 `no_reading` when there is no reading yet). It is neither run nor submitted to
+            approval (400 `draft_plan`). 400 on any other kind.
         kind:
           type: string
           enum: [topic.create, topic.config, topic.partitions, topic.delete, topic.purge, topic.copy, topic.replay, message.produce, offsets.reset, offsets.align, offsets.delete, offsets.clean, offsets.restore, offsets.transfer, offsets.skip, group.delete, group.remove_member, placement.move, placement.drain, placement.replication, placement.leaders, placement.rebalance, placement.undo, placement.cancel, placement.unthrottle, placement.retry, acl.create, acl.delete, scram.upsert, scram.delete, quota.set, quota.delete, schema.compat, schema.register, schema.delete, connector.pause, connector.resume, connector.restart, task.restart, connector.create, connector.config, connector.delete, connector.stop, connector.offsets, connector.bulk, connector.log]
@@ -1336,8 +1454,8 @@ components:
           format: double
           description: >-
             On a placement.rebalance or a placement.drain, a ceiling of CPU, a share from 0 to 1 (0.7 for 70 %): a broker whose CPU
-            is over it receives no copy. The CPU is that of the process of the broker (`process_cpu`, from its agent), else that of
-            its host (`host.cpu_busy`). Only a measure of less than two minutes counts: a broker without one is not left out. The
+            is over it receives no copy. The CPU is that of the process of the broker (`process_cpu`, from its agent), else that of its machine
+            (`host.cpu_busy`, from its host agent). Only a measure of less than two minutes counts: a broker without one is not left out. The
             broker may still lose copies (a drain empties it, a rebalance relieves it). The plan names the brokers left out
             (warning cap_excluded, and `capped` in `after`); with no recent measure for any broker, it says the ceiling is
             inactive (warning cap_inactive) and is the plan without it; when the others leave no place that keeps the rule, the
@@ -1427,7 +1545,7 @@ components:
             A group with no member that assigns its partitions itself and that its commits say is active (see Coordination) is not
             blocked, since Kafka accepts the change: the plan of an offsets.reset, align, delete, transfer or restore warns
             (`group_reads_still`, the group in the detail) that its consumer will write its positions again at its next commit.
-            An action on offsets that fails after writing some groups answers 502 action_failed with the reason, then
+            An action on offsets that fails after writing some groups answers 502 action_failed with the reason, then When Kafka did not answer for at least one group, the code is `action_result_unknown` instead and the audit state is `unknown`.
             `(groups written: …; written in part: …; not written: …)`; its entry `action.failed.<kind>` holds the same lists as
             `written`, `partial` and `not_written` beside `changes`, which are all the changes of the plan.
         partitions:
@@ -1811,6 +1929,36 @@ components:
           type: array
           items: {type: string}
           description: What `reason` names (a group, a topic, partitions), in the order of the sentence; absent when it names nothing.
+        part:
+          type: string
+          enum: [key, value]
+          description: On a note about the schema of the key or of the value of a message.produce (`encode_failed`, `schema_unknown`, `schema_unavailable`), which of the two; absent otherwise.
+        fields:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ActionNoteField"
+          description: On `encode_failed`, the fields that the schema refuses (`part` says of which side). The `detail` of the note cites the first of this list; its "and N more faults", on a JSON Schema, counts faults of the schema, one of which may name several fields, so it is not `fields` plus `fields_more`. Absent when the refusal is of no field (not JSON, an empty text, a registry that does not answer).
+        fields_more:
+          type: integer
+          minimum: 1
+          description: How many more fields are refused than `fields` lists; absent when it lists them all.
+    ActionNoteField:
+      type: object
+      required: [path, code, detail]
+      properties:
+        path:
+          type: string
+          description: Where the field is in the JSON (`lines[1].sku`); empty for the value itself, and for Protobuf, which does not say it.
+        code:
+          type: string
+          enum: [missing, unknown, value]
+        expected:
+          type: string
+          description: The type that is expected (`int`, `date`), the branches of a union (`int, string`), or the values taken, each written as JSON (`"EUR", "GBP"`, the first 100). Absent when not known.
+        detail:
+          type: string
+          description: The reason in English. It cites what was written, except for an approver who is not the author, who reads `(value hidden)` in its place, as for the lengths and counts of what was written and, in `path`, for the keys of a map and the property names that no schema declares.
     OffsetChange:
       type: object
       required: [group, topic, partition, old, new]
@@ -1914,6 +2062,7 @@ components:
         end_ms: {type: integer, format: int64, description: "The estimated end; left out when not said."}
         end_low_ms: {type: integer, format: int64, description: "The earliest end of the range."}
         end_high_ms: {type: integer, format: int64, description: "The latest end of the range."}
+        at_least: {type: boolean, description: "A broker with something left to receive has no known end: `end_ms` is the soonest the job can end, and no range is given. Absent otherwise."}
     MoveProgress:
       type: object
       description: How far the copy of a job has got, from the last capture and the readings of the job (nothing is asked of the cluster).
@@ -1922,6 +2071,7 @@ components:
         copied: {type: integer, format: int64, description: "Bytes copied: the done partitions and the replicas being copied, each bounded by its partition."}
         to_copy: {type: integer, format: int64, description: "Bytes the job has to copy in all."}
         bytes_known: {type: boolean, description: "False when no size of replica was read: copied then counts only the partitions that are done."}
+        copied_at_least: {type: boolean, description: "True when a partition in progress is not read on every broker it arrives on: copied is then a minimum, in bytes. Absent when every one is read."}
         capture_at: {type: integer, format: int64, description: "The capture the partitions in progress come from (ms)."}
         sizes_at: {type: integer, format: int64, description: "The reading of the sizes of the replicas that the figures rest on (ms), which may be older than the capture."}
         throttle: {type: integer, format: int64, description: "The limit of each broker, bytes per second."}
@@ -1940,13 +2090,110 @@ components:
         send_unknown_bytes: {type: integer, format: int64, description: "Bytes to send whose leader the last capture does not say, so that no broker carries them; left out when none."}
         pause:
           $ref: "#/components/schemas/MovePause"
+        receivers:
+          type: array
+          description: The brokers that the job brings replicas to, sorted; left out for a job that copies nothing.
+          items:
+            $ref: "#/components/schemas/MoveReceiver"
+        givers:
+          type: array
+          description: The brokers that a replica leaves, sorted; left out for a job that copies nothing.
+          items:
+            $ref: "#/components/schemas/MoveGiver"
+        leaders:
+          type: array
+          description: "Only for a job of leaders (`placement.leaders`): what each broker of the last capture leads before the job and once it is over, sorted. A partition that failed or was cancelled counts in neither. Absent for any other job and without a capture."
+          items:
+            type: object
+            required: [broker, after]
+            properties:
+              broker: {type: integer, format: int32}
+              before: {type: integer, description: "Partitions led before the job (the leaders of the capture, what the job has done taken back). Absent for every broker once the job has elected a partition whose order it kept: who led it before is not written."}
+              after: {type: integer, description: "Partitions led once the job is over (the leaders of the capture, what it has left to do added)."}
+        slow_host:
+          type: object
+          description: A machine that holds the job back, when all the slow receivers are on it and one on another machine reaches the throttle; absent otherwise.
+          required: [host, brokers, rate]
+          properties:
+            host: {type: string}
+            brokers: {type: array, items: {type: integer, format: int32}}
+            rate: {type: number, description: "Mean speed of its slow brokers, bytes per second."}
+        faster:
+          type: object
+          description: What the next notch of the throttle would gain, only when the receiver that finishes last reaches the throttle; absent when there is nothing to gain, the job is not running or the guardrail is reached.
+          required: [rate, broker, end_ms]
+          properties:
+            rate: {type: integer, format: int64, description: "The next notch, bytes per second."}
+            broker: {type: integer, format: int32, description: "The broker that would then finish last."}
+            end_ms: {type: integer, format: int64, description: "The soonest end of the job at that throttle (ms)."}
+        series:
+          type: object
+          description: Only with `series=1`. The bytes copied to each receiving broker at the dates of `samples`; absent for a job that wrote nothing by broker.
+          required: [at, brokers]
+          properties:
+            at: {type: array, items: {type: integer, format: int64}, description: "Dates (ms)."}
+            brokers:
+              type: object
+              description: By broker id, one figure for each date, bytes.
+              additionalProperties: {type: array, items: {type: integer, format: int64}}
+    MoveDisk:
+      type: object
+      description: The space of the log directories of a broker, bytes; absent when one of them was not read or is offline.
+      required: [used, total, after]
+      properties:
+        used: {type: integer, format: int64}
+        total: {type: integer, format: int64}
+        after: {type: integer, format: int64, description: "Used once the job is over: what is left to receive added, the replicas that leave and are still there taken off."}
+    MoveReceiver:
+      type: object
+      required: [broker, host, rack, partitions, moving, pending, done, failed, total_bytes, copied_bytes, fresh, lost]
+      properties:
+        broker: {type: integer, format: int32}
+        host: {type: string}
+        rack: {type: string}
+        partitions: {type: integer, description: "Partitions of the job that arrive on the broker, the cancelled ones included."}
+        moving: {type: integer}
+        pending: {type: integer}
+        done: {type: integer}
+        failed: {type: integer}
+        total_bytes: {type: integer, format: int64, description: "The failed and cancelled partitions left out."}
+        copied_bytes: {type: integer, format: int64}
+        copied_at_least: {type: boolean, description: "True when the sizes of this broker are not read while partitions arrive on it: copied_bytes is then a minimum. Absent when they are read."}
+        fresh: {type: boolean, description: "The broker carries no replica but those the job brings it."}
+        lost: {type: boolean, description: "The last capture does not have it."}
+        rate: {type: number, description: "Bytes per second; absent when not measured."}
+        state:
+          type: string
+          enum: [measuring, running, paused, stalled, bytes_unknown, interrupted, partial, waiting]
+          description: "Absent when nothing is left to receive or the job has ended. `waiting`: something left and no partition in progress."
+        end_ms: {type: integer, format: int64, description: "Estimated end of this broker (ms); absent when not said."}
+        ended_ms: {type: integer, format: int64, description: "The reading that found nothing more to receive (ms); absent when not over or not known."}
+        pace:
+          type: string
+          enum: [capped, slow, free]
+          description: "Against the throttle: `capped` from 0.9 of it, `slow` under 0.6; absent when the speed is not known."
+        disk:
+          $ref: "#/components/schemas/MoveDisk"
+    MoveGiver:
+      type: object
+      required: [broker, host, rack, partitions, done, bytes, serve_bytes]
+      properties:
+        broker: {type: integer, format: int32}
+        host: {type: string}
+        rack: {type: string}
+        partitions: {type: integer, description: "Partitions whose replica leaves the broker."}
+        done: {type: integer, description: "Those whose replica has left."}
+        bytes: {type: integer, format: int64, description: "Size of these replicas, the failed and cancelled ones left out."}
+        serve_bytes: {type: integer, format: int64, description: "Bytes the broker has still to send as the leader of partitions being moved."}
+        disk:
+          $ref: "#/components/schemas/MoveDisk"
     MovePause:
       type: object
       description: What a pause for the health of the cluster (`under_min_isr`, `broker_lost`, `health_unknown`) says; left out for a job in any other state or pause (the operator's, after a restart). The sentence of the pause does not change. Nothing resumes the job but a click.
       properties:
         partitions:
           type: array
-          description: The partitions that caused the pause, 50 at most, as the last capture reads them.
+          description: "The partitions that caused the pause, 50 at most, as the last capture reads them; for a lost broker, those of the job that name it, the ones still on their way to it first (none for a pause recorded before they were kept)."
           items:
             type: object
             required: [topic, partition, known]
@@ -2006,6 +2253,7 @@ components:
               name: {type: string}
               tolerance: {type: number}
               spread: {type: number}
+              before: {type: number, description: "The spread the cluster would have, at the end of the job, were the partitions it moved put back; left out for a job from before, and with `criteria_today`."}
     MoveSample:
       type: object
       required: [at, copied, running, receivers, rate]
@@ -2033,7 +2281,28 @@ components:
           type: string
           enum: [pending, moving, done, failed, cancelled]
         error: {type: string}
-        copied: {type: integer, format: int64, description: "For a partition in progress: the bytes copied, from the last reading of the sizes, at most `bytes`."}
+        copied: {type: integer, format: int64, description: "For a partition in progress: the bytes copied, from the last reading of the sizes, at most `bytes`. Absent when the sizes of no arriving broker were read."}
+    MoveRow:
+      type: object
+      description: A line of a job asked with `rows=short`.
+      required: [t, p, before, after, bytes, state]
+      properties:
+        t: {type: string, description: "The topic."}
+        p: {type: integer, description: "The partition."}
+        before:
+          type: array
+          items: {type: integer}
+          description: "The replicas in full and in order, the first the preferred leader."
+        after:
+          type: array
+          items: {type: integer}
+          description: "The replicas in full and in order, the first the preferred leader."
+        bytes: {type: integer, format: int64}
+        copied: {type: integer, format: int64, description: "Bytes copied; only for a partition in progress. Absent when the sizes of no arriving broker were read."}
+        state:
+          type: string
+          enum: [pending, moving, done, failed, cancelled]
+        error: {type: string}
     ReplayJob:
       type: object
       required: [id, cluster, actor, source, target, spec, state, created, updated, partitions, partitions_done, messages, bytes, done_messages, done_bytes, lost]
@@ -2054,6 +2323,8 @@ components:
             limit: {type: integer, description: "The most messages the job may produce (the bound of the plan, checked again on what is produced); absent for a job of an earlier version."}
             rate: {type: integer, description: "The most messages per second the job produces; absent for no brake (and for a job of an earlier version)."}
             masked: {type: boolean, description: "The filters are judged on the masked key and value (the account that started the job does not read the masked fields in the clear); left out when false. The messages copied are not masked."}
+            since: {type: integer, format: int64, description: "Start of the range as a date (Unix ms); absent when it was given as an offset or not given, and for a job of an earlier version."}
+            until: {type: integer, format: int64, description: "End of the range as a date (Unix ms); absent as `since`."}
         state:
           type: string
           enum: [running, paused, done, cancelled]
@@ -2070,6 +2341,18 @@ components:
         done_messages: {type: integer, format: int64, description: "The messages produced and acknowledged."}
         done_bytes: {type: integer, format: int64}
         lost: {type: integer, format: int64, description: "The offsets of the source that the retention of the topic took before the job read them, all partitions; they are not on the target."}
+        filtered: {type: boolean, description: "The key or the value filters; said to every reader, also one who does not see the filters."}
+        left_messages: {type: integer, format: int64, description: "The messages that the partitions still to finish have not produced. The part done is done_messages / (done_messages + left_messages)."}
+        kept_until: {type: integer, format: int64, description: "Until when (Unix ms) the time retention of the source keeps the messages still to replay, counted from `spec.since`; -1 when nothing expires. Past that date, the retention may have deleted some. Absent when not known: a job that ended, no reading of the cluster, a size limit or a compaction on the topic, or a range given without a start date."}
+        rate_now: {type: number, format: double, description: "Messages per second produced over the last 60 seconds. Absent when not known: a job that does not run, its first lot, after a resume or a restart, or nothing produced in that time."}
+        ends_at: {type: integer, format: int64, description: "When what is left would be produced at `rate_now` (Unix ms). Absent without `rate_now`, when nothing is left, or when the bound `spec.limit` stops the job before."}
+    ReplayRows:
+      type: object
+      required: [partitions, messages, done]
+      properties:
+        partitions: {type: integer, description: "How many partitions the row adds up."}
+        messages: {type: integer, format: int64, description: "The messages the plan counted in them."}
+        done: {type: integer, format: int64, description: "Those produced and acknowledged."}
     ReplayItem:
       type: object
       required: [partition, from, until, next, messages, bytes, done_messages, done_bytes]
@@ -2122,7 +2405,8 @@ components:
                 topics: {type: integer}
             not: {type: array, items: {type: string}, description: What Kafka does not validate (the move itself).}
             unjudged: {type: array, items: {type: string}, description: What the cluster could not judge.}
-        before: {}
+        before:
+          description: "What the object of the action is. For a `topic.delete`: `partitions`, `bytes` (all replicas), `readers` (the groups that committed on it) and `messages` (those it keeps, absent when a partition lacks an offset in the last reading)."
         after:
           description: What the action makes of its object. For a placement, the brokers before and after (past 16 brokers, only those the plan touches or that are lost, the others counted by rack in untouched), the first 200 moves, and for an election the first 200 partitions whose leader changes (elections, with from and to). A balance of the leaders counts in partitions those it reorders, in elected those it elects without reordering, and gives in leader_spread, before and after, the gap between the brokers alive that lead the most and the fewest partitions, as a percentage of their mean; its brokers count the partitions of its topic only when it has one. A rebalance, or a plan given criteria, lists in criteria each one in its order with its tolerance and its spread before and after, in percent of (max − min) ÷ mean of the brokers alive, in the most uneven rack for disk, replicas and produced, over the cluster for read and leaders. A rebalance or a drain given a ceiling (cap_cpu, cap_net) lists in capped (CappedBroker, with broker, metric, value, cap and age_ms, one per broker and ceiling crossed) the brokers it left out of the destinations, which the warning cap_excluded names; the load of every broker is at GET /clusters/{id}/load.
         changes:
@@ -2135,7 +2419,7 @@ components:
         execution_token:
           type: string
           description: >-
-            Only on the preview of a `message.produce` (never on a plan that a request for approval keeps or computes again). A gesture of
+            Only on the preview of a `message.produce`, without `draft` (never on a plan that a request for approval keeps or computes again). A gesture of
             messages runs once: the execution sends this token back with the fingerprint, consumes it before it writes (in the same write as
             the entry of intent of the journal), and a second call with the same token never writes. Random, bound by a signature to the fingerprint,
             to the person who previewed and to the cluster, and good for 30 minutes (409 `execution_token_expired` after, if it was not used).

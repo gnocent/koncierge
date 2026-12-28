@@ -115,7 +115,7 @@ test('the account menu says who signed the person in, what gave the role, the cl
     const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     return `${date} à ${time}`;
   }, UNTIL);
-  expect(text.replace(/\s+/g, ' ')).toContain('Session jusqu’à');
+  expect(text.replace(/\s+/g, ' ')).toContain('Session jusqu’au');
   expect(text.replace(/\s+/g, ' ')).toContain(expected);
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
 });

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { liveURL, PASSWORDS, startLiveDirectoryServer, type LiveDirectoryServer } from './live-directory-server';
 import { prefs } from './frame-helpers';
+import { noTour } from './helpers';
 
 // The forms of the alerts (the simple fields), the assistant, the export and the directory (F5). They need a server in which the assistant
 // writes no key inline (the server of the other specs keeps that section in the file), and a directory that answers for the test of the
@@ -40,6 +41,7 @@ export:
 test.afterAll(() => server?.stop());
 
 async function signIn(page: Page, user: 'alice') {
+  await noTour(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
   await page.getByLabel('Utilisateur').fill(user);
@@ -59,7 +61,7 @@ const saved = async (page: Page) => (await (await call(page, 'GET', '/settings')
 
 const open = async (page: Page, key: string) => {
   await signIn(page, 'alice');
-  await page.goto(`/settings?section=${key}`);
+  await page.goto(`/settings?section=${key}&edit=1`);
   await expect(page.getByTestId('settings-form')).toBeVisible();
 };
 
@@ -122,7 +124,7 @@ test('the assistant: a field changed in the form is seen in the diff and saved a
   const diff = page.getByTestId('settings-diff');
   await expect(diff).toContainText('spec-model-2');
   await expect(diff).toContainText('mcp');
-  await page.getByRole('button', { name: 'Retour au formulaire' }).click();
+  await page.getByRole('button', { name: 'Revenir au formulaire' }).click();
   await saveFrom(page, 'e2e: the assistant from the form');
   expect(await value(page, 'assistant')).toMatchObject({ model: 'spec-model-2', mcp: true, url: 'http://127.0.0.1:9/v1', models: before.models });
 });
@@ -153,7 +155,7 @@ test('the export: a field changed in the form is seen in the diff and saved as t
   await page.getByTestId('settings-field:interval').fill('30s');
   await page.getByTestId('settings-form-diff').click();
   await expect(page.getByTestId('settings-diff')).toContainText('30s');
-  await page.getByRole('button', { name: 'Retour au formulaire' }).click();
+  await page.getByRole('button', { name: 'Revenir au formulaire' }).click();
   await saveFrom(page, 'e2e: the export from the form');
   expect(await value(page, 'export')).toMatchObject({ interval: '30s', otlp: { url: 'http://127.0.0.1:9' } });
 });
@@ -286,13 +288,13 @@ test('the directory: the proof is gone when the section is left, and the YAML te
 
   // Leaving the section: what was typed does not wait for the way back. The draft of the form is kept by the page, the test and the proof are not.
   await page.locator('[data-section="alerts"]').click();
-  await expect(page.getByTestId('settings-field:min_duration')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Alertes' })).toBeVisible();
   await page.locator('[data-section="auth.ldap"]').click();
   await expect(page.getByTestId('settings-ldap-account-password')).toHaveValue('');
   await expect(page.getByTestId('settings-ldap-current')).toHaveValue('');
   await expect(page.getByTestId('settings-ldap-result')).toHaveCount(0);
   await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
-  await page.getByRole('button', { name: 'Annuler les modifications' }).click();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
 
   // The YAML text: the check asks for no proof; typed once (for the test or straight for the save), it goes with the save.
   const before = await saved(page);
@@ -343,6 +345,6 @@ test('the directory: a test that does not succeed is said with what it saw, and 
   await expect(result).toHaveAttribute('data-stage', 'connect');
   await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
   await expect(page.getByText('Grisé : essayez d’abord un compte réel')).toBeVisible();
-  await page.getByRole('button', { name: 'Annuler les modifications' }).click();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
   await expect(page.getByTestId('settings-field:url')).not.toHaveValue('ldaps://127.0.0.1:1');
 });

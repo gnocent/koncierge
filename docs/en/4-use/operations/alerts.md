@@ -1,36 +1,51 @@
 # Alerts
 
-This page answers: which problems are open on this cluster, and what should I look at first?
+This page answers: what is ringing on this cluster, and who is on it?
 
 ## What it shows
 
 An alert opens when a problem lasts longer than the delay set, and closes when the problem goes. There is one alert per
-problem, never one per partition. The screen has four panes:
+problem, never one per partition. Four tabs:
 
-- **Running**: the open alerts, the most severe first. Indicators on top: Going on (with how many are severe), Not seen,
-  Taken, Closed since my last visit, Cleared by themselves, Silenced, Failing channels.
-- **History**: the alerts that closed.
-- **Rules**: the thresholds, durations and silences of this cluster. Here the alerts are followed, not defined.
-- **Channels**: where notifications go (webhook, mail), and whether they succeed.
+- **Going on**: the open alerts, the most severe first, with the object, what is measured, when it opened and who is on it.
+  The **Sendings** line says where they go.
+- **History**: what rang over the period, on a timeline with the events, operations and gestures of the same moment.
+- **Rules**: each rule against its threshold, calm or ringing, yours or shipped, and those that do not alert.
+- **Channels**: who is told, of what, and does it leave (see below).
 
-## How to read it
+Going on and History are read as **Drawing** or **Table**.
 
-Each card unfolds: the diagnosis (the probable cause in a sentence and the figures behind it, with links to the screens
-that show them), the course (who was told, who saw it or took it) and "What to do?" (what to check, the workaround, the
-permanent fix). An alert that follows a lost broker, host or rack is listed under the one that came first: the link is a
-coincidence in time and place, never a proven cause. If an assistant model is set, a short comment follows the diagnosis.
+In the right column, the chosen alert gives its measure, severity and objects, then **Diagnosis and remedy**: the probable
+cause, what to check and the fix. An alert that follows a lost broker, machine or rack is linked to the one that came first:
+a coincidence in time and place, not a proven cause.
 
-Views: Frieze (cards) or Table. Filters: status (Not seen, Seen, Taken), severity (Severe, To watch), object (Topics, Consumer
-groups, Brokers).
+## Channels
+
+Each channel (mail or webhook, common or of a team) shows the severity from which it hears, its reminder, its address and
+what left in 7 days. Beyond five channels, each one is a line. A channel that is down says why, which alerts wait and,
+apart, which are given up. A channel is working only if something left by it or a test succeeded. The sendings are those of
+every cluster you operate; with none, only the settings are read. When they cannot be read again, the screen keeps the
+last reading, dates it and shows no green.
+With no channel, the screen gives the three ways to open one.
+
+The right column describes the chosen channel: its state, **Send a test** (operators), the last test, the shape of a
+webhook, its headers and its hourly cap. Only a super administrator changes the severity, the reminder, the shape, the cap
+and the public address; it applies without a restart. Under the drawing: the worst delay, from a threshold crossed to the
+message, with the longest rule when it makes it. What passes the cap of a channel waits for the end of the hour. **Table** puts the channels in rows.
 
 ## What you can do
 
-- Open a card, then take it with **I'm on it** and a word: it stays open while the problem lasts.
-- Open the screen of the object behind it with the links of the diagnosis.
-- Operators: write a rule, or open a silence, from the Rules pane; "Set up the channels" opens the Channels pane.
-- Export the pane.
+- Take an alert with **I’m on it** and a word: it stays open while the problem lasts.
+- Stop the sendings: **Mute for 1 h** for the whole cluster, or **Add a silence**. **Mark all as seen** marks the alerts as read.
+- Operators: **New rule**, **Edit** a rule, switch it off, or **Silence it**.
+- Filter by object or rule, and by severity or who took it, under the drawing.
 
 Nothing is written on the cluster without your click on a prepared action.
+
+## Shortcuts
+
+The right column opens the object, the course of the alert, its rule, the [events](events.md) of the same moment and the
+setting of the channels.
 
 ## See also
 

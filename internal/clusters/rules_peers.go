@@ -147,5 +147,5 @@ func (c *Cluster) replayPeers(ctx context.Context, r *rules.Rule, spec relSeries
 	if err := c.joinReplayAdded(ctx, r, src, points, first, last, step); err != nil {
 		return replayOut{}, false, err
 	}
-	return replayResult(withAlone(replayOut{State: replayOK, Coarse: r.For < rules.ReplayStep}, r, points), rules.Replay(r, points), r), true, nil
+	return replayResult(withAlone(replayOut{State: replayOK, Coarse: r.For < rules.ReplayStep}, r, points, rules.ReplayStep), rules.Replay(r, points), r), true, nil
 }

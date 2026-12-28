@@ -12,8 +12,8 @@ const list = (extra: object) => ({ operations: [], jobs: [], outside: [], seen: 
 test.describe('the addresses of the operations', () => {
   const at = '/c/demo/operations';
 
-  test('the line of the operations names its four panes', () => {
-    expect(ecrans.find((e) => e.id === 'operations')?.volets).toEqual(['follow', 'declared', 'history']);
+  test('the line of the operations names its two panes', () => {
+    expect(ecrans.find((e) => e.id === 'operations')?.volets).toEqual(['follow', 'history']);
   });
 
   test('block=follow is the address without block, the other conditions kept', () => {
@@ -28,8 +28,8 @@ test.describe('the addresses of the operations', () => {
   });
 
   test('an address with its block, or without job nor seen, stays; one step only', () => {
-    for (const q of ['', 'block=declared', 'block=history', 'block=history&job=7', 'block=declared&job=7', 'declare=1', 'op=3']) expect(redirected(at, q), q).toBeNull();
-    for (const q of ['block=follow', 'job=7', 'seen=5']) {
+    for (const q of ['', 'block=history', 'block=history&job=7', 'declare=1', 'op=3']) expect(redirected(at, q), q).toBeNull();
+    for (const q of ['block=follow', 'block=declared', 'job=7', 'seen=5']) {
       const to = new URL(redirected(at, q) as string, 'http://x');
       expect(redirected(to.pathname, to.search), q).toBeNull();
     }
@@ -56,37 +56,48 @@ test.describe('the declared operations, as cards', () => {
   const programmed = { ...base, id: 32, kind: 'system_patches', scope: { machine: 'kafka-b' }, unit: 'machine', start: t0 + 20 * HOUR, end: t0 + 24 * HOUR, author: 's.martin', state: 'programmed', units: { pending: 2 } };
   const ended = { ...base, id: 33, kind: 'version_upgrade', unit: 'broker', start: t0 - 9 * HOUR, end: t0 - 6 * HOUR, started: t0 - 9 * HOUR, ended: t0 - 7 * HOUR, ended_by: 'person', closer: 'admin', state: 'ended', units: { checked: 2 }, reported: true };
 
-  test('one card per operation programmed or in progress, with its kind, scope, state, units on units and author; an ended one has none', async ({ page }) => {
-    await login(page);
+  // What In progress reads is its own answer: the one in front with its units, and those to come.
+  async function firstLive(page: import('@playwright/test').Page, extra: object) {
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({ operations: [active, programmed, ended] }) }));
-    // The page reads the one in front with the list: the poll fails, and the cards with it, if that answer is missing.
     await page.route(/\/api\/v1\/clusters\/maintenance\/operations\/\d+$/, (route) => {
       const operation = [active, programmed].find((o) => route.request().url().endsWith(`/${o.id}`)) ?? active;
       return route.fulfill({ json: { operation, state: operation.state, defs: [], units: [] } });
     });
-    await page.goto('/c/maintenance/operations?block=declared');
-    const cards = page.getByTestId('operation-card');
-    await expect(cards).toHaveCount(2);
-    const a = page.locator('[data-testid=operation-card][data-operation="31"]');
-    await expect(a).toHaveAttribute('data-card-state', 'active');
-    await expect(a.getByTestId('operation-card-state')).toHaveText('En cours');
-    await expect(a.getByTestId('operation-card-gauge')).toHaveAttribute('data-done', '1');
-    await expect(a.getByTestId('operation-card-gauge')).toHaveAttribute('data-total', '4');
-    await expect(a.getByTestId('operation-card-units')).toContainText('1 unités faites sur 4');
-    await expect(a.getByTestId('operation-card-author')).toContainText('admin');
-    const p = page.locator('[data-testid=operation-card][data-operation="32"]');
-    await expect(p.getByTestId('operation-card-state')).toHaveText('Programmée');
-    await expect(p.getByTestId('operation-card-scope')).toHaveText('kafka-b');
-    await expect(p.getByTestId('operation-card-author')).toContainText('s.martin');
-    await expect(page.locator('[data-testid=operation-card][data-operation="33"]')).toHaveCount(0);
-    await expect(p.getByTestId('operation-card-open')).toHaveAttribute('href', /op=32/);
+    await page.route('**/api/v1/clusters/maintenance/operations/live*', (route) => route.fulfill({ json: { at: Date.now(), every_ms: 30_000, ended: 1, ...extra } }));
+  }
+
+  test('one line per unit of the operation in progress and per operation programmed, with its kind, scope, state, units on units and author; an ended one has none', async ({ page }) => {
+    await login(page);
+    const defs = [1, 2, 3, 4].map((b) => ({ id: `kafka-a${b}`, kind: 'broker', brokers: [b], rack: 'dc-a' }));
+    const units = defs.map((d, i) => ({ operation: 31, unit: d.id, state: i ? 'pending' : 'checked' }));
+    await firstLive(page, { operation: { operation: active, state: 'active', defs, units }, next: [programmed] });
+    await page.goto('/c/maintenance/operations?block=declared&as=table');
+    await expect(page).not.toHaveURL(/block=/);
+    await expect(page.getByTestId('operations-live-done')).toContainText('1 sur 4');
+    await expect(page.locator('[data-testid=operations-row][data-line^="unit:"]')).toHaveCount(4);
+    const current = page.getByTestId('operation-current');
+    await expect(current).toHaveAttribute('data-operation', '31');
+    await expect(current).toHaveAttribute('data-state', 'active');
+    await expect(current.getByTestId('operation-state')).toHaveText('En cours');
+    await expect(current).toContainText('admin');
+    const p = page.locator('[data-testid=operations-row][data-line="op:32"]');
+    await expect(p).toContainText('Correctifs');
+    await expect(p).toContainText('kafka-b');
+    await expect(p).toContainText('s.martin');
+    await expect(page.locator('[data-testid=operations-row][data-line="op:33"]')).toHaveCount(0);
+    await p.click();
+    await expect(page).toHaveURL(/op=32/);
+    await expect(current).toHaveAttribute('data-operation', '32');
+    await expect(current.getByTestId('operation-state')).toHaveText('Programmée');
+    await expect(current).toContainText('s.martin');
   });
 
   test('without operation, the card area says so', async ({ page }) => {
     await login(page);
-    await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({ operations: [ended] }) }));
+    await firstLive(page, {});
     await page.goto('/c/maintenance/operations?block=declared');
-    await expect(page.getByTestId('operation-cards-none')).toBeVisible();
+    await expect(page.getByTestId('operations-live-empty')).toContainText('Aucune opération en cours ni prévue');
+    await expect(page.getByTestId('operations-live-recent')).toBeVisible();
   });
 });
 
@@ -97,7 +108,9 @@ test.describe('the gestures of the operations, closed', () => {
   test('a cluster closed to actions: the election and « give back » are closed with their reason, and open nothing', async ({ page }) => {
     await login(page);
     await page.route('**/api/v1/clusters/banc/leadership-away*', (route) => route.fulfill({ json: away }));
-    await page.goto('/c/banc/operations');
+    // « Give back » is in the detail of the line of the leaders moved away, among the works.
+    await page.route('**/api/v1/clusters/banc/operations/live*', (route) => route.fulfill({ json: { at: Date.now(), every_ms: 30_000, ended: 0, work: [{ kind: 'placement.leaders', job: 9001, ready: 3, not_ready: 0, from: Date.now() - HOUR }] } }));
+    await page.goto('/c/banc/operations?lu=job:9001');
     const elect = page.getByTestId('operation-launch-elect');
     await expect(elect).toHaveAttribute('aria-disabled', 'true');
     await elect.hover();
@@ -139,21 +152,20 @@ test.describe('the history and its report', () => {
     await login(page);
     await serve(page);
     await page.goto('/c/maintenance/operations?block=history&win=24h');
-    await expect(page.getByTestId('operation-gantt')).toBeVisible();
+    await expect(page.getByTestId('lanes')).toBeVisible();
     await expect(page.getByTestId('operations-view-frieze')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('button[data-testid^=operations-view-]').last()).toHaveAttribute('data-testid', 'operations-view-table');
     await page.getByTestId('operations-view-table').click();
     await expect(page).toHaveURL(/as=table/);
     await expect(page.getByTestId('operations-table')).toBeVisible();
-    await expect(page.getByTestId('operation-gantt')).toHaveCount(0);
+    await expect(page.getByTestId('lanes')).toHaveCount(0);
     await expect(page.getByTestId('operations-row')).toHaveCount(3);
     await page.getByTestId('operations-view-frieze').click();
     await expect(page).not.toHaveURL(/as=/);
     await page.getByTestId('operations-view-table').click();
-    await page.getByTestId('filter-drawer-open').click();
-    await page.getByTestId('operations-origin-moves').click();
+    await page.getByTestId('operations-origin-job').click();
     await expect(page.getByTestId('operations-row')).toHaveCount(1);
-    await expect(page.getByTestId('operations-row')).toHaveAttribute('data-origin', 'moves');
+    await expect(page.getByTestId('operations-row')).toHaveAttribute('data-origin', 'job');
   });
 
   test('a line of the table opens the report of the job on the right, and it closes', async ({ page }) => {
@@ -161,18 +173,15 @@ test.describe('the history and its report', () => {
     await login(page, 'lecteur');
     await serve(page);
     await page.goto('/c/maintenance/operations?block=history&as=table&win=24h');
-    await page.locator('[data-testid=operations-row][data-origin=moves] [data-testid=operations-row-open]').click();
+    await page.locator('[data-testid=operations-row][data-origin=job] [data-testid=operations-row-open]').click();
     await expect(page).toHaveURL(/job=7/);
     await expect(page.getByTestId('side-detail').getByTestId('operation-job-report')).toBeVisible();
-    // Rule 20: « Que faire ? » is folded while the report is open.
+    // « Que faire ? » stays at the head of the column, above the report and apart from it.
     await expect(page.getByTestId('side-todo').getByTestId('operation-job-report')).toHaveCount(0);
-    await expect(page.getByTestId('side-todo').getByRole('button').first()).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.getByTestId('operation-reader')).toHaveCount(0);
+    await expect(page.getByTestId('side-todo').getByTestId('operation-reader')).toBeVisible();
     await page.getByTestId('operation-bilan-close').click();
     await expect(page).not.toHaveURL(/job=/);
-    // The report closed, « Que faire ? » is the one open.
-    await expect(page.getByTestId('side-todo').getByRole('button').first()).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByTestId('operation-reader')).toBeVisible();
+    await expect(page.getByTestId('side-todo').getByTestId('operation-reader')).toBeVisible();
     await expect(page.getByTestId('operation-job-report')).toHaveCount(0);
   });
 
@@ -180,9 +189,7 @@ test.describe('the history and its report', () => {
     await login(page);
     await serve(page);
     await page.goto('/c/maintenance/operations?block=history&job=7&win=24h');
-    await expect(page.getByTestId('side-detail').getByTestId('operation-job-report')).toBeVisible();
-    await expect(page.getByTestId('operation-gantt')).toBeVisible();
-    await page.getByTestId('operation-job-report-open').click();
+    await expect(page.getByTestId('lanes')).toBeVisible();
     await expect(page.getByTestId('side-detail').getByTestId('operation-job-report')).toBeVisible();
   });
 
@@ -190,14 +197,19 @@ test.describe('the history and its report', () => {
     await login(page);
     await serve(page);
     await page.goto(`/c/maintenance/operations?block=history&seen=${seen.from}&win=24h`);
+    await expect(page.getByTestId('side-detail').getByTestId('operations-past-detail')).toHaveAttribute('data-id', `seen:${seen.from}`);
+    await expect(page.getByTestId('lanes')).toBeVisible();
     await expect(page.getByTestId('side-detail').getByTestId('operation-seen-report')).toBeVisible();
-    await expect(page.getByTestId('operation-gantt')).toBeVisible();
     await page.getByTestId('operation-bilan-close').click();
     await expect(page).not.toHaveURL(/seen=/);
     await expect(page.getByTestId('operation-seen-report')).toHaveCount(0);
-    await page.getByTestId('operation-seen').click();
+    // Its bar in the lane of the operations (the thin lane of the brokers names it too).
+    await page.locator(`[data-testid=lane-mark][data-id="seen:${seen.from}"][aria-label^="Redémarrage"]`).click();
     await expect(page).toHaveURL(/seen=/);
     await expect(page.getByTestId('side-detail').getByTestId('operation-seen-restart')).toHaveAttribute('data-broker', '4');
+    // A tap in the empty of the drawing lets the choice go.
+    await page.getByTestId('operation-frieze').getByTestId('lane-row').first().locator('text').first().click();
+    await expect(page).not.toHaveURL(/seen=/);
   });
 });
 
@@ -229,7 +241,7 @@ test.describe('state and « Que faire ? »', () => {
     await login(page);
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({}) }));
     await page.goto(`/c/maintenance/operations?at=${Date.now() - HOUR}`);
-    await expect(page.getByTestId('operations-indicators')).toBeVisible();
+    await expect(page.getByTestId('operations-live-past')).toBeVisible();
     await expect(page.getByTestId('operation-declare')).toHaveAttribute('aria-disabled', 'true');
     await page.getByTestId('operation-declare').hover();
     await expect(page.locator('#tip-bubble')).toContainText('revenez à Maintenant');
@@ -246,6 +258,8 @@ test.describe('state and « Que faire ? »', () => {
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({ operations: [op] }) }));
     await page.route('**/api/v1/clusters/maintenance/operations/92*', (route) => route.fulfill({ json: { operation: op, state: 'ended', defs: [{ id: 'kafka-a1', kind: 'machine', brokers: [1, 2], rack: 'dc-a' }], units: report.units, report } }));
     await page.goto(`/c/maintenance/operations?block=history&op=92&at=${t0 - HOUR}`);
+    // The column of History says the lines of the operation first; the report is unfolded on demand.
+    await page.getByTestId('operations-past-full').click();
     const elect = page.getByTestId('operation-elect');
     await expect(elect).toBeVisible();
     await expect(elect).toBeDisabled();
@@ -262,20 +276,20 @@ test.describe('critères de l’écran', () => {
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({}) }));
     await page.goto('/c/maintenance/operations');
     await expect(page.getByTestId('action-bar')).toBeVisible();
-    await expect(page.getByTestId('operations-indicators')).toBeVisible();
+    await expect(page.getByTestId('operations-live-card')).toBeVisible();
   };
 
-  test('four panes, in the order of the table', async ({ page }) => {
+  test('two panes and the way to the versions, in the order of the table', async ({ page }) => {
     await open(page);
     const ids = await page.locator('[data-testid^="operations-block-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-    expect(ids).toEqual(['operations-block-follow', 'operations-block-declared', 'operations-block-history', 'operations-block-versions']);
+    expect(ids).toEqual(['operations-block-follow', 'operations-block-history', 'operations-block-versions']);
   });
 
   test('1440 x 900: the bar is wholly in the first screen, and the content starts in it', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page);
     const bar = (await page.getByTestId('action-bar').boundingBox())!;
-    const content = (await page.getByTestId('operations-indicators').boundingBox())!;
+    const content = (await page.getByTestId('operations-live-card').boundingBox())!;
     expect(bar.y + bar.height, 'bottom of the bar').toBeLessThanOrEqual(900);
     expect(content.y, 'top of the content').toBeLessThan(900);
   });
@@ -303,14 +317,17 @@ test.describe('critères de l’écran', () => {
 test.describe('the leaders away, one place', () => {
   const away = { demotions: [{ job: 9001, state: 'done', away: [3], open: 3, ready: 3, not_ready: 0, held: 3, failed: 0, created: Date.now() - HOUR }], held: 3, away_leaders: 3, left: 0, leaders: { '3': 2 }, at: Date.now() };
 
-  test('from « Declared », the indicator leads to « In progress », where « give back » is offered; the shortcut leads to the versions', async ({ page }) => {
+  test('from « History », the tab leads to « In progress », where « give back » is offered; the shortcut leads to the versions', async ({ page }) => {
     await login(page);
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({}) }));
     await page.route('**/api/v1/clusters/maintenance/leadership-away*', (route) => route.fulfill({ json: away }));
-    await page.goto('/c/maintenance/operations?block=declared');
-    await expect(page.getByTestId('operations-indicators')).toBeVisible();
+    // The leaders moved away are a work of In progress: its line, the only one here, is chosen and the column offers to give them back.
+    const work = [{ kind: 'placement.leaders', job: 9001, brokers: [3], ready: 3, not_ready: 0 }];
+    await page.route('**/api/v1/clusters/maintenance/operations/live', (route) => route.fulfill({ json: { at: Date.now(), every_ms: 30_000, work, ended: 0 } }));
+    await page.goto('/c/maintenance/operations?block=history');
+    await expect(page.getByTestId('operation-frieze')).toBeVisible();
     await expect(page.getByTestId('leadership-away-back')).toHaveCount(0);
-    await page.getByTestId('operations-indicators').locator('a[href*="/operations"]:not([href*="block="])').first().click();
+    await page.getByTestId('operations-block-follow').click();
     await expect(page).not.toHaveURL(/block=/);
     await expect(page.getByTestId('leadership-away-back')).toHaveCount(1);
     await expect(page.getByTestId('operations-block-versions')).toHaveAttribute('href', /\/c\/maintenance\/versions/);
@@ -320,12 +337,13 @@ test.describe('the leaders away, one place', () => {
 test.describe('« Exporter l\'historique »', () => {
   const ended = { id: 33, cluster: 'maintenance', scope: { brokers: [1, 2] }, parallel: 1, author: 'admin', created: Date.now() - 9 * HOUR, kind: 'version_upgrade', unit: 'broker', start: Date.now() - 9 * HOUR, end: Date.now() - 6 * HOUR, started: Date.now() - 9 * HOUR, ended: Date.now() - 7 * HOUR, ended_by: 'person', closer: 'admin', state: 'ended', units: { checked: 2 }, reported: true };
 
-  test('the history has the button in its bar, and the file holds one row for each operation of the period, whole', async ({ page }) => {
+  test('the history has the button once, and the file holds one row for each operation of the period, whole', async ({ page }) => {
     await login(page);
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({ operations: [ended] }) }));
     await page.route(/\/api\/v1\/clusters\/maintenance\/operations\/\d+$/, (route) => route.fulfill({ json: { operation: ended, state: 'ended', defs: [], units: [] } }));
     await page.goto('/c/maintenance/operations?block=history&win=24h');
-    const button = page.getByTestId('action-bar').getByTestId('export-button');
+    // « Exporter » is once on the screen, at the foot of the column.
+    const button = page.getByTestId('export-button');
     await expect(button).toHaveCount(1);
     await button.click();
     await page.getByTestId('export-format-json').click();

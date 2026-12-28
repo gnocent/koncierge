@@ -3,13 +3,15 @@
   // to dark by its level between the minimum and the maximum of the window (never a flat colour); an hour with no measure is hatched; the row
   // of today stops at the current hour. Under the grid, the legend from the minimum to the maximum. The layout is dashboardCalendar.ts.
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
-  import { LEVELS, layoutCalendar, type CalendarCell } from '../../lib/dashboardCalendar';
+  import { LEVELS, layoutCalendar, serverClock, type CalendarCell } from '../../lib/dashboardCalendar';
   import { chartUnit } from '../../lib/dashboardChart';
   import { objectPath } from '../../lib/dashboardPage';
   import { fitMiddle } from '../../lib/fitText';
   import { bytes, duration, locale, pct, rate } from '../../lib/format';
   import { t } from '../../lib/i18n';
+  import { minutesAt } from '../../lib/localDate';
   import { hideTip, showTip } from '../../lib/tip';
+  import { andBytes } from '../../lib/volume';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
 
@@ -17,6 +19,8 @@
   let w = $state(0);
   let h = $state(0);
 
+  // Days and hours are those of the server: said when the reader's clock differs.
+  const clock = $derived(serverClock(data.calendar, minutesAt));
   const unit = $derived(chartUnit(data.calendar?.unit ?? data.unit));
   /** A value with its unit, as the curves write it. */
   function value(v: number): string {
@@ -53,7 +57,7 @@
   const href = $derived(objectPath(block.clusters[0] ?? '', object, name));
   const said = (c: CalendarCell) => {
     const date = data.calendar?.days[c.row] ?? '';
-    return `${dayLong(date)} · ${t('dashboard.calendar.hour', { h: c.hour })} · ${c.value === null ? t('dashboard.calendar.none') : value(c.value)}`;
+    return `${dayLong(date)} · ${t('dashboard.calendar.hour', { h: c.hour })} · ${c.value === null ? t('dashboard.calendar.none') : andBytes(value(c.value), c.value, data.calendar?.mean_size)}`;
   };
   const tone = (level: number) => 12 + (78 * level) / (LEVELS - 1);
   const levels = Array.from({ length: LEVELS }, (_, i) => i);
@@ -122,8 +126,16 @@
     </svg>
   {/if}
 </div>
+{#if clock && !layout.empty}
+  <p class="muted clock" data-testid="dashboard-server-clock">{t('dashboard.calendar.serverClock', { zone: clock })}</p>
+{/if}
 
 <style>
+  .clock {
+    margin: 0;
+    font-size: var(--t1);
+    text-align: right;
+  }
   .fill {
     position: relative;
     flex: 1;

@@ -32,6 +32,7 @@ func topicsOfSubject(topo *source.Topology, subject string) (names, matches []st
 	if topo == nil {
 		return nil, nil
 	}
+	subject = withoutContext(subject)
 	for _, suffix := range []string{"-key", "-value"} {
 		if topic, ok := strings.CutSuffix(subject, suffix); ok && topo.Topic(topic) != nil {
 			names, matches = append(names, topic), append(matches, matchTopicName)
@@ -57,10 +58,16 @@ type usageTopic struct {
 	Role string `json:"role,omitempty"`
 	// Rate is what is produced into it, in messages per second; absent when not known.
 	Rate *float64 `json:"rate,omitempty"`
+	// MeanSize is the mean size of its messages, in bytes; absent when not known (a compacted topic).
+	MeanSize *int64 `json:"mean_size,omitempty"`
 	// LastWrite is the date of the last message (ms); Never says that none was written.
 	LastWrite int64              `json:"last_write,omitempty"`
 	Never     bool               `json:"never,omitempty"`
 	Readers   []diag.TopicReader `json:"readers"`
+	// RetentionMs is the retention in force, -1 for no limit; absent when not read.
+	RetentionMs *int64 `json:"retention_ms,omitempty"`
+	// Compacted says that the topic is compacted and nothing is deleted by age or size.
+	Compacted bool `json:"compacted,omitempty"`
 }
 
 // usageRef is a schema that refers to the subject, or that the subject refers to.
@@ -124,11 +131,7 @@ func (h *handlers) schemaUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	out.At = latest.Topology.At
 	topics, matches := topicsOfSubject(latest.Topology, subject)
-	if len(topics) == 0 {
-		out.NoTopic = noTopicRecordName
-		if base, ok := cutRole(subject); ok && latest.Topology.Topic(base) == nil {
-			out.NoTopic = noTopicAbsent
-		}
+	if out.NoTopic = noTopicOf(latest.Topology, subject); out.NoTopic != "" {
 		api.WriteJSON(w, http.StatusOK, out)
 		return
 	}
@@ -147,8 +150,15 @@ func (h *handlers) schemaUsage(w http.ResponseWriter, r *http.Request) {
 				u.Role = "key"
 			}
 		}
-		if rate, ok := in.Rates[topic]; ok {
+		if rate, ok := in.Rates[topic]; ok && !in.RateUnknown[topic] {
 			u.Rate = &rate
+		}
+		if mean, ok := in.Means[topic]; ok {
+			u.MeanSize = &mean
+		}
+		if tp := latest.Topology.Topic(topic); tp != nil {
+			u.Compacted = compactsOnly(tp.CleanupPolicy)
+			u.RetentionMs = usageRetention(tp)
 		}
 		if lw, ok := writes[topic]; ok {
 			u.LastWrite, u.Never = lw.At, lw.Never
@@ -156,6 +166,44 @@ func (h *handlers) schemaUsage(w http.ResponseWriter, r *http.Request) {
 		out.Topics = append(out.Topics, u)
 	}
 	api.WriteJSON(w, http.StatusOK, out)
+}
+
+// noTopicOf says why no topic is tied to the name of a subject; "" when one is.
+func noTopicOf(topo *source.Topology, subject string) string {
+	if topics, _ := topicsOfSubject(topo, subject); len(topics) > 0 {
+		return ""
+	}
+	if base, ok := cutRole(withoutContext(subject)); ok && topo.Topic(base) == nil {
+		return noTopicAbsent
+	}
+	return noTopicRecordName
+}
+
+// compactsOnly says that a cleanup.policy compacts and deletes nothing by age or size.
+func compactsOnly(policy string) bool {
+	return strings.Contains(policy, "compact") && !strings.Contains(policy, "delete")
+}
+
+// usageRetention is how long a topic keeps its messages; nil when its configuration did not come, or when nothing is deleted by age.
+func usageRetention(tp *source.Topic) *int64 {
+	switch {
+	case tp.ConfigUnread || tp.Undescribable || compactsOnly(tp.CleanupPolicy):
+		return nil
+	case tp.RetentionRead || tp.RetentionMs != 0:
+		return &tp.RetentionMs
+	}
+	ms := unresolvedRetentionMs(tp)
+	return &ms
+}
+
+// withoutContext is the name of a subject without the context of the registry it is in (":.paris:orders-value").
+func withoutContext(subject string) string {
+	if rest, ok := strings.CutPrefix(subject, ":."); ok {
+		if _, name, ok := strings.Cut(rest, ":"); ok {
+			return name
+		}
+	}
+	return subject
 }
 
 // cutRole gives the name that a subject has before -key or -value.

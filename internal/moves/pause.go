@@ -2,6 +2,7 @@ package moves
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,12 +74,22 @@ func (r *Runner) detailOf(ctx context.Context, job *store.MoveJob, why string, f
 			return nil
 		}
 		d := &PauseDetail{Named: map[string]int{}}
+		var first, rest []PausePartition
 		for _, it := range all {
 			if sliceHas(it.Before, int32(n)) || sliceHas(it.After, int32(n)) {
 				d.Named[it.State]++
 				d.Total++
+				p := PausePartition{Topic: it.Topic, Partition: it.Partition}
+				// Those on their way to the broker come first: they are the ones that cannot arrive.
+				if it.State != store.ItemDone && slices.Contains(arriving(it), int32(n)) {
+					first = append(first, p)
+				} else {
+					rest = append(rest, p)
+				}
 			}
 		}
+		named := append(first, rest...)
+		d.Partitions = named[:min(len(named), PausePartitionsKept)]
 		return d
 	}
 	return nil

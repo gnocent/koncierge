@@ -222,10 +222,12 @@ func hourly(name string, t time.Time) float64 { return cycleDayNoise(name, t.Uni
 
 func init() {
 	videoPresets = map[string]func() Spec{
-		VideoPar1:      func() Spec { return videoPar1().spec() },
-		VideoAms1:      func() Spec { return videoAms1().spec() },
-		VideoStaging:   func() Spec { return videoStaging().spec() },
-		VideoAnalytics: func() Spec { return videoAnalytics().spec() },
+		VideoPar1:          func() Spec { return videoPar1().spec() },
+		VideoPar1Moving:    func() Spec { return videoPar1Moving().spec() },
+		VideoPar1Throttled: func() Spec { return videoPar1Throttled().spec() },
+		VideoAms1:          func() Spec { return videoAms1().spec() },
+		VideoStaging:       func() Spec { return videoStaging().spec() },
+		VideoAnalytics:     func() Spec { return videoAnalytics().spec() },
 	}
 }
 
@@ -280,7 +282,7 @@ func videoPar1() videoCluster {
 			Runs:              true,
 			Topics:            []TopicSpec{{Name: "__consumer_offsets", Partitions: 12, RF: 3, Compact: true, Internal: true}},
 			Groups: []GroupSpec{
-				{Name: "order-service-consumer", Topics: []string{"orders.created.v1", "orders.status-changed.v1"}, Members: 4, Hosts: 2},
+				{Name: "order-service-consumer", Topics: []string{"orders.created.v1", "orders.status-changed.v1"}, Members: 4, Hosts: 2, RackPerHost: true},
 				{Name: "order-analytics-consumer", Topics: []string{"orders.created.v1", "orders.status-changed.v1"}, Members: 2}, // the third reader of orders.* (dashboard video)
 				{Name: "payment-processor-consumer", Topics: []string{"payments.authorized.v1"}, Members: 3, Hosts: 2, Behaviour: Draining, Lag: 200},
 				{Name: "fraud-scoring-consumer", Topics: []string{"payments.authorized.v1"}, Members: 4, Hosts: 2, Behaviour: Draining, Lag: 200},

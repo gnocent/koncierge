@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +44,10 @@ type RightsTarget struct {
 	// refused the reading of it (the function schema-history of the rights).
 	SchemaTopic  string
 	SchemaDenied bool
+	// Account is the Kafka account of Koncierge ("" when the configuration does not tell it); SuperUser says whether the brokers hold it
+	// in super.users, as of the last collection (nil function or answer: not known).
+	Account   string
+	SuperUser func() *bool
 	// Ready says that the collection has a topology (so that the groups to ask about are known). nil: always. The first reading waits for it,
 	// and a reading made without it is made again when it comes.
 	Ready func() bool
@@ -242,7 +248,10 @@ func (w *Watcher) RightsFor(visible func(id string) bool) []ClusterRights {
 	out := []ClusterRights{}
 	for _, h := range w.Clusters(visible) {
 		t := targets[h.ID]
-		in := RightsInput{ID: h.ID, Name: h.Name, Sim: h.Sim, Started: !h.Lost, Actions: t.Actions, GesturesShut: !t.Actions, Cells: h.Cells, SchemaTopic: t.SchemaTopic, SchemaDenied: t.SchemaDenied}
+		in := RightsInput{ID: h.ID, Name: h.Name, Sim: h.Sim, Started: !h.Lost, Actions: t.Actions, GesturesShut: !t.Actions, Cells: h.Cells, SchemaTopic: t.SchemaTopic, SchemaDenied: t.SchemaDenied, Account: t.Account}
+		if t.SuperUser != nil {
+			in.SuperUser = t.SuperUser()
+		}
 		for _, c := range h.Cells {
 			in.Refused = append(in.Refused, c.Rights...)
 		}
@@ -297,9 +306,60 @@ type Rights struct {
 // super administrators. "Recheck now" is for them alone, and journaled.
 func RegisterRights(s *api.Server, w *Watcher) {
 	s.Handle("GET "+RightsRoute, api.Reader, func(rw http.ResponseWriter, r *http.Request) {
-		api.WriteJSON(rw, http.StatusOK, Rights{At: w.clk.Now().UnixMilli(), EverySec: int64(RightsEvery / time.Second), Clusters: w.RightsFor(rightsVisibleTo(s.User(r)))})
+		u := s.User(r)
+		api.WriteJSON(rw, http.StatusOK, w.rightsAnswer(rightsVisibleTo(u), u.Super))
 	})
 	s.Handle("POST "+RightsRefreshRoute, api.Super, w.refreshHandler(s))
+}
+
+// rightsAnswer is what the two routes of the rights give to a reader; super is true for the session of a super administrator only.
+func (w *Watcher) rightsAnswer(visible func(id string) bool, super bool) Rights {
+	return Rights{At: w.clk.Now().UnixMilli(), EverySec: int64(RightsEvery / time.Second), Clusters: w.RightsFor(visible)}.ForReader(super)
+}
+
+// ForReader adds, for the session of a super administrator, the account of Koncierge and whether it is a super user, and writes the
+// account in the lines to copy. Anyone else, and every call of a tool (the Super flag is taken off), keeps the placeholder.
+func (rs Rights) ForReader(super bool) Rights {
+	if !super {
+		return rs
+	}
+	rs.Clusters = slices.Clone(rs.Clusters)
+	for i := range rs.Clusters {
+		c := &rs.Clusters[i]
+		c.Account, c.SuperUser = c.account, c.superUser
+		if c.account == "" {
+			continue
+		}
+		named := func(lines []string) []string {
+			out := slices.Clone(lines)
+			for j := range out {
+				out[j] = strings.Replace(out[j], ACLPlaceholder, shellWord(c.account), 1)
+			}
+			return out
+		}
+		c.Copy = named(c.Copy)
+		c.Rights = slices.Clone(c.Rights)
+		for j := range c.Rights {
+			c.Rights[j].Copy = named(c.Rights[j].Copy)
+		}
+		c.Functions = slices.Clone(c.Functions)
+		for j := range c.Functions {
+			c.Functions[j].Copy = named(c.Functions[j].Copy)
+		}
+	}
+	return rs
+}
+
+// shellWord writes a principal as one word of a shell: the lines are pasted in a terminal, and the name of a certificate holds spaces,
+// "=" and "," (and may hold anything else).
+func shellWord(s string) string {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._:@/-", r)
+	}
+	if strings.IndexFunc(s, func(r rune) bool { return !plain(r) }) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // rightsVisibleTo says which clusters the page and the route of the rights show: those where the caller has a role, and all of them to a super
@@ -337,7 +397,7 @@ func (w *Watcher) refreshHandler(s *api.Server) http.HandlerFunc {
 			s.Fail(rw, r, err)
 			return
 		}
-		s.Audit(r, "koncierge.rights.refresh", body.Cluster, map[string]any{"asked": err == nil})
-		api.WriteJSON(rw, http.StatusOK, Rights{At: w.clk.Now().UnixMilli(), EverySec: int64(RightsEvery / time.Second), Clusters: w.RightsFor(func(id string) bool { return id == body.Cluster })})
+		s.Audit(r, "koncierge.rights.refresh", body.Cluster+"/", map[string]any{"asked": err == nil})
+		api.WriteJSON(rw, http.StatusOK, w.rightsAnswer(func(id string) bool { return id == body.Cluster }, s.User(r).Super))
 	}
 }

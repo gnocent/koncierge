@@ -15,7 +15,7 @@ test('a reading that is 13 minutes old greys the cards and says its hour; a fres
   await page.goto('/c/streams33/streams');
   await expect(page.getByTestId('stream-row').first()).toBeVisible({ timeout: 120000 });
   await expect(page.getByTestId('streams-state-stale')).toHaveCount(0);
-  await expect(page.getByTestId('streams-cards')).not.toHaveClass(/stale/);
+  await expect(page.locator('.view.stale')).toHaveCount(0);
 
   await page.route(/\/api\/v1\/clusters\/streams33\/streams(\?.*)?$/, async (route) => {
     const res = await route.fetch();
@@ -27,9 +27,8 @@ test('a reading that is 13 minutes old greys the cards and says its hour; a fres
   const banner = page.getByTestId('streams-state-stale');
   await expect(banner).toBeVisible({ timeout: 120000 });
   await expect(banner).toContainText(/^Relevé de \d\d:\d\d : le cluster ne répond plus depuis 1[34] min/);
-  await expect(page.getByTestId('streams-cards')).toHaveClass(/stale/);
+  await expect(page.locator('.view.stale')).toHaveCount(1);
   await expect(page.getByTestId('stream-row').first()).toBeVisible();
-  await expect(page.getByTestId('stream-open').first()).toBeVisible();
 
   await page.goto('/c/streams33/streams?as=table');
   await expect(page.getByTestId('streams-state-stale')).toBeVisible({ timeout: 60000 });

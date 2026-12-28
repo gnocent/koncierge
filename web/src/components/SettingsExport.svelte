@@ -8,6 +8,8 @@
   import FormSecret from './form/FormSecret.svelte';
   import FormToggle from './form/FormToggle.svelte';
   import SettingsFormPane from './SettingsFormPane.svelte';
+  import Default from '../pages/settings/Default.svelte';
+  import { untouched } from '../pages/settings/facts';
   import { goDuration } from '../lib/goDuration';
   import { t } from '../lib/i18n';
   import type { SettingsSection } from '../lib/settings';
@@ -94,7 +96,9 @@
   const errs = (prefix: string) => form.errorsUnder(prefix);
 </script>
 
-<SettingsFormPane {form} {info} {locked} {onchange} {onlost} {onsee}>
+{#snippet unset()}<Default section="export" />{/snippet}
+
+<SettingsFormPane {form} {info} {locked} {onchange} {onlost} {onsee} drawing={untouched(info) ? unset : undefined}>
   {#snippet fields()}
     <FormGroup title={t('settings.form.export.general')} summary={general} errors={form.errorsUnder('interval') + form.errorsUnder('max_series')} open testid="settings-group:general">
       <div class="two">

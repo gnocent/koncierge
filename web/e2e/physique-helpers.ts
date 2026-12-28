@@ -30,21 +30,6 @@ export async function tableView(page: Page, prefix: 'map' | 'moves' | 'compare' 
   return true;
 }
 
-/** Opens the screen of a broker from the map: a click on its tile, then « Ouvrir » (`broker-open`, in the menu of the card) when the click only opens the card in the column (v34); in the v33 the click already opens the screen. */
-export async function openBroker(page: Page, id: number | string): Promise<void> {
-  await page.getByTestId(`map-broker-${id}`).first().click();
-  const open = page.getByTestId('broker-open');
-  const screen = page.getByTestId('broker-to-topology');
-  // The card is drawn when one of the two is there; `broker-open` is the first entry of the group « Ouvrir » of its menu.
-  const card = page.getByTestId('broker-sheet');
-  await card.or(screen).first().waitFor({ state: 'visible' });
-  if (await card.first().isVisible()) {
-    await openMenu(card.first());
-    await open.first().click();
-  }
-  await screen.waitFor({ state: 'visible' });
-}
-
 const BROKER_TABS = ['summary', 'replicas', 'health', 'restarts', 'config', 'activity'];
 
 /** Opens a pane of the broker (`summary`, `replicas`, `health`, `restarts`, `config`, `activity`); no effect on the v33 screen, which has no panes. Returns whether the pane exists. */
@@ -95,18 +80,42 @@ export async function moveAct(page: Page, testid: string): Promise<Locator> {
   return act;
 }
 
-const JOB_BLOCKS = { items: { view: 'move-parts-view-list', block: 'move-items' }, brokers: { view: 'move-brokers-view-table', block: 'move-brokers' } } as const;
+const JOB_BLOCKS = { items: { view: 'moves-view-table', block: 'move-items' }, brokers: { view: 'move-brokers-view-table', block: 'move-brokers' } } as const;
 
 /** Opens the last view of a block of the job (`items`: the list of partitions; `brokers`: the table by broker): waits for the switch or for the block of v33, clicks the switch unless it is already pressed. Returns whether a switch was found. */
 export async function jobView(page: Page, name: 'items' | 'brokers'): Promise<boolean> {
   const { view, block } = JOB_BLOCKS[name];
   const button = page.getByTestId(view);
-  await button.or(page.getByTestId(block)).first().waitFor({ state: 'attached' });
-  if ((await button.count()) === 0) return false;
-  if (!(await isCurrent(button))) await button.click();
+  const table = page.getByTestId('moves-view-table');
+  await button.or(page.getByTestId(block)).or(table).first().waitFor({ state: 'attached' });
+  if ((await button.count()) > 0) {
+    if (!(await isCurrent(button))) await button.click();
+    return true;
+  }
+  if ((await table.count()) === 0) return false;
+  // The screen of 0.59: both blocks are in the view Table, the one by broker behind its own button.
+  if (!(await isCurrent(table))) await table.click();
+  if (name === 'brokers') {
+    const by = page.getByTestId('move-by-broker');
+    await by.waitFor();
+    if (!(await isCurrent(by))) await by.click();
+  }
   return true;
 }
 
 /** The band of six indicators (the `summary-band` of v33, or the strip `indicators`): six blocks on one line, then each `checks` entry (a block's `data-testid`, what it must contain). Returns the band. */
 export const expectIndicators = (page: Page, checks: Record<string, string | RegExp> = {}): Promise<Locator> => expectBand(page, checks);
 
+
+/** The problems of the cluster, on the map: the column shows the chosen object until « Ailleurs » is asked; the lesser ones are folded. */
+export async function problems(page: Page, kind?: string): Promise<void> {
+  const panel = page.getByTestId('issues-panel');
+  const elsewhere = page.getByTestId('board-elsewhere');
+  await expect(panel.or(elsewhere)).toBeVisible({ timeout: 30_000 });
+  if (await elsewhere.isVisible()) await elsewhere.click();
+  await expect(panel).toBeVisible();
+  if (!kind) return;
+  const issue = page.getByTestId(`issue-${kind}`);
+  await expect(issue).toBeAttached();
+  if (!(await issue.isVisible())) await page.getByTestId('issues-lesser').click();
+}

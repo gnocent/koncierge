@@ -6,7 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strings"
+	"time"
 
 	"koncierge/internal/alerts"
 	"koncierge/internal/api"
@@ -68,6 +68,8 @@ type channelSetting struct {
 		Reason     string `json:"reason"`
 		NotReached int    `json:"not_reached"`
 	} `json:"failing,omitempty"`
+	// FailingClosed counts the alerts closed in the last 24 hours whose last send on the channel failed (absent: none).
+	FailingClosed *store.ClosedFailure `json:"failing_closed,omitempty"`
 	// Days are the 7 days that end now, the oldest first: the alerts the channel notified each day, and whether a
 	// failure in progress covers it (always 7 entries).
 	Days []store.DeliveryDay `json:"days"`
@@ -77,6 +79,10 @@ type channelSetting struct {
 // the alerts of the clusters only (those that the caller asked for and may see).
 func (h *handlers) channelSettings(ctx context.Context, eng *alerts.Engine, clusters []string, super bool) ([]channelSetting, error) {
 	states, err := h.s.Store().ChannelStates(ctx, clusters)
+	if err != nil {
+		return nil, err
+	}
+	closed, err := h.s.Store().ClosedFailures(ctx, clusters, h.reg.clk.Now().Add(-24*time.Hour).UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -98,10 +104,8 @@ func (h *handlers) channelSettings(ctx context.Context, eng *alerts.Engine, clus
 		if super {
 			c.HeaderFiles, c.Template = files, tpl
 		}
-		if rest, ok := strings.CutPrefix(ch, "team:"); ok {
-			if i := strings.LastIndex(rest, ":"); i > 0 {
-				c.Team, c.Kind = rest[:i], rest[i+1:]
-			}
+		if k, team := channelParts(ch); team != "" {
+			c.Team, c.Kind = team, k
 		}
 		n, until, err := h.s.Store().CappedIn(ctx, ch, clusters)
 		if err != nil {
@@ -119,6 +123,9 @@ func (h *handlers) channelSettings(ctx context.Context, eng *alerts.Engine, clus
 				Reason     string `json:"reason"`
 				NotReached int    `json:"not_reached"`
 			}{st.FailingSince, st.Reason, st.NotReached}
+		}
+		if f, ok := closed[ch]; ok {
+			c.FailingClosed = &f
 		}
 		out = append(out, c)
 	}
@@ -152,6 +159,7 @@ func (h *handlers) channelPreview(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.s.Fail(w, r, err)
 	default:
-		api.WriteJSON(w, http.StatusOK, map[string]string{"body": out})
+		title, lines := h.reg.alerts.PreviewText(body.Type, out)
+		api.WriteJSON(w, http.StatusOK, map[string]any{"body": out, "text": map[string]any{"title": title, "lines": lines}})
 	}
 }

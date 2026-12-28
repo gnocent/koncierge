@@ -89,8 +89,11 @@ type replayOut struct {
 	// the span of the journal for a rule on events (ms).
 	From int64 `json:"from"`
 	To   int64 `json:"to"`
-	// Coarse: the rule asks for less than the 5 minutes of a slice, and was played at 5.
+	// Coarse: the rule asks for less than the 5 minutes of a slice, and was played at 5 (before FineFrom, when there is one).
 	Coarse bool `json:"coarse"`
+	// FineFrom is the date (ms) from which the rule was played by the minute, for a rule on a measure of the agents (the
+	// series of a minute are kept 72 hours); before it, at 5 minutes. Absent when the whole replay is at 5 minutes.
+	FineFrom int64 `json:"fine_from,omitempty"`
 	// Capped: the rule is about more than replayMaxObjects objects, only the closest to its threshold
 	// at the last slice were replayed.
 	Capped bool `json:"capped"`
@@ -108,19 +111,20 @@ type aloneOut struct {
 
 // withAlone replays the main condition of a rule that has added ones on the same points, and keeps the count: "1 time
 // instead of 9". A rule without added conditions has none.
-func withAlone(out replayOut, r *rules.Rule, points map[string][]rules.Point) replayOut {
+func withAlone(out replayOut, r *rules.Rule, points map[string][]rules.Point, pace time.Duration) replayOut {
 	if len(r.And) == 0 {
 		return out
 	}
 	alone := *r
 	alone.And = nil
-	rep := rules.Replay(&alone, points)
+	rep := rules.ReplayAt(&alone, points, pace)
 	out.Alone = &aloneOut{Count: rep.Count, TotalMs: rep.Total}
 	return out
 }
 
 // topOut is the curve of the most affected object of a replay: what it measured at each slice of 5 minutes, in the unit of
-// the rule (the variation in % for a relative rule), and when it was in the problem. At most 4,320 points over 15 days.
+// the rule (the variation in % for a relative rule), and when it was in the problem. At most 4,320 points over 15 days, or 7,800 with
+// a point a minute over the last 72 hours for a rule on a measure of the agents.
 type topOut struct {
 	Object string `json:"object"`
 	Unit   string `json:"unit"`
@@ -425,6 +429,7 @@ func (c *Cluster) replayThreshold(ctx context.Context, r *rules.Rule, now time.T
 	backSlots := int(back / step)
 
 	out := replayOut{State: replayOK, Coarse: r.For < rules.ReplayStep}
+	fine := replaysByTheMinute(r, spec)
 	// Past 500 objects, the ones that are closest to crossing at the last slice.
 	if len(objects) > replayMaxObjects {
 		kept, err := c.replayClosest(ctx, r, spec, objects, last, step, back)
@@ -432,6 +437,13 @@ func (c *Cluster) replayThreshold(ctx context.Context, r *rules.Rule, now time.T
 			return out, false, err
 		}
 		objects, out.Capped = kept, true
+	}
+	// The measures of the agents are a minute apart over the last 72 hours: the minutes are played, as the live rule
+	// reads them, and the 5 minutes before are what is left to the older ones.
+	var fineFirst int64
+	if fine {
+		fineFirst = max((now.Unix()-int64(c.coarseSpan().Seconds()))/step*step, first)
+		last = min(last, fineFirst-step)
 	}
 
 	// What is read: from the oldest reference to the last slice, with the slice before the first for a rate.
@@ -474,7 +486,81 @@ func (c *Cluster) replayThreshold(ctx context.Context, r *rules.Rule, now time.T
 	if err := c.joinReplayAdded(ctx, r, src, points, readFirst, last, step); err != nil {
 		return out, false, err
 	}
-	return replayResult(withAlone(out, r, points), rules.Replay(r, points), r), true, nil
+	if fine {
+		if err := c.addMinutes(ctx, r, spec, src, objects, points, fineFirst, now.Unix()/fineStep*fineStep-fineStep); err != nil {
+			return out, false, err
+		}
+		out.FineFrom = fineFirst * 1000
+		pace := time.Duration(fineStep) * time.Second
+		return replayResult(withAlone(out, r, points, pace), rules.ReplayAt(r, points, pace), r), true, nil
+	}
+	return replayResult(withAlone(out, r, points, rules.ReplayStep), rules.Replay(r, points), r), true, nil
+}
+
+// fineStep is the step of the series of the agents kept for retention.coarse, in seconds.
+const fineStep = int64(collector.StepCoarse)
+
+// replaysByTheMinute says that a rule is played at a minute: it reads a measure of an agent, as itself and with no
+// reference and no rate, and so for each of its added conditions (the other series are kept at 5 minutes).
+func replaysByTheMinute(r *rules.Rule, spec relSeries) bool {
+	if !(spec.kind == collector.KindBrokerMetric || spec.kind == collector.KindHostMetric) || spec.rate || r.Relative() {
+		return false
+	}
+	for _, cr := range andRules(r) {
+		cs, ok := replaySpec(cr)
+		if !ok || !(cs.kind == collector.KindBrokerMetric || cs.kind == collector.KindHostMetric) || cs.rate || cr.Relative() {
+			return false
+		}
+	}
+	return true
+}
+
+// coarseSpan is how long the series of a minute are kept.
+func (c *Cluster) coarseSpan() time.Duration {
+	if span := c.Cfg.Retention.Coarse; span > 0 {
+		return span
+	}
+	return 72 * time.Hour
+}
+
+// addMinutes adds to the points of a replay the minutes from fineFirst to last, read in the series of a minute (and
+// those of the added conditions); the points of the slices of 5 minutes already read each stand for their five minutes,
+// held, the way the replay at 5 minutes holds them.
+func (c *Cluster) addMinutes(ctx context.Context, r *rules.Rule, spec relSeries, src *ruleSources, objects []relObject, points map[string][]rules.Point, fineFirst, last int64) error {
+	var slots []int64
+	for t := fineFirst; t <= last; t += fineStep {
+		slots = append(slots, t)
+	}
+	minutes := make(map[string][]rules.Point, len(objects))
+	for lo := 0; lo < len(objects); lo += replayBatch {
+		chunk := objects[lo:min(lo+replayBatch, len(objects))]
+		keys := make([]string, len(chunk))
+		for i, o := range chunk {
+			keys[i] = o.key
+		}
+		rows, err := c.coll.SlotValuesAt(ctx, spec.kind, keys, collector.StepCoarse, slots)
+		if err != nil {
+			return err
+		}
+		for _, o := range chunk {
+			if row := rows[o.key]; row != nil {
+				minutes[o.object] = replayPoints(r, spec, row, nil, 0, 0, fineFirst, fineStep)
+			}
+		}
+	}
+	if err := c.joinReplayAdded(ctx, r, src, minutes, fineFirst, last, fineStep); err != nil {
+		return err
+	}
+	for _, pts := range points {
+		for i := range pts {
+			// To the first minute read, never over it: a minute with no measure stays without one.
+			pts[i].Hold = min(rules.ReplayStep.Milliseconds(), max(fineFirst*1000-pts[i].At, 0)) / (fineStep * 1000)
+		}
+	}
+	for name, pts := range minutes {
+		points[name] = append(points[name], pts...)
+	}
+	return nil
 }
 
 // replayPoints turns the measures of a series (a slice each, from readFirst) into the points of the

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"hash/fnv"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -19,7 +20,7 @@ import (
 )
 
 // The curves of the nodes of a flow, drawn in each of them on the period of the band (lot 3 of v28): what a topic or a family
-// produces, what a group or a member reads, what a broker takes in and gives, the lag of the readers. Each is cut into the columns
+// produces, what a group or a member reads, what a broker takes in and gives, the lag of the readers and the age of what a group has left. Each is cut into the columns
 // of the period, the rate as the mean of its slots, the lag as the highest. A curve adds up series (diag.NodeSeries) and a flow reads
 // them in one request, so what a request may read is bounded: past the bounds a node has a curve of its busiest series only, or none.
 const (
@@ -54,6 +55,8 @@ type FlowCurve struct {
 	Cells   []*float64    `json:"cells,omitempty"`
 	Na      string        `json:"na,omitempty"`
 	Partial *CurvePartial `json:"partial,omitempty"`
+	// Topic names, on a curve of age, the one topic that it is of; absent, it is of the whole group.
+	Topic string `json:"topic,omitempty"`
 }
 
 // CurvePartial says that a curve adds up N of the Of series of its node, the busiest.
@@ -69,6 +72,8 @@ type flowCurves struct {
 	Produced map[string]FlowCurve
 	Read     map[string]FlowCurve
 	Lag      map[string]FlowCurve
+	// Behind is, for a group node, the age of its oldest unread message, in seconds: the highest of each column.
+	Behind map[string]FlowCurve
 	// Intake is what the topics of the pairs of a group, or a family of groups, produce, set against what is read: the same pairs
 	// as its Read curve. It is read after every other curve, in the room they leave, and a node that has no room for it has none
 	// (Na capped) rather than the curve of some of the pairs only.
@@ -83,13 +88,14 @@ type seriesWindow struct {
 
 // curveReq is one curve to draw: the series it adds up, and what is added of them while they are read.
 type curveReq struct {
-	id, which string // which: produced, read, lag or intake
+	id, which string // which: produced, read, lag, behind or intake
 	kind      string
 	step      int32
 	counter   bool // a cumulated count, read as a rate
 	highest   bool // the highest of the slots of a column, the mean otherwise
 	parts     []diag.SeriesPart
 	of        int
+	topic     string // FlowCurve.Topic
 	slot      int64
 	sum       []float64
 	present   []int32 // the series that have a measure in the slot
@@ -151,13 +157,14 @@ func (c *Cluster) flowSeries(ctx context.Context, f diag.Flow, w seriesWindow) (
 		return nil, nil
 	}
 	nodes := f.Series()
-	out := &flowCurves{From: w.from, Step: float64(w.to-w.from) / float64(w.cols), Produced: map[string]FlowCurve{}, Read: map[string]FlowCurve{}, Lag: map[string]FlowCurve{}, Intake: map[string]FlowCurve{}}
-	mine := map[string]map[string]FlowCurve{"produced": out.Produced, "read": out.Read, "lag": out.Lag, "intake": out.Intake}
+	out := &flowCurves{From: w.from, Step: float64(w.to-w.from) / float64(w.cols), Produced: map[string]FlowCurve{}, Read: map[string]FlowCurve{}, Lag: map[string]FlowCurve{}, Behind: map[string]FlowCurve{}, Intake: map[string]FlowCurve{}}
+	mine := map[string]map[string]FlowCurve{"produced": out.Produced, "read": out.Read, "lag": out.Lag, "behind": out.Behind, "intake": out.Intake}
 	var reqs []*curveReq
+	old := w.to-w.from > int64(72*time.Hour/time.Second)
 	for id, ns := range nodes {
 		if len(ns.Produced) > 0 {
 			switch {
-			case ns.Partition && w.to-w.from > int64(72*time.Hour/time.Second):
+			case ns.Partition && old:
 				mine["produced"][id] = FlowCurve{Na: curveOld}
 			case ns.Partition:
 				reqs = append(reqs, &curveReq{id: id, which: "produced", kind: collector.KindEnd, step: collector.StepCoarse, counter: true, parts: ns.Produced})
@@ -184,8 +191,9 @@ func (c *Cluster) flowSeries(ctx context.Context, f diag.Flow, w seriesWindow) (
 		return a.which < b.which
 	})
 	taken := map[string]bool{}
-	var kept []*curveReq
 	bound := flowSeriesBound(w)
+	// The curves of age first, one series each: the others, hundreds of series a group, would leave them none.
+	kept := behindReqs(nodes, taken, bound, mine["behind"])
 	for _, r := range reqs {
 		r.of = len(r.parts)
 		// The busiest series that fit: what is shared with a curve already taken costs nothing, the rest is counted against the room.
@@ -213,7 +221,12 @@ func (c *Cluster) flowSeries(ctx context.Context, f diag.Flow, w seriesWindow) (
 		kept = append(kept, r)
 	}
 	kept = append(kept, c.intakeReqs(nodes, kept, taken, bound, mine["intake"])...)
-	key := curvesKey(w, kept, mine["produced"], mine["intake"])
+	members := memberCurves(nodes, old, mine["read"], mine["lag"])
+	drawn := slices.Clone(kept)
+	for _, m := range members {
+		drawn = append(drawn, m.read, m.lag)
+	}
+	key := curvesKey(w, drawn, mine["produced"], mine["intake"], mine["read"], mine["lag"], mine["behind"])
 	if got := c.curves.get(key); got != nil {
 		return got, nil
 	}
@@ -221,8 +234,11 @@ func (c *Cluster) flowSeries(ctx context.Context, f diag.Flow, w seriesWindow) (
 	if err := c.readCurves(ctx, kept, w); err != nil {
 		return nil, err
 	}
-	for _, r := range kept {
-		cur := FlowCurve{Cells: r.cells(w)}
+	if err := c.readMemberCurves(ctx, members, w); err != nil {
+		return nil, err
+	}
+	for _, r := range drawn {
+		cur := FlowCurve{Cells: r.cells(w), Topic: r.topic}
 		if len(r.parts) < r.of {
 			cur.Partial = &CurvePartial{N: len(r.parts), Of: r.of}
 		}
@@ -235,11 +251,141 @@ func (c *Cluster) flowSeries(ctx context.Context, f diag.Flow, w seriesWindow) (
 	return out, nil
 }
 
-// windowRead says that the collection has read a window to its end. A cluster that replays its past (sim_replay) is asked for windows that
+// behindReqs are the curves of the age of the groups (diag.NodeSeries.Behind), one series each: that of the group, or of
+// its pair with the topic zoomed. A group that does not fit has none (Na capped).
+func behindReqs(nodes map[string]diag.NodeSeries, taken map[string]bool, bound int, na map[string]FlowCurve) []*curveReq {
+	var out []*curveReq
+	for _, id := range slices.Sorted(maps.Keys(nodes)) {
+		name, topic := nodes[id].Behind, nodes[id].BehindTopic
+		if name == "" {
+			continue
+		}
+		kind, key := collector.KindGroupBehind, name
+		if topic != "" {
+			kind, key = collector.KindGroupPairBehind, name+"|"+topic
+		}
+		if len(taken) >= bound {
+			na[id] = FlowCurve{Na: curveCapped, Topic: topic}
+			continue
+		}
+		taken[kind+"\x00"+key] = true
+		out = append(out, &curveReq{id: id, which: "behind", kind: kind, step: collector.StepAgg, highest: true, parts: []diag.SeriesPart{{Key: key, Weight: 1}}, of: 1, topic: topic})
+	}
+	return out
+}
+
+// memberCurve is the two curves of a member, what it reads and its lag, and the partitions they add up.
+type memberCurve struct {
+	read, lag *curveReq
+	held      []diag.HeldSeries
+}
+
+// memberCurves are the curves of the members: each the sum of the series of the partitions it holds. A request reads heatMaxRead
+// partitions at most, the members that hold the fewest first; one that does not fit has no curve (na capped) rather than that of
+// some of its partitions. Nor has any member over a window longer than the series of the partitions are kept (old).
+func memberCurves(nodes map[string]diag.NodeSeries, old bool, read, lag map[string]FlowCurve) []memberCurve {
+	ids := make([]string, 0, len(nodes))
+	for id, ns := range nodes {
+		if len(ns.Held) > 0 {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(nodes[a].Held), len(nodes[b].Held)), cmp.Compare(a, b))
+	})
+	var out []memberCurve
+	room := heatMaxRead
+	for _, id := range ids {
+		held := nodes[id].Held
+		if old {
+			read[id], lag[id] = FlowCurve{Na: curveOld}, FlowCurve{Na: curveOld}
+			continue
+		}
+		if len(held) > room {
+			read[id], lag[id] = FlowCurve{Na: curveCapped}, FlowCurve{Na: curveCapped}
+			continue
+		}
+		room -= len(held)
+		parts := make([]diag.SeriesPart, len(held))
+		for i, h := range held {
+			parts[i] = diag.SeriesPart{Key: h.Commit, Weight: 1}
+		}
+		out = append(out, memberCurve{
+			read: &curveReq{id: id, which: "read", parts: parts, of: len(parts)},
+			lag:  &curveReq{id: id, which: "lag", parts: parts, of: len(parts), highest: true},
+			held: held,
+		})
+	}
+	return out
+}
+
+// readMemberCurves reads the series of the partitions of all the members at once and adds them into the slots of their curves: the
+// rate of the position for what is read, the end less the position, never under 0, for the lag.
+func (c *Cluster) readMemberCurves(ctx context.Context, members []memberCurve, w seriesWindow) error {
+	var ends, commits []string
+	for _, m := range members {
+		for _, h := range m.held {
+			ends, commits = append(ends, h.End), append(commits, h.Commit)
+		}
+	}
+	if len(commits) == 0 {
+		return nil
+	}
+	step := collector.StepCoarse
+	// A rate rests on the point before it: the window is read from one step earlier.
+	first := w.from - int64(step)
+	got, err := seriesByKind(ctx, c, []string{collector.KindEnd, collector.KindCommit}, [][]string{ends, commits}, step, first, w.to)
+	if err != nil {
+		return err
+	}
+	for _, m := range members {
+		for _, r := range []*curveReq{m.read, m.lag} {
+			r.slot = int64(step)
+			n := int((w.to-w.from)/r.slot) + 2
+			r.sum, r.present, r.starts = make([]float64, n), make([]int32, n), make([]int32, n)
+		}
+		for _, h := range m.held {
+			commit := got[1][h.Commit]
+			var prev series.Point
+			read, late := false, false // the partition is already counted among those that exist
+			points := commit.Points(first, w.to)
+			tolerated := noHole(points, int64(step))
+			for i, p := range points {
+				if i > 0 && p.V >= prev.V && p.T >= w.from && p.T-prev.T <= tolerated {
+					m.read.add(int((p.T-w.from)/m.read.slot), float64(p.V-prev.V)/float64(p.T-prev.T), &read)
+				}
+				prev = p
+			}
+			end := got[0][h.End]
+			for _, p := range end.Points(w.from, w.to) {
+				if at, ok := commit.At(p.T); ok {
+					m.lag.add(int((p.T-w.from)/m.lag.slot), float64(max(p.V-at, 0)), &late)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// add counts the measure of a series in a slot; seen says that the series already has one in an earlier slot.
+func (r *curveReq) add(slot int, v float64, seen *bool) {
+	r.sum[slot] += v
+	r.present[slot]++
+	if !*seen {
+		*seen = true
+		r.starts[slot]++
+	}
+}
+
+// windowRead says that the collection has read a window to its end. It has not when the window ends at a date still to come (a link made
+// ahead, the clock of a browser that is ahead). A cluster that replays its past (sim_replay) is asked for windows that
 // end at the date of the reader, ahead of its own: what it has of them is a part, which must not be served again once the rest is there.
 // The other clusters read at the date of the reader, and their windows end at a finished slot: at worst a reading in flight or a clock
 // ahead leaves the last column out for the 5 minutes the key lives.
 func (c *Cluster) windowRead(w seriesWindow) bool {
+	if w.to > c.clk.Now().Unix() {
+		return false
+	}
 	if _, replays := c.clk.(*clock.Scaled); !replays {
 		return true
 	}
@@ -318,7 +464,7 @@ func (c *Cluster) intakeReqs(nodes map[string]diag.NodeSeries, kept []*curveReq,
 
 // hasValue says whether any curve has a measure.
 func (o *flowCurves) hasValue() bool {
-	for _, m := range []map[string]FlowCurve{o.Produced, o.Read, o.Lag, o.Intake} {
+	for _, m := range []map[string]FlowCurve{o.Produced, o.Read, o.Lag, o.Behind, o.Intake} {
 		for _, c := range m {
 			for _, v := range c.Cells {
 				if v != nil {

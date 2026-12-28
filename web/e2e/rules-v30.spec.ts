@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
-import { replayTable, rulesTable } from './exploitation-helpers';
-import { bestScale, checkRule, durationText, formToRule, parseDuration, ruleToForm, scaledText, scalesOf, specOfApi, startFromGroup, startFromModel, thresholdFromDelay, unscaledText, writtenText, MODELS } from '../src/lib/ruleEdit';
+import { replayTable } from './exploitation-helpers';
+import { bestScale, checkRule, durationText, formToRule, parseDuration, ruleToForm, scaledText, scalesOf, specOfApi, startFromGroup, startFromModel, unscaledText, writtenText, MODELS } from '../src/lib/ruleEdit';
 import { alertStart } from '../src/lib/ruleLines';
 import type { ClusterRule, RuleCatalog } from '../src/lib/api';
 
@@ -23,6 +23,25 @@ async function restore(page: Page, before: { text: string }) {
 const savedVersions = async (page: Page): Promise<number> => (await (await page.request.get('/api/v1/settings')).json()).saved;
 const shippedOf = async (page: Page, cluster: string, kind: string) =>
   ((await (await page.request.get(`/api/v1/clusters/${cluster}/rules`)).json()).shipped as { kind: string; off_in: string[]; active: boolean }[]).find((r) => r.kind === kind)!;
+
+// A shipped rule is a square of its family: the square opens the family on the right, its line there opens the rule.
+async function openShipped(page: Page, kind: string) {
+  await page.locator(`[data-testid="rules-square"][data-kind="${kind}"]`).click();
+  await page.locator(`[data-testid="rules-family-rule"][data-kind="${kind}"] button`).click();
+  await expect(page.getByTestId('rules-detail')).toBeVisible();
+}
+/** Opens the settings of a shipped rule, under its detail. */
+async function tuneShipped(page: Page, kind: string) {
+  await openShipped(page, kind);
+  await page.getByTestId('rules-detail-tune').click();
+}
+// A rule of the cluster is a line: the ones past the first are folded.
+async function openRule(page: Page, name: string) {
+  const line = page.locator(`[data-testid="rules-lane"][data-id="rule:${name}"]`);
+  await page.getByTestId('rules-lane').first().waitFor();
+  if (!(await line.count())) await page.getByTestId('rules-more-mine').click();
+  await line.locator('[role="button"]').click();
+}
 
 test.describe('aller-retour', () => {
   test('every rule of serve.sh comes back the same from the form', async ({ page }) => {
@@ -113,10 +132,9 @@ test.describe('aller-retour', () => {
   });
 
   test('the starts give a form to complete, and the text says what will be written', async () => {
-    const g = startFromGroup('click.stream', 125);
-    // One and a half times the highest delay of the last 24 hours (125 s), rounded up to 5 minutes.
-    expect(g).toMatchObject({ metric: 'group.lag_seconds', value: '300', match: '^click\\.stream$', forText: '10m' });
-    expect([undefined, 0, 125, 200, 1000, 7000].map(thresholdFromDelay)).toEqual([300, 300, 300, 300, 1500, 10500]);
+    const g = startFromGroup('click.stream');
+    // 15 minutes of delay during 10 minutes, whatever the delay of the group.
+    expect(g).toMatchObject({ metric: 'group.lag_seconds', value: '900', match: '^click\\.stream$', forText: '10m' });
     for (const m of MODELS) {
       const f = startFromModel(m);
       expect(f.name).toMatch(/^[a-z0-9-]+$/);
@@ -132,51 +150,60 @@ test.describe('livrés', () => {
   test('the zone of the shipped problems says where each is followed, here ringed, and folds the quiet ones', async ({ page }) => {
     await login(page, 'supa');
     const view = await (await page.request.get('/api/v1/clusters/banc/rules')).json();
-    // 59 problems (46, the 2 of B3b and the 3 of E3b, future_timestamp of C3b, the 3 of E4, eager_rebalances of R34 B21, group_member_lagging of the 0.54) and, since the v31 (lot D2b), the 4 shipped thresholds (3, and broker_restarts of A2b) that the route lists with them.
-    expect(view.shipped).toHaveLength(63);
+    // 60 problems (46, the 2 of B3b and the 3 of E3b, future_timestamp of C3b, the 3 of E4, eager_rebalances of R34 B21, group_member_lagging of the 0.54, group_late) and, since the v31 (lot D2b), the 4 shipped thresholds (3, and broker_restarts of A2b) that the route lists with them.
+    expect(view.shipped).toHaveLength(64);
     expect(view.environment).toBe('production');
     await page.goto('/c/banc/alerts?view=rules');
-    const zone = page.getByTestId('shipped-section');
-    await expect(zone.locator('h2')).toHaveText('Règles livrées');
-    // The strip counts the problems: active here, left out by alerts.exclude, cut.
+    const squares = page.getByTestId('rules-square');
+    await expect(page.getByTestId('rules-families').locator('h3')).toHaveText('Les 64 livrées');
+    // The figures count the problems: all of them, and those that do not alert here, left out by alerts.exclude or cut.
     const active = view.shipped.filter((r: { active: boolean }) => r.active).length;
-    const excluded = view.shipped.filter((r: { excluded: boolean }) => r.excluded).length;
-    await expect(page.getByTestId('rules-strip-shipped')).toContainText('63');
-    await expect(page.getByTestId('rules-strip-shipped')).toContainText(`${active} actifs ici · ${excluded} n’alertent pas (Réglages) · ${63 - active - excluded} coupés`);
-    // Folded: the cards that say something; all of them, once opened.
-    const shown = await zone.getByTestId('shipped-rule').count();
-    expect(shown).toBeGreaterThan(0);
-    expect(shown).toBeLessThan(63);
-    await zone.getByTestId('shipped-more').click();
-    await expect(zone.getByTestId('shipped-rule')).toHaveCount(63);
-    // The group emptied is shipped cut everywhere; the environment of the cluster is ringed on a card that is followed.
-    const emptied = zone.locator('[data-testid="shipped-rule"][data-kind="group_emptied"]');
-    await expect(emptied).toHaveAttribute('data-active', 'false');
-    await expect(emptied.getByTestId('shipped-note')).toHaveText('coupé par défaut');
-    await expect(emptied).toContainText('livré coupé partout : à activer par environnement');
-    // Updating without any setting: it is not made, so it is not on the overview of the cluster; the card says why it is shipped cut.
-    await expect(emptied).toContainText('sonne donc à chaque fin de traitement par lots');
+    await expect(page.getByTestId('rules-top-shipped')).toContainText('64 livrées');
+    await expect(page.getByTestId('rules-top-muted')).toContainText(`${64 - active} n’alertent pas`);
+    // The lines keep the shipped rules that ring; the families hold all of them.
+    await expect(squares).toHaveCount(64);
+    await expect(page.locator('[data-testid="rules-square"][data-tone="off"], [data-testid="rules-square"][data-tone="hot"]')).toHaveCount(64 - active);
+    expect(await page.locator('[data-testid="rules-lane"][data-id^="shipped:"]').count()).toBeLessThan(64);
+    // Each family says how many of its rules alerts.exclude leaves out.
+    const excluded = (view.shipped as { kind: string; family: string; excluded: boolean }[]).filter((r) => r.excluded);
+    expect(excluded.length).toBeGreaterThan(0);
+    for (const family of new Set(excluded.map((r) => r.family))) {
+      await page.locator(`[data-testid="rules-family"][data-id="${family}"]`).click();
+      const n = excluded.filter((r) => r.family === family).length;
+      await expect(page.getByTestId('rules-family-detail')).toContainText(`${n} écartée${n > 1 ? 's' : ''} au démarrage`);
+    }
+    // The group emptied is shipped cut everywhere.
+    await openShipped(page, 'group_emptied');
+    const detail = page.getByTestId('rules-detail');
+    await expect(detail).toContainText('n’alerte pas');
+    await expect(detail.locator('[data-env]')).toHaveCount(7);
+    await expect(detail.locator('[data-env][data-on="true"]')).toHaveCount(0);
+    await expect(detail).toContainText('c’est pourquoi il est livré coupé, à activer là où aucun consumer group ne tourne par lots');
+    // Updating without any setting: it is not made, so it is not on the overview of the cluster; the detail says why it is shipped cut.
+    await expect(detail).toContainText('sonne donc à chaque fin de traitement par lots');
     const overview = await (await page.request.get('/api/v1/clusters/banc/issues')).json();
     expect((overview.items as { kind: string }[]).some((i) => i.kind === 'group_emptied')).toBe(false);
-    const lost = zone.locator('[data-testid="shipped-rule"][data-kind="broker_lost"]');
-    await expect(lost.locator('[data-env="production"]')).toHaveAttribute('title', /l’environnement de ce cluster/);
-    await expect(lost.locator('[data-env="development"]')).toHaveAttribute('data-on', 'true');
+    // The environment of the cluster is ringed on a rule that is followed.
+    await openShipped(page, 'broker_lost');
+    await expect(detail.locator('[data-env="production"]')).toHaveAttribute('title', /l’environnement de ce cluster/);
+    await expect(detail.locator('[data-env="development"]')).toHaveAttribute('data-on', 'true');
     // What alerts.exclude leaves out says so and sends to the settings.
-    const out = zone.locator('[data-testid="shipped-rule"][data-excluded="true"]').first();
-    await expect(out.getByTestId('shipped-note')).toHaveText('n’alerte pas');
-    await expect(out.getByTestId('shipped-settings')).toHaveAttribute('href', /\/settings\?section=alerts/);
+    await openShipped(page, excluded[0].kind);
+    await expect(detail).toContainText('Écartée des alertes au démarrage.');
+    await expect(detail.getByRole('link', { name: 'Réglages des alertes' })).toHaveAttribute('href', /\/settings\?section=alerts/);
     // Three problems cannot be cut.
-    await expect(zone.locator('[data-testid="shipped-rule"][data-kind="collection_failed"]').getByTestId('shipped-note')).toHaveText('ne se coupe pas');
+    await tuneShipped(page, 'collection_failed');
+    await expect(page.getByTestId('shipped-fixed')).toContainText('ne se coupe pas');
   });
 
   test('a reader sees the zone too, and on a cluster of development the environment ringed is that one', async ({ page }) => {
     await login(page, 'lecteur');
     await page.goto('/c/demo/alerts?view=rules');
-    const zone = page.getByTestId('shipped-section');
-    await expect(zone).toBeVisible();
-    await zone.getByTestId('shipped-more').click();
-    await expect(zone.locator('[data-testid="shipped-rule"][data-kind="broker_lost"] [data-env="development"]')).toHaveAttribute('title', /l’environnement de ce cluster/);
-    await expect(zone.locator('[data-testid="shipped-rule"][data-kind="broker_lost"] [data-env="production"]')).not.toHaveAttribute('title', /l’environnement de ce cluster/);
+    await expect(page.getByTestId('rules-families')).toBeVisible();
+    await openShipped(page, 'broker_lost');
+    const detail = page.getByTestId('rules-detail');
+    await expect(detail.locator('[data-env="development"]')).toHaveAttribute('title', /l’environnement de ce cluster/);
+    await expect(detail.locator('[data-env="production"]')).not.toHaveAttribute('title', /l’environnement de ce cluster/);
   });
 });
 
@@ -190,9 +217,7 @@ test.describe('livré réglé', () => {
     try {
       expect((await shippedOf(page, 'demo', 'retention_risk')).active).toBe(true);
       await page.goto('/c/banc/alerts?view=rules');
-      const zone = page.getByTestId('shipped-section');
-      await zone.getByTestId('shipped-more').click();
-      await zone.locator('[data-testid="shipped-rule"][data-kind="retention_risk"]').click();
+      await tuneShipped(page, 'retention_risk');
       const panel = page.getByTestId('shipped-panel');
       await expect(panel).toBeVisible();
       await expect(panel.getByTestId('shipped-save')).toBeDisabled();
@@ -222,8 +247,7 @@ test.describe('livré réglé', () => {
     const before = await section(page);
     try {
       await page.goto('/c/banc/alerts?view=rules');
-      const zone = page.getByTestId('shipped-section');
-      await zone.locator('[data-testid="shipped-rule"][data-kind="group_emptied"]').click();
+      await tuneShipped(page, 'group_emptied');
       const panel = page.getByTestId('shipped-panel');
       await expect(panel.locator('[aria-pressed="true"]')).toHaveCount(0);
       await panel.getByTestId('shipped-env-pick-production').click();
@@ -235,9 +259,8 @@ test.describe('livré réglé', () => {
       expect((await shippedOf(page, 'banc', 'group_emptied')).active).toBe(true);
       expect((await shippedOf(page, 'demo', 'group_emptied')).active).toBe(false);
       // A problem that cannot be cut has nothing to set.
-      await zone.getByTestId('shipped-close').click();
-      await zone.getByTestId('shipped-more').click();
-      await zone.locator('[data-testid="shipped-rule"][data-kind="collection_failed"]').click();
+      await panel.getByTestId('shipped-close').click();
+      await tuneShipped(page, 'collection_failed');
       await expect(page.getByTestId('shipped-fixed')).toBeVisible();
     } finally {
       await restore(page, before);
@@ -245,8 +268,7 @@ test.describe('livré réglé', () => {
     await page.context().clearCookies();
     await login(page, 'lecteur');
     await page.goto('/c/banc/alerts?view=rules');
-    await page.getByTestId('shipped-more').click();
-    await page.getByTestId('shipped-section').locator('[data-testid="shipped-rule"][data-kind="retention_risk"]').click();
+    await tuneShipped(page, 'retention_risk');
     await expect(page.getByTestId('shipped-readonly')).toBeVisible();
     await expect(page.getByTestId('shipped-save')).toHaveCount(0);
   });
@@ -380,31 +402,30 @@ test.describe('éditeur, ouverture', () => {
   test('a line of the table opens the editor, the button of the empty state opens a new one', async ({ page }) => {
     await login(page, 'supa');
     await page.goto('/c/banc/alerts?view=rules');
-    await expect(page.getByTestId('rules-empty')).toContainText('Aucune règle créée.');
+    await expect(page.getByTestId('rules-empty')).toContainText('Aucune règle à vous.');
     await page.getByTestId('rules-empty-new').click();
     await expect(page).toHaveURL(/new=1/);
     await expect(page.getByTestId('rule-editor')).toHaveAttribute('data-mode', 'new');
     await page.getByTestId('rule-back').click();
     await expect(page.getByTestId('rules-empty')).toBeVisible();
     await page.goto('/c/thresholds/alerts?view=rules');
-    await rulesTable(page);
-    await page.locator('[data-testid="rule"][data-name="late-click"]').click();
+    await openRule(page, 'late-click');
+    await page.getByTestId('rules-detail-edit').click();
     await expect(page).toHaveURL(/edit=late-click/);
     await expect(page.getByTestId('rule-editor')).toHaveAttribute('data-mode', 'edit');
     await page.getByTestId('rule-back').click();
-    await rulesTable(page);
-    await expect(page.getByTestId('rules')).toBeVisible();
+    await expect(page.getByTestId('rules-board')).toBeVisible();
     await page.getByTestId('rules-new').click();
     await expect(page).toHaveURL(/new=1/);
   });
 
   test('a start from a group fills the form, and a reader has no button to create', async ({ page }) => {
     await login(page, 'supa');
-    await page.goto('/c/thresholds/alerts?view=rules&new=1&group=click.stream&lag=125');
+    await page.goto('/c/thresholds/alerts?view=rules&new=1&group=click.stream');
     await expect(page.getByTestId('rule-from')).toHaveText('depuis le consumer group click.stream');
     await expect(page.getByTestId('rule-name')).toHaveValue('retard-click-stream');
-    // 1.5 times 125 s, rounded up to 5 minutes: shown as 5, in the block min.
-    await expect(page.getByTestId('rule-value')).toHaveValue('5');
+    // 900 s whatever the delay: shown as 15, in the block min.
+    await expect(page.getByTestId('rule-value')).toHaveValue('15');
     await expect(page.getByTestId('rule-unit-min')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('rule-objects-one')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('rule-one')).toHaveValue('click.stream');
@@ -535,8 +556,8 @@ test.describe('enregistrer', () => {
       expect(await savedVersions(page)).toBe(versions + 2);
       // Back at the table, the line is there; deleting asks first.
       await page.getByTestId('rule-back').click();
-      await rulesTable(page);
-      await page.locator('[data-testid="rule"][data-name="test-d2a-retard"]').click();
+      await openRule(page, 'test-d2a-retard');
+      await page.getByTestId('rules-detail-edit').click();
       await page.getByTestId('rule-delete').click();
       await expect(page.getByTestId('rule-delete-ask')).toContainText('sans aucun message');
       await page.getByTestId('rule-delete-confirm').click();
@@ -635,11 +656,13 @@ test.describe('groupe', () => {
     await page.goto('/c/thresholds/g/clickstream-agg?view=access');
     const zone = page.getByTestId('group-alerts');
     await expect(zone).toBeVisible();
-    await expect(zone).toContainText('Alertes et règles de clickstream-agg');
+    await expect(page.locator('h1', { hasText: 'clickstream-agg' }).first()).toBeVisible();
+    await expect(page.getByTestId('group-settings-axis-alerts')).toHaveAttribute('aria-pressed', 'true');
     const late = zone.locator('[data-testid="group-rule"][data-name="late-click"]');
-    await expect(late).toContainText('Retard du consumer group en temps');
+    await late.getByRole('button', { name: 'late-click' }).click();
+    await expect(page.getByTestId('group-settings-detail')).toContainText('Retard du consumer group en temps');
     await expect(late.getByTestId('group-rule-link')).toHaveAttribute('href', /view=rules&edit=late-click/);
-    await expect(zone.getByTestId('group-shipped').first()).toContainText('règle livrée');
+    await expect(zone.locator('[data-testid="group-shipped"][title]').first()).toHaveAttribute('title', /règle livrée/);
     await expect(zone.locator('[data-testid="group-rule"][data-name="backlog-bill"]')).toHaveCount(0);
     await zone.getByTestId('group-rule-create').click();
     await expect(page.getByTestId('rule-from')).toHaveText('depuis le consumer group clickstream-agg');
@@ -656,23 +679,24 @@ test.describe('groupe', () => {
 });
 
 test.describe('courbe', () => {
-  test('the bubble of a threshold says what the rule reads, and "Alert here" opens the editor on the curve', async ({ page }) => {
+  // Since 0.59 the sheet of an ordinary consumer group draws no curve: its Settings tab says what the rule reads and starts one on the unread messages.
+  test('the bubble of a threshold says what the rule reads, and "Alert here" opens the editor for the group', async ({ page }) => {
     await login(page, 'supa');
-    await page.goto('/c/thresholds/g/clickstream-agg?view=history&win=1h');
-    const behind = page.getByTestId('curve-group_behind');
-    await expect(behind.getByTestId('curve-rule-late-click')).toBeAttached();
-    expect(await behind.getByTestId('curve-rule-late-click').locator('title').textContent()).toContain('borne haute du retard du consumer group');
-    expect(await behind.getByTestId('curve-rule-late-click').locator('title').textContent()).not.toContain('alerts.rules');
-    const here = page.getByTestId('curve-group_total').getByTestId('curve-alert-here');
+    await page.goto('/c/thresholds/g/clickstream-agg?view=access');
+    const late = page.locator('[data-testid="group-rule"][data-name="late-click"]');
+    await expect(late).toHaveAttribute('title', /âge du plus ancien message non lu du consumer group/);
+    await expect(late).not.toHaveAttribute('title', /alerts\.rules/);
+    const here = page.getByTestId('group-settings-detail').getByRole('link', { name: 'Alerter' });
     await expect(here).toHaveAttribute('href', /metric=group\.lag_messages&scope=group&object=clickstream-agg/);
     await here.click();
     await expect(page.getByTestId('rule-from')).toContainText('depuis la courbe group.lag_messages de clickstream-agg');
     await expect(page.getByTestId('rule-one')).toHaveValue('clickstream-agg');
     await page.context().clearCookies();
     await login(page, 'lecteur');
-    await page.goto('/c/thresholds/g/clickstream-agg?view=history&win=1h');
-    await expect(page.getByTestId('curve-group_total')).toBeVisible();
-    await expect(page.getByTestId('curve-alert-here')).toHaveCount(0);
+    await page.goto('/c/thresholds/g/clickstream-agg?view=access');
+    await expect(late).toBeVisible();
+    await expect(page.getByTestId('group-settings-detail')).toBeVisible();
+    await expect(here).toHaveCount(0);
   });
 });
 
@@ -692,14 +716,14 @@ test.describe('courbe, broker et machine', () => {
     await expect(page.getByTestId('rule-written')).toContainText('brokers: [4]');
     await expect(page.getByTestId('rule-written')).not.toContainText('match:');
 
-    await page.goto('/c/thresholds/m/kafka-b?win=1h&pane=health');
+    await page.goto('/c/thresholds/m/kafka-b?win=1h&pane=health&view=curves');
     const machine = page.getByTestId('curve-host_metric-cpu_busy');
     await expect(machine.getByTestId('curve-alert-here')).toHaveAttribute('href', /metric=host\.cpu_busy&scope=host&object=kafka-b(&|$)/);
     await machine.getByTestId('curve-alert-here').click();
     await expect(page.getByTestId('rule-scope-host')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('rule-match')).toHaveValue('^kafka-b$');
 
-    await page.goto('/c/thresholds/m/kafka-b?win=1h&pane=health');
+    await page.goto('/c/thresholds/m/kafka-b?win=1h&pane=health&view=curves');
     const fs = page.getByTestId('curve-host_metric-fs_used_ratio@/data/broker-5');
     await expect(fs).toBeVisible();
     await fs.getByTestId('curve-alert-here').click();
@@ -707,7 +731,7 @@ test.describe('courbe, broker et machine', () => {
     await expect(page.getByTestId('rule-metric-host.fs_used_ratio')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('rule-match')).toHaveValue('^kafka-b:/data/broker-5$');
 
-    await page.goto('/c/thresholds/m/kafka-b?win=1h&pane=health');
+    await page.goto('/c/thresholds/m/kafka-b?win=1h&pane=health&view=curves');
     await expect(page.getByTestId('curve-host_metric-cpu_busy')).toBeVisible();
     await expect(page.locator('[data-testid^="curve-host_metric-net_"] [data-testid="curve-alert-here"]')).toHaveCount(0);
   });
@@ -732,18 +756,18 @@ test.describe('historique et réglages', () => {
         },
       });
     });
-    await page.goto('/c/banc/alerts?view=history');
-    await page.getByTestId('alerts-period-24h').click();
+    // The period of the history is the one of the foot of the screen.
+    await page.goto('/c/banc/alerts?view=history&win=24h');
     await page.getByTestId('alerts-view-table').click();
-    await expect(page.getByTestId('alert-history-row').getByTestId('alert-outcome')).toHaveText('règle coupée');
+    await expect(page.getByTestId('alert-history-row').getByTestId('alert-outcome')).toHaveText('règle coupée, jamais vue');
     await expect(page.getByTestId('alert-history-row')).toHaveAttribute('data-outcome', 'cut');
     // Never "cleared by itself": the bands, the bubble and the course of the detail say that the rule was cut.
     await page.getByTestId('alerts-view-graph').click();
-    const band = page.getByTestId('alert-band');
+    const band = page.getByTestId('lane-mark');
     await expect(band).toHaveCount(1);
     expect(await band.getAttribute('aria-label')).toContain('règle coupée');
     expect(await band.getAttribute('aria-label')).not.toContain('résorbée seule');
-    await expect(band).not.toHaveClass(/alone/);
+    await expect(band.locator('.bar')).not.toHaveClass(/alone/);
     await page.getByTestId('alerts-view-table').click();
     await page.unroute('**/api/v1/alerts/history*');
     await page.route('**/api/v1/alerts/episodes/9101*', async (route) => {
@@ -755,12 +779,16 @@ test.describe('historique et réglages', () => {
       });
     });
     await page.goto('/c/banc/alerts?a=9101');
+    await page.getByTestId('alert-more-why').locator('summary').click();
     await expect(page.getByTestId('alert-course')).toContainText('règle coupée');
     await expect(page.getByTestId('alert-course')).not.toContainText('résorbée seule');
     await page.unroute('**/api/v1/alerts/episodes/9101*');
     await page.route('**/api/v1/alerts/history*', async (route) => route.fulfill({ json: { from: now - 86_400_000, to: now, truncated: false, episodes: [] } }));
     await page.unroute('**/api/v1/alerts/history*');
+    // The drawing counts the rules and leads to them; the form says it in a sentence.
     await page.goto('/settings?section=alerts');
+    await expect(page.getByTestId('settings-alerts-rules-link')).toHaveAttribute('href', /\/alerts\?view=rules/);
+    await page.goto('/settings?section=alerts&edit=1');
     await expect(page.getByTestId('settings-alerts-rules-note')).toContainText('se règlent dans Alertes › Règles');
     await expect(page.getByTestId('settings-alerts-rules-link')).toHaveAttribute('href', /\/alerts\?view=rules/);
   });

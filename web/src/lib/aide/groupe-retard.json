@@ -1,0 +1,79 @@
+{
+  "id": "groupe-retard",
+  "ecran": "groupe",
+  "quand": {
+    "view": "topics"
+  },
+  "essai": "/c/demo/g/clickstream-agg?view=topics",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Son retard, en une ligne.",
+        "regarder": "S’il est en retard, la dernière case : le temps avant une perte, ou la perte."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "Its lag, in one line.",
+        "regarder": "When it is late, the last box: the time before a loss, or the loss."
+      }
+    },
+    {
+      "ancre": "mesure",
+      "fr": {
+        "titre": "Où est le retard",
+        "quoi": "Le même retard, rangé par machine, membre, rack ou broker.",
+        "regarder": "Le compte à côté : combien sont touchés.",
+        "ensuite": "Cherchez l’axe où un seul est touché."
+      },
+      "en": {
+        "titre": "Where the lag is",
+        "quoi": "The same lag, sorted by machine, member, rack or broker.",
+        "regarder": "The count beside it: how many are affected.",
+        "ensuite": "Look for the axis with only one."
+      }
+    },
+    {
+      "ancre": "partition",
+      "fr": {
+        "titre": "Ligne par ligne",
+        "quoi": "Une partition, ou un topic : son retard et sa courbe.",
+        "regarder": "Le chiffre : l’âge de son plus ancien message non lu.",
+        "ensuite": "Cliquez une ligne."
+      },
+      "en": {
+        "titre": "Line by line",
+        "quoi": "A partition, or a topic: its lag and its curve.",
+        "regarder": "The figure: the age of its oldest unread message.",
+        "ensuite": "Click a line."
+      }
+    },
+    {
+      "ancre": "lecteurs",
+      "fr": {
+        "titre": "La part de chacun",
+        "quoi": "Chaque ruban mène à l’axe choisi : machine, membre, rack ou broker.",
+        "regarder": "Sa part du retard dépasse sa part de la charge : c’est là."
+      },
+      "en": {
+        "titre": "The share of each",
+        "quoi": "Each ribbon leads to the chosen axis: machine, member, rack or broker.",
+        "regarder": "Its share of the lag exceeds its share of the load: suspect it."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "La ligne choisie : ce qui est produit, lu, et resté en attente.",
+        "regarder": "« Que faire ? » : par où commencer."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen line: what is produced, read, and left waiting.",
+        "regarder": "“What to do?”: where to start."
+      }
+    }
+  ]
+}

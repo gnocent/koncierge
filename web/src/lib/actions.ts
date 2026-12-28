@@ -10,6 +10,7 @@ import { prefs } from './prefs.svelte';
 import { codedOf, inline, refusalPhrase } from './refusals';
 import type { Notice } from './notice.svelte';
 import { enc, href } from './router.svelte';
+import { closedBy } from './writeRule';
 
 /** Why no action is offered here, if none is. */
 export type Closed = 'reader' | 'readonly' | 'past';
@@ -17,13 +18,11 @@ export type Closed = 'reader' | 'readonly' | 'past';
 export type StartShut = Closed | 'mute';
 
 export function closed(cluster: string, at: number | undefined): Closed | null {
-  if (!clusters.operates(cluster)) return 'reader';
-  if (!clusters.byId(cluster)?.actions) return 'readonly';
-  return at === undefined ? null : 'past';
+  return closedBy(clusters.operates(cluster), !!clusters.byId(cluster)?.actions, at);
 }
 
 /** The reason a closed gesture gives, said in words (undefined when it is open). */
-export const closedWhy = (c: Closed | null) => (c === null ? undefined : c === 'reader' ? t('operation.readonly') : c === 'readonly' ? t('operation.shut.readonly') : t('action.past'));
+export const closedWhy = (c: Closed | null) => (c === null ? undefined : c === 'reader' ? t('action.reader') : c === 'readonly' ? t('operation.shut.readonly') : t('action.past'));
 
 /**
  * The cause of an offsets plan that is refused or to check, in words: `no_offsets` and the names `['billing']`.
@@ -575,7 +574,7 @@ function resumeRefusal(msg: string): string | null {
 /** Why a replay is in pause: `operator`, `restart`, `limit:<n>`, `error:<text>`. */
 export function replayReason(reason: string): string {
   if (reason.startsWith('error:')) return t('replay.reason.error', { detail: reason.slice(6) });
-  if (reason.startsWith('limit:')) return t('replay.reason.limit', { detail: reason.slice(6) });
+  if (reason.startsWith('limit:')) return t('replay.reason.limit', { detail: num(Number(reason.slice(6))) });
   return tk(`replay.reason.${reason}`, {}, reason);
 }
 

@@ -35,113 +35,104 @@ test.describe('critères C4b : liste Connect', () => {
     await expect(page.getByTestId('state-pill')).toContainText(failed === 1 ? '1 connecteur en échec' : `${failed} connecteurs en échec`);
     const box = await todo(page);
     await expect(box.getByTestId('connect-advice-failed')).toBeVisible();
-    await box.getByTestId('connect-advice-failed-show').click();
+    await expect(box.getByTestId('connect-advice-failed')).toBeVisible();
+    await openFilters(page);
+    await page.getByTestId('connect-state-FAILED').click();
     await expect(page).toHaveURL(/state=FAILED/);
     await expect(page).toHaveURL(/q=sink/);
     await expect(page).toHaveURL(/sort=name/);
-    await expect(page.getByTestId('connector-row').first()).toBeVisible();
-    await expect(page.locator('[data-testid="connector-row"]:not([data-health="FAILED"])')).toHaveCount(0);
+    await expect(page.getByTestId('connect-row').first()).toBeVisible();
+    await expect(page.locator('[data-testid="connect-row"]:not([data-state="FAILED"])')).toHaveCount(0);
   });
 
   test('a Connect cluster that does not answer: the state is bad, the advice opens its health, its banner stays in the content', async ({ page }) => {
     await silentConnect(page);
     await page.goto(LIST);
-    await expect(page.getByTestId('connect-cluster-error')).toBeVisible();
+    await expect(page.getByTestId('connect-top-workers')).toHaveAttribute('data-niveau', 'bad');
     await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'bad');
     const box = await todo(page);
     await expect(box.getByTestId('connect-advice-down')).toContainText('main');
     await box.getByTestId('connect-advice-down-open').click();
     await expect(page).toHaveURL(/health=main/);
-    await expect(page.getByTestId('connect-cluster-error')).toBeVisible();
+    await expect(page.getByTestId('connect-health')).toBeVisible();
   });
 
   test('the help is a bubble of the title', async ({ page }) => {
     await page.goto(LIST);
-    await expect(page.getByRole('note').first()).toHaveAttribute('aria-label', /Kafka Connect/);
+    // 0.60: the « ? » of the title is the Explain button, which keeps the words of the bubble.
+    await expect(page.getByTestId('aide-bouton')).toHaveAttribute('aria-description', /Kafka Connect/);
   });
 });
 
 test.describe('critères C4b : bandeau', () => {
-  test('six tiles, the counts of the list, each with a label, its part of the total and a level', async ({ page }) => {
+  const FIGURES = ['tasks', 'lag', 'workers'];
+
+  test('a verdict and three figures, those of the totals of the list, each with a label', async ({ page }) => {
     const list = await readList(page);
     await page.goto(LIST);
-    const band = page.getByTestId('connect-band');
-    await expect(band).toBeVisible();
-    for (const id of ['clusters', 'total', 'failed', 'paused', 'running', 'other']) {
-      const tile = page.getByTestId(`connect-ind-${id}`);
-      await expect(tile).toBeVisible();
-      await expect(tile).toHaveAttribute('data-niveau', /ok|warn|bad|mute/);
-      await expect(page.getByTestId(`connect-ind-${id}-detail`)).not.toHaveText('');
-    }
-    await expect(page.getByTestId('connect-ind-total').locator('.fig')).toHaveText(String(list.counts.ALL));
-    await expect(page.getByTestId('connect-ind-failed').locator('.fig')).toHaveText(String(list.counts.FAILED));
-    await expect(page.getByTestId('connect-ind-failed')).toHaveAttribute('data-niveau', 'bad');
-    await expect(page.getByTestId('connect-ind-clusters').locator('.fig')).toHaveText('1');
+    await expect(page.getByTestId('connect-band-verdict')).toHaveAttribute('data-niveau', 'bad');
+    await expect(page.getByTestId('connect-band-verdict')).toContainText(`${list.counts.FAILED} connecteur sur ${list.counts.ALL} en échec`);
+    for (const id of FIGURES) await expect(page.getByTestId(`connect-top-${id}`)).not.toHaveText('');
+    await expect(page.getByTestId('connect-top-tasks')).toContainText(/\d+ tâches? sur \d+/);
+    await expect(page.getByTestId('connect-top-workers')).toContainText(/\d+ workers?/);
   });
 
-  test('a click sets the state and keeps the other filters', async ({ page }) => {
+  test('a click on a line of the drawing chooses it and keeps the other filters', async ({ page }) => {
     await page.goto(`${LIST}?q=sink&sort=name`);
-    await page.getByTestId('connect-ind-failed').click();
-    await expect(page).toHaveURL(/state=FAILED/);
+    const line = page.getByTestId('connect-row').nth(1);
+    const name = await line.getAttribute('data-connector');
+    await line.click();
+    await expect(line).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(new RegExp(`peek=${name}`));
     await expect(page).toHaveURL(/q=sink/);
     await expect(page).toHaveURL(/sort=name/);
-    await page.getByTestId('connect-ind-total').click();
-    await expect(page).not.toHaveURL(/state=/);
-    await expect(page).toHaveURL(/q=sink/);
   });
 
-  test('a click on an indicator keeps the view: the table stays the table, the view by worker leads to the filtered table', async ({ page }) => {
+  test('a figure leads to what explains it: the sorted table, or the workers in the view one is in', async ({ page }) => {
     await page.goto(`${LIST}?as=table`);
-    await expect(page.getByTestId('connect-table')).toBeVisible();
-    await page.getByTestId('connect-ind-failed').click();
-    await expect(page).toHaveURL(/state=FAILED/);
+    await page.getByTestId('connect-top-workers').click();
+    await expect(page).toHaveURL(/health=main/);
     await expect(page).toHaveURL(/as=table/);
     await expect(page.getByTestId('connect-table')).toBeVisible();
     await page.goto(`${LIST}?as=workers`);
-    await expect(page.getByTestId('connect-workers')).toBeVisible();
-    await page.getByTestId('connect-ind-failed').click();
-    await expect(page).toHaveURL(/state=FAILED/);
+    await page.getByTestId('connect-top-tasks').click();
+    await expect(page).toHaveURL(/sort=failed_tasks/);
     await expect(page).toHaveURL(/as=table/);
     await expect(page.getByTestId('connect-table')).toBeVisible();
   });
 
-  test('at 1280 px no figure leaves its tile and two neighbours do not overlap', async ({ page }) => {
+  test('at 1280 px no figure overlaps its neighbour and the page does not scroll sideways', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(LIST);
     await expect(page.getByTestId('connect-band')).toBeVisible();
-    const ids = ['clusters', 'total', 'failed', 'paused', 'running', 'other'];
-    const boxes: { x: number; right: number; y: number }[] = [];
-    for (const id of ids) {
-      const tile = (await page.getByTestId(`connect-ind-${id}`).boundingBox())!;
-      const v = (await page.getByTestId(`connect-ind-${id}`).locator('.fig').boundingBox())!;
-      expect(v.x + v.width, `${id}: the figure stays in its tile`).toBeLessThanOrEqual(tile.x + tile.width + 0.5);
-      expect(v.x, id).toBeGreaterThanOrEqual(tile.x);
-      boxes.push({ x: tile.x, right: tile.x + tile.width, y: tile.y });
+    const boxes = [];
+    for (const id of FIGURES) {
+      const tile = (await page.getByTestId(`connect-top-${id}`).boundingBox())!;
+      const v = (await page.getByTestId(`connect-top-${id}`).locator('b').first().boundingBox())!;
+      expect(v.x + v.width, `${id}: the figure stays in its place`).toBeLessThanOrEqual(tile.x + tile.width + 0.5);
+      expect(v.x, id).toBeGreaterThanOrEqual(tile.x - 0.5);
+      boxes.push(tile);
     }
-    // The template Band (criterion 6 of the plan 0.42) may make two even rows at 1280 px: only the tiles of a same row follow one another.
-    for (let i = 1; i < boxes.length; i++) if (Math.abs(boxes[i].y - boxes[i - 1].y) < 1) expect(boxes[i].x, `tile ${i} starts after tile ${i - 1}`).toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5);
+    for (let i = 1; i < boxes.length; i++) if (Math.abs(boxes[i].y - boxes[i - 1].y) < 1) expect(boxes[i].x, `figure ${i} starts after figure ${i - 1}`).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 0.5);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 });
 
-// v34 C4b.3 (CO-1): the Connect clusters as cards.
-test.describe('cards of the Connect clusters', () => {
-  test('one cluster: a card with its name, version, a bar of its connectors and the button of its health', async ({ page }) => {
+test.describe('the Connect clusters at the head and in the ways', () => {
+  test('one cluster: its version in the figure of the workers and the button of its health', async ({ page }) => {
     await page.goto(LIST);
-    const card = page.getByTestId('connect-cluster');
-    await expect(card).toHaveCount(1);
-    await expect(card).toContainText('main');
-    await expect(card.locator('.cl-bar')).toBeVisible();
-    await expect(card.getByTestId('connect-health-open')).toHaveCount(1);
-    await expect(page.getByTestId('connect-cluster-error')).toHaveCount(0);
-    // The card opens the health; it does not filter the list.
-    await card.getByTestId('connect-health-open').click();
+    await expect(page.getByTestId('connect-top-workers')).toContainText('Connect 3.9.0, répond');
+    const open = page.getByTestId('connect-health-open');
+    await expect(open).toHaveCount(1);
+    await expect(open).toContainText('main');
+    // It opens the health; it does not filter the list.
+    await open.click();
     await expect(page).toHaveURL(/health=main/);
     await expect(page).not.toHaveURL(/in=/);
-    await expect(card.getByTestId('connect-health-open')).toHaveAttribute('aria-pressed', 'true');
+    await expect(open).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('several clusters: one card and one button each, and the page does not scroll sideways', async ({ page }) => {
+  test('several clusters: one button each, counted in the figure, and the page does not scroll sideways', async ({ page }) => {
     await page.route(/\/api\/v1\/clusters\/atelier\/connect(\?.*)?$/, async (route) => {
       const res = await route.fetch();
       const body = await res.json();
@@ -151,42 +142,32 @@ test.describe('cards of the Connect clusters', () => {
     });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(LIST);
-    const cards = page.getByTestId('connect-cluster');
-    await expect(cards).toHaveCount(3);
     await expect(page.getByTestId('connect-health-open')).toHaveCount(3);
-    const boxes = [];
-    for (let i = 0; i < 3; i++) boxes.push((await cards.nth(i).boundingBox())!);
-    for (let i = 0; i < 3; i++)
-      for (let j = i + 1; j < 3; j++) {
-        const a = boxes[i], b = boxes[j];
-        const apart = a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
-        expect(apart, `cards ${i} and ${j} do not overlap`).toBe(true);
-      }
-    // The long name is cut and keeps its full text as the bubble.
-    const name = cards.nth(1).locator('.cl-name');
-    await expect(name).toHaveAttribute('title', /connect-with-a-very-long-name-/);
-    const nb = (await name.boundingBox())!;
-    expect(nb.x + nb.width).toBeLessThanOrEqual(boxes[1].x + boxes[1].width + 0.5);
+    await expect(page.getByTestId('connect-top-workers')).toContainText('3 Connect, tous répondent');
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('a cluster that does not answer: its card says why, in the card, and keeps its health button', async ({ page }) => {
+  test('a cluster that does not answer: the figure and the verdict say it, and its health button stays', async ({ page }) => {
     await silentConnect(page);
     await page.goto(LIST);
-    const card = page.getByTestId('connect-cluster');
-    await expect(card).toHaveAttribute('data-reachable', 'false');
-    await expect(card.getByTestId('connect-cluster-error')).toBeVisible();
-    await expect(card.getByTestId('connect-cluster-error')).toHaveAttribute('data-reason', 'unreachable');
-    await expect(card.getByTestId('connect-health-open')).toHaveCount(1);
+    await expect(page.getByTestId('connect-top-workers')).toHaveAttribute('data-niveau', 'bad');
+    await expect(page.getByTestId('connect-top-workers')).toContainText('ne répond pas');
+    await expect(page.getByTestId('connect-band-verdict')).toContainText('main ne répond pas depuis');
+    await page.getByTestId('connect-view-workers').click();
+    await expect(page.getByTestId('connect-cluster-error')).toHaveAttribute('data-reason', 'unreachable');
+    await expect(page.getByTestId('connect-cluster-error')).toContainText('muet');
+    await expect(page.getByTestId('connect-health-open')).toHaveCount(1);
   });
 });
 
 test.describe('line « Filtrer » of the list (C4b.5, C4b.6)', () => {
-  const rows = (page: Page) => page.getByTestId('connector-row');
+  const rows = (page: Page) => page.getByTestId('connect-row');
+  // Under 13 connectors the line is there only with a filter: `q=-` keeps the four of them.
+  const FILTERED = `${LIST}?q=-`;
 
   test('a state: one choice, its count in the title, its token and its removal, the address as in the v33', async ({ page }) => {
     const list = await readList(page);
-    await page.goto(LIST);
+    await page.goto(FILTERED);
     await view(page, 'connect-view-table');
     await expect(rows(page)).toHaveCount(4);
     await openFilters(page);
@@ -209,7 +190,7 @@ test.describe('line « Filtrer » of the list (C4b.5, C4b.6)', () => {
   });
 
   test('a type: one choice with its count, its token, the address keeps `type`', async ({ page }) => {
-    await page.goto(LIST);
+    await page.goto(FILTERED);
     await view(page, 'connect-view-table');
     await openFilters(page);
     await expect(page.getByTestId('connect-type-sink')).toContainText('3');
@@ -222,14 +203,12 @@ test.describe('line « Filtrer » of the list (C4b.5, C4b.6)', () => {
     await expect(rows(page)).toHaveCount(4);
   });
 
-  test('a class: the bars are in the drawer, the class chosen has its token, the address keeps `class`', async ({ page }) => {
-    await page.goto(LIST);
+  test('a class: chosen in the drawer with its count, it has its token, the address keeps `class`', async ({ page }) => {
+    await page.goto(FILTERED);
     await view(page, 'connect-view-table');
-    await expect(page.getByTestId('connect-class-bar')).toHaveCount(0);
     await openFilters(page);
-    await expect(page.getByTestId('connect-class-bar')).toHaveCount(4);
     await expect(page.getByTestId('connect-class-chosen')).toHaveCount(0);
-    await page.locator('[data-testid="connect-class-bar"][data-class$="JdbcSourceConnector"]').click();
+    await page.getByTestId('filter-drawer').getByText('JdbcSourceConnector · 1').click();
     await expect(page).toHaveURL(/class=/);
     await expect(rows(page)).toHaveCount(1);
     await expect(page.getByTestId('connect-class-chosen')).toHaveAttribute('aria-pressed', 'true');
@@ -238,12 +217,12 @@ test.describe('line « Filtrer » of the list (C4b.5, C4b.6)', () => {
     await expect(rows(page)).toHaveCount(4);
   });
 
-  test('the sort is in the tools line of the page, the drawer closed', async ({ page }) => {
-    await page.goto(LIST);
+  test('the sort is in the heads of the table, the drawer closed', async ({ page }) => {
+    await page.goto(`${LIST}?as=table`);
     await expect(page.getByTestId('filter-drawer')).toHaveCount(0);
-    await page.getByTestId('connect-sort-name').click();
+    await page.getByTestId('sort-name').click();
     await expect(page).toHaveURL(/sort=name/);
-    await expect(page.getByTestId('connect-sort-name')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('th[data-head="name"]')).toHaveAttribute('aria-sort', /ascending|descending/);
     await expect(page.getByTestId('filter-drawer')).toHaveCount(0);
   });
 
@@ -267,60 +246,62 @@ test.describe('line « Filtrer » of the list (C4b.5, C4b.6)', () => {
 
 // v34 C4b.11: the views of the list. The tiles are the one of the screen, the table is `as=table`.
 test.describe('critères C4b : vues de la liste', () => {
-  test('the tiles are the view of the screen, one per connector listed and no box; the address does not say `as`', async ({ page }) => {
+  test('the drawing is the view of the screen, one line per connector listed and no box; the address does not say `as`', async ({ page }) => {
     await page.goto(LIST);
-    await expect(page.getByTestId('connect-view-tiles')).toHaveAttribute('aria-pressed', 'true');
-    const tiles = await page.getByTestId('connector-tile').count();
-    expect(tiles).toBeGreaterThan(0);
-    await expect(page.getByTestId('connector-box')).toHaveCount(0);
-    await expect(page.getByTestId('connector-row')).toHaveCount(0);
+    await expect(page.getByTestId('connect-view-draw')).toHaveAttribute('aria-pressed', 'true');
+    const lines = page.getByTestId('connect-row');
+    await expect(lines.first()).toBeVisible();
+    const n = await lines.count();
+    await expect(page.locator('[data-testid^="connect-pick"]')).toHaveCount(0);
+    await expect(page.getByTestId('connect-table')).toHaveCount(0);
     await view(page, 'connect-view-table');
     await expect(page).toHaveURL(/as=table/);
-    await expect(page.getByTestId('connector-row')).toHaveCount(tiles);
-    await expect(page.getByTestId('connector-tile')).toHaveCount(0);
-    await view(page, 'connect-view-tiles');
+    await expect(page.getByTestId('connect-table')).toBeVisible();
+    await expect(lines).toHaveCount(n);
+    await view(page, 'connect-view-draw');
     await expect(page).not.toHaveURL(/as=/);
-    await expect(page.getByTestId('connector-tile')).toHaveCount(tiles);
+    await expect(page.getByTestId('connect-table')).toHaveCount(0);
+    await expect(lines).toHaveCount(n);
   });
 
-  test('an unknown `as` gives the tiles, `as=table` the table, and the table is the last of the switch', async ({ page }) => {
+  test('an unknown `as` gives the drawing, `as=table` the table, and the table is the last of the switch', async ({ page }) => {
     await page.goto(`${LIST}?as=unknown`);
-    await expect(page.getByTestId('connect-view-tiles')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('connector-tile').first()).toBeVisible();
+    await expect(page.getByTestId('connect-view-draw')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('connect-row').first()).toBeVisible();
+    await expect(page.getByTestId('connect-table')).toHaveCount(0);
     await page.goto(`${LIST}?as=table`);
     await expect(page.getByTestId('connect-view-table')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('connector-row').first()).toBeVisible();
-    const tilesFirst = await page.getByTestId('connect-view-tiles').evaluate((a) => {
+    await expect(page.getByTestId('connect-table')).toBeVisible();
+    const drawFirst = await page.getByTestId('connect-view-draw').evaluate((a) => {
       const b = document.querySelector('[data-testid="connect-view-table"]')!;
       return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     });
-    expect(tilesFirst).toBe(true);
+    expect(drawFirst).toBe(true);
   });
 
-  test('a reader sees no box and no bar of the batch, in the tiles nor in the table', async ({ page }) => {
+  test('a reader sees no box and no bar of the batch, in the drawing nor in the table', async ({ page }) => {
     await page.context().clearCookies();
     await login(page, 'lecteur');
     await page.goto('/c/pilote/connect?connect=main');
-    await expect(page.getByTestId('connector-tile').first()).toBeVisible();
+    await expect(page.getByTestId('connect-row').first()).toBeVisible();
     await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
-    await expect(page.getByTestId('connector-box')).toHaveCount(0);
     await view(page, 'connect-view-table');
-    await expect(page.getByTestId('connector-row')).toHaveCount(4);
+    await expect(page.getByTestId('connect-row')).toHaveCount(4);
     await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
-    await expect(page.getByTestId('connector-box')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="connect-pick"]')).toHaveCount(0);
   });
 
-  test('a tile opens its connector and the address keeps the view', async ({ page }) => {
+  test('a line opens its connector and the address keeps the view', async ({ page }) => {
     await page.goto(LIST);
-    const tile = page.getByTestId('connector-tile').first();
-    const name = await tile.getAttribute('data-connector');
-    await tile.click();
+    const line = page.getByTestId('connect-row').nth(1);
+    const name = await line.getAttribute('data-connector');
+    await line.click();
     await expect(page).not.toHaveURL(/as=/);
     await expect(page).toHaveURL(new RegExp(`peek=${name}`));
-    await expect(page.getByTestId('connect-view-tiles')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('connect-view-draw')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('a name of 120 characters is cut with its whole name in the bubble, and the tile stays in its column', async ({ page }) => {
+  test('a name of 120 characters is cut with its whole name said, and the drawing stays in the page', async ({ page }) => {
     const long = 'x'.repeat(50) + '-long-connector-name-' + 'y'.repeat(49);
     await page.route(/\/api\/v1\/clusters\/atelier\/connect(\?.*)?$/, async (route) => {
       const res = await route.fetch();
@@ -330,30 +311,31 @@ test.describe('critères C4b : vues de la liste', () => {
     });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(LIST);
-    const tile = page.locator(`[data-testid="connector-tile"][data-connector="${long}"]`);
-    await expect(tile).toBeVisible();
+    const line = page.locator(`[data-testid="connect-row"][data-connector="${long}"]`);
+    await expect(line).toBeVisible();
     expect(long.length).toBe(120);
-    await expect(tile.getByTestId('connector-tile-name')).toHaveAttribute('title', long);
-    expect(await tile.getByTestId('connector-tile-name').innerText()).toContain('…');
-    const grid = page.getByTestId('connect-tiles');
-    expect(await grid.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
-    expect(await tile.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await expect(line).toHaveAttribute('aria-label', long);
+    expect(await line.textContent()).toContain('…');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('the tile of the open connector is marked, and every state of its tasks has its count in words', async ({ page }) => {
+  test('the line of the chosen connector is marked, and the column counts its tasks', async ({ page }) => {
     await page.goto(LIST);
-    const first = page.getByTestId('connector-tile').first();
-    const name = await first.getAttribute('data-connector');
-    await expect(page.locator('[data-testid="connector-tile"][aria-current="true"]')).toHaveCount(0);
-    await first.click();
-    await expect(page.locator('[data-testid="connector-tile"][aria-current="true"]')).toHaveCount(1);
-    await expect(page.locator('[data-testid="connector-tile"][aria-current="true"]')).toHaveAttribute('data-connector', name!);
-    await expect(first.getByTestId('connector-tile-counts')).toContainText(/\d+ \S+/);
+    const marked = page.locator('[data-testid="connect-row"][aria-pressed="true"]');
+    // With nothing chosen, the first failed one is shown in the column.
+    await expect(marked).toHaveCount(1);
+    await expect(marked).toHaveAttribute('data-state', 'FAILED');
+    const second = page.getByTestId('connect-row').nth(1);
+    const name = await second.getAttribute('data-connector');
+    await second.click();
+    await expect(marked).toHaveCount(1);
+    await expect(marked).toHaveAttribute('data-connector', name!);
+    await expect(page.getByTestId('connector-side-tasks')).toContainText(/\d+\s\/\s\d+/);
   });
 
   test('a filter that matches nothing: one empty message in the tiles, one in the table', async ({ page }) => {
     await page.goto(`${LIST}?q=zzz-no-such-connector`);
-    await expect(page.getByTestId('connector-tile')).toHaveCount(0);
+    await expect(page.getByTestId('connect-row')).toHaveCount(0);
     await expect(page.getByTestId('connect-empty')).toHaveCount(1);
     await page.goto(`${LIST}?as=table&q=zzz-no-such-connector`);
     await expect(page.getByTestId('connect-empty')).toHaveCount(1);
@@ -373,19 +355,19 @@ test.describe('critères C4b : vues de la liste', () => {
 
   test('the empty message clears the filters and keeps the view, the sort and the dates', async ({ page }) => {
     await page.goto(`${LIST}?q=zzz-no-such-connector&sort=name`);
-    await expect(page.getByTestId('connector-tile').first()).toHaveCount(0);
+    await expect(page.getByTestId('connect-row').first()).toHaveCount(0);
     await page.getByTestId('connect-empty-clear').click();
     await expect(page).not.toHaveURL(/q=/);
     await expect(page).toHaveURL(/sort=name/);
     await expect(page.getByTestId('connect-empty')).toHaveCount(0);
-    await expect(page.getByTestId('connector-tile').first()).toBeVisible();
+    await expect(page.getByTestId('connect-row').first()).toBeVisible();
     await page.goto(`${LIST}?as=table&q=zzz-no-such-connector&state=FAILED&win=7d`);
     await page.getByTestId('connect-empty-clear').click();
     await expect(page).not.toHaveURL(/q=|state=/);
     await expect(page).toHaveURL(/as=table/);
     await expect(page).toHaveURL(/win=7d/);
     await expect(page.getByTestId('connect-empty')).toHaveCount(0);
-    await expect(page.getByTestId('connector-row').first()).toBeVisible();
+    await expect(page.getByTestId('connect-row').first()).toBeVisible();
   });
 
   test('leaving the table closes the form of the batch without writing and keeps the boxes the user took off', async ({ page }) => {
@@ -395,16 +377,18 @@ test.describe('critères C4b : vues de la liste', () => {
     });
     await page.goto('/c/pilote/connect?connect=main');
     await view(page, 'connect-view-table');
-    const box = page.locator('[data-testid="connector-row"][data-connector="orders-source"] [data-testid="connector-box"]');
-    // The box is ticked once the names of the batch are read: unchecking before that would do nothing.
-    await expect(box).toBeChecked();
+    const box = page.getByTestId('connect-pick-main/orders-source');
+    // Nothing is ticked by itself.
+    await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '0');
+    await page.getByTestId('connect-pick-all').check();
+    await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '4');
     await box.uncheck();
     await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '3');
     await page.getByTestId('bulk-op-pause').click();
     await expect(page.getByTestId('bulk-op-pause')).toHaveAttribute('aria-pressed', 'true');
-    await view(page, 'connect-view-tiles');
+    await view(page, 'connect-view-draw');
     await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
-    await expect(page.getByTestId('connector-tile')).toHaveCount(4);
+    await expect(page.getByTestId('connect-row')).toHaveCount(4);
     await view(page, 'connect-view-table');
     await expect(box).not.toBeChecked();
     await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '3');
@@ -413,46 +397,53 @@ test.describe('critères C4b : vues de la liste', () => {
     expect(writes).toEqual([]);
   });
 
-  test('boxes taken off are forgotten when the filter changed meanwhile, and the operation chosen does not survive a new selection', async ({ page }) => {
+  test('boxes ticked are forgotten when the filter changed meanwhile, and the operation chosen does not survive a new selection', async ({ page }) => {
     const writes: string[] = [];
     page.on('request', (r) => {
       if (['POST', 'PUT', 'DELETE'].includes(r.method()) && r.url().includes('/api/')) writes.push(`${r.method()} ${r.url()}`);
     });
-    await page.goto('/c/pilote/connect?connect=main&as=table');
-    const box = page.locator('[data-testid="connector-row"][data-connector="orders-source"] [data-testid="connector-box"]');
-    await expect(box).toBeChecked();
-    await box.uncheck();
-    await expect(page.getByTestId('bulk-restore')).toBeVisible();
-    await view(page, 'connect-view-tiles');
-    await expect(page.getByTestId('connector-tile')).toHaveCount(4);
-    await page.getByTestId('connect-ind-failed').click();
+    await page.goto('/c/pilote/connect?connect=main&as=table&q=-');
+    const box = page.getByTestId('connect-pick-main/orders-source');
+    await box.check();
+    await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '1');
+    await page.getByTestId('bulk-op-pause').click();
+    await view(page, 'connect-view-draw');
+    await openFilters(page);
+    await page.getByTestId('connect-state-FAILED').click();
     await expect(page).toHaveURL(/state=FAILED/);
     await view(page, 'connect-view-table');
-    await expect(page.getByTestId('bulk-count')).toBeVisible();
-    await expect(page.getByTestId('bulk-restore')).toHaveCount(0);
-    await view(page, 'connect-view-tiles');
-    await page.getByTestId('connect-ind-total').click();
+    // Nothing ticked: the bar of the gestures says nothing.
+    await expect(page.getByTestId('connect-table')).toBeVisible();
+    await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '0');
+    await expect(page.getByTestId('bulk-bar')).toBeHidden();
+    await view(page, 'connect-view-draw');
+    await page.getByTestId('connect-state-FAILED-retirer').click();
     await expect(page).not.toHaveURL(/state=/);
     await view(page, 'connect-view-table');
-    await expect(box).toBeChecked();
-    await expect(page.getByTestId('bulk-restore')).toHaveCount(0);
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '0');
+    await expect(page.getByTestId('bulk-op-pause')).toHaveAttribute('aria-pressed', 'false');
     expect(writes).toEqual([]);
   });
 
-  test('« Redémarrer N échecs… » from the table arrives with no operation chosen, the preview closed and nothing written', async ({ page }) => {
+  test('« Redémarrer N échecs… » from the table arrives with the failed ones ticked and the restart chosen, the preview closed and nothing written', async ({ page }) => {
     const writes: string[] = [];
     page.on('request', (r) => {
       if (['POST', 'PUT', 'DELETE'].includes(r.method()) && r.url().includes('/api/')) writes.push(`${r.method()} ${r.url()}`);
     });
     await page.goto('/c/pilote/connect?connect=main&as=table');
+    // Nothing is ticked by itself.
+    await expect(page.getByTestId('connect-row').first()).toBeVisible();
+    await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '0');
+    await page.getByTestId('connect-pick-all').check();
     await expect(page.getByTestId('bulk-count')).toBeVisible();
     await page.getByTestId('bulk-op-stop').click();
     await expect(page.getByTestId('bulk-op-stop')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('connect-restart-failed').click();
     await expect(page).toHaveURL(/state=FAILED/);
-    await expect(page.getByTestId('bulk-count')).toBeVisible();
-    for (const op of ['restart_failed', 'pause', 'resume', 'stop']) await expect(page.getByTestId(`bulk-op-${op}`)).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByTestId('bulk-preview')).toBeDisabled();
+    await expect(page.getByTestId('bulk-op-restart_failed')).toHaveAttribute('aria-pressed', 'true');
+    for (const op of ['pause', 'resume', 'stop']) await expect(page.getByTestId(`bulk-op-${op}`)).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('bulk-preview')).toBeEnabled();
     await expect(page.getByTestId('action-preview')).toHaveCount(0);
     expect(writes).toEqual([]);
   });
@@ -472,34 +463,30 @@ async function rewriteHealth(page: Page, change: (body: Health) => void) {
 }
 
 test.describe('the view « Par worker »', () => {
-  test('the entry sits between Tuiles and Tableau, and the view says it does not follow the filters', async ({ page }) => {
+  test('the view by worker is the second axis, and follows the filters and the export of the list', async ({ page }) => {
     await page.goto(`${LIST}?as=workers&q=sink`);
-    const ids = await page.locator('[data-testid^="connect-view-"][aria-pressed]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-    expect(ids).toEqual(['connect-view-tiles', 'connect-view-workers', 'connect-view-table']);
     await expect(page.getByTestId('connect-view-workers')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('connect-workers-scope')).toContainText('tous les connecteurs que chaque worker tient');
-    // The view does not follow the search, the sort nor the filters: it does not show them (C4b.21), and has no export of the list (its filters would be invisible).
-    await expect(page.getByTestId('connect-filter')).toHaveCount(0);
-    await expect(page.getByTestId('connect-sort')).toHaveCount(0);
-    await expect(page.getByTestId('filter-line')).toHaveCount(0);
-    await expect(page.getByTestId('connect-workers')).toBeVisible();
-    await expect(page.getByTestId('export-button')).toHaveCount(0);
+    await expect(page.getByTestId('connect-worker').first()).toBeVisible();
+    const ids = await page.locator('[data-testid^="connect-view-"][aria-pressed]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+    expect(ids).toEqual(['connect-view-tiles', 'connect-view-workers', 'connect-view-draw', 'connect-view-table']);
+    await expect(page.getByTestId('connect-filter')).toHaveValue('sink');
+    await expect(page.getByTestId('export-button')).toHaveCount(1);
     await expect(page.getByTestId('connect-empty')).toHaveCount(0);
     await expect(page.getByTestId('connect-next')).toHaveCount(0);
     await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
   });
 
-  test('one column per worker of the cluster, and a held connector opens its page', async ({ page }) => {
+  test('one line per worker of the cluster, and a held task chooses its connector', async ({ page }) => {
     const health = await readHealth(page);
     const workers = health.clusters.find((c) => c.name === 'main')!.workers;
     expect(workers.length).toBeGreaterThan(0);
     await page.goto(`${LIST}?as=workers`);
     await expect(page.getByTestId('connect-worker')).toHaveCount(workers.length);
     for (const w of workers) await expect(page.locator(`[data-testid="connect-worker"][data-worker="${w.id}"]`)).toBeVisible();
-    await expect(page.getByTestId('connect-worker-share').first()).toContainText('de la charge');
+    await expect(page.getByTestId('connect-worker').first()).toContainText(/\d+ tâches?/);
     const held = workers.flatMap((w) => w.held ?? []);
     expect(held.length).toBeGreaterThan(0);
-    await page.getByTestId('connect-worker-connector').first().click();
+    await page.getByTestId('connect-worker-held').first().click();
     await expect(page).toHaveURL(/peek=/);
     await expect(page).toHaveURL(/as=workers/);
     await expect(page.getByTestId('connector-side-state')).toBeVisible();
@@ -511,21 +498,21 @@ test.describe('the view « Par worker »', () => {
       if (HEALTH.test(r.url())) calls++;
     });
     await page.goto(LIST);
-    await expect(page.getByTestId('connector-tile').first()).toBeVisible();
+    await expect(page.getByTestId('connect-row').first()).toBeVisible();
     await view(page, 'connect-view-table');
-    await expect(page.getByTestId('connector-row').first()).toBeVisible();
+    await expect(page.getByTestId('connect-table')).toBeVisible();
     expect(calls).toBe(0);
     await view(page, 'connect-view-workers');
     await expect(page.getByTestId('connect-worker').first()).toBeVisible();
     expect(calls).toBeGreaterThan(0);
     const inView = calls;
     await view(page, 'connect-view-tiles');
-    await expect(page.getByTestId('connector-tile').first()).toBeVisible();
+    await expect(page.getByTestId('connect-row').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
     expect(calls).toBe(inView);
   });
 
-  test('a worker without task keeps its column and says so', async ({ page }) => {
+  test('a worker without task keeps its line and says so', async ({ page }) => {
     await rewriteHealth(page, (b) => {
       const w = b.clusters[0].workers[0];
       w.tasks = {};
@@ -534,18 +521,19 @@ test.describe('the view « Par worker »', () => {
       w.held_more = 0;
     });
     await page.goto(`${LIST}?as=workers`);
-    const col = page.getByTestId('connect-worker').first();
-    await expect(col).toBeVisible();
-    await expect(col.getByTestId('connect-worker-idle')).toContainText('aucune tâche');
-    await expect(col.getByTestId('connect-worker-connector')).toHaveCount(0);
+    const line = page.getByTestId('connect-worker').first();
+    await expect(line).toContainText(/0 tâches?/);
+    await expect(line.getByTestId('connect-worker-held')).toHaveCount(0);
   });
 
-  test('a Connect cluster that is silent gets a sentence, not empty columns', async ({ page }) => {
+  test('a Connect cluster never read gets no line of worker', async ({ page }) => {
     await rewriteHealth(page, (b) => {
       for (const c of b.clusters) Object.assign(c, { reachable: false, state: 'never_read', workers: [] });
     });
     await page.goto(`${LIST}?as=workers`);
-    await expect(page.getByTestId('connect-workers-silent')).toBeVisible();
+    await expect(page.getByTestId('connect-view-workers')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('connect-cards')).toBeVisible();
+    await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('connect-worker')).toHaveCount(0);
   });
 });
@@ -569,7 +557,7 @@ test.describe('critères C4b : chemins vers le lot', () => {
     await expect(page).toHaveURL(/state=FAILED/);
     await expect(page).toHaveURL(/as=table/);
     await expect(page.getByTestId('connect-table')).toBeVisible();
-    await expect(page.locator('[data-testid="connector-row"]:not([data-health="FAILED"])')).toHaveCount(0);
+    await expect(page.locator('[data-testid="connect-row"]:not([data-state="FAILED"])')).toHaveCount(0);
     await expect(page.getByTestId('bulk-bar')).toBeVisible();
     await expect(page.getByTestId('action-preview')).toHaveCount(0);
     expect(sent.length).toBe(0);
@@ -578,11 +566,14 @@ test.describe('critères C4b : chemins vers le lot', () => {
   test('« Gestes par lot… » leaves the view by worker for the Table, nothing written', async ({ page }) => {
     const sent = writes(page);
     await page.goto(`${LIST}?connect=main&as=workers`);
-    await expect(page.getByTestId('connect-workers')).toBeVisible();
+    await expect(page.getByTestId('connect-worker').first()).toBeVisible();
     await page.getByTestId('connect-bulk-open').click();
     await expect(page).toHaveURL(/as=table/);
     await expect(page).not.toHaveURL(/as=workers/);
     await expect(page.getByTestId('connect-table')).toBeVisible();
+    // Arrived by the entry of the bar: nothing ticked, and a box brings the gestures.
+    await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '0');
+    await page.getByTestId('connect-pick-all').check();
     await expect(page.getByTestId('bulk-bar')).toBeVisible();
     await expect(page.getByTestId('action-preview')).toHaveCount(0);
     expect(sent.length).toBe(0);
@@ -590,13 +581,13 @@ test.describe('critères C4b : chemins vers le lot', () => {
 
   test('a reader and a past date have neither', async ({ page }) => {
     await page.goto(`${LIST}?connect=main&at=${Date.now() - 120_000}`);
-    await expect(page.getByTestId('connect-clusters')).toBeVisible();
+    await expect(page.getByTestId('connect-band')).toBeVisible();
     await expect(page.getByTestId('connect-restart-failed')).toHaveCount(0);
     await expect(page.getByTestId('connect-bulk-open')).toHaveCount(0);
     await page.context().clearCookies();
     await login(page, 'lecteur');
     await page.goto(`${LIST}?connect=main`);
-    await expect(page.getByTestId('connect-clusters')).toBeVisible();
+    await expect(page.getByTestId('connect-band')).toBeVisible();
     await expect(page.getByTestId('connect-restart-failed')).toHaveCount(0);
     await expect(page.getByTestId('connect-bulk-open')).toHaveCount(0);
   });
@@ -604,7 +595,7 @@ test.describe('critères C4b : chemins vers le lot', () => {
 
 // v34 C4b.21: the awkward cases and the criteria of the list.
 const VIEWS = [
-  { as: '', view: 'connect-view-tiles' },
+  { as: '', view: 'connect-view-draw' },
   { as: 'workers', view: 'connect-view-workers' },
   { as: 'table', view: 'connect-view-table' },
 ];
@@ -615,9 +606,8 @@ test.describe('critères C4b : cas gênants', () => {
     test(`a cluster without Kafka Connect: one sentence and no list (${v.view})`, async ({ page }) => {
       await page.goto(`/c/banc/connect${v.as ? `?as=${v.as}` : ''}`);
       await expect(page.getByTestId('connect-none')).toContainText('ne déclare pas de Kafka Connect');
-      await expect(page.getByTestId('connect-clusters')).toHaveCount(0);
-      await expect(page.getByTestId('connector-tile')).toHaveCount(0);
-      await expect(page.getByTestId('connector-row')).toHaveCount(0);
+      await expect(page.getByTestId('connect-band')).toHaveCount(0);
+      await expect(page.getByTestId('connect-row')).toHaveCount(0);
       await expect(page.getByTestId('connect-worker')).toHaveCount(0);
     });
 
@@ -630,52 +620,41 @@ test.describe('critères C4b : cas gênants', () => {
         await route.fulfill({ response: res, json: body });
       });
       await page.goto(at(v.as));
-      await expect(page.getByTestId('connect-clusters')).toBeVisible();
-      await expect(page.getByTestId('connector-tile')).toHaveCount(0);
-      await expect(page.getByTestId('connector-row')).toHaveCount(0);
-      if (v.as === 'workers') {
-        await expect(page.getByTestId('connect-workers')).toBeVisible();
-        await expect(page.getByTestId('connect-empty')).toHaveCount(0);
-      } else {
-        await expect(page.getByTestId('connect-empty')).toContainText('ne contient aucun connecteur');
-      }
+      await expect(page.getByTestId('connect-band')).toBeVisible();
+      await expect(page.getByTestId('connect-row')).toHaveCount(0);
+      await expect(page.getByTestId('connect-empty')).toContainText('ne contient aucun connecteur');
     });
 
     test(`a filter without result (${v.view})`, async ({ page }) => {
       await page.goto(at(v.as, `${v.as ? '&' : ''}q=zzz-no-such-connector`));
-      if (v.as === 'workers') {
-        await expect(page.getByTestId('connect-workers-scope')).toContainText('tous les connecteurs que chaque worker tient');
-        await expect(page.getByTestId('connect-worker').first()).toBeVisible();
-        await expect(page.getByTestId('connect-empty')).toHaveCount(0);
-      } else {
-        await expect(page.getByTestId('connect-empty')).toContainText('Aucun connecteur ne correspond');
-        await expect(page.getByTestId('connect-empty')).toHaveCount(1);
-      }
+      await expect(page.getByTestId('connect-empty')).toContainText('Aucun connecteur ne correspond');
+      await expect(page.getByTestId('connect-empty')).toHaveCount(1);
+      await expect(page.getByTestId('connect-worker')).toHaveCount(0);
     });
 
-    test(`a Connect cluster that does not answer keeps its card and the view (${v.view})`, async ({ page }) => {
+    test(`a Connect cluster that does not answer is said and keeps the view (${v.view})`, async ({ page }) => {
       await silentConnect(page);
       await page.goto(at(v.as));
-      await expect(page.getByTestId('connect-cluster-error')).toBeVisible();
+      await expect(page.getByTestId('connect-top-workers')).toHaveAttribute('data-niveau', 'bad');
       await expect(page.getByTestId(v.view)).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByTestId('connect-health-open')).toBeVisible();
     });
 
-    test(`a past date: no gesture of the batch, the export stays except by worker (${v.view})`, async ({ page }) => {
+    test(`a past date: no gesture of the batch, the export stays (${v.view})`, async ({ page }) => {
       await page.goto(`${LIST}?connect=main&at=${Date.now() - 120_000}${v.as ? `&as=${v.as}` : ''}`);
-      await expect(page.getByTestId('connect-clusters')).toBeVisible();
+      await expect(page.getByTestId('connect-band')).toBeVisible();
       await expect(page.getByTestId('connect-restart-failed')).toHaveCount(0);
       await expect(page.getByTestId('connect-bulk-open')).toHaveCount(0);
-      await expect(page.getByTestId('export-button')).toHaveCount(v.as === 'workers' ? 0 : 1);
+      await expect(page.getByTestId('export-button')).toHaveCount(1);
     });
   }
 });
 
 test.describe('critères C4b : première vue', () => {
-  test('1440 x 900, the tiles: 35 commands at most in the first screen, the rows aside', async ({ page }) => {
+  test('1440 x 900, the drawing: 35 commands at most in the first screen, the rows aside', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(LIST);
-    await expect(page.getByTestId('connector-tile').first()).toBeVisible();
+    await expect(page.getByTestId('connect-row').first()).toBeVisible();
     await expect(page.getByTestId('action-bar')).toBeVisible();
     const n = await page
       .getByTestId('screen')
@@ -690,7 +669,7 @@ test.describe('critères C4b : première vue', () => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(at(v.as));
       await expect(page.getByTestId('action-bar')).toBeVisible();
-      await expect(page.getByTestId('connect-clusters')).toBeVisible();
+      await expect(page.getByTestId('connect-band')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       const bar = (await page.getByTestId('action-bar').boundingBox())!;
       expect(bar.x + bar.width).toBeLessThanOrEqual(1280.5);

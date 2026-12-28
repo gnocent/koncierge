@@ -53,6 +53,9 @@ type Identity struct {
 	Inter string `json:"inter,omitempty"`
 	// Odd lists what differs from the peers, empty when nothing does or when there are fewer than three brokers.
 	Odd []string `json:"odd,omitempty"`
+	// Unaddressed says that the keys were read and announce no host: there is nothing to compare, which is not
+	// the same as not read.
+	Unaddressed bool `json:"-"`
 }
 
 // main is the address that stands for the broker in the comparison: the one of the replication, else the first.
@@ -119,7 +122,7 @@ func Identities(t *source.Topology) map[int32]Identity {
 			id.Source, id.Listeners = IdentityListeners, parseListeners(b.Config[keyListeners], b.Config[keyProtocolMap])
 		}
 		if len(id.Listeners) == 0 {
-			id.Source = IdentityCollected
+			id.Source, id.Unaddressed = IdentityCollected, id.Source != IdentityCollected
 			if b.Host != "" {
 				l := Listener{Host: b.Host, Port: b.Port}
 				if _, err := netip.ParseAddr(b.Host); err == nil {

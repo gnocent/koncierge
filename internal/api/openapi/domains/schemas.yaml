@@ -217,6 +217,17 @@ components:
           type: string
           enum: [unreachable, refused, error]
           description: Why they fail, classed. Absent when they go through.
+        failed_tries:
+          type: integer
+          description: The readings that failed in a row. Absent when they go through.
+        next_try_at:
+          type: integer
+          format: int64
+          description: When the next one is due (ms). Absent when they go through.
+        addresses:
+          type: array
+          items: {type: string}
+          description: The addresses of the registry, without credentials. Absent when the readings go through, and for a simulated registry.
     SchemaHistory:
       type: object
       required: [subject, changes, levels, global, topic]
@@ -314,8 +325,11 @@ components:
               match: {type: string, enum: [topic_name, topic_record], description: "How the name of the subject ties it to the topic: `<topic>-key|value`, or `<topic>-<full name>`."}
               role: {type: string, enum: [key, value]}
               rate: {type: number, description: What is produced into the topic, in messages per second; absent when not known.}
+              mean_size: {type: integer, format: int64, description: "The mean size of its messages, in bytes; absent when it is not known (a compacted topic)."}
               last_write: {type: integer, format: int64}
               never: {type: boolean, description: No message was ever written.}
+              retention_ms: {type: integer, format: int64, description: "The retention of the topic, in milliseconds; -1 for no limit. When the source does not resolve it: the `retention.ms` set on the topic, else 7 days. Absent when the configuration was not read, or the topic is only compacted."}
+              compacted: {type: boolean, description: "`cleanup.policy` compacts and does not delete. Absent when it is not so, or was not read."}
               readers:
                 type: array
                 description: The groups that read the topic, what is wrong first.
@@ -344,6 +358,15 @@ components:
         subject: {type: string}
         version: {type: integer}
         name: {type: string}
+    SchemaField:
+      type: object
+      required: [path, type, nullable]
+      properties:
+        path: {type: string, description: "The field with its parents. The fields of the elements of an array or a map are written items[].sku and labels{}.value; the element itself has no line, nor do the values of a JSON Schema map."}
+        type: {type: string}
+        kind: {type: string, description: "A primitive, enum, record, array, map, fixed, union, null, or a logical type. Absent when not known (a reference that is not followed)."}
+        nullable: {type: boolean}
+        default: {type: string, description: The default as JSON text; absent when there is none.}
     SchemaDiff:
       type: object
       required: [subject, from, to, type, comparable, judged]
@@ -355,13 +378,43 @@ components:
         comparable:
           type: boolean
           description: False when a text could not be read as a schema of its format (`reason`); nothing else is then given.
-        reason: {type: string, enum: [unreadable, format]}
+        reason: {type: string, enum: [unreadable, format, reference], description: "reference: JSON Schema or Protobuf, a schema taken by reference was not read."}
         judged:
           type: boolean
           description: The result carries a verdict by level. Only Avro has one, from the rules of its specification; for the others the registry decides (the test of compatibility).
+        unjudged:
+          type: string
+          enum: [reference]
+          description: "A schema taken by reference was not read, so the change is not concluded on: judged is false for Avro, for JSON Schema and Protobuf nothing is compared when it could not be read (and a $ref that leads nowhere may hide a change). Absent otherwise."
+        order:
+          type: string
+          enum: [consumers_first, producers_first, any, none]
+          description: "Which side to update first for this change: consumers_first when only the newer reads the older (BACKWARD), producers_first when only the older reads the newer (FORWARD), any when both hold, none when neither. Absent when not judged, or when the verdict is partial."
+        fields:
+          type: array
+          description: Both versions laid side by side, field by field, in the order of the newer one; a field that went out is at the place it had. In JSON Schema the order is by name, in Protobuf by message then number.
+          items:
+            type: object
+            required: [state]
+            properties:
+              state: {type: string, enum: [same, added, removed, changed]}
+              old: {$ref: "#/components/schemas/SchemaField"}
+              new: {$ref: "#/components/schemas/SchemaField"}
+              changes:
+                type: array
+                description: The changes of this field, with those of the elements of its array or map.
+                items: {type: object}
+              why:
+                type: array
+                description: The causes of the verdict that fall on this field, each prefixed by the direction it breaks (backward, forward), or by read for a risk that breaks neither.
+                items: {type: string}
+        general:
+          type: array
+          description: "The causes of the verdict that no field holds, and read:constraints_differ (keywords of JSON Schema, or numbers and oneof of Protobuf, that are not compared differ). Absent when there is none."
+          items: {type: string}
         format: {type: string}
-        fields_old: {type: integer}
-        fields_new: {type: integer}
+        fields_old: {type: integer, description: "The fields of the older version, one per line of fields."}
+        fields_new: {type: integer, description: "The fields of the newer version, one per line of fields."}
         changes:
           type: array
           items:
@@ -369,11 +422,12 @@ components:
             required: [path, kind]
             properties:
               path: {type: string, description: The field with its parents.}
-              kind: {type: string, description: "field_added, field_removed, type_changed, default_added, default_removed, symbols_added, symbols_removed, required_added, required_removed, name_changed, number_reused."}
+              kind: {type: string, description: "field_added, field_removed, type_changed, default_added, default_removed, default_changed, symbols_added, symbols_removed, required_added, required_removed, name_changed, number_reused, constraints_changed (keywords that are not compared differ, named in new: in JSON Schema, path (schema) for the root; in Protobuf, the numbers of an enumeration or the oneof of a field)."}
               old: {type: string}
               new: {type: string}
         summary:
           type: object
+          description: Counted from the lines of fields; one changed when something changed that no line holds.
         verdict:
           type: object
           description: BACKWARD (the newer schema reads the data written with the older), FORWARD (the older reads the newer) and FULL, with what breaks.
@@ -381,7 +435,15 @@ components:
             backward: {type: boolean}
             forward: {type: boolean}
             full: {type: boolean}
-            partial: {type: boolean}
+            partial: {type: boolean, description: "A type taken by reference could not be followed: the change is not judged, so backward, forward, full and breaks are absent, as are order and the why of the fields."}
+            risks:
+              type: array
+              description: "What is read but misread: a logical type that changes (why is read:logical_type_differs). The registry does not refuse it, and it changes neither backward nor forward. Absent when there is none."
+              items:
+                type: object
+                properties:
+                  path: {type: string}
+                  why: {type: string}
             breaks:
               type: array
               items:

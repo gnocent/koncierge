@@ -47,6 +47,9 @@ func TestApprovalsToolListsByStateAndGivesTheKeptPreview(t *testing.T) {
 	if c, _ := out["counts"].(map[string]any); c["pending"] != float64(1) || c["refused"] != float64(1) {
 		t.Fatalf("counts: %v", out["counts"])
 	}
+	if st, _ := out["stats"].(map[string]any); st["decided"] != float64(1) || st["days"] != float64(7) {
+		t.Fatalf("stats: %v", out["stats"])
+	}
 	if it := out["items"].([]any)[0].(map[string]any); it["preview"] != nil {
 		t.Fatalf("the list carries no preview: %v", it)
 	}

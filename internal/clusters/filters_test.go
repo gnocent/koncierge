@@ -111,6 +111,7 @@ type topicRow struct {
 	Bytes           int64    `json:"bytes"`
 	Lag             int64    `json:"lag"`
 	Readers         int      `json:"readers"`
+	NoReader        *bool    `json:"no_reader"`
 	Team            string   `json:"team"`
 	Read            *float64 `json:"read"`
 }
@@ -177,7 +178,7 @@ func TestTheTopicsAreFilteredByWhatTheyAre(t *testing.T) {
 		filtered(t, r, route, all, name, "health="+h, func(x topicRow) bool { return x.has(h) })
 	}
 	any := filtered(t, r, route, all, name, "readers=any", func(x topicRow) bool { return x.Readers > 0 })
-	none := filtered(t, r, route, all, name, "readers=none", func(x topicRow) bool { return x.Readers == 0 })
+	none := filtered(t, r, route, all, name, "readers=none", func(x topicRow) bool { return x.NoReader != nil && *x.NoReader })
 	if len(any) == 0 || len(none) == 0 {
 		t.Errorf("readers: %v, none %v", any, none)
 	}
@@ -375,10 +376,12 @@ func TestTheAccountsAreFilteredByMechanismTeamAndRights(t *testing.T) {
 	}
 	filtered(t, r, route, all, name, "team=sales", func(x userRow) bool { return x.Team == "sales" })
 	filtered(t, r, route, all, name, "team=-", func(x userRow) bool { return x.Team == "" })
-	filtered(t, r, route, all, name, "no_acl=1", func(x userRow) bool { return !named["User:"+x.Name] })
+	supers := superUsers(t, r)
+	unnamed := func(x userRow) bool { return !named["User:"+x.Name] && !slices.Contains(supers, "User:"+x.Name) }
+	filtered(t, r, route, all, name, "no_acl=1", unnamed)
 	filtered(t, r, route, all, name, "no_acl=0", func(x userRow) bool { return true })
 	filtered(t, r, route, all, name, "mechanism=SCRAM-SHA-512&team=-&no_acl=1", func(x userRow) bool {
-		return x.has("SCRAM-SHA-512") && x.Team == "" && !named["User:"+x.Name]
+		return x.has("SCRAM-SHA-512") && x.Team == "" && unnamed(x)
 	})
 	filtered(t, r, route, all, name, "team=payments&q=consumer", func(x userRow) bool { return x.Team == "payments" && strings.Contains(x.Name, "consumer") })
 	refused(t, r, route, "mechanism=PLAIN", "mechanism=scram", "no_acl=maybe")
@@ -395,6 +398,24 @@ func TestTheAccountsWithoutACLsNeedTheACLsToBeRead(t *testing.T) {
 	if status := r.get("/api/v1/clusters/demo/security/users?no_acl=1", &p); status != 200 || p.State == "ok" || p.State == "" || len(p.Items) != 0 {
 		t.Errorf("accounts without ACLs, ACLs unreadable: %d %+v", status, p)
 	}
+}
+
+// addBareAccount adds a SCRAM account that no ACL names, before the accounts are first read.
+func addBareAccount(t *testing.T, r *rig) {
+	t.Helper()
+	if err := r.sim.SCRAMUpsert(r.ctx, "newcomer", "SCRAM-SHA-512", 4096, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// superUsers are those that the brokers of the simulated cluster tell.
+func superUsers(t *testing.T, r *rig) []string {
+	t.Helper()
+	var s securityBody
+	if status := r.get("/api/v1/clusters/demo/security", &s); status != 200 || !s.Settings.SuperUsersKnown {
+		t.Fatalf("settings: %d %+v", status, s.Settings)
+	}
+	return s.Settings.SuperUsers
 }
 
 // everyoneACLs are the ACLs of the simulated cluster whose principal is User:*.
@@ -420,6 +441,8 @@ func dropEveryone(t *testing.T, r *rig) {
 // of those without ACL, and the page says how many ACLs of everyone apply to them too.
 func TestAnACLOfEveryoneDoesNotEmptyTheAccountsWithoutACL(t *testing.T) {
 	r := filtersRig(t, 2)
+	// The one account of the simulator that no ACL names is a super user.
+	addBareAccount(t, r)
 	const route = "/api/v1/clusters/demo/security/users"
 	wildcards := everyoneACLs(t, r)
 	if len(wildcards) == 0 {
@@ -429,7 +452,8 @@ func TestAnACLOfEveryoneDoesNotEmptyTheAccountsWithoutACL(t *testing.T) {
 	for _, a := range fetchPage[aclRow](t, r, "/api/v1/clusters/demo/security/acls?limit=10000").Items {
 		named[a.Principal] = true
 	}
-	bare := func(x userRow) bool { return !named["User:"+x.Name] }
+	supers := superUsers(t, r)
+	bare := func(x userRow) bool { return !named["User:"+x.Name] && !slices.Contains(supers, "User:"+x.Name) }
 	type page struct {
 		listPage[userRow]
 		Wildcard *int `json:"wildcard_acls"`
@@ -642,6 +666,28 @@ func TestTheAccountsSayWhetherNoQuotaAppliesOrTheQuotasAreUnknown(t *testing.T) 
 		}
 		if string(raw) == "null" {
 			t.Errorf("%s: quotas null", u["name"])
+		}
+	}
+}
+
+// The search of the topics finds them by the name of the team that owns them, as its field says.
+func TestTheSearchOfTopicsFindsATeam(t *testing.T) {
+	r := filtersRig(t, 24)
+	type topic struct {
+		Name string `json:"name"`
+	}
+	owned := fetchPage[topic](t, r, "/api/v1/clusters/demo/topics?limit=10000&nature=all&team=sales")
+	found := fetchPage[topic](t, r, "/api/v1/clusters/demo/topics?limit=10000&q=SALES")
+	got := map[string]bool{}
+	for _, tp := range found.Items {
+		got[tp.Name] = true
+	}
+	if len(owned.Items) == 0 {
+		t.Fatal("no topic of sales")
+	}
+	for _, tp := range owned.Items {
+		if !got[tp.Name] {
+			t.Errorf("q=SALES does not find %s", tp.Name)
 		}
 	}
 }

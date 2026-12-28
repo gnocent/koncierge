@@ -242,6 +242,38 @@ func TestTheRateWindowRollsOverAndFollowsTheLimit(t *testing.T) {
 	}
 }
 
+// The list of a group holds every rebalance of its last hour, and always its last 20; no more than
+// MaxRebalances of them.
+func TestTheRebalancesOfAnHourAreAllCounted(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		made  int
+		every time.Duration
+		want  int
+	}{
+		{"60 in an hour", 60, time.Minute, 60},
+		{"30 over 30 hours", 30, time.Hour, 20},
+		{"over the ceiling in an hour", 250, 10 * time.Second, 200},
+	} {
+		st, _ := newTestState()
+		for i := 1; i <= tc.made; i++ {
+			at := t0.Add(-time.Duration(tc.made-i) * tc.every)
+			st.feed(t0, groupRecord("g", int32(i), at, 3, testMember{id: "m1", topic: "t", partitions: []int32{0}}))
+		}
+		got := groupOf(t, st, "g", t0).Rebalances
+		if len(got) != tc.want {
+			t.Errorf("%s: %d rebalances, want %d", tc.name, len(got), tc.want)
+			continue
+		}
+		if got[0].Generation != int32(tc.made-tc.want+1) || got[len(got)-1].Generation != int32(tc.made) {
+			t.Errorf("%s: from generation %d to %d, the oldest first", tc.name, got[0].Generation, got[len(got)-1].Generation)
+		}
+		if n := st.status(t0).Dropped.Rebalances; n != uint64(tc.made-tc.want) {
+			t.Errorf("%s: %d dropped, want %d", tc.name, n, tc.made-tc.want)
+		}
+	}
+}
+
 // What goes over a limit is not followed and is counted; the commits are
 // counted all the same.
 func TestWhatGoesOverALimitIsCountedAndNotFollowed(t *testing.T) {

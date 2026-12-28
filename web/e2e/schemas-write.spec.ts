@@ -42,7 +42,9 @@ test('a version is registered: a new subject first, then a compatible one, one t
   const subject = WRITTEN[0];
   await page.goto('/c/atelier/schemas?as=table');
   await page.getByTestId('schemas-new').click();
-  await expect(page.getByTestId('action-panel')).toHaveAttribute('aria-label', 'Nouveau subject');
+  await expect(page.getByTestId('action-panel')).toHaveAttribute('aria-label', 'Nouveau sujet');
+  // The form is in the page, as wide as the drawing: the column on the right is too narrow for the text of a schema.
+  await expect(page.getByTestId('side-panel').getByTestId('action-panel')).toHaveCount(0);
   // Nothing to preview before there is a name and a schema; the type is in blocks.
   await expect(page.getByTestId('action-preview-button')).toBeDisabled();
   await expect(page.getByTestId('schema-register-type-AVRO')).toHaveAttribute('aria-pressed', 'true');
@@ -64,10 +66,9 @@ test('a version is registered: a new subject first, then a compatible one, one t
   // The screen goes to the subject, where it is read again.
   await expect(page).toHaveURL(new RegExp(`subject=${subject}`));
   await expect(page.getByTestId('schema-subject')).toHaveText(subject);
-  // The history is the default view of a subject; the blocks of the versions are in the Version view.
-  await page.getByTestId('schema-view-version').click();
+  // A subject opens on the difference; its text is a view of its own, the versions on the rail above every view.
+  await page.getByTestId('schema-view-text').click();
   await expect(page.getByTestId('schema-version-1')).toHaveAttribute('aria-pressed', 'true');
-  await expect(rows(page, subject)).toHaveCount(1);
 
   // A new version: the text starts from the last one, the type is the subject's.
   await page.getByTestId('schema-register-open').click();
@@ -93,6 +94,8 @@ test('a version is registered: a new subject first, then a compatible one, one t
   expect(done).toMatch(/Version 2 de e2e-write-register-value enregistrée, id \d+/);
   expect(done).not.toContain(`id ${known}.`);
   await expect(page.getByTestId('schema-version-2')).toHaveAttribute('aria-pressed', 'true');
+  // With no version asked, the text view compares the two last ones: a click reads this one alone.
+  await page.getByTestId('schema-version-2').click();
   await expect(page.getByTestId('schema-text')).toContainText('"name": "note"');
   expect((await (await page.request.get(`/api/v1/clusters/atelier/schemas/${subject}`)).json()).versions).toEqual([1, 2]);
 
@@ -132,8 +135,7 @@ test('a version, then a subject, is deleted softly and greyed, then deleted for 
   await act(page, { kind: 'schema.register', subject, schema: v1, schema_type: 'AVRO' });
   await act(page, { kind: 'schema.register', subject, schema: v2, schema_type: 'AVRO' });
   await page.goto(`/c/atelier/schemas?subject=${subject}&as=table`);
-  // The history is the default view of a subject; the blocks of the versions are in the Version view.
-  await page.getByTestId('schema-view-version').click();
+  await page.getByTestId('schema-view-text').click();
   await expect(page.getByTestId('schema-version-2')).toHaveAttribute('aria-pressed', 'true');
 
   // The registry only removes for good what was deleted first: the screen offers no other order.
@@ -158,12 +160,12 @@ test('a version, then a subject, is deleted softly and greyed, then deleted for 
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
   await expect(page.getByTestId('action-done')).toContainText(`${subject} v2 supprimé en douceur`);
   // Still there, drawn apart, with its badge; the last version is now the one that lives.
-  await expect(page.getByTestId('schema-version-2')).toContainText('supprimée');
-  await expect(page.getByTestId('schema-version-2')).toHaveClass(/gone/);
+  await expect(page.getByTestId('schema-version-2')).toContainText('supprimé');
+  await expect(page.getByTestId('schema-version-2').locator('rect.gone')).toHaveCount(1);
   await expect(page.getByTestId('schema-version-1')).toContainText('dernière');
   await expect(page.getByTestId('schema-version-1')).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('schema-version-2').click();
-  await expect(page.getByTestId('schema-version-deleted')).toBeVisible();
+  await expect(page.getByTestId('schema-version-2').getByTestId('schema-version-deleted')).toBeAttached();
   await expect(page.getByTestId('schema-text')).toContainText('"name": "note"');
   expect((await (await page.request.get(`/api/v1/clusters/atelier/schemas/${subject}/versions/2`)).json()).deleted).toBe(true);
 
@@ -183,9 +185,16 @@ test('a version, then a subject, is deleted softly and greyed, then deleted for 
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
   await expect(page.getByTestId('schema-deleted')).toBeVisible();
   await expect(page.getByTestId('schema-deleted-note')).toContainText('supprimé en douceur');
+  // The row of the list says it too.
+  await page.getByTestId('schemas-back').click();
   await expect(rows(page, subject)).toHaveAttribute('data-deleted', 'true');
   await expect(rows(page, subject).getByTestId('schema-row-deleted')).toBeVisible();
-  await expect(page.getByTestId('schema-version-1')).toContainText('supprimée');
+  // The row chooses the subject, the column opens it.
+  await rows(page, subject).getByTestId('schema-open').click();
+  await page.getByTestId('side-panel').getByTestId('schema-open').click();
+  // The list left is the one the way back returns to.
+  await expect(page).toHaveURL(/as=table/);
+  await expect(page.getByTestId('schema-version-1')).toContainText('supprimé');
   await page.screenshot({ path: 'test-results/schemas-write/deleted.png' });
 
   // For good: the name of the subject typed again, and the subject is gone.
@@ -202,7 +211,9 @@ test('a version, then a subject, is deleted softly and greyed, then deleted for 
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
   await expect(page.getByTestId('action-done')).toContainText('supprimé définitivement');
   await expect(rows(page, subject)).toHaveCount(0);
-  await expect(page.getByTestId('schema-pick')).toBeVisible();
+  // Back on the list, no subject open.
+  await expect(page.getByTestId('schemas-card')).toBeVisible();
+  await expect(page.getByTestId('schema-subject')).toHaveCount(0);
   expect((await page.request.get(`/api/v1/clusters/atelier/schemas/${subject}`)).status()).toBe(404);
 });
 

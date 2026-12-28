@@ -80,18 +80,42 @@ func TestAShareGroupNeverReadIsUnknownWithItsCause(t *testing.T) {
 	}
 }
 
-// A share group has no position per member: it is never stuck, on a hot partition nor caught by the
-// retention, whatever its rows or its activity say. A lag that grows with members connected is slow
-// (reframing of 16 November 2026: it was undetermined before), by the proof of the share groups.
-func TestAShareGroupIsNeverStuckHotNorCaughtAndSlowWhenItsLagGrows(t *testing.T) {
-	in := shareInput(3, GroupLag{Lag: 5000, Growing: true, Lost: true, Retention: 1000, Behind: &Behind{Lo: 900, Hi: 900}})
+// A share group has no position per member: it is never stuck nor on a hot partition, whatever its
+// rows or its activity say. A lag that grows with members connected is slow (reframing of 16 November
+// 2026: it was undetermined before), by the proof of the share groups.
+func TestAShareGroupIsNeverStuckNorHotAndSlowWhenItsLagGrows(t *testing.T) {
+	in := shareInput(3, GroupLag{Lag: 5000, Growing: true})
 	in.Activity = map[string]Activity{"app": {State: ActivityInactive, Hot: Hot{Partition: 1, Topic: "orders", Lag: 4000, Total: 5000, Counted: 4}}}
 	v := verdictOf(t, in)
 	switch v.Name {
-	case VerdictRetention, VerdictStuck, VerdictHotPartition:
+	case VerdictStuck, VerdictHotPartition:
 		t.Fatalf("a share group is %q: %+v", v.Name, v.Proofs)
 	}
 	want(t, v, VerdictSlow, "lag_not_falling")
+}
+
+// The delay of a share group is dated, so the retention can catch it, with members or none, and its
+// verdict says so as its problem retention_risk does.
+func TestAShareGroupCaughtByTheRetention(t *testing.T) {
+	for _, members := range []int{0, 3} {
+		in := shareInput(members, GroupLag{Lag: 5000, Growing: true, Retention: 1_000_000, Behind: &Behind{Lo: 900_000, Hi: 900_000, Est: 900_000}})
+		want(t, verdictOf(t, in), VerdictRetention, "retention_close")
+		in = shareInput(members, GroupLag{Lag: 5000, Lost: true})
+		want(t, verdictOf(t, in), VerdictRetention, "retention_lost")
+	}
+}
+
+// With members, a message that has waited a minute or more makes the group slow, whether the lag
+// holds or shrinks; under a minute it does not. Without a member it is stopped, as before.
+func TestAShareGroupWithAnOldMessageIsSlow(t *testing.T) {
+	old := GroupLag{Lag: 1410, Behind: &Behind{Lo: 90_000, Hi: 90_000, Est: 90_000}}
+	v := verdictOf(t, shareInput(2, old))
+	want(t, v, VerdictSlow, "oldest_unread")
+	if p := proofOf(v, "oldest_unread"); p.num("age_ms") != 90_000 || p.num("lag") != 1410 {
+		t.Errorf("figures: %+v", p.Values)
+	}
+	want(t, verdictOf(t, shareInput(2, GroupLag{Lag: 1410, Behind: &Behind{Lo: 30_000, Hi: 30_000, Est: 30_000}})), VerdictHealthy, "catching_up")
+	want(t, verdictOf(t, shareInput(0, old)), VerdictStopped, "no_member")
 }
 
 // A classic group has the verdict it always had: the share branch does not touch it.

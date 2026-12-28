@@ -87,3 +87,32 @@ func TestTheMinuteInProgressOfAPartitionIsAsWholeAsTheOthers(t *testing.T) {
 		t.Errorf("last %+v, before %+v, the minute in progress began at %d", last, before, minute)
 	}
 }
+
+// The counters estimated for a broker are written with the captures that date them: the speed of the slice in progress is
+// that of the finished ones, taken in as given out, whatever its age.
+func TestTheSliceInProgressOfAnEstimatedCounterShowsTheSpeedOfTheOthers(t *testing.T) {
+	for _, cycles := range []int{5, 10, 19} {
+		r := newRig(t)
+		r.run(4*20 + cycles)
+		slice := t0.Add(20 * time.Minute).Unix()
+		for _, name := range []string{"messages_in", "messages_out", "bytes_in", "bytes_out"} {
+			var open, before float64
+			for b := 1; b <= 12; b++ {
+				var out curveOut
+				path := fmt.Sprintf("/api/v1/clusters/demo/curve?kind=%s&key=%d%%7C%s&from=%d&to=%d", collector.KindBrokerEst, b, name, t0.UnixMilli(), r.clk.Now().UnixMilli())
+				if status := r.get(path, &out); status != 200 || len(out.Points) < 4 {
+					t.Fatalf("%d %+v", status, out)
+				}
+				last := out.Points[len(out.Points)-1]
+				if last.T != slice {
+					t.Fatalf("%s of broker %d: the slice in progress is missing: %+v", name, b, last)
+				}
+				open += last.V
+				before += out.Points[len(out.Points)-2].V
+			}
+			if before <= 0 || math.Abs(open-before) > 0.04*before {
+				t.Errorf("%s, %d cycles into the slice: %g in progress, %g before", name, cycles, open, before)
+			}
+		}
+	}
+}

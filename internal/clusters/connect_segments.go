@@ -198,41 +198,14 @@ func (c *Cluster) connectFrise(ctx context.Context, cc *connectCluster, name str
 	if out.Truncated && len(in.Events) > 0 {
 		out.LoadedFrom = in.Events[0].ReadHi
 	}
-	// The state at the start of the window: the last event before it, or what the first reading saw.
-	var first *connecthistory.After
-	if present {
-		first = firstStateOf(row)
-	}
-	seenBefore := false
+	var before []store.Event
 	if !out.Truncated {
-		before, _, err := c.hist.SearchEvents(ctx, 0, out.From-1, filter, 1, nil)
-		if err != nil {
+		if before, _, err = c.hist.SearchEvents(ctx, 0, out.From-1, filter, 1, nil); err != nil {
 			return err
 		}
-		seenBefore = len(before) > 0
-		switch {
-		case len(before) > 0:
-			e := segEventOf(before[0])
-			switch {
-			case e.After != nil && e.Type != store.EvConnectorDeleted:
-				in.Initial = e.After
-			case e.After == nil && e.Type == store.EvConnectorFailed:
-				in.InitialFailed = true
-			}
-			// An event of the first versions (a failure or its end, with no state) comes before the first reading of v30, which
-			// has seen the connector since: from then on its state is the one it kept, never an empty frise for a connector that runs.
-			if e.After == nil && present && !row.Created && first != nil && row.FirstMs <= out.From {
-				in.Initial, in.InitialFailed = first, false
-			}
-		case present && row.FirstMs <= out.From:
-			in.Initial = first
-		}
 	}
-	// A connector there at the first reading has its state from then on.
-	if present && !row.Created && first != nil && row.FirstMs > out.From && row.FirstMs <= out.To {
-		in.Events = append(in.Events, segEvent{Type: "first", ReadLo: row.FirstMs, ReadHi: row.FirstMs, After: first})
-		slices.SortStableFunc(in.Events, func(a, b segEvent) int { return cmp.Compare(a.ReadHi, b.ReadHi) })
-	}
+	seenBefore := len(before) > 0
+	seedSegments(&in, row, present, before)
 	// A connector that is gone: the history knows when, who did it, and until when it stays readable. Its removal may be older than
 	// the window: it is looked for in the whole journal.
 	if !present {
@@ -265,16 +238,9 @@ func (c *Cluster) connectFrise(ctx context.Context, cc *connectCluster, name str
 				ReadableUntil: at + c.Cfg.Retention.EventsKept().Milliseconds()}
 		}
 	}
-	// A Connect that does not answer now: its last successful reading to now is a gap that no event says yet.
-	if read.DownMs > 0 && read.OkMs > 0 && read.OkMs < out.To {
-		reason := connecthistory.ReasonUnreachable
-		if rd := cc.snapshot(); rd.err != nil {
-			reason = connecthistory.Reason(rd.err)
-		}
-		if now := c.clk.Now().UnixMilli(); now-read.OkMs > connecthistory.GapAfter.Milliseconds() {
-			out.Gaps = append(out.Gaps, connectGapOut{From: read.OkMs, To: min(now, out.To), DurationMs: now - read.OkMs, Reason: reason})
-			slices.SortFunc(out.Gaps, func(a, b connectGapOut) int { return cmp.Compare(b.From, a.From) })
-		}
+	if gap, ok := c.liveGap(cc, read, out.To); ok {
+		out.Gaps = append(out.Gaps, gap)
+		slices.SortFunc(out.Gaps, func(a, b connectGapOut) int { return cmp.Compare(b.From, a.From) })
 	}
 	in.Gaps = slices.Clone(out.Gaps)
 	slices.Reverse(in.Gaps)
@@ -283,6 +249,53 @@ func (c *Cluster) connectFrise(ctx context.Context, cc *connectCluster, name str
 	}
 	out.Segments = buildSegments(in)
 	return nil
+}
+
+// seedSegments gives the frise what stands before the events of its window: the state at its start, from the last event
+// before it (before, newest first; not read when the events were not all loaded) or what the first reading saw, and the
+// first reading of the connector when it falls in the window.
+func seedSegments(in *segInput, row store.ConnectState, present bool, before []store.Event) {
+	var first *connecthistory.After
+	if present {
+		first = firstStateOf(row)
+	}
+	if !in.NotLoaded {
+		switch {
+		case len(before) > 0:
+			e := segEventOf(before[0])
+			switch {
+			case e.After != nil && e.Type != store.EvConnectorDeleted:
+				in.Initial = e.After
+			case e.After == nil && e.Type == store.EvConnectorFailed:
+				in.InitialFailed = true
+			}
+			// An event of the first versions (a failure or its end, with no state) comes before the first reading of v30, which
+			// has seen the connector since: from then on its state is the one it kept, never an empty frise for a connector that runs.
+			if e.After == nil && present && !row.Created && first != nil && row.FirstMs <= in.From {
+				in.Initial, in.InitialFailed = first, false
+			}
+		case present && row.FirstMs <= in.From:
+			in.Initial = first
+		}
+	}
+	// A connector there at the first reading has its state from then on.
+	if present && !row.Created && first != nil && row.FirstMs > in.From && row.FirstMs <= in.To {
+		in.Events = append(in.Events, segEvent{Type: "first", ReadLo: row.FirstMs, ReadHi: row.FirstMs, After: first})
+		slices.SortStableFunc(in.Events, func(a, b segEvent) int { return cmp.Compare(a.ReadHi, b.ReadHi) })
+	}
+}
+
+// liveGap is the gap that no event says yet: a Connect that does not answer now, from its last successful reading.
+func (c *Cluster) liveGap(cc *connectCluster, read store.ConnectRead, to int64) (connectGapOut, bool) {
+	now := c.clk.Now().UnixMilli()
+	if read.DownMs <= 0 || read.OkMs <= 0 || read.OkMs >= to || now-read.OkMs <= connecthistory.GapAfter.Milliseconds() {
+		return connectGapOut{}, false
+	}
+	reason := connecthistory.ReasonUnreachable
+	if rd := cc.snapshot(); rd.err != nil {
+		reason = connecthistory.Reason(rd.err)
+	}
+	return connectGapOut{From: read.OkMs, To: min(now, to), DurationMs: now - read.OkMs, Reason: reason}, true
 }
 
 // firstStateOf gives the state a connector had at its first reading, or the one of its last reading when the first does not read.

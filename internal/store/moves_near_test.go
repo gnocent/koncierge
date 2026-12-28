@@ -86,3 +86,40 @@ func TestMovedInSaysWhatTheJobSent(t *testing.T) {
 		t.Errorf("none asked: %v %v", got, err)
 	}
 }
+
+// The lists of the throttle of a topic are exactly those of the move: all the replicas before as leaders, the added ones as followers.
+func TestThrottleNamesSaysTheExactListsByKey(t *testing.T) {
+	ctx := context.Background()
+	st, _ := open(t)
+	items := []MoveItem{{Topic: "orders", Partition: 0, Before: []int32{1, 2}, After: []int32{1, 3}}}
+	id, err := st.CreateMoveJob(ctx, MoveJob{Cluster: "c", Kind: "placement.move", Target: "a", Actor: "alice", Rate: 1}, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkMoveItems(ctx, id, items, ReachThrottled); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		follower bool
+		brokers  []int32
+		want     bool
+	}{
+		{false, []int32{2, 1}, true},
+		{false, []int32{1}, false},
+		{false, []int32{1, 2, 3}, false},
+		{true, []int32{3}, true},
+		{true, []int32{1}, false},
+		{true, []int32{1, 3}, false},
+	} {
+		var named []TopicReplica
+		for _, b := range c.brokers {
+			named = append(named, TopicReplica{Partition: 0, Broker: b})
+		}
+		if got, err := st.ThrottleNames(ctx, id, "orders", c.follower, named); err != nil || got != c.want {
+			t.Errorf("follower %v, %v: %v %v", c.follower, c.brokers, got, err)
+		}
+	}
+	if got, err := st.ThrottleNames(ctx, id, "orders", false, []TopicReplica{{Partition: 1, Broker: 1}}); err != nil || got {
+		t.Errorf("a partition that the job does not copy: %v %v", got, err)
+	}
+}

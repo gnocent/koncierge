@@ -1,6 +1,17 @@
 package clusters
 
-import "testing"
+import (
+	"context"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"koncierge/internal/clock"
+	"koncierge/internal/collector"
+	"koncierge/internal/config"
+	"koncierge/internal/sim"
+)
 
 // The miniature lists every broker once, under its rack and host, with the share of its fullest disk; nothing before a
 // first reading.
@@ -118,5 +129,68 @@ func TestFleetTopologyKeepsALostBroker(t *testing.T) {
 	}
 	if !found {
 		t.Error("broker 2 vanished from the miniature")
+	}
+}
+
+// A lost cluster that Koncierge has not read since it started keeps its shape, from its last capture: the broker that was
+// gone then is offline, and no disk is said.
+func TestTheShapeOfALostClusterComesFromTheHistory(t *testing.T) {
+	ctx, dir, clk := context.Background(), t.TempDir(), clock.NewManual(t0)
+	cfg, err := config.Parse([]byte("clusters:\n  - id: demo\n    name: Demo\n    sim: small\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() *Cluster {
+		reg := New(cfg.Clusters)
+		if err := reg.Open(ctx, dir, clk, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(reg.Close)
+		c, _ := reg.Get("demo")
+		return c
+	}
+	read := func(c *Cluster) {
+		for range 2 {
+			c.coll.CollectTopology(ctx)
+			c.coll.CollectOffsets(ctx)
+			clk.Advance(time.Minute)
+		}
+	}
+	first := open()
+	read(first)
+	if err := first.src.(*sim.Cluster).BrokerDown(2); err != nil {
+		t.Fatal(err)
+	}
+	read(first)
+
+	c := open()
+	c.health = func() collector.Health {
+		return collector.Health{LastTopologyAt: clk.Now().UnixMilli(), TopologyError: "dial tcp: refused"}
+	}
+	if _, _, err := c.liveIssues(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if m := c.fleetNow(); m.State != StateUnreachable || c.coll.Latest().Topology != nil {
+		t.Fatalf("not a lost cluster after a restart: %+v", m)
+	}
+	topo := c.topologyOf()
+	if topo == nil || len(topo.Racks) < 2 {
+		t.Fatalf("%+v", topo)
+	}
+	lost := 0
+	for _, rack := range topo.Racks {
+		for _, h := range rack.Hosts {
+			for _, b := range h.Brokers {
+				if b.Online == (b.ID == 2) || b.Disk != nil {
+					t.Errorf("broker %d: online %v, disk %v", b.ID, b.Online, b.Disk)
+				}
+				if b.ID == 2 {
+					lost++
+				}
+			}
+		}
+	}
+	if lost != 1 {
+		t.Errorf("broker 2 drawn %d times", lost)
 	}
 }

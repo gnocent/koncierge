@@ -3,7 +3,9 @@ import { enc, get, put } from './http';
 import type { CriticalMark, Dated, ListQuery, Page } from './common';
 import type { FlowState, TopicUsual } from './flow';
 import type { ObjectLevel } from './home';
-import type { Behind, CatchUp, ManualJudgement } from './groups';
+import type { Behind, CatchUp, ManualJudgement, RetentionLeft } from './groups';
+import type { Judged } from './advice.ts';
+import type { TopicStateCode } from '../topicState.ts';
 
 /** A partition as the captures saw it from `from` to `to`. */
 export interface PartitionState {
@@ -12,8 +14,15 @@ export interface PartitionState {
   leader: number;
   replicas: number[];
   isr: number[];
+  offline?: number[];
   adding?: number[];
   removing?: number[];
+}
+
+/** The states of one partition over a period, oldest first. */
+export interface PartitionStates {
+  partition: number;
+  states: PartitionState[];
 }
 
 /** A group that reads a topic, and how it reads it. */
@@ -35,9 +44,93 @@ export interface TopicReader extends ManualJudgement {
   lost?: boolean;
   /** A share group: why its lag on the topic was not read (`lag` is then absent). */
   lag_unreadable?: string;
+  /** The retention has caught up with it or is about to; absent otherwise. */
+  retention_risk?: boolean;
+  /** `rate` is 0 for want of a measure. */
+  rate_unknown?: boolean;
+  /** When its position on this topic last moved, Unix ms; live only, absent when not seen. */
+  last_advance?: number;
+}
+
+/** Where a reader stands, a partition each, in the order of `TopicReaders.partitions`; with `bands`, a band each, oldest first. */
+export interface ReaderPositions {
+  /** Age of the oldest unread, s: 0 nothing to read; null not known. */
+  age_s: (number | null)[];
+  /** Messages; absent with `bands`. */
+  lag?: (number | null)[];
+  /** Messages the retention deleted unread; absent when none, or when the start of the log was not read. */
+  lost?: (number | null)[];
+  /** The partitions whose age is a least one only. */
+  open?: number[];
+  /** The partitions whose position is past the end of the log: their lag of 0 is not « up to date ». */
+  past_end?: number[];
+}
+
+/** Why the positions of a reader are not given. */
+export type NoPositions = 'cut' | 'lag_unread' | 'not_kept' | 'past_cut' | 'none';
+
+/** A reader with its positions (`?positions=1`). */
+export interface TopicReaderPlace extends TopicReader {
+  type?: 'share';
+  /** `rate` is 0 for want of a measure. */
+  rate_unknown?: boolean;
+  /** Distinct machines of the members. */
+  hosts?: number;
+  team?: string;
+  /** How many other topics it reads. */
+  other_topics?: number;
+  /** How many partitions have unread messages that nothing dates. */
+  undated?: number;
+  /** The oldest age minus the youngest, ms. */
+  gap_ms?: number;
+  /** Absent: not known, never 0. */
+  lost_messages?: number;
+  retention_left?: RetentionLeft;
+  positions?: ReaderPositions;
+  no_positions?: NoPositions;
+  /** The partitions that make most of the delay, the worst ones named. */
+  far?: { partition: number; age_ms: number; lag: number }[];
+  far_total?: number;
+}
+
+/** The readers of a topic and where each stands, in the order of the screen. */
+export interface TopicReaders {
+  at: number;
+  live: boolean;
+  /** msg/s; absent: not measured. */
+  produced?: number;
+  /** The oldest reader minus the youngest, share groups apart, ms. */
+  spread_ms?: number;
+  /** How many readers are not measured, left out of `spread_ms`. */
+  undated_readers?: number;
+  /** Past 64 partitions, absent: `bands` says how many the lists hold. */
+  partitions?: number[];
+  bands?: number;
+  items: TopicReaderPlace[] | null;
+}
+
+/** The worst reader of a topic, the living ones first. */
+export interface WorstReader {
+  group: string;
+  /** Age of its oldest unread message, in seconds; 0 without lag, absent when not known. */
+  age_s?: number;
+  lag: number;
+  /** Nobody reads in this group. */
+  stopped?: boolean;
 }
 
 export interface TopicRow {
+  /** Never absent: what is read late counts, which `level` ignores. */
+  state: TopicStateCode;
+  /** Absent for a topic with no known reader, as `live_readers`. */
+  reader?: WorstReader;
+  live_readers?: number;
+  /** Ms before the retention deletes a message that a group has not read; absent when nothing waits or not known. */
+  erased_in_ms?: number;
+  /** The retention already did. */
+  erased?: boolean;
+  /** The retention caught a group of the topic or is about to. */
+  at_risk?: boolean;
   /** The level of the topic, judged on its own facts (the list and the summary of the detail). */
   level?: ObjectLevel;
   name: string;
@@ -45,6 +138,8 @@ export interface TopicRow {
   partitions: number;
   replication: number;
   min_isr: number;
+  /** The minimum is above the copies of the topic while the brokers bound it to them (Kafka 3.7 and later): a setting to review, nothing is refused. Absent when not. */
+  min_unreachable?: boolean;
   offline: number;
   under_replicated: number;
   under_min_isr: number;
@@ -52,16 +147,21 @@ export interface TopicRow {
   end?: number;
   /** Produced into it, in msg/s. */
   rate?: number;
-  /** `flux` when `rate` is that of the window of the flow (live, the first reading of the server has no reading before it), not that of the last two readings. */
-  rate_over?: 'flux';
+  rate_partial?: boolean;
+  /** What some reader reads is not measured: `read` is a floor. */
+  read_partial?: boolean;
   /** Known live only. */
   bytes?: number;
+  /** A replica gave no size, or a kept one: `bytes` is a floor or not fresh. */
+  size_partial?: boolean;
   lag?: number;
   /** In a list: a group did not give its lag on the topic (a share group whose broker did not say), so `lag` is the sum of the others. */
   lag_unreadable?: boolean;
   /** In a list: what its readers, the groups, read of it, added up, in msg/s; absent when none reads it. */
   read?: number;
   readers?: number;
+  /** It holds data that no consumer group reads (false for an internal or an empty topic); absent when not known (positions not read yet, a group that did not answer). */
+  no_reader?: boolean;
   /** In a list: its family, by the rules of the families of the cluster. */
   family?: string;
   /** The team that owns it, by its name; absent when none does. */
@@ -140,8 +240,10 @@ export interface DistAxis {
   skew?: number;
   /** The heaviest partition, broker or rack. */
   top?: string;
-  level: 'ok' | 'orange' | 'red' | 'none';
+  level: 'ok' | 'orange' | 'none';
   note?: 'unmeasured' | 'one_carries_all' | 'nothing_to_spread';
+  /** What carries twice the reference or more, the heaviest first; never on `lag` nor on racks. */
+  outliers?: string[];
 }
 
 export interface SplitReason {
@@ -186,6 +288,18 @@ export interface Splitting {
   brokers: number;
 }
 
+/** The consumer group at fault on a partition: the one whose oldest message waits the longest. */
+export interface LatePartition {
+  partition: number;
+  group: string;
+  lag: number;
+  /** The age of the oldest message it has not read, ms. */
+  behind_ms: number;
+  level: 'warn' | 'bad';
+  /** How many other groups are late on it. */
+  others: number;
+}
+
 /** How the partitions of a topic share the load, along eight axes. */
 export interface Distribution {
   topic: string;
@@ -196,6 +310,8 @@ export interface Distribution {
   concentrated: boolean;
   /** Live only. */
   partitioning?: Splitting;
+  /** Live only: the partitions read late, `[]` when nobody is. */
+  late?: LatePartition[];
 }
 
 export interface SplitRow {
@@ -206,6 +322,17 @@ export interface SplitRow {
   shares?: { replicas: number; writes: number };
   proposal?: SplitProposal;
   no_proposal?: 'group_not_reading' | 'enough' | 'not_fewer';
+  /** Percent of a disk taken by the heaviest partition; absent: not known. */
+  largest_disk_share?: number;
+}
+
+/** What a whole list of the partitioning holds, whatever `top` cuts. */
+export interface SplitList {
+  families: { family: string; topics: number }[];
+  /** The reason that more than half of the topics of the list share. */
+  cause?: { kind: string; group?: string; topics: number };
+  /** With the over partitioned list: what its topics weigh together, as parts (0 to 1) of the replicas of the cluster and of its writes. Absent: not measured. */
+  shares?: { replicas: number; writes: number };
 }
 
 export interface HeavyPartition {
@@ -237,6 +364,8 @@ export interface PartitioningView {
   over: SplitRow[] | null;
   concentrated: { topic: string; partitions: number; team?: string; brokers: number; rule_broken: number }[] | null;
   heaviest: { produced: HeavyPartition[] | null; read: HeavyPartition[] | null; size: HeavyPartition[] | null };
+  /** With `top`, live. */
+  lists?: Partial<Record<'under' | 'over' | 'concentrated', SplitList>>;
 }
 
 export type TopicNature = 'user' | 'kafka' | 'streams' | 'connect' | 'other';
@@ -304,6 +433,8 @@ export interface EffectiveRetention {
   remote_storage?: boolean;
   /** The retention.bytes that would keep the time set on the busiest partition, and the disk it adds over every replica. */
   proposal?: { retention_bytes: number; extra_bytes: number };
+  /** The partitions that retention.bytes erases before retention.ms; absent: none, or no time set. */
+  early?: number;
   partitions: EffectivePartition[];
 }
 
@@ -312,7 +443,54 @@ export type NatureCounts = Partial<Record<TopicNature, number>>;
 
 /** A page of topics with, when the nature hides some, how many it hid of each, and how many topics the other filters keep of each nature. */
 /** `read_idles`: the topics that the other filters keep and that no group read for longer than 24 h, 7 d, 15 d. */
-export type TopicsPage = Page<TopicRow> & { hidden?: NatureCounts; natures?: NatureCounts; read_idles?: Partial<Record<'24h' | '7d' | '15d', number>> };
+export type TopicsPage = Page<TopicRow> & { hidden?: NatureCounts; natures?: NatureCounts; read_idles?: Partial<Record<'24h' | '7d' | '15d', number>>; summary?: TopicsSummary };
+
+/** A row of `rows=short`: a count of partitions at fault, `lag` and `readers` are left out when 0. */
+export type ShortTopicRow = Pick<
+  TopicRow,
+  'name' | 'family' | 'team' | 'nature' | 'critical' | 'partitions' | 'bytes' | 'size_partial' | 'rate' | 'rate_partial' | 'bytes_rate' | 'read' | 'purge_rate' | 'state' | 'reader' | 'live_readers' | 'erased_in_ms' | 'erased' | 'read_partial' | 'no_reader' | 'at_risk' | 'retention_set_ms' | 'retention_kept_ms' | 'retention_by'
+> &
+  Partial<Pick<TopicRow, 'offline' | 'under_replicated' | 'under_min_isr' | 'lag' | 'readers'>>;
+
+export type ShortTopicsPage = Page<ShortTopicRow> & Pick<TopicsPage, 'hidden' | 'natures' | 'read_idles' | 'summary'>;
+
+export interface TopicsGroup {
+  group: string;
+  topics: number;
+}
+
+/** What the topics that the filters keep add up to, `state`, `limit` and `offset` left aside. A figure that is not measured is absent. */
+export interface TopicsSummary {
+  total: number;
+  states: Partial<Record<TopicStateCode, number>>;
+  /** Topics read late, those in a replication state included. */
+  late: number;
+  /** Bytes on disk, replicas included; absent at a past date. */
+  bytes?: number;
+  /** A replica gave no size or a kept one: `bytes` is a floor. */
+  bytes_partial?: boolean;
+  /** msg/s. */
+  rate?: number;
+  bytes_rate?: number;
+  /** `bytes_rate` is a floor: a topic that is written to, or not measured, has no mean size. */
+  bytes_rate_partial?: boolean;
+  /** `rate` is a floor: some topic is not measured. */
+  rate_partial?: boolean;
+  /** What the technical topics left out by the nature add to `rate` and `bytes`: the whole of the cluster is their sum. */
+  hidden_rate?: number;
+  hidden_bytes?: number;
+  read?: number;
+  read_partial?: boolean;
+  partitions: number;
+  faulty_partitions: number;
+  at_risk: number;
+  /** Distinct consumer groups that read them. */
+  groups: number;
+  cause?: TopicsGroup;
+  stopped?: TopicsGroup;
+  /** Live only. */
+  split?: Partial<Record<'under' | 'over' | 'concentrated' | 'rule' | 'unknown', number>>;
+}
 
 /** The latest date of the messages of a topic, past ones only; `clock` is `message.timestamp.type`; `pending`: partitions not read yet. */
 export interface TopicNewest {
@@ -356,11 +534,16 @@ export interface PartitionInfo {
   leader_epoch?: number;
   replicas: number[];
   isr: number[];
+  offline?: number[];
+  /** Replicas in sync that the partition needs to take writes with acks=all: min.insync.replicas, bounded to its copies from Kafka 3.7. */
+  need?: number;
   adding?: number[];
   start?: number;
   end?: number;
   rate?: number;
   size?: number;
+  /** The size of one copy, the biggest; `size` adds the copies up. */
+  size_one?: number;
   /** Live only: when its end offset last rose (ms), as for a topic (`TopicRow`). */
   last_write?: number;
   last_write_open?: boolean;
@@ -376,11 +559,13 @@ export interface PartitionInfo {
   last_known_elr?: number[];
   /** The preferred replica, only when the leader is not it. */
   preferred?: number;
+  /** The preferred replica is not in sync: no election gives it back the lead yet. */
+  preferred_waiting?: boolean;
   /** Live only: why the partition breaks the rule of the racks; absent when it holds it. */
   rule?: 'rack' | 'host' | 'lost';
 }
 
-export interface TopicDetail extends Dated {
+export interface TopicDetail extends Dated, Judged {
   /** When the offsets were read: apart from the topology that `at` dates. Live only. */
   offsets_at?: number;
   /** Describe is lost on the topic, or it is gone (Kafka answers the same code): the topic is known by its name only. */
@@ -421,6 +606,14 @@ export interface TopicTimeline extends Dated {
   items: TimelineItem[];
 }
 
+export interface ConfigEffect {
+  ok: boolean;
+  /** Absent when `ok`. */
+  level?: 'warn' | 'bad';
+  code: 'unlimited' | 'size_first' | 'not_reached' | 'not_applied' | 'forever' | 'reader_at_end' | 'kept' | 'none_may_stop' | 'one_copy' | 'may_stop' | 'never_stale' | 'stale_leader';
+  params?: { partitions?: number; partition?: number; kept_ms?: number; fill?: number; group?: string; behind_ms?: number; kept?: number; of?: number; replicas?: number; brokers?: number };
+}
+
 export interface ConfigEntry {
   key: string;
   value: string;
@@ -436,6 +629,8 @@ export interface ConfigEntry {
   default?: ConfigLink;
   /** What would apply without the override of this entry. */
   inherited?: ConfigLink;
+  /** What a setting of a topic does here; absent: not judged, or not measured. */
+  effect?: ConfigEffect;
 }
 
 export type ReadableKind = 'duration' | 'bytes' | 'ratio' | 'count' | 'bool' | 'enum' | 'list' | 'text';
@@ -502,10 +697,17 @@ const rowOf = (r: SplitRow): SplitRow => ({ ...r, reasons: r.reasons ?? [], prop
 export const topicsApi = {
   partitionHistory: (c: string, name: string, partition: number, from: number, to: number, s?: AbortSignal) =>
     get<{ items: PartitionState[] | null }>(`/clusters/${enc(c)}/topics/${enc(name)}/partitions/${partition}/history`, { from, to }, s).then((r) => r.items ?? []),
+  /** The partitions that changed over the period or are not whole; `truncated`: the answer may be incomplete. */
+  partitionsHistory: (c: string, name: string, from: number, to: number, s?: AbortSignal) =>
+    get<{ items: PartitionStates[]; truncated: boolean }>(`/clusters/${enc(c)}/topics/${enc(name)}/partitions/history`, { from, to }, s),
   /** Every group that reads a topic, what is wrong first. */
-  topicGroups: (c: string, name: string, at?: number, s?: AbortSignal) =>
-    get<{ items: TopicReader[] | null }>(`/clusters/${enc(c)}/topics/${enc(name)}/groups`, { at }, s).then((r) => r.items ?? []),
+  topicGroups: (c: string, name: string, at?: number, s?: AbortSignal, positions?: boolean) =>
+    get<{ items: TopicReader[] | null }>(`/clusters/${enc(c)}/topics/${enc(name)}/groups`, { at, positions: positions ? 1 : undefined }, s).then((r) => r.items ?? []),
+  /** The readers of a topic with their positions, what loses messages first. */
+  topicReaders: (c: string, name: string, at?: number, s?: AbortSignal) => get<TopicReaders>(`/clusters/${enc(c)}/topics/${enc(name)}/groups`, { at, positions: 1 }, s),
   topics: (c: string, q: ListQuery, s?: AbortSignal) => get<TopicsPage>(`/clusters/${enc(c)}/topics`, { ...q }, s),
+  /** The rows of a drawing of every topic; `counts` adds `read_idles`. */
+  shortTopics: (c: string, q: ListQuery & { counts?: boolean }, s?: AbortSignal) => get<ShortTopicsPage>(`/clusters/${enc(c)}/topics`, { ...q, rows: 'short' }, s),
   /** How the partitions of a topic share the load; at a past date, the placement and the size only. */
   distribution: (c: string, name: string, at?: number, s?: AbortSignal) =>
     get<Distribution>(`/clusters/${enc(c)}/topics/${enc(name)}/distribution`, { at }, s).then(
@@ -519,7 +721,7 @@ export const topicsApi = {
       }),
     ),
   /** The topics under and over partitioned, those concentrated, and the heaviest partitions; live only. */
-  partitioning: (c: string, q: { nature?: string; family?: string; team?: string; q?: string; tag?: string; at?: number }, s?: AbortSignal) =>
+  partitioning: (c: string, q: { nature?: string; family?: string; team?: string; q?: string; tag?: string; group?: string; broker?: string; at?: number; top?: number }, s?: AbortSignal) =>
     get<PartitioningView>(`/clusters/${enc(c)}/partitioning`, { ...q }, s).then(
       (v): PartitioningView => ({
         ...v,
@@ -527,6 +729,7 @@ export const topicsApi = {
         over: (v.over ?? []).map(rowOf),
         concentrated: v.concentrated ?? [],
         heaviest: { produced: v.heaviest?.produced ?? [], read: v.heaviest?.read ?? [], size: v.heaviest?.size ?? [] },
+        lists: v.lists && Object.fromEntries(Object.entries(v.lists).map(([k, l]) => [k, { ...l, families: l.families ?? [] }])),
       }),
     ),
   topic: (c: string, name: string, at?: number, s?: AbortSignal) => get<TopicDetail>(`/clusters/${enc(c)}/topics/${enc(name)}`, { at }, s),

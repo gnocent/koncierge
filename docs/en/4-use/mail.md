@@ -1,20 +1,26 @@
 # Mail
 
-This page answers: where are the mails I am preparing, and which have gone?
+What was sent, and what did not arrive?
 
-## What it shows
+## What the screen shows
 
-Two tabs: **Draft** and **Sent**. A mail is built from photos taken on the screens: the **Mail: take a photo** button in the
-header, or **Photo** on a problem, alert, group, topic or broker, adds what is on screen to the draft. With none, the page
-says "No mail in preparation" and offers templates: **Incident finding**, **File for a support** and **Free mail**.
+Two tabs: **Sent** (the one it opens on) and **Draft**.
 
-In the draft: a subject, your text, the photos in order, and the recipients (the alert recipients or a team). The draft saves
-by itself and is erased after a delay. **Sent** lists what went, with how each send ended.
+**Sent** gathers the alerts sent and the mails written by hand. At the top, the verdict (everything left, some did not
+arrive, may have left, or were held by the cap, which is not a failure) and the figures. The view is **By recipient** or **By
+kind**, as a **Drawing** or a **Table**, over **24 h**, **7 days** or **30 days**. Reading what was sent takes the operator
+role.
+
+**Draft** is built from photos taken on the screens, with **Mail: take a photo** in the header or **Photo** at the foot of the
+right column. It says who will receive it and what is left to check before sending.
 
 ## What you can do
 
-Write, reorder or drop photos, copy or export the mail, and send it if a relay is set and you operate the clusters named by
-the photos. Recipients and relay come from the settings: see [Mail](../3-configure/mail.md).
+- **New mail**, write, reorder or remove photos.
+- Read the mail as it will be received, then send it, if a relay is set up and you operate the clusters the photos name.
+- Click a failed sending to see where it stopped; export what was sent.
+
+Recipients and the relay come from the settings: see [Mail](../3-configure/mail.md).
 
 ## See also
 

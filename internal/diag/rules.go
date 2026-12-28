@@ -45,6 +45,11 @@ type Crossing struct {
 	Change *float64
 	// Added are the values of the added conditions on the object, in the order of RuleInfo.And.
 	Added []float64
+	// Unread says that no value of the object has been read since it was taken over after a restart.
+	Unread bool
+	// Unmeasured says that the object stays in the problem with no value now; MeasuredAt is when the last one was read (ms), 0 when not known.
+	Unmeasured bool
+	MeasuredAt int64
 }
 
 // RuleIssue is the problem of a rule that is crossed by these objects, worst first. The items
@@ -59,8 +64,9 @@ func RuleIssue(name, severity string, info RuleInfo, hits []Crossing) Issue {
 			added := slices.Clone(h.Added)
 			it.Added = &added
 		}
-		if info.Vs != "" && h.Ref == nil {
-			it.Reading = nil // the value of a relative rule that was never read is the threshold, in %: not a measure
+		it.Unmeasured, it.MeasuredAt = h.Unmeasured, h.MeasuredAt
+		if h.Unread || info.Vs != "" && h.Ref == nil {
+			it.Reading = nil // the threshold, held for an object that was never read: not a measure
 		}
 		iss.Items = append(iss.Items, it)
 	}

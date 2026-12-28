@@ -3,12 +3,17 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"modernc.org/sqlite"
 
 	"koncierge/internal/connect"
 	"koncierge/internal/source"
@@ -484,8 +489,24 @@ func inGaps(gaps [][2]int64, from, to int64) bool {
 // defaultEventPage is the size of a page of events when none is asked.
 const defaultEventPage = 200
 
-// Events lists the journal of [from, to] (ts_hi), newest first (ts_hi, then
-// id), restricted to some types when given. The second result is the
+// rereadSQL is readDetails of an event of a connector that is masked again, as SQL calls it.
+const rereadSQL = "kc_reread_failure"
+
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction(rereadSQL, 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		var details string
+		switch v := args[0].(type) {
+		case string:
+			details = v
+		case []byte:
+			details = string(v)
+		default:
+			return nil, nil
+		}
+		return string(readDetails(EvConnectorFailed, details)), nil
+	})
+}
+
 // readDetails is the details of an event as the journal hands them out: the traces of a failed connector, and the values
 // of the settings that changed, are masked again, whatever was written then. Nothing is written back.
 func readDetails(typ, details string) []byte {
@@ -495,6 +516,8 @@ func readDetails(typ, details string) []byte {
 	return []byte(details)
 }
 
+// Events lists the journal of [from, to] (ts_hi), newest first (ts_hi, then
+// id), restricted to some types when given. The second result is the
 // cursor of the next page, nil at the end of the list.
 func (h *History) Events(ctx context.Context, from, to int64, types []string, limit int, before *EventCursor) ([]Event, *EventCursor, error) {
 	return h.SearchEvents(ctx, from, to, EventFilter{Types: types}, limit, before)
@@ -510,6 +533,14 @@ func (h *History) SearchEvents(ctx context.Context, from, to int64, f EventFilte
 // first) before it found a whole page: the cursor is then the oldest event read, where to go on, and the events found so far
 // are returned.
 func (h *History) SearchEventsBudget(ctx context.Context, from, to int64, f EventFilter, limit int, before *EventCursor) ([]Event, *EventCursor, bool, error) {
+	out, next, stopped, err := h.searchEvents(ctx, from, to, f, limit, before)
+	if err == nil {
+		markCounted(out)
+	}
+	return out, next, stopped, err
+}
+
+func (h *History) searchEvents(ctx context.Context, from, to int64, f EventFilter, limit int, before *EventCursor) ([]Event, *EventCursor, bool, error) {
 	if limit <= 0 {
 		limit = defaultEventPage
 	}
@@ -520,7 +551,6 @@ func (h *History) SearchEventsBudget(ctx context.Context, from, to int64, f Even
 	if err != nil {
 		return nil, nil, false, err
 	}
-	cond, condArgs := f.where()
 	textCond, textArgs := f.textWhere()
 	budgeted := f.Text != "" && f.Budget > 0
 	left := f.Budget
@@ -532,7 +562,8 @@ func (h *History) SearchEventsBudget(ctx context.Context, from, to int64, f Even
 		if budgeted && left <= 0 {
 			break
 		}
-		cols := `SELECT id, coalesce(ts_lo, 0), ts_hi, type, severity, subject, details_json FROM `
+		cond, condArgs := f.whereIn(src.week)
+		cols := `SELECT id, coalesce(ts_lo, 0), ts_hi, type, severity, subject, details_json, ` + src.weekColumn() + ` AS wk FROM `
 		where := ` WHERE ts_hi >= ? AND ts_hi <= ?` + src.cond
 		args := append([]any{from, to}, src.args...)
 		if before != nil {
@@ -557,7 +588,7 @@ func (h *History) SearchEventsBudget(ctx context.Context, from, to int64, f Even
 					return nil, nil, false, err
 				}
 			}
-			q = `SELECT id, ts_lo, ts_hi, type, severity, subject, details_json FROM (` + strings.Replace(inner, `coalesce(ts_lo, 0)`, `coalesce(ts_lo, 0) AS ts_lo`, 1) + `) WHERE 1=1` + textCond + order + ` LIMIT ?`
+			q = `SELECT id, ts_lo, ts_hi, type, severity, subject, details_json, wk FROM (` + strings.Replace(inner, `coalesce(ts_lo, 0)`, `coalesce(ts_lo, 0) AS ts_lo`, 1) + `) WHERE 1=1` + textCond + order + ` LIMIT ?`
 			args = append(innerArgs, textArgs...)
 			args = append(args, limit+1-len(out))
 			left -= examined
@@ -569,7 +600,7 @@ func (h *History) SearchEventsBudget(ctx context.Context, from, to int64, f Even
 		err := queryRows(ctx, src.db, q, args, func(r *sql.Rows) error {
 			var e Event
 			var details sql.NullString
-			if err := r.Scan(&e.ID, &e.TsLo, &e.TsHi, &e.Type, &e.Severity, &e.Subject, &details); err != nil {
+			if err := r.Scan(&e.ID, &e.TsLo, &e.TsHi, &e.Type, &e.Severity, &e.Subject, &details, &e.ArchivedWeek); err != nil {
 				return err
 			}
 			e.Details, e.Week = readDetails(e.Type, details.String), src.week
@@ -717,6 +748,39 @@ func (h *History) FirstCapture(ctx context.Context) (int64, error) {
 // no topic was there.
 func (h *History) FirstCaptureRead(ctx context.Context) (int64, error) {
 	return h.firstCapture(ctx, " WHERE status <> 'failed'")
+}
+
+// FirstCaptureQuiet is FirstCapture for a caller that must neither wait nor change anything: a week that is not
+// held is read through a read-only connection of its own, never migrated.
+func (h *History) FirstCaptureQuiet(ctx context.Context) (int64, error) {
+	for _, wk := range h.weekList() {
+		ts, err := h.firstOfWeek(ctx, wk)
+		if err != nil || ts > 0 {
+			return ts, err
+		}
+	}
+	return 0, nil
+}
+
+func (h *History) firstOfWeek(ctx context.Context, wk Week) (int64, error) {
+	h.mu.Lock()
+	d := h.weeks[wk.Key]
+	h.mu.Unlock()
+	var db *sql.DB
+	if d != nil {
+		db = d.r
+	} else {
+		path := (&url.URL{Path: filepath.Join(h.dir, wk.Key+".db")}).EscapedPath()
+		ro, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(200)")
+		if err != nil {
+			return 0, err
+		}
+		defer ro.Close()
+		db = ro
+	}
+	var ts sql.NullInt64
+	err := db.QueryRowContext(ctx, `SELECT MIN(ts) FROM capture`).Scan(&ts)
+	return ts.Int64, err
 }
 
 func (h *History) firstCapture(ctx context.Context, where string) (int64, error) {

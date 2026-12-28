@@ -2,8 +2,11 @@ package semdiff
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -18,7 +21,8 @@ type avroSchema struct {
 
 var avroPrimitives = map[string]bool{"null": true, "boolean": true, "int": true, "long": true, "float": true, "double": true, "bytes": true, "string": true}
 
-func parseAvro(text string) (*avroSchema, error) {
+// parseAvro reads a schema; refs are the schemas it takes types from, whose named types are defined first.
+func parseAvro(text string, refs ...Refs) (*avroSchema, error) {
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
 	var root any
@@ -26,6 +30,16 @@ func parseAvro(text string) (*avroSchema, error) {
 		return nil, ErrUnreadable
 	}
 	s := &avroSchema{root: root, named: map[string]map[string]any{}, names: map[uintptr]string{}, unresolved: map[string]bool{}}
+	for _, r := range refs {
+		for _, name := range slices.Sorted(maps.Keys(r)) {
+			var def any
+			dec := json.NewDecoder(strings.NewReader(r[name]))
+			dec.UseNumber()
+			if dec.Decode(&def) == nil {
+				s.collect(def, "", 0)
+			}
+		}
+	}
 	s.collect(root, "", 0)
 	return s, nil
 }
@@ -208,36 +222,33 @@ type avroDiffer struct {
 	seen    map[string]bool
 }
 
-func diffAvro(older, newer string) (*Result, error) {
-	o, err := parseAvro(older)
+func diffAvro(older, newer string, oldRefs, newRefs Refs) (*Result, error) {
+	o, err := parseAvro(older, oldRefs)
 	if err != nil {
 		return nil, err
 	}
-	n, err := parseAvro(newer)
+	n, err := parseAvro(newer, newRefs)
 	if err != nil {
 		return nil, err
 	}
 	d := &avroDiffer{o: o, n: n, seen: map[string]bool{}}
 	d.diffType("", o.root, "", n.root, "", 0)
 	sort.SliceStable(d.changes, func(i, j int) bool { return d.changes[i].Path < d.changes[j].Path })
-	r := &Result{Format: "AVRO", Changes: d.changes, FieldsOld: o.countFields(), FieldsNew: n.countFields()}
+	r := &Result{Format: "AVRO", Changes: d.changes}
 	if r.Changes == nil {
 		r.Changes = []Change{}
 	}
-	r.Summary = summarize(r.Changes, r.FieldsNew)
 	r.Verdict = judge(o, n)
-	return r, nil
-}
-
-// countFields counts the fields of every record the schema defines, each record once.
-func (s *avroSchema) countFields() int {
-	n := 0
-	for _, m := range s.named {
-		if t, _ := m["type"].(string); t == "record" || t == "error" {
-			n += len(fieldsOf(m))
-		}
+	of := o.lister(nil, nil)
+	// a record used twice is expanded in the newer version where the diff reads it: under a field both versions have
+	shared := n.lister(nil, of.at)
+	breaks := slices.Concat(r.Verdict.Breaks, r.Verdict.Risks)
+	if r.Verdict.Partial {
+		breaks = nil // a cause found beside a type that was not read may be none
 	}
-	return n
+	r.Fields, r.General = Sequence(of.out, n.fields(shared.home, nil), r.Changes, breaks)
+	r.count()
+	return r, nil
 }
 
 func join(path, name string) string {
@@ -277,7 +288,7 @@ func (d *avroDiffer) diffType(path string, ot any, ons string, nt any, nns strin
 		d.add(path, TypeChanged, os, ns)
 	}
 	switch {
-	case ok1 && ok2 && os == ns:
+	case ok1 && ok2 && (os == ns || om["type"] == nm["type"] && om["name"] != nil && shortName(os) == shortName(ns)):
 		d.diffNamed(path, om, oin, nm, nin, depth)
 	case isList(odef) && isList(ndef):
 		// the branches that both have and that are named are compared in depth
@@ -329,7 +340,13 @@ func (d *avroDiffer) diffNamed(path string, om map[string]any, oin string, nm ma
 				d.add(p, DefaultAdded, "", jsonText(f.def))
 			case !f.hasDefault && of.hasDefault:
 				d.add(p, DefaultRemoved, jsonText(of.def), "")
+			case f.hasDefault && jsonText(of.def) != jsonText(f.def):
+				d.add(p, DefaultChanged, jsonText(of.def), jsonText(f.def))
 			}
+		}
+	case "fixed":
+		if a, b := jsonText(om["size"]), jsonText(nm["size"]); a != b {
+			d.add(cmp.Or(path, "(schema)"), TypeChanged, "fixed("+a+")", "fixed("+b+")")
 		}
 	case "enum":
 		oldSyms, newSyms := symbols(om), symbols(nm)

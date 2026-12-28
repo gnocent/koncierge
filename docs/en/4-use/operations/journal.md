@@ -1,27 +1,26 @@
 # Journal
 
-This page answers: who did what on this cluster, from where, and with what result?
+This page answers: what was done on this cluster, and with what result?
 
 ## What it shows
 
-The audit trail of the cluster: gestures, readings and refusals, kept 365 days; the changes seen are kept as long as the events of each cluster
-(180 days by default). Views: **Timeline** and
-**Table**, with counts by hour or day, by who and by where. Indicators: All, Gestures, Readings, Changes seen, Refusals, Retention. Types of action: Topics, Consumer groups and positions, ACLs and
-quotas, Connect, Schemas, Messages, Reassignments and replays, Approvals, Platform.
+At the top, what was done over the period: readings, gestures, refusals, by how many accounts. The **Drawing** places the
+gestures on the same timeline as alerts, events and operations, ranked by **Account** or by **Object**. The **Table** gives one
+line per entry.
 
-## How to read it
-
-Each entry names the author and the way: the interface, the assistant panel, MCP (with the token name), or a platform
-access. Changes made outside Koncierge that it saw are counted too. Secrets and message contents are never written.
+Each entry names the author and the way: the interface, the assistant panel, MCP (with the token name) or a platform access.
+Changes made outside Koncierge that it saw are counted too. Secrets and message contents are never written. Gestures,
+readings and refusals are kept 365 days; the changes seen as long as the events of the cluster (180 days by default).
 
 ## What you can do
 
-- Filter by kind, author or text; click a column of the counts to keep that period.
-- **My actions** keeps your own entries; **All my clusters** opens the same list across clusters.
-- **Restore** on a gesture line puts back positions it changed, or recreates a deleted group, after a preview.
-- Export the list.
+- Search an account or an object; keep your own entries with **My actions**.
+- **Restore** a gesture: put back the positions it changed, or recreate a deleted consumer group, after a preview.
+- At the foot of the column: photo, annotation, export.
 
-The server-wide trail is the [audit](../audit.md) screen.
+## Shortcuts
+
+**Audit of all clusters** opens the [trail of the whole server](../audit.md).
 
 ## See also
 

@@ -113,6 +113,9 @@ test.describe('the panel of an action', () => {
     await page.goto(`${base}/t/${topic}?tab=config`);
     await page.getByTestId('config-edit').click();
     await page.getByTestId('config-key-0').fill('retention.ms');
+    // Leaving the key proposes the value in force: typed over once it is there, or the two would be glued.
+    await page.getByTestId('config-key-0').press('Tab');
+    await expect(page.getByTestId('config-value-0')).toHaveValue(/^\d+$/);
     await page.getByTestId('config-value-0').fill('7200000');
     await page.getByTestId('action-preview-button').click();
     await expect(page.getByTestId('action-preview')).toBeVisible();
@@ -362,10 +365,11 @@ test.describe('what the screen of a request says', () => {
     await login(page, 'auteur');
     const id = await submit(page, await newTopic(page));
     await as(page, 'approbateur');
-    // The fingerprint of a replay of the whole log does not move when the log grows: the content does.
+    // The fingerprint of a replay of the whole log does not move when the log grows: the server compares the content and says it
+    // (`plan_moved`, proved by the Go tests TestPlanMoved…).
     await seen(page, id, (d) => {
       d.preview_now!.fingerprint = d.preview.fingerprint;
-      d.preview_now!.before = { ...d.preview.before, bytes: Number(d.preview.before?.bytes ?? 0) + 73 };
+      (d as { plan_moved?: boolean }).plan_moved = true;
     });
     await open(page, id);
     await expect(page.getByTestId('approval-now')).toBeVisible();
@@ -374,7 +378,7 @@ test.describe('what the screen of a request says', () => {
     await page.unroute(`**${url}/approvals/${id}`);
     await seen(page, id, (d) => {
       d.preview_now!.fingerprint = d.preview.fingerprint;
-      d.preview_now!.before = d.preview.before;
+      (d as { plan_moved?: boolean }).plan_moved = false;
     });
     await open(page, id);
     await expect(page.getByTestId('approval-now')).toBeVisible();
@@ -432,16 +436,25 @@ test.describe('a readable list of requests', () => {
     await page.goto(`${base}/approvals`);
     await view(page, 'approvals-view-table');
     await expect(row(page, first)).toContainText('destructif');
-    await page.getByTestId('filter-drawer-open').click();
+    // By kind and by requester: a lane each, its name narrows to it.
+    await page.getByRole('button', { name: /^Par genre/ }).click();
+    await page.getByTestId('approvals-lane-topic').click();
     await expect(page.getByTestId('approval-genre-topic')).toBeVisible();
-    await expect(page.getByTestId('approval-who-auteur')).toBeVisible();
+    await page.getByRole('button', { name: /^Par demandeur/ }).click();
+    await expect(page.getByTestId('approvals-lane-auteur')).toBeVisible();
+    await view(page, 'approvals-view-table');
+    await expect(row(page, first)).toBeVisible();
     await page.getByTestId('approval-search').fill('beta-reason');
     await expect(row(page, second)).toBeVisible();
     await expect(row(page, first)).toHaveCount(0);
     await page.getByTestId('approval-search').fill('zzz-nothing');
     await expect(page.getByTestId('approvals-nothing')).toBeVisible();
     await page.getByTestId('approval-search').fill('');
-    await page.getByTestId('approval-who-auteur').click();
+    await expect(row(page, first)).toBeVisible();
+    await page.getByRole('button', { name: /^Par demandeur/ }).click();
+    await page.getByTestId('approvals-lane-auteur').click();
+    await expect(page.getByTestId('approval-who-auteur')).toBeVisible();
+    await view(page, 'approvals-view-table');
     await expect(row(page, first)).toBeVisible();
     // The newest first; a click on the column reverses it.
     const ids = () => page.locator('[data-testid^="approval-row-"]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-id'))));

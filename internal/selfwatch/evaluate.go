@@ -70,6 +70,9 @@ func mainSource(s Source) bool { return s == SrcMetadata || s == SrcOffsets }
 func evaluateSource(now int64, cl ClusterInput, s SourceInput) Cell {
 	c := Cell{Source: s.Source, State: StateOK, Level: LevelOK, AgeMs: -1, EveryMs: s.EveryMs, PacedMs: s.PacedMs,
 		Failures: s.Failures, LastAtMs: s.AtMs, LastOKAtMs: s.OKAtMs}
+	if s.EveryMs > 0 {
+		c.WarnAfterMs, c.BadAfterMs = WarnAfter(s.EveryMs, s.PacedMs), BadAfter(s.EveryMs)
+	}
 	if s.OKAtMs > 0 {
 		c.AgeMs = max(now-s.OKAtMs, 0)
 	}
@@ -150,8 +153,8 @@ type Verdict struct {
 }
 
 // Judge gives the verdict over the clusters the caller sees and the level of the resources: red for the main sources
-// of a cluster, for the store that refuses to write or for the disk; orange for anything else that is not in time (an
-// annex source in red colours its cell and leaves the pastille orange); otherwise ok.
+// of a cluster, for the store that refuses to write or for the disk; orange for the volume filling up, then for
+// anything else that is not in time (an annex source in red colours its cell and leaves the pastille orange); otherwise ok.
 func Judge(clusters []ClusterHealth, resources Level) Verdict {
 	v := Verdict{Level: LevelOK, Code: "ok", Phrase: "Koncierge reads every cluster in time."}
 	if resources == LevelBad {
@@ -171,10 +174,10 @@ func Judge(clusters []ClusterHealth, resources Level) Verdict {
 		}
 	}
 	switch {
+	case resources == LevelWarn:
+		return Verdict{Level: LevelWarn, Code: "resources", Phrase: "Koncierge is short of room."}
 	case warn != nil:
 		return *warn
-	case resources == LevelWarn:
-		return Verdict{Level: LevelWarn, Code: "resources", Phrase: "Koncierge is short of room or of memory."}
 	}
 	return v
 }

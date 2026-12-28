@@ -6,9 +6,6 @@ import type { Balance, BalanceMember, BrokerRow, GroupRoles, HostRow, Leader, Le
 /** The members from which an address is said to be shared: a relay (NAT, proxy, network of pods) hides the machines behind it (the server's diag.SharedHostMembers). */
 export const SHARED_HOST_MEMBERS = 20;
 
-/** The machines a sub-network shows before « + N others », in the order of the sort. */
-export const CARDS_PER_NET = 12;
-
 // --- the leader --------------------------------------------------------------------------------------------------------
 
 export type LeaderView =
@@ -137,92 +134,23 @@ export function timeoutFigures(tm: MemberTimeouts | undefined): { session?: numb
 
 // --- the machines ------------------------------------------------------------------------------------------------------
 
-export interface NetBlock {
-  /** The sub-network, null for the addresses that are not IP addresses (« Autres adresses »). */
-  net: NetRow | null;
-  /** At most `per` machines, in the order of the sort. */
-  hosts: HostRow[];
-  /** The machines of the sub-network that are not drawn. */
-  more: number;
-  /** The machines that are not drawn and have nothing to deal with: « à jour ». */
-  moreCalm: boolean;
-}
-
 const troubled = (h: HostRow) => (h.classes.act ?? 0) + (h.classes.easing ?? 0) > 0;
-
-/**
- * The cards by sub-network: the sub-networks in the order of the first machine of each in the sort (the addresses that are no IP address
- * last), each with its first `per` machines. The sort is the server's: the hosts come in that order.
- */
-export function netBlocks(nets: NetRow[], hosts: HostRow[], per = CARDS_PER_NET): NetBlock[] {
-  const byNet = new Map<string, HostRow[]>();
-  for (const h of hosts) {
-    const k = h.net ?? '';
-    byNet.set(k, [...(byNet.get(k) ?? []), h]);
-  }
-  const order = [...byNet.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : 0));
-  const netOf = new Map(nets.map((n) => [n.net, n]));
-  return order.map((k) => {
-    const all = byNet.get(k) ?? [];
-    const rest = all.slice(per);
-    return { net: k === '' ? (netOf.get('') ?? null) : (netOf.get(k) ?? null), hosts: all.slice(0, per), more: Math.max(rest.length, (netOf.get(k)?.hosts ?? all.length) - per, 0), moreCalm: rest.every((h) => !troubled(h)) };
-  });
-}
-
-/** The bars of the cards are to the scale of the cluster: the machine that carries the most members makes the full bar. */
-export function barScale(hosts: HostRow[]): { members: number; groups: number; topics: number } {
-  return { members: Math.max(1, ...hosts.map((h) => h.members)), groups: Math.max(1, ...hosts.map((h) => h.groups)), topics: Math.max(1, ...hosts.map((h) => h.topics)) };
-}
 
 /** The length of a bar, 0 to 100. */
 export const barPct = (value: number, max: number): number => (max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0);
 
-/** The groups of a machine that are to deal with or draining: the two classes of the lag. */
-export const classesOf = (c: Record<string, number> | undefined): { act: number; easing: number } => ({ act: c?.act ?? 0, easing: c?.easing ?? 0 });
+/** The speeds of a machine, on the partitions its members hold: known, not measured, or not read again at a date. */
+export type HostReading = { kind: 'known'; read: number; produced: number } | { kind: 'unmeasured' } | { kind: 'past' };
+
+export function hostReading(h: Pick<HostRow, 'read_rate' | 'produced_rate' | 'rate_known'>, past: boolean): HostReading {
+  if (h.rate_known) return { kind: 'known', read: h.read_rate, produced: h.produced_rate };
+  return { kind: past ? 'past' : 'unmeasured' };
+}
 
 // --- the brokers -------------------------------------------------------------------------------------------------------
 
-/** The cards a rack shows before folding the others into a line. */
-export const BROKERS_PER_RACK = 4;
-
-export interface RackBlock {
-  rack: string;
-  /** All its brokers, by identifier. */
-  brokers: BrokerRow[];
-  /** The ones drawn as cards: all of them up to `per`, else the ones with the most to look at. */
-  shown: BrokerRow[];
-  folded: BrokerRow[];
-}
-
 /** What makes a broker worth a card: one set aside, then the groups to deal with that it serves, then the groups it coordinates. */
 const weight = (b: BrokerRow): number => (b.unreachable ? 1e9 : 0) + (b.exposed.classes.act ?? 0) * 1e4 + b.coordinated;
-
-/** The brokers by rack (the brokers with no rack last), each rack with its cards and the line of the brokers it folds. */
-export function rackBlocks(brokers: BrokerRow[], per = BROKERS_PER_RACK): RackBlock[] {
-  const racks = new Map<string, BrokerRow[]>();
-  for (const b of brokers) racks.set(b.rack, [...(racks.get(b.rack) ?? []), b]);
-  return [...racks.entries()]
-    .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
-    .map(([rack, list]) => {
-      const byId = [...list].sort((a, b) => a.id - b.id);
-      const keep = byId.length <= per ? byId : [...byId].sort((a, b) => weight(b) - weight(a) || a.id - b.id).slice(0, per);
-      return { rack, brokers: byId, shown: byId.filter((b) => keep.includes(b)), folded: byId.filter((b) => !keep.includes(b)) };
-    });
-}
-
-/** « 1 à 4 » for identifiers that follow one another, « 1, 3, 4 » otherwise (the word « à » is the caller's). */
-export function idRange(ids: number[]): { from: number; to: number } | null {
-  const s = [...ids].sort((a, b) => a - b);
-  return s.length > 1 && s.every((n, i) => n === s[0] + i) ? { from: s[0], to: s[s.length - 1] } : null;
-}
-
-/** The scale of the bars of the brokers: the greatest of each figure. */
-export function brokerScale(brokers: BrokerRow[]): { coordinated: number; exposed: number } {
-  return { coordinated: Math.max(1, ...brokers.map((b) => b.coordinated)), exposed: Math.max(1, ...brokers.map((b) => b.exposed.groups)) };
-}
-
-/** The groups a broker coordinates that are rebalancing (the states of the two protocols). */
-export const rebalancingOf = (states: Record<string, number>): number => (states.PreparingRebalance ?? 0) + (states.CompletingRebalance ?? 0) + (states.Assigning ?? 0) + (states.Reconciling ?? 0);
 
 // --- links -------------------------------------------------------------------------------------------------------------
 
@@ -239,8 +167,11 @@ export const groupsHref = (keep: Keep, base: string, filters: { host?: string; n
     broker: Array.isArray(filters.broker) ? filters.broker.join(',') : filters.broker,
   });
 
-/** The topology of the consumers, on one side. */
-export const topologyHref = (keep: Keep, base: string, extra: Record<string, string | undefined> = {}): string => keep(`${base}/org`, { tab: 'groups', as: 'topology', ...extra });
+/** The list of the groups by machine, or by coordinating broker, with one of them picked. */
+export const topologyHref = (keep: Keep, base: string, at: { side?: 'brokers'; pick?: string } = {}): string => {
+  const by = at.side === 'brokers' ? 'broker' : 'host';
+  return keep(`${base}/org`, { tab: 'groups', by, lu: at.pick === undefined ? undefined : `${by}:${at.pick}` });
+};
 
 /** The page of a broker. */
 export const brokerHref = (keep: Keep, base: string, id: number): string => keep(`${base}/b/${id}`);

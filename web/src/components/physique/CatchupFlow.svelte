@@ -3,7 +3,7 @@
   // from and the incoming reassignments, in the middle the broker, on the right the outgoing reassignments. Presentation only: the parent gives the
   // result of `catchupFlow` (nothing is read here, no clock) and the address of the job. All the ribbons share one scale. What is deduced (the end)
   // is marked « ≈ »; a broker the reading does not name is said unknown, never guessed. A state is told by a word or a stroke, not by colour alone.
-  import { aboutClock, bytes } from '../../lib/format';
+  import { aroundClock, bytes } from '../../lib/format';
   import { bytesPerSecond as shortRate } from '../../lib/volume';
   import { t, tn } from '../../lib/i18n';
   import type { Catchup } from '../../lib/physique/catchup';
@@ -68,10 +68,10 @@
         ? t('phys.cf.end.none')
         : ''
       : flow.open > 0
-        ? tn('phys.cf.end.open', flow.open, { clock: aboutClock(flow.endMs, 0) })
-        : t('phys.cf.end', { clock: aboutClock(flow.endMs, 0) }),
+        ? tn('phys.cf.end.open', flow.open, { clock: aroundClock(flow.endMs) })
+        : t('phys.cf.end', { clock: aroundClock(flow.endMs) }),
   );
-  const jobEnd = $derived(flow.jobEndMs !== null ? t('phys.cf.end', { clock: aboutClock(flow.jobEndMs, 0) }) : '');
+  const jobEnd = $derived(flow.jobEndMs !== null ? t('phys.cf.end', { clock: aroundClock(flow.jobEndMs) }) : '');
   const colTitle = $derived([t('phys.cf.before'), t('phys.cf.self'), t('phys.cf.after')]);
 </script>
 

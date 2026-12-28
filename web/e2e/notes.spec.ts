@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
-import { prefs, view } from './frame-helpers';
-import { closeFilters, openFilters } from './organisation-helpers';
+import { prefs, showColumns, view } from './frame-helpers';
 
 // The tab « Fiches » of the organization: the notes written by an
 // operator, read by whoever may see their cluster. Accounts of e2e/serve.sh: `admin` operates
@@ -9,6 +8,12 @@ import { closeFilters, openFilters } from './organisation-helpers';
 // has no role on `wide` and `large`. The teams `sales` and `payments` are in the configuration.
 
 const tab = '/c/banc/org?tab=notes';
+/** The drawing by subject: a note opened there stands on its sheet, its title whole. */
+const bySubject = `${tab}&by=subject`;
+/** The list of the notes: the table by subject. */
+const listed = `${bySubject}&as=table`;
+/** The buttons that would write. « Annoter », at the foot of the column, is there for a reader too, locked and saying why. */
+const writeActs = 'main .act:not([data-go]):not(.more):not(.cam):not(.xbtn):not([data-testid="object-annotate-locked"])';
 
 const headers = async (page: Page) => ({ 'X-Requested-With': 'koncierge', 'X-CSRF-Token': ((await (await page.request.get('/api/v1/session')).json()).csrf as string | undefined) ?? '' });
 
@@ -20,10 +25,11 @@ async function write(page: Page, body: Record<string, unknown>) {
 }
 
 async function openFirst(page: Page) {
-  await page.goto(tab);
-  await expect(page.getByTestId('viewbar')).toBeVisible();
-  await view(page, 'notes-view-list');
+  await page.goto(bySubject);
+  await expect(page.getByTestId('notes')).toBeVisible();
 }
+
+const shelf = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^${name}, `) });
 
 test('with no note, the tab says so and offers the first one to an operator, and only says it to a reader', async ({ page, browser }) => {
   await login(page);
@@ -34,7 +40,7 @@ test('with no note, the tab says so and offers the first one to an operator, and
     expect(r.status()).toBe(204);
   }
   await openFirst(page);
-  await expect(page.getByTestId('notes-empty')).toContainText('Aucune fiche pour l’instant.');
+  await expect(page.getByTestId('notes-empty')).toContainText('Rien n’est encore écrit de ce cluster');
   await expect(page.getByTestId('note-first')).toBeVisible();
   await expect(page.getByTestId('org-tab-notes')).toHaveAttribute('aria-current', 'page');
 
@@ -43,8 +49,10 @@ test('with no note, the tab says so and offers the first one to an operator, and
   await login(rp, 'lecteur');
   await rp.goto(tab);
   await expect(rp.getByTestId('notes-empty')).toBeVisible();
-  await expect(rp.getByTestId('notes-readonly')).toHaveText('Un operator peut en écrire.');
-  await expect(rp.locator('main .act:not([data-go]):not(.more):not(.cam):not(.xbtn)')).toHaveCount(0);
+  await expect(rp.getByTestId('notes-advice-readonly')).toContainText('Un operator peut en écrire.');
+  await expect(rp.getByTestId('note-first')).toBeDisabled();
+  await expect(rp.getByTestId('notes-readonly')).toHaveText('réservé aux opérateurs');
+  await expect(rp.locator(writeActs)).toHaveCount(0);
   await reader.close();
 });
 
@@ -69,12 +77,12 @@ test('an operator writes, reads, changes, finds and deletes a note', async ({ pa
   await page.getByTestId('note-save').click();
 
   // Its own address, and the note as it is read.
-  await expect(page).toHaveURL(/tab=notes(&as=list)?&note=\d+/);
+  await expect(page).toHaveURL(/tab=notes&by=subject&note=\d+/);
   await expect(page.getByTestId('note-heading')).toHaveText('Procédure : retard du groupe billing.settle');
   await expect(page.getByTestId('note-about')).toHaveText('équipe payments');
-  await expect(page.getByTestId('note-by')).toContainText('admin · créée le');
-  await expect(page.getByTestId('note')).toContainText('retard');
-  await expect(page.getByTestId('note').locator('.kw')).toHaveText(['retard', 'billing']);
+  await expect(page.getByTestId('note-by')).toHaveText('admin');
+  await expect(page.getByTestId('note-sheet').locator('dt:text-is("Créée") + dd')).toHaveText(/^le \S/);
+  await expect(page.getByTestId('notes-pane').locator('.kw li')).toHaveText(['retard', 'billing']);
   const link = page.getByTestId('note-text').getByRole('link', { name: 'l’annuaire' });
   await expect(link).toHaveAttribute('href', 'https://wiki.example/astreinte');
   await expect(link).toHaveAttribute('target', '_blank');
@@ -91,16 +99,14 @@ test('an operator writes, reads, changes, finds and deletes a note', async ({ pa
   await page.getByTestId('note-title').fill('Retard de billing.settle : la procédure');
   await page.getByTestId('note-save').click();
   await expect(page.getByTestId('note-heading')).toHaveText('Retard de billing.settle : la procédure');
-  await expect(page.getByTestId('note').locator('.kw')).toHaveText(['retard']);
+  await expect(page.getByTestId('notes-pane').locator('.kw li')).toHaveText(['retard']);
 
   // The list, the search on any word, the filter by what a note is about.
-  await page.getByTestId('notes-back').click();
-  await view(page, 'notes-view-list');
+  await view(page, 'notes-view-table');
+  await showColumns(page, 'notes-table', 'subject');
   const row = page.getByTestId('note-row').filter({ hasText: 'Retard de billing.settle' });
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText('équipe payments');
-  await expect(row).toContainText('admin');
-  await openFilters(page);
+  await expect(row.locator('[data-col="subject"]')).toHaveText('payments');
   await page.getByTestId('notes-search').fill('rebalances astreinte');
   await expect(page).toHaveURL(/q=rebalances/);
   await expect(row).toHaveCount(1);
@@ -108,18 +114,26 @@ test('an operator writes, reads, changes, finds and deletes a note', async ({ pa
   await expect(page.getByTestId('notes-nomatch')).toBeVisible();
   await page.getByTestId('notes-search').fill('');
   await expect(row).toHaveCount(1);
-  await page.getByTestId('notes-about-general').click();
-  await expect(page.getByTestId('notes-about-general')).toHaveAttribute('aria-pressed', 'true');
+  // A subject with no note has no shelf: its filter is asked by the address.
+  await page.goto(`${listed}&about=general`);
+  await expect(page.getByTestId('notes-shelf-off')).toContainText('Générales');
   await expect(row).toHaveCount(0);
-  await page.getByTestId('notes-about-team-payments').click();
+  await page.getByTestId('notes-shelf-off').click();
+  // The shelf of the team, then the list it narrows.
+  await view(page, 'notes-view-drawing');
+  // A first click chooses the shelf, a second one narrows to it.
+  await shelf(page, 'payments').click();
+  await shelf(page, 'payments').click();
+  await expect(page).toHaveURL(/about=team(:|%3A)payments/);
+  await view(page, 'notes-view-table');
   await expect(row).toHaveCount(1);
-  await page.getByTestId('notes-about-team-sales').click();
+  await page.goto(`${listed}&about=team:sales`);
+  await expect(page.getByTestId('notes-shelf-off')).toContainText('sales');
   await expect(row).toHaveCount(0);
-  await page.getByTestId('notes-about-all').click();
+  await page.getByTestId('notes-shelf-off').click();
   await expect(row).toHaveCount(1);
 
   // Delete, after a confirmation that can be refused.
-  await closeFilters(page);
   await row.getByTestId('note-link').click();
   await page.getByTestId('note-delete').click();
   await expect(page.getByTestId('note-ask')).toContainText('Retard de billing.settle : la procédure');
@@ -158,6 +172,7 @@ test('the HTML of a note is shown as text, never built', async ({ page }) => {
   await expect(text).toContainText('<b>gras</b>');
   await expect(text.locator('script, img, b, i')).toHaveCount(0);
   await expect(page.getByTestId('note').locator('script, img, b, i')).toHaveCount(0);
+  await expect(page.getByTestId('notes-pane').locator('script, img, b, i')).toHaveCount(0);
   await expect(page.getByTestId('note-heading')).toHaveText('Mémo <b>urgent</b> <script>alert(5)</script>');
   // A link is an http(s) one only; the other stays as text.
   await expect(text.locator('a')).toHaveCount(1);
@@ -165,11 +180,16 @@ test('the HTML of a note is shown as text, never built', async ({ page }) => {
   await expect(text).toContainText('[piège](javascript:alert(3))');
   await expect(text.locator('pre code')).toHaveText('<script>alert(4)</script>');
 
-  // In the list, too.
-  await page.getByTestId('notes-back').click();
-  await view(page, 'notes-view-list');
-  await expect(page.getByTestId('note-link').filter({ hasText: 'Mémo <b>urgent</b>' })).toHaveCount(1);
-  await expect(page.getByTestId('notes').locator('script, img, b, i')).toHaveCount(0);
+  // In the list, too, and in the column beside it. The names of the rows are bold by the screen: nothing of the title is built in them.
+  await page.goto(listed);
+  const link = page.getByTestId('note-link').filter({ hasText: 'Mémo <b>urgent</b>' });
+  await expect(link).toHaveText('Mémo <b>urgent</b> <script>alert(5)</script>');
+  await expect(link.locator('*')).toHaveCount(0);
+  await expect(page.getByTestId('notes').locator('script, img, i, b b')).toHaveCount(0);
+  await link.click();
+  await expect(text).toContainText('<script>alert(1)</script>');
+  await expect(page.getByTestId('note').locator('script, img, b, i')).toHaveCount(0);
+  await expect(page.getByTestId('note-sheet').locator('script, img, i')).toHaveCount(0);
   expect(dialogs).toEqual([]);
 });
 
@@ -230,16 +250,19 @@ test('a refusal of the server is told on the screen, and the text stays', async 
   await expect(page.getByTestId('note-editor')).toHaveCount(0);
 });
 
-test('a title that is too long is cut in the list, whole on hover and in the note', async ({ page }) => {
+test('a title that is very long is whole in the list, on hover and in the note', async ({ page }) => {
   await login(page);
   const title = 'Reprise après une perte complète du datacenter dc2 : ordre de redémarrage des brokers, vérification des ISR, relecture des groupes de consommateurs et communication aux équipes métiers';
   expect(title.length).toBeLessThanOrEqual(200);
   const { id } = await write(page, { title, keywords: ['dc2'], cluster: 'banc' });
-  await openFirst(page);
-  const link = page.getByTestId('note-row').filter({ has: page.locator(`a[href$="note=${id}"]`) }).getByTestId('note-link');
+  await page.goto(listed);
+  const link = page.locator(`[data-testid="note-row"][data-id="${id}"]`).getByTestId('note-link');
   await expect(link).toHaveAttribute('title', title);
-  expect(await link.evaluate((a) => a.scrollWidth > a.clientWidth && getComputedStyle(a).textOverflow === 'ellipsis')).toBe(true);
+  await expect(link).toHaveText(title);
+  // It wraps: the table keeps within its box.
+  expect(await page.getByTestId('notes-table').evaluate((t) => t.scrollWidth <= t.parentElement!.clientWidth)).toBe(true);
   await link.click();
+  await view(page, 'notes-view-drawing');
   await expect(page.getByTestId('note-heading')).toHaveText(title);
   await expect(page.getByTestId('note-about')).toHaveText('cluster banc');
 });
@@ -251,15 +274,14 @@ test('a reader sees the notes and no button to write one, and the API refuses hi
   const reader = await browser.newContext({ locale: 'fr-FR' });
   const rp = await reader.newPage();
   await login(rp, 'lecteur');
-  await rp.goto(tab);
-  await view(rp, 'notes-view-list');
+  await rp.goto(listed);
   await expect(rp.getByTestId('note-row').filter({ hasText: 'Fiche lue par un reader' })).toHaveCount(1);
-  await expect(rp.locator('main .act:not([data-go]):not(.more):not(.cam):not(.xbtn)')).toHaveCount(0);
+  await expect(rp.locator(writeActs)).toHaveCount(0);
   await expect(rp.getByTestId('note-new')).toHaveCount(0);
   await rp.goto(`/c/banc/org?tab=notes&note=${id}`);
   await expect(rp.getByTestId('note-heading')).toHaveText('Fiche lue par un reader');
   await expect(rp.getByTestId('note-readonly')).toContainText('Lecture seule');
-  await expect(rp.locator('main .act:not([data-go]):not(.more):not(.cam):not(.xbtn)')).toHaveCount(0);
+  await expect(rp.locator(writeActs)).toHaveCount(0);
   await expect(rp.getByTestId('note-edit')).toHaveCount(0);
   await expect(rp.getByTestId('note-delete')).toHaveCount(0);
   const put = await rp.request.put(`/api/v1/notes/${id}`, { data: { title: 'Changée', keywords: [], body: '' }, headers: await headers(rp) });
@@ -284,13 +306,12 @@ test('a note about a cluster is not there for who has no role on it, and its wri
   // As if it did not exist.
   expect((await ap.request.get(`/api/v1/notes/${hidden.id}`)).status()).toBe(404);
   expect((await ap.request.get('/api/v1/notes?cluster=wide')).status()).toBe(404);
-  await ap.goto(tab);
-  await view(ap, 'notes-view-list');
+  await ap.goto(listed);
   await expect(ap.getByTestId('note-row').filter({ hasText: 'Ouverte à tous' })).toHaveCount(1);
   await expect(ap.getByTestId('note-row').filter({ hasText: 'Secrète de wide' })).toHaveCount(0);
-  await openFilters(ap);
-  await expect(ap.getByTestId('notes-about-cluster-wide')).toHaveCount(0);
-  await closeFilters(ap);
+  await view(ap, 'notes-view-drawing');
+  await expect(shelf(ap, 'Générales')).toBeVisible();
+  await expect(shelf(ap, 'wide')).toHaveCount(0);
   await ap.goto(`/c/banc/org?tab=notes&note=${hidden.id}`);
   await expect(ap.getByTestId('note-gone')).toBeVisible();
 
@@ -322,9 +343,7 @@ test('the tab and the screen speak English as well', async ({ page }) => {
   try {
     await expect(page.getByTestId('org-tab-notes')).toHaveText('Notes');
     await expect(page.getByTestId('note-new')).toContainText('New note');
-    await openFilters(page);
-    await expect(page.getByTestId('notes-search')).toHaveAttribute('placeholder', 'Search a note…');
-    await closeFilters(page);
+    await expect(page.getByTestId('notes-search')).toHaveAttribute('placeholder', 'Object, text…');
     await page.getByTestId('note-new').click();
     await expect(page.getByTestId('note-count-bytes')).toContainText('bytes');
   } finally {

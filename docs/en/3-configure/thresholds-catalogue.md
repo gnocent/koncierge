@@ -13,7 +13,7 @@ A rule names `<scope>.<metric>`. The scope tells which objects it judges. Each l
 - `produce_failed_ratio`, `fetch_failed_ratio`: share of failed requests, worked out (nothing under one request a second).
 - `isr_shrinks`, `isr_expands`: events/s; `leader_elections`, `unclean_leader_elections`: elections/s.
 - `request_handler_idle`, `network_idle`: idle share of the threads, 0 saturated, 1 idle.
-- `process_cpu`: CPU of the JVM over the machine, ratio 0 to 1; `request_queue_size`: requests waiting.
+- `process_cpu`: CPU of the JVM over the processors the broker may use (its quota or its cpuset, else the whole machine), ratio 0 to 1; `request_queue_size`: requests waiting.
 - `under_replicated_partitions`, `offline_partitions`: partitions.
 - `active_controller`: 0 or 1.
 - `produce_p99_ms`, `fetch_consumer_p99_ms`, `fetch_follower_p99_ms`: 99th percentile, ms.

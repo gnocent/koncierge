@@ -8,6 +8,9 @@
     testid?: string;
     text: string;
     tag?: string;
+    tagTestid?: string;
+    /** The bubble of the tag. */
+    tagTip?: string;
     /** Cannot be taken, for the reason in why. */
     off?: boolean;
     why?: string;
@@ -70,9 +73,8 @@
     data-testid={c.testid ?? `${name}-${c.key ?? c.value}`}
     onclick={() => (values ? ontoggle?.(c.value) : onchange?.(c.value))}
   >
-    {#if c.mark}<span class="mark" aria-hidden="true"></span>{/if}
-    <span class="text">{c.text}</span>
-    {#if c.tag}<span class="tag">{c.tag}</span>{/if}
+    {#if c.mark}<span class="mark" aria-hidden="true"></span>{/if}<span class="text">{c.text}</span>
+    {#if c.tag}<span class="tag" data-testid={c.tagTestid} title={c.tagTip}>{c.tag}</span>{/if}
   </button>
 {/snippet}
 
@@ -103,7 +105,7 @@
     min-width: 0;
   }
   .label {
-    font-size: 0.74rem;
+    font-size: var(--t1);
     color: var(--muted);
   }
   .line {
@@ -133,10 +135,10 @@
     line-height: 1.1;
   }
   .block.tagged {
-    height: 2.25rem;
+    height: 2.5rem;
   }
   .tag {
-    font-size: 0.6rem;
+    font-size: var(--t1);
     font-weight: 500;
     color: var(--muted);
   }

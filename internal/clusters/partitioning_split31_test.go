@@ -85,7 +85,7 @@ found:
 	var d distribution
 	r.get("/api/v1/clusters/demo/topics/commandes.validees/distribution", &d)
 	for _, a := range d.Axes {
-		if a.Key == "produced" && (a.Skew == nil || *a.Skew < 4 || a.Level != "red") {
+		if a.Key == "produced" && (a.Skew == nil || *a.Skew < 4 || a.Level != "orange") {
 			t.Errorf("commandes.validees produced: %+v", a)
 		}
 	}

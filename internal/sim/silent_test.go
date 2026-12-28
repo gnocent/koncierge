@@ -70,3 +70,20 @@ func TestSilentPresetStopsItsTopicAfterSevenDays(t *testing.T) {
 		t.Errorf("clickstream stopped too: %d", clickstream)
 	}
 }
+
+// The end of the log at a past date stays what it was when the rate changes: the history is written.
+func TestAChangeOfRateDoesNotRewriteThePast(t *testing.T) {
+	for name, burst := range map[string]*Burst{"smooth": nil, "burst": {}} {
+		c, clk := burstCluster(t, burst)
+		clk.Advance(time.Hour)
+		p := &c.byName["t"].parts[0]
+		past := clk.Now().Add(-30 * time.Minute)
+		before := p.endAt(past)
+		if err := c.SetTopicRate("t", 100); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.endAt(past); got != before {
+			t.Errorf("%s: end 30 min ago %d then %d", name, before, got)
+		}
+	}
+}

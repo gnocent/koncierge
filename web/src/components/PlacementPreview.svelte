@@ -600,7 +600,7 @@
   }
   .dk {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(3.6rem, 1fr));
     gap: var(--s2);
     align-items: end;
     margin: var(--s1) 0 var(--s1);

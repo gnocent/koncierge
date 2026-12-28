@@ -11,7 +11,7 @@
   import { t, tn } from '../../lib/i18n';
   import SendPanel from './SendPanel.svelte';
 
-  let { d }: { d: MessageDraft } = $props();
+  let { d, onread, onrecipients }: { d: MessageDraft; onread?: (p: MessagePreview | null) => void; onrecipients?: (r: MessageRecipient[]) => void } = $props();
 
   // One sheet per draft (the page keys it on the draft's number): the fields start as the draft has them.
   let subject = $state(untrack(() => d.subject));
@@ -36,6 +36,7 @@
   let review = $state(false);
   let reading = $state(false);
   const note = $derived(draft.results[d.id]);
+  $effect(() => onread?.(preview));
   // The send panel freezes the photos too (Pieces reads this).
   $effect(() => {
     const id = review ? d.id : 0;
@@ -58,7 +59,8 @@
     if (sent) review = false;
   });
   /** What the server says is missing for a send (`reason`): the sheet and the copy are made all the same. */
-  const need = $derived(preview?.reason === 'no_recipient' ? t('compose.sheet.needTo') : preview?.reason === 'no_subject' ? t('compose.sheet.needSubject') : '');
+  // Without a relay there is no recipient to choose: the line above says what to set, and no other asks for one.
+  const need = $derived(preview?.reason === 'no_recipient' && relay !== 'none' ? t('compose.sheet.needTo') : preview?.reason === 'no_subject' ? t('compose.sheet.needSubject') : '');
   /** The send is not offered while the server names one of these: the reason is said and no button can send. */
   const unsendable = $derived(['no_relay', 'no_recipient', 'no_subject'].includes(preview?.reason ?? ''));
   // A channel that the settings no longer have stays in the draft: it is shown, to be unticked (the server refuses it as unknown).
@@ -93,6 +95,7 @@
       .messageRecipients()
       .then((r) => {
         recipients = r.items;
+        onrecipients?.(r.items);
         relay = r.items.length ? 'ok' : 'none';
       })
       .catch((e) => {

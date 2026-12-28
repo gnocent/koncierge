@@ -83,6 +83,7 @@ test('the replay refuses a missing hour on either date', async ({ page }) => {
 test('the comparison keeps its date when a missing hour is typed', async ({ page }) => {
   const [from, to] = [Date.UTC(2026, 2, 28, 12), Date.UTC(2026, 2, 30, 12)];
   await page.goto(`/c/demo/compare?from=${from}&to=${to}`);
+  await page.getByTestId('compare-dates-open').click();
   const field = page.getByTestId('compare-from');
 
   await field.fill(GAP);

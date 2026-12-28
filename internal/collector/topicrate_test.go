@@ -10,7 +10,7 @@ import (
 // kept in the window, it gave a rate of 0, then too low until the window had slid past it (T6.12).
 func TestTheRateOfATopicStartsAgainWhenItsEndGoesBack(t *testing.T) {
 	c := &Cluster{topics: map[string]*topicTrack{}}
-	rate := func() float64 { return speed(c.topics["orders"].ends) }
+	rate := func() float64 { return counterPace(c.topics["orders"].ends, 0).rate }
 	// 60 msg/s for ten samples, 15 s apart.
 	for i := int64(0); i < 10; i++ {
 		c.trackTopic("orders", 1_000_000+i*900, i*15_000)

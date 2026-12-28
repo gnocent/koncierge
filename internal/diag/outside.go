@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"koncierge/internal/kafkaclient"
+	"koncierge/internal/moves"
 	"koncierge/internal/source"
 )
 
@@ -42,6 +43,9 @@ type OutsideMove struct {
 	Removing  []int32 `json:"removing,omitempty"`
 	// To is the replica list the reassignment aims at: the replicas without the ones that leave.
 	To []int32 `json:"to"`
+	// Size is that of one replica, Copied what the arriving replicas have, all together; each absent when not read.
+	Size   *int64 `json:"size,omitempty"`
+	Copied *int64 `json:"copied,omitempty"`
 }
 
 // OutsideTopicMoves groups the moves of a topic.
@@ -49,6 +53,15 @@ type OutsideTopicMoves struct {
 	Topic      string        `json:"topic"`
 	Partitions int           `json:"partitions"`
 	Parts      []OutsideMove `json:"parts"`
+}
+
+// OutsideArrival is a partition that a reassignment outside Koncierge has moved: the replicas that left and those that arrived.
+type OutsideArrival struct {
+	Topic     string  `json:"topic"`
+	Partition int32   `json:"partition"`
+	From      []int32 `json:"from"`
+	To        []int32 `json:"to"`
+	Size      *int64  `json:"size,omitempty"`
 }
 
 // OutsideThrottledTopic is a topic that throttles replicas, which no job of Koncierge accounts for.
@@ -76,7 +89,17 @@ type OutsideBroker struct {
 // Outside is what the last capture shows that Koncierge did not start.
 type Outside struct {
 	// MovesAt is the date of the reading of the reassignments; MovesUnread says that none succeeded.
-	MovesAt         int64                   `json:"moves_at"`
+	MovesAt int64 `json:"moves_at"`
+	// Receivers and Givers are what the moves do to each broker, as for a job (see OutsideProgressOf).
+	Receivers []moves.Receiver `json:"receivers,omitempty"`
+	Givers    []moves.Giver    `json:"givers,omitempty"`
+	// ETA is the speed and the end of all the moves together, as for a job; absent without a reading of the sizes.
+	ETA *moves.ETA `json:"eta,omitempty"`
+	// SinceMs dates the start of the oldest move still on the way; Arrived counts the partitions that arrived since, Arrivals lists the
+	// latest of them. Absent when the history does not go back far enough.
+	SinceMs         int64                   `json:"since_ms,omitempty"`
+	Arrived         *int                    `json:"arrived,omitempty"`
+	Arrivals        []OutsideArrival        `json:"arrivals,omitempty"`
 	MovesUnread     bool                    `json:"moves_unread,omitempty"`
 	MovePartitions  int                     `json:"move_partitions"`
 	MoveTopics      int                     `json:"move_topics"`
@@ -93,6 +116,11 @@ type Outside struct {
 	BrokersTruncated bool `json:"brokers_truncated,omitempty"`
 }
 
+// jobMoves says that a job accounts for the reassignment of a partition read at movesAt.
+func jobMoves(jobs []OutsideJob, movesAt int64, key string) bool {
+	return slices.ContainsFunc(jobs, func(j OutsideJob) bool { return (j.Active || j.Ended > movesAt) && j.Parts[key] })
+}
+
 // OutsideOf lists the reassignments and the throttles that the capture shows and that no job accounts for. It is pure: the jobs
 // are given (the active one and the last finished ones). all lifts the limits of the panel to those of a form.
 func OutsideOf(t *source.Topology, jobs []OutsideJob, all bool) Outside {
@@ -101,14 +129,7 @@ func OutsideOf(t *source.Topology, jobs []OutsideJob, all bool) Outside {
 		return out
 	}
 	out.MovesAt, out.MovesUnread = cmp.Or(t.MovesAt, t.At), t.MovesUnread
-	mine := func(key string) bool {
-		for _, j := range jobs {
-			if (j.Active || j.Ended > out.MovesAt) && j.Parts[key] {
-				return true
-			}
-		}
-		return false
-	}
+	mine := func(key string) bool { return jobMoves(jobs, out.MovesAt, key) }
 	topicsShown, partsShown := OutsideTopicsShown, OutsidePartsPerTopic
 	if all {
 		topicsShown, partsShown = OutsideAllTopics, OutsideAllPartitions

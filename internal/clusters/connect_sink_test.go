@@ -106,3 +106,100 @@ func TestTheSubjectsOfASinkFollowTheRuleOfTheSchemaPage(t *testing.T) {
 		t.Errorf("a record name: %+v", out.Subjects)
 	}
 }
+
+// The delay of a sink is the age of the oldest message one of its partitions has not read, and is not said when it cannot be.
+func TestSinkSaysItsAge(t *testing.T) {
+	snap := &collector.Snapshot{
+		Topology: &source.Topology{At: 1000, Groups: []source.Group{{Name: "connect-orders-es-sink", Members: []source.Member{{ClientID: "a"}, {ClientID: "b"}}}}},
+		Offsets: &source.OffsetsSample{At: 100_000,
+			End:     map[string]map[int32]int64{"orders.v2": {0: 100, 1: 100}},
+			Commits: map[string]map[string]map[int32]int64{"connect-orders-es-sink": {"orders.v2": {0: 90, 1: 100}}},
+		},
+	}
+	dates := map[int32]collector.Bracket{0: {At: 40_000}}
+	c := &Cluster{commitDates: func(string, string) map[int32]collector.Bracket { return dates }}
+	age := func() *int64 { return sinkBehind("connect-orders-es-sink", snap, c.behindOf(&view{Snapshot: *snap})) }
+	if got := age(); got == nil || *got != 60_000 {
+		t.Errorf("age: %v", got)
+	}
+	dates = nil
+	if got := age(); got != nil {
+		t.Errorf("not dated: %d", *got)
+	}
+	snap.Offsets.Commits["connect-orders-es-sink"]["orders.v2"][0] = 100
+	if got := age(); got == nil || *got != 0 {
+		t.Errorf("nothing waits: %v", got)
+	}
+	snap.Offsets.Commits["connect-orders-es-sink"]["orders.v2"] = map[int32]int64{0: 90, 1: 90}
+	dates = map[int32]collector.Bracket{0: {At: 40_000}}
+	if got := age(); got != nil {
+		t.Errorf("one late partition is not dated: %d", *got)
+	}
+	cn := connect.Connector{Name: "orders-es-sink", Type: connect.Sink}
+	if out := c.sinkOf(cn, snap); out.Members == nil || *out.Members != 2 {
+		t.Errorf("members: %v", out.Members)
+	}
+	snap.Topology.Groups[0].Members = nil
+	if out := c.sinkOf(cn, snap); out.Members == nil || *out.Members != 0 {
+		t.Errorf("an empty group: %v", out.Members)
+	}
+	snap.Topology.Groups[0].Undescribed = true
+	if out := c.sinkOf(cn, snap); out.Members != nil {
+		t.Errorf("not described: %d", *out.Members)
+	}
+	if out := c.sinkOf(cn, &collector.Snapshot{}); out.Members != nil {
+		t.Errorf("not read: %d", *out.Members)
+	}
+}
+
+// A lag that leaves partitions out is not served: no commit at all, or a partition with messages and no commit.
+func TestAPartialLagOfASinkIsNotServed(t *testing.T) {
+	cn := connect.Connector{Name: "es-sink", Type: connect.Sink, Config: map[string]string{"topics": "orders,bills"}}
+	of := func(commits map[string]map[int32]int64) *connectSinkOut {
+		snap := &collector.Snapshot{
+			Topology: &source.Topology{At: 1000, Topics: []source.Topic{{Name: "bills"}, {Name: "orders"}}, Groups: []source.Group{{Name: "connect-es-sink"}}},
+			Offsets: &source.OffsetsSample{
+				End:     map[string]map[int32]int64{"orders": {0: 10, 1: 10}},
+				Commits: map[string]map[string]map[int32]int64{"connect-es-sink": commits},
+			},
+		}
+		out := &connectorOut{Sink: (&Cluster{}).sinkOf(cn, snap), AllTopics: []string{"orders", "bills"}}
+		if len(commits["orders"]) < 2 && out.Sink.Lag != nil {
+			t.Errorf("%v: the group serves %d", commits, *out.Sink.Lag)
+		}
+		out.withoutPartialLag(cn, snap)
+		return out.Sink
+	}
+	for _, commits := range []map[string]map[int32]int64{nil, {"orders": {0: 5}}, {"orders": {0: 5, 1: 5}}} {
+		if got := of(commits).Lag; got != nil {
+			t.Errorf("%v: %d", commits, *got)
+		}
+	}
+}
+
+// The list says « up to date » no more than the detail does when a partition with messages has no commit.
+func TestTheListDoesNotSayASinkWithAnUnreadPartitionIsUpToDate(t *testing.T) {
+	snap := &collector.Snapshot{
+		Topology: &source.Topology{Topics: []source.Topic{{Name: "orders"}}},
+		Offsets: &source.OffsetsSample{
+			End:     map[string]map[int32]int64{"orders": {0: 10, 1: 10}},
+			Commits: map[string]map[string]map[int32]int64{"g": {"orders": {0: 10}}},
+		},
+	}
+	age := int64(0)
+	behind := func(string, string, int32) (int64, bool) { return age, true }
+	if got := wholeBehind("g", []string{"orders"}, snap, behind); got != nil {
+		t.Errorf("unread partition: %d", *got)
+	}
+	// A late partition that is read is still late, whatever the others are.
+	age = 5
+	if got := wholeBehind("g", []string{"orders"}, snap, behind); got == nil || *got != 5 {
+		t.Errorf("late: %v", got)
+	}
+}
+
+func TestARunningConnectorWithoutTaskIsNotCountedRunning(t *testing.T) {
+	if got := healthOf(connect.Connector{State: connect.Running}); got != healthOther {
+		t.Errorf("health: %s", got)
+	}
+}

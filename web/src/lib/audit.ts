@@ -1,8 +1,9 @@
 // The journal of audit, one page for every cluster: its filters (kept in the address), the way an entry reached Koncierge, and a
 // change that a gesture of Koncierge explains, folded under it. Nothing here classes an entry: its nature and its family come
 // from the server.
+import { explainedBy } from './auditExplained.ts';
 import type { AuditEntry, AuditQuery, AuditSummary } from './api';
-import { enc } from './router.svelte';
+import { groupPath, topicPath } from './objectPath.ts';
 
 export type Show = 'all' | 'actions' | 'reads' | 'changes' | 'denied';
 export const SHOWS: Show[] = ['all', 'actions', 'reads', 'changes', 'denied'];
@@ -142,27 +143,32 @@ export interface ObjectRef {
   extra?: Record<string, string>;
 }
 
+// A capture follows a gesture within a minute: before it, the screen would not know a created object yet.
+const AFTER = 60_000;
+
 /**
  * The object a gesture is about, from its target without the cluster. A target that names several objects (a list of topics, a
  * journal entry, a principal) has none: the line says it as text. It is navigation, not a classification: the family comes from the server.
  */
-export function objectOf(e: AuditEntry, target: string, base: string): ObjectRef | undefined {
+export function objectOf(e: AuditEntry, target: string, base: string, now = Date.now()): ObjectRef | undefined {
   if (!target || !base) return undefined;
   const d = (e.details && typeof e.details === 'object' ? e.details : {}) as Record<string, unknown>;
   const one = !/[,:]/.test(target) || e.family === 'connect';
   if (!one) return undefined;
+  // The screen of the object as it stood just after the gesture: it may have been deleted since. A gesture made just now: the present, not a date ahead.
+  const then = e.ts + AFTER < now ? { at: String(e.ts + AFTER) } : undefined;
   switch (e.family) {
     case 'topics': {
-      if (d.kind === 'group') return { name: target, filter: target, path: `${base}/g/${enc(target)}` };
+      if (d.kind === 'group') return { name: target, filter: target, path: groupPath(base, target), extra: then };
       const topic = target.split('/')[0];
-      return { name: topic, filter: topic, path: /\.delete$/.test(e.action) ? undefined : `${base}/t/${enc(topic)}` };
+      return { name: topic, filter: topic, path: /\.delete$/.test(e.action) ? undefined : topicPath(base, topic), extra: then };
     }
     case 'messages': {
       const topic = target.split('/')[0];
-      return { name: topic, filter: topic, path: `${base}/t/${enc(topic)}` };
+      return { name: topic, filter: topic, path: topicPath(base, topic), extra: then };
     }
     case 'groups':
-      return { name: target, filter: target, path: `${base}/g/${enc(target)}` };
+      return { name: target, filter: target, path: /\.delete$/.test(e.action) ? undefined : groupPath(base, target), extra: then };
     case 'connect': {
       const [connect, connector] = target.split('/');
       return { name: target, filter: target, path: connector ? `${base}/connect` : undefined, extra: connector ? { connect, connector } : undefined };
@@ -200,20 +206,23 @@ export function askedBy(e: AuditEntry): { requestedBy?: string; approvedBy?: str
 
 export interface Row {
   e: AuditEntry;
-  /** The change, folded under its gesture, when both are on the page. */
-  seen?: AuditEntry;
-  /** The changes of replicas in a row that one job (or nobody known, on one cluster) explains, folded into this line: it is the first of them. */
+  /** The changes that the gesture explains, folded under it, when both are on the page. */
+  seen?: AuditEntry[];
+  /** The changes in a row that one job explains (replicas and limits), or changes of replicas that nobody known does on one cluster, folded into this line: it is the first of them. */
   series?: Series;
 }
 
-/** Consecutive changes of replicas of the page that say the same: the same job of Koncierge, or none on the same cluster (outside Koncierge). */
+/** Consecutive changes of the page that say the same: replicas or limits of the same job of Koncierge, or replicas with none on the same cluster (outside Koncierge). */
 export interface Series {
   /** `job:48` or `out:<cluster>`. */
   key: string;
   /** The changes, newest first as the page has them. */
   changes: AuditEntry[];
   job?: number;
-  /** Distinct partitions, and the topics they belong to. */
+  /** How many of them change replicas, and how many a limit. */
+  replicas: number;
+  limits: number;
+  /** Distinct partitions of the changes of replicas, and the topics they belong to (those of the limits when there is none). */
   partitions: number;
   topics: string[];
 }
@@ -225,30 +234,36 @@ export function fold(items: AuditEntry[]): Row[] {
   items = items.filter((e) => !isMeta(e));
   const gestures = new Map<number, Row>();
   for (const e of items) if (!e.change_id) gestures.set(e.id, { e });
+  const explained = explainedBy(items, gestures);
+  for (const [id, changes] of explained) gestures.get(id)!.seen = changes;
   const out: Row[] = [];
   for (const e of items) {
-    const host = e.change_id && e.gesture ? gestures.get(e.gesture) : undefined;
-    if (host) host.seen ??= e;
-    else out.push(e.change_id ? { e } : gestures.get(e.id)!);
+    if (e.change_id && e.gesture && explained.has(e.gesture)) continue;
+    out.push(e.change_id ? { e } : gestures.get(e.id)!);
   }
   return foldSeries(out);
 }
 
-/** The changes of replicas that follow one another and say the same fold into one line (the first), the others being kept to unfold: a job of a thousand partitions does not drown the page. */
+/** A change of settings that a job explains: the limit it sets and takes off. */
+const isLimit = (e: AuditEntry) => !!e.change_id && !!e.job && /^change\.(topic|broker)_config_changed$/.test(e.action);
+
+/** The changes that follow one another and say the same fold into one line (the first), the others being kept to unfold: a job of a thousand partitions does not drown the page. */
 function foldSeries(rows: Row[]): Row[] {
   const out: Row[] = [];
   let run: Row[] = [];
   const keyOf = (r: Row) => (r.e.job ? `job:${r.e.job}` : `out:${splitTarget(r.e.target).cluster}`);
   const flush = () => {
     if (run.length >= 2) {
-      const subjects = run.map((r) => splitTarget(r.e.target).object);
-      const topics = [...new Set(subjects.map((o) => o.slice(0, Math.max(0, o.lastIndexOf('/'))) || o))];
-      out.push({ e: run[0].e, series: { key: keyOf(run[0]), changes: run.map((r) => r.e), job: run[0].e.job, partitions: new Set(subjects).size, topics } });
+      const object = (r: Row) => splitTarget(r.e.target).object;
+      const subjects = run.filter((r) => isReplicas(r.e)).map(object);
+      const named = subjects.length ? subjects : run.map(object);
+      const topics = [...new Set(named.map((o) => o.slice(0, Math.max(0, o.lastIndexOf('/'))) || o))];
+      out.push({ e: run[0].e, series: { key: keyOf(run[0]), changes: run.map((r) => r.e), job: run[0].e.job, replicas: subjects.length, limits: run.length - subjects.length, partitions: new Set(subjects).size, topics } });
     } else out.push(...run);
     run = [];
   };
   for (const r of rows) {
-    if (!isReplicas(r.e) || r.seen) {
+    if (!(isReplicas(r.e) || isLimit(r.e)) || r.seen) {
       flush();
       out.push(r);
     } else {
@@ -368,4 +383,31 @@ export function retentionOf(s: AuditSummary): { days: number; oldest?: number; p
   }
   parts.sort((a, b) => b.days - a.days);
   return { days: s.retention.gestures.days, oldest: s.retention.gestures.oldest, parts, down };
+}
+
+/** The pages of the journal for an export, by its two cursors. A page that stopped on its budget is not the last: the export goes on
+ *  from the cursors of its stop until the journal really ends. `stuck` is said when the cursors no longer move. */
+export function auditPages(read: (q: AuditQuery, s: AbortSignal) => Promise<AuditEntry[]>, query: () => AuditQuery, limit: number, stuck: () => string) {
+  return async (cursor: { before?: number; cbefore?: string }, signal: AbortSignal) => {
+    const page = await read({ ...query(), limit, ...cursor }, signal);
+    const r = linesOf(page);
+    const items = r.map((e) => ({ id: e.change_id ?? e.id, ts: e.ts, actor: e.actor, action: e.action, target: e.target, details: e.details }));
+    const stopped = stopOf(page);
+    let next: { before?: number; cbefore?: string } | undefined;
+    if (stopped) next = { before: stopped.before || undefined, cbefore: stopped.cbefore };
+    else if (r.length >= limit) {
+      // Each stream goes on from the last line it gave; a page without one of them keeps the cursor it had.
+      const got = cursorsOf(r);
+      next = { before: got.before ?? cursor.before, cbefore: got.cbefore ?? cursor.cbefore };
+    }
+    if (next && next.before === cursor.before && next.cbefore === cursor.cbefore) throw new Error(stuck());
+    return { items, next };
+  };
+}
+
+/** What a folded line counts: each kind of change it holds, the one it has none of left out. */
+export function foldCount({ replicas, limits }: Pick<Series, 'replicas' | 'limits'>, tn: (key: 'audit.fold.changes' | 'audit.fold.limits' | 'audit.fold.replicasPart' | 'audit.fold.limitsPart', n: number, vars?: Record<string, string>) => string): string {
+  if (!limits) return tn('audit.fold.changes', replicas);
+  if (!replicas) return tn('audit.fold.limits', limits);
+  return tn('audit.fold.limitsPart', limits, { replicas: tn('audit.fold.replicasPart', replicas) });
 }

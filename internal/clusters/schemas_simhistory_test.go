@@ -92,3 +92,13 @@ func TestSimulatedRegistryWithoutHistoryAddsNothing(t *testing.T) {
 		t.Fatal("the preset has a _schemas")
 	}
 }
+
+// sim_subjects gives the simulated registry that many subjects, named after the topics of its cluster.
+func TestSimulatedRegistryHoldsTheSubjectsAsked(t *testing.T) {
+	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: video-prod-par1\n    schema_registry: {sim: true, sim_history: true, sim_subjects: 20}\n")
+	r.run(2)
+	var list schemasOut
+	if status := r.get("/api/v1/clusters/demo/schemas", &list); status != 200 || list.Total != 20 {
+		t.Fatalf("schemas: %d, %d subjects %v", status, list.Total, subjectNames(list.Items))
+	}
+}

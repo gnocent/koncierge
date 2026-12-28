@@ -59,7 +59,11 @@ interface Look {
 }
 
 async function look(curve: Locator): Promise<Look> {
-  const mark = curve.getByTestId('curve-icon');
+  return lookAt(curve.getByTestId('curve-icon'));
+}
+
+/** The same, of the pictogram itself: that of a curve, or that of a band of a drawing. */
+async function lookAt(mark: Locator): Promise<Look> {
   await expect(mark).toHaveCount(1);
   return mark.evaluate((el) => {
     const shapes = [...el.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line')];
@@ -74,11 +78,14 @@ async function look(curve: Locator): Promise<Look> {
         outline ||= cs.stroke;
       }
     }
-    const svg = el.querySelector('svg');
-    const box = svg?.getBoundingClientRect();
+    const svg = el.matches('svg') ? el : el.querySelector('svg');
+    // An <svg> inside a drawing is measured by the box it takes there, not by what is painted in it.
+    const inner = svg instanceof SVGSVGElement && svg.ownerSVGElement ? svg : null;
+    const scale = inner ? (inner.parentNode as SVGGraphicsElement).getScreenCTM()!.a : 0;
+    const box = inner ? { width: inner.width.baseVal.value * scale, height: inner.height.baseVal.value * scale } : svg?.getBoundingClientRect();
     return {
       name: el.getAttribute('data-icon') ?? '',
-      svgs: el.querySelectorAll('svg').length,
+      svgs: el.matches('svg') ? 1 : el.querySelectorAll('svg').length,
       width: box?.width ?? 0,
       height: box?.height ?? 0,
       fills: [...fills],
@@ -152,14 +159,13 @@ test('every curve of a broker and of a machine has a pictogram of the object it 
     }
   };
 
-  // Santé shows one block at a time: the three curves of the broker are in Débit, the eight of its agent in Saturations.
-  await page.goto('/c/agents/b/1?tab=health&win=1h');
+  // The curves of a broker are one view of its Santé: its three, then the eight of its agent.
+  await page.goto('/c/agents/b/1?tab=health&win=1h&view=curves');
   await read(['curve-broker_disk_ratio', 'curve-broker_replicas', 'curve-broker_leaders']);
-  await page.goto('/c/agents/b/1?tab=health&win=1h&view=sat');
   await read(['bytes_in', 'bytes_out', 'produce_p99_ms', 'fetch_consumer_p99_ms', 'request_handler_idle', 'request_queue_size', 'process_cpu', 'heap_used_bytes'].map((m) => `curve-broker_metric-${m}`));
   expect(await page.getByTestId('agent-curves').getByTestId('curve-icon').count()).toBe(8);
 
-  await page.goto('/c/agents/m/kafka-b?win=1h&pane=health');
+  await page.goto('/c/agents/m/kafka-b?win=1h&pane=health&view=curves');
   const host = ['cpu_busy', 'memory_used_ratio', 'fs_used_ratio@/', 'fs_used_ratio@/data/broker-5', 'disk_read_bytes@nvme0n1', 'disk_written_bytes@nvme0n1', 'net_receive_bytes@eth0', 'net_transmit_bytes@eth0'].map(
     (m) => `curve-host_metric-${m}`,
   );
@@ -204,35 +210,39 @@ test('the curves of a group, of a topic and of one of its partitions have their 
     names[id] = l.name;
     markup[l.name] = l.markup;
   };
-  // The total lag of the group and its delay in time.
-  await page.goto('/c/demo/g/billing?win=1h&view=history');
-  await read('curve-group_total');
-  await read('curve-group_behind');
-  // The commits are read in the stream of __consumer_offsets, which `offsets` plays.
+  // The history of a group is one drawing: each of its bands has the pictogram of what it shows. The commits are read
+  // in the stream of __consumer_offsets, which `offsets` plays.
   await page.goto('/c/offsets/g/billing?win=1h&view=activity');
+  for (const name of ['stamp', 'people']) {
+    const mark = page.getByTestId('group-ribbon').locator(`[data-testid="curve-icon"][data-icon="${name}"]`);
+    await mark.scrollIntoViewIfNeeded();
+    const l = await lookAt(mark);
+    sound(l, `group ${name}`);
+    names[`group ${name}`] = l.name;
+    markup[l.name] = l.markup;
+  }
+  await page.getByTestId('history-commit-slice').last().click();
   await expect(page.getByTestId('group-commits')).toHaveAttribute('data-source', 'stream');
-  await read('curve-group_commits');
   // What a topic receives, its size, and one of its partitions.
-  await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
+  await page.goto('/c/demo/t/clickstream?tab=activity&view=curves&win=1h');
   await read('curve-topic_end');
   await read('curve-topic_bytes');
   // The heatmap of the partitions, which is drawn apart from the curve, has the one of what it compares.
   await read('partition-heat');
-  await page.goto('/c/demo/t/clickstream?tab=curves&partition=3&win=1h');
+  await page.goto('/c/demo/t/clickstream?tab=activity&view=curves&partition=3&win=1h');
   await read('curve-end');
 
   expect(names).toEqual({
-    'curve-group_total': 'people',
-    'curve-group_behind': 'hourglass',
-    'curve-group_commits': 'stamp',
+    'group stamp': 'stamp',
+    'group people': 'people',
     'curve-topic_end': 'messages',
     'curve-topic_bytes': 'cylinder',
     'partition-heat': 'messages',
     'curve-end': 'messages',
   });
-  // Five drawings of their own, none of the thirteen of the brokers and the machines.
-  expect(Object.keys(markup).sort()).toEqual(['cylinder', 'hourglass', 'messages', 'people', 'stamp']);
-  expect(new Set(Object.values(markup)).size).toBe(5);
+  // Four drawings of their own, none of the thirteen of the brokers and the machines.
+  expect(Object.keys(markup).sort()).toEqual(['cylinder', 'messages', 'people', 'stamp']);
+  expect(new Set(Object.values(markup)).size).toBe(4);
   for (const n of Object.keys(markup)) expect(BROKER_ICONS, n).not.toContain(n);
 });
 
@@ -240,29 +250,29 @@ test('the pictograms keep out of the colours of the states, and their outline re
   test.setTimeout(90_000);
   await ready(page);
   const outlines: Record<string, string> = {};
-  // Three curves in Débit, eight in Saturations (one block of Santé at a time).
-  for (const [view, count, first] of [['', 3, 'curve-broker_disk_ratio'], ['&view=sat', 8, 'curve-broker_metric-bytes_in']] as const) {
-   await page.goto(`/c/agents/b/1?tab=health&win=1h${view}`);
-   await drawn(page, first);
-   const icons = page.locator('figure').getByTestId('curve-icon');
-   await expect.poll(() => icons.count()).toBe(count);
-   for (const theme of ['light', 'dark']) {
-    await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme);
-    for (let i = 0; i < count; i++) {
-      const mark = icons.nth(i);
-      const l = await look(mark.locator('xpath=ancestor::figure[1]'));
-      sound(l, `${theme} ${l.name}`);
-      // The outline is told from the surface it lies on.
-      const surface = await mark.evaluate((el) => {
-        for (let e: Element | null = el; e; e = e.parentElement) {
-          const c = getComputedStyle(e).backgroundColor;
-          if (c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c;
-        }
-        return 'rgb(255, 255, 255)';
-      });
-      expect(contrast(l.outline, surface), `${theme} ${l.name} outline ${l.outline} on ${surface}`).toBeGreaterThanOrEqual(3);
-      outlines[theme] = l.outline;
-    }
+  // The three curves of the broker and the eight of its agent, on one view.
+  await page.goto('/c/agents/b/1?tab=health&win=1h&view=curves');
+  await drawn(page, 'curve-broker_disk_ratio');
+  await drawn(page, 'curve-broker_metric-bytes_in');
+  const icons = page.locator('figure').getByTestId('curve-icon');
+  const count = 11;
+  await expect.poll(() => icons.count()).toBe(count);
+  for (const theme of ['light', 'dark']) {
+   await page.evaluate((th) => document.documentElement.setAttribute('data-theme', th), theme);
+   for (let i = 0; i < count; i++) {
+     const mark = icons.nth(i);
+     const l = await look(mark.locator('xpath=ancestor::figure[1]'));
+     sound(l, `${theme} ${l.name}`);
+     // The outline is told from the surface it lies on.
+     const surface = await mark.evaluate((el) => {
+       for (let e: Element | null = el; e; e = e.parentElement) {
+         const c = getComputedStyle(e).backgroundColor;
+         if (c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c;
+       }
+       return 'rgb(255, 255, 255)';
+     });
+     expect(contrast(l.outline, surface), `${theme} ${l.name} outline ${l.outline} on ${surface}`).toBeGreaterThanOrEqual(3);
+     outlines[theme] = l.outline;
    }
   }
   // The dark theme has its own outline.
@@ -273,7 +283,7 @@ test('the pictograms keep out of the colours of the states, and their outline re
 test('the disk of a broker is a share of its fullest disk, with its thresholds and a scale in percent', async ({ page }) => {
   await ready(page);
   // Broker 5 sits on the file system of kafka-b that is at 92 %.
-  await page.goto('/c/agents/b/5?tab=health&win=1h');
+  await page.goto('/c/agents/b/5?tab=health&win=1h&view=curves');
   const disk = await drawn(page, 'curve-broker_disk_ratio');
   await expect(disk.getByTestId('curve-value')).toHaveText('92 %');
   await expect(disk.getByTestId('curve-value')).toHaveAttribute('data-level', 'warn');
@@ -295,12 +305,12 @@ test('the disk of a broker is a share of its fullest disk, with its thresholds a
   // The pointer reads a value under it, in the colour of its state.
   await disk.locator('svg[role="img"]').hover();
   await expect(disk.getByTestId('curve-value')).toHaveText('92 %');
-  // The bytes are in the block of the disks (Disque).
-  await page.goto('/c/agents/b/5?tab=health&win=1h&view=disk');
-  await expect(page.locator('[data-anchor="disks"]')).toContainText('/var/lib/kafka/data');
+  // The directory of the data is named on the health of the broker, its disk chosen.
+  await page.goto('/c/agents/b/5?tab=health&win=1h&lu=disk');
+  await expect(page.getByTestId('screen')).toContainText('/var/lib/kafka/data');
 
   // A broker whose disk is at ease says so: no colour but the accent.
-  await page.goto('/c/agents/b/1?tab=health&win=1h');
+  await page.goto('/c/agents/b/1?tab=health&win=1h&view=curves');
   const calm = await drawn(page, 'curve-broker_disk_ratio');
   await expect(calm.getByTestId('curve-value')).toHaveAttribute('data-level', 'ok');
   await expect(calm.getByTestId('curve-limit-warn')).toHaveText('85 %');
@@ -327,7 +337,7 @@ test('the map shows the disk of the broker that is full, as the node_exporter an
 
 test('the idle time of the request threads has its thresholds, under which it is a problem', async ({ page }) => {
   await ready(page);
-  await page.goto('/c/agents/b/4?tab=health&win=1h&view=sat');
+  await page.goto('/c/agents/b/4?tab=health&win=1h&view=curves');
   const idle = await drawn(page, 'curve-broker_metric-request_handler_idle');
   // Saturated: idle under 10 % of the time.
   await expect(idle.getByTestId('curve-value')).toHaveAttribute('data-level', 'bad');
@@ -345,7 +355,7 @@ test('the idle time of the request threads has its thresholds, under which it is
   expect(colours).toEqual([accent, accent, warn2, warn2, bad2, bad2]);
 
   // A broker whose threads are idle most of the time is at ease.
-  await page.goto('/c/agents/b/1?tab=health&win=1h&view=sat');
+  await page.goto('/c/agents/b/1?tab=health&win=1h&view=curves');
   const calm = await drawn(page, 'curve-broker_metric-request_handler_idle');
   await expect(calm.getByTestId('curve-value')).toHaveAttribute('data-level', 'ok');
   // The other measures of the broker judge nothing: no line, no colour.
@@ -360,7 +370,7 @@ test('the idle time of the request threads has its thresholds, under which it is
 test('a file system of a machine has its thresholds, read without the pointer', async ({ page }) => {
   test.setTimeout(90_000); // four curves read, then the language changed and restored
   await ready(page);
-  await page.goto('/c/agents/m/kafka-b?win=1h&pane=health');
+  await page.goto('/c/agents/m/kafka-b?win=1h&pane=health&view=curves');
   const full = await drawn(page, 'curve-host_metric-fs_used_ratio@/data/broker-5');
   await expect(full.getByTestId('curve-value')).toHaveText('92 %');
   await expect(full.getByTestId('curve-value')).toHaveAttribute('data-level', 'warn');

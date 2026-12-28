@@ -14,9 +14,9 @@ func TestDashboardMeasuresMatchHistory(t *testing.T) {
 	// for the lag; group_read is on both.
 	kinds := map[string]bool{}
 	for _, k := range []string{
-		collector.KindGroupTotal, collector.KindGroupBehind, collector.KindGroupCommit, collector.KindTopicBytes,
+		collector.KindGroupTotal, collector.KindGroupBehind, collector.KindGroupCommit, collector.KindGroupCommits, collector.KindTopicBytes,
 		collector.KindTopicEnd, collector.KindTopicEst, collector.KindBrokerDisk, collector.KindBrokerLeaders,
-		collector.KindBrokerOutOfISR, collector.KindBrokerEst,
+		collector.KindBrokerOutOfISR, collector.KindBrokerEst, "broker_rate", // a reading of the clusters, not a series of the collector
 	} {
 		kinds[k] = true
 	}

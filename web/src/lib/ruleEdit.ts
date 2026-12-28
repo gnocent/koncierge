@@ -275,18 +275,14 @@ export function termsOf(f: RuleForm, catalog: RuleCatalog | undefined): { metric
 
 // The starts. Each gives a form to complete, never a saved rule.
 
-/** The threshold that "Create a rule from this delay" proposes: one and a half times the highest delay of the last 24 hours, rounded up to 5 minutes (at least 5 minutes). */
-export const thresholdFromDelay = (maxSeconds?: number): number => (maxSeconds && maxSeconds > 0 ? Math.max(300, Math.ceil((maxSeconds * 1.5) / 300) * 300) : 300);
-
-/** "Create a rule from this delay": the highest delay in seconds of the group over the last 24 hours (`lagSeconds`), as `thresholdFromDelay` has it. */
-export function startFromGroup(group: string, lagSeconds?: number): RuleForm {
-  const round = thresholdFromDelay(lagSeconds);
+/** "Create a rule from this delay": 15 minutes of delay during 10 minutes. Not drawn from the past delay, which during an incident is the incident itself. */
+export function startFromGroup(group: string): RuleForm {
   return {
     ...emptyForm(),
     name: `retard-${group.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`.slice(0, 60),
     metric: 'group.lag_seconds',
     op: '>',
-    value: String(round),
+    value: '900',
     forText: '10m',
     severity: 'warn',
     match: `^${group.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
@@ -337,12 +333,12 @@ export function writtenText(r: Record<string, unknown>): string {
 }
 
 /**
- * The start that the address of the editor asks for (`?view=rules&new=1&…`): a group (`group`, and its `lag` in seconds), a curve (`metric`, `object`, `value`,
+ * The start that the address of the editor asks for (`?view=rules&new=1&…`): a group (`group`), a curve (`metric`, `object`, `value`,
  * `scope`), a model (`model`), or nothing. `from` says what it starts from, for the screen to put in words.
  */
 export function startFromQuery(q: URLSearchParams): { form: RuleForm; from?: { kind: 'group'; name: string } | { kind: 'curve'; metric: string; object: string } } {
   const group = q.get('group');
-  if (group) return { form: startFromGroup(group, Number(q.get('lag')) || undefined), from: { kind: 'group', name: group } };
+  if (group) return { form: startFromGroup(group), from: { kind: 'group', name: group } };
   const metric = q.get('metric');
   const asked = q.get('value');
   const value = asked === null || asked === '' ? undefined : Number(asked);

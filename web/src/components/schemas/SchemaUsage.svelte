@@ -77,6 +77,10 @@
 </section>
 
 <style>
+  /* The fixed width letters are set smaller by the app: never under the smallest size. */
+  .usage :global(.mono) {
+    font-size: var(--t1);
+  }
   .src {
     margin: var(--s1) 0;
     padding: var(--s1) var(--s2);

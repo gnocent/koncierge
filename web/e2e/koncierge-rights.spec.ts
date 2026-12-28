@@ -34,27 +34,35 @@ async function waitRead(page: Page, cluster: string) {
 }
 
 const zipEntry = (path: string, name: string) =>
-  execFileSync('python3', ['-I', '-c', 'import sys,zipfile\nprint(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())', path, name]).toString();
+  execFileSync('python3', ['-I', '-c', 'import sys,zipfile\nprint(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())', path, name], { maxBuffer: 16 * 1024 * 1024 }).toString();
+
+/** Shows a function in the right side. */
+const readFn = (page: Page, id: string) => page.getByTestId(`rights-fn-${id}`).click();
+/** Shows the cluster itself in the right side (what lacks, the sample). */
+const readCluster = (page: Page) => page.getByTestId('rights-read-cluster').click();
 
 test('on a restricted account one function is closed by a refusal met, one is degraded, one is unknown and not missing; the line to copy is given', async ({ page }) => {
   await login(page, 'supa');
   await waitRead(page, 'refuse');
   await page.goto('/koncierge/rights?cluster=refuse');
   await expect(page.getByRole('heading', { name: 'Droits de Koncierge' })).toBeVisible();
-  await expect(page.getByTestId('rights-log-note')).toContainText('une fois par heure');
+  await expect(page.getByTestId('rights-log-note')).toHaveAttribute('aria-description', /une fois par heure/);
   await expect(page.getByTestId('rights-current-refuse')).toBeVisible();
   // The groups: Describe on Group is missing, proved by the refusal that the collection met.
   const groups = page.getByTestId('rights-fn-groups');
   await expect(groups).toHaveAttribute('data-state', 'closed');
-  await expect(groups).toContainText('Fermée');
+  await readFn(page, 'groups');
+  await expect(page.getByTestId('rights-state-groups')).toHaveText('Fermée');
   const need = page.getByTestId('rights-need-groups-Describe-Group');
   await expect(need).toHaveAttribute('data-state', 'missing');
   await expect(need).toContainText('manquant');
   // The offsets of the groups: the topics are described, the groups are not: degraded.
   await expect(page.getByTestId('rights-fn-group-offsets')).toHaveAttribute('data-state', 'degraded');
+  await readFn(page, 'group-offsets');
   await expect(page.getByTestId('rights-need-group-offsets-Describe-Topic')).toHaveAttribute('data-state', 'granted');
   // Moving the offsets asks Read on Group, which the brokers do not report here: unknown, never missing.
   await expect(page.getByTestId('rights-fn-offsets-write')).toHaveAttribute('data-state', 'unknown');
+  await readFn(page, 'offsets-write');
   const unknown = page.getByTestId('rights-need-offsets-write-Read-Group');
   await expect(unknown).toHaveAttribute('data-state', 'unknown');
   await expect(unknown).toContainText('inconnu');
@@ -63,12 +71,14 @@ test('on a restricted account one function is closed by a refusal met, one is de
   await expect(page.getByTestId('rights-fn-log-dirs')).toHaveAttribute('data-state', 'complete');
   await expect(page.getByTestId('rights-fn-leaders')).toHaveAttribute('data-state', 'closed');
   // The line to copy names the right, and a placeholder for the account (the principal of Koncierge is not known to it).
+  await readFn(page, 'groups');
   const acl = page.getByTestId('rights-acl-groups');
   await expect(acl).toContainText("--operation Describe --group '*'");
   await expect(acl).toContainText('User:<compte de Koncierge>');
+  await readCluster(page);
   await expect(page.getByTestId('rights-missing')).toContainText('Describe · Group *');
   // Counts of the functions, and what the brokers were asked about the groups.
-  await expect(page.getByTestId('rights-count-closed').locator('.fig')).not.toHaveText(/^\s*0/);
+  await expect(page.getByTestId('rights-counts-verdict')).toContainText(/[1-9]\d* fonctions? fermées?/);
   await expect(page.getByTestId('rights-sample')).toContainText('consumer groups décrits');
 });
 
@@ -82,7 +92,7 @@ test('the sample of 200 groups is said when the cluster has more', async ({ page
     for (const c of body.clusters) Object.assign(c, { groups_asked: 200, groups_total: 480 });
     await route.fulfill({ response: r, json: body });
   });
-  await page.goto('/koncierge/rights?cluster=refuse');
+  await page.goto('/koncierge/rights?cluster=refuse&lu=cluster');
   await expect(page.getByTestId('rights-sample')).toContainText('un échantillon de 200 sur 480 consumer groups décrits');
 });
 
@@ -90,10 +100,13 @@ test('a simulated cluster cannot be asked: everything is unknown, nothing is mis
   await login(page, 'supa');
   await waitRead(page, 'refuse');
   await page.goto('/koncierge/rights?cluster=banc');
-  await expect(page.getByTestId('rights-cannot')).toContainText('ne peuvent pas être interrogés');
+  await expect(page.getByTestId('rights-cannot')).toHaveAttribute('aria-description', /ne peuvent pas être interrogés/);
+  await expect(page.getByTestId('rights-current-banc')).toContainText('ne peuvent pas être interrogés');
   await expect(page.getByTestId('rights-fn-groups')).toHaveAttribute('data-state', 'unknown');
-  await expect(page.getByTestId('rights-count-closed').locator('.fig')).toHaveText(/^\s*0/);
-  await expect(page.getByTestId('rights-count-degraded').locator('.fig')).toHaveText(/^\s*0/);
+  // No function is counted closed or in part.
+  await expect(page.getByTestId('rights-counts-verdict')).toHaveAttribute('data-niveau', 'mute');
+  await expect(page.getByTestId('rights-counts-verdict')).not.toContainText(/fermée|en partie/);
+  await expect(page.getByTestId('rights-count-degraded')).toHaveCount(0);
   await expect(page.getByTestId('rights-missing')).toHaveCount(0);
   await expect(page.locator('[data-state="missing"]')).toHaveCount(0);
 });
@@ -156,16 +169,20 @@ test('each card has its pictogram and its line of effect, the lack is said in a 
   await waitRead(page, 'refuse');
   await page.goto('/koncierge/rights?cluster=refuse');
   for (const id of ['groups', 'leaders', 'log-dirs']) {
+    await readFn(page, id);
     await expect(page.getByTestId(`rights-picto-${id}`)).toBeVisible();
     await expect(page.getByTestId(`rights-effect-${id}`)).not.toBeEmpty();
   }
   // The sentence of the figure 5: the function, its state, the right that lacks.
-  await expect(page.getByTestId('rights-missing-groups')).toContainText('Fonction Consumer groups et membres fermée : il manque Describe · Group *.');
+  await readFn(page, 'leaders');
   await expect(page.getByTestId('rights-lack-leaders')).toContainText('Il manque Alter · Cluster : cette fonction est fermée.');
-  // The cluster is one: no star after it, in the list nor on the pill; the topics and the groups keep theirs.
-  await expect(page.getByTestId('rights-missing-leaders')).toContainText('Alter · Cluster.');
+  // The cluster is one: no star after it, in the list nor in the detail; the topics and the groups keep theirs.
   await expect(page.getByTestId('rights-need-leaders-Alter-Cluster')).not.toContainText('*');
+  await readFn(page, 'groups');
   await expect(page.getByTestId('rights-need-groups-Describe-Group')).toContainText('Describe · Group *');
+  await readCluster(page);
+  await expect(page.getByTestId('rights-missing-groups')).toContainText('Fonction Consumer groups et membres fermée : il manque Describe · Group *.');
+  await expect(page.getByTestId('rights-missing-leaders')).toContainText('Alter · Cluster.');
 });
 
 test('a gesture that the configuration closes is shut on purpose: counted apart, never missing, no line to copy', async ({ page }) => {
@@ -173,10 +190,11 @@ test('a gesture that the configuration closes is shut on purpose: counted apart,
   await waitRead(page, 'refuse');
   // `banc` has its gestures closed in the configuration (and cannot be asked): its gestures are shut, and nothing is missing.
   await page.goto('/koncierge/rights?cluster=banc');
-  await expect(page.getByTestId('rights-count-shut').locator('.fig')).not.toHaveText(/^\s*0/);
+  await expect(page.getByTestId('rights-count-shut')).toContainText(/[1-9]\d* fermées?/);
   const produce = page.getByTestId('rights-fn-messages-produce');
   await expect(produce).toHaveAttribute('data-state', 'shut');
-  await expect(produce).toContainText('Fermée volontairement');
+  await readFn(page, 'messages-produce');
+  await expect(page.getByTestId('rights-state-messages-produce')).toHaveText('Fermée volontairement');
   await expect(page.getByTestId('rights-shut-messages-produce')).toContainText('volontaire, pas une dégradation');
   await expect(page.getByTestId('rights-acl-messages-produce')).toHaveCount(0);
   // The same gesture where the gestures are open is judged by its right (`refuse` has them open).

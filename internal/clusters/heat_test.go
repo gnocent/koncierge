@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -48,28 +49,90 @@ func TestLagCellsKeepTheMaximumOfTheHour(t *testing.T) {
 	}
 }
 
-func TestReadRate(t *testing.T) {
-	if r, ok := readRate(block(0, 0, 600, 1200), 0, 3600); !ok || r != 10 {
-		t.Errorf("10 msg/s: %v %v", r, ok)
+// The value of now is the lag of the last measure, not the greatest of the column in progress, and nothing when it is old.
+func TestLagRowNow(t *testing.T) {
+	first := heatFirst(100 * 3600)
+	h := first + 2*heatStep
+	end := block(h, 1000, 1000)
+	commit := block(h, 900, 960)
+	if cells := lagCells(end, commit, first, h+120); cells[2] != 100 {
+		t.Errorf("the cell keeps the greatest: %d", cells[2])
 	}
-	if _, ok := readRate(block(0, 5), 0, 3600); ok {
-		t.Error("one point has no speed")
+	if now := lagNow(end, commit, h+120); now == nil || *now != 40 {
+		t.Errorf("now: %v", now)
 	}
-	if _, ok := readRate(block(0, 600, 0), 0, 3600); ok {
-		t.Error("a counter that went back has no speed")
+	if now := lagNow(end, commit, h+60+3*speedWindow); now != nil {
+		t.Errorf("a measure of 15 minutes is no value of now: %d", *now)
 	}
 }
 
-func TestLagThresholds(t *testing.T) {
-	got := lagThresholds(2.5)
-	if got == nil || got.Warn != 150 || got.Bad != 750 {
-		t.Errorf("a minute and five at 2.5 msg/s: %+v", got)
+// The age of a position is the time since the end of the log passed it, between two points: the worst of each column.
+func TestLagBehindCells(t *testing.T) {
+	first := heatFirst(100 * 3600)
+	h := first + 2*heatStep
+	cells := func(end, commit series.Block) ([]int64, bool) {
+		return behindCells(end.Points(0, h+heatStep), commit, first, h+heatStep, heatStep, heatHours)
 	}
-	if lagThresholds(0) != nil {
-		t.Error("a group that reads nothing has no scale")
+	// 1 msg/s: at h+180 the group is at 90, which the end passed at h+90.
+	end := block(h, 0, 60, 120, 180)
+	got, open := cells(end, block(h, 0, 60, 120, 90))
+	if got[2] != 90 || open {
+		t.Errorf("the age of the position: %d open=%v", got[2], open)
 	}
-	if got := lagThresholds(0.001); got.Warn != 1 || got.Bad != 2 {
-		t.Errorf("at least one message, and bad above warn: %+v", got)
+	if got[1] != noCell || got[3] != noCell {
+		t.Errorf("a column that is not collected: %d %d", got[1], got[3])
+	}
+	// A partition up to date has nothing to read.
+	if got, open = cells(end, end); got[2] != 0 || open {
+		t.Errorf("up to date: %d open=%v", got[2], open)
+	}
+	// The end had passed the position before its first point: the age is a lower bound.
+	if got, open = cells(block(h, 500, 560), block(h, 100, 100)); got[2] != 60 || !open {
+		t.Errorf("passed before the first point: %d open=%v", got[2], open)
+	}
+	// A log that starts again (its end went back) is dated from its new points only.
+	if got, open = cells(block(h, 900, 10, 70), block(h, 900, 0, 40)); got[2] != 30 || !open {
+		t.Errorf("after a reset: %d open=%v", got[2], open)
+	}
+}
+
+// The end is read before the window when it passed a position there: the age is not cut at the window.
+func TestLagGridBehindReadsBeforeTheWindow(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "old", Partitions: 3, RF: 3, RateMsgsPerSec: 60}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "old-reader", Topics: []string{"old"}, Behaviour: sim.Growing, RateMsgsPerSec: 30}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4 * 40) // at half the speed, 40 minutes leave a position 20 minutes old
+	to := r.clk.Now().UnixMilli()
+	var out lagGridAnswer
+	path := fmt.Sprintf("/api/v1/clusters/demo/groups/old-reader/lag-grid?topic=old&from=%d&to=%d&cols=5", to-300_000, to)
+	if status := r.get(path, &out); status != 200 {
+		t.Fatalf("status %d", status)
+	}
+	if len(out.Rows) != 3 {
+		t.Fatalf("3 rows: %+v", out)
+	}
+	for _, row := range out.Rows {
+		if row.Open || len(row.Behind) != 5 || row.Behind[4] == nil || *row.Behind[4] < 900 {
+			t.Errorf("partition %d: open=%v behind %v", row.Partition, row.Open, row.Behind)
+		}
+	}
+}
+
+// What the ages of a grid of 200 partitions, 96 columns over 72 hours of points a minute cost, without the reads.
+func BenchmarkLagBehind(b *testing.B) {
+	const points = 72 * 60
+	end, commit := series.Block{Step: 60, Vals: make([]int64, points)}, series.Block{Step: 60, Vals: make([]int64, points)}
+	for i := range points {
+		end.Vals[i], commit.Vals[i] = int64(i)*600, int64(i)*300
+	}
+	for b.Loop() {
+		for range 200 {
+			behindCells(end.Points(0, points*60), commit, 0, points*60, points*60/96, 96)
+		}
 	}
 }
 
@@ -85,18 +148,20 @@ type lagGridAnswer struct {
 	Read       int    `json:"read"`
 	Measured   int    `json:"measured"`
 	Complete   bool   `json:"complete"`
-	Thresholds *struct {
-		Warn int64 `json:"warn"`
-		Bad  int64 `json:"bad"`
-	} `json:"thresholds"`
-	Rows []struct {
+	Rows       []struct {
 		Partition int32    `json:"partition"`
 		Max       int64    `json:"max"`
 		Cells     []*int64 `json:"cells"`
+		Now       *int64   `json:"now"`
+		Behind    []*int64 `json:"behind"`
+		Open      bool     `json:"open"`
 	} `json:"rows"`
 	Rest *struct {
-		Count int      `json:"count"`
-		Cells []*int64 `json:"cells"`
+		Count  int      `json:"count"`
+		Cells  []*int64 `json:"cells"`
+		Now    *int64   `json:"now"`
+		Behind []*int64 `json:"behind"`
+		Open   bool     `json:"open"`
 	} `json:"rest"`
 }
 
@@ -133,10 +198,9 @@ func TestLagGridRoute(t *testing.T) {
 		if row.Cells[71] == nil || *row.Cells[71] <= 0 || *row.Cells[71] > row.Max {
 			t.Errorf("partition %d: the hour in progress %v, peak %d", row.Partition, row.Cells[71], row.Max)
 		}
-	}
-	// The group reads 30 msg/s over 12 partitions: a minute is 150 messages a partition.
-	if out.Thresholds == nil || out.Thresholds.Warn < 100 || out.Thresholds.Warn > 200 || out.Thresholds.Bad != 5*out.Thresholds.Warn {
-		t.Errorf("thresholds: %+v", out.Thresholds)
+		if row.Now == nil || *row.Now > row.Max {
+			t.Errorf("partition %d: now %v, peak %d", row.Partition, row.Now, row.Max)
+		}
 	}
 
 	for path, want := range map[string]int{
@@ -181,6 +245,15 @@ func TestLagGridFoldsThePartitionsLeftOut(t *testing.T) {
 	}
 	if !seen || len(out.Rest.Cells) != 72 {
 		t.Errorf("the folded row has its hours: %d", len(out.Rest.Cells))
+	}
+	if out.Rest.Now == nil {
+		t.Error("the folded row says its greatest lag of now")
+	}
+	// The folded partitions lag like the others: the row has an age where it has a lag.
+	for i, c := range out.Rest.Cells {
+		if (c == nil) != (out.Rest.Behind[i] == nil) {
+			t.Errorf("column %d of the folded row: lag %v, age %v", i, c, out.Rest.Behind[i])
+		}
 	}
 }
 

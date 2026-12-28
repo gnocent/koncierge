@@ -6,6 +6,7 @@
   import { tick, untrack } from 'svelte';
   import { num } from '../lib/format';
   import { t } from '../lib/i18n';
+  import { labelsShown } from '../lib/sliderLabels';
 
   let {
     label,
@@ -42,9 +43,6 @@
     name: string;
   } = $props();
 
-  // Past a dozen notches, every other label goes: the notches stay.
-  const LABELS = 12;
-
   let inner = $state<HTMLElement>();
   let field = $state<HTMLInputElement>();
   let dragging = false;
@@ -52,9 +50,10 @@
   let text = $state(untrack(() => (value === null ? '' : String(value))));
 
   const last = $derived(marks.length - 1);
-  const every = $derived(Math.ceil(marks.length / LABELS));
   const allowed = $derived(marks.filter((m) => !impossible(m)));
   const at = (i: number) => (last > 0 ? (i / last) * 100 : 50);
+  let width = $state(0);
+  const named = $derived(labelsShown(marks.map(short), width, value === null || !marks.includes(value) ? null : marks.indexOf(value)));
 
   /** Where a value stands on the track, between the notches around it. */
   function place(v: number): number {
@@ -158,7 +157,7 @@
       onpointercancel={() => (dragging = false)}
       onkeydown={key}
     >
-      <div class="inner" bind:this={inner}>
+      <div class="inner" bind:this={inner} bind:clientWidth={width}>
         <div class="rail">
           {#each marks.slice(1) as m, i (m)}
             <i class="seg" class:off={impossible(marks[i]) && impossible(m)} class:beyond={beyond(m)} style:left="{at(i)}%" style:width="{at(i + 1) - at(i)}%"></i>
@@ -168,7 +167,7 @@
         {#each marks as m, i (m)}
           <span class="mark" class:off={impossible(m)} class:beyond={beyond(m)} class:on={value === m} style:left="{at(i)}%" data-testid={`${name}-mark-${m}`}>
             <i></i>
-            {#if i % every === 0 || i === last || value === m}<b>{short(m)}</b>{/if}
+            {#if named.has(i)}<b>{short(m)}</b>{/if}
           </span>
         {/each}
         {#if value !== null}<span class="thumb" class:warn={beyond(value)} style:left="{place(value)}%"></span>{/if}

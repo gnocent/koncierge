@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { liveURL, PASSWORDS, startLiveDirectoryServer, type LiveDirectoryServer } from './live-directory-server';
 import { prefs } from './frame-helpers';
+import { noTour } from './helpers';
 
 // The settings of the directory over a directory that answers (e2e/ldapd: the test directory of the authentication tests): a test that
 // succeeds, and what it says of the account tried: a super administrator (alice, named in auth.super_admins) or not (bob). The server
@@ -17,6 +18,7 @@ test.beforeAll(async () => {
 test.afterAll(() => server?.stop());
 
 async function signIn(page: Page, user: 'alice') {
+  await noTour(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
   await page.getByLabel('Utilisateur').fill(user);
@@ -27,7 +29,8 @@ async function signIn(page: Page, user: 'alice') {
 }
 
 const open = async (page: Page, query = '') => {
-  await page.goto(`/settings${query}`);
+  // A section opens on its drawing: `edit` asks for its form.
+  await page.goto(`/settings${query}${query.includes('section=') ? '&edit=1' : ''}`);
   await expect(page.getByRole('heading', { name: 'Réglages' })).toBeVisible();
 };
 const overview = async (page: Page) => (await page.request.get('/api/v1/settings')).json();
@@ -164,6 +167,7 @@ test('an import that changes the directory is tried with the proof, and a direct
   const before = (await overview(page)).saved;
   const text = withViewers(((await (await page.request.get('/api/v1/settings/sections/auth.ldap')).json()).text as string));
   await open(page, '?view=exchange');
+  await page.getByRole('button', { name: 'coller son texte' }).click();
   await page.getByTestId('settings-import-text').fill(text);
   const tryIt = page.getByRole('button', { name: 'Essayer sans rien enregistrer' });
   await tryIt.click();

@@ -2,7 +2,7 @@
 import type { StoredEvent } from './api';
 import { dateTime, duration, num, rate } from './format';
 import { de, t, tn, type Key } from './i18n';
-import { enc } from './router.svelte';
+import { brokerPath, groupPath, topicPath } from './objectPath';
 
 export const eventKinds: Record<string, string[]> = {
   brokers: ['broker_joined', 'broker_left', 'broker_restarted', 'broker_release_changed', 'broker_log_dirs_changed', 'broker_config_changed', 'quorum_leader_changed', 'quorum_voters_changed', 'log_dir_offline', 'log_dir_online'],
@@ -21,13 +21,13 @@ export const eventLabel = (type: string) => t(`event.${type}` as Key);
 export function eventLink(base: string, type: string, subject: string, details?: Record<string, unknown>): { path: string; extra?: Record<string, string> } {
   if (eventKinds.acl.includes(type)) {
     // The topic or the group that the ACL protects, else the screen of the security, on the principal when the event is about it.
-    if (details?.resource_type === 'topic') return { path: `${base}/t/${enc(subject)}` };
-    if (details?.resource_type === 'group') return { path: `${base}/g/${enc(subject)}` };
+    if (details?.resource_type === 'topic') return { path: topicPath(base, subject) };
+    if (details?.resource_type === 'group') return { path: groupPath(base, subject) };
     return { path: `${base}/security`, extra: details?.principal === subject ? { tab: 'principal', principal: subject } : undefined };
   }
-  if (eventKinds.brokers.includes(type)) return { path: type.startsWith('broker') || type.startsWith('log_dir') ? `${base}/b/${enc(subject)}` : base };
-  if (eventKinds.topics.includes(type)) return { path: `${base}/t/${enc(subject)}` };
-  if (eventKinds.groups.includes(type)) return { path: `${base}/g/${enc(subject)}` };
+  if (eventKinds.brokers.includes(type)) return { path: type.startsWith('broker') || type.startsWith('log_dir') ? brokerPath(base, subject) : base };
+  if (eventKinds.topics.includes(type)) return { path: topicPath(base, subject) };
+  if (eventKinds.groups.includes(type)) return { path: groupPath(base, subject) };
   if (eventKinds.collection.includes(type)) return { path: base };
   if (eventKinds.schema.includes(type)) {
     // A level or a mode of the registry as a whole has the subject `*`: its screen, with no subject open.
@@ -40,7 +40,7 @@ export function eventLink(base: string, type: string, subject: string, details?:
     return { path: `${base}/connect`, extra: { connect: subject.slice(0, cut), connector: subject.slice(cut + 1) } };
   }
   const cut = subject.lastIndexOf('/');
-  return { path: `${base}/t/${enc(subject.slice(0, cut))}`, extra: { tab: 'activity', view: 'history', partition: subject.slice(cut + 1) } };
+  return { path: topicPath(base, subject.slice(0, cut)), extra: { tab: 'activity', view: 'history', partition: subject.slice(cut + 1) } };
 }
 
 /** Dated by the log of the metadata of the controllers, not by a capture: one date, to the millisecond. */
@@ -319,4 +319,14 @@ function aclSentence(e: StoredEvent): Sentence {
     on,
   });
   return { segs, flag, note };
+}
+
+/** The object an event is about, as the chronicle knows it: a partition is read on its topic, anything else is the cluster. */
+export function objectOfEvent(type: string, subject: string): { kind: 'broker' | 'topic' | 'group' | 'connector' | 'cluster'; name: string } {
+  if (eventKinds.brokers.includes(type) && (type.startsWith('broker') || type.startsWith('log_dir'))) return { kind: 'broker', name: subject.split('/')[0] };
+  if (eventKinds.topics.includes(type)) return { kind: 'topic', name: subject };
+  if (eventKinds.groups.includes(type)) return { kind: 'group', name: subject };
+  if (eventKinds.partitions.includes(type) && subject.includes('/')) return { kind: 'topic', name: subject.slice(0, subject.lastIndexOf('/')) };
+  if (eventKinds.connect.includes(type) && subject.includes('/')) return { kind: 'connector', name: subject.slice(subject.indexOf('/') + 1) };
+  return { kind: 'cluster', name: '' };
 }

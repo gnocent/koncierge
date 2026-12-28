@@ -83,6 +83,8 @@ export interface EventsLayout {
   x1: number;
   lanes: EventsLane[];
   ticks: EventsTick[];
+  /** The graduations have their texts. */
+  timed: boolean;
   /** The line of the graduations' texts. */
   axisY: number;
 }
@@ -97,9 +99,12 @@ export const DIAMOND = 7;
 const TOP = 2;
 const LANE_GAP = 4;
 const AXIS = 20;
-/** Without a label (mini) the line of the graduations is not needed. */
+/** Under this height the line of the graduations is not drawn. */
+const AXIS_FROM = 100;
 const AXIS_MINI = 0;
 const RIGHT = 8;
+/** The height of a lane with nothing in it, when others have something. */
+const THIN = 22;
 const BAR = 18;
 
 const pos = (n: number) => (Number.isFinite(n) && n > 0 ? n : 0);
@@ -210,11 +215,13 @@ export function layoutEvents(ev: DashboardEvents, size: EventsSize, zone: number
   const mode = eventsMode(size.cols, size.rows);
   const width = pos(size.width);
   const height = pos(size.height);
-  const x0 = Math.min(mode === 'mini' ? 34 : 112, width);
+  const x0 = Math.min(width < 360 ? 34 : 112, width);
   const x1 = Math.max(x0, width - RIGHT);
   const span = ev.to - ev.from;
   const xOf = (ms: number) => (span > 0 ? x0 + Math.min(1, Math.max(0, (ms - ev.from) / span)) * (x1 - x0) : x0);
-  const axis = mode === 'mini' ? AXIS_MINI : AXIS;
+  // The hours are written whenever the block can spare their line, the small one included.
+  const timed = height >= AXIS_FROM;
+  const axis = timed ? AXIS : AXIS_MINI;
   const lh = Math.max(0, (height - TOP - axis - LANE_GAP * (EVENTS_LANES.length - 1)) / EVENTS_LANES.length);
   const byKey = new Map(ev.lanes.map((l) => [l.key, l.items]));
 
@@ -245,8 +252,28 @@ export function layoutEvents(ev: DashboardEvents, size: EventsSize, zone: number
       if (p.items.length === 1) instants.push({ item: p.items[0], genre: genreOf(p.items[0]), x: p.x });
       else heaps.push({ x: p.x, genre: sameGenre(p.items.map(genreOf)), items: p.items });
     }
-    return { key, y: TOP + i * (lh + LANE_GAP), h: lh, rows, segments, instants, piles: heaps };
+    // Several short facts at one time are one mark with their number, not one bar a row.
+    const short = segments.filter((s) => s.x1 - s.x0 <= 3 * MIN_BAR && s.look === 'bar');
+    for (const p of pilesOf(short.map((s) => ({ item: s.item, at: s.x0 })), (x) => x)) {
+      if (p.items.length < 2) continue;
+      heaps.push({ x: Math.max(x0 + 13, Math.min(x1 - 13, p.x)), genre: sameGenre(p.items.map(genreOf)), items: p.items });
+      for (const it of p.items) segments.splice(segments.findIndex((s) => s.item === it), 1);
+    }
+    return { key, y: TOP + i * (lh + LANE_GAP), h: lh, rows: rowsOf(segments), segments, instants, piles: heaps };
   });
+  // An empty lane stays thin and gives its room to the others.
+  const bare = (l: EventsLane) => !l.segments.length && !l.instants.length && !l.piles.length;
+  const thin = lanes.filter(bare).length;
+  if (thin && thin < lanes.length) {
+    const slim = Math.min(THIN, lh);
+    const tall = lh + (thin * (lh - slim)) / (lanes.length - thin);
+    let y = TOP;
+    for (const l of lanes) {
+      l.h = bare(l) ? slim : tall;
+      l.y = y;
+      y += l.h + LANE_GAP;
+    }
+  }
 
   return {
     mode,
@@ -257,9 +284,10 @@ export function layoutEvents(ev: DashboardEvents, size: EventsSize, zone: number
     ticks: thinTicks(
       eventsTicks(ev.from, ev.to, zone).map((t) => ({ ...t, x: xOf(t.at) })),
       TICK_PX,
-      mode === 'mini' ? Infinity : x1 - NOW_PX,
+      timed ? x1 - NOW_PX : Infinity,
     ),
-    axisY: Math.max(0, height - (mode === 'mini' ? 0 : 6)),
+    timed,
+    axisY: Math.max(0, height - (timed ? 6 : 0)),
   };
 }
 

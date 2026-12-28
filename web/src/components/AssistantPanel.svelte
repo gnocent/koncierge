@@ -1,8 +1,21 @@
+<script module lang="ts">
+  // Kept out of the component: an answer that opens another screen may mount the panel again in the same cycle, and what it knows
+  // (the answers already read, the address, whether the person has acted since the reading began) must not be lost nor moved on.
+  let lues: number | null = null;
+  let adresse = '';
+  let entree = false;
+</script>
+
 <script lang="ts">
   // The chat block, the last of the column on the right: questions, answers written as
   // they come with the links of the screens as buttons, and the tools each
   // answer called.
+  import { PANEL, onEscape } from '../lib/keys';
   import { onDestroy, tick, untrack } from 'svelte';
+  import { phrases, phrasesReponse } from '../lib/aide/phrases';
+  import { lecteur } from '../lib/aide/lecteur.svelte';
+  import Guide from './aide/Guide.svelte';
+  import { voix } from '../lib/aide/voix.svelte';
   import { assistant, segments, type Segment } from '../lib/assistant.svelte';
   import { assistantContext } from '../lib/assistant-context';
   import { t, tn } from '../lib/i18n';
@@ -49,8 +62,78 @@
     tick().then(() => list?.scrollTo({ top: list.scrollHeight }));
   });
 
+  // The voice: the answer is read once it is finished (not the ones that were there when the panel opened).
+  lues ??= assistant.messages.length;
+  $effect(() => {
+    const n = assistant.messages.length;
+    const fini = !assistant.busy && !assistant.live && last?.role === 'assistant';
+    untrack(() => {
+      if (lues === null || n < lues) lues = n;
+      if (!fini || n === lues) return;
+      lues = n;
+      // An answer that lights the screen is heard zone by zone (Explication), not read whole as well.
+      if (prefs.voix && last && !last.guide) {
+        entree = false;
+        voix.lire(phrasesReponse(last.content), { qui: 'assistant' });
+      }
+    });
+  });
+
+  // The voice of the server is asked for the first piece while the answer is written: the sentence of the first step it lights, else the first
+  // sentence of the text once a second has begun.
+  $effect(() => {
+    const live = assistant.live;
+    if (!live || !prefs.voix) return;
+    const say = live.steps.find((s) => s.tool === 'open_screen' && s.ok)?.args?.steps;
+    const premier = Array.isArray(say) ? (say[0] as { say?: unknown } | undefined)?.say : undefined;
+    const ph = typeof premier === 'string' && premier.trim() ? [phrases({ titre: '', quoi: '', regarder: '', phrase: premier })[0]] : phrasesReponse(live.text).length > 1 ? [phrasesReponse(live.text)[0]] : [];
+    if (ph.length && ph[0]) untrack(() => voix.amorcer(ph));
+  });
+
+  /** The reading of an answer ends; the one of an explanation (the bubble) is not the panel's. */
+  function taireReponse() {
+    if (voix.qui === 'assistant') voix.arreter();
+  }
+
+  // The person's own change of screen cuts the reading; the one the answer opens itself (before any action of the person) does not.
+  $effect(() => {
+    const agit = () => (entree = true);
+    addEventListener('pointerdown', agit, true);
+    addEventListener('keydown', agit, true);
+    addEventListener('popstate', agit);
+    return () => {
+      removeEventListener('pointerdown', agit, true);
+      removeEventListener('keydown', agit, true);
+      removeEventListener('popstate', agit);
+    };
+  });
+  $effect(() => {
+    const now = router.path + router.search;
+    untrack(() => {
+      const was = adresse;
+      adresse = now;
+      if (was && was !== now && entree) taireReponse();
+    });
+  });
+  function parler() {
+    if (prefs.voix) {
+      prefs.setVoix(false);
+      voix.arreter();
+    } else {
+      prefs.setVoix(true);
+      voix.rearmer();
+    }
+  }
+
+  /** The assistant's veil over the screen ends where the person writes or sends. */
+  function sansVoile() {
+    if (lecteur.ouvert && lecteur.source === 'assistant') lecteur.fermer();
+  }
+
   function submit(e?: Event) {
     e?.preventDefault();
+    sansVoile();
+    taireReponse();
     stopTimer();
     cancelled = false;
     done = false;
@@ -130,6 +213,11 @@
   onDestroy(() => {
     mounted = false;
     stopTimer();
+    // Closed or folded (not mounted again by an answer that opens a screen): nothing is read, and the next opening starts afresh.
+    if (!assistant.open) {
+      lues = null;
+      taireReponse();
+    }
     if (dictation.state === 'recording' || dictation.starting) micCancel();
   });
 
@@ -149,15 +237,15 @@
     }
   }
 
-  function escape(e: KeyboardEvent) {
-    if (e.key === 'Escape' && counting) {
-      e.preventDefault();
-      cancelSend(true);
-    } else if (e.key === 'Escape' && recording) {
-      e.preventDefault();
-      micCancel();
-    }
-  }
+  $effect(() =>
+    onEscape(PANEL, () => {
+      if (counting) cancelSend(true);
+      else if (recording) micCancel();
+      else if (voix.qui === 'assistant') voix.arreter();
+      else return false;
+      return true;
+    }),
+  );
 
   function key(e: KeyboardEvent) {
     if (counting) {
@@ -173,8 +261,6 @@
     if (e.key === 'Enter' && !e.shiftKey) submit(e);
   }
 </script>
-
-<svelte:window onkeydown={escape} />
 
 {#snippet steps(list: { tool: string; ok: boolean; error?: string; args?: Record<string, unknown> }[])}
   {#if list.length}
@@ -210,11 +296,21 @@
 {/snippet}
 
 <div class="panel" role="region" aria-label={t('assistant.title')} data-testid="assistant-panel">
-  {#if assistant.messages.length}
+  {#if assistant.messages.length || voix.disponible}
     <header>
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex: the bubble opens on focus, for the keyboard -->
-      <span class="aide" tabindex="0" role="img" aria-label={t('assistant.notice')} use:tip={t('assistant.notice')} data-testid="assistant-notice-tip">i</span>
-      <button class="ghost" onclick={() => assistant.reset()} data-testid="assistant-new">{t('assistant.new')}</button>
+      {#if assistant.messages.length}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex: the bubble opens on focus, for the keyboard -->
+        <span class="aide" tabindex="0" role="img" aria-label={t('assistant.notice')} use:tip={t('assistant.notice')} data-testid="assistant-notice-tip">i</span>
+      {:else}<span></span>{/if}
+      <span class="droite">
+        {#if voix.qui === 'assistant' && voix.attend}<small class="attend" role="status" data-testid="assistant-voix-attend">{t('aide.voix.attend')}</small>{/if}
+        {#if voix.disponible}
+          <button type="button" class="ghost voix" aria-pressed={prefs.voix} onclick={parler} title={t(prefs.voix ? 'aide.voix.arreter' : 'aide.voix.lire')} aria-label={t(prefs.voix ? 'aide.voix.arreter' : 'aide.voix.lire')} data-testid="assistant-voix">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6h2.5L8 3v10L4.5 10H2Z" fill="currentColor" /><path d="M10.5 5.5a3.6 3.6 0 0 1 0 5M12.4 3.6a6.2 6.2 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity={prefs.voix ? 1 : 0.35} /></svg>
+          </button>
+        {/if}
+        {#if assistant.messages.length}<button class="ghost" onclick={() => { sansVoile(); taireReponse(); assistant.reset(); }} data-testid="assistant-new">{t('assistant.new')}</button>{/if}
+      </span>
     </header>
   {/if}
   {#if several}
@@ -246,7 +342,13 @@
         {#each ex.answers as m, i (i)}
           <div class="msg assistant" data-testid="assistant-assistant">
             {#if several && m.label}<p class="by" data-testid="assistant-by">{m.label}</p>{/if}
-            {@render body(segments(m.content, m.charts), false)}
+            {#if m.guide}
+              <!-- The zones lit first: the text says it again, one click away. -->
+              <Guide guide={m.guide} />
+              {#if m.content.trim()}<details class="whole" data-testid="assistant-whole"><summary>{t('aide.guide.texte')}</summary>{@render body(segments(m.content, m.charts), false)}</details>{/if}
+            {:else}
+              {@render body(segments(m.content, m.charts), false)}
+            {/if}
             {#if m.omitted}
               <p class="omitted" data-testid="chart-omitted"><CurveIcon name="caution" size={16} testid="omitted-icon" />{tn('chart.omitted', m.omitted)}</p>
             {/if}
@@ -256,7 +358,7 @@
         {#if ex.question?.failed}<p class="bad" data-testid="assistant-error">{t('assistant.error', { msg: ex.question.failed })}</p>{/if}
         {#if isLast}
           {#if again}
-            <button class="again" disabled={dictating} onclick={() => assistant.again()} data-testid="assistant-again">{t('assistant.again', { model: assistant.chosenLabel })}</button>
+            <button class="again" disabled={dictating} onclick={() => { sansVoile(); assistant.again(); }} data-testid="assistant-again">{t('assistant.again', { model: assistant.chosenLabel })}</button>
           {/if}
           {#if assistant.live}
             {@const live = assistant.live}
@@ -294,6 +396,7 @@
         disabled={waiting}
         class:fait={done}
         oninput={() => {
+          sansVoile();
           done = false;
           cancelSend();
         }}
@@ -376,6 +479,18 @@
     font-style: italic;
     color: var(--muted);
     cursor: help;
+  }
+  .attend {
+    color: var(--muted);
+    font-size: var(--t3);
+  }
+  .droite {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+  }
+  .voix[aria-pressed='true'] {
+    color: var(--accent);
   }
   .ghost {
     border: none;
@@ -516,6 +631,8 @@
     padding: 0.2rem 0.45rem;
     text-align: left;
     vertical-align: top;
+    /* A column is never narrower than its words: the table slides under the finger instead. */
+    overflow-wrap: break-word;
   }
   .md :global(th) {
     background: var(--surface);
@@ -844,5 +961,12 @@
     font: inherit;
     font-size: 0.88rem;
     background: var(--surface);
+  }
+  .whole {
+    margin-top: var(--s2);
+  }
+  .whole summary {
+    color: var(--muted);
+    cursor: pointer;
   }
 </style>

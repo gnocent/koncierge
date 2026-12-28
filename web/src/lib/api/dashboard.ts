@@ -40,6 +40,8 @@ export interface DashboardBlock {
   /** The form quadrant: the vertical axis (required) and the size of the points (optional), measures of the object. */
   measure_y?: string;
   measure_size?: string;
+  /** The form parallel: the axes after the first one (`measure`), 2 to 5 measures of the object. */
+  measures?: string[];
 }
 
 /** A block of the global dashboard that uses a cluster the caller no longer sees: its place, nothing of what it showed. */
@@ -71,9 +73,24 @@ export interface DashboardPos {
 }
 
 /** The data of a block as the page draws it. `value` and `trend` are absent when the object has no reading; `points` is [] for a series with no point and absent where the form draws none. */
+export interface DashboardPartial {
+  measured: number;
+  of: number;
+  stopped: number;
+}
+
 export interface DashboardObject {
   name: string;
+  /** The mean size of a message, bytes (`topic_rate`, `group_read`, live): for the bytes beside the rate; absent when not known. */
+  mean_size?: number;
   value?: number;
+  /** Set when `value` misses members of a folded object: it is then a floor. */
+  value_partial?: DashboardPartial;
+  at_least?: boolean;
+  /** Why `level` is not ok (the form topology). */
+  level_cause?: string;
+  /** Unix seconds: where the curve really starts when it starts later than the window; absent when it starts with it. */
+  since?: number;
   trend?: number;
   points?: CurvePoint[];
   /** The object has left the topology: no value, `last_at` is the date of its last point. */
@@ -100,6 +117,8 @@ export interface DashboardObject {
 
 /** The fil of a topic or a group: production, lecture and lag curves (FlowCurve: `null` = no measure) from `from` (unix s) by `step` s, and its first readers. */
 export interface DashboardThread {
+  /** See `DashboardObject.mean_size`. */
+  mean_size?: number;
   from: number;
   step: number;
   produced: FlowCurve;
@@ -179,7 +198,7 @@ export interface DashboardClusterValue {
   at: number;
 }
 
-/** The heat map of a block of the form heat: one row per object, `hours` columns of `step` seconds from `from` (unix s); a cell is null where nothing was measured. */
+/** The grid of a block of the form heat or peaks: one row per object, `hours` columns of `step` seconds from `from` (unix s); a cell is null where nothing was measured. */
 export interface DashboardHeat {
   from: number;
   step: number;
@@ -201,6 +220,8 @@ export interface DashboardBlockData {
   /** The objects set aside beyond what the form draws. */
   more: number;
   objects: DashboardObject[];
+  /** True when the value that stands for several objects is the worst of them, not their sum (a measure that does not add up). */
+  worst?: boolean;
   /** The racks of a block of the form topology, in the order of the drawing. */
   racks?: DashboardRack[];
   /** The objects folded in « others » (treemap). */
@@ -208,7 +229,7 @@ export interface DashboardBlockData {
   cluster?: DashboardClusterValue;
   /** The flow of the topics of a block of the form flow (the objects stay empty); absent when the block names no topic. */
   flow?: Flow;
-  /** The heat map of a block of the form heat. */
+  /** The grid of a block of the form heat or peaks. */
   heat?: DashboardHeat;
   /** The clusters of a block of the form cluster_state. */
   clusters?: DashboardClusterRow[];
@@ -235,6 +256,10 @@ export interface DashboardBlockData {
   deviation?: DashboardDeviation;
   balance?: DashboardBalance;
   horizon?: DashboardHorizon;
+  cumulative?: DashboardCumulative;
+  candles?: DashboardCandles;
+  parallel?: DashboardParallel;
+  marimekko?: DashboardMarimekko;
 }
 
 /** The form quadrant: `x`, `y`, `size` are names of measures (size empty when none); `hot` marks a point in trouble. */
@@ -266,7 +291,10 @@ export interface DashboardBeforeAfter {
   before: [number, number];
   after: [number, number];
   rows: { name: string; before: number | null; after: number | null; change: number | null }[];
+  /** Moved by less than 25 %. */
   others: number;
+  /** No reading in the last hour: nothing is said of them. */
+  unread?: number;
 }
 
 /** The form waterfall: from `start` to `end` by the steps of the children of `parent`. */
@@ -280,6 +308,8 @@ export interface DashboardWaterfall {
   steps: { name: string; delta: number }[];
   others: number;
   others_delta: number;
+  /** What the disks of a cluster gained or lost that no topic explains: a last step of its own. */
+  rest?: number;
 }
 
 /** The form deviation: per cell, its value, the band of the usual `lo`..`hi` and its state `s`. `from` and `step` in seconds. */
@@ -295,7 +325,7 @@ export interface DashboardBalance {
   unit: string;
   mean: number | null;
   band: number;
-  racks: { name: string; brokers: { id: number; value: number | null; up: boolean; off: number | null }[] }[];
+  racks: { name: string; brokers: { id: number; value: number | null; up: boolean; off: number | null; out?: 'over' | 'under'; empty?: boolean }[] }[];
 }
 
 /** The form horizon: one row of values per object, `max` the scale of the bands. `from` and `step` in seconds. */
@@ -305,6 +335,53 @@ export interface DashboardHorizon {
   unit: string;
   max: number;
   rows: { name: string; values: (number | null)[] }[];
+}
+
+/** The form cumulative: what a group had to read since `from` and what it read (the gap is the lag, `read` may be negative).
+ * `from` and `step` in seconds, and every time is in Unix seconds. */
+export interface DashboardCumulative {
+  from: number;
+  step: number;
+  state: 'ok' | 'empty' | 'share';
+  topics: string[];
+  written: (number | null)[];
+  read: (number | null)[];
+  /** The greatest lag, present as soon as there is a point; `behind` (seconds, worst partition) is null when not measured.
+   * `own` (seconds): since when the writes had reached what is read at `t`; null when that is before the window. */
+  worst?: { t: number; lag: number; behind: number | null; own: number | null };
+  /** The speeds between two points; absent when there is none. */
+  rates?: { from: number; to: number; written: number; read: number };
+  /** `topic` is empty for `stopped`. */
+  marks: { t: number; to: number; kind: 'stopped' | 'back' | 'recreated'; topic: string }[];
+}
+
+/** The form candles: one candle per step of `step` seconds from `from` (unix s), null where there is no point. */
+export interface DashboardCandles {
+  from: number;
+  step: number;
+  unit: string;
+  /** The direction that is bad; empty when neither is. */
+  worse: '' | 'up' | 'down';
+  /** What a point of 5 minutes is worth: its peak, its mean (a measure of an agent, or the commits of a group, beyond 72h), or (empty) the measure itself. */
+  points: '' | 'peak' | 'mean';
+  cells: ({ o: number; c: number; lo: number; hi: number } | null)[];
+}
+
+/** The form parallel: one value per axis for each object; `leads` are the axes (from 0) where it alone is first. */
+export interface DashboardParallel {
+  axes: { measure: string; unit: string; max: number }[];
+  /** `empty`: a broker with no replica. */
+  rows: { name: string; rack: string; empty: boolean; values: (number | null)[]; leads: number[] }[];
+}
+
+/** The form marimekko: the size of the topics (biggest first) over the parts, brokers or racks; `cells` are aligned on `parts`. */
+export interface DashboardMarimekko {
+  by: 'broker' | 'rack';
+  unit: string;
+  /** `empty`: no replica. */
+  parts: { name: string; rack: string; empty: boolean }[];
+  /** `gap`: at least one size is missing (`bytes` then sums the known ones), or the sizes are kept from before a silent broker or a failed log directory. */
+  topics: { name: string; bytes: number; gap: '' | 'missing' | 'kept'; cells: { bytes: number; hot: boolean }[] }[];
 }
 
 /** The band of the usual of a curve. */
@@ -331,6 +408,8 @@ export interface DashboardMatrix {
 
 /** The form calendar: one row of 24 hours per day (null: no measure). */
 export interface DashboardCalendar {
+  /** See `DashboardObject.mean_size`. */
+  mean_size?: number;
   from: number;
   days: string[];
   hours: (number | null)[][];
@@ -380,6 +459,8 @@ export interface DraftVerdict {
   n?: number;
   /** True when the form is admitted only without a measure: the preview and the save drop the measure. */
   bare?: boolean;
+  /** Code `window`: the windows the form takes for the measure of the draft. */
+  windows?: string[];
   /** The reductions under which the form is admitted; `ok` means the list is not empty. */
   reduces: string[];
 }
@@ -413,7 +494,6 @@ export const dashboardApi = {
   dashboardUndo: (cluster?: string) => post<DashboardView>(`${dashboardBase(cluster)}/undo`),
   dashboardBlockData: (id: string, cluster?: string, s?: AbortSignal) => get<DashboardBlockData>(`${dashboardBase(cluster)}/blocks/${enc(id)}/data`, {}, s),
   /** The scopes where the caller has a dashboard: a cluster id, "" for the global one. */
-  dashboardScopes: (s?: AbortSignal) => get<{ scopes: string[] }>('/dashboard/scopes', {}, s).then((r) => r.scopes),
 };
 
 /** The catalogue at `base` (dashboardBase(cluster), or '/dashboard'); on the global board `cluster` names the cluster asked. */

@@ -13,6 +13,8 @@
     topic,
     blocked = '',
     seed,
+    bare = false,
+    onclose,
   }: {
     cluster: string;
     topic: string;
@@ -20,6 +22,10 @@
     blocked?: string;
     /** The settings of a plan of the assistant (a value to set, null to take the override off): the form opens on them, its preview comes at once. */
     seed?: Record<string, string | null>;
+    /** The page holds « Modifier » in its bar: no button here. */
+    bare?: boolean;
+    /** The form was applied or cancelled: what had opened it is spent. */
+    onclose?: () => void;
   } = $props();
 
   interface Row {
@@ -59,6 +65,11 @@
     else if (!rows.some((r) => r.key === e.key)) rows.push({ key: e.key, value: e.sensitive ? '' : e.value, remove: false });
   }
 
+  /** Opens the form on an empty line; one already open stays as it is. */
+  export function begin() {
+    if (!open) edit();
+  }
+
   // A known key starts from the value it has.
   function chosen(r: Row) {
     const e = known.find((k) => k.key === r.key);
@@ -91,7 +102,7 @@
 </script>
 
 {#if open}
-  <ActionPanel {cluster} title={t('action.title.config', { topic })} {request} label={t('action.confirm.config')} previewFirst={seeded} onclose={() => ((rows = []), (seeded = false))}>
+  <ActionPanel {cluster} title={t('action.title.config', { topic })} {request} label={t('action.confirm.config')} previewFirst={seeded} onclose={() => ((rows = []), (seeded = false), onclose?.())}>
     {#each rows as r, i (i)}
       <div class="line">
         <label class="grow">{t('action.config.key')}<input type="text" list="config-keys" autocomplete="off" spellcheck="false" bind:value={r.key} onchange={() => chosen(r)} data-testid={`config-key-${i}`} /></label>
@@ -116,7 +127,7 @@
     </datalist>
     <button type="button" onclick={() => edit()} data-testid="config-add">{t('action.config.add')}</button>
   </ActionPanel>
-{:else}
+{:else if !bare}
   <button class="act" onclick={() => edit()} disabled={!!blocked} data-testid="config-edit"><Icon name="pencil" size={14} /> {t('action.config.edit')}</button>
   {#if blocked}<span class="muted blocked" data-testid="config-blocked">{blocked}</span>{/if}
 {/if}

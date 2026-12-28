@@ -91,7 +91,7 @@ func planSilenceCluster(x *exec, a args) (any, error) {
 	if err := x.get("/alerts", url.Values{"cluster": {id}}, nil); err != nil {
 		return nil, err
 	}
-	q := url.Values{"view": {"rules"}, "silence": {"cluster"}, "minutes": {strconv.Itoa(minutes)}}
+	q := url.Values{"silence": {"cluster"}, "minutes": {strconv.Itoa(minutes)}}
 	if reason != "" {
 		q.Set("reason", reason)
 	}

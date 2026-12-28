@@ -10,51 +10,64 @@ test.beforeEach(async ({ page }) => {
 
 const view = (page: Page, v: string) => page.getByTestId(`fleet-view-${v}`);
 
-test('the address chooses the view: Control by default (as=synthese too), one view for each « as »; the band is in every view', async ({ page }) => {
+// The fleet of 0.59: two views (Dessin, Tableau); five clusters at most are drawn one a row, six and more as cards and tiles.
+const firstView = (page: Page, v: 'draw' | 'table') => page.getByTestId(`fleet-view-${v}`);
+const firstBlock = (page: Page, id: string) => page.getByTestId(`fleet-block-${id}`);
+/** One row a cluster: production holds few clusters in serve.sh, banc among them. */
+const FIRST_ROWS = '/?env=production';
+
+test('the address chooses the view: Dessin by default (the old « as » too), Tableau by as=table; the band is in every view', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('fleet-syn-band')).toBeVisible();
-  await expect(page.locator('.grid.controle')).toBeVisible();
+  await expect(page.getByTestId('fleet-indicators-verdict')).toBeVisible();
+  await expect(firstView(page, 'draw')).toHaveAttribute('aria-pressed', 'true');
+  await expect(firstBlock(page, 'banc')).toBeVisible();
   await expect(view(page, 'synthese')).toHaveCount(0);
-  const expected: [string, string][] = [['synthese', '.grid.controle'], ['controle', '.grid.controle'], ['topologie', '.grid.topologie'], ['table', '[data-testid="fleet-table"]'], ['full', '.grid.full']];
-  for (const [as, sel] of expected) {
-    await page.goto(`/?as=${as}`);
-    await expect(page.locator(sel).first()).toBeVisible();
-    await expect(page.getByTestId('fleet-syn-band')).toBeVisible();
+  for (const old of ['as=synthese', 'as=controle', 'as=topologie', 'as=full', 'dense=1']) {
+    await page.goto(`/?${old}`);
+    await expect(page).not.toHaveURL(/as=|dense=/);
+    await expect(firstView(page, 'draw')).toHaveAttribute('aria-pressed', 'true');
+    await expect(firstBlock(page, 'banc')).toBeVisible();
+    await expect(page.getByTestId('fleet-indicators-verdict')).toBeVisible();
   }
+  await page.goto('/?as=table');
+  await expect(firstView(page, 'table')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('fleet-table')).toBeVisible();
+  await expect(page.getByTestId('fleet-indicators-verdict')).toBeVisible();
 });
 
-test('the page keeps its order in every view: the bar first under the title, then the band, then the grid; nothing moves when the view changes', async ({ page }) => {
+test('the page keeps its order in every view: the band first under the title, then the choice line, then the clusters; nothing moves when the view changes', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const ys: Record<string, number[]> = {};
-  for (const as of ['controle', 'topologie', 'dense', 'table']) {
-    await page.goto(as === 'dense' ? '/?dense=1' : `/?as=${as}`);
-    await expect(page.getByTestId('fleet-syn-band')).toBeVisible();
-    const y = async (id: string) => (await page.getByTestId(id).first().boundingBox())!.y;
-    const body = as === 'table' ? 'fleet-table' : 'fleet-grid';
-    await expect(page.getByTestId(body)).toBeVisible();
-    const [bar, band, grid] = [await y('fleet-bar'), await y('fleet-syn-band'), await y(body)];
-    expect(bar, `bar above the band (${as})`).toBeLessThan(band);
-    expect(band, `band above the grid (${as})`).toBeLessThan(grid);
-    ys[as] = [bar, band];
+  for (const as of ['draw', 'table']) {
+    await page.goto(as === 'table' ? '/?as=table' : '/');
+    await expect(page.getByTestId('fleet-state-first')).toBeVisible(); // the advice of the header is there, nothing comes to push the rest
+    await expect(page.getByTestId(as === 'table' ? 'fleet-table' : 'fleet-block-banc')).toBeVisible();
+    const y = async (l: ReturnType<Page['locator']>) => (await l.first().boundingBox())!.y;
+    const title = await y(page.getByRole('heading', { level: 1 }));
+    const [band, bar, card] = [await y(page.getByTestId('fleet-indicators')), await y(page.getByTestId('fleet-line')), await y(page.getByTestId('fleet-card'))];
+    expect(title, `title above the band (${as})`).toBeLessThan(band);
+    expect(band, `band above the choice line (${as})`).toBeLessThan(bar);
+    expect(bar, `choice line above the clusters (${as})`).toBeLessThan(card);
+    ys[as] = [band, bar, card];
     await expect(page.getByTestId('fleet-summary')).toHaveCount(0); // the row of six indicators is gone
   }
-  for (const as of ['topologie', 'dense', 'table']) {
-    expect(Math.abs(ys[as][0] - ys.controle[0]), `bar at the same place (${as})`).toBeLessThanOrEqual(1);
-    expect(Math.abs(ys[as][1] - ys.controle[1]), `band at the same place (${as})`).toBeLessThanOrEqual(1);
-  }
+  ys.draw.forEach((v, i) => expect(Math.abs(ys.table[i] - v), `block ${i} at the same place`).toBeLessThanOrEqual(1));
 });
 
-test('Lines: two blocks a row at most, one under about 1100 px, and the curves of a block have a readable width', async ({ page }) => {
+test('rows: one cluster a row at any width, and the curves of a row have a readable width', async ({ page }) => {
   test.setTimeout(120_000);
-  const cols = async () => page.locator('.grid.dense').evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(' ').length);
-  await page.setViewportSize({ width: 2560, height: 1400 });
-  await page.goto('/?dense=1');
-  await expect(page.locator('.grid.dense')).toBeVisible();
-  expect(await cols()).toBe(2);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  expect(await cols()).toBe(1);
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  const curve = page.locator('[data-testid^="fleet-row-spark-"]').first();
+  const boxes = async () => Promise.all(['banc', 'perdu'].map(async (id) => (await firstBlock(page, id).locator('rect.row').boundingBox())!));
+  await page.goto(FIRST_ROWS);
+  await expect(firstBlock(page, 'banc')).toBeVisible();
+  for (const [width, height] of [[2560, 1400], [1280, 900], [1600, 1000]]) {
+    await page.setViewportSize({ width, height });
+    await expect(async () => {
+      const [a, b] = await boxes();
+      expect(Math.abs(a.x - b.x), `one column at ${width}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(a.y - b.y), `two rows at ${width}`).toBeGreaterThanOrEqual(a.height);
+    }).toPass({ timeout: 10_000 });
+  }
+  const curve = firstBlock(page, 'banc').getByTestId('fleet-curve').first();
   await expect(curve).toBeVisible({ timeout: 60_000 });
   const box = await curve.boundingBox();
   expect(box!.width, 'a curve of a row is wide enough to read').toBeGreaterThanOrEqual(40);
@@ -62,41 +75,42 @@ test('Lines: two blocks a row at most, one under about 1100 px, and the curves o
 
 test('the buttons of the views change the view and the address, and a reload keeps the view', async ({ page }) => {
   await page.goto('/');
-  await expect(view(page, 'controle')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.grid.controle')).toBeVisible();
-  await view(page, 'topologie').click();
-  await expect(page).toHaveURL(/as=topologie/);
-  await expect(page.locator('.grid.topologie')).toBeVisible();
+  await expect(firstView(page, 'draw')).toHaveAttribute('aria-pressed', 'true');
+  await expect(firstBlock(page, 'banc')).toBeVisible();
+  await firstView(page, 'table').click();
+  await expect(page).toHaveURL(/as=table/);
+  await expect(page.getByTestId('fleet-table')).toBeVisible();
   await page.reload();
-  await expect(page.locator('.grid.topologie')).toBeVisible();
-  await expect(view(page, 'topologie')).toHaveAttribute('aria-pressed', 'true');
-  await view(page, 'controle').click();
+  await expect(page.getByTestId('fleet-table')).toBeVisible();
+  await expect(firstView(page, 'table')).toHaveAttribute('aria-pressed', 'true');
+  await firstView(page, 'draw').click();
   await expect(page).not.toHaveURL(/as=/);
-  await expect(page.locator('.grid.controle')).toBeVisible();
-  await expect(page.getByTestId('fleet-syn-band')).toBeVisible();
+  await expect(firstBlock(page, 'banc')).toBeVisible();
+  await expect(page.getByTestId('fleet-indicators-verdict')).toBeVisible();
 });
 
-test('the band with its counters, and Control: a tile for each cluster', async ({ page }) => {
+test('the band with its verdict and figures, and the drawing: a block for each cluster', async ({ page }) => {
   await page.goto('/');
-  const band = page.getByTestId('fleet-syn-band');
-  await expect(band).toBeVisible();
-  await expect(band.getByTestId('fleet-summary-sentence')).not.toBeEmpty();
-  for (const k of ['severe', 'warn', 'info', 'upcoming', 'unreachable']) {
-    await expect(band.getByTestId(`fleet-sum-${k}`).locator('.valeur')).toHaveText(/^\d+$/);
+  await expect(page.getByTestId('fleet-indicators-verdict')).toHaveAttribute('data-niveau', 'bad', { timeout: 60_000 }); // one is not reached
+  await expect(page.getByTestId('fleet-indicators-verdict')).not.toBeEmpty();
+  for (const k of ['produced', 'read', 'disks', 'brokers']) {
+    await expect(page.getByTestId(`summary-${k}`)).toContainText(/\d/, { timeout: 60_000 });
   }
-  // the clusters of the simulator that the other specs name: each has its tile, and the lost one says it
-  for (const id of ['banc', 'perdu', 'flotte']) await expect(page.locator(`[data-testid="fleet-ctl-tile"][data-cluster="${id}"]`)).toBeVisible();
-  await expect(page.locator('[data-testid="fleet-ctl-tile"][data-cluster="perdu"]')).toHaveAttribute('data-state', 'unreachable', { timeout: 60_000 });
-  const tiles = await page.getByTestId('fleet-ctl-tile').count();
-  const ids = await page.getByTestId('fleet-ctl-tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-cluster')));
-  expect(new Set(ids).size).toBe(tiles);
+  await expect(page.getByTestId('fleet-points-count')).toHaveText(/^\d[\d\s]*$/);
+  // the clusters of the simulator that the other specs name: each has its block, and the lost one says it
+  for (const id of ['banc', 'perdu', 'flotte']) await expect(firstBlock(page, id)).toBeVisible();
+  await expect(firstBlock(page, 'perdu')).toHaveAttribute('data-level', 'bad', { timeout: 60_000 });
+  await expect(firstBlock(page, 'perdu')).toContainText('njoignable');
+  const ids = await page.locator('[data-testid^="fleet-block-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
-test('the strip: 24 h by default, 7 d goes in the address and stays after a reload', async ({ page }) => {
-  await page.goto('/');
-  const h24 = page.getByTestId('fleet-strip-span-24h');
-  const d7 = page.getByTestId('fleet-strip-span-7d');
-  await expect(page.getByTestId('fleet-strip')).toBeVisible();
+test('the period of the health bands: 24 h by default, 7 d goes in the address and stays after a reload', async ({ page }) => {
+  await page.goto(FIRST_ROWS);
+  const h24 = page.getByTestId('fleet-span-24h');
+  const d7 = page.getByTestId('fleet-span-7d');
+  const band = firstBlock(page, 'banc').getByTestId('fleet-band').locator('title');
+  await expect(band).toHaveText(/24 h/);
   await expect(h24).toHaveAttribute('aria-pressed', 'true');
   await expect(d7).toHaveAttribute('aria-pressed', 'false');
   await d7.click();
@@ -104,64 +118,81 @@ test('the strip: 24 h by default, 7 d goes in the address and stays after a relo
   await expect(d7).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
   await expect(page).toHaveURL(/span=7d/);
-  await expect(page.getByTestId('fleet-strip-span-7d')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('fleet-strip-row').first()).toBeVisible();
-  await page.getByTestId('fleet-strip-span-24h').click();
+  await expect(page.getByTestId('fleet-span-7d')).toHaveAttribute('aria-pressed', 'true');
+  await expect(band).toHaveText(/7 j/);
+  await page.getByTestId('fleet-span-24h').click();
   await expect(page).not.toHaveURL(/span=/);
 });
 
-test('Control and Topology: the panel by horizon, the tiles, the legend of the topology', async ({ page }) => {
-  await page.goto('/?as=controle');
-  const horizon = page.getByTestId('fleet-horizon');
-  await expect(horizon).toBeVisible();
-  // the simulator holds a cluster not reached: the now group is there, and each group that shows names its horizon
-  await expect(page.getByTestId('fleet-horizon-now')).toBeVisible({ timeout: 60_000 });
-  for (const h of ['now', 'soon', 'watch']) {
-    const g = page.getByTestId(`fleet-horizon-${h}`);
-    if ((await g.count()) > 0) await expect(g.locator('h3 .t')).not.toBeEmpty();
+test('the points of attention, gravest first, and the legend of the drawing', async ({ page }) => {
+  test.setTimeout(120_000); // the points come with the memos of the clusters
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/?cluster=banc');
+  const points = page.getByTestId('fleet-points');
+  await expect(points).toBeVisible({ timeout: 60_000 });
+  // the simulator holds a cluster not reached: unfolded, its point is there, with the grave ones at the head of the list
+  await page.getByTestId('fleet-points-all').click();
+  await expect(points.locator('li[data-kind="cluster_unreachable"]').first()).toBeVisible({ timeout: 60_000 });
+  await expect(points.locator('li').first()).toHaveClass(/bad/);
+  for (const li of (await points.locator('li').all()).slice(0, 5)) {
+    await expect(li.locator('b')).not.toBeEmpty();
+    await expect(li.locator('.under')).not.toBeEmpty();
   }
-  await expect(page.locator('[data-testid="fleet-ctl-tile"][data-cluster="banc"]')).toBeVisible();
-  await expect(page.getByTestId('fleet-topo-legend')).toHaveCount(0);
+  await expect(firstBlock(page, 'banc')).toBeVisible();
+  const card = page.getByTestId('fleet-card');
+  // six clusters and more: the legend of the cards and tiles, without the hours that no band of theirs shares
+  // (a tile whose disks are at fault says « disques » too)
+  await expect(card.getByRole('group', { name: /légende/ }).getByText('disques', { exact: true })).toBeVisible();
+  await expect(card.getByText('maintenant', { exact: true })).toHaveCount(0);
 
-  await view(page, 'topologie').click();
-  await expect(page.getByTestId('fleet-horizon')).toBeVisible();
-  await expect(page.getByTestId('fleet-topo-legend')).toBeVisible();
-  await expect(page.locator('[data-testid="fleet-topo-tile"][data-cluster="banc"]')).toBeVisible();
+  await firstView(page, 'table').click();
+  await expect(points).toBeVisible();
+  await expect(card.getByText('disques', { exact: true })).toHaveCount(0);
+
+  // the rows keep theirs
+  await page.goto(FIRST_ROWS);
+  await expect(card.getByText('un broker, son disque')).toBeVisible();
+  await expect(card.getByText('maintenant', { exact: true })).toBeVisible();
 });
 
-test('Topology: a miniature in the tile of a cluster, with brokers', async ({ page }) => {
-  test.setTimeout(120_000); // the body of a tile comes with the memo of its cluster
-  await page.goto('/?as=topologie');
-  const tile = page.locator('[data-testid="fleet-topo-tile"][data-cluster="banc"]');
-  await tile.scrollIntoViewIfNeeded();
-  const mini = tile.getByTestId('fleet-miniature');
-  await expect(mini).toBeVisible({ timeout: 90_000 });
-  await expect(mini.locator('rect[data-state]').first()).toBeVisible({ timeout: 90_000 });
-  expect(await mini.locator('rect[data-state]').count()).toBeGreaterThan(0);
+test('the drawing of a cluster: its brokers, in its row', async ({ page }) => {
+  test.setTimeout(120_000); // the shape of a cluster comes with its block
+  await page.goto(FIRST_ROWS);
+  const brokers = firstBlock(page, 'banc').locator('title', { hasText: /^broker \d+ : / });
+  await expect(brokers.first()).toBeAttached({ timeout: 90_000 });
+  expect(await brokers.count()).toBeGreaterThan(1);
 });
 
-test('opening a cluster puts its detail in place of the panel, closing it brings the panel back', async ({ page }) => {
+// The second half of this file (v0.59): a cluster is always chosen, its detail stands over the points of attention in the right
+// column; the fleet has two views, the drawing and the table.
+const secondRow = (page: Page, id: string) => page.getByTestId(`fleet-block-${id}`).locator(`[data-row="${id}"]`);
+
+test('choosing a cluster puts its detail in the column, Escape on its row goes back to the first one', async ({ page }) => {
   test.setTimeout(120_000);
-  for (const [as, panel, tile] of [['controle', 'fleet-horizon', 'fleet-ctl-tile'], ['topologie', 'fleet-horizon', 'fleet-topo-tile']] as const) {
+  for (const as of ['draw', 'table']) {
     await page.goto(`/?as=${as}`);
-    await expect(page.getByTestId(panel)).toBeVisible();
-    await page.locator(`[data-testid="${tile}"][data-cluster="banc"]`).getByTestId(tile.replace('-tile', '-name')).click();
+    await expect(page.getByTestId('fleet-points')).toBeVisible({ timeout: 60_000 });
+    const row = as === 'table' ? page.getByTestId('fleet-table-row-banc') : secondRow(page, 'banc');
+    await expect(page.getByTestId('fleet-detail-banc')).toHaveCount(0);
+    await row.focus();
+    await row.press('Enter');
     await expect(page).toHaveURL(/cluster=banc/);
-    const d = page.getByTestId('fleet-detail-banc');
-    await expect(d).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId(panel)).toHaveCount(0);
-    await d.getByTestId('fleet-detail-close-banc').click();
+    await expect(page.getByTestId('fleet-detail-banc')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-testid^="fleet-detail-enter-"], [data-testid^="fleet-detail-open-"]')).toHaveCount(1); // one detail at a time
+    await expect(page.getByTestId('fleet-points')).toBeVisible();
+    if (as === 'table') continue; // the table has no key to leave a row
+    await row.press('Escape');
     await expect(page).not.toHaveURL(/cluster=/);
     await expect(page.getByTestId('fleet-detail-banc')).toHaveCount(0);
-    await expect(page.getByTestId(panel)).toBeVisible();
+    await expect(page.locator('[data-testid^="fleet-detail-enter-"], [data-testid^="fleet-detail-open-"]')).toHaveCount(1);
   }
 });
 
 test('a cluster of the address opens its detail at the first reading', async ({ page }) => {
   await page.goto('/?cluster=banc');
   await expect(page.getByTestId('fleet-detail-banc')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId('fleet-horizon')).toHaveCount(0);
-  await expect(page.locator('[data-testid="fleet-ctl-tile"][data-cluster="banc"]')).toHaveClass(/open/);
+  await expect(secondRow(page, 'banc')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-row][aria-pressed="true"]')).toHaveCount(1);
 });
 
 test('the mesh: present by default, off from the menu of the account, and the choice stays after a reload', async ({ page }) => {
@@ -174,7 +205,7 @@ test('the mesh: present by default, off from the menu of the account, and the ch
   await box.uncheck();
   await expect(page.getByTestId('mesh')).toHaveCount(0);
   await page.reload();
-  await expect(page.getByTestId('fleet-syn-band')).toBeVisible();
+  await expect(page.getByTestId('fleet-indicators')).toBeVisible();
   await expect(page.getByTestId('mesh')).toHaveCount(0);
   await page.locator('details.user summary').click();
   await expect(page.getByTestId('menu-mesh')).not.toBeChecked();
@@ -182,54 +213,60 @@ test('the mesh: present by default, off from the menu of the account, and the ch
   await expect(page.getByTestId('mesh')).toBeAttached();
 });
 
-test('a reader sees the clusters in the new tiles with the read-only badge', async ({ browser, baseURL }) => {
+test('a reader sees a cluster said read-only in its detail', async ({ browser, baseURL }) => {
   const reader = await (await browser.newContext({ baseURL })).newPage();
   await login(reader, 'lecteur');
-  await reader.goto('/');
-  await expect(reader.locator('[data-testid="fleet-ctl-tile"][data-cluster="banc"]').getByTestId('fleet-ctl-readonly')).toBeVisible();
+  await reader.goto('/?cluster=banc');
+  await expect(reader.getByTestId('fleet-detail-access-banc')).toContainText('Lecture seule', { timeout: 60_000 });
   await reader.close();
 });
 
-test('the band is bounded: the fleet line and four cluster lines, a button for the rest, and the height does not follow the number of clusters', async ({ page }) => {
+test('the line of figures of the fleet is bounded: its height does not follow the number of clusters, each cluster keeps its health band', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  const figures = page.getByTestId('fleet-indicators');
+  const blocks = page.locator('[data-testid^="fleet-block-"]');
+  await page.goto('/?env=production');
+  await expect(blocks.first()).toBeVisible({ timeout: 60_000 });
+  const few = await blocks.count();
+  const h = (await figures.boundingBox())!.height;
   await page.goto('/');
-  const band = page.getByTestId('fleet-syn-band');
-  await expect(band).toBeVisible();
-  const rows = page.getByTestId('fleet-strip-row');
-  await expect(rows).toHaveCount(5);
-  const more = page.getByTestId('fleet-strip-more');
-  await expect(more).toBeVisible();
-  const total = (await page.getByTestId('fleet-ctl-tile').count()) || 0;
-  const h = (await band.boundingBox())!.height;
-  console.log(`band height collapsed: ${Math.round(h)} px, clusters tiles: ${total}`);
-  await more.click();
-  expect(await rows.count()).toBeGreaterThanOrEqual(30);
-  await more.click();
-  await expect(rows).toHaveCount(5);
-  expect(Math.abs((await band.boundingBox())!.height - h)).toBeLessThan(2);
+  await expect.poll(() => blocks.count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(30);
+  expect(await blocks.count()).toBeGreaterThan(few);
+  await expect(page.getByTestId('fleet-band')).toHaveCount(await blocks.count());
+  expect(Math.abs((await figures.boundingBox())!.height - h)).toBeLessThan(2);
 });
 
-test('the line « Configuration » of the Control tiles says the counts of the morning check, and a click on it opens the checks of the cluster', async ({ page }) => {
-  await page.setViewportSize({ width: 1500, height: 1500 });
-  await page.goto('/?view=controle');
-  const line = (id: string) => page.locator(`[data-testid="fleet-ctl-tile"][data-cluster="${id}"]`).getByTestId('fleet-ctl-config');
+test('the block of a cluster ends its points with what is in default', async ({ page }) => {
+  // without its points, which the shared fleet piles up: the grey line has its place
+  await page.route((u) => u.pathname === '/api/v1/fleet/blocks', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const b of body.blocks) if (b.id === 'suite') b.lines = [];
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto('/?cluster=suite&q=suite');
+  await expect(page.getByTestId('fleet-block-suite')).toContainText(/Configuration.* en défaut/, { timeout: 60_000 });
+});
+
+test('the detail of a cluster says the counts of its morning check, and no line when the six checks are clear', async ({ page }) => {
+  const line = (id: string) => page.getByTestId(`fleet-detail-config-${id}`);
   // `suite` has a finding to watch (min_isr_one), `wide` is sound on the six checks
-  await expect(line('suite')).toHaveAttribute('data-state', 'findings', { timeout: 60_000 });
-  await expect(line('suite').getByTestId('fleet-ctl-config-warn')).toHaveAttribute('data-n', /^[1-9]\d*$/);
-  await expect(line('suite').getByTestId('fleet-ctl-config-icon').first()).toBeVisible();
-  await expect(line('wide')).toHaveAttribute('data-state', 'clear', { timeout: 60_000 });
-  await expect(line('wide').getByTestId('fleet-ctl-config-clear')).toContainText('Aucun constat');
-  // Set CHECKS_SHOTS to keep the capture of the tile of `suite` with its line (the catalogue of the checks).
-  if (process.env.CHECKS_SHOTS) await page.locator('[data-testid="fleet-ctl-tile"][data-cluster="suite"]').screenshot({ path: 'captures/v052-controles/accueil.png' });
-  await line('suite').getByTestId('fleet-ctl-config-link').click();
+  await page.goto('/?cluster=suite');
+  await expect(line('suite')).toContainText(/[1-9]\d*\s+à\s+surveiller/, { timeout: 60_000 });
+  if (process.env.CHECKS_SHOTS) await page.getByTestId('fleet-detail-suite').screenshot({ path: 'captures/v052-controles/accueil.png' });
+  await page.goto('/?cluster=wide');
+  await expect(page.getByTestId('fleet-detail-partitions-wide')).toHaveText(/\d/, { timeout: 60_000 });
+  await expect(line('wide')).toHaveCount(0);
+  await expect(page.getByTestId('fleet-detail-checks-wide')).toHaveCount(0);
+  await page.goto('/?cluster=suite');
+  await page.getByTestId('fleet-detail-checks-suite').click();
   await expect(page).toHaveURL(/\/c\/suite\/checks/);
 });
 
-test('the line « Configuration » says that the configuration is not read when the morning check fails, the tile stays whole', async ({ page }) => {
+test('the detail says that the configuration is not read when the morning check fails, the cluster stays whole', async ({ page }) => {
   await page.route('**/api/v1/checks/morning', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"down"}' }));
-  await page.goto('/?view=controle');
-  const tile = page.locator('[data-testid="fleet-ctl-tile"][data-cluster="suite"]');
-  await expect(tile.getByTestId('fleet-ctl-config')).toHaveAttribute('data-state', 'failed', { timeout: 60_000 });
-  await expect(tile.getByTestId('fleet-ctl-config-none')).toContainText('n’est pas lue');
-  await expect(tile.getByTestId('fleet-ctl-rates')).toBeVisible();
+  await page.goto('/?cluster=suite');
+  await expect(page.getByTestId('fleet-detail-config-suite')).toContainText('n’est pas lue', { timeout: 60_000 });
+  await expect(page.getByTestId('fleet-block-suite')).toContainText('produits/s', { timeout: 60_000 });
+  await expect(page.getByTestId('fleet-detail-partitions-suite')).toHaveText(/\d/);
 });

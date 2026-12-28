@@ -11,10 +11,10 @@ import (
 // What no team claims is owned by none (the empty name). The zero value, and
 // nil, own nothing.
 type Teams struct {
-	teams []team
+	teams []teamRules
 }
 
-type team struct {
+type teamRules struct {
 	name                       string
 	topics, groups, principals []*regexp.Regexp
 }
@@ -24,7 +24,7 @@ type team struct {
 func NewTeams(cfg []config.Team) *Teams {
 	ts := &Teams{}
 	for _, c := range cfg {
-		ts.teams = append(ts.teams, team{name: c.Name, topics: compile(c.Topics), groups: compile(c.Groups), principals: compile(c.Principals)})
+		ts.teams = append(ts.teams, teamRules{name: c.Name, topics: compile(c.Topics), groups: compile(c.Groups), principals: compile(c.Principals)})
 	}
 	return ts
 }
@@ -53,29 +53,47 @@ func (ts *Teams) Names() []string {
 
 // Topic returns the team of a topic, empty when it has none.
 func (ts *Teams) Topic(name string) string {
-	return ts.of(name, func(t *team) []*regexp.Regexp { return t.topics })
+	team, _ := ts.TopicRule(name)
+	return team
 }
 
 // Group returns the team of a consumer group.
 func (ts *Teams) Group(name string) string {
-	return ts.of(name, func(t *team) []*regexp.Regexp { return t.groups })
+	team, _ := ts.GroupRule(name)
+	return team
 }
 
 // Principal returns the team of a principal, written as Kafka does (User:alice).
 func (ts *Teams) Principal(name string) string {
-	return ts.of(name, func(t *team) []*regexp.Regexp { return t.principals })
+	team, _ := ts.PrincipalRule(name)
+	return team
 }
 
-func (ts *Teams) of(name string, patterns func(*team) []*regexp.Regexp) string {
+// TopicRule returns the team of a topic and the pattern that took it, both empty when it has none.
+func (ts *Teams) TopicRule(name string) (team, pattern string) {
+	return ts.of(name, func(t *teamRules) []*regexp.Regexp { return t.topics })
+}
+
+// GroupRule is TopicRule for a consumer group.
+func (ts *Teams) GroupRule(name string) (team, pattern string) {
+	return ts.of(name, func(t *teamRules) []*regexp.Regexp { return t.groups })
+}
+
+// PrincipalRule is TopicRule for a principal.
+func (ts *Teams) PrincipalRule(name string) (team, pattern string) {
+	return ts.of(name, func(t *teamRules) []*regexp.Regexp { return t.principals })
+}
+
+func (ts *Teams) of(name string, patterns func(*teamRules) []*regexp.Regexp) (string, string) {
 	if ts == nil {
-		return ""
+		return "", ""
 	}
 	for i := range ts.teams {
 		for _, re := range patterns(&ts.teams[i]) {
 			if re.MatchString(name) {
-				return ts.teams[i].name
+				return ts.teams[i].name, re.String()
 			}
 		}
 	}
-	return ""
+	return "", ""
 }

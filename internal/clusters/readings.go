@@ -29,7 +29,7 @@ const (
 // readingSpec is the address of a reading: the only fields a saved reading keeps.
 type readingSpec struct {
 	Mode      string          `json:"mode,omitempty"`
-	Partition any             `json:"partition,omitempty"` // a number, or "all"
+	Partition any             `json:"partition,omitempty"` // a number, "all", or a list such as "5,8-15"
 	Window    map[string]any  `json:"window,omitempty"`
 	Filters   *readingFilters `json:"filters,omitempty"`
 	Formats   *readingFormats `json:"formats,omitempty"`
@@ -79,8 +79,11 @@ func parseReadingSpec(raw json.RawMessage) (readingSpec, json.RawMessage, error)
 	switch p := s.Partition.(type) {
 	case nil:
 	case string:
-		if p != "all" {
-			return bad("partition is a number or all")
+		if _, ok := partitionRanges(p); p != "all" && !(ok && strings.ContainsAny(p, ",-")) {
+			return bad("partition is a number, a list such as 5,8-15, or all")
+		}
+		if p != "all" && (s.Mode == "tail" || s.Mode == "offset") {
+			return bad("a " + s.Mode + " takes one partition, not a list")
 		}
 	case float64:
 		if p < 0 || p > math.MaxInt32 || p != math.Trunc(p) {

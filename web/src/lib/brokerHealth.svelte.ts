@@ -29,9 +29,11 @@ const GRID_KEYS = 200;
 /** The CPU of each broker (by id) and the memory of each machine (by name), as a share from 0 to 1; null: the agent said nothing. */
 export interface Load {
   cpu: Map<string, number | null>;
+  /** What the whole machine is busy with (by name): the fallback of a broker whose own process is not read. */
+  machineCpu: Map<string, number | null>;
   ram: Map<string, number | null>;
   /** The bytes per second taken in and sent out by each broker (by id), over the same window: estimated from the partitions it leads
-   *  (`broker_est`, for every cluster; no `out` where the consumers may read from a replica of their rack), and, at a date in the past
+   *  (`broker_rate`, for every cluster; no `out` where the consumers may read from a replica of their rack), and, at a date in the past
    *  only, measured by its agent (live, `/brokers` says it). null: nothing was written. */
   estIn: Map<string, number | null>;
   estOut: Map<string, number | null>;
@@ -131,7 +133,8 @@ export function summarize(map: ClusterMap, volume: BrokerVolume[] | null, load: 
       followers: b.followers,
       disk: b.disk_total > 0 ? 1 - b.disk_usable / b.disk_total : null,
       host,
-      cpu: load?.cpu.get(String(b.id)) ?? null,
+      // The broker's own process, its machine's where its agent says none.
+      cpu: load?.cpu.get(String(b.id)) ?? load?.machineCpu.get(host) ?? null,
       ram: load?.ram.get(host) ?? null,
       ...bytesOf(b.id, v, load),
       source: v?.source,
@@ -231,7 +234,7 @@ export class BrokerHealth {
 
   private async readLoad(cluster: string, at: number | undefined, agents: boolean, signal: AbortSignal): Promise<Load> {
     const map = this.getMap();
-    const out: Load = { cpu: new Map(), ram: new Map(), estIn: new Map(), estOut: new Map(), exactIn: new Map(), exactOut: new Map() };
+    const out: Load = { cpu: new Map(), machineCpu: new Map(), ram: new Map(), estIn: new Map(), estOut: new Map(), exactIn: new Map(), exactOut: new Map() };
     if (!map) return out;
     const [brokers, hosts] = [new Set<string>(), new Set<string>()];
     eachBroker(map, (b, host) => {
@@ -241,25 +244,26 @@ export class BrokerHealth {
       }
     });
     const to = at ?? Date.now();
-    const read = async (kind: 'broker_metric' | 'host_metric' | 'broker_est', keys: string[], into: Map<string, number | null>, name: (key: string) => string) => {
+    const read = async (kind: 'broker_metric' | 'host_metric' | 'broker_rate', keys: string[], into: Map<string, number | null>, name: (key: string) => string, estimated?: Map<string, number | null>) => {
       for (let i = 0; i < keys.length; i += GRID_KEYS) {
         // A failure leaves the figures out: "—" on the card, never a made-up value.
         const g = await api.grid(cluster, kind, { keys: keys.slice(i, i + GRID_KEYS) }, to - LOAD_WINDOW_MS, to, 1, at, signal).catch(() => null);
-        for (const row of g?.rows ?? []) into.set(name(row.key), row.cells[0] ?? null);
+        for (const row of g?.rows ?? []) {
+          // broker_rate says, column by column, which are taken from the estimate: the one column is then the estimate's.
+          const into1 = estimated && row.estimated?.includes(0) ? estimated : into;
+          into1.set(name(row.key), row.cells[0] ?? null);
+        }
       }
     };
     const ids = [...brokers];
     const byId = (k: string) => k.split('|')[0];
-    // The estimates are read for every cluster; the agent's bytes at a past date only (live, `/brokers` has them).
-    await read('broker_est', ids.map((id) => `${id}|bytes_in`), out.estIn, byId);
-    await read('broker_est', ids.map((id) => `${id}|bytes_out`), out.estOut, byId);
+    // One reading of a rate of a broker, for every cluster: the agent where it measured, the estimate where it did not (broker_rate).
+    await read('broker_rate', ids.map((id) => `${id}|bytes_in`), out.exactIn, byId, out.estIn);
+    await read('broker_rate', ids.map((id) => `${id}|bytes_out`), out.exactOut, byId, out.estOut);
     if (agents) {
-      if (at !== undefined) {
-        await read('broker_metric', ids.map((id) => `${id}|bytes_in`), out.exactIn, byId);
-        await read('broker_metric', ids.map((id) => `${id}|bytes_out`), out.exactOut, byId);
-      }
       await read('broker_metric', ids.map((id) => `${id}|process_cpu`), out.cpu, byId);
       await read('host_metric', [...hosts].map((h) => `${h}|memory_used_ratio|`), out.ram, byId);
+      await read('host_metric', [...hosts].map((h) => `${h}|cpu_busy|`), out.machineCpu, byId);
     }
     return out;
   }

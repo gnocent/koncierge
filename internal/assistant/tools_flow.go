@@ -2,7 +2,10 @@ package assistant
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -28,24 +31,34 @@ func flowTools() []*Tool {
 				"a fall the reverse; both are means of the slots of 5 minutes). " +
 				"A topic says the date of its last write (when last_write_open is true the data start there, so the last write is at that date or before; never_written when nothing was ever written) " +
 				"and the mean size of a message, live only. " +
-				"upstream is, live only, what upstream of a consumer group differs from its usual of this hour, the mean of the last hour against the median of the same hour of the 7 days before: " +
+				"upstream is, live only, what upstream of a consumer group differs from its usual of this hour, the mean of the last hour against the median of the same hour of the days of the same kind (working or weekend) of the 14 days before, of the 7 days before when they are too few: " +
 				"the consumer group reads under 70 % of its usual and the topics it reads that produce at least 1.5 times theirs. It COINCIDES with the lag, it is not its cause: say it so. " +
 				"vs compares: the flow of the last finished slice of 5 minutes (or of at) against the flow of the date vs, from the history alone: the topics, families, groups and couples " +
 				"that are new or gone, whose rate changed by 25 % or more (one side at 1 msg/s at least; a couple that stopped is -100 %), or that started from zero. " +
+				"reads counts the readings (consumer group by topic) judged: total, late, and very_late among the late (the same ones, never to be added); stopped_groups the consumer groups with messages left that nobody reads; whole the families, topics and brokers of the cluster. " +
+				"behind is, zoomed on a consumer group or a family of them, the age of its oldest unread message over the last hour (max_s; last_s is the highest of the last slot measured, the one that starts at last_at: an old last_at is not the age now). brokers=true adds broker_load, what each broker carries (limit brokers at most: those gone or uneven first, then the busiest; broker_load_total counts them all), and broker_median; uneven stands out of that median, down is a broker that the listing does not give. " +
+				"paths=true adds couples (what each topic is read by each consumer group: rate, lag, delay (delay_s in words), state, stopped, as the Flow screen says each couple) and chains, the 20 that carry the most: topic, rack (or broker), consumer group, rate and lag (the lag of what the chain reads), from what the Flow screen counts. " +
+				"A key in bytes_per_s is the same rate in bytes, live only, an estimate from the mean size of the messages of each topic (with bytes_partial, a floor). " +
+				"What is not measured is absent, never 0: a rate with rate_partial is a floor; members_unknown means the members are not known, not that there is none; no_reader_unknown means the topics nobody reads are not known. " +
+				"producers_total counts the distinct producers of the whole answer, a minimum when producers_partial is true: never add up the producers of the topics, one of them may write to several. " +
 				"Reads no message and gives no content of any. Live, the producers are counted by asking the leaders of the partitions (3 seconds at most, kept a minute); a comparison and a past date ask nothing of the cluster.",
 			Params: object(nil, map[string]any{
 				"cluster":      argCluster,
-				"level":        enum("By families (the default) or by topics and consumer groups one by one.", "families", "topics"),
+				"level":        enum("By families (the default), by topics and consumer groups one by one, or auto: topics for 14 or fewer, families beyond.", "families", "topics", "auto"),
 				"family":       prop("string", "Zoom on a family of topics."),
 				"topic":        prop("string", "Zoom on a topic; with group, the reading of that topic by that consumer group."),
 				"group":        prop("string", "Zoom on a consumer group."),
 				"group_family": prop("string", "Zoom on a family of consumer groups."),
 				"trouble":      prop("boolean", "Only the consumer groups in trouble (warn or bad) and the topics they read."),
+				"paths":        prop("boolean", "Add chains: the 20 paths from a topic through a rack (or broker) to a consumer group that carry the most."),
+				"brokers":      prop("boolean", "Add broker_load and broker_median: what each broker produces, serves and copies, in messages per second, deduced from the placement and from what is measured of each partition (live; equal shares of a topic otherwise)."),
 				"replication":  prop("boolean", "Add replication_links: what the followers copy from the leaders, from broker to broker (by rack to rack on the cluster by default). DEDUCED from the placement collected and the rate of the topics, not measured: say so."),
-				"broker":       prop("integer", "With replication, only the links that touch this broker, broker to broker."),
+				"q":            prop("string", "Free text, words separated by spaces, all of which must answer: in the name or family of a topic or consumer group; with paths, also a broker (\"broker 3\"), a rack or a machine, the client.id or machine of a consumer, or the name of a source connector, which reduce the flow to them. The answer's search says how the text was read."),
+				"member":       prop("string", "Only what the member of a consumer group holds, as \"consumer group/member id\" (physical view): its partitions and their reads."),
+				"broker":       prop("string", "Only what has to do with this broker, or these, several separated by commas (the brokers of a rack or a machine): the topics they lead or serve, the consumer groups that read from them, their links (with replication, broker to broker)."),
 				"vs":           prop("string", "A date to compare with, RFC 3339 with its offset, or a duration before now such as -24h: what changed in the flow since then. Before the date of the flow."),
 				"at":           argAt,
-				"limit":        prop("integer", "How many nodes at most in each column, and changes in each list (30 by default, 100 at most)."),
+				"limit":        prop("integer", "How many nodes at most in each column, brokers in broker_load, and changes in each list (30 by default, 100 at most)."),
 			}),
 			run: flowTool,
 		},
@@ -54,9 +67,17 @@ func flowTools() []*Tool {
 
 // flowTopicOut is a topic or a family of the flow.
 type flowTopicOut struct {
-	Name          string   `json:"name"`
-	Kind          string   `json:"kind"`
-	Rate          float64  `json:"rate_per_s"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	// Rate is absent when a rate is not measured and nothing else adds up: with RatePartial it is a floor.
+	Rate        *float64 `json:"rate_per_s,omitempty"`
+	RatePartial bool     `json:"rate_partial,omitempty"`
+	// BytesRate is Rate in bytes; with BytesPartial it is a floor.
+	BytesRate     *float64 `json:"rate_bytes_per_s,omitempty"`
+	BytesPartial  bool     `json:"bytes_partial,omitempty"`
+	Bad           int      `json:"bad,omitempty"`
+	NoReader      int      `json:"no_reader,omitempty"`
+	NoReaderRate  *float64 `json:"no_reader_rate,omitempty"`
 	Lag           int64    `json:"lag,omitempty"`
 	State         string   `json:"state,omitempty"`
 	Readers       int      `json:"readers"`
@@ -67,20 +88,35 @@ type flowTopicOut struct {
 	MeanSize      *int64   `json:"mean_size_bytes,omitempty"`
 	Producers     *int     `json:"producers,omitempty"`
 	DelayS        *float64 `json:"delay_s,omitempty"`
+	// Delay is DelayS in words, to quote as it is.
+	Delay string `json:"delay,omitempty"`
 }
 
 // flowGroupOut is a group or a family of groups of the flow.
 type flowGroupOut struct {
-	Name  string  `json:"name"`
-	Kind  string  `json:"kind"`
-	Rate  float64 `json:"read_per_s"`
-	Lag   int64   `json:"lag"`
-	State string  `json:"state,omitempty"`
+	Name        string   `json:"name"`
+	Kind        string   `json:"kind"`
+	Rate        *float64 `json:"read_per_s,omitempty"`
+	RatePartial bool     `json:"rate_partial,omitempty"`
+	// BytesRate is Rate in bytes; with BytesPartial it is a floor.
+	BytesRate    *float64 `json:"read_bytes_per_s,omitempty"`
+	BytesPartial bool     `json:"bytes_partial,omitempty"`
+	Lag          int64    `json:"lag"`
+	State        string   `json:"state,omitempty"`
+	Bad          int      `json:"bad,omitempty"`
+	Stopped      bool     `json:"stopped,omitempty"`
+	// Members counts the members of a group node that was described; MembersUnknown says it was not.
+	Members        *int              `json:"members,omitempty"`
+	MembersUnknown bool              `json:"members_unknown,omitempty"`
+	People         []diag.FlowPerson `json:"people,omitempty"`
+	Behind         *flowBehind       `json:"behind,omitempty"`
 	// GroupState is, for a group (not a family), its state in Kafka in its own word (Stable, Reconciling...); a name Koncierge does not list is the screen's "Inconnu".
 	GroupState string `json:"group_state,omitempty"`
 	// CatchUp is the slope and the time to empty of the node, in the formula of the screen, over what the flow shows (a zoom on a topic or a family narrows it).
-	CatchUp    *catchUpOut  `json:"catch_up,omitempty"`
-	DelayS     *float64     `json:"delay_s,omitempty"`
+	CatchUp *catchUpOut `json:"catch_up,omitempty"`
+	DelayS  *float64    `json:"delay_s,omitempty"`
+	// Delay is DelayS in words, to quote as it is.
+	Delay      string       `json:"delay,omitempty"`
 	Trouble    string       `json:"trouble,omitempty"`
 	WorstTopic string       `json:"worst_topic,omitempty"`
 	Produced   *flowVersus  `json:"produced_against_read,omitempty"`
@@ -89,6 +125,193 @@ type flowGroupOut struct {
 	// group is zoomed on: the marks the physical flow draws (a star on the broker, a crown on the member).
 	Coordinator *int32 `json:"coordinator_broker,omitempty"`
 	Leader      string `json:"leader,omitempty"`
+}
+
+// flowBehind is the age of the oldest unread message of a group over the last hour: its curve, as two figures.
+type flowBehind struct {
+	MaxS  float64 `json:"max_s"`
+	LastS float64 `json:"last_s"`
+	// LastAt is the start of the slot of LastS: after a reading that stopped, it is not the last slot of the window.
+	LastAt string `json:"last_at"`
+	cell   int
+	Topic  string `json:"topic,omitempty"`
+	Window string `json:"window"`
+}
+
+// behindOfCurve reads the highest and the last measure of a curve, nil when nothing was measured.
+func behindOfCurve(s seriesCells, window string) *flowBehind {
+	var b *flowBehind
+	for i, c := range s.Cells {
+		if c == nil {
+			continue
+		}
+		if b == nil {
+			b = &flowBehind{Topic: s.Topic, Window: window}
+		}
+		b.MaxS, b.LastS, b.cell = max(b.MaxS, round(*c)), round(*c), i
+	}
+	return b
+}
+
+// maxChains is how many chains the flow tool says.
+const maxChains = 20
+
+// wholeBytes is a rate in bytes, to the byte: nil when no mean size is known, or when nothing is added up yet of a sum that lacks a part.
+func wholeBytes(r *float64, partial bool) *float64 {
+	if r == nil || partial && *r == 0 {
+		return nil
+	}
+	v := math.Round(*r)
+	return &v
+}
+
+// chainsOut is the chains of the paths (a path of each member gathered), the maxChains that carry the most, in the names of the
+// nodes: topic, rack or broker, consumer group, rate and lag.
+func chainsOut(paths []diag.FlowPath, topics, places, groups []diag.FlowNode) []map[string]any {
+	type key struct{ topic, place, group string }
+	sum := map[key]*diag.FlowPath{}
+	for _, p := range paths {
+		k := key{p.Topic, p.Place, p.Group}
+		if sum[k] == nil {
+			sum[k] = &diag.FlowPath{}
+		}
+		s := sum[k]
+		s.Rate, s.Lag, s.Approx, s.Even = s.Rate+p.Rate, s.Lag+p.Lag, s.Approx || p.Approx, s.Even || p.Even
+		s.BytesPartial = s.BytesPartial || p.BytesPartial || p.BytesRate == nil && p.Rate > 0
+		if p.BytesRate != nil {
+			b := *p.BytesRate
+			if s.BytesRate != nil {
+				b += *s.BytesRate
+			}
+			s.BytesRate = &b
+		}
+	}
+	nodes := map[string]diag.FlowNode{}
+	for _, list := range [][]diag.FlowNode{topics, places, groups} {
+		for _, n := range list {
+			nodes[n.ID] = n
+		}
+	}
+	keys := slices.SortedFunc(maps.Keys(sum), func(a, b key) int {
+		return cmp.Or(cmp.Compare(sum[b].Rate, sum[a].Rate), cmp.Compare(a.topic, b.topic), cmp.Compare(a.place, b.place), cmp.Compare(a.group, b.group))
+	})
+	out := []map[string]any{}
+	for _, k := range top(keys, maxChains) {
+		s, place := sum[k], nodes[k.place]
+		c := map[string]any{"topic": nodes[k.topic].Name, place.Kind: place.Name, "consumer_group": nodes[k.group].Name, "rate": round2(s.Rate), "lag": s.Lag}
+		if s.Approx {
+			c["estimate"] = true
+		}
+		if b := wholeBytes(s.BytesRate, s.BytesPartial); b != nil {
+			c["bytes_per_s"] = *b
+			if s.BytesPartial {
+				c["bytes_partial"] = true
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// couplesOut is what each topic is read by each consumer group (the pairs of the flow with paths), the busiest first, with the state
+// of the couple as the Flow screen says it.
+func couplesOut(x *exec, pairs []diag.FlowPair, topics, groups []diag.FlowNode, limit int) []map[string]any {
+	nodes := map[string]diag.FlowNode{}
+	for _, list := range [][]diag.FlowNode{topics, groups} {
+		for _, n := range list {
+			nodes[n.ID] = n
+		}
+	}
+	sorted := slices.SortedFunc(slices.Values(pairs), func(a, b diag.FlowPair) int {
+		return cmp.Or(cmp.Compare(b.Rate, a.Rate), cmp.Compare(a.Topic, b.Topic), cmp.Compare(a.Group, b.Group))
+	})
+	out := []map[string]any{}
+	for _, p := range top(sorted, limit) {
+		c := map[string]any{"topic": nodes[p.Topic].Name, "consumer_group": nodes[p.Group].Name, "rate": round2(p.Rate), "lag": p.Lag}
+		if p.Delay != nil {
+			c["delay_s"], c["delay"] = round(*p.Delay), x.inWords(p.Delay)
+		}
+		if p.State != "" {
+			c["state"] = p.State
+		}
+		for key, on := range map[string]bool{"stopped": p.Stopped, "estimate": p.Approx, "rate_partial": p.RatePartial} {
+			if on {
+				c[key] = true
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// floorRate is a rate that may miss what is not measured: nothing added up is then not known, not 0.
+func floorRate(r float64, partial bool) *float64 {
+	if partial && r == 0 {
+		return nil
+	}
+	v := round(r)
+	return &v
+}
+
+// brokerLoadOut tells what each broker carries.
+func brokerLoadOut(loads []diag.BrokerLoad) []map[string]any {
+	out := make([]map[string]any, 0, len(loads))
+	for _, b := range loads {
+		m := map[string]any{"id": b.ID, "rack": b.Rack, "partitions": b.Partitions, "replicas": b.Replicas, "coordinates": b.Coordinates}
+		for key, r := range map[string]float64{"rate_per_s": b.Rate, "read_per_s": b.Read, "replication_per_s": b.Replication} {
+			if v := floorRate(r, b.RatePartial); v != nil {
+				m[key] = *v
+			}
+		}
+		for _, r := range []struct {
+			key     string
+			bytes   *float64
+			partial bool
+		}{{"rate_bytes_per_s", b.BytesRate, b.BytesPartial}, {"read_bytes_per_s", b.ReadBytesRate, b.ReadBytesPartial}, {"replication_bytes_per_s", b.ReplicationBytesRate, b.ReplicationBytesPartial}} {
+			if v := wholeBytes(r.bytes, r.partial); v != nil {
+				m[r.key] = *v
+				if r.partial {
+					m["bytes_partial"] = true
+				}
+			}
+		}
+		for key, on := range map[string]bool{"rate_partial": b.RatePartial, "down": b.Down, "uneven": b.Uneven} {
+			if on {
+				m[key] = true
+			}
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// brokerLoadInto puts under broker_load the limit brokers that matter most (gone, uneven, then the busiest), fewer when the answer
+// has no room for them: it must never be refused for its brokers.
+func brokerLoadInto(res map[string]any, loads []diag.BrokerLoad, limit int) {
+	rank := func(b diag.BrokerLoad) int {
+		switch {
+		case b.Down:
+			return 0
+		case b.Uneven:
+			return 1
+		}
+		return 2
+	}
+	sorted := slices.Clone(loads)
+	slices.SortStableFunc(sorted, func(a, b diag.BrokerLoad) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(b.Rate+b.Read+b.Replication, a.Rate+a.Read+a.Replication))
+	})
+	list := brokerLoadOut(top(sorted, limit))
+	res["broker_load_total"] = len(loads)
+	for n := len(list); ; n = n * 3 / 4 {
+		res["broker_load"] = list[:n]
+		if n < len(loads) {
+			res["broker_load_cut"] = fmt.Sprintf("%d of %d brokers: those gone or uneven first, then the busiest", n, len(loads))
+		}
+		if b, err := json.Marshal(res); err != nil || len(b) <= MaxResult-256 || n == 0 {
+			return
+		}
+	}
 }
 
 // flowVersus sets what the topics of a group produce against what it reads over the last hour, in msg/s (the last measure of each curve).
@@ -133,7 +356,8 @@ func flowCatchUp(x *exec, c *diag.CatchUp, at int64) *catchUpOut {
 	if c == nil {
 		return nil
 	}
-	in := catchUpIn{State: c.State, ETA: c.ETA, Topic: c.Topic, Read: c.Read, Produced: c.Produced, Trend: c.Trend, NetPct: c.NetPct, NetRate: c.NetRate, Since: c.Since}
+	in := catchUpIn{State: c.State, ETA: c.ETA, Topic: c.Topic, Read: c.Read, Produced: c.Produced, Trend: c.Trend, NetPct: c.NetPct, NetRate: c.NetRate, Since: c.Since,
+		TopicRead: c.TopicRead, TopicProduced: c.TopicProduced, TopicNetRate: c.TopicNetRate, Partial: c.Partial}
 	if h := c.Hypothesis; h != nil {
 		in.Hypothesis = &struct {
 			ETA      int64   `json:"eta_ms"`
@@ -152,7 +376,7 @@ func flowTool(x *exec, a args) (any, error) {
 	}
 	q := url.Values{}
 	screen := url.Values{}
-	for _, k := range []string{"level", "family", "topic", "group", "group_family"} {
+	for _, k := range []string{"level", "family", "topic", "group", "group_family", "q"} {
 		if v := a.str(k); v != "" {
 			q.Set(k, v)
 			screen.Set(k, v)
@@ -166,9 +390,35 @@ func flowTool(x *exec, a args) (any, error) {
 	if replication {
 		q.Set("view", "physical")
 		q.Set("replication", "1")
-		if b, ok := a.num("broker"); ok {
-			q.Set("broker", strconv.Itoa(int(b)))
+	}
+	broker := strings.ReplaceAll(a.str("broker"), " ", "")
+	if b, ok := a["broker"].(float64); ok {
+		broker = strconv.Itoa(int(b))
+	}
+	if broker != "" {
+		if !brokerList.MatchString(broker) {
+			return nil, fmt.Errorf("broker must be a broker number, or several separated by commas")
 		}
+		q.Set("view", "physical")
+		q.Set("broker", broker)
+		screen.Set("view", "physical")
+		screen.Set("broker", broker)
+	}
+	brokers := a.flag("brokers")
+	if brokers {
+		q.Set("view", "physical")
+		screen.Set("view", "physical")
+	}
+	if m := a.str("member"); m != "" {
+		q.Set("view", "physical")
+		q.Set("member", m)
+		screen.Set("view", "physical")
+		screen.Set("member", m)
+	}
+	paths := a.flag("paths")
+	if paths {
+		q.Set("view", "physical")
+		q.Set("paths", "1")
 	}
 	if err := x.at(a, q); err != nil {
 		return nil, err
@@ -191,6 +441,7 @@ func flowTool(x *exec, a args) (any, error) {
 	if oneGroup {
 		q.Set("view", "physical")
 		q.Set("members", "1")
+		q.Set("people", "1")
 	}
 	// A group, or a family of groups, zoomed on: what its topics produce against what it reads, over the last hour (a comparison has none).
 	const window = time.Hour
@@ -206,19 +457,33 @@ func flowTool(x *exec, a args) (any, error) {
 		q.Set("from", fmt.Sprint(to-window.Milliseconds()))
 	}
 	var f struct {
-		At          int64           `json:"at"`
-		Live        bool            `json:"live"`
-		Level       string          `json:"level"`
-		Topics      []diag.FlowNode `json:"topics"`
-		Groups      []diag.FlowNode `json:"groups"`
-		Scope       []diag.FlowNode `json:"scope"`
-		Producers   []diag.FlowNode `json:"producers"`
-		Brokers     []diag.FlowNode `json:"brokers"`
-		Members     []diag.FlowNode `json:"members"`
-		Links       []diag.FlowLink `json:"links"`
-		TopicsTotal int             `json:"topics_total"`
-		GroupsTotal int             `json:"groups_total"`
-		Upstream    map[string]struct {
+		At         int64           `json:"at"`
+		SeriesFrom int64           `json:"series_from"`
+		SeriesStep float64         `json:"series_step"`
+		Live       bool            `json:"live"`
+		Level      string          `json:"level"`
+		Topics     []diag.FlowNode `json:"topics"`
+		Groups     []diag.FlowNode `json:"groups"`
+		Scope      []diag.FlowNode `json:"scope"`
+		Producers  []diag.FlowNode `json:"producers"`
+		// Distinct over the whole flow: the counts of the topics do not add up.
+		ProducersTotal int             `json:"producers_total"`
+		Brokers        []diag.FlowNode `json:"brokers"`
+		Members        []diag.FlowNode `json:"members"`
+		Links          []diag.FlowLink `json:"links"`
+		Paths          []diag.FlowPath `json:"paths"`
+		Pairs          []diag.FlowPair `json:"pairs"`
+		TopicsTotal    int             `json:"topics_total"`
+		GroupsTotal    int             `json:"groups_total"`
+
+		StoppedGroups   int                    `json:"stopped_groups"`
+		Whole           *diag.FlowWhole        `json:"whole"`
+		Reads           *diag.FlowReads        `json:"reads"`
+		NoReaderUnknown bool                   `json:"no_reader_unknown"`
+		BrokerLoad      []diag.BrokerLoad      `json:"broker_load"`
+		BrokerMedian    *float64               `json:"broker_median"`
+		BehindSeries    map[string]seriesCells `json:"behind_series"`
+		Upstream        map[string]struct {
 			Slow   float64  `json:"slow"`
 			IsSlow bool     `json:"is_slow"`
 			Read   *float64 `json:"read"`
@@ -265,8 +530,12 @@ func flowTool(x *exec, a args) (any, error) {
 	}
 	topics := make([]flowTopicOut, 0, min(limit, len(f.Topics)))
 	for _, n := range top(f.Topics, limit) {
-		t := flowTopicOut{Name: n.Name, Kind: n.Kind, Rate: round(n.Rate), Lag: n.Lag, State: n.State, Readers: n.Readers, Trouble: ofTotal(n.Trouble, n.Pairs), DelayS: n.Delay,
+		t := flowTopicOut{Name: n.Name, Kind: n.Kind, Rate: floorRate(n.Rate, n.RatePartial), RatePartial: n.RatePartial, BytesRate: wholeBytes(n.BytesRate, n.BytesPartial), Bad: n.Bad, NoReader: n.NoReader, Lag: n.Lag, State: n.State, Readers: n.Readers, Trouble: ofTotal(n.Trouble, n.Pairs), DelayS: n.Delay, Delay: x.inWords(n.Delay),
 			LastWriteOpen: n.LastWriteOpen, NeverWritten: n.NeverWritten, MeanSize: n.MeanSize}
+		t.BytesPartial = t.BytesRate != nil && n.BytesPartial
+		if n.NoReader > 0 {
+			t.NoReaderRate = floorRate(n.NoReaderRate, n.RatePartial)
+		}
 		if n.LastWrite != nil {
 			t.LastWrite = x.date(*n.LastWrite)
 		}
@@ -278,7 +547,17 @@ func flowTool(x *exec, a args) (any, error) {
 	}
 	groups := make([]flowGroupOut, 0, min(limit, len(f.Groups)))
 	for _, n := range top(f.Groups, limit) {
-		g := flowGroupOut{Name: n.Name, Kind: n.Kind, Rate: round(n.Rate), Lag: n.Lag, State: n.State, DelayS: n.Delay, Trouble: ofTotal(n.Trouble, n.Pairs), WorstTopic: n.WorstTopic, GroupState: n.GroupState}
+		g := flowGroupOut{Name: n.Name, Kind: n.Kind, Rate: floorRate(n.Rate, n.RatePartial), RatePartial: n.RatePartial, BytesRate: wholeBytes(n.BytesRate, n.BytesPartial), Bad: n.Bad, Stopped: n.Stopped, MembersUnknown: n.MembersUnknown, People: top(n.People, limit), Lag: n.Lag, State: n.State, DelayS: n.Delay, Delay: x.inWords(n.Delay), Trouble: ofTotal(n.Trouble, n.Pairs), WorstTopic: n.WorstTopic, GroupState: n.GroupState}
+		g.BytesPartial = g.BytesRate != nil && n.BytesPartial
+		if n.Kind == diag.NodeGroup && !n.MembersUnknown {
+			count := n.Members
+			g.Members = &count
+		}
+		if curves {
+			if g.Behind = behindOfCurve(f.BehindSeries[n.ID], "last hour, highest of each slot of 5 minutes"); g.Behind != nil {
+				g.Behind.LastAt = x.date(f.SeriesFrom + int64(float64(g.Behind.cell)*f.SeriesStep))
+			}
+		}
 		g.CatchUp = flowCatchUp(x, n.CatchUp, readingAt(f.At, f.Live, 0))
 		if oneGroup && n.Kind == diag.NodeGroup {
 			for _, b := range f.Brokers {
@@ -306,7 +585,7 @@ func flowTool(x *exec, a args) (any, error) {
 			}
 		}
 		if u, ok := f.Upstream[n.ID]; ok {
-			up := &flowUpgroup{Read: u.Read, Usual: u.Usual, Note: "coincides with the lag, does not explain it; means of the last hour against the median of the same hour of the 7 days before"}
+			up := &flowUpgroup{Read: u.Read, Usual: u.Usual, Note: "coincides with the lag, does not explain it; means of the last hour against the median of the same hour of the days of the same kind of the 14 days before (the 7 days before when they are too few)"}
 			if u.IsSlow {
 				s := round2(u.Slow)
 				up.SlowShare = &s
@@ -324,6 +603,34 @@ func flowTool(x *exec, a args) (any, error) {
 	}
 	res["topics"], res["groups"] = topics, groups
 	res["topics_total"], res["groups_total"] = f.TopicsTotal, f.GroupsTotal
+	if f.Live && !compare {
+		res["producers_total"] = f.ProducersTotal
+		if slices.ContainsFunc(f.Producers, func(n diag.FlowNode) bool { return n.Uncounted }) {
+			res["producers_partial"] = true
+		}
+	}
+	if f.Reads != nil {
+		// The words of the screen, not the levels of the code: a small model says « 3 bad » of what it reads as bad.
+		reads := map[string]any{"total": f.Reads.Total, "late": f.Reads.Late, "very_late": f.Reads.Bad}
+		if f.Reads.Unjudged > 0 {
+			reads["unjudged"] = f.Reads.Unjudged
+		}
+		res["reads"] = reads
+	}
+	if f.Whole != nil {
+		res["whole"] = f.Whole
+	}
+	if f.StoppedGroups > 0 {
+		res["stopped_groups"] = f.StoppedGroups
+	}
+	if f.NoReaderUnknown {
+		res["no_reader_unknown"] = true
+	}
+	if brokers {
+		if f.BrokerMedian != nil {
+			res["broker_median"] = round(*f.BrokerMedian)
+		}
+	}
 	if replication {
 		res["replication_links"] = replicaLinksOut(f.Links, limit)
 		res["replication_basis"] = "deduced from the placement collected and the rate of the topics (a follower copies at the rate of its partition); not measured"
@@ -354,7 +661,15 @@ func flowTool(x *exec, a args) (any, error) {
 		}
 		res["compare"] = out
 	}
+	if paths {
+		res["chains"] = chainsOut(f.Paths, f.Topics, f.Brokers, f.Groups)
+		res["couples"] = couplesOut(x, f.Pairs, f.Topics, f.Groups, limit)
+	}
 	res["link"] = x.link("/c/"+esc(id)+"/flow", screen)
+	// Last: what room is left for the brokers is what the rest of the answer does not take.
+	if brokers {
+		brokerLoadInto(res, f.BrokerLoad, limit)
+	}
 	return res, nil
 }
 
@@ -362,6 +677,7 @@ func flowTool(x *exec, a args) (any, error) {
 type seriesCells struct {
 	Cells []*float64 `json:"cells"`
 	Na    string     `json:"na"`
+	Topic string     `json:"topic"`
 }
 
 // last is the last measure of the curve, nil when it has none.
@@ -418,4 +734,16 @@ func changesOut(list []diag.FlowChange, limit int) []map[string]any {
 		out = append(out, m)
 	}
 	return out
+}
+
+// inWords writes a delay in seconds as a reader says it, in the language of the answer (j for the days in French);
+// nothing when it is not known.
+func (x *exec) inWords(s *float64) string {
+	if s == nil {
+		return ""
+	}
+	if x.env.AnswerLang == "fr" {
+		return durationDays(*s, "j")
+	}
+	return duration(*s)
 }

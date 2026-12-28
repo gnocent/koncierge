@@ -246,6 +246,8 @@ func TestAlertDiagnosisFromTheProblem(t *testing.T) {
 		// The group has left since the problem was read: the problem's own figures.
 		{"group gone", diag.Issue{ID: "stopped_with_lag", Kind: diag.KindStoppedWithLag, Total: 1, Counts: diag.Counts{Lag: 12}, Items: []diag.Item{{Name: "ghost", Value: 12}}},
 			"Group ghost stopped with 12 messages waiting.", map[string]string{"Groups": "ghost", "Total lag": "12"}},
+		{"late gone", diag.Issue{ID: "group_late", Kind: diag.KindGroupLate, Total: 1, Counts: diag.Counts{Lag: 12}, Items: []diag.Item{{Name: "ghost", Value: 12}}},
+			"Group ghost is late: the oldest unread message is more than 5 minutes old; messages waiting: 12.", map[string]string{"Groups": "ghost", "Total lag": "12"}},
 	} {
 		d, err := dg.Diagnose(ctx, "prod", tc.iss)
 		if err != nil {

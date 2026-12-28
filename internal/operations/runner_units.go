@@ -73,7 +73,11 @@ func (r *Runner) capture(ctx context.Context, now int64, in diag.Input, ok bool)
 	for len(st.Samples) > 0 && in.Topology.At-st.Samples[0].At > sampleWindow {
 		st.Samples = st.Samples[1:]
 	}
-	st.Advice = Advise(AdviseInput{In: in, Defs: defs, Units: next, Parallel: st.Op.Parallel, Samples: st.Samples, Now: now, EveryMs: r.d.EveryMs})
+	every := r.d.EveryMs
+	if r.d.Interval != nil {
+		every = r.d.Interval()
+	}
+	st.Advice = Advise(AdviseInput{In: in, Defs: defs, Units: next, Parallel: st.Op.Parallel, Samples: st.Samples, Now: now, EveryMs: every})
 	return nil
 }
 

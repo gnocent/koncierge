@@ -28,10 +28,10 @@ export async function clusterRates(cluster: string, at?: number, signal?: AbortS
   let bytes: number | undefined;
   let bytesPartial = false;
   for (const f of items) {
-    produced += f.rate;
+    produced += f.rate ?? 0;
     read += f.read;
     if (f.bytes_rate !== undefined) bytes = (bytes ?? 0) + f.bytes_rate;
-    if (f.bytes_partial || (f.rate > 0 && f.bytes_rate === undefined)) bytesPartial = true;
+    if (f.bytes_partial || ((f.rate ?? 0) > 0 && f.bytes_rate === undefined)) bytesPartial = true;
   }
   return { produced, read, bytes, bytesPartial, partial: page.total > items.length, total: page.total };
 }

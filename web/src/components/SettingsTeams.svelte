@@ -5,7 +5,9 @@
   import FormList from './form/FormList.svelte';
   import FormRules from './form/FormRules.svelte';
   import SettingsFormPane from './SettingsFormPane.svelte';
+  import Teams from '../pages/settings/Teams.svelte';
   import { t } from '../lib/i18n';
+  import { router } from '../lib/router.svelte';
   import type { SettingsSection } from '../lib/settings';
   import { formOf } from '../lib/settingsForm.svelte';
 
@@ -63,6 +65,13 @@
 
   const form = formOf('teams', { known: ['[].name', '[].topics', '[].groups', '[].principals', '[].webhook.url', '[].mail.to'], empty: () => [], validate });
 
+  const readOnly = $derived(info.read_only || locked);
+  const open = () => router.set({ edit: '1' });
+  function add() {
+    form.insert('', { name: '' });
+    open();
+  }
+
   const one = (list?: string[]) => (list?.length ? list.join(', ') : '—');
   const summary = (item: unknown) => {
     const tm = item as Team;
@@ -71,7 +80,11 @@
 </script>
 
 <SettingsFormPane {form} {info} {locked} {onchange} {onlost} {onsee}>
+  {#snippet drawing()}
+    <Teams teams={form.list('')} {readOnly} onedit={open} onadd={add} />
+  {/snippet}
   {#snippet fields()}
+    <button type="button" class="back" onclick={() => router.set({ edit: null })} data-testid="settings-draw-back">{t('settingsLimits.limits.draw')}</button>
     <FormRules
       {form}
       title={(item, i) => (item as Team).name || t('settings.form.teams.new', { n: i + 1 })}
@@ -97,6 +110,9 @@
 </SettingsFormPane>
 
 <style>
+  .back {
+    justify-self: start;
+  }
   .two {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));

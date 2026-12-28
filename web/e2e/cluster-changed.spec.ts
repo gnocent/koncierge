@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { issue, login } from './helpers';
 import { topicAct } from './donnees-helpers';
+import { problems } from './physique-helpers';
 
 // The address of a cluster that comes to answer for another Kafka cluster (v18, step B3b;
 // the refusal at execution). `swapped` is `small`
@@ -39,20 +40,24 @@ test('the home says that the address answers for another cluster, with the two i
   expect(ids.expected).not.toBe(ids.received);
 
   await page.goto('/c/swapped');
+  await problems(page, 'cluster_changed');
   const card = issue(page, 'cluster_changed');
   await expect(card).toHaveCount(1, { timeout: 90_000 });
   await expect(card).toContainText('L’adresse répond pour un autre cluster');
-  await expect(card).toContainText(`attendu ${ids.expected}`);
-  await expect(card).toContainText(`reçu ${ids.received}`);
-  // Since when, as a time of day: no reading is kept while the problem lasts, an age would stay at "0 s".
-  await expect(card).toContainText(/depuis \d{2}:\d{2}/);
-  await expect(card).not.toContainText('depuis 0 s');
-  await expect(page.getByTestId('verdict')).toHaveAttribute('data-tone', 'severe');
+  const verdict = page.getByTestId('summary-band-verdict');
+  await expect(verdict).toHaveAttribute('data-niveau', 'bad');
+  await expect(verdict).toContainText('L’adresse répond pour un autre cluster');
+  // What it means for the history and the actions is in the bubble of the line.
+  await expect(card).toHaveAttribute('aria-description', /L’historique n’est plus écrit et les actions sont refusées.*bootstrap/);
 
-  // Opened, it says what it means for the history and the actions.
+  // Taken, the line says its figures under it.
   await card.click();
-  await expect(page.locator('.detail .help')).toContainText('L’historique n’est plus écrit et les actions sont refusées');
-  await expect(page.locator('.detail .help')).toContainText('bootstrap');
+  const panel = page.getByTestId('issues-panel');
+  await expect(panel).toContainText(`attendu ${ids.expected}`);
+  await expect(panel).toContainText(`reçu ${ids.received}`);
+  // Since when, as a time of day: no reading is kept while the problem lasts, an age would stay at "0 s".
+  await expect(panel).toContainText(/depuis \d{2}:\d{2}/);
+  await expect(panel).not.toContainText('depuis 0 s');
 });
 
 test('a preview of an action is refused with the ids, and no button runs anything', async ({ page }) => {

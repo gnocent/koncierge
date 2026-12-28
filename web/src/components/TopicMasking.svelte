@@ -4,6 +4,7 @@
   // edits them.
   import type { TopicMasking } from '../lib/api';
   import { t, tn, type Key } from '../lib/i18n';
+  import { router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { tip } from '../lib/tip';
   import ViewSwitch from './frame/ViewSwitch.svelte';
@@ -13,10 +14,10 @@
   const user = $derived(session.info?.user ?? '');
 
   // The cards, a field each, are the way in; the table of the rules (v33) is the last view.
-  let shape = $state<'cards' | 'table'>('cards');
+  const shape = $derived(router.query.get('as') === 'table' ? 'table' : 'cards');
   const shapes = $derived([
     { id: 'cards', titre: t('donnees.masking.view.cards'), picto: 'shield' as const, testid: 'masking-view-cards' },
-    { id: 'table', titre: t('donnees.masking.view.table'), picto: 'configuration' as const, testid: 'masking-view-table' },
+    { id: 'table', titre: t('donnees.masking.view.table'), picto: 'table' as const, testid: 'masking-view-table' },
   ]);
   // One card per field: the rules that aim at it, each with its method, its category and its topic pattern.
   const fields = $derived.by(() => {
@@ -37,7 +38,7 @@
       <p class="muted small">{t('masking.emptyHelp')}</p>
     </div>
   {:else}
-    <div class="bar"><ViewSwitch items={shapes} valeur={shape} onchange={(id) => (shape = id === 'table' ? 'table' : 'cards')} /></div>
+    <div class="bar"><ViewSwitch items={shapes} valeur={shape} onchange={(id) => router.set({ as: id === 'table' ? 'table' : null })} /></div>
     {#if shape === 'cards'}
       <ul class="cards" data-testid="masking-cards">
         {#each fields as [field, rules] (field)}

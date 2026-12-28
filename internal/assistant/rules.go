@@ -332,9 +332,9 @@ func ruleHeadline(iss diag.Issue) string {
 func ruleHeadlineFR(iss diag.Issue) string {
 	r := ruleOfIssue(iss)
 	one, many := ruleObjects(r)
-	obj := fmt.Sprintf("%s %s", frInt(iss.Total), map[string]string{"brokers": "brokers", "hosts": "hôtes", "groups": "groupes", "topics": "topics"}[many])
+	obj := fmt.Sprintf("%s %s", frInt(iss.Total), map[string]string{"brokers": "brokers", "hosts": "machines", "groups": "consumer groups", "topics": "topics"}[many])
 	if iss.Total == 1 && len(iss.Items) == 1 {
-		obj = map[string]string{"broker": "broker", "host": "hôte", "group": "groupe", "topic": "topic"}[one] + " " + iss.Items[0].Name
+		obj = map[string]string{"broker": "broker", "host": "machine", "group": "consumer group", "topic": "topic"}[one] + " " + iss.Items[0].Name
 	}
 	return fmt.Sprintf("La règle %s est franchie : %s (%s).", iss.Subject, conditionIn(r, true), obj)
 }
@@ -358,6 +358,14 @@ func (d *diagnosing) ruleFacts(iss diag.Issue, home string) {
 			value = ruleValue(*it.Reading, r.Unit, d.fr)
 			if r.Vs != "" && it.Ref != nil {
 				value = relativeReading(r, *it.Reading, *it.Ref, d.fr)
+			}
+		}
+		if it.Unmeasured {
+			// The last value, said as such: the object is still in the problem, nothing measures it now.
+			value += d.say(", no longer measured", ", plus mesuré")
+			if it.MeasuredAt > 0 {
+				at := time.UnixMilli(it.MeasuredAt).UTC().Format("2006-01-02 15:04 MST")
+				value += d.say(" since "+at, " depuis "+at)
 			}
 		}
 		if r != nil && it.Added != nil {

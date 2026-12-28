@@ -18,7 +18,8 @@ func approvalTools() []*Tool {
 		Name: "approvals",
 		Description: "The requests of approval of a cluster: the gestures that an operator asked and that wait for a second person (the cluster asks for it for their family), then what became of them. " +
 			"Without request: the requests in a state (pending by default, or running, executed, failed, refused, withdrawn, expired, all), the newest first, with their author, their target, whether they are destructive, their reason, " +
-			"their dates and, for each state, the number of requests of the cluster (counts). With request (its number, from the list): that request with the preview kept when it was asked " +
+			"their dates, why the caller does not decide them (cannot: own, or target_role with cannot_cluster), a short summary of what each does (summary), " +
+			"for each state the number of requests of the cluster (counts) and, when some were decided, the figures of the last 7 days (stats: decided, median_ms from the asking to the decision, failed). With request (its number, from the list): that request with the preview kept when it was asked " +
 			"(the plan as it was then), its result or the reason of the refusal. The preview of now is not worked out and the cluster is not asked: the gesture, as the cluster allows it today, is told by the screen at the moment of the decision. " +
 			"Reading only: approving, refusing and withdrawing are clicks of a person. Operators of the cluster only.",
 		Params: object(nil, map[string]any{

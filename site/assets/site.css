@@ -1,6 +1,3 @@
-@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:400;font-display:swap;src:url(polices/ibm-plex-sans-latin-400-normal.woff2) format('woff2')}
-@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:600;font-display:swap;src:url(polices/ibm-plex-sans-latin-600-normal.woff2) format('woff2')}
-@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:700;font-display:swap;src:url(polices/ibm-plex-sans-latin-700-normal.woff2) format('woff2')}
 @font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:500;font-display:swap;src:url(polices/jetbrains-mono-latin-500-normal.woff2) format('woff2')}
 @font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:700;font-display:swap;src:url(polices/jetbrains-mono-latin-700-normal.woff2) format('woff2')}
 @font-face{font-family:'Bai Jamjuree';font-style:normal;font-weight:400;font-display:swap;src:url(polices/bai-jamjuree-latin-400-normal.woff2) format('woff2')}
@@ -10,8 +7,8 @@
 :root{--bg:#f3f5fa;--surface:#fff;--ink:#131a2b;--muted:#5b6478;--line:#d9deea;--accent:#4655d4;--accent2:#0ea5c6;
   --ok:#2e9468;--warn:#d98a12;--bad:#d43b3b;--idle:#8b95b5;
   --font:'Bai Jamjuree',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
-  /* the drawings keep the product's own face */
-  --font-dessin:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
+  /* the drawings are in the product's own face, the one of the site */
+  --font-dessin:var(--font);
   --mono:'JetBrains Mono',ui-monospace,Consolas,monospace}
 *{box-sizing:border-box}
 html{background:var(--bg);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
@@ -51,15 +48,7 @@ html.statique .dots,html.statique .count,html.statique .bar{display:none}
 .txt h2{font-size:58px;line-height:1;font-weight:700;letter-spacing:-.035em;margin-bottom:22px}
 .txt p{font-size:19px;line-height:1.5;color:var(--muted);margin-bottom:14px}
 .txt p b{color:var(--ink)}
-.legend{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px;color:var(--muted)}
-.legend i{display:inline-block;width:22px;height:8px;border-radius:4px;margin-right:6px;vertical-align:middle}
 .num{font-size:440px;line-height:.8;font-weight:700;letter-spacing:-.06em;color:transparent;-webkit-text-stroke:2px rgb(70 85 212 / 16%);user-select:none;pointer-events:none}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:0 20px 50px rgb(19 26 43 / 12%)}
-.card .k{font:700 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--bad);margin-bottom:8px}
-.card .big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1.05}
-.card .sub{font-size:15px;color:var(--muted);margin-top:6px;line-height:1.4}
-.card.two{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
-.card.two .k{grid-column:1/-1}
 /* ---------- discussion ---------- */
 .chat{font-family:var(--font-dessin);background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:18px;box-shadow:0 24px 60px rgb(19 26 43 / 14%)}
 .chat header{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;margin-bottom:14px}
@@ -67,7 +56,7 @@ html.statique .dots,html.statique .count,html.statique .bar{display:none}
 .bub{border-radius:16px;padding:12px 14px;font-size:15px;line-height:1.45;margin-bottom:10px;max-width:92%}
 .bub.q{background:var(--accent);color:#fff;margin-left:auto;border-bottom-right-radius:4px}
 .bub.a{background:#eef1f7;border-bottom-left-radius:4px}
-.bub.a b{font-family:var(--mono);font-size:14px}
+.bub.a b{font-weight:600}
 .note{font-size:12px;color:var(--warn);border-top:1px dashed var(--line);padding-top:10px;margin-top:6px}
 /* ---------- dernière scène ---------- */
 .h1b{font-size:104px;line-height:.95;font-weight:700;letter-spacing:-.045em}
@@ -116,33 +105,89 @@ html.statique svg.viz{width:100%;height:auto}
 html.statique .lead{font-size:24px}
 @media (prefers-reduced-motion:reduce){.lane,.pulse,.hint svg{animation:none}}
 
+html.theatre #s0{z-index:2}
+html.theatre .txt h2{font-size:56px;white-space:nowrap}
 /* ==================================================
-   scène flux
+   les écrans du produit
    ================================================== */
-#flux .colh{font:700 13px var(--font-dessin);letter-spacing:0;text-transform:none}
-#flux .lab.m{fill:var(--muted);font-size:12px}
-#flux .lab.lag{font-weight:700}
-#flux .lab.lag.bad{fill:var(--bad)}
-html.statique #flux.nar .colh{font-size:11px}
-html.statique #flux.nar .lab{font-size:11px;stroke-width:3px}
-html.statique #flux.nar .lab.m{font-size:10px}
-#flux .pill{fill:#fff;fill-opacity:.82}
-#flux .pill~.lab{stroke:none}
-.legend i.dash{background:repeating-linear-gradient(90deg,var(--idle) 0 4px,transparent 4px 8px)}
-
-/* ==================================================
-   scène infrastructure
-   ================================================== */
-
-/* ==================================================
-   scène vues
-   ================================================== */
+.ecran text{white-space:pre}
+.ecran [data-a]{animation:file 1s linear infinite}
+@keyframes file{to{stroke-dashoffset:-16}}
+/* a window of the product, and who acts in it (film.js) */
+.fen{position:relative;overflow:hidden;aspect-ratio:1.6;background:#f5f6fb;border-radius:16px;box-shadow:0 0 0 1px var(--line),0 34px 80px rgb(19 26 43 / 26%)}
+.fen.papier{aspect-ratio:1104/574;background:#fff}
+.toile{position:absolute;inset:0;transform-origin:0 0}
+.plan{position:absolute;inset:0;width:100%;height:100%;visibility:hidden}
+.plan.vu{visibility:visible}
+.plan:not(.vu) [data-a]{animation:none}
+/* the words keep their spacing at any scale */
+.fen text,#page text{text-rendering:geometricPrecision}
+.souris{position:absolute;left:-3px;top:-3px;z-index:3;opacity:0;pointer-events:none}
+.souris svg{display:block;width:34px;height:40px;fill:#fff;stroke:var(--ink);stroke-width:1.8;stroke-linejoin:round;filter:drop-shadow(0 3px 5px rgb(19 26 43 / 45%));transform-origin:0 0;transition:transform .12s}
+.souris.presse svg{transform:scale(.82)}
+.souris i{position:absolute;left:-29px;top:-29px;width:64px;height:64px;border-radius:50%;border:4px solid var(--accent);opacity:0}
+.anneau{position:absolute;z-index:2;opacity:0;pointer-events:none;border-radius:12px;border:3px solid var(--accent);box-shadow:0 0 0 5px rgb(70 85 212 / 20%)}
+/* behind the opening title the window is its drawing alone, without its words */
+.fen.fantome{background:none;box-shadow:none;overflow:visible}
+.fen.fantome .plan :is(rect,path,text,use,circle,line,polygon){visibility:hidden}
+.fen.fantome .plan.vu [data-dessin] :is(rect,path){visibility:visible}
+.fen.fantome :is(.souris,.anneau){display:none}
+/* the lines of the text follow the film; a click on one of them goes there */
+.pas{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.pas li{position:relative;padding:12px 14px 14px 22px;border-radius:0 12px 12px 0;cursor:pointer;opacity:.62;transition:opacity .3s,background-color .3s}
+.pas li::before,.pas li::after{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:2px;background:rgb(70 85 212 / 18%)}
+.pas li::after{background:var(--accent);transform-origin:50% 0;transform:scaleY(0)}
+.pas li.on{opacity:1;background:rgb(255 255 255 / 78%)}
+.pas li.on::after{transform:scaleY(var(--p,0))}
+.pas li:hover{opacity:1}
+.pas b{display:block;font-size:23px;line-height:1.25;letter-spacing:-.01em}
+.pas span{display:block;margin-top:3px;font-size:18px;line-height:1.35;color:var(--muted)}
+/* the screen that explains itself */
+#appli{position:relative}
+#page{border-radius:16px;background:#f5f6fb;overflow:hidden;box-shadow:0 34px 80px rgb(19 26 43 / 26%)}
+.voile{fill:rgb(10 14 26 / 56%)}
+.cadre{fill:none;stroke:var(--accent);stroke-width:3}
+#page .souris{fill:#fff;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round;filter:drop-shadow(0 3px 5px rgb(19 26 43 / 40%))}
+.bulle{position:absolute;width:350px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;box-shadow:0 20px 50px rgb(19 26 43 / 34%);font-size:16px;line-height:1.4}
+.bulle header{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.bulle h3{margin:0;flex:1;font-size:19px;font-weight:700;letter-spacing:-.01em}
+.bulle small{color:var(--muted);font-size:13px}
+.bulle ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.bulle li{display:flex;gap:9px;padding:3px 6px;margin:0 -6px;border-radius:8px}
+.bulle li svg{width:18px;height:18px;flex:none;margin-top:2px}
+.bulle li.lue{background:#e6e9fb}
+.bulle footer{display:flex;align-items:center;justify-content:space-between;margin-top:12px}
+.bulle .nav{border:1px solid var(--line);border-radius:9px;padding:5px 13px;font-size:15px}
+.bulle .nav.primaire{background:var(--accent);border-color:var(--accent);color:#fff}
+.bulle .pts{display:flex;gap:6px}.bulle .pts i{width:8px;height:8px;border-radius:50%;background:#d5d9e6}.bulle .pts i.on{background:var(--accent)}
+/* the voice: five bars that move while it reads */
+.onde{display:inline-flex;align-items:center;gap:2.5px;height:18px}
+.onde i{width:3px;height:100%;border-radius:2px;background:var(--accent);transform:scaleY(.3);animation:onde .9s ease-in-out infinite alternate}
+.onde i:nth-child(2){animation-delay:-.5s}.onde i:nth-child(3){animation-delay:-.2s}.onde i:nth-child(4){animation-delay:-.75s}.onde i:nth-child(5){animation-delay:-.35s}
+@keyframes onde{to{transform:scaleY(1)}}
+@media (prefers-reduced-motion:reduce){.ecran [data-a],.onde i{animation:none}}
+/* narrow screens: a drawing keeps the size of its words, and slides under the finger, as in the product */
+html.statique .defile{overflow-x:auto;overscroll-behavior-x:contain}
+/* a phone: the film takes the width of the screen, taller than on a desktop */
+html.statique .scene>.fen{margin:0 -22px 22px;border-radius:0;aspect-ratio:1.15}
+html.statique .scene>.fen.papier{aspect-ratio:1.5}
+html.statique .scene:has(>.fen){display:flex;flex-direction:column}
+html.statique .scene:has(>.fen)>.txt{display:contents}
+html.statique .scene:has(>.fen) .pas{order:2;margin-bottom:10px}
+@media (max-width:899px){.souris svg{width:26px;height:31px}}
+html.statique .pas li{cursor:auto;opacity:1;padding:8px 10px 10px 18px}
+html.statique .pas .fen{margin-top:12px;border-radius:10px}
+@media (max-width:899px){html.statique .defile svg.viz{width:880px;max-width:none}html.statique #appli .defile{margin:0 -22px;overflow:hidden}html.statique #appli svg.viz{width:100%;aspect-ratio:1;border-radius:0}html.statique .bulle{position:static;width:auto;margin-top:14px;min-height:226px;display:flex;flex-direction:column}html.statique .bulle footer{margin-top:auto}}
 
 /* ==================================================
    scène assistant
    ================================================== */
-.chat header i{width:auto;height:auto;background:none;border-radius:0;color:#b8860b;font-style:normal}
-.chat header{background:#fff7d6;margin:-18px -18px 14px;padding:12px 18px;border-radius:22px 22px 0 0;border-bottom:1px solid #f0e2a0}
+.chat header>i{width:auto;height:auto;background:none;border-radius:0;color:var(--accent);font-style:normal}
+.chat header{margin:-18px -18px 14px;padding:12px 18px;border-bottom:1px solid var(--line)}
+.chat header .onde{margin-left:auto}
+.chat .onde i{width:3px;height:100%;border-radius:2px;background:var(--accent)}
+.chat .lien{background:#e6e9fb;border:1px solid #c3caf3;border-radius:9px;color:var(--accent);padding:0 6px;font-weight:600;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.chat .bub.a small{display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
 .chat .bub.a{max-width:100%;font-size:13px;line-height:1.4;padding:10px 12px}
 .chat .bub.a p{margin:0 0 8px}
 .chat .tw{overflow-x:auto;margin-bottom:6px}
@@ -151,7 +196,7 @@ html.statique #flux.nar .lab.m{font-size:10px}
 .chat tr>:first-child{border-left-width:1px}.chat thead th{border-top-width:1px}
 .chat th,.chat td{border:solid var(--line);border-width:0 1px 1px 0;padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .chat th{background:#e4e9f4;font-weight:700}
-.chat th:nth-child(1){width:27%}.chat th:nth-child(2){width:19%}
+.chat th:nth-child(1){width:28%}.chat th:nth-child(2){width:21%}
 .chat .more{color:var(--muted,#6b7390);margin:0 0 8px;letter-spacing:.2em}
 .chat .tools{display:flex;flex-wrap:wrap;gap:4px}
 .chat .tools code{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:10px;padding:1px 8px;background:#fff}
@@ -161,22 +206,17 @@ html.statique .chat table{min-width:360px}
 .lead .k{color:var(--ink);font-weight:700}
 .lead svg{width:40px;height:40px;vertical-align:-6px;margin-right:12px}
 #s0 .lead{font-size:40px}
-.txt p.big{font-size:23px;line-height:1.4;margin:20px 0 26px}
-html.theatre #s4 .txt h2{margin-bottom:60px}
-html.theatre #s4 .txt p{font-size:24px;line-height:1.8;margin-bottom:56px}
+html.theatre #s5 .txt h2{margin-bottom:60px}
+html.theatre #s5 .txt p{font-size:24px;line-height:1.8;margin-bottom:56px}
 .h1b small{display:block;font-size:.5em;line-height:1.1;letter-spacing:-.03em;margin-top:8px}
-#s5 .lead{font-size:28px;line-height:1.4}
+#s6 .lead{font-size:28px;line-height:1.4}
 .brand{display:flex;align-items:center;justify-content:center;gap:.2em;font-size:100px;line-height:1;font-weight:700;letter-spacing:-.03em;color:var(--ink);white-space:nowrap}
 .brand svg{width:.92em;height:.92em;flex:none}
 .brand{-webkit-text-stroke:.012em #fff;paint-order:stroke fill;stroke-linejoin:round;filter:drop-shadow(0 5px 9px rgb(19 26 43 / 14%))}
 html.statique .brand{font-size:54px;margin-top:26px}
 html.statique .lead svg{width:30px;height:30px;vertical-align:-4px}
 html.statique #s0 .lead{font-size:28px}
-html.statique #s5 .lead{font-size:22px}
-/* the infrastructure title is one long word: a wider column and a slightly smaller size keep it on two lines in the new face */
-html.theatre #s2 .txt{width:440px}
-html.theatre #s2 .txt h2{font-size:50px}
-html.theatre #s2 .txt p{max-width:390px}
+html.statique #s6 .lead{font-size:22px}
 /* a light sweeps the letters of the large mark every few seconds (theatre only: the static page keeps plain ink) */
 html.theatre .brand{background:linear-gradient(100deg,var(--ink) 0 43%,#6875e0 47%,#c3caff 50%,#6875e0 53%,var(--ink) 57% 100%) 100% 0/250% 100% no-repeat;
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:balaie 5.5s linear infinite;padding:.15em .05em .22em;margin:-.15em 0 0 -.05em}

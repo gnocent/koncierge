@@ -46,6 +46,7 @@ var aroundBudget = 5 * time.Second
 // aroundHistory is what the work reads of the history of a cluster (store.History): never the cluster itself.
 type aroundHistory interface {
 	EventTally(ctx context.Context, from, to, until int64, bySubject []string) (store.EventTally, error)
+	RebalanceCounts(ctx context.Context, from, to int64) (map[string]int, bool, error)
 	Events(ctx context.Context, from, to int64, types []string, limit int, before *store.EventCursor) ([]store.Event, *store.EventCursor, error)
 }
 
@@ -108,12 +109,18 @@ func readAround(ctx context.Context, src aroundSources, brokers []int32, from, t
 func gatherAround(ctx context.Context, src aroundSources, brokers []int32, from, to, until int64, paced time.Duration) (operations.AroundInput, error) {
 	h := src.History
 	in := operations.AroundInput{Brokers: brokers, Margin: aroundMargin(paced)}
-	tally, err := h.EventTally(ctx, from, to, max(until, to), []string{"group_rebalanced"})
+	tally, err := h.EventTally(ctx, from, to, max(until, to), nil)
 	if err != nil {
 		return in, err
 	}
 	in.Counts = tally.ByType
-	in.Rebalanced = rebalancedOf(tally.BySubject["group_rebalanced"])
+	// The rebalances are counted by the one rule of the product (store.CountsAsRebalance), not by their number of events.
+	byGroup, _, err := h.RebalanceCounts(ctx, from, to)
+	if err != nil {
+		return in, err
+	}
+	in.Rebalanced = rebalancedOf(byGroup)
+	in.Counts["group_rebalanced"] = in.Rebalanced.Times
 	types := []string{"broker_left", "broker_joined", "broker_restarted", "broker_log_dirs_changed", "collection_gap", "capture_failed"}
 	evs, whole, err := readPages(ctx, h, from, max(until, to), types)
 	if err != nil {
@@ -186,6 +193,12 @@ func authorsOf(ctx context.Context, src aroundSources, in *operations.AroundInpu
 			return nil, err
 		}
 	}
+	jobs := map[string]store.MoveJob{}
+	if src.Jobs != nil {
+		if jobs, err = MatchMoveJobs(ctx, src.Jobs, changes, func(string) time.Duration { return paced }); err != nil {
+			return nil, err
+		}
+	}
 	out := map[string]operations.Authorship{}
 	for _, c := range changes {
 		a := out[c.Type]
@@ -197,7 +210,9 @@ func authorsOf(ctx context.Context, src aroundSources, in *operations.AroundInpu
 		if d.Actor != "" && !slices.Contains(a.Actors, d.Actor) {
 			a.Actors = append(a.Actors, d.Actor) // what the event says of itself, as Events gives it to a reader
 		}
+		_, moved := jobs[c.ID] // the throttle of a job of Koncierge: neither outside nor unknown
 		switch id, ok := tied[c.ID]; {
+		case moved:
 		case ok:
 			if !slices.Contains(a.Via, id) {
 				a.Via = append(a.Via, id)

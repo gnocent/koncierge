@@ -1,32 +1,34 @@
 # Voyager dans le temps
 
-Cette page répond à : comment regarder le cluster tel qu'il était, et comparer deux moments ?
+Comment regarder le cluster tel qu'il était, et comparer deux moments ?
 
-## La barre du temps
+## La frise du temps
 
-Au bas de chaque écran de cluster, la barre du temps montre une fenêtre de 1 heure à 15 jours. Chaque tranche prend la couleur
-de la pire santé du cluster vue pendant cette tranche ; de petites barres comptent les événements (rouges quand certains sont
-graves) ; une tranche vide n'a pas d'historique, une tranche hachurée est un trou. On la déplie ou la replie avec sa bascule.
+Au bas de chaque écran de cluster, une pastille dit la date affichée et la fenêtre (**Maintenant** · 24 h), à côté d'une
+petite bande de santé. Un clic déplie la frise, Échap la replie. Chaque tranche prend la couleur de la pire santé du cluster
+vue pendant cette tranche ; de petites barres comptent les événements (rouges quand certains sont graves) ; une tranche vide
+n'a pas d'historique, une tranche hachurée n'a pas pu être lue.
 
-- Glissez, ou cliquez, pour choisir la date : « État affiché : » donne la date en vigueur.
-- Choisissez la fenêtre (1h, 6h, 24h, 7j, 15j) ; elle règle aussi les colonnes des cartes de chaleur et des courbes.
-- La lecture rejoue vite les 30 minutes avant la date, ou autour d'un problème choisi ; pause, reprise, arrêt.
+- Glisse, ou clique, pour choisir la date : **État affiché :** donne la date en vigueur. **Maintenant** revient au direct.
+- Choisis la fenêtre (1 h, 6 h, 24 h, 7 j, 15 j), ou saisis une date.
+- **Lire** rejoue vite les 30 minutes avant la date, ou les 15 minutes de part et d'autre d'un problème choisi.
 - Un rail liste les annotations et les changements déclarés de la période.
 
 ## La date dans l'adresse
 
-La date est dans l'adresse (`at=`) avec la fenêtre (`win=`) : copiez le lien et un collègue voit le même moment. Les liens
+La date est dans l'adresse (`at=`) avec la fenêtre (`win=`) : copie le lien et un collègue voit le même moment. Les liens
 entre écrans la gardent.
+
+## Comparer
+
+**Comparer à**, au pied, dit à quoi les courbes à l'écran sont comparées. Sur un écran lu en entier face à une date plus
+ancienne, il propose une heure, un jour, une semaine avant, ou **Autre date**.
+[Comparer deux dates](physical/compare.md) met « Avant » et « Après » côte à côte.
 
 ## Écrans qui ignorent la date
 
-Alertes, Rejeux, Approbations, Réassignations et Messages lisent le présent ; le Journal liste toutes les actions ; Comparer a
-ses deux dates propres. Sécurité est toujours lue maintenant. La barre le dit.
-
-## Comparer deux dates
-
-[Comparer deux dates](physical/compare.md) met « Avant » et « Après » côte à côte (préréglages : il y a une heure, la veille,
-maintenant, ou une date libre) : brokers partis, réplicas déplacés, leaders changés, partitions et groupes changés.
+Alertes (sauf l'Historique), Journal en Tableau, Comparer deux dates (qui a les siennes), Réassignations, Rejeux,
+Messages, Approbations, Ménage, Contrôles, Sécurité et Schémas. La frise est alors grisée et dit pourquoi.
 
 ## Voir aussi
 

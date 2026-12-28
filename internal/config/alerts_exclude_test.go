@@ -13,7 +13,7 @@ func TestAlertsExcludeByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"no_reader", "disk_imbalance", "collection_partial", "leaders_not_preferred", "leadership_away", "members_unbalanced", "eager_rebalances"} {
+	for _, kind := range []string{"no_reader", "disk_imbalance", "collection_partial", "leaders_not_preferred", "leadership_away", "members_unbalanced", "eager_rebalances", "group_late"} {
 		if !slices.Contains(cfg.Alerts.Exclude, kind) {
 			t.Errorf("%s is notified by default: %v", kind, cfg.Alerts.Exclude)
 		}

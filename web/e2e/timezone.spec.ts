@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
 import { prefs, timeline } from './frame-helpers';
 import { topicAct } from './donnees-helpers';
+import { chooseHow, openPiece } from './messages-ask';
 
 // The zone of the hours (v29, S0 step 10, TRV-4): the clock of the browser, or UTC, chosen in the header, kept in the browser.
 // The browser is in Paris: 15 January 2026 at 12:00 UTC is 13:00 on its clock (UTC+01:00).
@@ -144,12 +145,15 @@ for (const zone of ['local', 'utc'] as const) {
 
     // The reading of messages from a date: the address and the request of the API carry the instant.
     await page.goto('/c/banc/t/clickstream?tab=messages&partition=0');
-    await page.getByTestId('messages-how-date').click();
+    await chooseHow(page, 'date');
     await page.getByTestId('messages-from').fill(`${TYPED[zone]}:00`);
     await page.getByTestId('messages-read').click();
     await expect.poll(() => new URL(page.url()).searchParams.get('from')).toBe(String(AT));
     await expect.poll(() => reads.some((u) => new URL(u).searchParams.get('from') === String(AT))).toBe(true);
-    await expect(page.getByTestId('messages-zone')).toContainText(zone === 'utc' ? 'UTC' : 'Europe/Paris');
+    // The zone of the two date fields is said in the bubble of their line, under « Depuis une date ».
+    await openPiece(page, 'what');
+    await expect(page.getByTestId('messages-from')).toHaveValue(new RegExp(`^${TYPED[zone]}(:00)?$`));
+    await expect(page.getByTestId('messages-from').locator('xpath=../..')).toHaveAttribute('title', label);
   });
 }
 
@@ -225,6 +229,8 @@ test('a zone chosen again keeps the instant of a date already typed: reset of of
 test('the date fields of the comparison say their zone, and follow it', async ({ page }) => {
   await login(page);
   await page.goto(`/c/atelier/compare?from=${AT - 3_600_000}&to=${AT}`);
+  // The date fields open from the sentence that says the two dates.
+  await page.getByTestId('compare-dates-open').click();
   await expect(page.getByTestId('compare-from-zone')).toHaveText('UTC+01:00');
   await zoneIs(page, 'utc');
   await expect(page.getByTestId('compare-from-zone')).toHaveText('UTC+00:00');

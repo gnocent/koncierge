@@ -17,7 +17,7 @@ teams:
 ```
 
 - La première équipe qui correspond possède l'objet ; ce qu'aucune équipe ne revendique est sans équipe.
-- L'équipe est montrée sur les topics, les groupes et les principals de l'écran Sécurité, filtre leurs listes (`?team=`), et l'onglet Équipes de l'organisation les rassemble.
+- L'équipe est montrée sur les topics, les groupes et les principals de l'écran Sécurité, filtre leurs listes (`?team=`), et l'onglet Équipes de l'organisation les rassemble. Sur cet onglet, un super administrateur peut **donner une équipe** à un topic ou un consumer group : la règle proposée est ajoutée à la configuration.
 - Une alerte qui touche un topic ou un groupe d'une équipe va aussi à son webhook et à son courrier, en plus des canaux globaux. Le courrier utilise le relais de `alerts.mail`.
 - Les équipes ne donnent aucun droit : elles disent qui possède, rien de plus.
 - `koncierge check` avertit d'un motif qui correspond aussi au-delà du début d'un nom (`orders` attrape `preorders`).

@@ -18,9 +18,9 @@ assistant:
 
 Aucune clé n'est demandée (`api_key_file` reste vide). Deux réglages du serveur comptent avant le premier essai :
 
-- **La fenêtre de contexte.** Une question part avec les consignes et la description des outils : environ 8 200 tokens
-  mesurés. La fenêtre par défaut du serveur de l'essai (4 096 tokens) coupe ce texte ; réglez-la à 16 384 au moins
-  (`num_ctx`).
+- **La fenêtre de contexte.** Une question part avec les consignes et la description des outils : environ 71 000 tokens
+  mesurés sur la 0.60, et jusqu'à 94 000 à la fin d'une question en plusieurs étapes. Une fenêtre plus petite coupe ce
+  texte ; réglez-la à 131 072 (`num_ctx`).
 - **Le nombre de fils.** Dans un conteneur limité à une partie des cœurs, le serveur de l'essai lançait un fil par cœur
   de l'hôte : 0,1 à 0,2 token par seconde. Fixé au nombre de cœurs alloués (`num_thread`), le même modèle rend 9 tokens
   par seconde.
@@ -29,7 +29,7 @@ Avec Ollama, les deux se fixent dans un modèle dérivé :
 
 ```text
 FROM qwen2.5:7b
-PARAMETER num_ctx 16384
+PARAMETER num_ctx 131072
 PARAMETER num_thread 12
 ```
 
@@ -49,6 +49,9 @@ processeur de 2019, sans carte graphique. Huit questions de l'usage courant, dé
 
 Le modèle de cette taille décrit l'outil à appeler au lieu de l'appeler : il ne lit donc pas le cluster, et ses réponses
 restent générales. **Sur processeur seul, avec un modèle de 7 milliards de paramètres, l'assistant n'est pas utilisable.**
+
+L'essai n'a pas été rejoué depuis. La 0.60 envoie près de neuf fois plus de tokens, car l'assistant a plus d'outils : à la
+même vitesse de lecture, un tour prendrait environ 35 minutes (calculé, pas mesuré).
 
 Ce que l'essai ne dit pas : le comportement d'un modèle plus grand ou d'un serveur avec carte graphique, non mesurés.
 Le choix d'un modèle local doit se faire sur sa tenue des appels d'outils, puis sur sa vitesse de lecture.

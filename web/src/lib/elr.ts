@@ -16,9 +16,10 @@ export interface ElrSay {
 
 /** What the ELR say of a partition that is offline or under the min ISR; null when they say nothing that helps. */
 export function elrSay(p: PartitionInfo, minIsr: number): ElrSay | null {
+  // The partition tells what it needs in sync (bounded to its copies from Kafka 3.7); the minimum of the topic stands for older servers.
   if (p.elr === undefined) return null;
   const offline = p.leader < 0;
-  if (!offline && p.isr.length >= Math.max(minIsr, 1)) return null;
+  if (!offline && p.isr.length >= Math.max(p.need ?? minIsr, 1)) return null;
   if (p.elr.length > 0) {
     return offline
       ? { text: t('partitions.say.offline', { b: orList(p.elr) }), hard: false }

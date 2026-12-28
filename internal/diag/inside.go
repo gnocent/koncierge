@@ -290,7 +290,6 @@ type TopicShare struct {
 // when they were not read).
 func LargestTopics(t *source.Topology, broker int32, n int) []TopicShare {
 	by := map[string]*TopicShare{}
-	var total int64
 	for _, s := range t.ReplicaSizes {
 		if s.Broker != broker {
 			continue
@@ -302,20 +301,50 @@ func LargestTopics(t *source.Topology, broker int32, n int) []TopicShare {
 		}
 		e.Bytes += s.Size
 		e.Replicas++
-		total += s.Size
 	}
 	out := make([]TopicShare, 0, len(by))
 	for _, e := range by {
-		if total > 0 {
-			e.Share = float64(e.Bytes) / float64(total) * 100
-		}
 		out = append(out, *e)
 	}
-	slices.SortFunc(out, func(a, b TopicShare) int {
-		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Topic, b.Topic))
-	})
+	rankShares(out)
 	if n >= 0 && len(out) > n {
 		out = out[:n]
 	}
 	return out
+}
+
+// largestByBroker is LargestTopics of every broker, in one pass over the sizes. They are sorted by topic: the topic of a
+// size is the last one its broker was given.
+func largestByBroker(t *source.Topology) map[int32][]TopicShare {
+	by := map[int32][]TopicShare{}
+	for _, s := range t.ReplicaSizes {
+		of := by[s.Broker]
+		if n := len(of); n == 0 || of[n-1].Topic != s.Topic {
+			of = append(of, TopicShare{Topic: s.Topic})
+		}
+		e := &of[len(of)-1]
+		e.Bytes += s.Size
+		e.Replicas++
+		by[s.Broker] = of
+	}
+	for _, of := range by {
+		rankShares(of)
+	}
+	return by
+}
+
+// rankShares sorts the topics of one broker, the biggest first, and gives each its share of what it holds.
+func rankShares(of []TopicShare) {
+	var total int64
+	for _, e := range of {
+		total += e.Bytes
+	}
+	if total > 0 {
+		for i := range of {
+			of[i].Share = float64(of[i].Bytes) / float64(total) * 100
+		}
+	}
+	slices.SortFunc(of, func(a, b TopicShare) int {
+		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Topic, b.Topic))
+	})
 }

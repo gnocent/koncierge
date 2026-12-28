@@ -35,15 +35,29 @@ func TestGroupListCarriesItsCatchUp(t *testing.T) {
 	r, groups := catchRig(t, 100)
 	agg := groups["clickstream-agg"]
 	c := agg.CatchUp
-	if c == nil || c.State != diag.CatchNever || c.ETA != 0 || c.Read == nil || *c.Read != 30 || c.Produced == nil || math.Abs(*c.Produced-60.3) > 0.06 || c.Topic != "clickstream" {
+	// What is produced is the rate that the list of the topics gives (the simulator writes 60 a second), said rounded here.
+	var topics struct {
+		Items []struct {
+			Name string
+			Rate float64
+		}
+	}
+	if s := r.get("/api/v1/clusters/demo/topics?q=clickstream", &topics); s != 200 || len(topics.Items) != 1 {
+		t.Fatalf("topics: %d, %+v", s, topics.Items)
+	}
+	produced := topics.Items[0].Rate
+	if math.Abs(produced-60) > 0.3 {
+		t.Fatalf("clickstream is written at %v, 60 expected", produced)
+	}
+	if c == nil || c.State != diag.CatchNever || c.ETA != 0 || c.Read == nil || *c.Read != 30 || c.Produced == nil || math.Abs(*c.Produced-produced) > 0.06 || c.Topic != "clickstream" {
 		t.Fatalf("clickstream-agg does not catch up, on its base: %+v", c)
 	}
 	// The hypothesis, at the usual speed of the group (the 95th percentile over 7 days), on the production of its topics.
 	h := c.Hypothesis
-	if h == nil || h.ReadP95 != 100 || h.Days != 7 || math.Abs(h.Produced-60.3) > 0.06 || agg.Lag == nil {
+	if h == nil || h.ReadP95 != 100 || h.Days != 7 || math.Abs(h.Produced-produced) > 0.06 || agg.Lag == nil {
 		t.Fatalf("hypothesis: %+v (lag %v)", h, agg.Lag)
 	}
-	if want := float64(*agg.Lag) / (100 - h.Produced) * 1000; math.Abs(float64(h.ETA)-want) > 2 || h.ETA == 0 {
+	if want := float64(*agg.Lag) / (100 - produced) * 1000; math.Abs(float64(h.ETA)-want) > 2 || h.ETA == 0 {
 		t.Errorf("hypothesis time %d ms, want %.0f", h.ETA, want)
 	}
 	if c := groups["billing"].CatchUp; c == nil || c.State != diag.CatchUpToDate || c.Hypothesis != nil {

@@ -25,7 +25,7 @@ type groupBalanceOut struct {
 // balanceStates are the values of the filter balance, in the order of the blocks.
 var balanceStates = []string{diag.BalanceBalanced, diag.BalanceUnbalanced, diag.BalanceIdle, diag.BalanceNoMember, diag.BalanceUnmeasured, diag.BalanceNotApplicable}
 
-// rateOf gives the rate at which a partition is written, live (from the last two readings of the ends of the logs); at a date there is
+// rateOf gives the rate at which a partition is written, live (over the last 6 minutes of the ends of the logs, the same window as the lists); at a date there is
 // none, and every group is unmeasured there.
 func (v *view) partitionRate() func(topic string, p int32) (float64, bool) {
 	if !v.Live {

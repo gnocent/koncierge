@@ -90,7 +90,7 @@ var pieceLinkQuery = []string{"at", "win", "tab"}
 var pieceRoutes = []*regexp.Regexp{
 	regexp.MustCompile(`^/$`),
 	regexp.MustCompile(`^/(?:settings|audit|koncierge/health|koncierge/rights)/?$`),
-	regexp.MustCompile(`^/c/([^/]+)(?:/(?:rack/[^/]+|m/[^/]+|b/\d+|flow|org|t/[^/]+|g/[^/]+(?:/t/[^/]+)?|journal|events|compare|alerts|moves|operations|replays|approvals|security|schemas|connect(?:/[^/]+/[^/]+)?|versions|spread|checks|streams(?:/[^/]+)?))?/?$`),
+	regexp.MustCompile(`^/c/([^/]+)(?:/(?:rack/[^/]+|m/[^/]+|b/\d+|flow|org|t/[^/]+|g/[^/]+(?:/t/[^/]+)?|journal|events|compare|alerts|moves|operations|replays|approvals|security|schemas|connect(?:/[^/]+/[^/]+)?|versions|spread|checks|cleanup|streams(?:/[^/]+)?))?/?$`),
 }
 var pieceMessagesRoute = regexp.MustCompile(`^/c/([^/]+)/messages/?$`)
 
@@ -153,6 +153,10 @@ func remakeLink(link string, clusters []string) (string, error) {
 	if v := u.Query().Get("a"); pieceAlertsRoute.MatchString(path) && isNumber(v) {
 		q.Set("a", v)
 	}
+	// The page of the health is of no cluster: its address names the one that is read.
+	if v := u.Query().Get("cluster"); path == "/koncierge/health" && slices.Contains(clusters, v) {
+		q.Set("cluster", v)
+	}
 	if v := u.Query().Get("control"); pieceChecksRoute.MatchString(path) && pieceControlName.MatchString(v) {
 		q.Set("control", v)
 	}
@@ -161,6 +165,12 @@ func remakeLink(link string, clusters []string) (string, error) {
 		out += "?" + q.Encode()
 	}
 	return out, nil
+}
+
+// showsMessages says whether a remade link leads to the content of messages: their screen, or their tab of a topic.
+func showsMessages(link string) bool {
+	u, err := url.Parse(link)
+	return err == nil && (pieceMessagesRoute.MatchString(u.EscapedPath()) || u.Query().Get("tab") == "messages")
 }
 
 // roleWord is the spelling of a role in a photo.
@@ -191,6 +201,11 @@ func (h *handlers) msgPiecePost(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.BadRequest("a photo of a view has no line, no bar and no image"))
 		return
 	}
+	// A photo of a screen is its verdict and figures in lines: nothing drawn.
+	if p.Kind == compose.KindScreen && (len(p.Bars) > 0 || len(b.Image) > 0) {
+		h.s.Fail(w, r, api.BadRequest("a photo of a screen has no bar and no image"))
+		return
+	}
 	// The photo of the fleet names every cluster the author sees now, and nothing else: its role on each is noted like any other photo's.
 	if p.Kind == compose.KindFleet {
 		if p.Object != "" {
@@ -219,6 +234,11 @@ func (h *handlers) msgPiecePost(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Link, err = remakeLink(p.Link, p.Clusters); err != nil {
 		h.s.Fail(w, r, err)
+		return
+	}
+	// Its lines must never come from a screen that shows messages.
+	if p.Kind == compose.KindScreen && showsMessages(p.Link) {
+		h.s.Fail(w, r, api.BadRequest("a photo of a screen is not taken of a screen of messages"))
 		return
 	}
 	var image []byte

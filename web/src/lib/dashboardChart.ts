@@ -40,13 +40,15 @@ export function blockChart(data: DashboardBlockData, tr?: Tr, title?: string): B
     // A gone object has no value: it is not a bar.
     const items: ChartItem[] = data.objects.filter((o) => !o.gone && o.value !== undefined).map((o) => {
       const item: ChartItem = { ...short(o.name), value: o.value as number };
+      if (o.value_partial) item.partial = o.value_partial;
+      if (o.mean_size !== undefined) item.mean = o.mean_size;
       // Seconds on the wire, milliseconds in a Chart (as for the curves below).
       if (o.points && o.points.length > 0) item.points = o.points.map((p) => ({ t: p.t * 1000, v: p.v }));
       return item;
     });
     // A part of the total only when every bar is there, the sum is positive, no value is negative and the unit is not a percentage.
     const sum = items.reduce((a, i) => a + i.value, 0);
-    if (data.more === 0 && sum > 0 && base.unit !== 'percent' && items.every((i) => i.value >= 0)) for (const i of items) i.share = i.value / sum;
+    if (data.more === 0 && sum > 0 && base.unit !== 'percent' && items.every((i) => i.value >= 0 && !i.partial)) for (const i of items) i.share = i.value / sum;
     return { ...base, type: 'bars', items, total: items.length + data.more };
   }
   const series: ChartSeries[] = data.objects.map((o) => {
@@ -56,6 +58,7 @@ export function blockChart(data: DashboardBlockData, tr?: Tr, title?: string): B
     if (points.length === 0) s.state = 'missing';
     else if (points.length === 1) s.state = 'single';
     if (o.gone) s.gone = true;
+    if (o.mean_size !== undefined) s.mean = o.mean_size;
     return s;
   });
   // The dotted extension of a gone series runs to the instant of the reading.

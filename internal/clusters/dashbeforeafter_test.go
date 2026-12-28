@@ -52,8 +52,8 @@ func TestBeforeAfterRowsAndOthers(t *testing.T) {
 	if c := a.Rows[1].Change; c == nil || *c > -0.49 || *c < -0.51 {
 		t.Errorf("clickstream change %v", c)
 	}
-	if a.Others != 2 { // orders (steady) and audit-log (no mean after)
-		t.Errorf("others %+v", a.Others)
+	if a.Others != 1 || a.Unread != 1 { // orders is steady; audit-log has no reading after: it is not said to be steady
+		t.Errorf("others %d, unread %d", a.Others, a.Unread)
 	}
 }
 

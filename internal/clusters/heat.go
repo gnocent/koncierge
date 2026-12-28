@@ -3,12 +3,17 @@ package clusters
 import (
 	"cmp"
 	"context"
+	"maps"
 	"math"
 	"net/http"
+	"runtime"
 	"slices"
+	"sort"
+	"sync"
 
 	"koncierge/internal/api"
 	"koncierge/internal/collector"
+	"koncierge/internal/diag"
 	"koncierge/internal/series"
 	"koncierge/internal/source"
 )
@@ -28,10 +33,6 @@ const (
 	// heatRows is how many partitions a grid of lag draws, the most late first; the others are folded
 	// into one row, the maximum of each hour.
 	heatRows = 48
-	// The thresholds of the lag of a partition are those of a group (diag: a delay of 60 s warns, 300 s is
-	// bad) at the speed the group reads it.
-	heatWarnDelay = 60
-	heatBadDelay  = 300
 )
 
 // heatMaxRead is how many partitions of a topic are read, at most: a partition is two series of 4,320
@@ -46,23 +47,31 @@ func heatFirst(to int64) int64 { return to/heatStep*heatStep - (heatHours-1)*hea
 // LagRow is the lag of one partition, the maximum of each hour, null where the hour has no measure. With rates=1 it
 // carries the speed at which the partition was written (Produced) and read (Read), msg/s, the mean of each column.
 type LagRow struct {
-	Partition int32      `json:"partition"`
-	Max       int64      `json:"max"`
-	Cells     []*int64   `json:"cells"`
-	Produced  []*float64 `json:"produced,omitempty"`
-	Read      []*float64 `json:"read,omitempty"`
+	Partition int32    `json:"partition"`
+	Max       int64    `json:"max"`
+	Cells     []*int64 `json:"cells"`
+	// Now is the lag of the last measure (lagNow), in messages; null when it is older than 15 minutes.
+	Now *int64 `json:"now"`
+	// Behind is, column by column, the worst age in seconds of the position of the group (behindCells), null where the
+	// column has no measure; Open says that an age is only a lower bound.
+	Behind   []*int64   `json:"behind"`
+	Open     bool       `json:"open,omitempty"`
+	Produced []*float64 `json:"produced,omitempty"`
+	Read     []*float64 `json:"read,omitempty"`
+	// Lost is, with lost=1, the messages of the lag that the retention had deleted (lostCellsIn); left out when the
+	// start of the log is in no column.
+	Lost []*int64 `json:"lost,omitempty"`
 }
 
-// LagRest is the row that folds the partitions that are not drawn: their maximum, hour by hour.
+// LagRest is the row that folds the partitions that are not drawn: their maximum, hour by hour, of their Now and of their
+// Behind; Open when one of them has it.
 type LagRest struct {
-	Count int      `json:"count"`
-	Cells []*int64 `json:"cells"`
-}
-
-// LagThresholds are the lag, in messages, from which a partition is to watch and is bad.
-type LagThresholds struct {
-	Warn int64 `json:"warn"`
-	Bad  int64 `json:"bad"`
+	Count  int      `json:"count"`
+	Cells  []*int64 `json:"cells"`
+	Now    *int64   `json:"now"`
+	Behind []*int64 `json:"behind"`
+	Open   bool     `json:"open,omitempty"`
+	Lost   []*int64 `json:"lost,omitempty"`
 }
 
 // noCell marks an hour without a measure while the cells are computed.
@@ -77,11 +86,16 @@ func lagCells(end, commit series.Block, first, to int64) []int64 {
 // lagCellsIn is the same lag in cols columns of step seconds from first: the greatest of the points of the column. A point
 // of the last seconds that the division of the window left over falls in the last column.
 func lagCellsIn(end, commit series.Block, first, to, step int64, cols int) []int64 {
+	return lagCellsOf(end.Points(first, to), commit, first, step, cols)
+}
+
+// lagCellsOf is lagCellsIn over the points of the end already laid out; those before first are passed over.
+func lagCellsOf(end []series.Point, commit series.Block, first, step int64, cols int) []int64 {
 	cells := make([]int64, cols)
 	for i := range cells {
 		cells[i] = noCell
 	}
-	for _, p := range end.Points(first, to) {
+	for _, p := range end {
 		c, ok := commit.At(p.T)
 		if !ok || p.T < first {
 			continue
@@ -92,66 +106,131 @@ func lagCellsIn(end, commit series.Block, first, to, step int64, cols int) []int
 	return cells
 }
 
-// rateCellsIn is the speed of a counter, msg/s, in each of the cols columns of step seconds from first: the mean of the
-// speeds between two consecutive points, put in the column of the later one; nil where a column has none. A counter that
-// went back gives no speed.
-func rateCellsIn(b series.Block, first, to, step int64, cols int) []*float64 {
-	sum, n := make([]float64, cols), make([]int, cols)
-	pts := b.Points(first-int64(collector.StepCoarse), to)
-	for i := 1; i < len(pts); i++ {
-		a, c := pts[i-1], pts[i]
-		if c.V < a.V || c.T <= a.T || c.T < first {
+// behindCells is how long the message at the position of the group has been waiting, in seconds, in each of the cols
+// columns of step seconds from first: the greatest of the points of the column, noCell where there is none. end holds the
+// points of the end of the log, those before first included. The message dates from when the end passed the position,
+// interpolated between two points (the estimate of collector's marks); a position at the end has nothing to read: 0. open
+// says that the end had passed a position before its first point (or since it went back): that age is a lower bound.
+func behindCells(end []series.Point, commit series.Block, first, to, step int64, cols int) (cells []int64, open bool) {
+	cells = make([]int64, cols)
+	for i := range cells {
+		cells[i] = noCell
+	}
+	start := 0 // the first point of the log as it is: an end that goes back is another log
+	for i, p := range end {
+		if i > 0 && p.V < end[i-1].V {
+			start = i
+		}
+		if p.T < first || p.T > to {
 			continue
 		}
-		k := min(int((c.T-first)/step), cols-1)
-		sum[k] += float64(c.V-a.V) / float64(c.T-a.T)
-		n[k]++
-	}
-	cells := make([]*float64, cols)
-	for i := range cells {
-		if n[i] > 0 {
-			v := sum[i] / float64(n[i])
-			cells[i] = &v
+		c, ok := commit.At(p.T)
+		if !ok {
+			continue
 		}
+		var age int64
+		if c < p.V {
+			k := start + sort.Search(i-start, func(n int) bool { return end[start+n].V > c })
+			if k == start {
+				age, open = p.T-end[k].T, true
+			} else {
+				prev, next := end[k-1], end[k]
+				age = p.T - collector.InterpolatedDate(prev.T, prev.V, next.T, next.V, c)
+			}
+			age = max(age, 1)
+		}
+		j := min(int((p.T-first)/step), cols-1)
+		cells[j] = max(cells[j], age)
+	}
+	return cells, open
+}
+
+// lostCellsIn is, in each of the cols columns, the greatest number of messages between the position of the group and the
+// start of the log (diag.LostBefore, as the positions of the group say it), read at the same instants; noCell where
+// the three were never read together.
+func lostCellsIn(start, end, commit series.Block, first, to, step int64, cols int) []int64 {
+	cells := make([]int64, cols)
+	for i := range cells {
+		cells[i] = noCell
+	}
+	for _, p := range start.Points(first, to) {
+		c, ok := commit.At(p.T)
+		e, found := end.At(p.T)
+		if !ok || !found || p.T < first {
+			continue
+		}
+		i := min(int((p.T-first)/step), cols-1)
+		cells[i] = max(cells[i], diag.LostBefore(p.V, c, e))
 	}
 	return cells
 }
 
-// readRate is the speed, in messages per second, at which a series of commits rose over [from, to): the
-// last measure less the first, over the time between them; false when there are fewer than two or when
-// the counter went back.
-func readRate(commit series.Block, from, to int64) (float64, bool) {
-	pts := commit.Points(from, to)
-	if len(pts) < 2 {
-		return 0, false
+// lagNow is the lag of the last point where both series were read, in the 15 minutes before to (presentPoint); nil when
+// there is none.
+func lagNow(end, commit series.Block, to int64) *int64 {
+	var pts []CurvePoint
+	for _, p := range end.Points(to-3*speedWindow, to+1) {
+		if c, ok := commit.At(p.T); ok {
+			pts = append(pts, CurvePoint{T: p.T, V: float64(max(p.V-c, 0))})
+		}
 	}
-	a, b := pts[0], pts[len(pts)-1]
-	if b.V < a.V || b.T <= a.T {
-		return 0, false
-	}
-	return float64(b.V-a.V) / float64(b.T-a.T), true
-}
-
-// lagThresholds says, in messages, what a lag of heatWarnDelay and of heatBadDelay seconds is for a
-// partition that is read at rate (the share of a partition in what the group reads of the topic); nil
-// when the group reads nothing, which gives no scale.
-func lagThresholds(rate float64) *LagThresholds {
-	if rate <= 0 || math.IsNaN(rate) {
+	v := presentPoint(pts, to)
+	if v == nil {
 		return nil
 	}
-	warn := max(1, int64(math.Ceil(heatWarnDelay*rate)))
-	return &LagThresholds{Warn: warn, Bad: max(warn+1, int64(math.Ceil(heatBadDelay*rate)))}
+	n := int64(*v)
+	return &n
+}
+
+// greatest is the greater of two values that may be absent.
+func greatest(a, b *int64) *int64 {
+	if a == nil || (b != nil && *b > *a) {
+		return b
+	}
+	return a
+}
+
+// rateCellsIn is the speed of a counter, msg/s, in each of the cols columns of step seconds from first: the speeds between
+// two consecutive points, put in the column of the later one and weighed by the time they cover (gridCellsOver); nil
+// where a column has none. A counter that went back gives no speed.
+func rateCellsIn(b series.Block, first, to, step int64, cols int) []*float64 {
+	return rateCellsOf(b.Points(first-int64(collector.StepCoarse), to), first, step, cols)
+}
+
+// rateCellsOf is rateCellsIn over points already laid out, up to the end of the window; those long before first are
+// passed over.
+func rateCellsOf(pts []series.Point, first, step int64, cols int) []*float64 {
+	from, _ := slices.BinarySearchFunc(pts, first-int64(collector.StepCoarse), func(p series.Point, t int64) int { return cmp.Compare(p.T, t) })
+	pts = pts[from:]
+	return gridCellsOver(curveValues(pts, true), speedCovers(pts, 0), first, first+step*int64(cols), cols, foldRate)
 }
 
 // heatRanked sorts the partitions by the greatest lag they had over the grid, then by the sum of their
 // hours, then by number: the first are the ones that the grid draws.
 type heatRanked struct {
+	topic string
 	id    int32
 	peak  int64
 	sum   int64
+	// of is how many partitions this one stands for, when it is a topic (a share group); 0 is itself.
+	of    int
 	cells []int64
+	now   *int64
+	// age is how old the message at the position is at the last measure, seconds; noCell when unknown (by= only).
+	age int64
+	// The ages of the positions (behindCells).
+	behind []int64
+	open   bool
+	// openAt says, column by column, which ages are a lower bound; nil says all of them are when open is (completeBehind).
+	openAt []bool
+	// settled says that age is the greatest of its topic and as the list says it, whatever open says (completeBehind).
+	settled bool
+	// lost is what the retention took (lostCellsIn), only with lost=1.
+	lost []int64
 	// The speeds written and read, only with rates=1.
 	produced, read []*float64
+	// mean is the mean size of a message of the topic, bytes; 0 when it is not known, and at a date.
+	mean int64
 }
 
 func peakOf(cells []int64) (peak, sum int64) {
@@ -163,6 +242,14 @@ func peakOf(cells []int64) (peak, sum int64) {
 		}
 	}
 	return peak, sum
+}
+
+// measuredOut is cellsOut, nil when no cell has a measure.
+func measuredOut(cells []int64) []*int64 {
+	if peak, _ := peakOf(cells); peak == noCell {
+		return nil
+	}
+	return cellsOut(cells)
 }
 
 func cellsOut(cells []int64) []*int64 {
@@ -207,9 +294,19 @@ func partitionSeries(ctx context.Context, c *Cluster, group, topic string, ids [
 	return
 }
 
-// lagGrid answers the lag of the partitions of one topic that a group reads, hour by hour over 72 hours:
-// the maximum of the hour, for the heatRows partitions that were most late, the others folded in one row.
+// lagGrid is lagGridNow; the sum of a whole group (by=all with its period), which reads thousands of series, is kept a minute.
 func (h *handlers) lagGrid(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if q.Get("by") == byAll && q.Get("cols") != "" && q.Get("from") != "" && q.Get("to") != "" {
+		h.keptLive(w, r, h.lagGridNow)
+		return
+	}
+	h.lagGridNow(w, r)
+}
+
+// lagGridNow answers the lag of the partitions of one topic that a group reads, hour by hour over 72 hours:
+// the maximum of the hour, for the heatRows partitions that were most late, the others folded in one row.
+func (h *handlers) lagGridNow(w http.ResponseWriter, r *http.Request) {
 	c, ok := h.cluster(w, r)
 	if !ok {
 		return
@@ -218,17 +315,44 @@ func (h *handlers) lagGrid(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	group, topic := r.PathValue("name"), r.URL.Query().Get("topic")
-	if topic == "" {
+	group, topic, by := r.PathValue("name"), r.URL.Query().Get("topic"), r.URL.Query().Get("by")
+	switch by {
+	case "", byMember, byHost, byTopic, byFamily, byAll:
+	default:
+		h.s.Fail(w, r, api.BadRequest("by is member, host, topic, family or all"))
+		return
+	}
+	if by != byAll && r.URL.Query().Has("lines") {
+		h.s.Fail(w, r, api.BadRequest("lines is for by=all"))
+		return
+	}
+	line := r.URL.Query().Get("line")
+	if line != "" && (by != byAll || line != "partition") {
+		h.s.Fail(w, r, api.BadRequest("line is partition, for by=all"))
+		return
+	}
+	fine := line != ""
+	lines, err := api.IntParam(r, "lines", lagLinesDefault, lagLinesMin, lagLinesMax)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	if topic == "" && by == "" {
 		h.s.Fail(w, r, api.BadRequest("a topic is required"))
 		return
 	}
-	if v.Topology.Group(group) == nil {
+	filter := r.URL.Query().Get("q")
+	if by == "" && filter != "" {
+		h.s.Fail(w, r, api.BadRequest("q comes with by"))
+		return
+	}
+	g := v.Topology.Group(group)
+	if g == nil {
 		h.s.Fail(w, r, api.NotFound("unknown group"))
 		return
 	}
 	tp := v.Topology.Topic(topic)
-	if tp == nil {
+	if tp == nil && topic != "" {
 		h.s.Fail(w, r, api.NotFound("unknown topic"))
 		return
 	}
@@ -250,14 +374,25 @@ func (h *handlers) lagGrid(w http.ResponseWriter, r *http.Request) {
 	}
 	step := collector.StepCoarse
 	end := frozenEnd(to, int64(step), !v.Live, h.reg.clk.Now())
+	lost := r.URL.Query().Get("lost") == "1"
+	if by != "" {
+		h.lagGridBy(w, r, c, v, g, lagByQuery{by: by, topic: topic, first: first, to: to, end: end, past: !v.Live, colStep: colStep, cols: cols, lost: lost, lines: lines, filter: filter, fine: fine})
+		return
+	}
 	ids := h.heatCandidates(v, group, tp)
 	endKeys, commitKeys, ends, commits, err := partitionSeries(r.Context(), c, group, topic, ids, step, first, to)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
 	}
+	var starts map[string]series.Block
+	if lost {
+		if starts, err = c.coll.SeriesOf(r.Context(), collector.KindStart, endKeys, step, first, to); err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+	}
 	var ranked []heatRanked
-	rateSum, rated := 0.0, 0
 	// With rates=1: what the topic was read at over the period, column by column (the sum of its partitions).
 	var topicRead []float64
 	var topicSeen []bool
@@ -266,16 +401,17 @@ func (h *handlers) lagGrid(w http.ResponseWriter, r *http.Request) {
 	}
 	for i, id := range ids {
 		e, cm := ends[endKeys[i]], commits[commitKeys[i]]
-		if rt, ok := readRate(cm, max(first, end-heatStep), end); ok {
-			rateSum += rt
-			rated++
-		}
 		cells := lagCellsIn(e, cm, first, end, colStep, cols)
 		peak, sum := peakOf(cells)
 		if peak == noCell {
 			continue
 		}
-		hr := heatRanked{id: id, peak: peak, sum: sum, cells: cells}
+		// `end` excludes its second, so the present of the window is at most the one before.
+		hr := heatRanked{topic: topic, id: id, peak: peak, sum: sum, cells: cells, now: lagNow(e, cm, min(to, end-1))}
+		hr.behind, hr.open = behindCells(e.Points(0, end), cm, first, end, colStep, cols)
+		if lost {
+			hr.lost = lostCellsIn(starts[endKeys[i]], e, cm, first, end, colStep, cols)
+		}
 		if rates {
 			read := rateCellsIn(cm, first, end, colStep, cols)
 			if perRow {
@@ -290,6 +426,10 @@ func (h *handlers) lagGrid(w http.ResponseWriter, r *http.Request) {
 		}
 		ranked = append(ranked, hr)
 	}
+	if err := cmp.Or(h.deepenBehind(r.Context(), c, group, ranked, ends, commits, step, first, end, colStep, cols), h.completeBehind(r.Context(), c, group, ranked, first, min(end-1, h.agesEnd(to, !v.Live)), colStep, cols)); err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
 	slices.SortFunc(ranked, func(a, b heatRanked) int {
 		return cmp.Or(cmp.Compare(b.peak, a.peak), cmp.Compare(b.sum, a.sum), cmp.Compare(a.id, b.id))
 	})
@@ -299,25 +439,27 @@ func (h *handlers) lagGrid(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]LagRow, len(drawn))
 	for i, p := range drawn {
-		rows[i] = LagRow{Partition: p.id, Max: p.peak, Cells: cellsOut(p.cells), Produced: p.produced, Read: p.read}
+		rows[i] = LagRow{Partition: p.id, Max: p.peak, Cells: cellsOut(p.cells), Now: p.now, Behind: cellsOut(p.behind), Open: p.open, Produced: p.produced, Read: p.read, Lost: measuredOut(p.lost)}
 	}
 	var fold *LagRest
 	if len(rest) > 0 {
-		maxes := make([]int64, cols)
+		maxes, behind := make([]int64, cols), make([]int64, cols)
 		for i := range maxes {
-			maxes[i] = noCell
+			maxes[i], behind[i] = noCell, noCell
 		}
+		gone := slices.Repeat([]int64{noCell}, cols)
+		open := false
+		var now *int64
 		for _, p := range rest {
+			now, open = greatest(now, p.now), open || p.open
 			for i, x := range p.cells {
-				maxes[i] = max(maxes[i], x)
+				maxes[i], behind[i] = max(maxes[i], x), max(behind[i], p.behind[i])
+			}
+			for i, x := range p.lost {
+				gone[i] = max(gone[i], x)
 			}
 		}
-		fold = &LagRest{Count: len(rest), Cells: cellsOut(maxes)}
-	}
-	// The scale: a delay of a minute or five at the speed of a fair share of what the group reads.
-	var thresholds *LagThresholds
-	if rated > 0 {
-		thresholds = lagThresholds(rateSum / float64(rated))
+		fold = &LagRest{Count: len(rest), Cells: cellsOut(maxes), Now: now, Behind: cellsOut(behind), Open: open, Lost: measuredOut(gone)}
 	}
 	var readRateOut *float64
 	if rates {
@@ -346,17 +488,116 @@ func (h *handlers) lagGrid(w http.ResponseWriter, r *http.Request) {
 		// Partitions counts those of the topic, Read those whose series were read (at most heatMaxRead),
 		// Measured those with a lag in some hour. Complete says that all were read: only then do the
 		// folded partitions say what none of the others exceeds.
-		Partitions int            `json:"partitions"`
-		Read       int            `json:"read"`
-		Measured   int            `json:"measured"`
-		Complete   bool           `json:"complete"`
-		Thresholds *LagThresholds `json:"thresholds"`
-		Rows       []LagRow       `json:"rows"`
-		Rest       *LagRest       `json:"rest,omitempty"`
+		Partitions int      `json:"partitions"`
+		Read       int      `json:"read"`
+		Measured   int      `json:"measured"`
+		Complete   bool     `json:"complete"`
+		Rows       []LagRow `json:"rows"`
+		Rest       *LagRest `json:"rest,omitempty"`
 		// ReadRate, with rates=1, is what the group read of the whole topic over the period, msg/s: the mean of the
 		// columns that have a measure, left out when none has.
 		ReadRate *float64 `json:"read_rate,omitempty"`
-	}{v.At, v.Live, group, topic, first, int(colStep), cols, len(tp.Partitions), len(ids), len(ranked), len(ids) == len(tp.Partitions), thresholds, rows, fold, readRateOut})
+	}{v.At, v.Live, group, topic, first, int(colStep), cols, len(tp.Partitions), len(ids), len(ranked), len(ids) == len(tp.Partitions), rows, fold, readRateOut})
+}
+
+// deepenBehind computes again the ages that the points of the window do not date, with the end of the log read further
+// back. ends are those the window read. Only what can date a position is read: the partitions whose log had already passed
+// it at their first point, and only until an earlier point is not past it any more.
+func (h *handlers) deepenBehind(ctx context.Context, c *Cluster, group string, ranked []heatRanked, ends, commits map[string]series.Block, step int32, first, to, colStep int64, cols int) error {
+	span := int64(3600) // the slices of the raw series
+	type seek struct {
+		from, oldest int64 // the first date read by the window, and the lowest position it has to date
+	}
+	all, pending := map[string]series.Block{}, map[string]seek{}
+	var open []int
+	for i := range ranked {
+		p := &ranked[i]
+		if !p.open {
+			continue
+		}
+		open = append(open, i)
+		key := source.PartitionKey(p.topic, p.id)
+		all[key] = ends[key]
+		b, commit := ends[key], commits[source.CommitKey(group, p.topic, p.id)]
+		// Straight from the block: the points of thousands of long series are not copied twice.
+		lowest, oldest, start := int64(math.MaxInt64), int64(0), int64(0)
+		for n, v := range b.Vals {
+			t := b.Start + int64(n)*int64(b.Step)
+			if v == series.Missing || t > to {
+				continue
+			}
+			if start == 0 {
+				oldest, start = v, t
+			}
+			if c, ok := commit.At(t); ok {
+				lowest = min(lowest, c)
+			}
+		}
+		if start != 0 && oldest > lowest {
+			pending[key] = seek{start, lowest}
+		}
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	// A window further back, then seven, then all that is left.
+	width := max(to-first, 86400)
+	before := series.SpanStart(first, span)
+	for _, back := range []int64{width, 7 * width, before} {
+		if len(pending) == 0 || before <= 0 {
+			break
+		}
+		since := max(series.SpanStart(before-back, span), 0)
+		got, err := c.coll.SeriesOf(ctx, collector.KindEnd, slices.Sorted(maps.Keys(pending)), step, since, before-1)
+		if err != nil {
+			return err
+		}
+		for key, s := range pending {
+			earlier, ok := got[key]
+			if !ok {
+				continue
+			}
+			all[key] = series.Merge(earlier, all[key])
+			if datesBack(all[key], s.from, s.oldest) {
+				delete(pending, key)
+			}
+		}
+		before = since
+	}
+	// Long series take time to go through: the partitions are shared between the processors, each writing its own.
+	var wg sync.WaitGroup
+	workers := min(runtime.GOMAXPROCS(0), len(open))
+	for w := range workers {
+		wg.Go(func() {
+			for n := w; n < len(open); n += workers {
+				p := &ranked[open[n]]
+				points, commit := all[source.PartitionKey(p.topic, p.id)].Points(0, to), commits[source.CommitKey(group, p.topic, p.id)]
+				p.behind, p.open = behindCells(points, commit, first, to, colStep, cols)
+				p.age = ageNow(points, commit, to-1)
+			}
+		})
+	}
+	wg.Wait()
+	return nil
+}
+
+// datesBack says that the end of the log read back to the start of b is enough to date a position: its first point is not
+// past it, or the log went back before from, the first date of the window, and another log dates nothing.
+func datesBack(b series.Block, from, position int64) bool {
+	last := int64(-1)
+	for n, v := range b.Vals {
+		if v == series.Missing {
+			continue
+		}
+		if last < 0 && v <= position || v < last {
+			return true
+		}
+		if b.Start+int64(n)*int64(b.Step) >= from {
+			break
+		}
+		last = v
+	}
+	return false
 }
 
 // heatColumns reads the period of a grid of the columns of a window: from and to (ms) and cols come together. The columns

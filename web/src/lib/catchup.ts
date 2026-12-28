@@ -30,9 +30,12 @@ export function catchView(c: CatchUp | undefined, over: RateWindow, beyondEnd = 
   const win = windowWords(over);
   const v: CatchView = { state: c.state, word: catchWord(c, beyondEnd), base: '', baseShort: '', note: '', noteShort: '' };
   if ((c.state === 'eta' || c.state === 'never' || c.state === 'keeping_pace') && c.read !== undefined && c.produced !== undefined) {
-    const vars = { read: readWords(c.read), produced: producedWords(c.produced), win };
-    v.base = t('catchup.base', vars);
-    v.baseShort = t('catchup.baseShort', vars);
+    // A group of several topics says it of the topic that decides, named; the sums are the slope's.
+    const several = c.topic_read !== undefined && c.topic_produced !== undefined;
+    const vars = { read: readWords(several ? c.topic_read! : c.read), produced: producedWords(several ? c.topic_produced! : c.produced), win };
+    v.base = several && c.topic ? t('catchup.baseTopic', { topic: c.topic, ...vars }) : t('catchup.base', vars);
+    // The short form carries no topic name: of a state other than `eta` (which names it beside), it is the figures of the whole group, as the columns say.
+    v.baseShort = t('catchup.baseShort', several && c.state !== 'eta' ? { read: readWords(c.read), produced: producedWords(c.produced), win } : vars);
   }
   switch (c.state) {
     case 'never': {
@@ -47,7 +50,6 @@ export function catchView(c: CatchUp | undefined, over: RateWindow, beyondEnd = 
       const many = (h.topics ?? 1) > 1;
       const hypVars = { read: readWords(h.read_p95), produced: producedWords(h.produced), win, n: h.topics ?? 1 };
       const base = t(many ? 'catchup.hypBaseGroup' : 'catchup.hypBase', hypVars);
-      if (many && c.topic && v.base) v.base = t('catchup.baseTopic', { topic: c.topic, read: readWords(c.read ?? 0), produced: producedWords(c.produced ?? 0), win });
       const time = h.eta_ms ? t('catchup.about', { d: duration(h.eta_ms) }) : '';
       v.hypothesis = {
         tag: t('catchup.hypothesis'),

@@ -38,9 +38,24 @@ async function sevenPanes(page: Page, or?: Locator): Promise<boolean> {
 
 /** Opens a pane or a view of the topic (`placement`, `history`, `curves`, `schemas`, `access`, `masking`, or a pane): with the seven panes, opens the pane that holds a view first; nothing to do if it is already the current one. */
 export async function topicTab(page: Page, name: string): Promise<void> {
+  // The placement is the drawing of the Partitions tab: no view of its own to press.
+  if (name === 'placement') {
+    await page.getByTestId('topic-tab-partitions').click();
+    return;
+  }
   if (PANE_OF[name] && (await sevenPanes(page))) {
     const pane = page.getByTestId(`topic-tab-${PANE_OF[name]}`);
     if (!(await isCurrent(pane))) await pane.click();
+  }
+  // The History of v0.59 has no tab of its own: it is the drawing of Activity, its lines by partition unfolded.
+  if (name === 'history') {
+    const back = page.getByTestId('topic-past-curves-back');
+    const parts = page.getByTestId('topic-past-parts');
+    await back.or(parts).first().waitFor();
+    if (await back.count()) await back.click();
+    await parts.waitFor();
+    if (!(await isCurrent(parts))) await parts.click();
+    return;
   }
   const tab = page.getByTestId(`topic-tab-${name}`).first();
   await tab.waitFor({ state: 'visible' });
@@ -83,6 +98,10 @@ export async function topicAct(page: Page, testid: string): Promise<Locator> {
 /** Takes the mode of a reading of messages (`last`, `date`, `offset`, `where`…): nothing to do if it is already the pressed one. */
 export async function msgMode(page: Page, mode: string): Promise<void> {
   const button = page.getByTestId(`messages-how-${mode}`);
+  // Since v0.59 the modes are in the panel of the first piece of the sentence.
+  const piece = page.getByTestId('messages-say-what');
+  await button.or(piece).first().waitFor();
+  if (!(await button.count())) await piece.click();
   await button.waitFor();
   if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
 }
@@ -119,4 +138,16 @@ export async function openFilters(page: Page): Promise<Locator> {
   if ((await drawer.count()) === 0) await page.getByTestId('filter-drawer-open').click();
   await drawer.waitFor();
   return drawer;
+}
+
+/**
+ * One second after the last change the history holds on payments.orders of the cluster `chronique`: whatever the age of the server, something
+ * stands just before it.
+ */
+export async function afterAChange(page: Page): Promise<number> {
+  const to = Date.now();
+  const real = await (await page.request.get(`/api/v1/clusters/chronique/chronicle?kind=topic&name=payments.orders&from=${to - 86_400_000}&to=${to}`)).json();
+  const mine = (real.items as { ts: number; relation?: string }[]).filter((i) => i.relation === 'self' && i.ts > 0);
+  expect(mine.length, 'the seeded history holds a change on payments.orders').toBeGreaterThan(0);
+  return Math.max(...mine.map((i) => i.ts)) + 1000;
 }

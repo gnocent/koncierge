@@ -37,15 +37,29 @@ type dataObject struct {
 	Share *float64 `json:"share,omitempty"`
 	// Level is the level of alert of the object (the form topology).
 	Level string `json:"level,omitempty"`
+	// LevelCause says why Level is not ok (the form topology).
+	LevelCause string `json:"level_cause,omitempty"`
 	// Lost says that the broker is lost (the form topology).
 	Lost bool `json:"lost,omitempty"`
 	// Item is the mount point of a machine disk (the form saturation).
 	Item string `json:"item,omitempty"`
+	// Partial is the slices of the points that do not count all the members (the brokers or machines the object folds);
+	// absent when all are measured.
+	Partial []dataPartial `json:"partial,omitempty"`
+	// Since is the date (Unix seconds) the curve really starts at, when it starts later than the window (a topic younger
+	// than it, a hole at its start); absent when it starts with the window.
+	Since int64 `json:"since,omitempty"`
+	// ValuePartial is the same for Value; absent when it counts all the members.
+	ValuePartial *dataCount `json:"value_partial,omitempty"`
+	// AtLeast says that Value leaves out messages of unknown size (an estimate of bytes from the offsets): a floor.
+	AtLeast bool `json:"at_least,omitempty"`
 	// DaysLeft, FullAt and Status are the projection of a disk of the form saturation: days left, date it is full (Unix ms),
 	// and full_in or insufficient_history.
 	DaysLeft *float64 `json:"days_left,omitempty"`
 	FullAt   int64    `json:"full_at,omitempty"`
 	Status   string   `json:"status,omitempty"`
+	// MeanSize is the mean size of a message of the object, bytes, for the bytes beside its rate of messages; absent when not known.
+	MeanSize *float64 `json:"mean_size,omitempty"`
 }
 
 // dataRack is a rack of the form topology: its brokers by name, and the value of its measure when it has one.
@@ -74,12 +88,15 @@ type blockData struct {
 	Cluster *ClusterValue `json:"cluster,omitempty"`
 	// Flow is the flow of the topics of a block of the form flow, the objects staying empty; absent when the block names no topic.
 	Flow *diag.Flow `json:"flow,omitempty"`
-	// Heat is the grid of a block of the form heat, whose objects keep no points.
+	// Heat is the grid of a block of the forms of hours (inHours), whose objects keep no points.
 	Heat *dashHeatData `json:"heat,omitempty"`
 	// Clusters is one line per cluster of a block of the form cluster_state, in the order of the block.
 	Clusters []clusterRow `json:"clusters,omitempty"`
 	// Racks is the racks of a block of the form topology, with their machines.
 	Racks []dataRack `json:"racks,omitempty"`
+	// Worst says that the value that stands for several objects is the worst of them, not their sum: the measure does not
+	// add up (a share, a latency), or a stored block asked for a sum of it. Absent when the values add up.
+	Worst bool `json:"worst,omitempty"`
 	// Others is what the form treemap folds into its "others" cell.
 	Others *dataOthers `json:"others,omitempty"`
 	// Thread, Events and Saturation are the answers of the forms of the same names.
@@ -101,6 +118,11 @@ type blockData struct {
 	Deviation   *deviationData   `json:"deviation,omitempty"`
 	Balance     *balanceData     `json:"balance,omitempty"`
 	Horizon     *horizonData     `json:"horizon,omitempty"`
+	// The answers of the five other forms; ridges answers in Calendar.
+	Cumulative *cumulativeData `json:"cumulative,omitempty"`
+	Candles    *candlesData    `json:"candles,omitempty"`
+	Parallel   *parallelData   `json:"parallel,omitempty"`
+	Marimekko  *marimekkoData  `json:"marimekko,omitempty"`
 }
 
 // quadrantData is the answer of the form quadrant: x, y and size name measures; from and step of the other forms are in
@@ -148,7 +170,8 @@ type beforeAfterData struct {
 	Before [2]int64         `json:"before"`
 	After  [2]int64         `json:"after"`
 	Rows   []beforeAfterRow `json:"rows"`
-	Others int              `json:"others"`
+	Others int              `json:"others"`           // moved by less than 25 %
+	Unread int              `json:"unread,omitempty"` // no reading in the last period: nothing is said of them
 }
 
 type beforeAfterRow struct {
@@ -168,6 +191,8 @@ type waterfallData struct {
 	Steps       []waterfallStep `json:"steps"`
 	Others      int             `json:"others"`
 	OthersDelta float64         `json:"others_delta"`
+	// Rest is what the disks of a cluster gained or lost that no topic of the steps explains; the size of a cluster only.
+	Rest float64 `json:"rest,omitempty"`
 }
 
 type waterfallStep struct {
@@ -215,6 +240,10 @@ type balanceBroker struct {
 	Value *float64 `json:"value"`
 	Up    bool     `json:"up"`
 	Off   *float64 `json:"off"`
+	// Out is diag.LotOver or diag.LotUnder when the broker stands out of the brokers that run and hold something, as the
+	// screen of the gaps judges it; Empty is a broker that runs and holds nothing, left out of that judgment.
+	Out   string `json:"out,omitempty"`
+	Empty bool   `json:"empty,omitempty"`
 }
 
 // horizonData is the answer of the form horizon: one row of values per object, max the highest of their values (the page draws
@@ -230,6 +259,127 @@ type horizonData struct {
 type horizonRow struct {
 	Name   string     `json:"name"`
 	Values []*float64 `json:"values"`
+}
+
+// cumulativeData is the answer of the form cumulative: the messages a group had written to it and has read, added up
+// since from (Unix seconds), one column per step (seconds). written minus read is the lag, which is not sent twice; a
+// column keeps the 5 min sample of the largest lag, the last one the most recent. State is ok, empty or share.
+type cumulativeData struct {
+	From    int64    `json:"from"`
+	Step    int64    `json:"step"`
+	State   string   `json:"state"`
+	Topics  []string `json:"topics"`
+	Written []*int64 `json:"written"`
+	// Read may be negative: the position went back before the start of the window.
+	Read []*int64 `json:"read"`
+	// Worst is there as soon as there is a point, even without lag.
+	Worst *cumulativeWorst `json:"worst,omitempty"`
+	// Rates is absent when there is none.
+	Rates *cumulativeRates `json:"rates,omitempty"`
+	Marks []cumulativeMark `json:"marks"`
+}
+
+// cumulativeWorst is the sample of the largest lag: T is its exact date, so that the page finds its column by
+// (t - from) / step and writes the figure it draws. Behind is in seconds, of the worst partition, null without measure. Own
+// is the age in seconds of what the group was reading then, null when the writes reached it before the window.
+type cumulativeWorst struct {
+	T      int64  `json:"t"`
+	Lag    int64  `json:"lag"`
+	Behind *int64 `json:"behind"`
+	Own    *int64 `json:"own"`
+}
+
+// cumulativeRates is the rates of writing and reading between the samples dated From and To.
+type cumulativeRates struct {
+	From    int64   `json:"from"`
+	To      int64   `json:"to"`
+	Written float64 `json:"written"`
+	Read    float64 `json:"read"`
+}
+
+// cumulativeMark is an event on the curves; Kind is stopped, back or recreated, and Topic is empty for stopped.
+type cumulativeMark struct {
+	T     int64  `json:"t"`
+	To    int64  `json:"to"`
+	Kind  string `json:"kind"`
+	Topic string `json:"topic"`
+}
+
+// candlesData is the answer of the form candles: one candle per step (seconds) from from (Unix seconds), a null cell
+// having no measure.
+type candlesData struct {
+	From int64  `json:"from"`
+	Step int64  `json:"step"`
+	Unit string `json:"unit"`
+	// Worse is the direction that is bad for the measure: up, down, or empty when neither is.
+	Worse string `json:"worse"`
+	// Points is what one point of 5 min is worth: peak (its highest, the series being read finer than 5 min), mean (its
+	// average, a measure of an agent, or the commits of a group, beyond 72h), or empty (the measure itself).
+	Points string        `json:"points"`
+	Cells  []*candleCell `json:"cells"`
+}
+
+// candleCell is the open, close, lowest and highest value of the points of a step.
+type candleCell struct {
+	O  float64 `json:"o"`
+	C  float64 `json:"c"`
+	Lo float64 `json:"lo"`
+	Hi float64 `json:"hi"`
+}
+
+// parallelData is the answer of the form parallel: one axis per measure and one row per object across them.
+type parallelData struct {
+	Axes []parallelAxis `json:"axes"`
+	Rows []parallelRow  `json:"rows"`
+}
+
+type parallelAxis struct {
+	Measure string  `json:"measure"`
+	Unit    string  `json:"unit"`
+	Max     float64 `json:"max"`
+}
+
+// parallelRow has one value per axis; Empty is a broker without any replica, and Leads the axes (from 0) where the
+// object alone is first.
+type parallelRow struct {
+	Name   string     `json:"name"`
+	Rack   string     `json:"rack"`
+	Empty  bool       `json:"empty"`
+	Values []*float64 `json:"values"`
+	Leads  []int      `json:"leads"`
+}
+
+// marimekkoData is the answer of the form marimekko: the size of the topics shared out between the parts, which are the
+// brokers or the racks (By).
+type marimekkoData struct {
+	By    string          `json:"by"`
+	Unit  string          `json:"unit"`
+	Parts []marimekkoPart `json:"parts"`
+	// Topics goes from the largest to the smallest.
+	Topics []marimekkoTopic `json:"topics"`
+}
+
+// marimekkoPart is a broker or a rack (Rack is then Name); Empty: no replica in it.
+type marimekkoPart struct {
+	Name  string `json:"name"`
+	Rack  string `json:"rack"`
+	Empty bool   `json:"empty"`
+}
+
+// marimekkoTopic is a column. Gap is empty, missing (a size at least is missing: Bytes is the sum of the known ones) or
+// kept (the sizes are complete but older than a silent broker or a failed log directory); the last two are hatched.
+type marimekkoTopic struct {
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
+	Gap   string `json:"gap"`
+	// Cells is aligned with the parts.
+	Cells []marimekkoCell `json:"cells"`
+}
+
+// marimekkoCell is what a topic takes in a part; Hot is always false by rack.
+type marimekkoCell struct {
+	Bytes int64 `json:"bytes"`
+	Hot   bool  `json:"hot"`
 }
 
 // usualBandData is the usual band of a series: per point of the curve its low and high bounds (null where unknown), for
@@ -311,12 +461,17 @@ type calendarData struct {
 	Days  []string     `json:"days"`
 	Hours [][]*float64 `json:"hours"`
 	Unit  string       `json:"unit"`
+	// MeanSize: see dataObject.
+	MeanSize *float64 `json:"mean_size,omitempty"`
 }
 
 // dashHeatCols is the number of columns of a heat grid, whatever the window.
 const dashHeatCols = 24
 
-// dashHeatData is the grid of the form heat: from and step in Unix seconds, one row per object, a cell being the mean of
+// inHours says if a form is drawn from the grid of hours: the heat map and the peak hours.
+func inHours(form string) bool { return form == "heat" || form == "peaks" }
+
+// dashHeatData is the grid of the forms of hours: from and step in Unix seconds, one row per object, a cell being the mean of
 // the points of its column (null without point), median the median of the non-null cells of all the rows.
 type dashHeatData struct {
 	From   int64         `json:"from"`
@@ -447,7 +602,16 @@ func (h *handlers) clusterStateData(r *http.Request, b dashboard.Block) (blockDa
 
 // blockData answers a block; see says that the caller is an operator of the cluster of the block (it shows the gestures).
 func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (blockData, error) {
+	worst := false
+	if m, ok := dashboard.MeasureByName(b.Measure); ok && b.Reduce == "sum" && !m.Additive {
+		// A block laid before the catalogue said which measures add up: it shows the worst value, and says so.
+		b.Reduce, worst = "max", true
+	}
 	out, err := h.plainBlockData(ctx, b, see)
+	if err == nil {
+		h.withMeans(b, &out)
+	}
+	out.Worst = out.Worst || worst
 	if err != nil || b.Form != "line" || !b.Usual {
 		return out, err
 	}
@@ -479,8 +643,9 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 		out.At = m.At
 	}
 	switch b.Form {
-	case "indicator", "line", "bars", "flow", "heat", "multiples", "treemap", "topology", "thread", "events", "saturation", "partitions", "matrix", "calendar",
-		"quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon":
+	case "indicator", "line", "bars", "flow", "heat", "peaks", "multiples", "treemap", "topology", "thread", "events", "saturation", "partitions", "matrix", "calendar",
+		"quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon",
+		"cumulative", "candles", "ridges", "parallel", "marimekko":
 	default:
 		return out, notYet("the form " + b.Form)
 	}
@@ -497,7 +662,7 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 		return h.partitionsData(ctx, c, b, see, out)
 	case "matrix":
 		return h.matrixData(ctx, c, b, see, out)
-	case "calendar":
+	case "calendar", "ridges":
 		return h.calendarData(ctx, c, b, see, out)
 	case "quadrant":
 		return h.dashQuadrant(ctx, c, b, see, out)
@@ -513,6 +678,14 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 		return h.dashBalance(ctx, c, b, see, out)
 	case "horizon":
 		return h.dashHorizon(ctx, c, b, see, out)
+	case "cumulative":
+		return h.dashCumulative(ctx, c, b, see, out)
+	case "candles":
+		return h.dashCandles(ctx, c, b, see, out)
+	case "parallel":
+		return h.dashParallel(ctx, c, b, see, out)
+	case "marimekko":
+		return h.dashMarimekko(ctx, c, b, see, out)
 	}
 	if cm, ok := dashboard.MeasureByName(b.Measure); b.Object == dashboard.ObjCluster && !(ok && cm.Series) {
 		if b.Form != "indicator" {
@@ -562,10 +735,11 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 	}
 	from := now - int64(span/time.Second)
 	folded := b.Reduce == "sum" || b.Reduce == "max"
+	red := foldDir(b.Reduce, m) // "min" for the worst of a measure that is bad when it falls
 	kind, keysOf := memberKeys(c, m, names)
 	var step int64
 	cols := dashHeatCols
-	if b.Form == "heat" {
+	if inHours(b.Form) {
 		// a column is no finer than the step of the series, or some columns would stay empty
 		secs := int64(span / time.Second)
 		step = secs / dashHeatCols
@@ -582,7 +756,7 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 	}
 	canCurve := kind != "" && m.Name != dashboard.TopicGrowth
 	grouped := grouped(m) // a series is the reduction of those of the members of the object
-	if (b.Form == "line" || b.Form == "heat") && !canCurve {
+	if (b.Form == "line" || inHours(b.Form)) && !canCurve {
 		return out, notYet("a curve of the measure " + m.Name)
 	}
 	vals, err := h.valuesOf(ctx, c, b, m, names)
@@ -591,6 +765,26 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 	}
 	// pts are the series of the block by name of object (or "sum" or "max"), when the measure keeps one.
 	var pts map[string][]CurvePoint
+	// seen is the slices where each member is measured, kept for the objects that fold brokers or machines.
+	var seen map[string]map[int64]bool
+	ofBrokers := m.OfBroker != "" // a rack or a cluster: the sum of its brokers
+	if b.Object == dashboard.ObjBroker || b.Object == dashboard.ObjHost || ofBrokers {
+		seen = map[string]map[int64]bool{}
+	}
+	// membersOf is what the object made of these names folds: nothing when it is a broker or a machine on its own.
+	membersOf := func(ns ...string) []string {
+		switch {
+		case seen == nil || !folded && !ofBrokers:
+			return nil
+		case b.Object == dashboard.ObjHost:
+			return ns
+		}
+		var out []string
+		for _, n := range ns {
+			out = append(out, keysOf[n]...)
+		}
+		return out
+	}
 	if canCurve && len(names) > 0 {
 		if grouped {
 			pts = map[string][]CurvePoint{}
@@ -598,23 +792,36 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 				if len(keysOf[n]) == 0 {
 					continue
 				}
-				got, err := h.blockSeriesScaled(ctx, c, kind, keysOf[n], objectReduce(m), from, now, false, m.Scale)
+				got, err := h.blockSeriesOf(ctx, c, inHours(b.Form), kind, keysOf[n], objectReduce(m), from, now, m.Scale, seen)
 				if err != nil {
 					return out, err
 				}
 				pts[n] = got[objectReduce(m)]
+				if seen != nil && b.Object == dashboard.ObjHost { // a machine is measured when one of its items is
+					seen[n] = map[int64]bool{}
+					for _, p := range pts[n] {
+						seen[n][p.T] = true
+					}
+				}
 			}
 			if folded {
-				pts[b.Reduce] = foldPoints(b.Reduce, pts)
+				pts[red] = foldPoints(red, pts)
 			}
 		} else {
 			keys := make([]string, len(names))
 			for i, n := range names {
 				keys[i] = keysOf[n][0]
 			}
-			if pts, err = h.blockSeriesScaled(ctx, c, kind, keys, b.Reduce, from, now, false, m.Scale); err != nil {
+			if pts, err = h.blockSeriesOf(ctx, c, inHours(b.Form), kind, keys, red, from, now, m.Scale, seen); err != nil {
 				return out, err
 			}
+		}
+	}
+	// has is the members that have a present value, read once, the brokers of a rack or a cluster being read apart.
+	has := vals
+	if ofBrokers {
+		if has, err = h.memberValues(ctx, c, m, membersOf(names...)); err != nil {
+			return out, err
 		}
 	}
 	ptsOf := func(n string) []CurvePoint {
@@ -623,7 +830,7 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 		}
 		return pts[seriesKey(m, n)]
 	}
-	if b.Form == "heat" {
+	if inHours(b.Form) {
 		for _, n := range names {
 			o := dataObject{Name: n, Gone: gone[n]}
 			if x, ok := vals[n]; ok && !o.Gone {
@@ -636,11 +843,16 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 			o := dataObject{Name: b.Reduce}
 			for _, n := range names {
 				if x, ok := vals[n]; ok {
-					o.setValue(foldOf(b.Reduce, o.Value, x))
+					o.setValue(foldValue(red, o.Value, x))
+				}
+			}
+			if o.Value != nil {
+				if o.ValuePartial, err = h.valuePartial(ctx, c, m, membersOf(names...), has); err != nil {
+					return out, err
 				}
 			}
 			out.Objects = []dataObject{o}
-			rows, get = out.Objects, func(string) []CurvePoint { return pts[b.Reduce] }
+			rows, get = out.Objects, func(string) []CurvePoint { return pts[red] }
 		}
 		out.Heat = dashHeatGrid(from, step, cols, rows, get)
 		return out, nil
@@ -649,17 +861,26 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 		o := dataObject{Name: b.Reduce}
 		for _, n := range names {
 			if x, ok := vals[n]; ok {
-				if b.Reduce == "max" && (o.Value == nil || x > *o.Value) {
+				if b.Reduce == "max" && (o.Value == nil || worseThan(m, x, *o.Value)) {
 					o.Of = n
 				}
-				o.setValue(foldOf(b.Reduce, o.Value, x))
+				o.setValue(foldValue(red, o.Value, x))
 			}
 		}
 		if canCurve {
-			o.withPoints(thinPoints(b.Form == "bars", pts[b.Reduce]))
+			o.withPoints(thinPoints(b.Form == "bars", pts[red]))
+			if o.Partial, err = h.partialOf(ctx, c, m, kind, *o.Points, membersOf(names...), seen, from); err != nil {
+				return out, err
+			}
+			o.datesStart(from, now)
+		}
+		if o.Value != nil {
+			if o.ValuePartial, err = h.valuePartial(ctx, c, m, membersOf(names...), has); err != nil {
+				return out, err
+			}
 		}
 		out.Objects = append(out.Objects, o)
-		return out, nil
+		return out, h.markUnsized(ctx, c, kind, keysOf, out.Objects)
 	}
 	for _, n := range names {
 		o := dataObject{Name: n, Gone: gone[n]}
@@ -668,6 +889,15 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 		}
 		if canCurve {
 			o.withPoints(thinPoints(b.Form == "bars", ptsOf(n)))
+			if o.Partial, err = h.partialOf(ctx, c, m, kind, *o.Points, membersOf(n), seen, from); err != nil {
+				return out, err
+			}
+			o.datesStart(from, now)
+		}
+		if o.Value != nil {
+			if o.ValuePartial, err = h.valuePartial(ctx, c, m, membersOf(n), has); err != nil {
+				return out, err
+			}
 		}
 		if o.Gone && canCurve {
 			if o.LastAt, err = h.lastAt(ctx, c, m, n, now); err != nil {
@@ -680,7 +910,7 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 		for n := range gone {
 			delete(vals, n) // a gone object ranks last
 		}
-		ranked := rankNames(objNames(out.Objects), vals)
+		ranked := rankNamesBy(objNames(out.Objects), vals, dashboard.Peak(m.Name) == "down")
 		byName := map[string]dataObject{}
 		for _, o := range out.Objects {
 			byName[o.Name] = o
@@ -690,7 +920,7 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 			out.Objects = append(out.Objects, byName[n])
 		}
 	}
-	return out, nil
+	return out, h.markUnsized(ctx, c, kind, keysOf, out.Objects)
 }
 
 // dashBarPoints is the most points a bar keeps for its small curve.
@@ -725,15 +955,34 @@ func objNames(objs []dataObject) []string {
 	return out
 }
 
-// foldOf folds x into the value so far (nil: the first).
-func foldOf(reduce string, cur *float64, x float64) float64 {
+// foldValue folds x into the value so far (nil: the first).
+func foldValue(reduce string, cur *float64, x float64) float64 {
 	switch {
 	case cur == nil:
 		return x
 	case reduce == "max":
 		return max(*cur, x)
+	case reduce == "min":
+		return min(*cur, x)
 	}
 	return *cur + x
+}
+
+// foldDir is the reduction that keeps the worst value of the measure when the block asks for the maximum: the lowest for a
+// measure that is bad when it falls (the idle share of the request handlers), the highest otherwise.
+func foldDir(reduce string, m dashboard.Measure) string {
+	if reduce == "max" && dashboard.Peak(m.Name) == "down" {
+		return "min"
+	}
+	return reduce
+}
+
+// worseThan says that x is worse than y for the measure.
+func worseThan(m dashboard.Measure, x, y float64) bool {
+	if dashboard.Peak(m.Name) == "down" {
+		return x < y
+	}
+	return x > y
 }
 
 func (o *dataObject) setValue(x float64) { o.Value = &x }
@@ -747,6 +996,24 @@ func (o *dataObject) withPoints(p []CurvePoint) {
 	if o.Value != nil && len(p) > 0 {
 		t := *o.Value - p[0].V
 		o.Trend = &t
+	}
+}
+
+// datesStart says where the curve of the object really starts, over a window that began at from: a start later than a
+// slice and than 5 % of the window is dated (Since), and a start that is partial (a member of the sum had no point yet)
+// gives no trend, which would be that of the members present only.
+func (o *dataObject) datesStart(from, now int64) {
+	if o.Points == nil || len(*o.Points) == 0 {
+		return
+	}
+	first := (*o.Points)[0].T
+	if first-from > max(int64(collector.StepAgg), (now-from)/20) {
+		o.Since = first
+	}
+	for _, p := range o.Partial {
+		if p.T == first {
+			o.Trend = nil
+		}
 	}
 }
 
@@ -853,6 +1120,8 @@ func foldPoints(reduce string, byName map[string][]CurvePoint) []CurvePoint {
 				acc[p.T] = p.V
 			case reduce == "max":
 				acc[p.T] = max(acc[p.T], p.V)
+			case reduce == "min":
+				acc[p.T] = min(acc[p.T], p.V)
 			default:
 				acc[p.T] += p.V
 			}

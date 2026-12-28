@@ -240,7 +240,8 @@ test('the row of the hours under the strip sets the date, and so does the axis o
   // On the axis of the preview, further along: another date, taken the same way.
   const strip = page.getByTestId('move-block-' + group + '-orders').getByTestId('time-strip');
   await expect(strip).toBeVisible();
-  await strip.scrollIntoViewIfNeeded();
+  // The foot is fixed over the bottom of the window, as above: the row is brought to the middle before the pointer is posed there.
+  await strip.locator('.ax').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const lane = (await strip.getByTestId('time-line-0').boundingBox())!;
   const axisBox = (await strip.locator('.ax').boundingBox())!;
   // Where the data are: the axis has read little, the rest of it is hatched.

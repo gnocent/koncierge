@@ -138,7 +138,7 @@ export const fr = {
   'wizard.recap.fix': 'corriger',
   'wizard.ignored': 'Ce lien portait des réglages que l’assistant ne reprend pas, ils ne seront pas ajoutés : {list}.',
   'wizard.added.rejectedTitle': 'Koncierge est revenu sans {id}',
-  'wizard.added.rejected': 'Koncierge a redémarré sans ce cluster : la configuration a été refusée au démarrage, regarde son journal.',
+  'wizard.added.rejected': 'Koncierge a redémarré sans ce cluster : la configuration a été refusée au démarrage, regardez son journal.',
   'wizard.name.title': 'Dernière étape',
   'wizard.name.label': 'Nom',
   'wizard.name.id': 'Identifiant :',

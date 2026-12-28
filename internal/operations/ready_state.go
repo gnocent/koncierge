@@ -1,9 +1,10 @@
 package operations
 
 import (
+	"maps"
 	"slices"
-	"strings"
 
+	"koncierge/internal/diag"
 	"koncierge/internal/source"
 )
 
@@ -17,13 +18,16 @@ type ReadyInput struct {
 	Scope       []int32
 	// Stopped are the brokers down in other units.
 	Stopped []int32
+	// Kind is the unit judged (diag.Scope*), Known the brokers listed now or before: see Unplaced.
+	Kind  string
+	Known []int32
 }
 
 // Ready is the answer: the verdict, the reasons (codes, the screen words them) and the numbers.
 type Ready struct {
 	Verdict ReadyVerdict `json:"verdict"`
 	Reasons []string     `json:"reasons"`
-	// Quorum: "kept", "lost", or "not_applicable" (dedicated controllers, ZooKeeper: not the subject).
+	// Quorum: "kept", "lost", "unknown" (voters of unknown place decide) or "not_applicable" (not read, ZooKeeper).
 	Quorum string      `json:"quorum"`
 	Counts ReadyCounts `json:"counts"`
 }
@@ -46,7 +50,17 @@ func unexplained(errs []string, stopped []int32) []string {
 	return out
 }
 
-func rolesOf(b source.Broker) string { return b.Config["process.roles"] }
+// Unplaced says that a voter runs nobody knows where (a dedicated controller): a machine or a rack to stop may hold it.
+func Unplaced(kind string, known []int32, voter int32) bool {
+	return (kind == diag.ScopeMachine || kind == diag.ScopeRack) && !slices.Contains(known, voter)
+}
+
+// unreadBrokerConfig says whether the configuration of one of the brokers is not read, a broker that is not listed included.
+func unreadBrokerConfig(t *source.Topology, ids []int32) bool {
+	return slices.ContainsFunc(ids, func(id int32) bool {
+		return !slices.ContainsFunc(t.Brokers, func(b source.Broker) bool { return b.ID == id && len(b.Config) > 0 })
+	})
+}
 
 // Judge gives the verdict by priority: unknown, no, wait, yes but, yes.
 func Judge(in ReadyInput) Ready {
@@ -74,23 +88,20 @@ func Judge(in ReadyInput) Ready {
 	if out.Counts.Unread > 0 {
 		unknown = append(unknown, "topic_config_unread")
 	}
-	seen, controller := map[int32]bool{}, false
-	for _, b := range t.Brokers {
-		seen[b.ID] = true
-		if strings.Contains(rolesOf(b), "controller") {
-			controller = true
-		}
-		if scope[b.ID] && len(b.Config) == 0 {
-			unknown = append(unknown, "broker_config_unread")
-		}
+	if unreadBrokerConfig(t, in.Scope) {
+		unknown = append(unknown, "broker_config_unread")
 	}
-	for _, b := range in.Scope {
-		if !seen[b] {
-			unknown = append(unknown, "broker_config_unread")
-		}
+	mercy, unreadISR := atMercy(t, scope)
+	out.Counts.AtMercy = mercy
+	if unreadISR > 0 {
+		unknown = append(unknown, "isr_unread")
 	}
-	if t.Quorum == nil && controller {
+	unread := diag.QuorumUnread(t)
+	if unread {
 		unknown = append(unknown, "quorum_unread")
+	}
+	if unread || diag.QuorumBlind(t, in.Kind, scope) {
+		out.Quorum = "unknown"
 	}
 	if len(unknown) > 0 {
 		out.Verdict, out.Reasons = ReadyUnknown, slices.Compact(unknown)
@@ -98,16 +109,25 @@ func Judge(in ReadyInput) Ready {
 	}
 	if q := t.Quorum; q != nil {
 		out.Quorum = "kept"
-		hit, alive := false, 0
-		for _, v := range q.Voters {
-			if scope[v] {
-				hit = true
-			} else if !slices.Contains(in.Stopped, v) {
-				alive++
-			}
+		lost := maps.Clone(scope)
+		for _, b := range in.Stopped {
+			lost[b] = true
 		}
-		if hit && alive < len(q.Voters)/2+1 {
-			out.Quorum = "lost"
+		// The voters that are silent do not count, whether or not they were ever listed.
+		hit := slices.ContainsFunc(q.Voters, func(v int32) bool { return scope[v] })
+		if left := diag.QuorumAfter(t, lost); left != nil {
+			blind := 0
+			for _, v := range q.Voters {
+				if !lost[v] && !q.Silent(v) && Unplaced(in.Kind, in.Known, v) {
+					blind++
+				}
+			}
+			switch {
+			case hit && left.Kept < left.Need:
+				out.Quorum = "lost"
+			case left.Kept >= left.Need && left.Kept-blind < left.Need:
+				out.Quorum = "unknown"
+			}
 		}
 	}
 	c := out.Counts
@@ -132,6 +152,10 @@ func Judge(in ReadyInput) Ready {
 	add(c.Reassigning > 0, "reassigning", &wait)
 	add(c.Already > 0, "already", &wait)
 	add(c.AcksAllRefused > 0, "acks_all_refused", &but)
+	add(c.AtMercy > 0, "at_mercy", &but)
+	// The partitions hold; dedicated controllers that run nobody knows where, or that a quorum not read may hide, are for the person to check. An answer "unknown" would be
+	// the one of every machine of such a cluster.
+	add(out.Quorum == "unknown", "quorum_unplaced", &but)
 	switch {
 	case len(no) > 0:
 		out.Verdict, out.Reasons = ReadyNo, no

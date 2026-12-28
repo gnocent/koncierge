@@ -38,7 +38,7 @@ test.describe('the five domains and their screens', () => {
     ['donnees', ['tab-org', 'org-tab-topics', 'tab-messages', 'tab-schemas']],
     ['consommation', ['tab-flow', 'org-tab-groups', 'tab-streams', 'tab-connect']],
     ['exploitation', ['tab-alerts', 'tab-events', 'tab-operations', 'tab-replays', 'tab-cleanup', 'tab-approvals', 'tab-checks', 'tab-journal']],
-    ['organisation', ['org-tab-teams', 'tab-security', 'org-tab-notes']],
+    ['organisation', ['tab-security', 'org-tab-teams', 'org-tab-notes']],
   ];
 
   test('five domains in the decided order, one pictogram each, and the screens of each in the order of the table', async ({ page }) => {

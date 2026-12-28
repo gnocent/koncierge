@@ -37,7 +37,7 @@ test('a complete sign-in: the button, the provider, the home, and the account me
   await expect(page.getByTestId('menu-who')).toContainText('alice.martin');
   await expect(page.getByTestId('menu-origin-issuer')).toContainText('127.0.0.1');
   await expect(page.getByTestId('menu-origin-group')).toContainText('kafka-ops');
-  await expect(page.getByTestId('menu-origin-until')).toContainText('Session jusqu’à');
+  await expect(page.getByTestId('menu-origin-until')).toContainText('Session jusqu’au');
 });
 
 test('an account without an authorized group is sent back with its message, and the other-account button opens the list', async ({ page }) => {

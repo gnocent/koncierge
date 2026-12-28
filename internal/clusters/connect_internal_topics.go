@@ -198,7 +198,7 @@ func internalDefects(tp *source.Topic, role string, want int) []internalDefect {
 		if i == 0 || len(p.Replicas) < rf {
 			rf = len(p.Replicas)
 		}
-		if len(p.ISR) < len(p.Replicas) {
+		if p.UnderReplicated() {
 			under++
 		}
 		if p.Leader < 0 {

@@ -3,7 +3,7 @@ package clusters
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"strconv"
 	"sync"
 
@@ -25,6 +25,9 @@ func restartCounts(events []store.Event, from int64) map[string]int {
 // eventsPage is the size of a page of events read for the runs.
 var eventsPage = 5000
 
+// errTooManyEvents says that eventsOf gave up: there is more than it reads.
+var errTooManyEvents = errors.New("more than 20 pages of events")
+
 // eventsOf reads every event of the filter between two dates (newest first), page after page: a broker that restarts in a loop does
 // not push the others out of one page. Too many pages is an error, never a short list taken for the whole.
 func (c *Cluster) eventsOf(ctx context.Context, from, to int64, f store.EventFilter) ([]store.Event, error) {
@@ -41,7 +44,7 @@ func (c *Cluster) eventsOf(ctx context.Context, from, to int64, f store.EventFil
 		}
 		cur = next
 	}
-	return nil, fmt.Errorf("more than 20 pages of events")
+	return nil, errTooManyEvents
 }
 
 // restartAt is the date of a return: the one the details keep when the event is written at the bounds of a capture (a return

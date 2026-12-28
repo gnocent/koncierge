@@ -1,34 +1,29 @@
 # Operations
 
-This page answers: which maintenance is declared or running on the cluster, and how did it go?
+This page answers: which maintenance is running on the cluster, and which interventions took place?
 
 ## What it shows
 
-Three panes (**In progress**, **Declared**, **History**):
+- **Running**: the declared operation, followed broker by broker, with **What to do?**. Its expected alerts are held back.
+- **History**: every intervention, declared or not. At the top, the restarts never declared, the declared operations and those
+  launched here. As a **Drawing**, a timeline (Declared, Launched here, Restarts seen, Outside Koncierge) beside the alerts,
+  events and gestures; or as a **Table**.
 
-- **In progress**: the operation followed unit by unit (one broker, machine or rack), with the advice of the moment.
-- **Declared**: operations that are programmed, in progress or ended.
-- **History**: everything that happened, declared or not, as a Timeline or a Table. Rows: Declared, Reassignments,
-  Outside Koncierge, Restarts seen. A bar opens its report on the right.
-
-Kinds you can declare: Rolling restart, System patches, Version upgrade. Declaring writes nothing on the cluster.
-
-## How to read it
-
-The origin tells who started a change: Declared, Started by Koncierge, or Outside Koncierge (replica changes seen with
-no declaration). A restart nobody declared is still seen and checked: Left, Catching up, Checked, To look at.
-A report lists what happened nearby during the window: restarts, brokers gone, log directories changed, groups that
-rebalanced.
+Kinds you can declare: rolling restart, system patches, version upgrade. Declaring writes nothing on the cluster. A restart
+nobody declared is still seen and checked.
 
 ## What you can do
 
-- Declare an operation (operators), end it, or mark a restart seen.
-- Start from here: Declare an operation, Elect the leaders (preview first; greyed out on a cluster closed to
-  actions), or Rebalance, which opens Reassignments with its scope and preview.
-- Filter the history by origin.
+- **Declare an operation** (operators) or end it.
+- **Elect leaders** (preview first) or **Rebalance**, which opens the reassignments.
+- On a chosen intervention: **Full report** (what happened around it during the window), or annotate it.
+
+## Shortcuts
+
+**Versions** opens the versions of the brokers, **Events at the same moment** opens the [events](events.md).
 
 ## See also
 
 - [Reassignments](../physical/reassignments.md)
 - [Events](events.md)
-- [Rebalance journey](../../5-journeys/rebalance.md)
+- [Journey: rebalance](../../5-journeys/rebalance.md)

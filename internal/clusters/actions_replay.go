@@ -404,7 +404,6 @@ func planReplay(ctx context.Context, c *Cluster, topo *source.Topology, b action
 	// The groups that read the target will read what comes: they have a position on
 	// it, or members that are assigned some of it, as last read.
 	// Of the target cluster, as it was last read: its topology is not read for this.
-	readers := map[string]bool{}
 	groups := topo.Groups
 	if b.to != nil {
 		groups = nil
@@ -412,21 +411,7 @@ func planReplay(ctx context.Context, c *Cluster, topo *source.Topology, b action
 			groups = t.Groups
 		}
 	}
-	if s := dst.coll.Latest().Offsets; s != nil {
-		for group, topics := range s.Commits {
-			if _, ok := topics[b.Target]; ok {
-				readers[group] = true
-			}
-		}
-	}
-	for _, g := range groups {
-		for _, m := range g.Members {
-			if _, ok := m.Assigned[b.Target]; ok {
-				readers[g.Name] = true
-			}
-		}
-	}
-	view.Groups = slices.Sorted(maps.Keys(readers))
+	view.Groups = readersOf(groups, dst.coll.Latest().Offsets, b.Target)
 	if len(view.Groups) > 0 {
 		warn("replay_groups_read", firstFive(view.Groups))
 	}
@@ -467,6 +452,12 @@ func planReplay(ctx context.Context, c *Cluster, topo *source.Topology, b action
 		p.extra = map[string]any{"target_cluster": b.TargetCluster}
 	}
 	spec := store.ReplaySpec{Key: wantKey, Value: wantValue, Keep: keep, Limit: limit, Rate: int(b.Rate), Masked: mv.applied()}
+	if start.mode == "date" {
+		spec.Since = start.n
+	}
+	if end.mode == "date" {
+		spec.Until = end.n
+	}
 	p.run = func(ctx context.Context) (any, error) {
 		id, err := c.replays.Start(ctx, store.ReplayJob{Actor: b.actor, Source: b.Topic, Target: b.Target, TargetCluster: b.TargetCluster, Spec: spec}, items)
 		if err != nil {

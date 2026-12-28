@@ -1,0 +1,76 @@
+{
+  "id": "evenements",
+  "ecran": "evenements",
+  "quand": {},
+  "essai": "/c/suite/events",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Le fait qui compte le plus, et ce qu’il a entraîné.",
+        "regarder": "La première case : quoi, et à quelle heure."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "The fact that matters most, and what it led to.",
+        "regarder": "The first box: what, and at what time."
+      }
+    },
+    {
+      "ancre": "bandes",
+      "fr": {
+        "titre": "Les bandes",
+        "quoi": "Une bande par nature : alertes, événements, opérations, gestes.",
+        "regarder": "Des marques alignées dans le temps ont souvent la même cause."
+      },
+      "en": {
+        "titre": "The lanes",
+        "quoi": "One lane per kind: alerts, events, operations, gestures.",
+        "regarder": "Marks aligned in time often share one cause."
+      }
+    },
+    {
+      "ancre": "loupe",
+      "parfois": true,
+      "fr": {
+        "titre": "La loupe",
+        "quoi": "Le moment important, agrandi.",
+        "regarder": "S’il y a un trait plein, il marque le fait ; la suite vient peut-être de lui."
+      },
+      "en": {
+        "titre": "The magnifier",
+        "quoi": "The moment that matters, enlarged.",
+        "regarder": "A solid line, when there is one, marks the fact; what follows may come from it."
+      }
+    },
+    {
+      "ancre": "etats",
+      "fr": {
+        "titre": "Les gravités",
+        "quoi": "Combien d’événements dans chacune.",
+        "regarder": "Commencez par la plus grave.",
+        "ensuite": "Cliquez-en une pour la garder seule."
+      },
+      "en": {
+        "titre": "The severities",
+        "quoi": "How many events in each.",
+        "regarder": "Start with the gravest.",
+        "ensuite": "Click one to keep it alone."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Le fait choisi : son heure, sa durée, ce qu’il touche.",
+        "regarder": "« Que faire ? » : où chercher la cause."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen fact: its time, its length, what it affects.",
+        "regarder": "“What to do?”: where to look for the cause."
+      }
+    }
+  ]
+}

@@ -16,6 +16,10 @@ export interface SchemaCollected {
   /** When the readings began to fail (ms); what is shown is the last that was read. */
   stale_since?: number;
   stale_reason?: SchemaStaleReason;
+  /** The readings that failed in a row, when the next one is tried (ms) and the addresses asked, without credentials; all absent while the registry answers. */
+  failed_tries?: number;
+  next_try_at?: number;
+  addresses?: string[];
 }
 
 /** How well the date of a change is known: the second, between two readings (or before one), or not at all. */
@@ -112,8 +116,14 @@ export interface SchemaUsageTopic {
   role?: 'key' | 'value';
   /** What is produced into it, in messages per second. */
   rate?: number;
+  /** The mean size of its messages, bytes; absent when it is not known (a compacted topic). */
+  mean_size?: number;
   last_write?: number;
   never?: boolean;
+  /** ms, -1 without a limit; absent: not read. */
+  retention_ms?: number;
+  /** Compacted and never deleted: the messages of an old version stay. */
+  compacted?: boolean;
   readers: TopicReader[];
 }
 
@@ -136,6 +146,8 @@ export type SchemaDiffKind =
   | 'type_changed'
   | 'default_added'
   | 'default_removed'
+  | 'default_changed'
+  | 'constraints_changed'
   | 'symbols_added'
   | 'symbols_removed'
   | 'required_added'
@@ -160,6 +172,30 @@ export interface SchemaVerdict {
   breaks?: { path: string; why: string }[];
 }
 
+/** A field of a schema, at its path. */
+export interface SchemaField {
+  path: string;
+  type: string;
+  /** A primitive, enum, record, array, map, fixed, union, or a logical type. */
+  kind?: string;
+  nullable: boolean;
+  /** As JSON text; absent: none. */
+  default?: string;
+}
+
+/** One field in one version, the other or both, with what changed in it and why a direction does not hold. */
+export interface SchemaRow {
+  state: 'same' | 'added' | 'removed' | 'changed';
+  old?: SchemaField;
+  new?: SchemaField;
+  changes?: SchemaDiffChange[];
+  /** Codes "backward:…" or "forward:…". */
+  why?: string[];
+}
+
+/** Who moves first to the newer version, from what each direction reads. */
+export type SchemaOrder = 'consumers_first' | 'producers_first' | 'any' | 'none';
+
 export interface SchemaDiffOut {
   subject: string;
   from: number;
@@ -167,15 +203,23 @@ export interface SchemaDiffOut {
   type: 'AVRO' | 'PROTOBUF' | 'JSON';
   /** False when a text could not be read as a schema of its format. */
   comparable: boolean;
-  reason?: 'unreadable' | 'format';
+  reason?: 'unreadable' | 'format' | 'reference';
   /** The result carries a verdict by level; only Avro has one. */
   judged: boolean;
+  /** A schema taken by reference was not read: nothing is concluded. */
+  unjudged?: 'reference';
   format?: string;
   fields_old?: number;
   fields_new?: number;
   changes?: SchemaDiffChange[];
   summary?: SchemaSummary;
   verdict?: SchemaVerdict;
+  /** The two versions side by side, in the order of the newer one. */
+  fields?: SchemaRow[];
+  /** The causes that fall on no field. */
+  general?: string[];
+  /** Absent: not judged. */
+  order?: SchemaOrder;
 }
 
 /** What the registry says of an identifier (the search, on the click of "Ask the registry"). */

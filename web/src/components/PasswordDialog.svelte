@@ -1,6 +1,7 @@
 <script lang="ts">
   // Change of one's own password (local accounts). The other sessions of the
   // account are closed by the server; this one stays open.
+  import { PANEL, onEscape } from '../lib/keys';
   import { sessionApi, ApiError } from '../lib/api';
   import { t } from '../lib/i18n';
 
@@ -26,9 +27,14 @@
       busy = false;
     }
   }
-</script>
+  $effect(() =>
+    onEscape(PANEL, () => {
+      onclose();
+      return true;
+    }),
+  );
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
+</script>
 
 <div class="veil" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <form class="card dialog" onsubmit={submit} aria-label={t('user.changePassword')}>

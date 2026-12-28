@@ -20,7 +20,7 @@ func (k *Kafka) readELR(ctx context.Context, t *Topology) {
 	}
 	var names []string
 	for i := range t.Topics {
-		if degraded(&t.Topics[i]) {
+		if degraded(&t.Topics[i], t.MinBounded()) {
 			names = append(names, t.Topics[i].Name)
 		}
 	}
@@ -33,10 +33,10 @@ func (k *Kafka) readELR(ctx context.Context, t *Topology) {
 
 // degraded says that a topic has a partition without a leader or with fewer replicas in the ISR
 // than its min ISR (one at least).
-func degraded(tp *Topic) bool {
+func degraded(tp *Topic, bounded bool) bool {
 	for i := range tp.Partitions {
 		p := &tp.Partitions[i]
-		if p.Leader < 0 || int32(len(p.ISR)) < max(tp.MinISR, 1) {
+		if h := p.Health(tp.MinISR, bounded); h.Offline || h.UnderMin {
 			return true
 		}
 	}

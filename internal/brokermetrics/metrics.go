@@ -169,10 +169,10 @@ func meanOf(m Metric, request, who string) Def {
 var allPoolsFrom = map[Source]int{SourceJolokia: 1, SourcePrometheus: 3}
 
 var catalog = []Def{
-	{Metric: BytesIn, Kind: Counter, Unit: "bytes/s", Doc: "Bytes received from producers and followers.",
+	{Metric: BytesIn, Kind: Counter, Unit: "bytes/s", Doc: "Bytes received from producers, replication excluded.",
 		Jolokia:    []JolokiaSource{count(topicMetrics + "BytesInPerSec")},
 		Prometheus: []PromSource{ours("koncierge_broker_bytes_in_total"), upstream("kafka_server_brokertopicmetrics_bytesin_total")}},
-	{Metric: BytesOut, Kind: Counter, Unit: "bytes/s", Doc: "Bytes sent to consumers and followers.",
+	{Metric: BytesOut, Kind: Counter, Unit: "bytes/s", Doc: "Bytes sent to consumers, replication excluded.",
 		Jolokia:    []JolokiaSource{count(topicMetrics + "BytesOutPerSec")},
 		Prometheus: []PromSource{ours("koncierge_broker_bytes_out_total"), upstream("kafka_server_brokertopicmetrics_bytesout_total")}},
 	{Metric: BytesRejected, Kind: Counter, Unit: "bytes/s", Doc: "Bytes of produce requests that the broker rejected.",
@@ -241,7 +241,7 @@ var catalog = []Def{
 	{Metric: FetchFollowerP99, Kind: Gauge, Unit: "ms", Doc: "99th percentile of the total time of the followers' fetch requests.",
 		Jolokia:    []JolokiaSource{p99("FetchFollower")},
 		Prometheus: []PromSource{ours("koncierge_broker_request_time_p99_ms", "request", "FetchFollower"), upstream("kafka_network_requestmetrics_totaltimems", "request", "FetchFollower", "quantile", "0.99")}},
-	{Metric: ProcessCPU, Kind: Gauge, Unit: "ratio", Doc: "CPU used by the broker's JVM, as a fraction of the CPU of the machine (java.lang OperatingSystem ProcessCpuLoad).",
+	{Metric: ProcessCPU, Kind: Gauge, Unit: "ratio", Doc: "Share of the processors the broker may use that its JVM takes: those of its container (quota, cpuset), the whole machine otherwise (java.lang OperatingSystem ProcessCpuLoad).",
 		Jolokia:    []JolokiaSource{{MBean: "java.lang:type=OperatingSystem", Attribute: "ProcessCpuLoad"}},
 		Prometheus: []PromSource{ours("koncierge_broker_process_cpu_ratio"), upstream("java_lang_operatingsystem_processcpuload")}},
 	{Metric: HeapUsed, Kind: Gauge, Unit: "bytes", Doc: "Heap used by the broker's JVM.",
@@ -280,4 +280,23 @@ func Lookup(m Metric) (Def, bool) {
 		}
 	}
 	return Def{}, false
+}
+
+// IsRate says that a metric is a rate that a column and a sum over brokers mean: bytes, messages and requests per
+// second, whose mean over a span is the rate of that span and whose peaks of different minutes add up to no moment.
+func IsRate(m Metric) bool {
+	switch m {
+	case BytesIn, BytesOut, MessagesIn, ProduceRequests, FetchRequests:
+		return true
+	}
+	return false
+}
+
+// IsLow says that a metric is worse when it falls (free threads of the request handlers or of the network): over a
+// span, its lowest value is the one that tells, where a minute of trouble would be lost in a mean.
+func IsLow(m Metric) bool { return m == RequestHandlerIdle || m == NetworkIdle }
+
+// IsPercentile says that a metric is a percentile: a mean of percentiles is no percentile.
+func IsPercentile(m Metric) bool {
+	return m == ProduceP99 || m == FetchConsumerP99 || m == FetchFollowerP99
 }

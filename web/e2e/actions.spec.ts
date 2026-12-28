@@ -1,7 +1,8 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { act, actionCall as post, login } from './helpers';
 import { msgSide, topicAct } from './donnees-helpers';
-import { view } from './frame-helpers';
+import { showColumns, view } from './frame-helpers';
+import { openRemoval } from './conso-helpers';
 
 // Everything here writes, on `atelier`, the one cluster of the server open to
 // actions: the other specs read `banc` and `demo`, which stay closed. Topics and
@@ -14,7 +15,7 @@ const unique = (prefix: string) => `${prefix}-${stamp}-${serial++}`;
 
 // What says that a page has come, whichever it is.
 // The page has read what it shows: the group opens on its flow (v28 lot 5), the messages of a topic list its readers.
-const loaded = 'main table, main [data-testid="log-strip"], main [data-testid="group-positions"], main [data-testid="config-list"], main [data-testid="config-gaps"], main [data-testid="topic-fil"], main [data-testid="group-flow-view"], main [data-testid="log-groups"]';
+const loaded = 'main table, main [data-testid="log-strip"], main [data-testid="group-positions"], main [data-testid="config-list"], main [data-testid="topic-settings"], main [data-testid="topic-live"], main [data-testid="group-flow-view"], main [data-testid="group-lag-top"], main [data-testid="log-groups"]';
 
 // Since v34 every action button wears .act, the read-only ones too: a link to another screen (data-go), the menu « Autres actions ▾ », Photo and Exporter are not gestures.
 // What acts on the cluster: an annotation is written in Koncierge (its locked button says to a reader why), the reading of the keys writes nothing.
@@ -55,12 +56,18 @@ const offsetsOf = async (page: Page, group: string) => {
   return ((await r.json()).positions ?? []).map((p: { commit: number }) => p.commit);
 };
 
-/** The entries of the journal of a target, the latest first. */
+/** The entries of the journal of a target in its table, the latest first. */
 async function journal(page: Page, target: string) {
   await page.goto(`${base}/journal`);
   await view(page, 'audit-view-table');
-  await expect(page.getByTestId('journal')).toBeVisible();
+  await expect(page.getByTestId('audit-table')).toBeVisible();
   return page.locator(`[data-testid="journal-entry"][data-target="${target}"]`);
+}
+
+/** What a line of the journal tells: a click on it opens it in the column. */
+async function firstTold(page: Page, row: Locator) {
+  await row.locator('td').first().click();
+  return page.getByTestId('object-detail');
 }
 
 test('a topic is created from the list: preview, nothing written, then there and in the journal', async ({ page }) => {
@@ -91,8 +98,8 @@ test('a topic is created from the list: preview, nothing written, then there and
 
   const entry = await journal(page, topic);
   await expect(entry.first()).toHaveAttribute('data-action', 'action.topic.create');
-  await expect(entry.first()).toContainText('admin');
   await expect(entry.first()).toContainText('Création de topic');
+  await expect(await firstTold(page, entry.first())).toContainText('admin');
 });
 
 test('what the cluster accepts without writing is said after the click, not at the arrival; the policy is not judged on an addition', async ({ page }) => {
@@ -186,16 +193,16 @@ test('partitions are added: only upwards, the view follows at once', async ({ pa
   await confirm(page).click();
   await expect(done(page)).toContainText(`Partitions de ${topic} ajoutées`);
   // Without waiting for the next poll, ten seconds away.
-  await expect(page.getByTestId('topic-partitions-figure')).toContainText('5', { timeout: 4000 });
+  await expect(page.getByTestId('topic-live')).toContainText('5 partitions', { timeout: 4000 });
 
   const entry = await journal(page, topic);
   await expect(entry.first()).toHaveAttribute('data-action', 'action.topic.partitions');
-  await expect(entry.first().getByTestId('plan-partitions')).toHaveText(/3\s*→\s*5/);
+  await expect((await firstTold(page, entry.first())).getByTestId('plan-partitions')).toHaveText(/3\s*→\s*5/);
 });
 
 test('the configuration changes from its tab, and a setting goes back to its default', async ({ page }) => {
   const topic = await newTopic(page, 3, { 'retention.ms': '86400000' });
-  await page.goto(`${base}/t/${topic}?tab=config&view=list`);
+  await page.goto(`${base}/t/${topic}?tab=config&form=table&lu=setting:retention.ms`);
   await page.getByTestId('config-pen-retention.ms').click();
   await expect(page.getByTestId('config-value-0')).toHaveValue('86400000');
   await page.getByTestId('config-value-0').fill('3600000');
@@ -205,11 +212,11 @@ test('the configuration changes from its tab, and a setting goes back to its def
   await expect(line).toContainText('86400000');
   await expect(line).toContainText('3600000');
   await expect(page.getByTestId('action-warning-retention_shorter')).toContainText('retention.ms');
-  await expect(page.getByTestId('config-entry-retention.ms')).toContainText('86400000');
+  await expect(page.getByTestId('config-detail-retention.ms')).toContainText('86400000');
 
   await confirm(page).click();
   await expect(done(page)).toContainText(`Configuration de ${topic} modifiée`);
-  await expect(page.getByTestId('config-entry-retention.ms')).toContainText('3600000', { timeout: 4000 });
+  await expect(page.getByTestId('config-detail-retention.ms')).toContainText('3600000', { timeout: 4000 });
 
   await page.getByTestId('config-pen-retention.ms').click();
   await page.getByTestId('config-remove-0').check();
@@ -217,16 +224,16 @@ test('the configuration changes from its tab, and a setting goes back to its def
   await expect(page.getByTestId('plan-config-retention.ms')).toContainText('défaut');
   await confirm(page).click();
   await expect(done(page)).toBeVisible();
-  await expect(page.getByTestId('config-entry-retention.ms')).toHaveCount(0);
+  await expect(page.getByTestId('config-origin-retention.ms')).not.toHaveText('ce topic');
 
   const entry = await journal(page, topic);
   await expect(entry.first()).toContainText('Changement de configuration');
-  await expect(entry.nth(1).getByTestId('plan-config-retention.ms')).toContainText('3600000');
+  await expect((await firstTold(page, entry.nth(1))).getByTestId('plan-config-retention.ms')).toContainText('3600000');
 });
 
 test('nothing to change is said, not attempted', async ({ page }) => {
   const topic = await newTopic(page, 3, { 'retention.ms': '86400000' });
-  await page.goto(`${base}/t/${topic}?tab=config&view=list`);
+  await page.goto(`${base}/t/${topic}?tab=config&form=table&lu=setting:retention.ms`);
   await page.getByTestId('config-pen-retention.ms').click();
   await page.getByTestId('action-preview-button').click();
   await expect(page.getByTestId('action-blocker-no_change')).toContainText('Rien à changer');
@@ -266,7 +273,7 @@ test('a topic is deleted by typing its name again, the cluster in view', async (
 
   const entry = await journal(page, topic);
   await expect(entry.first()).toHaveAttribute('data-action', 'action.topic.delete');
-  await expect(entry.first().getByTestId('plan-delete')).toContainText('3');
+  await expect((await firstTold(page, entry.first())).getByTestId('plan-delete')).toContainText('3');
 });
 
 test('the readers of a topic are said before it is deleted', async ({ page }) => {
@@ -289,26 +296,30 @@ test('a message is produced from the tab of the messages, the journal keeps no c
   await page.getByTestId('produce-headers').fill('trace-id=abc');
   await page.getByTestId('action-preview-button').click();
 
-  const plan = page.getByTestId('plan-produce');
+  // The preview draws boxes; its table says the key, the bytes and the digest of each message, never the content.
+  await page.getByTestId('produce-table-toggle').click();
+  const plan = page.getByTestId('produce-preview-table');
   await expect(plan).toContainText('cle-1');
-  await expect(plan).toContainText(`${secret.length} B`);
-  await expect(plan).toContainText(/[0-9a-f]{64}/);
+  const sent = page.getByTestId('produce-preview-bytes-0');
+  await expect(sent).toHaveAttribute('title', new RegExp(`${secret.length} o`));
+  await expect(sent).toHaveAttribute('title', /[0-9a-f]{64}/);
   await expect(plan).not.toContainText(secret);
   const end = async () => (await (await page.request.get(`${url}/topics/${topic}/log`)).json()).partitions[0].end;
   const before = await end();
 
+  await page.getByTestId('produce-continue').click();
   await confirm(page).click();
-  await expect(done(page)).toContainText('Message écrit');
+  await expect(page.getByTestId('produce-written')).toContainText('message écrit');
   expect(await end()).toBe(before + 1);
-  await done(page).getByRole('link').click();
-  await expect(page.getByTestId(`message-${before}`)).toContainText(secret);
+  await page.getByTestId('produce-result-row-0').getByRole('link').click();
+  await expect(page.getByTestId(`message-row-0-${before}`)).toContainText(secret);
 
   const entry = await journal(page, topic);
   await expect(entry.first()).toHaveAttribute('data-action', 'action.message.produce');
-  const shown = entry.first().getByTestId('plan-produce');
+  const shown = (await firstTold(page, entry.first())).getByTestId('produce-preview-table');
   await expect(shown).toContainText('cle-1');
-  await expect(shown).toContainText(/[0-9a-f]{64}/);
-  await expect(page.getByTestId('journal')).not.toContainText(secret);
+  await expect(shown.getByTestId('produce-preview-bytes-0')).toHaveAttribute('title', /[0-9a-f]{64}/);
+  await expect(page.locator('main')).not.toContainText(secret);
   const raw = await (await page.request.get('/api/v1/audit?cluster=atelier&limit=5')).text();
   expect(raw).not.toContain(secret);
 });
@@ -336,7 +347,8 @@ test('a reset shows the marker move on the strip, partition by partition, then i
   await confirm(page).click();
   await expect(done(page)).toContainText(`Offsets de ${group} déplacés`);
   await expect.poll(() => offsetsOf(page, group)).toEqual(Array(6).fill(500));
-  await expect(page.getByTestId('group-orphans')).toContainText('0 message de retard', { timeout: 4000 });
+  // The tab of the lag tells it at the next reading: nothing is left to read.
+  await expect(page.getByRole('navigation', { name: 'Indicateurs' })).toContainText('0 messages non lus', { timeout: 4000 });
 
   // Back through the journal, with its own preview.
   await done(page).getByRole('link').click();
@@ -344,7 +356,7 @@ test('a reset shows the marker move on the strip, partition by partition, then i
   await view(page, 'audit-view-table');
   const entry = page.locator(`[data-testid="journal-entry"][data-target="${group}"]`).first();
   await expect(entry).toHaveAttribute('data-action', 'action.offsets.reset');
-  await expect(entry.getByTestId('plan-changes')).toContainText('167 → 500');
+  await expect((await firstTold(page, entry)).getByTestId('plan-changes')).toContainText('167 → 500');
   // A restoration is written against the entry it puts back (`journal:<id>`), not against the group.
   const restoredTarget = `journal:${await entry.getAttribute('data-id')}`;
   await entry.getByRole('button', { name: 'Restaurer' }).click();
@@ -439,9 +451,32 @@ test('moving back is refused until it is allowed, in a box that computes the pre
   await expect(entry.first()).toHaveAttribute('data-action', 'action.offsets.align');
 });
 
+/** The entries of a target in the table of the journal, the latest first. */
+async function secondJournal(page: Page, target: string) {
+  await page.goto(`${base}/journal`);
+  await view(page, 'audit-view-table');
+  await expect(page.getByTestId('audit-table')).toBeVisible();
+  return page.locator(`[data-testid="journal-entry"][data-target="${target}"]`);
+}
+
+/** Chooses a line of the journal and returns what the column on the right tells of it: its failure, its changes, what was read. */
+async function secondSheet(page: Page, row: Locator) {
+  await row.locator(':scope > *').first().click();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  return page.getByTestId('audit-sheet-entry');
+}
+
+// What says that a page has come: the messages of a topic open on their sentence, or on the refusal of a reader; a group nobody reads opens on its chain.
+const secondLoaded = `${loaded}, main [data-testid="messages-say"], main [data-testid="messages-denied"], main [data-testid="group-chain"], main [data-testid="group-members-table"]`;
+// « Modifier » of a configuration stays in the header for a reader or a shut cluster, closed, its bubble saying why (0.59): only that closed one is let through.
+const shutEdit = ':not([data-testid="config-edit"].closed)';
+const secondGestures = `${gestures}${shutEdit}`;
+const secondReaderGestures = `${readerGestures}${shutEdit}`;
+
 test('the offsets of a group are deleted by name, and come back from the journal', async ({ page }) => {
   const group = await newGroup(page);
   await page.goto(`${base}/g/${group}?view=messages`);
+  await openRemoval(page);
   await page.getByTestId('group-action-delete').click();
   // What changes, and what does not.
   await expect(page.getByTestId('action-help')).toContainText('Efface les positions de ce consumer group');
@@ -460,7 +495,7 @@ test('the offsets of a group are deleted by name, and come back from the journal
   await expect(done(page)).toContainText(`Offsets de ${group} supprimés`);
   await expect.poll(() => offsetsOf(page, group)).toEqual([]);
 
-  const entry = await journal(page, group);
+  const entry = await secondJournal(page, group);
   await expect(entry.first()).toHaveAttribute('data-action', 'action.offsets.delete');
   await entry.first().getByRole('button', { name: 'Restaurer' }).click();
   await expect(page.getByTestId('move-figures-0')).toHaveText('aucun → 167');
@@ -476,6 +511,7 @@ test('cleaning a topic keeps the group chosen and removes the others', async ({ 
   await expect.poll(async () => (await page.request.get(`${url}/groups/${other}`)).status()).toBe(200);
 
   await page.goto(`${base}/g/${kept}?view=messages`);
+  await openRemoval(page);
   await page.getByTestId('group-action-clean').click();
   // The title says what is kept, not that topics go; the help says what does not change.
   await expect(page.getByTestId('action-panel').locator('h2')).toHaveText(`Ne garder qu’un consumer group lecteur par topic (${kept})`);
@@ -494,7 +530,7 @@ test('cleaning a topic keeps the group chosen and removes the others', async ({ 
   await expect(done(page)).toContainText(topic);
   await expect.poll(() => offsetsOf(page, kept)).toHaveLength(3);
   await expect.poll(async () => (await page.request.get(`${url}/groups/${other}`)).ok() && (await offsetsOf(page, other)).length).toBeFalsy();
-  const entry = await journal(page, topic);
+  const entry = await secondJournal(page, topic);
   await expect(entry.first()).toHaveAttribute('data-action', 'action.offsets.clean');
   await expect(entry.first()).toContainText('Nettoyage d’offsets');
 });
@@ -544,7 +580,7 @@ test('a cluster that moved after the preview is said, and the preview is compute
 
 test('a failure of the cluster is said, and stands out in the journal', async ({ page }) => {
   const topic = await newTopic(page);
-  await page.goto(`${base}/t/${topic}?tab=config&view=list`);
+  await page.goto(`${base}/t/${topic}?tab=config&form=table&lu=setting:retention.ms`);
   await page.getByTestId('config-edit').click();
   await page.getByTestId('config-key-0').fill('min.insync.replicas');
   await page.getByTestId('config-value-0').fill('abc');
@@ -553,11 +589,13 @@ test('a failure of the cluster is said, and stands out in the journal', async ({
   await expect(page.getByTestId('action-error')).toContainText('Kafka a refusé');
   await expect(done(page)).toHaveCount(0);
 
-  const entry = await journal(page, topic);
+  const entry = await secondJournal(page, topic);
   await expect(entry.first()).toHaveAttribute('data-action', 'action.failed.topic.config');
-  await expect(entry.first().getByTestId('journal-failed')).toHaveText('Échec');
-  await expect(entry.first().getByTestId('journal-error')).toContainText('abc');
+  const sheet = await secondSheet(page, entry.first());
+  await expect(sheet.getByTestId('journal-failed')).toHaveText('Échec');
+  await expect(sheet.getByTestId('journal-error')).toContainText('abc');
   await expect(entry.first().getByRole('button', { name: 'Restaurer' })).toHaveCount(0);
+  await expect(page.getByTestId('audit-picked-restore')).toHaveCount(0);
 });
 
 test('the journal goes back by pages, restores what can be, the failed offsets too', async ({ page }) => {
@@ -581,15 +619,18 @@ test('the journal goes back by pages, restores what can be, the failed offsets t
   await expect(page.getByTestId('journal-restore-1000')).toBeVisible();
   await expect(page.getByTestId('journal-restore-999')).toBeVisible();
   await expect(page.getByTestId('journal-restore-998')).toHaveCount(0);
-  await expect(page.locator('[data-id="1000"]').getByTestId('journal-failed')).toBeVisible();
-  await expect(page.locator('[data-id="999"]').getByTestId('plan-changes-more')).toHaveText('Et 2 autres partitions.');
+  const line = (id: number) => page.locator(`[data-testid="journal-entry"][data-id="${id}"]`);
+  await expect((await secondSheet(page, line(1000))).getByTestId('journal-failed')).toBeVisible();
+  await expect((await secondSheet(page, line(999))).getByTestId('plan-changes-more')).toHaveText('Et 2 autres partitions.');
 
   await page.getByTestId('journal-more').click();
   await expect(page.getByTestId('journal-entry')).toHaveCount(51);
   expect(asked[asked.length - 1].searchParams.get('before')).toBe('951');
-  await expect(page.locator('[data-id="100"]')).toContainText('nora');
-  await expect(page.locator('[data-id="100"]')).toContainText('Lecture de messages');
-  await expect(page.locator('[data-id="100"]')).toContainText('50 messages, offsets 10 à 60');
+  await showColumns(page, 'audit-table', 'actor');
+  await expect(line(100)).toContainText('nora');
+  await expect(line(100)).toContainText('Lecture de messages');
+  const read = await secondSheet(page, line(100));
+  await expect(read).toContainText('50 messages, offsets 10 à 60');
   await expect(page.getByTestId('journal-more')).toHaveCount(0);
 });
 
@@ -644,17 +685,18 @@ test('at a past date nothing is offered: actions apply to the present', async ({
 });
 
 test('a closed cluster says so, offers nothing, and the API refuses', async ({ page }) => {
-  // The home screen draws the Control tiles (v35): the badge of the tile replaces the one of the block.
-  const tile = (id: string) => page.locator(`[data-testid="fleet-ctl-tile"][data-cluster="${id}"]`);
-  await expect(tile('banc').getByTestId('fleet-ctl-readonly')).toHaveText('Lecture seule');
-  await expect(tile('atelier')).toBeVisible();
-  await expect(tile('atelier').getByTestId('fleet-ctl-readonly')).toHaveCount(0);
+  // The home screen says it in the column of the cluster chosen (0.59).
+  await page.goto('/?cluster=banc');
+  await expect(page.getByTestId('fleet-detail-access-banc')).toContainText('Lecture seule');
+  await page.goto('/?cluster=atelier');
+  await expect(page.getByTestId('fleet-detail-atelier')).toBeVisible();
+  await expect(page.getByTestId('fleet-detail-access-atelier')).toHaveCount(0);
 
   for (const path of ['/c/banc/t/orders', '/c/banc/t/orders?tab=messages', '/c/banc/t/orders?tab=config', '/c/banc/g/analytics?view=messages', '/c/banc/org?tab=topics&as=table']) {
     await page.goto(path);
     await expect(page.getByTestId('cluster-readonly')).toHaveText(/Lecture seule/);
-    await expect(page.locator(loaded).first()).toBeVisible();
-    await expect(page.locator(gestures)).toHaveCount(0);
+    await expect(page.locator(secondLoaded).first()).toBeVisible();
+    await expect(page.locator(secondGestures)).toHaveCount(0);
   }
 
   for (const path of ['plan', 'execute']) {
@@ -675,8 +717,8 @@ test('a reader has no button and no journal, the API answers 403', async ({ page
 
   for (const path of [`${base}/t/orders`, `${base}/t/orders?tab=messages`, `${base}/t/orders?tab=config`, `${base}/g/analytics?view=messages`, `${base}/org?tab=topics&as=table`]) {
     await page.goto(path);
-    await expect(page.locator(loaded).first()).toBeVisible();
-    await expect(page.locator(readerGestures)).toHaveCount(0);
+    await expect(page.locator(secondLoaded).first()).toBeVisible();
+    await expect(page.locator(secondReaderGestures)).toHaveCount(0);
   }
 
   await page.locator('header details.user summary').click();

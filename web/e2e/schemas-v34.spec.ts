@@ -1,96 +1,19 @@
 import { test, expect } from '@playwright/test';
-import { blocksOf, colorOf, DENSITIES, densityOf, familyOf, heightIn, heightOf, scaleOf, SCHEMA_BLOCKS_MAX, shortOf } from '../src/lib/schemas/blocks';
-import type { SchemaItem } from '../src/lib/api/ecosystem';
+import { familyOf, shortOf } from '../src/lib/schemas/blocks';
 import { act, actionCall, login } from './helpers';
-import { todo } from './frame-helpers';
+import { openMenu, todo, wholeInColumn } from './frame-helpers';
+import { openPiece } from './messages-ask';
 
-// v34 D5 f11: the blocks of the subjects of the registry, outside the browser (pure functions, the period is given).
-const SINCE = 1_000_000;
-const item = (subject: string, o: Partial<SchemaItem> = {}): SchemaItem => ({ subject, versions: 1, level: 'BACKWARD', ...o });
-
-test.describe('the blocks of the subjects', () => {
+// Outside the browser: how a subject is named.
+test.describe('the name of a subject', () => {
   test('the family: up to the first dot, else up to the last dash, else the name', () => {
     expect(familyOf('com.acme.orders-value')).toBe('com');
     expect(familyOf('orders-value')).toBe('orders');
     expect(familyOf('billing-eu-value')).toBe('billing-eu');
     expect(familyOf('plain')).toBe('plain');
     expect(familyOf('-odd')).toBe('-odd');
-  });
-
-  test('the height grows by 3 px a version and stops at 12 versions, with a stroke beyond', () => {
-    expect(heightOf(1)).toBe(9);
-    expect(heightOf(12)).toBe(42);
-    expect(heightOf(40)).toBe(42);
-    expect(heightOf(undefined)).toBe(6);
-    const [c] = blocksOf([item('a-x', { versions: 13 }), ], 1, SINCE).families[0].columns;
-    expect(c.capped).toBe(true);
-    expect(blocksOf([item('a-x', { versions: 12 })], 1, SINCE).families[0].columns[0].capped).toBe(false);
-  });
-
-  test('the drawing is large up to 40 columns, medium up to 160, tight beyond; the height follows the track', () => {
-    expect([0, 8, 40].map(densityOf)).toEqual(['large', 'large', 'large']);
-    expect([41, 160].map(densityOf)).toEqual(['medium', 'medium']);
-    expect([161, 500].map(densityOf)).toEqual(['tight', 'tight']);
-    expect(DENSITIES.large).toMatchObject({ col: 56, track: 120, names: true });
-    expect(DENSITIES.medium).toMatchObject({ col: 14, track: 80, names: false });
-    expect(heightIn(12, DENSITIES.tight.track)).toBe(heightOf(12));
-    expect(heightIn(40, 120)).toBe(heightIn(12, 120));
-    expect(heightIn(1, 120)).toBeLessThan(heightIn(2, 120));
-    expect(heightIn(12, 120)).toBeLessThanOrEqual(120);
-    expect([0, 1, 4, 7, 12, 40].map(scaleOf)).toEqual([4, 4, 4, 7, 12, 12]);
-    expect(heightIn(2, 120, 4)).toBeLessThan(heightIn(4, 120, 4));
-    expect(heightIn(4, 120, 4)).toBe(heightIn(40, 120, 4));
-    expect(heightIn(1, 120, 12)).toBeLessThan(heightIn(1, 120, 4));
-    expect(heightIn(12, 120, 12)).toBeLessThanOrEqual(120);
     expect(shortOf('orders-value', 'orders')).toBe('value');
     expect(shortOf('plain', 'plain')).toBe('plain');
-  });
-
-  test('the color is the family of the level, pale when inherited, unknown when not read', () => {
-    expect(colorOf('FULL_TRANSITIVE')).toBe('u');
-    expect(colorOf('FORWARD')).toBe('f');
-    expect(colorOf('NONE')).toBe('n');
-    expect(colorOf(undefined)).toBe('x');
-    const cols = blocksOf([item('a-1', { own: 'FULL', level: 'FULL' }), item('a-2'), item('a-3', { unread: true, level: undefined })], 3, SINCE).families[0].columns;
-    expect(cols.map((c) => [c.color, c.inherited])).toEqual([['u', false], ['b', true], ['x', true]]);
-    expect(cols[2].unread).toBe(true);
-  });
-
-  test('the marks: deleted, not read, changed on the period; a change with no date is never counted', () => {
-    const cols = blocksOf(
-      [item('m-1', { deleted: true }), item('m-2', { changed_at: SINCE }), item('m-3', { changed_at: SINCE - 1 }), item('m-4', { changed_at: 0 }), item('m-5')],
-      5,
-      SINCE,
-    ).families[0].columns;
-    expect(cols.map((c) => c.deleted)).toEqual([true, false, false, false, false]);
-    expect(cols.map((c) => c.changed)).toEqual([false, true, false, false, false]);
-  });
-
-  test('the families are grouped and ordered by name, the subjects keep the order of the page', () => {
-    const b = blocksOf([item('pay-2'), item('crm-1'), item('pay-1'), item('com.x')], 4, SINCE);
-    expect(b.families.map((f) => [f.name, f.columns.map((c) => c.subject)])).toEqual([
-      ['com', ['com.x']],
-      ['crm', ['crm-1']],
-      ['pay', ['pay-2', 'pay-1']],
-    ]);
-    expect(b.others).toBe(0);
-  });
-
-  test('by versions or by change the families come in the order of the page', () => {
-    const b = blocksOf([item('pay-2'), item('crm-1'), item('pay-1')], 3, SINCE, 'versions');
-    expect(b.families.map((f) => [f.name, f.columns.map((c) => c.subject)])).toEqual([
-      ['pay', ['pay-2', 'pay-1']],
-      ['crm', ['crm-1']],
-    ]);
-  });
-
-  test('501 subjects: 500 columns and one other; fewer than the registry has: the rest is counted', () => {
-    const items = Array.from({ length: SCHEMA_BLOCKS_MAX + 1 }, (_, i) => item(`s${i}-v`));
-    const b = blocksOf(items, items.length, SINCE);
-    expect(b.shown).toBe(500);
-    expect(b.families.reduce((n, f) => n + f.columns.length, 0)).toBe(500);
-    expect(b.others).toBe(1);
-    expect(blocksOf(items.slice(0, 10), 7000, SINCE).others).toBe(6990);
   });
 });
 
@@ -103,29 +26,34 @@ test.describe('the schemas screen, blocks and table', () => {
     await login(page);
   });
 
-  test('blocks by default, then the table keeps the subject chosen', async ({ page }) => {
-    await page.goto('/c/atelier/schemas?subject=orders-value');
-    await expect(page.getByTestId('schemas-blocks')).toBeVisible();
+  test('the drawing by default, then the table keeps the subject chosen', async ({ page }) => {
+    await page.goto('/c/atelier/schemas');
+    const row = page.locator('[data-testid="schema-row"][data-subject="orders-value"]');
+    await expect(row).toBeVisible();
     await expect(page.getByTestId('schemas-table')).toHaveCount(0);
-    await expect(page.getByTestId('schema-subject')).toHaveText('orders-value');
+    await row.click();
+    const open = page.getByTestId('side-panel').getByTestId('schema-open');
+    await expect(open).toHaveAttribute('href', /subject=orders-value/);
     await page.getByTestId('schemas-as-table').click();
     await expect(page.getByTestId('schemas-table')).toBeVisible();
     await expect(page).toHaveURL(/as=table/);
-    await expect(page).toHaveURL(/subject=orders-value/);
-    await expect(page.getByTestId('schema-subject')).toHaveText('orders-value');
+    await expect(page).toHaveURL(/lu=subject(%3A|:)orders-value/);
+    await expect(open).toHaveAttribute('href', /subject=orders-value/);
     await page.getByTestId('schemas-as-blocks').click();
-    await expect(page.getByTestId('schemas-blocks')).toBeVisible();
+    await expect(page.getByTestId('schemas-table')).toHaveCount(0);
     await expect(page).not.toHaveURL(/as=table/);
   });
 
-  test('the sort is in the address and in the request, the name being the default', async ({ page }) => {
+  test('the sort is in the address and in the request, the last change being the default', async ({ page }) => {
     await page.goto('/c/atelier/schemas');
-    await expect(page.getByTestId('schemas-blocks')).toBeVisible();
+    await expect(page.getByTestId('schema-row').first()).toBeVisible();
     const asked = page.waitForRequest((r) => r.url().includes('/schemas?') && r.url().includes('sort=versions'));
     await page.getByTestId('schemas-sort-versions').click();
     await asked;
     await expect(page).toHaveURL(/sort=versions/);
     await page.getByTestId('schemas-sort-name').click();
+    await expect(page).toHaveURL(/sort=name/);
+    await page.getByTestId('schemas-sort-changed').click();
     await expect(page).not.toHaveURL(/sort=/);
   });
   // v34 D5 f15: the line « Filtrer » (type, level, feature) is in the address and in the request; the export follows it.
@@ -148,10 +76,13 @@ test.describe('the schemas screen, blocks and table', () => {
 
   test('no subject matches: the state says it, apart from the empty registry', async ({ page }) => {
     await page.goto('/c/atelier/schemas?q=zz-absent-zz&only=deleted&level=NONE');
-    await expect(page.getByTestId('schemas-empty')).toHaveAttribute('data-state', 'filtered');
-    await expect(page.getByTestId('schemas-empty')).toContainText('Aucun subject ne correspond');
+    await expect(page.getByTestId('schemas-empty-of')).toHaveAttribute('data-state', 'filtered');
+    await expect(page.getByTestId('schemas-empty')).toContainText('Aucun sujet ne correspond');
     await page.goto('/c/atelier/schemas?as=table&type=PROTOBUF&level=NONE&only=own');
-    await expect(page.getByTestId('schemas-table')).toBeVisible();
+    // In the table view the state takes the place of the table, and says the same.
+    await expect(page.getByTestId('schemas-empty')).toHaveAttribute('data-state', 'filtered');
+    await expect(page.getByTestId('schemas-empty')).toContainText('Aucun sujet ne correspond');
+    await expect(page.getByTestId('schemas-as-blocks')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('a row of the table carries the gauge of the versions, the pill of the level and the last change', async ({ page }) => {
@@ -175,33 +106,34 @@ test.describe('the card of the subject chosen', () => {
     await login(page);
   });
 
-  test('a subject chosen shows its card and four shortcuts with their addresses; none chosen, no card and the advice stays', async ({ page }) => {
+  test('a subject chosen in the list leads to it; opened, four shortcuts with their addresses; the advice stays', async ({ page }) => {
     await page.goto('/c/atelier/schemas');
-    await expect(page.getByTestId('schemas-blocks')).toBeVisible();
-    await expect(page.getByTestId('schema-card')).toHaveCount(0);
+    await page.locator('[data-testid="schema-row"][data-subject="orders-value"]').click();
+    await expect(page.getByTestId('side-panel').getByTestId('schema-open')).toHaveAttribute('href', /subject=orders-value/);
     await expect(await todo(page)).toBeVisible();
     await page.goto('/c/atelier/schemas?subject=orders-value');
-    const card = page.getByTestId('schema-card');
-    await expect(card).toHaveAttribute('data-subject', 'orders-value');
-    await expect(card.getByTestId('schema-card-version').locator('.jauge')).toHaveAttribute('data-n', /^[1-9]\d*$/);
-    await expect(card.getByTestId('schema-card-topics')).toContainText('orders');
+    const card = page.getByTestId('side-panel');
+    await expect(page.getByTestId('schema-version-2')).toBeVisible();
+    await expect(card.getByTestId('schema-card-topic')).toBeVisible();
     await expect(card.getByTestId('schema-card-topic')).toHaveAttribute('href', /\/c\/atelier\/t\/orders$/);
-    await expect(card.getByTestId('schema-card-messages')).toHaveAttribute('href', /\/c\/atelier\/messages\?.*topic=orders/);
+    await expect(card.getByTestId('schema-card-messages')).toBeVisible();
+    await expect(card.getByTestId('schema-card-messages')).toHaveAttribute('href', /\/c\/atelier\/t\/orders\?.*tab=messages/);
+    await openMenu(card);
+    await expect(card.getByTestId('schema-card-events')).toBeVisible();
     await expect(card.getByTestId('schema-card-events')).toHaveAttribute('href', /\/c\/atelier\/events\?.*kind=schema/);
+    await expect(card.getByTestId('schema-card-journal')).toBeVisible();
     await expect(card.getByTestId('schema-card-journal')).toHaveAttribute('href', /\/c\/atelier\/journal/);
     await expect(page.getByTestId('schema-subject')).toHaveText('orders-value');
   });
 });
 
 test.describe('the title block of the subject', () => {
-  test('the level of the title block says by an attribute whether it is own or inherited', async ({ page }) => {
+  test('the level of the title block says whether it is own or inherited', async ({ page }) => {
     await login(page);
     await page.goto('/c/atelier/schemas?subject=orders-value');
-    const level = page.getByTestId('schema-level');
-    await expect(level).toBeVisible();
-    const own = await level.getAttribute('data-own');
-    await expect(level).toHaveAttribute('data-inherited', own ? 'false' : 'true');
-    await expect(level).toHaveClass(own ? /^((?!\binh\b).)*$/ : /\binh\b/);
+    await expect(page.getByTestId('schema-level')).toContainText('niveau, hérité du global');
+    await page.goto('/c/atelier/schemas?subject=audit-log-value');
+    await expect(page.getByTestId('schema-level')).toContainText('niveau posé sur ce sujet');
   });
 });
 
@@ -210,18 +142,20 @@ test.describe('the criteria of the schemas list', () => {
     await login(page);
   });
 
-  test('the indicators are the summary of the answer the page read, whatever the filters; the columns are min(total, 500)', async ({ page }) => {
+  test('the indicators are the summary of the answer the page read, whatever the filters; a subject is drawn for each one listed', async ({ page }) => {
     const read = listOf(page, 'type=AVRO');
     await page.goto('/c/atelier/schemas?type=AVRO');
     const body = await (await read).json();
     expect(body.summary).toBeTruthy();
     const listed = body.listed ?? body.total;
-    await expect(page.getByTestId('schemas-ind-subjects').locator('.fig')).toHaveText(/\d/);
-    expect(digits(await page.getByTestId('schemas-ind-subjects').locator('.fig').textContent())).toBe(listed);
-    expect(digits(await page.getByTestId('schemas-ind-versions').locator('.fig').textContent())).toBe(body.summary.versions);
-    expect(digits(await page.getByTestId('schemas-ind-changed').locator('.fig').textContent())).toBe(body.summary.changed);
-    // the columns are those of the filtered answer, capped at 500
-    await expect(page.getByTestId('schemas-col')).toHaveCount(Math.min(body.total, SCHEMA_BLOCKS_MAX));
+    const subjects = page.getByTestId('schemas-ind-subjects');
+    await expect(subjects.locator('b')).toHaveText(/\d/);
+    expect(digits(await subjects.locator('b').textContent())).toBe(listed);
+    // the versions are said under the count of subjects, the changes by the verdict
+    expect(digits(await subjects.locator('span:not(.mot)').first().textContent())).toBe(body.summary.versions);
+    await expect(page.getByTestId('schemas-indicators-verdict')).toContainText(body.summary.changed ? String(body.summary.changed) : 'Aucun changement');
+    // the subjects drawn are those of the filtered answer
+    await expect(page.getByTestId('schema-row')).toHaveCount(body.total);
     // and the band does not move when the filter is taken off
     const all = await (await page.request.get('/api/v1/clusters/atelier/schemas?limit=500&offset=0')).json();
     expect(all.summary.versions).toBe(body.summary.versions);
@@ -241,7 +175,7 @@ test.describe('the criteria of the schemas list', () => {
   });
 
   // A subject name of 80 characters, with no place to cut: registered by the gesture, deleted at the end whatever happens.
-  test('a subject name of 80 characters fits its column and its list, in blocks and in the table', async ({ page }) => {
+  test('a subject name of 80 characters fits its head, the drawing and the table', async ({ page }) => {
     const subject = `e2elong${'n'.repeat(73)}`;
     expect(subject).toHaveLength(80);
     const schema = '{"type":"record","name":"Evt","namespace":"e2e","fields":[{"name":"id","type":"string"}]}';
@@ -260,14 +194,15 @@ test.describe('the criteria of the schemas list', () => {
     try {
       await act(page, { kind: 'schema.register', subject, schema, schema_type: 'AVRO' });
       await page.goto(`/c/atelier/schemas?subject=${subject}`);
-      await expect(page.getByTestId('schema-subject')).toHaveText(subject);
-      await expect(page.locator(`[data-testid="schemas-col"][data-subject="${subject}"]`)).toHaveCount(1);
-      await fits('schemas-blocks');
+      // Cut in the middle on the screen, whole in the bubble.
+      await expect(page.getByTestId('schema-subject')).toHaveAttribute('title', subject);
       await fits('schema-subject');
-      await page.goto(`/c/atelier/schemas?as=table&q=${subject}&subject=${subject}`);
+      await page.goto('/c/atelier/schemas');
+      await expect(page.locator(`[data-testid="schema-row"][data-subject="${subject}"]`)).toHaveCount(1);
+      await fits('schemas-card');
+      await page.goto(`/c/atelier/schemas?as=table&q=${subject}`);
       await expect(page.locator(`[data-testid="schema-row"][data-subject="${subject}"]`)).toHaveCount(1);
       await fits('schemas-table');
-      await fits('schema-subject');
     } finally {
       for (const permanent of [false, true]) {
         const body = { kind: 'schema.delete', subject, scope: 'subject', permanent };
@@ -284,7 +219,8 @@ test.describe('the criteria of the schemas list', () => {
 // v34 D5 f22: the reasons of the page. The list answer is changed as in schemas-history-v30.spec.ts:87, the suite having no silent or read-only registry.
 test.describe('the reasons of the page: a silent registry, a read-only one', () => {
   const LIST = /\/api\/v1\/clusters\/atelier\/schemas(\?|$)/;
-  const GESTURES = ['schema-register-open', 'schema-test-open', 'schema-level-action', 'schemas-new', 'schemas-global-action', 'schema-delete-open'];
+  const GESTURES = ['schema-register-open', 'schema-test-open', 'schema-level-action', 'schema-delete-open'];
+  const OF_THE_LIST = ['schemas-new', 'schemas-global-action'];
   // `state.edit` is read at each answer: the page asked again, the list says what it says then.
   async function patchList(page: import('@playwright/test').Page, state: { edit: (b: Record<string, any>) => Record<string, any> }) {
     await page.route(LIST, async (route) => {
@@ -312,6 +248,8 @@ test.describe('the reasons of the page: a silent registry, a read-only one', () 
     await page.getByTestId('schema-test-open').click({ force: true });
     await expect(page.getByTestId('schema-test')).toHaveCount(0);
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
+    await page.goto('/c/atelier/schemas');
+    for (const id of OF_THE_LIST) await expect(page.getByTestId(id), id).toHaveAttribute('aria-disabled', 'true');
   });
 
   test('a read-only registry: the writes are closed and say why, the test stays open', async ({ page }) => {
@@ -325,10 +263,13 @@ test.describe('the reasons of the page: a silent registry, a read-only one', () 
     await expect(page.getByTestId('schema-test')).toBeVisible();
     await page.getByTestId('schema-register-open').click({ force: true });
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
+    await page.goto('/c/atelier/schemas');
+    for (const id of OF_THE_LIST) await expect(page.getByTestId(id), id).toHaveAttribute('aria-disabled', 'true');
   });
 
   test('a form open goes when the list read again gives the reason', async ({ page }) => {
     const state = { edit: (b: Record<string, any>) => b };
+    await page.clock.install();
     await patchList(page, state);
     await page.goto('/c/atelier/schemas?subject=orders-value');
     await page.getByTestId('schema-level-action').click();
@@ -336,22 +277,20 @@ test.describe('the reasons of the page: a silent registry, a read-only one', () 
     await page.getByTestId('schema-test-open').click();
     await expect(page.getByTestId('schema-test')).toBeVisible();
     state.edit = (b) => ({ ...b, mode: 'READONLY' });
-    const again = page.waitForResponse((r) => LIST.test(r.url()) && r.url().includes('sort=versions'));
-    await page.getByTestId('schemas-sort-versions').click();
-    await again;
+    // A subject open has no tool of the list: the list is read again by itself.
+    await page.clock.runFor(31_000);
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
     await expect(page.getByTestId('schema-test')).toBeVisible(); // the test stays under READONLY
     state.edit = (b) => ({ ...b, stale_since: Date.now() - 60_000, stale_reason: 'unreachable' });
-    const muted = page.waitForResponse((r) => LIST.test(r.url()) && r.url().includes('sort=name') === false && r.url().includes('sort=versions') === false);
-    await page.getByTestId('schemas-sort-name').click();
-    await muted;
+    await page.clock.runFor(31_000);
     await expect(page.getByTestId('schema-test')).toHaveCount(0);
   });
 });
 
 // v34 D5 f35: the gestures of the bar keep two guards of the v33: no write while the list of the registry is not read, none on a subject that is gone.
 test.describe('the gestures without the list, and on a subject that is gone', () => {
-  const WRITES = ['schema-register-open', 'schema-level-action', 'schemas-new', 'schemas-global-action', 'schema-delete-open'];
+  const WRITES = ['schema-register-open', 'schema-level-action', 'schema-delete-open'];
+  const OF_THE_LIST = ['schemas-new', 'schemas-global-action'];
   const writesSent = (page: import('@playwright/test').Page) => {
     const sent: string[] = [];
     page.on('request', (r) => {
@@ -367,7 +306,7 @@ test.describe('the gestures without the list, and on a subject that is gone', ()
     const read = page.waitForResponse((r) => /\/schemas\/orders-value$/.test(r.url()) && r.ok());
     await page.goto('/c/atelier/schemas?subject=orders-value');
     await read;
-    await expect(page.getByTestId('schema-card-name')).toHaveText('orders-value');
+    await expect(page.getByTestId('side-panel')).toContainText('orders-value');
     await expect(page.getByTestId('schemas-error')).toBeVisible();
     for (const id of [...WRITES, 'schema-test-open']) await expect(page.getByTestId(id), id).toHaveAttribute('aria-disabled', 'true');
     await page.getByTestId('schema-register-open').hover();
@@ -375,6 +314,8 @@ test.describe('the gestures without the list, and on a subject that is gone', ()
     for (const id of [...WRITES, 'schema-test-open']) await page.getByTestId(id).click({ force: true });
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
     await expect(page.getByTestId('schema-test')).toHaveCount(0);
+    await page.goto('/c/atelier/schemas');
+    for (const id of OF_THE_LIST) await expect(page.getByTestId(id), id).toHaveAttribute('aria-disabled', 'true');
     expect(sent).toEqual([]);
   });
 
@@ -386,7 +327,7 @@ test.describe('the gestures without the list, and on a subject that is gone', ()
     await page.goto('/c/atelier/schemas?subject=orders-value');
     await expect(page.getByTestId('schema-subject')).toHaveText('orders-value');
     await page.getByTestId('schema-register-open').click();
-    await expect(page.getByTestId('side-panel').getByTestId('action-panel')).toBeVisible();
+    await expect(page.getByTestId('schema-detail').getByTestId('action-panel')).toBeVisible();
     state.gone = true;
     await page.clock.runFor(31_000);
     await expect(page.getByTestId('schema-gone')).toBeVisible();
@@ -395,14 +336,16 @@ test.describe('the gestures without the list, and on a subject that is gone', ()
     await page.getByTestId('schema-register-open').hover();
     await expect(page.getByRole('tooltip')).toContainText('n’est plus au registre');
     // What does not depend on the subject stays open.
-    for (const id of ['schemas-new', 'schemas-global-action']) await expect(page.getByTestId(id), id).not.toHaveAttribute('aria-disabled', 'true');
+    await page.getByTestId('schemas-back').click();
+    for (const id of OF_THE_LIST) await expect(page.getByTestId(id), id).not.toHaveAttribute('aria-disabled', 'true');
   });
 });
 
-// v34 D5 f26: each form opened by its button of the bar stands in the right column, whatever the width; nothing is submitted.
-// Three forms have a preview wider than 260 px (a table): they stay in the content, beside the column.
-const CONTENT = ['level of the subject', 'global level', 'delete'];
-test.describe('three forms stand in the right column, three in the content', () => {
+// v34 D5 f26, changed with the 0.59: the forms that write stand in the content, as on every other screen; the column is narrower and holds the
+// links of the object at its foot, a schema could not be pasted there. The test of a schema stays in the column, beside the drawing that shows
+// its answer, and takes the place of the links. Nothing is submitted.
+const CONTENT = ['register a version', 'create a subject', 'level of the subject', 'global level', 'delete'];
+test.describe('one form stands in the right column, five in the content', () => {
   const FORMS: { name: string; open: string; subject: boolean; root: string }[] = [
     { name: 'test', open: 'schema-test-open', subject: true, root: 'schema-test' },
     { name: 'register a version', open: 'schema-register-open', subject: true, root: 'action-panel' },
@@ -423,8 +366,9 @@ test.describe('three forms stand in the right column, three in the content', () 
         if (CONTENT.includes(f.name)) {
           // Its preview does not fit 260 px: the form stays in the content, beside the column, which keeps the card.
           await expect(page.getByTestId('side-panel').getByTestId('action-panel')).toHaveCount(0);
-          const plan = f.name === 'delete' ? 'plan-schema-delete' : 'plan-compat';
+          const plan = f.name === 'delete' ? 'plan-schema-delete' : f.name.includes('level') ? 'plan-compat' : 'schema-register-text';
           await expect(page.getByTestId(plan)).toBeVisible();
+          if (plan === 'schema-register-text') expect((await page.getByTestId(plan).boundingBox())!.width, 'the width where a schema is pasted').toBeGreaterThan(500);
           const d = await page.evaluate((id) => {
             const col = document.querySelector('[data-testid="side-panel"]')?.getBoundingClientRect();
             const t = document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
@@ -437,6 +381,7 @@ test.describe('three forms stand in the right column, three in the content', () 
         const column = page.getByTestId('side-panel');
         const form = column.getByTestId(f.root);
         await expect(form).toBeVisible();
+        await wholeInColumn(form.getByTestId('schema-test-text'));
         // The live forms (levels, deletion) show their validation button once the plan is read: no write is sent.
         if (f.root === 'action-panel' && !(await form.getByTestId('action-preview-button').count())) await expect(form.getByTestId('action-confirm')).toBeVisible();
         const m = await page.evaluate(([rootId]) => {
@@ -488,12 +433,26 @@ test.describe('the flow of the usage of a subject', () => {
     await flux.getByTestId('schema-flux-flow-node-t:orders').click();
     await expect(page).toHaveURL(/\/c\/schemas30\/t\/orders$/);
   });
+
+  test('the speed of a reader that nobody measured yet is not said to be 0', async ({ page }) => {
+    await login(page);
+    await page.route('**/schemas/orders-value/usage*', async (route) => {
+      const answer = await (await route.fetch()).json();
+      for (const r of answer.topics[0].readers) if (r.group === 'billing') Object.assign(r, { rate: 0, rate_unknown: true });
+      await route.fulfill({ json: answer });
+    });
+    await page.goto('/c/schemas30/schemas?subject=orders-value&view=usage');
+    const said = (group: string) => page.locator(`[data-testid="schema-flux-flow-link"][data-target="g:${group}"] title`);
+    await expect(said('billing')).toHaveText('débit pas mesuré');
+    await expect(said('analytics')).toHaveText(/msg\/s lus/);
+  });
 });
 
 // v34 D5 f33: the criteria of the screen. The silent and the read-only registries are in "the reasons of the page" above, the six forms
 // at two sizes in "three forms stand ..."; here, the reader, a past date, the count of commands, the first screen and the zones.
 test.describe('the criteria of the schemas screen', () => {
-  const WRITES = ['schema-register-open', 'schema-level-action', 'schemas-new', 'schemas-global-action', 'schema-delete-open'];
+  const WRITES = ['schema-register-open', 'schema-level-action', 'schema-delete-open'];
+  const OF_THE_LIST = ['schemas-new', 'schemas-global-action'];
   const SUBJECT = '/c/atelier/schemas?subject=orders-value';
 
   test('a reader: no write gesture in the bar, the test is offered', async ({ page }) => {
@@ -501,7 +460,7 @@ test.describe('the criteria of the schemas screen', () => {
     await page.goto(SUBJECT);
     await expect(page.getByTestId('schema-subject')).toHaveText('orders-value');
     await expect(page.getByTestId('schema-test-open')).toBeVisible();
-    for (const id of WRITES) await expect(page.getByTestId(id), id).toHaveCount(0);
+    for (const id of [...WRITES, ...OF_THE_LIST]) await expect(page.getByTestId(id), id).toHaveCount(0);
   });
 
   test('a past date: the writes stay in place, closed, and say why; a click opens no form', async ({ page }) => {
@@ -518,47 +477,46 @@ test.describe('the criteria of the schemas screen', () => {
     for (const id of WRITES) await page.getByTestId(id).click({ force: true });
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
     await expect(page.getByTestId('schema-test')).toHaveCount(0);
+    await page.goto(`/c/atelier/schemas?at=${Date.now() - 120_000}`);
+    for (const id of OF_THE_LIST) await expect(page.getByTestId(id), id).toHaveAttribute('aria-disabled', 'true');
   });
 
   // The model of the other screens: the commands are counted at the address of the screen, nothing chosen.
-  test('1440 x 900: 35 commands at most in the first screen, the blocks of the list aside', async ({ page }) => {
+  test('1440 x 900: 35 commands at most in the first screen, the subjects of the list aside', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await login(page);
     await page.goto('/c/atelier/schemas');
-    await expect(page.getByTestId('schemas-blocks')).toBeVisible();
+    await expect(page.getByTestId('schema-row').first()).toBeVisible();
     const n = await page
       .getByTestId('screen')
       .locator('button:visible, a:visible, input:visible, select:visible')
-      .evaluateAll((els) => els.filter((e) => !e.closest('[data-testid="schemas-blocks"]')).length);
+      // The lines of the consumer groups that read the topic are data, as those of the list: one more reader is not one more command.
+      .evaluateAll((els) => els.filter((e) => !e.closest('[data-testid="schema-row"]') && !e.matches('[data-testid="around"] a.line')).length);
     expect(n, 'visible commands').toBeLessThanOrEqual(35);
     expect(n).toBeGreaterThan(0);
   });
 
   // Defect of the product, measured 41 commands with a subject open (tabs 4, bar 8, banner 6, list row 7, sub-views 4, history 6, card 6)
   // against 35 at 1440 x 900: a decision that waits for the user; the test keeps it visible.
-  test.fixme('1440 x 900: 35 commands at most with a subject open, the blocks of the list aside', async ({ page }) => {
+  test.fixme('1440 x 900: 35 commands at most with a subject open, the subjects of the list aside', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await login(page);
     await page.goto(SUBJECT);
-    await expect(page.getByTestId('schemas-blocks')).toBeVisible();
     await expect(page.getByTestId('schema-subject')).toHaveText('orders-value');
     const n = await page
       .getByTestId('screen')
       .locator('button:visible, a:visible, input:visible, select:visible')
-      .evaluateAll((els) => els.filter((e) => !e.closest('[data-testid="schemas-blocks"]')).length);
+      .evaluateAll((els) => els.filter((e) => !e.closest('[data-testid="schema-row"]')).length);
     expect(n, 'visible commands').toBeLessThanOrEqual(35);
     expect(n).toBeGreaterThan(0);
   });
 
-  test('1440 x 900: the list and the head of the subject are in the window, no horizontal scroll at 1280', async ({ page }) => {
+  test('1440 x 900: the head of the subject is in the window, no horizontal scroll at 1280', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await login(page);
     await page.goto(SUBJECT);
-    await expect(page.getByTestId('schemas-blocks')).toBeVisible();
     await expect(page.getByTestId('schema-subject')).toHaveText('orders-value');
-    const blocks = (await page.getByTestId('schemas-blocks').boundingBox())!;
     const head = (await page.getByTestId('schema-subject').boundingBox())!;
-    expect(blocks.y + blocks.height, 'bottom of the blocks').toBeLessThanOrEqual(900);
     expect(head.y + head.height, 'bottom of the head of the subject').toBeLessThanOrEqual(900);
     await page.setViewportSize({ width: 1280, height: 900 });
     const wide = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
@@ -583,9 +541,9 @@ test.describe('the criteria of the schemas screen', () => {
     ['SC-1', '/c/atelier/schemas'],
     ['SC-2', '/c/atelier/schemas?as=table'],
     ['SC-3', SUBJECT],
-    ['SC-4', SUBJECT],
-    ['SC-5', `${SUBJECT}&view=version`],
-    ['SC-6', `${SUBJECT}&view=usage`],
+    ['SC-4', `${SUBJECT}&view=history`],
+    ['SC-5', `${SUBJECT}&view=text&v=2`],
+    ['SC-6', `${SUBJECT}&view=full`],
     ['SC-7', SUBJECT],
   ];
   for (const [id, path] of ZONES) {
@@ -605,15 +563,18 @@ test.describe('the context of the schema of a reading', () => {
   test('two contexts: the choice shows, the reading decodes in the context chosen, and says what it lacks', async ({ page }) => {
     await login(page);
     await page.goto(READ);
+    await openPiece(page, 'what');
     const choice = page.getByTestId('messages-schema-context');
     await expect(choice).toBeVisible();
     await expect(page.getByTestId('messages-schemactx-.paris')).toBeVisible();
     await expect(page.getByTestId('messages-schemactx-.reprise-2025')).toBeVisible();
     // Another context in .paris: no identifier 2 or 3 there, so nothing is decoded and the banner says it.
+    await openPiece(page, 'what');
     await page.getByTestId('messages-schemactx-.paris').click();
     await page.getByTestId('messages-read').click();
     await expect(page.getByTestId('message-unknown-in-context').first()).toContainText('.paris');
     // .reprise-2025 has the identifier 3 and not the 2: the messages in the second version decode, the others stay in bytes.
+    await openPiece(page, 'what');
     await page.getByTestId('messages-schemactx-.reprise-2025').click();
     await page.getByTestId('messages-read').click();
     const banner = page.getByTestId('message-unknown-in-context');
@@ -621,6 +582,7 @@ test.describe('the context of the schema of a reading', () => {
     await expect(banner).toHaveCount(1);
     expect(new URL(page.url()).searchParams.get('schema_context')).toBe('.reprise-2025');
     // The default context again: no banner.
+    await openPiece(page, 'what');
     await page.getByTestId('messages-schemactx-default').click();
     await page.getByTestId('messages-read').click();
     await expect(banner).toHaveCount(0);
@@ -629,7 +591,9 @@ test.describe('the context of the schema of a reading', () => {
   test('one context only (atelier) and a registry without contexts: nothing is drawn', async ({ page }) => {
     await login(page);
     await page.goto('/c/atelier/t/orders?tab=messages&partition=2&offset=100');
-    await expect(page.getByTestId('messages-read')).toBeVisible();
+    await openPiece(page, 'what');
+    // The panel is drawn with its decoding line: the absence of the choice is that of a panel in the page.
+    await expect(page.getByTestId('messages-day')).toBeVisible();
     await expect(page.getByTestId('messages-schema-context')).toHaveCount(0);
   });
 });

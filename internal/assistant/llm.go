@@ -56,9 +56,29 @@ func (l *llm) complete(ctx context.Context, msgs []message, tools []*Tool) (mess
 	return l.ask(ctx, msgs, tools, nil)
 }
 
+// maxThought is how many characters a model may think, streamed, before its
+// first word or its first call. A small model goes round in circles at times,
+// and would think until the budget ends: 240,000 characters in three minutes,
+// where the answers of three models took 16,000 at most (a variable so a test
+// can lower it).
+var maxThought = 32_000
+
+var errThinksOn = errors.New("the model thinks without answering")
+
 // ask asks the model for the next message; with onText, streamed, each
-// piece of its text given as it comes.
+// piece of its text given as it comes. A model that thinks on and on is
+// stopped and asked the same again, once, then for as long as the budget lasts.
 func (l *llm) ask(ctx context.Context, msgs []message, tools []*Tool, onText func(string)) (message, usage, error) {
+	m, u, err := l.send(ctx, msgs, tools, onText, maxThought)
+	if errors.Is(err, errThinksOn) {
+		return l.send(ctx, msgs, tools, onText, 0)
+	}
+	return m, u, err
+}
+
+// send makes one request to the endpoint; thought caps what the model thinks
+// before it answers, streamed, 0 for no cap.
+func (l *llm) send(ctx context.Context, msgs []message, tools []*Tool, onText func(string), thought int) (message, usage, error) {
 	type function struct {
 		Name        string         `json:"name"`
 		Description string         `json:"description"`
@@ -110,7 +130,7 @@ func (l *llm) ask(ctx context.Context, msgs []message, tools []*Tool, onText fun
 		return message{}, usage{}, fmt.Errorf("the LLM endpoint answered %d: %s", resp.StatusCode, clip(string(raw), 300))
 	}
 	if onText != nil && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		return readStream(resp.Body, onText)
+		return readStream(resp.Body, onText, thought)
 	}
 	m, u, err := readWhole(resp.Body)
 	if err == nil && onText != nil && m.Content != "" {
@@ -173,13 +193,16 @@ func (c *capReader) Read(p []byte) (int, error) {
 }
 
 // readStream reads server-sent events: pieces of text, and calls of tools
-// whose arguments come in pieces too, by index.
-func readStream(body io.Reader, onText func(string)) (message, usage, error) {
+// whose arguments come in pieces too, by index. It gives up with errThinksOn
+// once the model has thought more than thought characters (0 for no cap) and
+// said and called nothing.
+func readStream(body io.Reader, onText func(string), thought int) (message, usage, error) {
 	m := message{Role: "assistant"}
 	var u usage
 	var text strings.Builder
 	calls := map[int]*toolCall{} // the call being made at each index
 	var order []*toolCall        // the calls, as they started
+	thinks := 0                  // the characters thought before the answer
 	sc := bufio.NewScanner(&capReader{r: body, left: maxStreamBytes})
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
@@ -194,8 +217,11 @@ func readStream(body io.Reader, onText func(string)) (message, usage, error) {
 		var chunk struct {
 			Choices []struct {
 				Delta struct {
-					Content   string `json:"content"`
-					ToolCalls []struct {
+					Content string `json:"content"`
+					// What the model thinks: the name depends on the endpoint.
+					Reasoning        string `json:"reasoning"`
+					ReasoningContent string `json:"reasoning_content"`
+					ToolCalls        []struct {
 						Index    int    `json:"index"`
 						ID       string `json:"id"`
 						Type     string `json:"type"`
@@ -221,6 +247,10 @@ func readStream(body io.Reader, onText func(string)) (message, usage, error) {
 			u = *chunk.Usage
 		}
 		for _, ch := range chunk.Choices {
+			thinks += max(len(ch.Delta.Reasoning), len(ch.Delta.ReasoningContent))
+			if thought > 0 && thinks > thought && text.Len() == 0 && len(order) == 0 {
+				return m, u, errThinksOn
+			}
 			if ch.Delta.Content != "" {
 				text.WriteString(ch.Delta.Content)
 				onText(ch.Delta.Content)

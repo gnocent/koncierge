@@ -99,12 +99,16 @@ func TestARelativeRuleHoldsForItsDurationThenLeavesAndKeepsTheReference(t *testi
 	if len(hits) != 1 || hits[0].Value != 30 || hits[0].Ref == nil || *hits[0].Ref != 100 {
 		t.Fatalf("%+v", hits)
 	}
-	// A reference that is gone breaks the rule as a missing value does: the object leaves
-	// after the duration, with the last value that crossed.
+	// A reference that is gone cannot be judged: the object stays in, not measured, with the last value that
+	// crossed; it leaves after the duration once a judged value is back under the threshold.
 	if hits := step(700, 30, nil); len(hits) != 1 || hits[0].Value != 30 {
 		t.Fatalf("%+v", hits)
 	}
-	if hits := step(1300, 30, nil); len(hits) != 0 {
+	if hits := step(1300, 30, nil); len(hits) != 1 || !hits[0].Unmeasured {
+		t.Fatalf("%+v", hits)
+	}
+	step(1400, 90, ref(100))
+	if hits := step(2000, 90, ref(100)); len(hits) != 0 {
 		t.Fatalf("%+v", hits)
 	}
 }

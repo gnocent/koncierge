@@ -13,7 +13,7 @@ func TestCatchUpHypothesisSaysTheTopicsItCovers(t *testing.T) {
 	)
 	in.Rates["orders"], in.Rates["clicks"], in.Rates["audit"] = 100, 30, 5
 	c := catchOfApp(in)
-	if c.State != CatchNever || c.Topic != "orders" || c.Produced == nil || *c.Produced != 100 {
+	if c.State != CatchNever || c.Topic != "orders" || c.TopicProduced == nil || *c.TopicProduced != 100 || *c.Produced != 135 {
 		t.Fatalf("the base: %+v", c)
 	}
 	c.Habit(120, 7)

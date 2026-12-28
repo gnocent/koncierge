@@ -7,6 +7,8 @@ import type { VersionsFacts } from './state';
 export interface VersionsFmt {
   at: (ms: number) => string;
   age: (ms: number) => string;
+  /** What follows « depuis »; `at` when not given. */
+  since?: (ms: number) => string;
 }
 
 /** The facts of the state of the versions. `v` is `null` when nothing is read: the state is then « unreadable », « since » the last contact when known. */
@@ -14,10 +16,11 @@ export function versionsFacts(v: Versions | null, now: number, lastContact: numb
   if (!v) return { versions: 0, unread: 0, unreadable: true, ...(lastContact ? { lastContact: fmt.at(lastContact) } : {}) };
   const t0 = tally(v, now);
   return {
-    versions: t0.versions.length,
+    // "3.9" and "3.9.2" without a mix are one version whose fix a broker did not give.
+    versions: t0.mixed ? t0.versions.length : Math.min(1, t0.versions.length),
     unread: t0.unread,
     unreadable: false,
-    ...(t0.mixed ? { mixedSince: fmt.at(t0.since) } : {}),
+    ...(t0.mixed ? { mixedSince: (fmt.since ?? fmt.at)(t0.since) } : {}),
     ...(v.stale && v.read_at ? { stale: { at: fmt.at(v.read_at), age: fmt.age(Math.max(0, now - v.read_at)) } } : {}),
     ...(v.partial ? { partial: true } : {}),
   };

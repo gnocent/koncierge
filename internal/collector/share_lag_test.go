@@ -78,8 +78,8 @@ func (m *shareRig) rows() []diag.GroupLag {
 }
 
 // The lag of a share group is the sum of the Lag of its partitions: its topic comes from the
-// answer, whether it has members or not, its series are told, and what the broker cannot give,
-// the position to date a delay from and the speed of a consumption, stays unknown.
+// answer, whether it has members or not, its series are told, its delay is dated at the message
+// the lag counts back from the end, and the speed of a consumption stays unknown.
 func TestTheLagOfAShareGroupIsTheLagOfTheBroker(t *testing.T) {
 	for _, members := range []bool{false, true} {
 		m := newShareRig(t)
@@ -90,8 +90,8 @@ func TestTheLagOfAShareGroupIsTheLagOfTheBroker(t *testing.T) {
 		if len(rows) != 1 || rows[0].Topic != "orders" || rows[0].Lag != 509 || rows[0].Unreadable != "" {
 			t.Fatalf("members %v: rows %+v", members, rows)
 		}
-		if rows[0].Behind != nil || !rows[0].RateUnknown {
-			t.Errorf("members %v: no position to date a delay from, no speed: %+v", members, rows[0])
+		if b := rows[0].Behind; b == nil || b.Age() <= 0 || !rows[0].RateUnknown {
+			t.Errorf("members %v: a delay, and no speed: %+v", members, rows[0])
 		}
 		if _, v, ok := m.coll.aggGroupTotal.Last("share-g"); !ok || v != 509 {
 			t.Errorf("members %v: group_total %d %v", members, v, ok)
@@ -99,11 +99,11 @@ func TestTheLagOfAShareGroupIsTheLagOfTheBroker(t *testing.T) {
 		if _, v, ok := m.coll.aggGroupLag.Last("share-g|orders"); !ok || v != 509 {
 			t.Errorf("members %v: group_lag %d %v", members, v, ok)
 		}
-		if _, _, ok := m.coll.aggGroupBehind.Last("share-g"); ok {
-			t.Errorf("members %v: a delay in seconds, with no position", members)
+		if _, v, ok := m.coll.aggGroupBehind.Last("share-g"); !ok || v <= 0 {
+			t.Errorf("members %v: group_behind %d %v", members, v, ok)
 		}
-		if _, _, ok := m.coll.aggGroupPairBehind.Last("share-g|orders"); ok {
-			t.Errorf("members %v: a pair delay in seconds, with no position", members)
+		if _, v, ok := m.coll.aggGroupPairBehind.Last("share-g|orders"); !ok || v <= 0 {
+			t.Errorf("members %v: group_pair_behind %d %v", members, v, ok)
 		}
 		if got := m.coll.Latest().Offsets.Commits["share-g"]; len(got) != 0 {
 			t.Errorf("members %v: commits of a share group: %v", members, got)
@@ -176,5 +176,45 @@ func TestAShareGroupIsNotJudgedByItsCommits(t *testing.T) {
 	}
 	if _, ok := live.Manual["share-g"]; ok {
 		t.Errorf("manual: %+v", live.Manual["share-g"])
+	}
+}
+
+// A share group with nothing waiting is up to date: a delay of 0, not an unknown one. A partition
+// that is not read leaves no delay, neither on the row nor in the series.
+func TestTheDelayOfAShareGroupIsZeroWhenUpToDateAndUnknownWhenNotRead(t *testing.T) {
+	m := newShareRig(t)
+	m.step(0, 0)
+	m.step(0, 0)
+	if rows := m.rows(); len(rows) != 1 || rows[0].Behind == nil || rows[0].Behind.Age() != 0 {
+		t.Fatalf("up to date: %+v", rows)
+	}
+	for _, agg := range []struct {
+		name, key string
+		last      func(string) (int64, int64, bool)
+	}{{"group_pair_behind", "share-g|orders", m.coll.aggGroupPairBehind.Last}, {"group_behind", "share-g", m.coll.aggGroupBehind.Last}} {
+		if _, v, ok := agg.last(agg.key); !ok || v != 0 {
+			t.Errorf("%s up to date: %d %v", agg.name, v, ok)
+		}
+	}
+	at, _, _ := m.coll.aggGroupPairBehind.Last("share-g|orders")
+	total, _, _ := m.coll.aggGroupBehind.Last("share-g")
+
+	m.clk.Advance(5 * time.Minute) // another slice of the series
+	m.src.lag = map[string]map[int32]source.SharePartition{"orders": {0: {Start: 0, Lag: 600}, 1: {Start: -1, Lag: -1, Unreadable: "not given"}}}
+	m.coll.CollectOffsets(m.ctx)
+	if rows := m.rows(); len(rows) != 1 || rows[0].Behind != nil {
+		t.Errorf("a partition not read: %+v", rows)
+	}
+	if now, _, _ := m.coll.aggGroupPairBehind.Last("share-g|orders"); now != at {
+		t.Errorf("group_pair_behind has a point on a lag not read")
+	}
+	if now, _, _ := m.coll.aggGroupBehind.Last("share-g"); now != total {
+		t.Errorf("group_behind has a point on a lag not read")
+	}
+
+	m.src.cause, m.src.lag = "GROUP_AUTHORIZATION_FAILED", nil
+	m.coll.CollectOffsets(m.ctx)
+	if rows := m.rows(); len(rows) != 1 || rows[0].Behind != nil {
+		t.Errorf("a group not read: %+v", rows)
 	}
 }

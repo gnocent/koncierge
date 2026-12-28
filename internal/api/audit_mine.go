@@ -50,11 +50,12 @@ func (s *Server) handleAuditMine(w http.ResponseWriter, r *http.Request) {
 		s.Fail(w, r, BadRequest("invalid via="+via+" (expected ui, assistant or platform)"))
 		return
 	}
-	me := s.User(r)
-	q := filters.Query
-	q.Actor, q.Mine, q.Via, q.Before, q.Limit = "", me.Name, via, before, limit
-	q.Hidden, q.Visible, q.VisibleSet = mineScope(me)
-	q.Clusters = filters.Clusters
+	rd, ok := s.AuditReader(w, r, true)
+	if !ok {
+		return
+	}
+	q := rd.Query(filters.Query)
+	q.Via, q.Before, q.Limit = via, before, limit
 	entries := []store.AuditEntry{}
 	var page store.AuditPage
 	if filters.Show != ShowChanges && !filters.Unknown { // there is no change in "Mes actions"
@@ -65,8 +66,11 @@ func (s *Server) handleAuditMine(w http.ResponseWriter, r *http.Request) {
 		entries = page.Entries
 	}
 	items := MergeAudit(MergeInput{Gestures: store.AuditPage{Entries: entries, Stopped: page.Stopped, Cursor: page.Cursor, ScannedTo: page.ScannedTo}, Before: before, Limit: limit}).Items
+	if !s.markUnusual(w, r, rd, q.From, items) {
+		return
+	}
 	for i := range items {
-		items[i].Details = visibleClusters(me, items[i].Details)
+		items[i].AuditEntry = rd.Clean(items[i].AuditEntry)
 	}
 	WriteJSON(w, http.StatusOK, items)
 }

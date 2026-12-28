@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	"koncierge/internal/kafkaclient"
 	"koncierge/internal/source"
@@ -18,6 +19,7 @@ func (c *Cluster) ReplicasMove(ctx context.Context, moves []source.Move) (map[so
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.rethrottle()
 	refused := map[source.PartitionRef]error{}
 	for _, m := range moves {
 		if err := c.factorKept(m); err != nil {
@@ -52,6 +54,7 @@ func (c *Cluster) ReplicasCancel(ctx context.Context, parts []source.PartitionRe
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.rethrottle()
 	refused := map[source.PartitionRef]error{}
 	for _, ref := range parts {
 		_, p, err := c.part(ref.Topic, ref.Partition)
@@ -130,7 +133,7 @@ func (c *Cluster) ThrottleBrokers(_ context.Context, brokers []int32, rate int64
 	c.sync()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	defer c.rethrottle(brokers)
+	defer c.rethrottle()
 	for _, id := range brokers {
 		b := c.byID[id]
 		if b == nil {
@@ -153,19 +156,59 @@ func (c *Cluster) ThrottleBrokers(_ context.Context, brokers []int32, rate int64
 	return nil
 }
 
-// rethrottle has the copies of new replicas on brokers go on at the rate
-// of their throttle from now on (mu held).
-func (c *Cluster) rethrottle(brokers []int32) {
+// rethrottle shares the throttle of each broker between the new replicas it
+// is copying, from now on: called once a copy may have started or stopped, or
+// the throttle changed (mu held).
+func (c *Cluster) rethrottle() {
 	now := c.now()
+	c.share(c.newCopies(now), now)
+}
+
+// newCopies lists the new replicas being copied, not finished at after (mu
+// held). The pointers hold until a catch list changes.
+func (c *Cluster) newCopies(after time.Time) []*catchup {
+	var out []*catchup
 	for _, tp := range c.topics {
 		for i := range tp.parts {
 			p := &tp.parts[i]
 			for k := range p.catch {
-				if cu := &p.catch[k]; cu.fresh && !cu.paused && slices.Contains(brokers, cu.broker) {
-					cu.run(now, c.copyRate(cu.broker, true))
+				if cu := &p.catch[k]; cu.fresh && !cu.paused && cu.until.After(after) {
+					out = append(out, cu)
 				}
 			}
 		}
+	}
+	return out
+}
+
+// share runs copies, all those of their brokers, each at its part of the
+// throttle of its broker from at on (mu held).
+func (c *Cluster) share(copies []*catchup, at time.Time) {
+	n := map[int32]int64{}
+	for _, cu := range copies {
+		n[cu.broker]++
+	}
+	for _, cu := range copies {
+		cu.run(at, c.copyRate(cu.broker, true, n[cu.broker]))
+	}
+}
+
+// reshare has the copies under a throttle speed up as each of them ends, at
+// that time, up to now (mu held).
+func (c *Cluster) reshare(now time.Time) {
+	copies := slices.DeleteFunc(c.newCopies(c.advanced), func(cu *catchup) bool { return c.byID[cu.broker].throttle <= 0 })
+	for len(copies) > 0 {
+		end := slices.MinFunc(copies, func(a, b *catchup) int { return a.until.Compare(b.until) }).until
+		if end.After(now) {
+			return
+		}
+		freed := map[int32]bool{}
+		copies = slices.DeleteFunc(copies, func(cu *catchup) bool {
+			done := !cu.until.After(end)
+			freed[cu.broker] = freed[cu.broker] || done
+			return done
+		})
+		c.share(slices.DeleteFunc(slices.Clone(copies), func(cu *catchup) bool { return !freed[cu.broker] }), end)
 	}
 }
 

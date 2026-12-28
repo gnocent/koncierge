@@ -11,7 +11,7 @@
   import { refusal, windowText } from '../../lib/messages/savedText';
   import SaveRead from './SaveRead.svelte';
 
-  let { cluster, name, addr }: { cluster: string; name: string; addr: Address } = $props();
+  let { cluster, name, addr, open: unfolded = false }: { cluster: string; name: string; addr: Address; open?: boolean } = $props();
 
   // The reading being renamed, and the one asked to be deleted: each is a step in its block.
   let renaming = $state<number | null>(null);
@@ -45,7 +45,7 @@
   let closed = $state<'' | 'rights' | 'closed' | 'error'>('');
   const openId = $derived(router.num('saved'));
 
-  const PARAMS = ['group', 'partition', 'cursor', 'offset', 'from', 'until', 'until_offset', 'around', 'before', 'after', 'last', 'limit', 'tail', 'key', 'value', 'header', 'field', 'decoded', 'where', 'key_as', 'value_as'];
+  const PARAMS = ['mode', 'group', 'partition', 'cursor', 'offset', 'from', 'until', 'until_offset', 'around', 'before', 'after', 'last', 'limit', 'tail', 'key', 'value', 'header', 'field', 'decoded', 'where', 'key_as', 'value_as'];
 
   /** The address of a saved reading, as the parameters of the page: the form is filled from them and « Lire » reads. */
   export function paramsOf(r: SavedReading, bare = false): Record<string, string | number | null> {
@@ -82,11 +82,16 @@
     return () => ctrl.abort();
   });
 
-  const place = (s: SavedReading['spec']) => (s.partition === 'all' ? t('msgkeys.allPartitions') : s.partition !== undefined ? t('msgkeys.partition', { p: Number(s.partition) }) : '');
+  function place({ partition: p }: SavedReading['spec']): string {
+    if (p === undefined) return '';
+    if (p === 'all') return t('msgkeys.allPartitions');
+    // A subset, `5,8-15`, is said as it is written.
+    return Number.isNaN(Number(p)) ? t('mread.saved.parts', { list: String(p) }) : t('msgkeys.partition', { p: Number(p) });
+  }
   const count = (s: SavedReading['spec']) => Object.values((s.filters as Record<string, string> | undefined) ?? {}).filter(Boolean).length;
 </script>
 
-<details class="saved" data-testid="saved-reads">
+<details class="saved" open={unfolded} data-testid="saved-reads">
   <summary><h3>{t('msgsaved.title')}</h3></summary>
   {#if closed === 'rights'}
     <p class="muted small" data-testid="saved-rights">{t('msgsaved.rights')}</p>

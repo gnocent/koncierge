@@ -273,6 +273,11 @@ func (w *writer) saveMarkers() error {
 		strconv.FormatInt(w.ts, 10), strconv.FormatInt(w.cs.lastSeenTs, 10), strconv.FormatInt(w.cs.movesAt, 10)); err != nil {
 		return err
 	}
+	if w.cs.keptAll {
+		if _, err := w.exec(`INSERT OR IGNORE INTO meta(key, value) VALUES ('kept_all', '1')`); err != nil {
+			return err
+		}
+	}
 	// Whatever the status of the capture: a week opened by a failure keeps them too. Written when they changed or the week is new.
 	if enc := encodeRuns(w.cs.runs); len(w.cs.runs) > 0 && (enc != w.cs.runsSaved || w.cs.runsWeek != w.cs.week.Key) {
 		if _, err := w.exec(`INSERT OR REPLACE INTO meta(key, value) VALUES ('broker_runs', ?)`, enc); err != nil {
@@ -320,6 +325,7 @@ func (w *writer) ingest(topo *source.Topology, status string, duration time.Dura
 		func() error { return w.staleBrokers(topo) },
 		func() error { return w.quorum(topo, status) },
 		func() error { return w.topics(topo) },
+		func() error { return w.catchUp(topo) },
 		func() error { return w.groups(topo) },
 		func() error { return w.rebalances(w.exactRebalances()) },
 		func() error { return w.rewinds() },
@@ -389,12 +395,15 @@ func (w *writer) closeBroker(id int32) error {
 func (w *writer) brokers(topo *source.Topology) error {
 	cs := w.cs
 	seen := make(map[int32]bool, len(topo.Brokers))
+	before, whole := cs.keptAll, false
 	for i := range topo.Brokers {
 		b := &topo.Brokers[i]
 		seen[b.ID] = true
+		config := keptConfig(b)
+		whole = whole || len(b.Settings) > 0
 		old := cs.brokers[b.ID]
-		if old != nil && old.host == b.Host && old.port == b.Port && old.rack == b.Rack && maps.Equal(old.config, b.Config) {
-			if len(b.Config) > 0 { // the same configuration, read again or kept by the source
+		if old != nil && old.host == b.Host && old.port == b.Port && old.rack == b.Rack && maps.Equal(old.config, config) {
+			if len(config) > 0 { // the same configuration, read again or kept by the source
 				old.readAt = b.ConfigAt
 			}
 			continue
@@ -404,7 +413,7 @@ func (w *writer) brokers(topo *source.Topology) error {
 				return err
 			}
 		}
-		v := &brokerIV{since: w.ts, host: b.Host, port: b.Port, rack: b.Rack, config: maps.Clone(b.Config), readAt: b.ConfigAt}
+		v := &brokerIV{since: w.ts, host: b.Host, port: b.Port, rack: b.Rack, config: maps.Clone(config), readAt: b.ConfigAt}
 		if err := w.insertBroker(b.ID, v); err != nil {
 			return err
 		}
@@ -418,14 +427,19 @@ func (w *writer) brokers(topo *source.Topology) error {
 		}
 		// An empty configuration is one not read yet, not one emptied.
 		// A key that the source has just begun to keep (recentKeptKeys) is read for the first time at every broker: no change.
-		if len(old.config) > 0 && len(b.Config) > 0 && !maps.Equal(old.config, b.Config) {
-			if diff := withoutAppeared(DiffMaps(old.config, b.Config)); len(diff) > 0 {
+		if len(old.config) > 0 && len(config) > 0 && !maps.Equal(old.config, config) {
+			diff := withoutAppeared(DiffMaps(old.config, config))
+			if !before {
+				diff = withoutNewlyKept(diff, b.Config)
+			}
+			if len(diff) > 0 {
 				if err := w.configChange(EvBrokerConfigChanged, subject, old.readAt, diff, nil); err != nil {
 					return err
 				}
 			}
 		}
 	}
+	cs.keptAll = before || whole
 	for _, id := range slices.Sorted(maps.Keys(cs.brokers)) {
 		if seen[id] {
 			continue
@@ -435,6 +449,10 @@ func (w *writer) brokers(topo *source.Topology) error {
 			return err
 		}
 		delete(cs.brokers, id)
+		// Gone before it caught up, told by the listing alone: the restart is not measured (one told by this capture stays).
+		if st := cs.runs[id]; st != nil && !slices.ContainsFunc(w.events, func(e Event) bool { return e.Type == EvBrokerRestarted && e.ID == st.RestartID }) {
+			st.RestartID = 0
+		}
 		held := w.holdLeft(id)
 		if err := w.brokerLeft(id, old, topo.Quorum); err != nil {
 			return err
@@ -1009,6 +1027,40 @@ func (w *writer) replicaSizes(topo *source.Topology, status string) error {
 		delete(cs.replicas, k)
 	}
 	return nil
+}
+
+// keptConfig is what the history keeps of the configuration of a broker: the keys followed, and every other ordinary
+// setting away from the default of Kafka. Nothing of a secret nor of a path of a key store.
+func keptConfig(b *source.Broker) map[string]string {
+	if len(b.Settings) == 0 {
+		return b.Config
+	}
+	out := maps.Clone(b.Config)
+	for _, e := range b.Settings {
+		if _, followed := b.Config[e.Key]; followed {
+			continue // the value followed stands: a source that keeps its settings from an older reading does not undo it
+		}
+		if e.Source != source.ConfigDefault && source.Kind(e.Key, e.Sensitive) == source.KindOrdinary {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[e.Key] = e.Value
+		}
+	}
+	return out
+}
+
+// withoutNewlyKept drops, at the first capture that keeps every setting, the keys that appear without being followed:
+// the broker held them before.
+func withoutNewlyKept(diff []map[string]string, followed map[string]string) []map[string]string {
+	out := diff[:0:0]
+	for _, d := range diff {
+		_, had := d["from"]
+		if _, ok := followed[d["key"]]; had || ok {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // recentKeptKeys are the keys that the source began to keep after others: a broker that has always had them shows them for the first

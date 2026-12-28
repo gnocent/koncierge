@@ -5,6 +5,8 @@ import (
 	"math"
 	"net/url"
 	"strings"
+
+	"koncierge/internal/collector"
 )
 
 // maxPlaceBrokers is how many brokers a rack or a machine may hold for one reading of the series (the bound of /grid).
@@ -65,13 +67,51 @@ func placeBrokers(x *exec, cluster string, q url.Values, rack, machine string) (
 	return p, nil
 }
 
+// partialCount says how many of the brokers added up in a point have a value and how many are stopped, as the partial
+// of a block of the dashboard does (clusters/dashpartial.go).
+type partialCount struct {
+	Measured int `json:"measured"`
+	Of       int `json:"of"`
+	Stopped  int `json:"stopped"`
+}
+
+// partialColumns gives, for each column of the grid (values: a row per broker), the count of a sum that does not add
+// them all; nil when the sum is whole or has no value. A broker is stopped in a column where it has its replicas out
+// of the ISR (out) and no count of replicas (listed): it has no traffic, which leaves a total of traffic whole, but
+// still holds its data. out and listed have a row per broker too; a nil row says nothing of its broker.
+func partialColumns(values, out, listed [][]*float64, traffic bool) []*partialCount {
+	if len(values) == 0 {
+		return nil
+	}
+	has := func(rows [][]*float64, r, col int) bool {
+		return r < len(rows) && col < len(rows[r]) && rows[r][col] != nil
+	}
+	res := make([]*partialCount, len(values[0]))
+	for col := range res {
+		n := partialCount{Of: len(values)}
+		for r := range values {
+			switch {
+			case has(values, r, col):
+				n.Measured++
+			case has(out, r, col) && !has(listed, r, col):
+				n.Stopped++
+			}
+		}
+		if n.Measured == 0 || n.Measured == n.Of || traffic && n.Measured+n.Stopped == n.Of {
+			continue
+		}
+		res[col] = &n
+	}
+	return res
+}
+
 // historyOfPlace is the history of a measure of a broker added up over the brokers of a rack or of a machine, from
 // one reading of the grid of series: a column is the sum of the brokers that have a value in it.
 func historyOfPlace(x *exec, a args, id string) (any, error) {
 	measure := a.str("measure")
 	m, ok := measures[measure]
 	if !ok || !strings.HasPrefix(measure, "broker_") {
-		return nil, fmt.Errorf("rack and machine are for the measures of a broker: broker_disk, broker_leaders, broker_out_of_isr, broker_in, broker_out, broker_replicated")
+		return nil, fmt.Errorf("rack and machine are for the measures of a broker: broker_disk, broker_leaders, broker_out_of_isr, broker_in, broker_out, broker_replicated, broker_served")
 	}
 	if a.str("object") != "" {
 		return nil, fmt.Errorf("give an object, or a rack, or a machine, not several")
@@ -108,22 +148,47 @@ func historyOfPlace(x *exec, a args, id string) (any, error) {
 	}
 	// Columns of 5 minutes: the grid gives the peak of a column of a gauge, and adding the peaks of wide columns would
 	// count twice a leader that moved from one broker to another within one. The reduction below brings it to 24 points.
-	q := url.Values{"kind": {m.kind}, "cols": {fmt.Sprint(min(1000, max(1, int(math.Ceil(float64(to-from)/300000)))))},
-		"from": {fmt.Sprint(from)}, "to": {fmt.Sprint(to)}}
-	for _, b := range p.ids {
-		key := fmt.Sprint(b)
-		if m.suffix != "" {
-			key += "|" + m.suffix
+	cols := min(1000, max(1, int(math.Ceil(float64(to-from)/300000))))
+	var gridFrom int64
+	var gridStep float64
+	// grid reads the columns of a kind of series of these brokers, a row for each.
+	unsized := map[int]bool{} // the columns where a broker leaves messages of unknown size out of its bytes
+	grid := func(kind, suffix string, ids []int32) ([][]*float64, error) {
+		q := url.Values{"kind": {kind}, "cols": {fmt.Sprint(cols)}, "from": {fmt.Sprint(from)}, "to": {fmt.Sprint(to)}}
+		for _, b := range ids {
+			key := fmt.Sprint(b)
+			if suffix != "" {
+				key += "|" + suffix
+			}
+			q.Add("key", key)
 		}
-		q.Add("key", key)
-	}
-	var g struct {
-		From int64                        `json:"from"`
-		Step float64                      `json:"step"`
-		Rows []struct{ Cells []*float64 } `json:"rows"`
-	}
-	if len(p.ids) > 0 {
+		// A fresh answer at each reading: decoding into the last one would write over its cells.
+		var g struct {
+			From int64   `json:"from"`
+			Step float64 `json:"step"`
+			Rows []struct {
+				Cells   []*float64
+				Partial []int
+			} `json:"rows"`
+		}
 		if err := x.get("/clusters/"+esc(id)+"/grid", q, &g); err != nil {
+			return nil, err
+		}
+		rows := make([][]*float64, len(g.Rows))
+		for i, r := range g.Rows {
+			rows[i] = r.Cells
+			if kind == m.kind {
+				for _, col := range r.Partial {
+					unsized[col] = true
+				}
+			}
+		}
+		gridFrom, gridStep = g.From, g.Step
+		return rows, nil
+	}
+	var values [][]*float64
+	if len(p.ids) > 0 {
+		if values, err = grid(m.kind, m.suffix, p.ids); err != nil {
 			return nil, err
 		}
 	}
@@ -131,11 +196,11 @@ func historyOfPlace(x *exec, a args, id string) (any, error) {
 	var sums []float64
 	var has []bool
 	measured := 0
-	for _, r := range g.Rows {
+	for _, cells := range values {
 		seen := false
-		for i, c := range r.Cells {
+		for i, c := range cells {
 			if sums == nil {
-				sums, has = make([]float64, len(r.Cells)), make([]bool, len(r.Cells))
+				sums, has = make([]float64, len(cells)), make([]bool, len(cells))
 			}
 			if c != nil {
 				sums[i] += *c
@@ -146,20 +211,56 @@ func historyOfPlace(x *exec, a args, id string) (any, error) {
 			measured++
 		}
 	}
+	// The columns that do not count all the brokers. What tells a stopped broker from a missing measure is read only
+	// for the brokers that lack in one of them.
+	var lacking []int32
+	var lackingRows []int
+	for r, cells := range values {
+		for i, c := range cells {
+			if c == nil && has[i] {
+				lacking, lackingRows = append(lacking, p.ids[r]), append(lackingRows, r)
+				break
+			}
+		}
+	}
+	var partial []*partialCount
+	if len(lacking) > 0 {
+		out, listed := make([][]*float64, len(values)), make([][]*float64, len(values))
+		for kind, dst := range map[string][][]*float64{collector.KindBrokerOutOfISR: out, collector.KindBrokerReplicas: listed} {
+			rows, err := grid(kind, "", lacking)
+			if err != nil {
+				return nil, err
+			}
+			for i, cells := range rows {
+				dst[lackingRows[i]] = cells
+			}
+		}
+		// The rates of broker_est and broker_rate are traffic: a stopped broker takes nothing out of their total.
+		partial = partialColumns(values, out, listed, m.kind == collector.KindBrokerEst || m.kind == "broker_rate")
+	}
 	type point struct {
-		At    string  `json:"at"`
-		Value float64 `json:"value"`
+		At      string        `json:"at"`
+		Value   float64       `json:"value"`
+		Partial *partialCount `json:"partial,omitempty"`
+		// SomeMessagesUnsized says that the bytes of a broker leave out messages of unknown size.
+		SomeMessagesUnsized bool `json:"some_messages_unsized,omitempty"`
 	}
 	label, screen := p.label(), p.link(x, id, lq)
 	drawn := []ChartPoint{}
 	vals := []point{}
+	incomplete := 0
 	for i, s := range sums {
 		if !has[i] {
 			continue
 		}
-		t := g.From*1000 + int64(float64(i)*g.Step*1000)
-		drawn = append(drawn, ChartPoint{T: t, V: round(s)})
-		vals = append(vals, point{x.date(t), round(s)})
+		t := gridFrom*1000 + int64(float64(i)*gridStep*1000)
+		drawn = append(drawn, ChartPoint{T: t, V: round(s), Partial: unsized[i]})
+		var pc *partialCount
+		if i < len(partial) && partial[i] != nil {
+			pc = partial[i]
+			incomplete++
+		}
+		vals = append(vals, point{x.date(t), round(s), pc, unsized[i]})
 	}
 	if len(vals) == 0 {
 		note := "nothing stored over this window for these brokers: check the window (15 days are kept)"
@@ -182,8 +283,12 @@ func historyOfPlace(x *exec, a args, id string) (any, error) {
 		picked = append(picked, vals[len(vals)-1])
 	}
 	ans := map[string]any{"cluster": id, "measure": measure, "unit": m.unit, "object": label, "brokers": len(p.ids),
-		"first": vals[0], "last": vals[len(vals)-1], "min": lo, "max": hi, "points": picked, "step_s": int(g.Step), "link": screen,
+		"first": vals[0], "last": vals[len(vals)-1], "min": lo, "max": hi, "points": picked, "step_s": int(gridStep), "link": screen,
 		"note": fmt.Sprintf("%d brokers of %d measured: each point adds up the brokers that have a value in it, one that was stopped leaves its hours out.", measured, len(p.ids))}
+	if incomplete > 0 {
+		// The points shown are a selection: the count says it of the window.
+		ans["note"] = fmt.Sprintf("%s %d of the %d points of the window are partial.", ans["note"], incomplete, len(vals))
+	}
 	if cid := x.deposit(lineChart(measure, label, id, screen, from, to, x.env.Now.UnixMilli(), drawn)); cid != "" {
 		ans["chart_id"] = cid
 	}

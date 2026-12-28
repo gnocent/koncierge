@@ -89,6 +89,9 @@ func Register(s *api.Server, c *Catalogue, cfg config.Assistant) {
 		if cfg.Dictation() {
 			s.Handle("POST /api/v1/assistant/transcribe", api.Reader, serveTranscribe(s, cfg.Transcription))
 		}
+		if cfg.SpeechOn() {
+			s.Handle("POST /api/v1/assistant/speech", api.Reader, serveSpeech(s, cfg.Speech))
+		}
 	}
 	if cfg.Panel() || cfg.MCP {
 		s.Handle("GET /api/v1/assistant/plans/{id}", api.Reader, c.servePlan(s))

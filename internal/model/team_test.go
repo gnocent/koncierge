@@ -52,3 +52,27 @@ func TestNoTeamsOwnNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestTheRuleThatTakesAnObjectIsTheFirst(t *testing.T) {
+	ts := NewTeams([]config.Team{
+		{Name: "payments", Topics: []string{`^billing$`, `^payments\.`, `refunds`}, Groups: []string{`^payments-`}, Principals: []string{`^User:payments-`}},
+		{Name: "sales", Topics: []string{`^sales\.`, `payments\.`}},
+	})
+	for _, c := range []struct {
+		rule          func(string) (string, string)
+		name          string
+		team, pattern string
+	}{
+		{ts.TopicRule, "payments.refunds", "payments", `^payments\.`},
+		{ts.TopicRule, "sales.eu", "sales", `^sales\.`},
+		{ts.TopicRule, "clicks", "", ""},
+		{ts.GroupRule, "payments-svc", "payments", `^payments-`},
+		{ts.GroupRule, "billing", "", ""},
+		{ts.PrincipalRule, "User:payments-app", "payments", `^User:payments-`},
+		{(*Teams)(nil).TopicRule, "billing", "", ""},
+	} {
+		if team, pattern := c.rule(c.name); team != c.team || pattern != c.pattern {
+			t.Errorf("%q: %q by %q, want %q by %q", c.name, team, pattern, c.team, c.pattern)
+		}
+	}
+}

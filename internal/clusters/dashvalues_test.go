@@ -471,3 +471,26 @@ func TestPairValuesOfPairNames(t *testing.T) {
 		t.Errorf("an unknown pair has no value: %v", got)
 	}
 }
+
+func TestRankPutsTheWorstFirstForAMeasureBadWhenItFalls(t *testing.T) {
+	vals := map[string]float64{"1": 97, "2": 5, "3": 60, "4": 90}
+	names := []string{"1", "2", "3", "4"}
+	idle := dashboard.Measure{Name: "broker_request_handler_idle"}
+	if got := rankNamesBy(names, vals, dashboard.Peak(idle.Name) == "down"); got[0] != "2" || got[3] != "1" {
+		t.Errorf("idle share: %v, the broker at 5 must come first", got)
+	}
+	if got := rankNames(names, vals); got[0] != "1" {
+		t.Errorf("plain rank: %v", got)
+	}
+	var v *float64
+	for _, x := range []float64{97, 5, 60} {
+		f := foldValue(foldDir("max", idle), v, x)
+		v = &f
+	}
+	if *v != 5 {
+		t.Errorf("the worst of the idle shares = %v, want 5", *v)
+	}
+	if foldDir("max", dashboard.Measure{Name: "group_lag"}) != "max" || !worseThan(idle, 5, 97) || worseThan(idle, 97, 5) {
+		t.Error("direction of the fold")
+	}
+}

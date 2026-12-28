@@ -33,29 +33,31 @@ test('a reader of two clusters sees those two, a partial source with its broker,
   await page.goto('/koncierge/health');
   await expect(page.getByRole('heading', { name: 'Santé de Koncierge' })).toBeVisible();
   // Only the clusters where the account has a role.
-  await expect(page.locator('[data-testid^="health-col-"]')).toHaveCount(2);
-  await expect(page.getByTestId('health-col-mute')).toBeVisible();
-  await expect(page.getByTestId('health-col-agents')).toBeVisible();
-  await expect(page.getByTestId('health-col-banc')).toHaveCount(0);
-  // The mute broker, in words, on the cell of the metadata.
+  await expect(page.locator('[data-testid^="health-row-"]')).toHaveCount(2);
+  await expect(page.getByTestId('health-row-mute')).toBeVisible();
+  await expect(page.getByTestId('health-row-agents')).toBeVisible();
+  await expect(page.getByTestId('health-row-banc')).toHaveCount(0);
+  // The mute broker, in words, under the cell of the metadata, on the line of its cluster.
   const meta = page.getByTestId('health-cell-mute-metadata');
   await expect(meta).toHaveAttribute('data-state', 'partial');
-  await expect(meta).toContainText('broker 7 muet');
+  await expect(page.getByTestId('health-row-mute')).toContainText('broker 7 muet');
   // The agents: some of them are silent, said as a count.
   const agents = page.getByTestId('health-cell-agents-agents');
   await expect(agents).toHaveAttribute('data-state', 'partial');
-  await expect(agents).toContainText('muets sur');
+  await expect(page.getByTestId('health-row-agents')).toContainText(/muets? sur/);
   // A source that the cluster does not use has no colour: it is not a defect.
   const off = page.getByTestId('health-cell-mute-connect');
   await expect(off).toHaveAttribute('data-state', 'off');
   await expect(off).toHaveAttribute('data-level', 'none');
-  await expect(off).toContainText('non configuré');
+  // An empty box: the words are in its label.
+  await expect(off).toHaveText('');
+  await expect(off).toHaveAttribute('aria-label', /non configuré/);
   // The verdict is orange, and says why in the words of the sources.
   const verdict = page.getByTestId('health-verdict');
   await expect(verdict).toHaveAttribute('data-level', 'warn');
-  await expect(verdict).toContainText('sources hors limite');
+  await expect(verdict).toContainText(/sources? sur \d+ hors limite/);
   // The resources of Koncierge itself, and the page says what it holds.
-  await expect(page.getByTestId('health-resources')).toContainText('Mémoire');
+  await expect(page.getByTestId('health-resources')).toContainText('de mémoire');
   await expect(page.getByTestId('health-volume')).toBeVisible();
 });
 
@@ -67,11 +69,12 @@ test('a cluster whose address answers for another one is lost, and the grid does
   const lost = page.getByTestId('health-cell-swapped-metadata');
   await expect(lost).toHaveAttribute('data-state', 'lost');
   await expect(lost).toContainText('perdu');
-  // Past eight clusters the page is a list of rows: the cluster that is lost is one of the first, and says so.
+  // The lines to look at come first; a cluster that is well says nothing of the kind on its own line.
   await expect(page.getByTestId('health-row-swapped')).toContainText('perdu');
-  // And a cluster that is well, next to it, is only a card: nothing to look at first.
-  await expect(page.getByTestId('health-card-banc')).toBeVisible();
-  await expect(page.getByTestId('health-row-banc')).toHaveCount(0);
+  // A line, or a box past sixteen clusters.
+  const well = page.getByTestId(/^health-(row|card)-banc$/);
+  await expect(well).toBeVisible();
+  await expect(well).not.toContainText('perdu');
 });
 
 test('a reader of clusters that are well sees a green verdict that says what it proves', async ({ page }) => {
@@ -81,24 +84,29 @@ test('a reader of clusters that are well sees a green verdict that says what it 
   await page.goto('/koncierge/health');
   const verdict = page.getByTestId('health-verdict');
   await expect(verdict).toHaveAttribute('data-level', 'ok');
-  await expect(verdict).toContainText('Koncierge lit ses 2 clusters à jour');
+  await expect(verdict).toContainText('Koncierge voit tout');
+  await expect(verdict).toContainText(/\d+ sources lues à l’heure/);
 });
 
 test('a cell opens its detail: the cause of a mute broker, and the curve of the hour, said to be kept in memory', async ({ page }) => {
   await login(page, 'ecoute');
   await waitCell(page, 'mute', 'metadata', (c) => c.state === 'partial');
   await page.goto('/koncierge/health');
-  await expect(page.getByTestId('health-detail-none')).toBeVisible();
+  // The screen chooses a source to read, and writes nothing in the address.
+  await expect(page.getByTestId('health-detail')).toBeVisible();
+  await expect(page).toHaveURL(/\/koncierge\/health$/);
   await page.getByTestId('health-cell-mute-metadata').click();
   const detail = page.getByTestId('health-detail');
-  await expect(detail).toContainText('Métadonnées de Mute');
+  await expect(detail.locator('h4')).toHaveText('Mute');
+  await expect(detail.locator('dd').first()).toHaveText('métadonnées');
   // The cause is told as a broker that does not answer Koncierge: never as a failure of the cluster, nor as a refused right.
-  await expect(page.getByTestId('health-detail-cause')).toContainText('Un broker ne répond pas à Koncierge');
-  await expect(detail).toContainText('Fiche du broker 7');
-  await expect(detail.getByRole('link', { name: /Fiche du broker 7/ })).toHaveAttribute('href', '/c/mute/b/7');
+  await page.getByTestId('health-detail-state').hover();
+  await expect(page.locator('.tip-bubble')).toContainText('Un broker ne répond pas à Koncierge');
+  await expect(detail.locator('a[href="/c/mute/b/7"]')).toBeVisible();
   await expect(page.getByTestId('health-curve')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('health-curve-memory')).toContainText('mémoire');
-  await expect(page.getByTestId('health-curve-memory')).toContainText('redémarrage');
+  await page.getByTestId('health-curve-memory').hover();
+  await expect(page.locator('.tip-bubble')).toContainText('mémoire');
+  await expect(page.locator('.tip-bubble')).toContainText('redémarrage');
 });
 
 test('a cluster that was never joined says so, with the number of tries and the command to copy', async ({ page }) => {
@@ -119,7 +127,8 @@ test('a source that is refused for a right is told apart from a mute broker and 
   await page.goto('/koncierge/health');
   const cell = page.getByTestId('health-cell-refuse-metadata');
   await expect(cell).toHaveAttribute('data-state', 'denied');
-  await expect(cell).toContainText('Describe sur Group');
+  await expect(cell).toContainText('refusée');
+  await expect(page.getByTestId('health-row-refuse')).toContainText(/manque Describe.*Group/);
   await cell.click();
   // A missing right is fixed on the Kafka side: it is not a defect of the collection, and the delays are not affected.
   await expect(page.getByTestId('health-detail-cause')).toContainText('Le compte de Koncierge n’a pas ce droit');

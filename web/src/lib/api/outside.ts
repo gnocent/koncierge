@@ -1,4 +1,5 @@
 // What the last capture shows that Koncierge did not start: reassignments and throttles (GET moves/outside).
+import type { MoveGiver, MoveReceiver } from './actions';
 import { enc, get } from './http';
 
 export interface OutsideMove {
@@ -6,6 +7,9 @@ export interface OutsideMove {
   adding?: number[];
   removing?: number[];
   to: number[];
+  /** Bytes of the replica and bytes copied; absent when not read. */
+  size?: number;
+  copied?: number;
 }
 
 export interface OutsideTopicMoves {
@@ -48,6 +52,12 @@ export interface Outside {
   brokers: OutsideBroker[];
   brokers_total?: number;
   brokers_truncated?: boolean;
+  receivers?: MoveReceiver[];
+  givers?: MoveGiver[];
+  /** The reassignments finished since `since_ms`, 200 at most; `arrived` counts them all. */
+  arrivals?: { topic: string; partition: number; from: number[]; to: number[]; size: number }[];
+  arrived?: number;
+  since_ms?: number;
 }
 
 export const outsideApi = {

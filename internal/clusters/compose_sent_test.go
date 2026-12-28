@@ -52,3 +52,48 @@ func TestComposeSentJournalRights(t *testing.T) {
 		t.Errorf("limit 0: %d", status)
 	}
 }
+
+func TestComposeSentTemplateDraftAndOneLine(t *testing.T) {
+	r, alice, bob := composeRig(t)
+	withRelay(t, r)
+	d, base := readyDraft(t, alice, "mail")
+	if status, out := alice.do("PUT", base, map[string]any{"template": "incident", "rev": revOf(t, alice, base)}); status != 200 {
+		t.Fatalf("template: %d %s", status, out)
+	}
+	_, pv := previewOf(t, alice, base)
+	if status, out := sendWith(t, alice, base, pv.Token); status != 200 {
+		t.Fatalf("send: %d %s", status, out)
+	}
+	read := func(p *person, query string) []sentOut {
+		t.Helper()
+		status, out := p.do("GET", "/api/v1/messages/sent"+query, nil)
+		var got struct{ Items []sentOut }
+		if status != 200 || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("journal%s: %d %s", query, status, out)
+		}
+		return got.Items
+	}
+	all := read(alice, "")
+	if len(all) != 1 || all[0].Draft != d.ID || all[0].Template != "incident" {
+		t.Fatalf("line: %+v", all)
+	}
+	one := "?id=" + itoa(all[0].ID)
+	if got := read(alice, one); len(got) != 1 || got[0].Text == "" || got[0].Template != "incident" {
+		t.Errorf("one: %+v", got)
+	}
+	if got := read(bob, one); len(got) != 0 {
+		t.Errorf("a reader gets the line by its number: %+v", got)
+	}
+	if got := read(alice, "?id=999"); len(got) != 0 {
+		t.Errorf("unknown number: %+v", got)
+	}
+	if status, _ := alice.do("GET", "/api/v1/messages/sent?id=x", nil); status != 400 {
+		t.Errorf("id=x: %d", status)
+	}
+	if status := erase(alice, base); status >= 300 {
+		t.Fatalf("delete: %d", status)
+	}
+	if got := read(alice, one); len(got) != 1 || got[0].Draft != 0 {
+		t.Errorf("draft gone: %+v", got)
+	}
+}

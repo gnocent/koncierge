@@ -9,7 +9,7 @@
   import Blocks from '../Blocks.svelte';
   import { api, type ClusterRulesView, type RuleCatalog } from '../../lib/api';
   import { clusters } from '../../lib/clusters.svelte';
-  import { timeOfDay } from '../../lib/format';
+  import { quoted, timeOfDay } from '../../lib/format';
   import { t, tk } from '../../lib/i18n';
   import { ruleSentence } from '../../lib/rules';
   import { checkRule, emptyForm, formToRule, MODELS, ruleToForm, specOfApi, startFromModel, termsOf, writtenText, type Model, type FieldProblem, type RuleForm } from '../../lib/ruleEdit';
@@ -156,7 +156,7 @@
     !clusters.length ? t('rules.ed.sentence.where.all') : clusters.length === 1 && clusters[0] === cluster ? t('rules.ed.sentence.where.this') : t('rules.ed.sentence.where.list', { list: clusters.join(', ') });
   function eventSentence(f: EventForm): string {
     if (!f.types.length) return t('rules.ev.sentence.empty', { where: whereOf(f.clusters), sev: t(`events.severity.${f.severity || 'warn'}` as never) });
-    const what = f.types.map((x) => `« ${t(`event.${x}` as never)} »`).join(t('rules.ev.or'));
+    const what = f.types.map((x) => quoted(t(`event.${x}` as never))).join(t('rules.ev.or'));
     const objects = f.match ? t('rules.ev.sentence.match', { match: f.match }) + (f.except ? t('rules.ed.sentence.objects.except', { except: f.except }) : '') : f.except ? t('rules.ev.sentence.except', { except: f.except }) : '';
     const off = f.offIn.length ? t('rules.ed.sentence.off', { list: f.offIn.map((e) => t(`home.environment.${e === 'undeclared' ? 'none' : e}` as never)).join(', ') }) : '';
     return t('rules.ev.sentence', { what, objects, where: whereOf(f.clusters), off, sev: t(`events.severity.${f.severity || 'warn'}` as never) });

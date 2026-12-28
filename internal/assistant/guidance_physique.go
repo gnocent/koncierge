@@ -1,18 +1,86 @@
 package assistant
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 )
 
 // The parameters of open_screen proper to the domain of physical view (web/src/lib/tree/physique.json): those that a
 // single domain reads. The ones shared by several domains stay in guidance.go.
-// Mirror web/src/pages/Racks.svelte (`map`) and LAYER_IDS of web/src/lib/physique/layers.ts (`layer`).
+// Mirror web/src/pages/place/board/address.ts; `map` and `layer` are the former names, still accepted and written as `by` and `as`.
 var (
 	physicalMapViews = []string{"evolution", "spread", "flow", "table"}
 	physicalLayers   = []string{"flow", "disk", "leaders", "replication", "requests"}
+	physicalAxes     = []string{"flow", "disk", "leaders", "load", "replication", "requests", "exchanges"}
+	physicalViews    = []string{"drawing", "time", "table"}
 )
+
+// physicalAddress writes the address of the map of a cluster, of a rack and of a machine: what is by default is not
+// written. The pane health of a machine keeps its own `lu` (objectHealthAddress), already in q.
+func physicalAddress(screen string, a args, q url.Values) error {
+	onMap := screen == "overview"
+	for _, n := range []string{"map", "layer", "unit"} {
+		if a.str(n) != "" && !onMap {
+			return fmt.Errorf("%s goes with the screen overview", n)
+		}
+	}
+	old, layer := a.str("map"), a.str("layer")
+	if old != "" && !slices.Contains(physicalMapViews, old) {
+		return fmt.Errorf("map must be one of %v", physicalMapViews)
+	}
+	if layer != "" && !slices.Contains(physicalLayers, layer) {
+		return fmt.Errorf("layer must be one of %v", physicalLayers)
+	}
+	// The v33 name of the gaps view still opens the screen spread: nothing of the map is written.
+	if old == "spread" {
+		return nil
+	}
+	if !onMap && screen != "rack" && screen != "machine" {
+		return nil
+	}
+	axes := physicalAxes
+	if !onMap {
+		axes = axes[:len(axes)-1]
+	}
+	by := a.str("by")
+	if by != "" && !slices.Contains(axes, by) {
+		return fmt.Errorf("by of the screen %s must be one of %v (flow is the default)", screen, axes)
+	}
+	if by == "" && old == "flow" {
+		by = "exchanges"
+	}
+	if by == "" {
+		by = layer
+	}
+	if by != "" && by != "flow" {
+		q.Set("by", by)
+	}
+	as := a.str("as")
+	if as != "" && (!onMap || !slices.Contains(physicalViews, as)) {
+		return fmt.Errorf("as of the screen %s must be one of %v, on the overview only", screen, physicalViews)
+	}
+	if as == "" {
+		as = map[string]string{"evolution": "time", "table": "table"}[old]
+	}
+	if as != "" && as != "drawing" {
+		q.Set("as", as)
+	}
+	if lu := a.str("lu"); lu != "" && a.str("pane") != "health" {
+		kinds := map[string][]string{"overview": {"broker", "machine", "rack"}, "rack": {"broker", "machine", "topic"}, "machine": {"broker", "machine"}}[screen]
+		kind, name, ok := strings.Cut(lu, ":")
+		if !ok || name == "" || !slices.Contains(kinds, kind) {
+			return fmt.Errorf("lu of the screen %s must be kind:name, the kind one of %v", screen, kinds)
+		}
+		q.Set("lu", lu)
+	}
+	if a.str("unit") == "msgs" {
+		q.Set("unit", "msgs")
+	}
+	return nil
+}
 
 // The panes of a rack and of a machine (web/src/lib/tree/physique.json, `pane` in the address): Description is the default, without a value.
 var (
@@ -21,37 +89,67 @@ var (
 	paneAccepted = []string{"map", "activity", "health"}
 )
 
-// The values of view of the screen moves (web/src/pages/Moves.svelte, `view`): the flow of the partitions is the office.
-var movesViews = []string{"list"}
+// The values of view of the screen moves (web/src/pages/moves/address.ts): the drawing is the default; list (now table) and flow
+// (now the drawing) are old values, still accepted.
+var movesViews = []string{"time", "table", "list", "flow"}
 
-// The values of view of the screen compare (web/src/pages/Compare.svelte, `view`): the drawing by rack is the office.
-var compareViews = []string{"flux", "table"}
+// The values of view of the screen compare (web/src/pages/compare/address.ts): the drawing is the default; racks and flux are
+// old values, one drawing shows both.
+var compareViews = []string{"table", "racks", "flux"}
 
-// The values of view of the screen versions (web/src/pages/Versions.svelte, `view`): the map is the office.
+// The values of view of the screen versions: the drawing is the default; history (of before) is still accepted and opens it,
+// table is written as=table.
 var versionsViews = []string{"history", "table"}
 
-// The values of measure and by of the screen spread (web/src/lib/brokerSpread.ts, SPREAD_MEASURES; web/src/pages/Spread.svelte, `by`).
+// The values of measure and by of the screen spread (web/src/pages/spread/facts.ts, measureWord; Spread.svelte, `by`).
 var (
 	spreadMeasures = []string{"replicas", "leaders", "disk", "produced", "read", "cpu", "ram"}
 	spreadBys      = []string{"broker", "rack"}
 )
 
 var paramsPhysique = map[string]any{
-	"broker":  prop("integer", "The broker, for the screen broker."),
+	"broker":  prop("string", "The broker, a number, for the screen broker; to show it alone: screen topic with the tab partitions (the partitions it holds), moves (a receiving broker), flow (the brokers, several separated by commas, physical view); on the list topics, only the topics with a replica on this broker; on the list groups, only the consumer groups with a position on a partition that this broker leads (several separated by commas on both lists)."),
 	"rack":    prop("string", "The rack, for the screen rack."),
 	"machine": prop("string", "The machine, for the screen machine."),
-	"pane":    enum("The pane of the screen rack (map, activity) or of the screen machine (map, activity, health): map is Description, the default without a value; activity is Activity, the thread; health (machine only) is Santé, the detail of the measures of the agent.", paneAccepted...),
-	"map":     enum("The view of the overview: evolution (the brokers over the period), spread (the v33 name, still accepted: it opens the screen spread), flow, table. The map itself is the default, without a value.", physicalMapViews...),
-	"layer":   enum("The layer of the map of the overview: flow (the default), disk, leaders, replication, requests.", physicalLayers...),
-	"measure": enum("The measure of the screen spread: replicas, leaders, disk, produced (the default), read, cpu, ram.", spreadMeasures...),
-	"by":      enum("What the screen spread compares: broker (the default) or rack.", spreadBys...),
+	"pane":    enum("The pane of the screen rack (map, activity) or of the screen machine (map, activity, health): map is Description, the default without a value; activity is Activity, the thread; health (machine only) is Santé, the detail of the measures of the agent (view=curves and lu go with it).", paneAccepted...),
+	"map":     enum("Former name, still accepted on the overview: evolution is as=time, flow is by=exchanges, table is as=table, spread opens the screen spread. Prefer by and as.", physicalMapViews...),
+	"layer":   enum("Former name of by on the overview, still accepted: flow (the default), disk, leaders, replication, requests.", physicalLayers...),
+	"unit":    enum("The unit of the map of the overview: bytes (the default) or msgs.", "bytes", "msgs"),
+	"measure": enum("The measure the screen spread draws alone: replicas, leaders, disk, produced, read, cpu, ram; omit it for the seven side by side.", spreadMeasures...),
+	"by":      enum("What the overview, a rack or a machine looks at: flow (the rate, the default), disk, leaders, load, replication, requests, and on the overview exchanges (between racks). What the screen spread compares: broker (the default) or rack. List topics: the axis, size (the default), produced, read, lag, retention or split (under and over partitioned, concentrated). List families: the axis, size (the default), produced, read or lag. List groups: the axis of the drawing, host (the machines), subnet, broker, topic or size; omit it for one row a consumer group. Screen moves: past (the jobs that are over; the running ones without it). Screen compare: topic (broker without it). Screen audit: the rows by object or by cluster (actor, the default). List acls: the drawing by resource (the default) or account; without it the table opens. Screen teams: team (the default) or object. Screen notes: object (the default), subject or keyword.", append(slices.Concat(spreadBys, physicalAxes), "host", "subnet", "topic", "size", "past", "actor", "object", "team", "subject", "keyword", "cluster", "resource", "account", "produced", "read", "lag", "retention", "split", "growth")...),
 	"problem": prop("string", "The id of a problem (cluster_status), highlighted on the map of the overview."),
 	"from":    prop("string", "The screen compare: the date before, RFC 3339 with its offset, or a duration before now such as -6h; one hour before the second date when left out."),
 	"to":      prop("string", "The screen compare: the date after, RFC 3339 with its offset, or now, or a duration before now; now when left out."),
 }
 
-// movesAddress writes the address of the screen moves (web/src/pages/Moves.svelte): job is the reassignment shown, as only
-// table (the jobs as a table; the frieze is the default), view only list (the partitions as a list; the flow is the default).
+// brokersOf reads broker as the address of a screen writes it: the numbers, sorted, each once.
+func brokersOf(a args) ([]string, error) {
+	v, err := text(a, "broker")
+	if err != nil {
+		return nil, err
+	}
+	if v = strings.ReplaceAll(v, " ", ""); !brokerList.MatchString(v) {
+		return nil, fmt.Errorf("broker must be a broker number, or several separated by commas")
+	}
+	ids := strings.Split(v, ",")
+	slices.SortFunc(ids, func(x, y string) int { return cmp.Or(cmp.Compare(len(x), len(y)), strings.Compare(x, y)) })
+	return slices.Compact(ids), nil
+}
+
+// oneBroker reads broker where a screen shows one only.
+func oneBroker(a args) (string, error) {
+	ids, err := brokersOf(a)
+	if err != nil {
+		return "", err
+	}
+	if len(ids) > 1 {
+		return "", fmt.Errorf("broker: one broker alone is shown there")
+	}
+	return ids[0], nil
+}
+
+// movesAddress writes the address of the screen moves (web/src/pages/moves/address.ts): job is the reassignment shown, by=past the
+// jobs that are over, view time or table (the drawing is the default). The old values are translated as the screen does.
 func movesAddress(a args, q url.Values) error {
 	if a.given("job") {
 		n, ok := a.num("job")
@@ -60,34 +158,66 @@ func movesAddress(a args, q url.Values) error {
 		}
 		q.Set("job", fmt.Sprint(int64(n)))
 	}
+	if v := a.str("by"); v != "" {
+		if v != "past" {
+			return fmt.Errorf("by of the screen moves must be past (the running jobs are the default)")
+		}
+		q.Set("by", v)
+	}
+	if a.given("broker") {
+		broker, err := oneBroker(a)
+		if err != nil {
+			return err
+		}
+		q.Set("broker", broker)
+		q.Set("lu", "broker:"+broker)
+	}
+	switch v := a.str("view"); v {
+	case "", "flow":
+	case "time", "table":
+		q.Set("view", v)
+	case "list":
+		q.Set("view", "table")
+	default:
+		return fmt.Errorf("view of the screen moves must be one of %v (the drawing is the default)", movesViews)
+	}
+	if v := a.str("as"); v != "" { // the former table of the jobs
+		if v != "table" {
+			return fmt.Errorf("as of the screen moves must be table")
+		}
+		q.Set("by", "past")
+		q.Set("view", "table")
+	}
+	return nil
+}
+
+// tableAddress writes as=table, the only value of as on a screen that has a drawing and a table.
+func tableAddress(screen string, a args, q url.Values) error {
 	if v := a.str("as"); v != "" {
 		if v != "table" {
-			return fmt.Errorf("as of the screen moves must be table (the frieze is the default)")
+			return fmt.Errorf("as of the screen %s must be table", screen)
 		}
 		q.Set("as", v)
 	}
-	if v := a.str("view"); v != "" {
-		if !slices.Contains(movesViews, v) {
-			return fmt.Errorf("view of the screen moves must be one of %v (the flow is the default)", movesViews)
-		}
-		q.Set("view", v)
-	}
 	return nil
 }
 
-// versionsAddress writes the address of the screen versions (web/src/pages/Versions.svelte): view is history or table, the map is
-// the default.
+// versionsAddress writes the address of the screen versions (web/src/pages/versions/Versions.svelte): as=table, the drawing
+// without it.
 func versionsAddress(a args, q url.Values) error {
 	if v := a.str("view"); v != "" {
 		if !slices.Contains(versionsViews, v) {
-			return fmt.Errorf("view of the screen versions must be one of %v (the map is the default)", versionsViews)
+			return fmt.Errorf("view of the screen versions must be one of %v (the drawing is the default)", versionsViews)
 		}
-		q.Set("view", v)
+		if v == "table" {
+			q.Set("as", v)
+		}
 	}
-	return nil
+	return tableAddress("versions", a, q)
 }
 
-// spreadAddress writes the address of the screen spread (web/src/pages/Spread.svelte): measure and by, each only when given.
+// spreadAddress writes the address of the screen spread (web/src/pages/spread/Spread.svelte): measure, by and as, each only when
+// given.
 func spreadAddress(a args, q url.Values) error {
 	for _, f := range []struct {
 		name   string
@@ -100,11 +230,11 @@ func spreadAddress(a args, q url.Values) error {
 			q.Set(f.name, v)
 		}
 	}
-	return nil
+	return tableAddress("spread", a, q)
 }
 
-// compareAddress writes the address of the screen compare (web/src/pages/Compare.svelte): from and to are the two dates, in
-// milliseconds on the screen, and view flux or table (the drawing by rack is the default).
+// compareAddress writes the address of the screen compare (web/src/pages/compare/address.ts): from and to are the two dates, in
+// milliseconds on the screen, by=topic its other axis, and view table (the drawing is the default).
 func compareAddress(x *exec, a args, q url.Values) error {
 	var ms [2]int64
 	for i, f := range []string{"from", "to"} {
@@ -120,11 +250,19 @@ func compareAddress(x *exec, a args, q url.Values) error {
 	if ms[0] > 0 && ms[1] > 0 && ms[0] >= ms[1] {
 		return fmt.Errorf("from must precede to")
 	}
+	if v := a.str("by"); v != "" && v != "broker" {
+		if v != "topic" {
+			return fmt.Errorf("by of the screen compare must be broker or topic")
+		}
+		q.Set("by", v)
+	}
 	if v := a.str("view"); v != "" {
 		if !slices.Contains(compareViews, v) {
-			return fmt.Errorf("view of the screen compare must be one of %v (the drawing by rack is the default)", compareViews)
+			return fmt.Errorf("view of the screen compare must be one of %v (the drawing is the default)", compareViews)
 		}
-		q.Set("view", v)
+		if v == "table" {
+			q.Set("view", v)
+		}
 	}
 	return nil
 }

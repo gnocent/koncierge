@@ -32,7 +32,7 @@ type Health struct {
 // its verdict is computed over those and the resources.
 func Register(s *api.Server, w *Watcher) {
 	s.Handle("GET "+HealthRoute, api.Reader, func(rw http.ResponseWriter, r *http.Request) {
-		api.WriteJSON(rw, http.StatusOK, w.HealthFor(visibleTo(s.User(r))))
+		api.WriteJSON(rw, http.StatusOK, w.HealthFor(s.User(r)))
 	})
 	s.Handle("GET "+HealthRoute+"/curve", api.Reader, func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -87,10 +87,20 @@ func visibleTo(u auth.User) func(id string) bool {
 	return func(id string) bool { return u.RoleOn(id) != auth.RoleNone }
 }
 
-// HealthFor builds the answer for the clusters that visible keeps.
-func (w *Watcher) HealthFor(visible func(id string) bool) Health {
+// HealthFor builds the answer for the clusters where u has a role.
+func (w *Watcher) HealthFor(u auth.User) Health {
+	visible := visibleTo(u)
 	clusters := w.Clusters(visible)
 	res := w.Resources(visible)
+	// A role by default is not enough: an exception may hide a cluster from it.
+	res.Scope = "yours"
+	if u.Role != auth.RoleNone && len(w.Clusters(nil)) == len(clusters) {
+		res.Scope = "all"
+		res.OwnBytes += res.MetaBytes
+	} else {
+		// meta.db grows with the accounts and the journal of every cluster.
+		res.MetaBytes = 0
+	}
 	level := LevelOK
 	if res.At != 0 {
 		level = res.Level

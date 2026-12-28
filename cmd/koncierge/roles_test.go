@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -144,5 +145,28 @@ func TestUserRoles(t *testing.T) {
 	}
 	if actions["user.add"] != 2 || actions["user.role"] != 3 {
 		t.Errorf("audit: %v", actions)
+	}
+}
+
+// The line of a change of roles keeps what the account had before it.
+func TestUserRoleKeepsWhatWasBefore(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, t.TempDir(), clock.Real{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.CreateUser(ctx, store.User{Name: "alice", Role: "reader", Source: auth.SourceLocal, Password: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateUserRoles(ctx, "alice", "reader", map[string]string{"banc": "operator"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := userRole(ctx, st, "alice", "operator", map[string]string{"banc": "default"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Audits(ctx, 1, 0)
+	if err != nil || len(got) != 1 || !strings.Contains(string(got[0].Details), `"before":{"clusters":{"banc":"operator"},"role":"reader"}`) {
+		t.Errorf("%+v %v", got, err)
 	}
 }

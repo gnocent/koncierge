@@ -18,9 +18,12 @@ const (
 	VerdictStopped = "stopped"
 	// VerdictHotPartition: one partition holds more than half of the lag of a group of three or more.
 	VerdictHotPartition = "hot_partition"
-	// VerdictSlow: the group reads and its lag grows (growing_lag).
+	// VerdictSlow: the group reads and its lag grows (growing_lag), or the oldest message it has not read has waited
+	// DelayWarn or more (oldest_unread).
 	VerdictSlow = "slow"
-	// VerdictHealthy: up to date, or catching up.
+	// VerdictUnsettled: it would be healthy, but it rebalances too often or too long, or a member does not converge.
+	VerdictUnsettled = "unsettled"
+	// VerdictHealthy: up to date, or nothing it has not read has waited DelayWarn.
 	VerdictHealthy = "healthy"
 	// VerdictIdle: no member, nothing to read.
 	VerdictIdle = "idle"
@@ -29,7 +32,7 @@ const (
 )
 
 // VerdictNames lists the verdicts from the worst to the best, the order of the sort of the list.
-var VerdictNames = []string{VerdictRetention, VerdictStuck, VerdictStopped, VerdictHotPartition, VerdictSlow, VerdictHealthy, VerdictIdle, VerdictUnknown}
+var VerdictNames = []string{VerdictRetention, VerdictStuck, VerdictStopped, VerdictHotPartition, VerdictSlow, VerdictUnsettled, VerdictHealthy, VerdictIdle, VerdictUnknown}
 
 // VerdictRank is the place of a verdict from the worst (0); a name that is not one ranks after them all.
 func VerdictRank(name string) int {
@@ -51,8 +54,8 @@ type Verdict struct {
 // speeds msg/s, the others counts and names.
 //
 // The codes: retention_lost, retention_close, retention_deadline, retention_near, frozen_partitions, members_present, no_member,
-// manual_inactive, hot_partition, lag_growing, up_to_date, catching_up, keeping_pace, no_position, no_member_no_lag,
-// not_judged, no_advance_seen, indiscernible, not_described, positions_unknown, beyond_end, rebalancing; and for a
+// manual_inactive, hot_partition, lag_growing, oldest_unread, up_to_date, catching_up, keeping_pace, no_position, no_member_no_lag,
+// not_judged, no_advance_seen, indiscernible, not_described, positions_unknown, beyond_end, rebalancing, rebalancing_often, member_lagging; and for a
 // share group lag_unreadable (with its cause), and lag_not_falling with slow (verdict_share.go).
 type Proof struct {
 	Code   string         `json:"code"`
@@ -196,7 +199,14 @@ func (in Input) verdictOf(g *source.Group, rows []GroupLag, st stuck, isStuck bo
 		add(VerdictHotPartition, hp)
 	}
 	if reading && !isStuck {
-		if p, ok := slowProof(in, rows, lag, now); ok {
+		p, ok := slowProof(in, rows, lag, now)
+		// retention_close already says how old the oldest unread message is.
+		if !ok && !slices.ContainsFunc(fs, func(f finding) bool {
+			return slices.ContainsFunc(f.proofs, func(p Proof) bool { return p.Code == "retention_close" })
+		}) {
+			p, ok = in.oldestProof(g, rows, lag)
+		}
+		if ok {
 			add(VerdictSlow, p)
 		}
 	}
@@ -214,6 +224,12 @@ func (in Input) verdictOf(g *source.Group, rows []GroupLag, st stuck, isStuck bo
 		for _, f := range fs {
 			out.Proofs = append(out.Proofs, f.proofs...)
 		}
+		// A group that is late because it does not settle says so: the name of the verdict stays.
+		if out.Name == VerdictSlow {
+			if s, ok := in.RebalancesOf(g.Name); ok && s.Over {
+				out.Proofs = append(out.Proofs, in.unsettledProofs(g, rows)[0])
+			}
+		}
 	default:
 		out = in.quiet(g, rows, lag, reading, judged, act)
 	}
@@ -223,8 +239,8 @@ func (in Input) verdictOf(g *source.Group, rows []GroupLag, st stuck, isStuck bo
 	return out
 }
 
-// quiet is the verdict of a group that no problem names: up to date, catching up, idle, or what cannot
-// be told. A group past the end of the log is none of the first two: its lag of zero says nothing.
+// quiet is the verdict of a group that no problem of lag names: unsettled, up to date, catching up, idle, or
+// what cannot be told. A group past the end of the log is none of the first two: its lag of zero says nothing.
 func (in Input) quiet(g *source.Group, rows []GroupLag, lag int64, reading, judged bool, act Activity) Verdict {
 	switch {
 	case !reading:
@@ -245,20 +261,83 @@ func (in Input) quiet(g *source.Group, rows []GroupLag, lag int64, reading, judg
 		// than the grace): its lag cannot be counted there, so the group is not told healthy while its page lists the
 		// problem, whether it has positions on other topics or none.
 		return Verdict{Name: VerdictUnknown, Proofs: []Proof{proof("position_unread", "Members are connected and the group has committed no position on a topic that is written to, for longer than the grace: there is no lag to compare, and whether it reads cannot be told.")}}
+	}
+	if ps := in.unsettledProofs(g, rows); len(ps) > 0 {
+		return Verdict{Name: VerdictUnsettled, Proofs: ps}
+	}
+	switch {
 	case len(rows) == 0:
 		return Verdict{Name: VerdictHealthy, Proofs: []Proof{proof("no_position", "Members are connected and the group has committed no position: there is no lag to compare.")}}
 	case lag == 0:
 		return Verdict{Name: VerdictHealthy, Proofs: []Proof{proof("up_to_date", "Up to date: nothing waits.")}}
 	}
 	if c := in.catchUpOf(g, rows); c != nil && c.State == CatchEta {
-		return Verdict{Name: VerdictHealthy, Proofs: []Proof{proof("catching_up", fmt.Sprintf("Catching up: %d messages wait, about %s at the speed it reads against what is produced (it reads %s msg/s for %s produced).", lag, span(c.ETA), rate(*c.Read), rate(*c.Produced)),
-			"lag", lag, "eta_ms", c.ETA, "topic", c.Topic, "read", *c.Read, "produced", *c.Produced)}}
+		rd, pr := c.OfTopic()
+		return Verdict{Name: VerdictHealthy, Proofs: []Proof{proof("catching_up", fmt.Sprintf("Catching up: %d messages wait, about %s at the speed it reads against what is produced (it reads %s msg/s for %s produced).", lag, span(c.ETA), rate(*rd), rate(*pr)),
+			"lag", lag, "eta_ms", c.ETA, "topic", c.Topic, "read", *rd, "produced", *pr)}}
 	}
 	if c := in.catchUpOf(g, rows); c != nil && c.State == CatchKeepingPace && c.Read != nil && c.Produced != nil {
-		return Verdict{Name: VerdictHealthy, Proofs: []Proof{proof("keeping_pace", fmt.Sprintf("Keeping pace: %d messages wait and the lag is stable, it reads %s msg/s for %s produced (within 5 %%).", lag, rate(*c.Read), rate(*c.Produced)),
-			"lag", lag, "topic", c.Topic, "read", *c.Read, "produced", *c.Produced)}}
+		rd, pr := c.OfTopic()
+		return Verdict{Name: VerdictHealthy, Proofs: []Proof{proof("keeping_pace", fmt.Sprintf("Keeping pace: %d messages wait and the lag is stable, it reads %s msg/s for %s produced (within 5 %%).", lag, rate(*rd), rate(*pr)),
+			"lag", lag, "topic", c.Topic, "read", *rd, "produced", *pr)}}
 	}
 	return Verdict{Name: VerdictHealthy, Proofs: []Proof{proof("catching_up", fmt.Sprintf("%d messages wait, and the lag has not risen steadily over the last readings.", lag), "lag", lag)}}
+}
+
+// unsettledProofs says why a group that reads does not settle: it is in the problem group_rebalancing, or a
+// member has been behind the epoch of its group for memberLaggingAfter or more, as of the date of the reading.
+func (in Input) unsettledProofs(g *source.Group, rows []GroupLag) []Proof {
+	var out []Proof
+	if s, ok := in.RebalancesOf(g.Name); ok && s.Over {
+		out = append(out, proof("rebalancing_often", fmt.Sprintf("The group does not settle: %d restarts in the last %s, the longest rebalance %s.", s.Restarts, span(RebalanceWindow.Milliseconds()), span(s.LongestMs)),
+			"count", s.Restarts, "longest_ms", s.LongestMs))
+	}
+	r := in.Rebalancing[g.Name]
+	if !r.Described || in.Topology.At <= 0 {
+		return out
+	}
+	var members int
+	var first int64
+	for _, since := range r.Lagging {
+		if in.Topology.At-since < memberLaggingAfter.Milliseconds() {
+			continue
+		}
+		members++
+		if first == 0 || since < first {
+			first = since
+		}
+	}
+	if members > 0 {
+		unread := in.unheldPartitions(g, rows)
+		out = append(out, proof("member_lagging", fmt.Sprintf("%d members have not converged for %s; %d partitions have no reader.", members, span(in.Topology.At-first), unread),
+			"members", members, "since", first, "unread", unread))
+	}
+	return out
+}
+
+// unheldPartitions counts the partitions that no member holds, on the topics the group is assigned or has a position on.
+func (in Input) unheldPartitions(g *source.Group, rows []GroupLag) int {
+	held := map[string]map[int32]bool{}
+	for _, r := range rows {
+		held[r.Topic] = map[int32]bool{}
+	}
+	for _, m := range g.Members {
+		for topic, parts := range m.Assigned {
+			if held[topic] == nil {
+				held[topic] = map[int32]bool{}
+			}
+			for _, p := range parts {
+				held[topic][p] = true
+			}
+		}
+	}
+	n := 0
+	for _, t := range in.Topology.Topics {
+		if h, ok := held[t.Name]; ok {
+			n += max(len(t.Partitions)-len(h), 0)
+		}
+	}
+	return n
 }
 
 // rebalancing says that a group of the classic protocol is between two assignments.
@@ -398,6 +477,7 @@ func slowProof(in Input, rows []GroupLag, lag, now int64) (Proof, bool) {
 	kv := []any{"topic", worst.Topic, "topics", n, "lag", lag, "since", since}
 	text := fmt.Sprintf("The lag of %s has been growing%s", worst.Topic, sinceText(since, now))
 	produced, known := in.Rates[worst.Topic]
+	known = known && !in.RateUnknown[worst.Topic]
 	switch {
 	case !worst.RateUnknown && known:
 		text += fmt.Sprintf(": it reads %s msg/s for %s produced", rate(worst.Rate), rate(produced))
@@ -409,6 +489,63 @@ func slowProof(in Input, rows []GroupLag, lag, now int64) (Proof, bool) {
 		kv = append(kv, "produced", round1(produced))
 	}
 	return proof("lag_growing", text+".", kv...), true
+}
+
+// oldestProof says that the oldest message a reading group has not read has waited DelayWarn or more, whether the lag
+// holds or shrinks: the age that colours the group (see judge) makes it late too. The topic is that of the oldest one.
+func (in Input) oldestProof(g *source.Group, rows []GroupLag, lag int64) (Proof, bool) {
+	var worst *GroupLag
+	n := 0
+	for i := range rows {
+		r := &rows[i]
+		if r.Abandoned || r.Unreadable != "" || r.Lag <= 0 || r.Behind == nil || r.Behind.Age() < DelayWarn*1000 {
+			continue
+		}
+		n++
+		if worst == nil || r.Behind.Age() > worst.Behind.Age() || (r.Behind.Age() == worst.Behind.Age() && r.Topic < worst.Topic) {
+			worst = r
+		}
+	}
+	if worst == nil {
+		return Proof{}, false
+	}
+	age := worst.Behind.Age()
+	kv := []any{"topic", worst.Topic, "topics", n, "lag", lag, "age_ms", age}
+	waited := span(age)
+	if worst.Behind.Open {
+		kv = append(kv, "open", true)
+		waited = "more than " + waited
+	}
+	on := worst.Topic
+	if n > 1 {
+		on = fmt.Sprintf("%s and %d more topics", worst.Topic, n-1)
+	}
+	text := fmt.Sprintf("The oldest unread message of %s has waited for %s, with %d messages waiting", on, waited, lag)
+	if c := in.catchUpOf(g, rows); c != nil {
+		// The speeds are those of the topic the catch-up rests on: said of that topic only.
+		rates := ""
+		if c.Topic == worst.Topic {
+			rd, pr := c.OfTopic()
+			if rd != nil {
+				kv = append(kv, "read", *rd)
+			}
+			if pr != nil {
+				kv = append(kv, "produced", *pr)
+			}
+			if rd != nil && pr != nil {
+				rates = fmt.Sprintf(" (it reads %s msg/s for %s produced)", rate(*rd), rate(*pr))
+			}
+		}
+		switch c.State {
+		case CatchEta:
+			kv = append(kv, "eta_ms", c.ETA)
+			text += fmt.Sprintf(": the lag is shrinking, about %s left%s", span(c.ETA), rates)
+		case CatchKeepingPace:
+			kv = append(kv, "steady", true)
+			text += ": the lag is stable" + rates
+		}
+	}
+	return proof("oldest_unread", text+".", kv...), true
 }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }

@@ -3,9 +3,11 @@
 // blocks from the map and from that, so that a block whose data is missing says "—" and why, and invents nothing.
 import { api, type ClusterFeature, type ClusterMap, type GroupCounts } from './api';
 import { clusterRates, type ClusterRates } from './clusterRates';
-import { bytes, num, pct } from './format';
+import { bytes, fullRate, num, pct } from './format';
 import { t, tn } from './i18n';
 import { eachBroker } from './reading.svelte';
+import { count } from './groupSay';
+import { topicsOf } from './technical';
 import type { SummaryBlock } from '../components/SummaryBand.svelte';
 import { bytesPerSecond } from './volume';
 
@@ -68,10 +70,10 @@ export function overviewBlocks(map: ClusterMap | null, data: OverviewData | null
     key: 'topics',
     picto: 'cylinder',
     label: t('ov.topics'),
-    value: map ? tn('ov.topics.n', map.counts.topics) : undefined,
+    value: map ? tn('ov.topics.n', topicsOf(map.counts.topics, map.technical).n) : undefined,
     // The partitions go in the detail, not after the value: two texts side by side are both cut in a narrow block.
     detail: map ? [tn('ov.partitions', map.counts.partitions), data?.rates ? tn('ov.families', data.rates.total) : ''].filter(Boolean).join(' · ') : undefined,
-    tip: map ? undefined : waiting,
+    tip: map ? topicsOf(map.counts.topics, map.technical, tn, count).tip : waiting,
   };
 
   const g = data?.groups;
@@ -90,7 +92,7 @@ export function overviewBlocks(map: ClusterMap | null, data: OverviewData | null
     key: 'produced',
     picto: 'net-in',
     label: t('ov.produced'),
-    value: r ? t('ov.rate', { n: num(Math.round(r.produced)) }) : undefined,
+    value: r ? t('ov.rate', { n: fullRate(r.produced) }) : undefined,
     detail: r ? (partial ?? (r.bytes !== undefined ? `${r.bytesPartial ? '≥' : '≈'} ${bytesPerSecond(r.bytes)}` : undefined)) : undefined,
     tip: r ? t('ov.tip.produced') : waiting,
   };
@@ -98,7 +100,7 @@ export function overviewBlocks(map: ClusterMap | null, data: OverviewData | null
     key: 'read',
     picto: 'net-out',
     label: t('ov.read'),
-    value: r ? t('ov.rate', { n: num(Math.round(r.read)) }) : undefined,
+    value: r ? t('ov.rate', { n: fullRate(r.read) }) : undefined,
     detail: partial,
     tip: r ? t('ov.tip.read') : waiting,
   };

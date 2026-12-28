@@ -46,6 +46,8 @@ const (
 	maxShown = 64 << 10
 	// maxLogGroups bounds the markers on the log of a topic.
 	maxLogGroups = 20
+	// maxLogPartitions bounds the partitions asked by name, whose log gives every group.
+	maxLogPartitions = 100
 	// The bounds of an export, which chains the pages of a reading in one request: the
 	// messages it keeps, the size of its answer in JSON (to one message) and its time.
 	exportMessages = 10_000
@@ -100,6 +102,31 @@ type logGroup struct {
 	Offset int64  `json:"offset"`
 	Lag    int64  `json:"lag"`
 	Active bool   `json:"active"`
+	// Behind is the age (ms) of the oldest message not read: 0 when nothing waits, null when it is not dated or the view is at a date.
+	Behind *int64 `json:"behind"`
+	// Given only when the partitions are asked by name. Rate is what the group reads of the partition (msg/s), absent when not
+	// measured; Member (the client.id), Host and Rack (client.rack) are those of the member that holds it; WaitMs is how long it
+	// takes to read what waits at that rate.
+	Rate   *float64 `json:"rate,omitempty"`
+	Member string   `json:"member,omitempty"`
+	Host   string   `json:"host,omitempty"`
+	Rack   string   `json:"rack,omitempty"`
+	WaitMs *int64   `json:"wait_ms,omitempty"`
+	held   bool
+	noEnd  bool // the end of the partition is not known, and so neither is Lag
+}
+
+// MarshalJSON leaves lag out where it is not known: 0 would read "up to date".
+func (g logGroup) MarshalJSON() ([]byte, error) {
+	type plain logGroup
+	out := struct {
+		plain
+		Lag *int64 `json:"lag,omitempty"`
+	}{plain: plain(g)}
+	if !g.noEnd {
+		out.Lag = &g.Lag
+	}
+	return json.Marshal(out)
 }
 
 // logPartition is the extent of a partition with the groups on it.
@@ -126,37 +153,67 @@ func (h *handlers) topicLog(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.NotFound("unknown topic"))
 		return
 	}
+	named := r.URL.Query().Has("partition")
+	partitions := tp.Partitions
+	if named {
+		var err error
+		if partitions, err = logPartitions(tp, r.URL.Query().Get("partition")); err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+	}
 	in, err := c.input(r.Context(), v)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
 	}
 	var names []string
+	waiting := map[string]int64{}
 	for _, g := range in.Lags {
 		if g.Topic == tp.Name {
 			names = append(names, g.Group)
+			waiting[g.Group] = g.Lag
 		}
 	}
-	slices.SortFunc(names, func(a, b string) int { return cmp.Compare(a, b) })
+	// A group with no position here (a share group never has one) is not listed, so it takes no place in the cut.
+	names = slices.DeleteFunc(names, func(name string) bool {
+		if !v.Live {
+			g := v.Topology.Group(name)
+			return g != nil && g.Type == "share"
+		}
+		s := v.Snapshot.Offsets
+		return s == nil || !slices.ContainsFunc(partitions, func(p source.Partition) bool {
+			_, ok := s.Commits[name][tp.Name][p.ID]
+			return ok
+		})
+	})
+	// The most behind first, so that the cut keeps them.
+	slices.SortFunc(names, func(a, b string) int { return cmp.Or(cmp.Compare(waiting[b], waiting[a]), cmp.Compare(a, b)) })
+	var behindOf func(group, topic string, p int32) (int64, bool)
+	if v.Live && v.Snapshot.Offsets != nil {
+		behindOf = c.behindOf(v)
+	}
 	total := len(names)
-	names = names[:min(total, maxLogGroups)]
+	if !named {
+		names = names[:min(total, maxLogGroups)]
+	}
 	// At a date, every series of the strip in one reading per kind.
 	var ends, starts, commits map[string]int64
 	if !v.Live {
-		keys := partitionKeys(tp)
+		keys := partitionKeys(&source.Topic{Name: tp.Name, Partitions: partitions})
 		ends = h.pastValues(r.Context(), c, collector.KindEnd, keys, v.At)
 		starts = h.pastValues(r.Context(), c, collector.KindStart, keys, v.At)
 		var commitKeys []string
 		for _, name := range names {
-			for i := range tp.Partitions {
-				commitKeys = append(commitKeys, source.CommitKey(name, tp.Name, tp.Partitions[i].ID))
+			for i := range partitions {
+				commitKeys = append(commitKeys, source.CommitKey(name, tp.Name, partitions[i].ID))
 			}
 		}
 		commits = h.pastValues(r.Context(), c, collector.KindCommit, commitKeys, v.At)
 	}
-	out := make([]logPartition, 0, len(tp.Partitions))
-	for i := range tp.Partitions {
-		p := logPartition{Partition: tp.Partitions[i].ID, Groups: []logGroup{}}
+	out := make([]logPartition, 0, len(partitions))
+	for i := range partitions {
+		p := logPartition{Partition: partitions[i].ID, Groups: []logGroup{}}
 		key := source.PartitionKey(tp.Name, p.Partition)
 		if s := v.Snapshot.Offsets; v.Live && s != nil {
 			if e, ok := s.End[tp.Name][p.Partition]; ok {
@@ -184,14 +241,30 @@ func (h *handlers) topicLog(w http.ResponseWriter, r *http.Request) {
 			if !found {
 				continue
 			}
-			g := logGroup{Group: name, Offset: commit}
+			g := logGroup{Group: name, Offset: commit, noEnd: p.End == nil}
 			if p.End != nil && *p.End > commit {
 				g.Lag = *p.End - commit
 			}
 			g.Active = diag.GroupReads(v.Topology.Group(name), in.Manual)
+			if behindOf != nil && p.End != nil {
+				if age, ok := behindOf(name, tp.Name, p.Partition); ok {
+					g.Behind = &age
+				}
+			}
 			p.Groups = append(p.Groups, g)
 		}
 		out = append(out, p)
+	}
+	if named {
+		if err := addReaders(r.Context(), c, v, tp.Name, out); err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+	}
+	var offsetsAt int64
+	incomplete := false
+	if v.Live && v.Snapshot.Offsets != nil {
+		offsetsAt, incomplete = v.Snapshot.Offsets.At, groupsMissing(v.Snapshot)
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
 		At          int64          `json:"at"`
@@ -201,7 +274,83 @@ func (h *handlers) topicLog(w http.ResponseWriter, r *http.Request) {
 		// Readable says whether this caller may open the contents.
 		Readable bool `json:"readable"`
 		Enabled  bool `json:"enabled"`
-	}{v.At, v.Live, out, total, h.canRead(r, c), c.Cfg.MessagesEnabled()})
+		// OffsetsAt is when the offsets were read, which Behind is counted from: live only.
+		OffsetsAt        int64 `json:"offsets_at,omitempty"`
+		GroupsIncomplete bool  `json:"groups_incomplete,omitempty"`
+	}{v.At, v.Live, out, total, h.canRead(r, c), c.Cfg.MessagesEnabled(), offsetsAt, incomplete})
+}
+
+// logPartitions gives the partitions of the topic that a list such as "3,7" names, in the order of the topic.
+func logPartitions(tp *source.Topic, list string) ([]source.Partition, error) {
+	wanted := map[int32]bool{}
+	for _, s := range strings.Split(list, ",") {
+		id, err := strconv.ParseInt(s, 10, 32)
+		if err != nil || !slices.ContainsFunc(tp.Partitions, func(p source.Partition) bool { return p.ID == int32(id) }) {
+			return nil, api.BadRequest("partition is a list of partitions of the topic, such as 3,7")
+		}
+		wanted[int32(id)] = true
+	}
+	if len(wanted) > maxLogPartitions {
+		return nil, api.BadRequest("partition names " + strconv.Itoa(maxLogPartitions) + " partitions at most")
+	}
+	return slices.DeleteFunc(slices.Clone(tp.Partitions), func(p source.Partition) bool { return !wanted[p.ID] }), nil
+}
+
+// addReaders completes the positions of the log with who holds each partition, at what pace it is read and how long
+// what waits takes to read. The pace is that of the group over the last minutes (Snapshot.ConsumeRate), measured live only.
+func addReaders(ctx context.Context, c *Cluster, v *view, topic string, partitions []logPartition) error {
+	// The positions of each group, and where each one stands in the answer.
+	where := map[string][]*logGroup{}
+	positions := map[string][]positionOut{}
+	for i := range partitions {
+		for j := range partitions[i].Groups {
+			g, id := &partitions[i].Groups[j], partitions[i].Partition
+			po := positionOut{Topic: topic, Partition: id}
+			if v.Live {
+				if rate, ok := v.Snapshot.ConsumeRate(g.Group, topic, id); ok {
+					po.Rate = &rate
+				}
+			}
+			where[g.Group] = append(where[g.Group], g)
+			positions[g.Group] = append(positions[g.Group], po)
+		}
+	}
+	for name, at := range positions {
+		g := v.Topology.Group(name)
+		if g == nil {
+			continue
+		}
+		holders := map[int32]source.Member{}
+		for _, m := range g.Members {
+			for _, id := range m.Assigned[topic] {
+				holders[id] = m
+			}
+		}
+		for i, po := range at {
+			out := where[name][i]
+			out.Rate = po.Rate
+			m, held := holders[po.Partition]
+			if held {
+				out.held, out.Member, out.Host, out.Rack = true, m.ClientID, diag.CleanHost(m.ClientHost), m.Rack
+			}
+		}
+	}
+	for i := range partitions {
+		if partitions[i].End == nil { // what waits is not known
+			continue
+		}
+		for j := range partitions[i].Groups {
+			g := &partitions[i].Groups[j]
+			switch {
+			case g.Lag == 0:
+				g.WaitMs = new(int64)
+			case g.held && g.Rate != nil && *g.Rate > 0:
+				wait := int64(float64(g.Lag) / *g.Rate * 1000)
+				g.WaitMs = &wait
+			}
+		}
+	}
+	return nil
 }
 
 // knownTopic fails the request when the latest reading does not know the topic.
@@ -371,6 +520,68 @@ func (h *handlers) partitionParam(w http.ResponseWriter, r *http.Request) (int32
 		return 0, false
 	}
 	return int32(partition64), true
+}
+
+// partitionRange is the partitions from and to, both included.
+type partitionRange struct{ from, to int32 }
+
+// partitionRanges reads a list of numbers and ranges such as "5,8-15". Nothing is unrolled here: a range is two bounds.
+func partitionRanges(list string) ([]partitionRange, bool) {
+	var out []partitionRange
+	for _, item := range strings.Split(list, ",") {
+		first, last, ranged := strings.Cut(item, "-")
+		if !ranged {
+			last = first
+		}
+		from, err1 := strconv.ParseUint(first, 10, 31)
+		to, err2 := strconv.ParseUint(last, 10, 31)
+		if err1 != nil || err2 != nil || from > to {
+			return nil, false
+		}
+		out = append(out, partitionRange{int32(from), int32(to)})
+	}
+	return out, true
+}
+
+// idsInRanges gives the ids (sorted) that the ranges hold, or not ok when a bound of a range is not one of them.
+func idsInRanges(ranges []partitionRange, ids []int32) ([]int32, bool) {
+	for _, r := range ranges {
+		_, from := slices.BinarySearch(ids, r.from)
+		_, to := slices.BinarySearch(ids, r.to)
+		if !from || !to {
+			return nil, false
+		}
+	}
+	slices.SortFunc(ranges, func(a, b partitionRange) int { return cmp.Compare(a.from, b.from) })
+	var out []int32
+	next, reach := 0, int32(-1)
+	for _, id := range ids {
+		for ; next < len(ranges) && ranges[next].from <= id; next++ {
+			reach = max(reach, ranges[next].to)
+		}
+		if id <= reach {
+			out = append(out, id)
+		}
+	}
+	return out, true
+}
+
+// partitionList writes sorted ids back as "5,8-15": the same subset is always written the same.
+func partitionList(ids []int32) string {
+	var out []string
+	for i := 0; i < len(ids); {
+		j := i
+		for j+1 < len(ids) && ids[j+1] == ids[j]+1 {
+			j++
+		}
+		s := strconv.Itoa(int(ids[i]))
+		if j > i {
+			s += "-" + strconv.Itoa(int(ids[j]))
+		}
+		out = append(out, s)
+		i = j + 1
+	}
+	return strings.Join(out, ",")
 }
 
 // messageTarget is messageAccess for a route that reads one partition: it also gives the partition.
@@ -564,12 +775,8 @@ func (h *handlers) readPage(ctx context.Context, c *Cluster, sp pageSpec) (pageR
 		if sp.raw {
 			m.Raw = rawOf(rec)
 		}
-		if sp.cells && !m.Value.Truncated {
-			if tree, ok := value.tree(); ok {
-				m.Cells, m.cellOrder = cellsOf(tree)
-			}
-		}
 		if sp.cells {
+			m.drawCells(value)
 			m.sides = sidesOf(key, value, hidden)
 			if f, ok := formOf(value, sp.mv); ok {
 				m.form = &f
@@ -633,7 +840,17 @@ func (h *handlers) messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !r.URL.Query().Has("partition") {
-		h.messagesAll(w, r, c, topic)
+		h.messagesAll(w, r, c, topic, nil)
+		return
+	}
+	// A list or a range is read as every partition is, merged by date; a single number is read alone.
+	if list := r.URL.Query().Get("partition"); strings.ContainsAny(list, ",-") {
+		subset, ok := partitionRanges(list)
+		if !ok {
+			h.s.Fail(w, r, api.BadRequest("partition is a number, or a list of numbers and ranges such as 5,8-15"))
+			return
+		}
+		h.messagesAll(w, r, c, topic, subset)
 		return
 	}
 	partition, ok := h.partitionParam(w, r)
@@ -743,6 +960,7 @@ func (h *handlers) messages(w http.ResponseWriter, r *http.Request) {
 		page.ReadAt, page.Stats = h.s.Now().UnixMilli(), res.stats.out()
 		page.ScannedFirst, page.ScannedLast = res.stats.dates()
 	}
+	page.ReadBy = readBy(r, c, topic, res.items)
 	api.WriteJSON(w, http.StatusOK, page)
 }
 
@@ -777,6 +995,8 @@ type messagePage struct {
 	NotJSON      *int   `json:"not_json,omitempty"`
 	// Broker is the node whose connection was not made yet (stopped: connecting).
 	Broker *int32 `json:"broker,omitempty"`
+	// ReadBy is where the groups stand on the partitions of these messages, with readers=1 (see readBy).
+	ReadBy *readByOut `json:"read_by,omitempty"`
 	// RawMasked says why no message carries its RAW view: a masking rule aims at the topic
 	// for this caller. Left out otherwise.
 	RawMasked bool `json:"raw_masked,omitempty"`

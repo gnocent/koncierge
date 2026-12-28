@@ -17,7 +17,7 @@ Deux fichiers montrent la configuration, à la racine du dépôt :
 | `alerts` | durée minimale, jours de saturation, cible de disque, topics silencieux, canaux de notification, certificats, vos propres règles, procédures |
 | `teams` | propriétaires de topics, de groupes et de principals, par nom |
 | `export` | cibles OTLP et Elasticsearch |
-| `assistant` | le point d'accès et les modèles du panneau de discussion, MCP, dictée vocale (`transcription`) |
+| `assistant` | le point d'accès et les modèles du panneau de discussion, MCP, dictée vocale (`transcription`), voix du serveur pour la lecture à voix haute (`speech` : `url`, `model`, `voice`, `voices`, `api_key_file`) |
 | `masking` | champs masqués dans les messages |
 | `clusters` | par cluster : `bootstrap`, `sasl`, `tls`, `principal`, `hosts`, `controller`, `schema_registry`, `connect`, `metrics`, `families`, `collect`, `retention`, `access`, `actions`, `messages` |
 

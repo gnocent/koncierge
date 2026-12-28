@@ -181,6 +181,12 @@ export function fromParams(p: Params): Blocks {
   return out;
 }
 
+/** What is wrong with a block, as a sentence; empty when it can be read. */
+export function faultSaid(b: Block): string {
+  const f = fault(b);
+  return f ? t(f === 'name' ? (b.on === 'field' ? 'messages.fb.fault.field' : 'messages.fb.fault.header') : (`messages.fb.fault.${f}` as Key), { value: b.value.trim() }) : '';
+}
+
 /** One block said in words, as a part of a sentence (« dont la clé contient « x » »). */
 export function phrase(b: Block): string {
   const [v, n] = [b.value.trim(), b.name.trim()];

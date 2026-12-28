@@ -188,6 +188,38 @@ func (s *Store) ChannelStates(ctx context.Context, clusters []string) (map[strin
 	return out, err
 }
 
+// ClosedFailure counts the closed alerts whose last send on a channel failed: since when (the oldest run of
+// failures, ms) and why (the class of the latest).
+type ClosedFailure struct {
+	N      int    `json:"n"`
+	Since  int64  `json:"since"`
+	Reason string `json:"reason"`
+}
+
+// ClosedFailures gives, by channel, the failures of the episodes of the clusters (all when none is named) closed
+// after since: ChannelStates reads those going on only.
+func (s *Store) ClosedFailures(ctx context.Context, clusters []string, since int64) (map[string]ClosedFailure, error) {
+	f, args := clusterFilter(clusters)
+	out := map[string]ClosedFailure{}
+	err := queryRows(ctx, s.rdb, `SELECT d.channel, d.error_class, d.error_ms FROM alert_delivery d
+		JOIN alert_episode e ON e.id = d.episode WHERE e.closed_ms > ? AND d.error_class != '' AND `+f+` ORDER BY d.error_ms`,
+		append([]any{since}, args...), func(r *sql.Rows) error {
+			var ch, class string
+			var at int64
+			if err := r.Scan(&ch, &class, &at); err != nil {
+				return err
+			}
+			c := out[ch]
+			if c.N == 0 {
+				c.Since = at
+			}
+			c.N, c.Reason = c.N+1, class
+			out[ch] = c
+			return nil
+		})
+	return out, err
+}
+
 // FailedTry notes why a line of the queue failed (a digest): the first failure keeps its date.
 func (s *Store) FailedTry(ctx context.Context, id, at int64, class string) error {
 	_, err := s.Meta.ExecContext(ctx, `UPDATE alert_outbox SET fail_class = ?, fail_ms = CASE WHEN fail_ms = 0 THEN ? ELSE fail_ms END WHERE id = ?`, class, at, id)

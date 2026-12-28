@@ -471,3 +471,20 @@ func TestAskConfigDoesNotWaitForAReadingAndIsNotLostByIt(t *testing.T) {
 		t.Errorf("asked %d topics and %d brokers: what was asked during a reading is read by the next", topics.Load(), brokers.Load())
 	}
 }
+
+// The topics known before the first reading are asked by name like those of a last reading: none reads as deleted
+// for want of being listed.
+func TestKnownTopicsBeforeTheFirstReading(t *testing.T) {
+	_, k := onFake(t, KafkaOptions{}, kfake.NumBrokers(1), kfake.SeedTopics(1, "a"))
+	k.KnowTopics([]string{"a", "gone"})
+	if !slices.Equal(k.listed, []string{"a", "gone"}) {
+		t.Fatalf("listed %v", k.listed)
+	}
+	if _, err := k.Topology(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	k.KnowTopics([]string{"late"})
+	if slices.Contains(k.listed, "late") {
+		t.Errorf("a source that has read is not told: %v", k.listed)
+	}
+}

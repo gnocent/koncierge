@@ -69,7 +69,8 @@ test('the sliders start from what the agents measure, above it, and the request 
   await expect(page.getByTestId('action-warning-cap_excluded')).toHaveCount(0);
 });
 
-test('a CPU ceiling under broker 4 leaves it out of the destinations, and the preview says what was measured', async ({ page }) => {
+// The processor is that of the process of a broker: broker 4 is over by its own, brokers 2 (no CPU metric) and 3 (agent silent) by their host.
+test('a CPU ceiling under broker 4 leaves it out of the destinations, and those of its machine that are not measured, and the preview says what was measured', async ({ page }) => {
   test.setTimeout(150_000);
   await measured(page);
   await rebalance(page, 'thresholds');
@@ -80,23 +81,29 @@ test('a CPU ceiling under broker 4 leaves it out of the destinations, and the pr
   await page.getByTestId('action-preview-button').click();
   expect((await asked).postDataJSON()).toMatchObject({ cap_cpu: 0.4 });
   const plan = await (await answered).json();
-  expect(plan.warnings).toContainEqual({ code: 'cap_excluded', detail: '4' });
-  expect(plan.after.capped).toEqual([expect.objectContaining({ broker: 4, metric: 'process_cpu', cap: 0.4 })]);
+  expect(plan.warnings).toContainEqual({ code: 'cap_excluded', detail: '2, 3, 4' });
+  expect(plan.after.capped).toEqual([
+    expect.objectContaining({ broker: 2, metric: 'host.cpu_busy', cap: 0.4 }),
+    expect.objectContaining({ broker: 3, metric: 'host.cpu_busy', cap: 0.4 }),
+    expect.objectContaining({ broker: 4, metric: 'process_cpu', cap: 0.4 }),
+  ]);
 
-  await expect(page.getByTestId('plan-capped')).toHaveAttribute('data-brokers', '4');
-  await expect(page.getByTestId('plan-capped-note')).toContainText('1 broker écarté des destinations par le plafond');
+  await expect(page.getByTestId('plan-capped')).toHaveAttribute('data-brokers', '2,3,4');
+  await expect(page.getByTestId('plan-capped-note')).toContainText('3 brokers écartés des destinations par le plafond');
   await expect(page.getByTestId('plan-capped-note')).toContainText('le plan se contente des');
-  const row = page.getByTestId('plan-capped-row');
-  await expect(row).toHaveCount(1);
+  // One line for the process of broker 4, one for the host that brokers 2 and 3 fall back on.
+  await expect(page.getByTestId('plan-capped-row')).toHaveCount(2);
+  const row = page.locator('[data-testid="plan-capped-row"][data-brokers="4"]');
   await expect(row).toContainText('CPU du processus');
   await expect(row).toContainText('40 %');
+  await expect(page.locator('[data-testid="plan-capped-row"][data-brokers="2,3"]')).toContainText('CPU de la machine');
   await expect(page.getByTestId('action-warning-cap_excluded')).toContainText('4');
   // Hatched on the map, and receiving nothing.
   const tile = page.getByTestId('preview-broker-4');
   await expect(tile).toHaveAttribute('data-capped', 'true');
   await expect(tile).toHaveAttribute('data-in', '0');
   await expect(tile).toContainText('écarté');
-  await expect(page.locator('[data-testid^="preview-broker-"][data-capped="true"]')).toHaveCount(1);
+  await expect(page.locator('[data-testid^="preview-broker-"][data-capped="true"]')).toHaveCount(3);
   expect(await tile.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('repeating-linear-gradient');
 });
 
@@ -122,7 +129,7 @@ test('a drain takes the same ceilings, and a ceiling of the network is read on t
   expect(capped.some((c) => c.broker === 1)).toBe(false);
   await expect(page.getByTestId('plan-capped')).toBeVisible();
   const text = await page.getByTestId('plan-capped').innerText();
-  expect(text).toContain('réseau de l’hôte');
+  expect(text).toContain('réseau de la machine');
   expect(text).toContain('CPU du processus');
   await expect(page.getByTestId('preview-broker-4')).toHaveAttribute('data-capped', 'true');
   await expect(page.getByTestId('preview-broker-4')).toHaveAttribute('data-in', '0');

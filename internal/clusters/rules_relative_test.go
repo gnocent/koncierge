@@ -63,10 +63,11 @@ func (r *rig) goTo(t time.Time) {
 }
 
 type relItem struct {
-	Name      string   `json:"name"`
-	Reading   *float64 `json:"reading"`
-	Reference *float64 `json:"reference"`
-	Change    *float64 `json:"change"`
+	Name       string   `json:"name"`
+	Reading    *float64 `json:"reading"`
+	Reference  *float64 `json:"reference"`
+	Change     *float64 `json:"change"`
+	Unmeasured bool     `json:"unmeasured"`
 }
 
 // relItemsOf gives the objects of the problem of a rule, by name.
@@ -270,7 +271,7 @@ func TestAGapInTheSeriesIsNotACrossing(t *testing.T) {
 }
 
 // Koncierge that was stopped has no slice for what happened meanwhile: a fall that was seen
-// before is not made again from the last value known.
+// before is not made again from the last value known, it stays as it was, said not measured since.
 func TestAStopOfKoncierge(t *testing.T) {
 	r := rigRules(t, relSmall+"    - {name: drop-1h, metric: topic.produced, vs: 1h, op: \"<\", value: -50}\n")
 	r.run(2)
@@ -290,8 +291,8 @@ func TestAStopOfKoncierge(t *testing.T) {
 	}
 	r.goTo(b.Add(time.Minute))
 	r.evaluate()
-	if got := r.relItemsOf("drop-1h"); len(got) != 0 {
-		t.Fatalf("no slice since 20 minutes: %s", names(got))
+	if after := r.relItemsOf("drop-1h"); names(after) != "clickstream" || !after["clickstream"].Unmeasured {
+		t.Fatalf("no slice since 20 minutes: %+v", after)
 	}
 }
 

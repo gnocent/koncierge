@@ -199,3 +199,85 @@ func TestProgressSaysTheMeasureInterruptedWhenNoSizesAreReadAnymore(t *testing.T
 		}
 	}
 }
+
+// The part of a receiver is the bytes of the partition over the replicas that arrive, for what is done as for what is copied.
+func TestCopiedByReceiver(t *testing.T) {
+	item := func(p int32, bytes int64) store.MoveItem {
+		return store.MoveItem{Topic: "t", Partition: p, Before: []int32{1, 2, 3}, After: []int32{1, 4, 5}, Bytes: bytes}
+	}
+	got := CopiedByReceiver([]store.MoveItem{item(0, 200)}, []store.MoveItem{item(1, 1000), item(2, 1000)}, []source.ReplicaSize{
+		{Topic: "t", Partition: 1, Broker: 4, Size: 300},
+		{Topic: "t", Partition: 1, Broker: 5, Size: 900}, // beyond its part of 500
+		{Topic: "t", Partition: 1, Broker: 1, Size: 500}, // not arriving
+	})
+	if len(got) != 2 || got[4] != 100+300 || got[5] != 100+500 {
+		t.Errorf("copied: %v", got)
+	}
+}
+
+// last gives the last row of each broker of a job.
+func (k *rig) last(id int64) map[int32]store.MoveBrokerSample {
+	k.t.Helper()
+	rows, err := k.st.MoveBrokerSamples(k.ctx, id)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	out := map[int32]store.MoveBrokerSample{}
+	for _, b := range rows {
+		out[b.Broker] = b
+	}
+	return out
+}
+
+// A reading keeps what each receiver has copied, and the estimate reads the last hour alone.
+func TestSampleKeepsReceivers(t *testing.T) {
+	k := newRig(t, busy)
+	id := k.start(k.items("t"))
+	old := k.clk.Now().Add(-2 * time.Hour).UnixMilli()
+	if err := k.st.AddMoveSample(k.ctx, id, store.MoveSample{At: old, Running: true}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		k.clk.Advance(Every)
+		k.seen(k.clk.Now())
+		k.step()
+	}
+	got := k.samples(id)
+	var sum int64
+	for _, b := range k.last(id) {
+		sum += b.Copied
+	}
+	if len(got) != 3 || sum <= 0 || sum != got[2].Copied {
+		t.Errorf("receivers: %d, readings: %+v", sum, got)
+	}
+	if _, _, read, err := k.r.Progress(k.ctx, k.job(id)); err != nil || len(read) != 2 || read[0].At == old {
+		t.Errorf("the readings of the estimate: %+v %v", read, err)
+	}
+}
+
+// A receiver that the collection sets aside is said on its rows, which cuts the speed of that stretch.
+func TestMutedReceiverIsCut(t *testing.T) {
+	k := newRig(t, busy)
+	id := k.start(k.items("t"))
+	k.clk.Advance(Every)
+	k.seen(k.clk.Now())
+	k.step()
+	moving, err := k.st.MoveItems(k.ctx, id, store.ItemMoving, 100, 0)
+	if err != nil || len(Receivers(moving)) < 2 {
+		t.Fatalf("in progress: %v %v", moving, err)
+	}
+	quiet := Receivers(moving)[0]
+	k.clk.Advance(Every)
+	k.seen(k.clk.Now())
+	k.topo.LogDirsKept = []int32{quiet}
+	k.step()
+	for broker, b := range k.last(id) {
+		if b.Muted != (broker == quiet) {
+			t.Errorf("broker %d: %+v", broker, b)
+		}
+	}
+	spans := runningSpans(k.samples(id))
+	if len(spans) != 1 || !spans[0].cut {
+		t.Errorf("stretches: %+v", spans)
+	}
+}

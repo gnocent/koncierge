@@ -77,6 +77,8 @@ type Chart struct {
 type ChartPoint struct {
 	T int64   `json:"t"`
 	V float64 `json:"v"`
+	// Partial says that messages of unknown size are left out of this byte rate.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // ChartSeries is one curve of a compared curve. The points are those of the window of the chart: a series read
@@ -114,9 +116,9 @@ type ChartItem struct {
 
 // chartUnits gives the unit of each measure of history.
 var chartUnits = map[string]string{
-	"group_lag": "messages", "group_topic_lag": "messages", "group_delay": "seconds", "group_read": "messages/s",
+	"group_lag": "messages", "group_topic_lag": "messages", "group_delay": "seconds", "group_read": "messages/s", "group_commits": "commits/30 s",
 	"topic_size": "bytes", "topic_rate": "messages/s", "topic_bytes_in": "bytes/s", "broker_disk": "bytes", "broker_leaders": "partitions",
-	"broker_out_of_isr": "replicas", "broker_in": "bytes/s", "broker_out": "bytes/s", "broker_replicated": "bytes/s",
+	"broker_out_of_isr": "replicas", "broker_in": "bytes/s", "broker_out": "bytes/s", "broker_replicated": "bytes/s", "broker_served": "bytes/s",
 	"lag_by_topic": "messages", "leaders_by_topic": "leaders",
 }
 

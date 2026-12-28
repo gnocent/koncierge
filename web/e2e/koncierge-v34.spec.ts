@@ -16,7 +16,7 @@ test('the header pill of Santé says the level of the verdict of the body', asyn
   const level = await verdict.getAttribute('data-level');
   const niveau = level === 'ok' || level === 'warn' || level === 'bad' ? level : 'mute';
   await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', niveau);
-  await expect(page.getByTestId('state-pill')).toContainText((await verdict.locator('b').innerText()).trim());
+  await expect(page.getByTestId('state-pill')).toContainText((await verdict.locator('b').first().innerText()).trim());
 });
 
 test('the cell chosen is written in the address, cluster then source; Back leaves it, a copied address brings it back', async ({ page }) => {
@@ -27,40 +27,33 @@ test('the cell chosen is written in the address, cluster then source; Back leave
   await expect(page).toHaveURL(/\/koncierge\/health\?cluster=mute&source=metadata$/);
   const copied = page.url();
   await page.goBack();
-  await expect(page.getByTestId('health-detail')).toHaveCount(0);
-  await expect(page.getByTestId('health-detail-none')).toBeVisible();
+  // Back leaves the cell: the address names none, the screen still reads a source of its choice.
+  await expect(page).toHaveURL(/\/koncierge\/health$/);
   await page.goto(copied);
   await expect(page.getByTestId('health-detail')).toBeVisible();
 });
 
-test('the detail of a source stands in the right column; Close takes the cell out of the address and folds the column', async ({ page }) => {
+test('the detail of a source stands in the right column; a second click on the cell takes it out of the address, the column stays open', async ({ page }) => {
   await page.goto('/koncierge/health?cluster=mute&source=metadata');
-  const detail = page.getByTestId('side-detail').getByTestId('health-detail');
+  const detail = page.getByTestId('health-detail');
   await expect(detail).toBeVisible();
-  await expect(page.getByTestId('health-detail-none')).toHaveCount(0);
-  await page.getByTestId('health-detail-close').click();
+  await page.getByTestId('health-cell-mute-metadata').click();
   await expect(page).toHaveURL(/\/koncierge\/health$/);
-  await expect(page.getByTestId('health-detail')).toHaveCount(0);
-  await expect(page.getByTestId('side-detail')).toHaveCount(0);
-  await expect(page.getByTestId('health-detail-none')).toBeVisible();
+  await expect(detail).toBeVisible();
 });
 
-test('the first row of Santé holds the dials of the resources and the two counts, each a link to its block', async ({ page }) => {
+test('the first row of Santé holds the dials of the resources and the two counts', async ({ page }) => {
   await page.goto('/koncierge/health');
   const band = page.getByTestId('health-resources');
   await expect(band).toBeVisible();
-  await expect(band).toContainText('Mémoire');
+  await expect(band).toContainText('de mémoire');
   await expect(page.getByTestId('health-volume')).toBeVisible();
-  await expect(page.getByTestId('health-ind-sources')).toBeVisible();
+  await expect(page.getByTestId('health-ind-clusters')).toBeVisible();
   await expect(page.getByTestId('health-ind-errors')).toBeVisible();
-  // The base, which the dials used to carry under them, is in the bubble of the memory.
-  await page.getByTestId('health-memory').hover();
-  await expect(page.locator('.tip-bubble')).toContainText('Base de Koncierge');
-  // A count leads to its block without leaving the page.
-  await page.getByTestId('health-ind-errors').click();
+  // What Koncierge itself takes, which the dials used to carry under them, is written beside its volume.
+  await expect(page.getByTestId('health-drawing')).toContainText(/dont .+de Koncierge/);
+  // The failures stand at the foot of the volume, the sources in the drawing: both are on the screen, no count has to lead there.
   await expect(page.getByTestId('health-errors')).toBeInViewport();
-  await expect(page).toHaveURL(/\/koncierge\/health$/);
-  await page.getByTestId('health-ind-sources').click();
   await expect(page.getByTestId('health-grid-block')).toBeInViewport();
 });
 
@@ -80,8 +73,8 @@ test('Santé with no cluster says so, keeps the first row and offers no detail t
   await reshapeHealth(page, (h) => (h.clusters = []));
   await page.goto('/koncierge/health');
   await expect(page.getByTestId('health-grid-block')).toContainText('Aucun cluster');
-  await expect(page.getByTestId('health-ind-sources')).toBeVisible();
-  await expect(page.getByTestId('health-detail-none')).toHaveCount(0);
+  await expect(page.getByTestId('health-ind-clusters')).toBeVisible();
+  await expect(page.getByTestId('health-detail')).toHaveCount(0);
   expect(await noSideScroll(page)).toBe(true);
 });
 
@@ -94,17 +87,18 @@ test('Santé when the server goes mute keeps the last reading, said as the last,
   await expect(page.getByTestId('health-verdict')).toBeVisible();
 });
 
-test('Santé with more than eight clusters and a very long name keeps the page whole and the name in its bubble', async ({ page }) => {
+test('Santé with more than sixteen clusters and a very long name keeps the page whole and the name in its bubble', async ({ page }) => {
   const long = 'Cluster de production du site principal, région nord, répliqué sur trois datacenters pour la reprise';
   await reshapeHealth(page, (h) => {
     const first = h.clusters[0] as Record<string, unknown> & { id: string; name: string };
-    const copies = Array.from({ length: 10 }, (_, i) => ({ ...first, id: `x${i}`, name: i === 0 ? long : `Extra ${i}` }));
+    const copies = Array.from({ length: 18 }, (_, i) => ({ ...first, id: `x${i}`, name: i === 0 ? long : `Extra ${i}` }));
     h.clusters = [...h.clusters, ...copies];
   });
   await page.goto('/koncierge/health');
-  await expect(page.getByTestId('health-wide')).toBeVisible();
+  await expect(page.getByTestId('health-filter')).toBeVisible();
+  await expect(page.getByTestId(/^health-row-x0$|^health-card-x0$/)).toBeVisible();
   expect(await noSideScroll(page)).toBe(true);
-  await expect(page.getByTestId('health-ind-sources')).toBeVisible();
+  await expect(page.getByTestId('health-ind-clusters')).toBeVisible();
 });
 
 // Droits: the first row of five counts, then the awkward states.
@@ -118,43 +112,52 @@ async function reshapeRights(page: import('@playwright/test').Page, fn: (r: Righ
   });
 }
 
-test('the five counts of Droits are the first row, each a link to the first function of its state', async ({ page }) => {
+test('the counts of Droits are the first row, those of a state each a link to the first function of its state', async ({ page }) => {
+  await reshapeRights(page, (r) => {
+    for (const c of r.clusters) Object.assign(c, { counts: { complete: 3, degraded: 2, closed: 1, unknown: 4, shut: 5 } });
+  });
   await page.goto('/koncierge/rights');
   const row = page.getByTestId('rights-counts');
   await expect(row).toBeVisible();
-  for (const k of ['complete', 'degraded', 'closed', 'unknown', 'shut']) await expect(row.getByTestId(`rights-count-${k}`)).toBeVisible();
-  const href = (await page.getByTestId('rights-count-complete').locator('a.go').getAttribute('href')) ?? '';
-  const target = href.split('#')[1];
-  expect(target).toMatch(/^rights-fn-/);
-  await page.getByTestId('rights-count-complete').click();
-  await expect(page.getByTestId(target)).toBeInViewport();
-  await expect(page).toHaveURL(/\/koncierge\/rights$/);
+  // The closed functions are the verdict; the others are figures of the same row.
+  await expect(page.getByTestId('rights-counts-verdict')).toContainText(/1 .*ferm/);
+  for (const [k, n] of [['complete', '3'], ['degraded', '2'], ['shut', '5'], ['unknown', '4']] as const) await expect(row.getByTestId(`rights-count-${k}`)).toContainText(n);
+  const complete = row.getByTestId('rights-count-complete');
+  const target = new URL((await complete.getAttribute('href')) ?? '', 'http://x').searchParams.get('lu');
+  expect(target).toBeTruthy();
+  await complete.click();
+  await expect(page).toHaveURL(new RegExp(`\\/koncierge\\/rights\\?.*lu=${target}`));
+  await expect(page.getByTestId(`rights-fn-${target}`)).toBeInViewport();
 });
 
 test('Droits with no cluster says so and shows no count', async ({ page }) => {
   await reshapeRights(page, (r) => (r.clusters = []));
   await page.goto('/koncierge/rights');
   await expect(page.getByTestId('rights-page')).toContainText('Aucun cluster');
-  await expect(page.getByTestId('rights-counts')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="rights-count-"]')).toHaveCount(0);
 });
 
 test('Droits says a reading that is impossible, a failed reading and a recheck that must wait', async ({ page }) => {
+  // The order of the drawing is not that of the answer: the ids are those of the clusters rewritten.
+  let ids: string[] = [];
   await reshapeRights(page, (r) => {
     const [a, b, c] = r.clusters;
+    ids = r.clusters.slice(0, 3).map((x) => String(x.id));
     Object.assign(a, { readable: false });
     Object.assign(b, { readable: true, err: 'boom', err_kind: 'timeout' });
     Object.assign(c ?? b, { readable: true, err: undefined, refresh_at: Date.now() + 3_600_000 });
   });
   await page.goto('/koncierge/rights');
   await expect(page.locator('[data-testid^="rights-cluster-"]').first()).toBeVisible();
-  const ids = await page.locator('[data-testid^="rights-cluster-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('rights-cluster-', '')));
   expect(ids.length).toBeGreaterThanOrEqual(2);
-  await page.getByTestId(`rights-cluster-${ids[0]}`).click();
+  // The column reads the cluster itself (a second click on the cluster read, or its address).
+  const read = (id: string) => page.goto(`/koncierge/rights?cluster=${id}&lu=cluster`);
+  await read(ids[0]);
   await expect(page.getByTestId('rights-cannot')).toBeVisible();
-  await page.getByTestId(`rights-cluster-${ids[1]}`).click();
+  await read(ids[1]);
   await expect(page.getByTestId('rights-error')).toBeVisible();
   if (ids.length > 2) {
-    await page.getByTestId(`rights-cluster-${ids[2]}`).click();
+    await read(ids[2]);
     await expect(page.getByTestId('rights-recheck')).toBeDisabled();
   }
 });
@@ -214,7 +217,7 @@ test.describe('1440 x 900', () => {
 test('with the detail open at 1280 the grid block holds in its column, no horizontal scroll (diagnostic button account)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/koncierge/health?cluster=demo&source=metadata');
-  await expect(page.getByTestId('side-detail').getByTestId('health-detail')).toBeVisible();
+  await expect(page.getByTestId('health-detail')).toBeVisible();
   const block = page.getByTestId('health-grid-block');
   await expect(block).toBeVisible();
   const m = await block.evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));

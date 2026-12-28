@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"koncierge/internal/kafkaclient"
@@ -310,6 +311,7 @@ type ConfigEntry struct {
 	Value     string          `json:"value"`
 	Source    string          `json:"source"`
 	Sensitive bool            `json:"sensitive,omitempty"`
+	ReadOnly  bool            `json:"-"`
 	Type      string          `json:"type,omitempty"`
 	Synonyms  []ConfigSynonym `json:"synonyms,omitempty"`
 }
@@ -418,6 +420,9 @@ type Topology struct {
 	// Not part of the answers of the API (the summary of the cluster gives them) and not
 	// kept in the history.
 	Features *kafkaclient.Features `json:"-"`
+	// OldestLine is the line ("3.9") of the oldest broker, as the collector read the versions of the brokers when it took this
+	// reading; "" when one of them is not known. It stands for metadata.version where that is not read. Live only, as Features.
+	OldestLine string `json:"-"`
 	// Fenced are the brokers that the metadata no longer lists and that answer ApiVersions at their
 	// last address, with no failure, for 30 s since the first reading that did not list them (two probes at least), sorted by ID: isolated, not lost (fenced.go). Live only:
 	// not part of the answers of the API and not kept in the history, which shows such a broker lost.
@@ -455,6 +460,33 @@ type Broker struct {
 	// the date of the reading they come from, not the one of the capture: the store dates a
 	// change from it. Not part of the answers of the API.
 	ConfigAt int64 `json:"-"`
+	// Settings is every setting of the broker, of the same reading as Config: a secret has no value, and the path of a
+	// key store is there only. No answer of the API and nothing that is kept carries it.
+	Settings []ConfigEntry `json:"-"`
+	// ConfigErr is why the last reading of the configuration of the broker failed, nil when it did not.
+	ConfigErr *ConfigFailure `json:"-"`
+	// Defaults is what the release of the broker says of each ordinary setting, nil when not read.
+	Defaults map[string]BrokerDefault `json:"-"`
+}
+
+// The reasons of a ConfigFailure.
+const (
+	ConfigDenied      = "denied"
+	ConfigUnreachable = "unreachable"
+)
+
+// ConfigFailure is a reading of the configuration of a broker that failed, and when (ms).
+type ConfigFailure struct {
+	Reason string
+	At     int64
+}
+
+// BrokerDefault is what a release of Kafka says of one setting: its type, whether it takes a restart and its default, nil
+// when it has none.
+type BrokerDefault struct {
+	Type     string
+	ReadOnly bool
+	Value    *string
 }
 
 // Quorum is the KRaft metadata quorum (DescribeQuorum); nil when the
@@ -570,6 +602,51 @@ type Partition struct {
 	// when it was and holds none. Neither is part of the answers of the API, nor kept in the history.
 	ELR          []int32 `json:"-"`
 	LastKnownELR []int32 `json:"-"`
+}
+
+// Copies counts the replicas in the ISR out of those the partition has to keep: one being added is not a
+// missing copy, in the ISR or not, as in the measure of Kafka.
+func (p Partition) Copies() (in, of int) {
+	for _, r := range p.Replicas {
+		if slices.Contains(p.Adding, r) {
+			continue
+		}
+		of++
+		if slices.Contains(p.ISR, r) {
+			in++
+		}
+	}
+	return in, of
+}
+
+// UnderReplicated says that a copy the partition has to keep is out of the ISR.
+func (p Partition) UnderReplicated() bool {
+	in, of := p.Copies()
+	return in < of
+}
+
+// AwayState says what an election of the preferred leader would do for a partition led by another replica.
+type AwayState string
+
+const (
+	// AwayNone: nothing to elect: the leader is the preferred replica, there is no leader or no other replica, or the partition is
+	// being reassigned (its order is going to change).
+	AwayNone AwayState = "none"
+	// AwayFixable: another replica leads and the preferred one is in the ISR: an election gives it back the lead.
+	AwayFixable AwayState = "fixable"
+	// AwayWaiting: another replica leads and the preferred one is not in the ISR: no election has an effect until it is back in sync.
+	AwayWaiting AwayState = "waiting"
+)
+
+// Away is the one rule of "not led by its preferred replica", for every count, list and election of the product.
+func (p Partition) Away() AwayState {
+	if p.Leader < 0 || len(p.Replicas) < 2 || len(p.Adding) > 0 || len(p.Removing) > 0 || p.Leader == p.Replicas[0] {
+		return AwayNone
+	}
+	if slices.Contains(p.ISR, p.Replicas[0]) {
+		return AwayFixable
+	}
+	return AwayWaiting
 }
 
 // Group is one consumer group with its members.
@@ -756,22 +833,105 @@ type Counts struct {
 	Groups          int `json:"groups"`
 }
 
-// Counts computes the health counters: a partition is offline without a
-// leader, under-replicated when its ISR is smaller than its replica set,
-// under min ISR when its ISR is smaller than the topic's min.insync.replicas.
+// MinBounded says whether the brokers of the cluster bound min.insync.replicas to the copies of a partition (Kafka 3.7
+// and later, effectiveMinIsr of Partition.scala): metadata.version says it when it is read, else the oldest broker does;
+// false when neither is known, so that the strict rule of the older brokers stands.
+func (t *Topology) MinBounded() bool {
+	if t == nil {
+		return false
+	}
+	if t.Features.Level(kafkaclient.MetadataVersionFeature) > 0 {
+		return t.FeatureAtLeast(kafkaclient.MetadataVersionFeature, kafkaclient.MetadataVersion37)
+	}
+	return LineAtLeast(t.OldestLine, 3, 7)
+}
+
+// parseLine reads "3.9" or "3.9.1" as major and minor.
+func parseLine(line string) (major, minor int, ok bool) {
+	parts := strings.Split(line, ".")
+	if len(parts) < 2 {
+		return 0, 0, false
+	}
+	var err1, err2 error
+	major, err1 = strconv.Atoi(parts[0])
+	minor, err2 = strconv.Atoi(parts[1])
+	return major, minor, err1 == nil && err2 == nil
+}
+
+// LineAtLeast says whether a line of Kafka ("3.9") is major.minor or later; false for a line that is not known.
+func LineAtLeast(line string, major, minor int) bool {
+	a, b, ok := parseLine(line)
+	return ok && (a > major || a == major && b >= minor)
+}
+
+// OldestLine is the oldest of the lines of the brokers, "" when one of them is not known (the older one could be it).
+func OldestLine(lines []string) string {
+	oldest, om, on := "", 0, 0
+	for _, l := range lines {
+		a, b, ok := parseLine(l)
+		if !ok {
+			return ""
+		}
+		if oldest == "" || a < om || a == om && b < on {
+			oldest, om, on = l, a, b
+		}
+	}
+	return oldest
+}
+
+// Need is the number of replicas in sync that the partition needs to take writes with acks=all: its topic's
+// min.insync.replicas (one at least: a minimum not read is not judged more strictly), bounded to its copies when bounded
+// (see Topology.MinBounded).
+func (p Partition) Need(minISR int32, bounded bool) int32 {
+	need := max(minISR, 1)
+	if bounded {
+		need = min(need, max(1, int32(len(p.Replicas))))
+	}
+	return need
+}
+
+// Health is the state of a partition: the one place that says offline, under its minimum, under-replicated.
+type Health struct {
+	// Offline: no leader or an empty ISR. Then neither of the next two is set: the partition is not counted twice.
+	Offline bool
+	// UnderMin: online with fewer replicas in sync than it needs (Need).
+	UnderMin bool
+	// UnderReplicated: a copy it has to keep is out of the ISR (see Copies); an offline partition is not.
+	UnderReplicated bool
+	// Live is the size of the ISR, Need what the partition needs of it.
+	Live, Need int32
+}
+
+// Health judges the partition against the min.insync.replicas of its topic (0 when not read).
+func (p Partition) Health(minISR int32, bounded bool) Health {
+	h := Health{Live: int32(len(p.ISR)), Need: p.Need(minISR, bounded)}
+	if p.Leader < 0 || len(p.ISR) == 0 {
+		h.Offline = true
+		return h
+	}
+	h.UnderMin = h.Live < h.Need
+	h.UnderReplicated = p.UnderReplicated()
+	return h
+}
+
+// Counts computes the health counters of Partition.Health: a partition is offline without a leader (and not also under-replicated),
+// under-replicated when a copy it has to keep is out of the ISR (see Copies), under min ISR when its ISR is smaller than what its
+// topic needs. A minimum not read is taken as one.
 func (t *Topology) Counts() Counts {
 	c := Counts{Brokers: len(t.Brokers), Topics: len(t.Topics), Groups: len(t.Groups)}
+	bounded := t.MinBounded()
 	for _, tp := range t.Topics {
 		for _, p := range tp.Partitions {
 			c.Partitions++
 			c.Replicas += len(p.Replicas)
+			h := p.Health(tp.MinISR, bounded)
 			switch {
-			case p.Leader < 0:
+			case h.Offline:
 				c.Offline++
-			case len(p.ISR) < len(p.Replicas):
+			case h.UnderReplicated:
 				c.UnderReplicated++
 			}
-			if p.Leader >= 0 && tp.MinISR > 0 && int32(len(p.ISR)) < tp.MinISR {
+			if h.UnderMin {
 				c.UnderMinISR++
 			}
 		}

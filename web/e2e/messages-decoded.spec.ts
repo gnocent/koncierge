@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
-import { filterBlock } from './messages-ask';
+import { closePiece, filterBlock, openPiece, chooseHow } from './messages-ask';
 
 // Messages written in the wire format of the Schema Registry, read decoded. `atelier`
 // declares the simulated registry (schema_registry: {sim: true}), which also has its
@@ -26,9 +26,15 @@ async function read(page: Page, topic: string, query: string): Promise<{ items: 
   return r.json();
 }
 
-/** Unfolds a message. */
-const open = (page: Page, offset: number) => page.getByTestId(`message-${offset}`).getByRole('button').first().click();
-const badge = (page: Page, offset: number) => page.getByTestId(`message-${offset}`).getByTestId('message-schema');
+/** The line of a message, and the detail of the one chosen, in the column. */
+const row = (page: Page, partition: number, offset: number) => page.getByTestId(`message-row-${partition}-${offset}`);
+const rows = (page: Page) => page.locator('[data-testid^="message-row-"]');
+const open = (page: Page, partition: number, offset: number) => row(page, partition, offset).click();
+// The list is newest first and only the lines in view exist: an older message is chosen by the address (`m`).
+const detail = (page: Page) => page.getByTestId('message-detail');
+const badge = (page: Page) => detail(page).getByTestId('message-schema');
+/** A field of the value in the detail: its name, then its value. */
+const field = (page: Page, name: string) => detail(page).getByTestId('message-json').locator('li').filter({ has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) }).locator('b');
 
 test('an Avro message is unfolded as JSON, with the badge of its schema', async ({ page }) => {
   const { items } = await read(page, 'orders', 'partition=2&offset=100&limit=20');
@@ -41,35 +47,36 @@ test('an Avro message is unfolded as JSON, with the badge of its schema', async 
     expect(m.value.schema).toEqual({ subject: 'orders-value', version, id: sub.id, type: 'AVRO' });
   }
 
-  await page.goto('/c/atelier/t/orders?tab=messages&partition=2&offset=100');
-  await expect(page.getByTestId('message-100')).toBeVisible();
-  await open(page, v2!.offset);
-  await expect(badge(page, v2!.offset)).toHaveText(`Avro · orders-value v2 · id ${v2!.value.schema!.id}`);
-  const json = page.getByTestId(`message-${v2!.offset}`).getByTestId('message-json');
-  // Monospaced JSON as any other, indented, in the order of the schema, with the field the second version adds.
-  expect(await json.textContent()).toMatch(/^\{\n {2}"id": "O\d+",\n {2}"customer": "C\d+",\n {2}"amount": [\d.]+,\n {2}"currency": "EUR",\n {2}"channel": "(web|app|store)"\n\}$/);
-  await expect(json.locator('.key').first()).toBeVisible();
+  const at = (offset: number) => `/c/atelier/t/orders?tab=messages&partition=2&offset=100&m=2-${offset}`;
+  await page.goto(at(v2!.offset));
+  await expect(badge(page)).toHaveText(`Avro · orders-value v2 · id ${v2!.value.schema!.id}`);
+  // The fields, in the order of the schema, with the one the second version adds.
+  await expect(detail(page).getByTestId('message-json').locator('.name')).toHaveText(['id', 'customer', 'amount', 'currency', 'channel']);
+  await expect(field(page, 'id')).toHaveText(/^O\d+$/);
+  await expect(field(page, 'customer')).toHaveText(/^C\d+$/);
+  await expect(field(page, 'currency')).toHaveText('EUR');
+  await expect(field(page, 'channel')).toHaveText(/^(web|app|store)$/);
   // The key is the plain string it is, without any badge; the message has the one.
-  await expect(page.getByTestId(`message-${v2!.offset}`).getByTestId('message-schema')).toHaveCount(1);
+  await expect(badge(page)).toHaveCount(1);
   await expect(page.getByTestId('message-undecoded')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/messages-decoded/avro.png' });
 
-  await open(page, v1!.offset);
-  await expect(badge(page, v1!.offset)).toHaveText(`Avro · orders-value v1 · id ${v1!.value.schema!.id}`);
-  expect(await page.getByTestId(`message-${v1!.offset}`).getByTestId('message-json').textContent()).not.toContain('channel');
+  await page.goto(at(v1!.offset));
+  await expect(badge(page)).toHaveText(`Avro · orders-value v1 · id ${v1!.value.schema!.id}`);
+  await expect(field(page, 'id')).toHaveText(/^O\d+$/);
+  await expect(field(page, 'channel')).toHaveCount(0);
 });
 
 test('Protobuf and JSON Schema messages are decoded too', async ({ page }) => {
-  for (const [topic, subject, label, text] of [
-    ['payments', 'payments-value', 'Protobuf', '"order_id": "O'],
-    ['clickstream', 'clickstream-value', 'JSON Schema', '"session": "s-'],
+  for (const [topic, subject, label] of [
+    ['payments', 'payments-value', 'Protobuf'],
+    ['clickstream', 'clickstream-value', 'JSON Schema'],
   ] as const) {
     const sub = await (await page.request.get(`${url}/schemas/${subject}`)).json();
-    await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=0&offset=0`);
-    await expect(page.getByTestId('message-0')).toBeVisible();
-    await open(page, 0);
-    await expect(badge(page, 0)).toHaveText(`${label} · ${subject} v1 · id ${sub.id}`);
-    await expect(page.getByTestId('message-0').getByTestId('message-json')).toContainText(text);
+    await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=0&offset=0&m=0-0`);
+    await expect(badge(page)).toHaveText(`${label} · ${subject} v1 · id ${sub.id}`);
+    const [name, value] = topic === 'payments' ? (['order_id', /^O/] as const) : (['session', /^s-/] as const);
+    await expect(field(page, name)).toHaveText(value);
     await page.screenshot({ path: `test-results/messages-decoded/${topic}.png` });
   }
 });
@@ -82,15 +89,14 @@ test('a search by a field of the decoded value finds the message', async ({ page
   expect(found.items.every((m) => m.value.text.includes('"channel": "app"'))).toBe(true);
 
   await page.goto('/c/atelier/t/orders?tab=messages&partition=2&offset=0');
-  await expect(page.getByTestId('message-0')).toBeVisible();
+  await expect(page.getByTestId('messages-status')).toContainText('100 messages');
   await filterBlock(page, 'value', '"channel": "app"');
   await page.getByTestId('messages-read').click();
   await expect(page).toHaveURL(/value=/);
-  await expect(page.getByTestId('messages-status')).toContainText('trouvés sur');
-  await expect(page.locator('li.message')).toHaveCount(found.items.length);
-  await expect(page.getByTestId(`message-${found.items[0].offset}`)).toBeVisible();
-  await open(page, found.items[0].offset);
-  await expect(page.getByTestId(`message-${found.items[0].offset}`).getByTestId('message-json')).toContainText('"channel": "app"');
+  await expect(page.getByTestId('messages-status')).toContainText(`${found.items.length} trouvés sur`);
+  // The newest of those found is the first line.
+  await open(page, 2, found.items.at(-1)!.offset);
+  await expect(field(page, 'channel')).toHaveText('app');
   await page.screenshot({ path: 'test-results/messages-decoded/search.png' });
 });
 
@@ -104,45 +110,46 @@ test('bytes that cannot be decoded say why, above the hexadecimal', async ({ pag
   await act(page, { kind: 'message.produce', topic, partition: 0, key: 'plain', value: '{"plain": true}' });
 
   await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=0&offset=0`);
-  await expect(page.getByTestId('message-2')).toBeVisible();
-  await open(page, 0);
-  const first = page.getByTestId('message-0');
+  await expect(row(page, 0, 2)).toBeVisible();
+  await open(page, 0, 0);
   // The reason is said in French (the message and its schema do not go together); the sentence of the server is the bubble.
-  await expect(first.getByTestId('message-undecoded')).toContainText('Non décodé : le message et son schéma ne vont pas ensemble');
-  await expect(first.getByTestId('message-undecoded')).toHaveAttribute('aria-description', 'schema 99 is not in the Schema Registry');
-  await expect(first.getByTestId('message-schema')).toHaveCount(0);
-  // The hexadecimal is still there, under the reason.
-  const value = first.locator('section.part').first();
-  await expect(value.locator('pre.body')).toContainText('00 00 00 00 63 7a 65 62');
-  expect(await value.locator('p.note, pre.body').evaluateAll((els) => els.map((e) => e.tagName))).toEqual(['P', 'PRE']);
+  await expect(detail(page).getByTestId('message-undecoded')).toContainText('illisible : le message et son schéma ne vont pas ensemble');
+  await expect(detail(page).getByTestId('message-undecoded')).toHaveAttribute('aria-description', 'schema 99 is not in the Schema Registry');
+  // No schema is named for it: only the identifier its bytes carry, which the registry does not have.
+  await expect(badge(page)).toHaveText('#99');
+  // The hexadecimal is still there, on the line of the message, with the reason.
+  await expect(row(page, 0, 0)).toContainText('00 00 00 00 63 7a 65 62');
+  await expect(row(page, 0, 0)).toContainText('illisible : le message et son schéma ne vont pas ensemble');
   await page.screenshot({ path: 'test-results/messages-decoded/undecoded.png' });
 
-  await open(page, 1);
-  await expect(page.getByTestId('message-1').getByTestId('message-undecoded')).toContainText('Non décodé : le message et son schéma ne vont pas ensemble');
-  await expect(page.getByTestId('message-1').getByTestId('message-undecoded')).toHaveAttribute('aria-description', /do not fit schema 7 \(Avro\)/);
+  await open(page, 0, 1);
+  await expect(detail(page).getByTestId('message-undecoded')).toContainText('illisible : le message et son schéma ne vont pas ensemble');
+  await expect(detail(page).getByTestId('message-undecoded')).toHaveAttribute('aria-description', /do not fit schema 7 \(Avro\)/);
   // What has no header is shown as it always was.
-  await open(page, 2);
-  await expect(page.getByTestId('message-2').getByTestId('message-json')).toContainText('"plain": true');
-  await expect(page.getByTestId('message-2').getByTestId('message-undecoded')).toHaveCount(0);
+  await open(page, 0, 2);
+  await expect(field(page, 'plain')).toHaveText('true');
+  await expect(detail(page).getByTestId('message-undecoded')).toHaveCount(0);
 
   // The search looks at the bytes where nothing was decoded.
   await filterBlock(page, 'value', 'zebra');
   await page.getByTestId('messages-read').click();
   await expect(page.getByTestId('messages-status')).toContainText('1 trouvé sur 3 parcourus');
-  await expect(page.locator('li.message')).toHaveCount(1);
+  await expect(rows(page)).toHaveCount(1);
 });
 
 test('the live tail shows the same badge', async ({ page }) => {
   const sub = await (await page.request.get(`${url}/schemas/clickstream-value`)).json();
   await page.goto('/c/atelier/t/clickstream?tab=messages');
-  await page.getByTestId('tail-toggle').click();
-  await expect(page.getByTestId('tail').locator('li').first()).toBeVisible({ timeout: 10_000 });
-  // Stopped, the list stays as it is: a new message would otherwise push the one that is opened down.
-  await page.getByTestId('tail-toggle').click();
-  await expect(page.getByTestId('tail-toggle')).toContainText('En continu');
-  const first = page.getByTestId('tail').locator('li').first();
-  await first.getByRole('button').first().click();
-  await expect(first.getByTestId('message-schema')).toHaveText(`JSON Schema · clickstream-value v1 · id ${sub.id}`);
+  await chooseHow(page, 'tail');
+  await closePiece(page, 'what');
+  await page.getByTestId('messages-read').click();
+  const first = page.getByTestId('tail').locator('[data-testid^="message-row-"]').first();
+  await expect(first).toBeVisible({ timeout: 10_000 });
+  // Stopped, the list stays as it is: a new message would otherwise push the one that is chosen down.
+  await page.getByTestId('messages-read').click();
+  await expect(page.getByTestId('messages-read')).toHaveText('Lire');
+  await first.click();
+  await expect(badge(page)).toHaveText(`JSON Schema · clickstream-value v1 · id ${sub.id}`);
 });
 
 test('a cluster without a registry shows the same bytes as before', async ({ page }) => {
@@ -187,28 +194,28 @@ test('« Lire comme > Interne à Kafka » is on __consumer_offsets only, and its
   await page.goto('/c/rebut/messages?topic=dlq.shop');
   await page.getByTestId('messages-read').click();
   await expect(status(page)).toContainText(/\d+ messages/);
-  await expect(page.getByTestId('messages-readas')).toHaveCount(0);
+  await openPiece(page, 'what');
+  await expect(page.getByTestId('messages-valueas-auto')).toBeVisible();
+  await expect(page.getByTestId('messages-valueas-kafka')).toHaveCount(0);
 
   await page.goto('/c/rebut/messages?topic=__consumer_offsets');
-  await expect
-    .poll(async () => {
-      await page.getByTestId('messages-read').click();
-      return page.getByTestId('messages-readas').count();
-    }, { timeout: 60_000 })
-    .toBe(1);
-  await expect(page.getByTestId('messages-readas-json')).toHaveAttribute('aria-pressed', 'false');
+  await readUntilRecords(page);
+  await openPiece(page, 'what');
+  await expect(page.getByTestId('messages-valueas-kafka')).toHaveAttribute('aria-pressed', 'false');
   asked.length = 0;
-  await page.getByTestId('messages-readas-kafka').click();
+  await page.getByTestId('messages-valueas-kafka').click();
   // The choice is a parameter of the next reading: it says so, and nothing is asked before « Lire ».
-  await expect(page.getByTestId('messages-readas-kafka')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('messages-reread-as')).toBeVisible();
+  await expect(page.getByTestId('messages-valueas-kafka')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('messages-reread')).toBeVisible();
   await page.waitForTimeout(500);
-  expect(asked.filter((u) => u.includes('value_as=kafka'))).toEqual([]);
+  // The cost is estimated as the sentence is written; no message is read.
+  expect(asked.filter((u) => u.includes('value_as=kafka') && !u.includes('/messages/estimate'))).toEqual([]);
   await page.screenshot({ path: 'test-results/messages-decoded/internal-choice.png' });
-  await page.getByTestId('messages-reread-as-go').click();
-  await expect(page.getByTestId('messages-reread-as')).toHaveCount(0);
-  await expect(page.locator('li.message').first()).toContainText('"group"');
-  expect(asked.some((u) => u.includes('value_as=kafka'))).toBe(true);
+  await closePiece(page, 'what');
+  await page.getByTestId('messages-read').click();
+  await expect(page.getByTestId('messages-reread')).toHaveCount(0);
+  await expect(rows(page).first()).toContainText('"group"');
+  expect(asked.some((u) => u.includes('/messages?') && u.includes('value_as=kafka'))).toBe(true);
   await page.screenshot({ path: 'test-results/messages-decoded/internal-decoded.png' });
 });
 
@@ -217,13 +224,20 @@ test('a rule of the masking on the key refuses the decoding to the masked accoun
   expect(refused.status()).toBe(403);
   expect(await refused.text()).toContain('value_as_masked');
   await page.goto('/c/rebut/messages?topic=__consumer_offsets');
-  await expect
-    .poll(async () => {
-      await page.getByTestId('messages-read').click();
-      return page.getByTestId('messages-readas').count();
-    }, { timeout: 60_000 })
-    .toBe(1);
-  await expect(page.getByTestId('messages-readas-kafka')).toBeDisabled();
-  await expect(page.getByTestId('messages-readas-text')).toBeEnabled();
+  await readUntilRecords(page);
+  await openPiece(page, 'what');
+  await expect(page.getByTestId('messages-valueas-text')).toBeEnabled();
+  await expect(page.getByTestId('messages-valueas-kafka')).toBeDisabled();
   await page.screenshot({ path: 'test-results/messages-decoded/internal-masked.png' });
 });
+
+/** The groups of the cycle commit every few seconds: read until the first records are there. */
+async function readUntilRecords(page: Page) {
+  await expect
+    .poll(async () => {
+      const read = page.getByTestId('messages-read');
+      if ((await read.textContent())?.trim() === 'Lire') await read.click();
+      return rows(page).count();
+    }, { timeout: 60_000 })
+    .toBeGreaterThan(0);
+}

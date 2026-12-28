@@ -172,6 +172,8 @@ type executionAnswer struct {
 	// PlanFinished and Replayed are set on the answer of a message.produce whose token was consumed (see consumedAnswer).
 	PlanFinished bool  `json:"plan_finished,omitempty"`
 	Replayed     *bool `json:"replayed,omitempty"`
+	// AuditID is, with PlanFinished, the entry of the journal that says this gesture.
+	AuditID int64 `json:"audit_id,omitempty"`
 }
 
 // produceKey is the secret that the fingerprint of a message.produce is signed with: the plan covers the content of the

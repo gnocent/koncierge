@@ -87,8 +87,10 @@ func (s *Scaled) Cap(at time.Time) {
 	}
 }
 
+// raw is the scaled time without its limits. The product is held at 146 years: a clock at 200,000 times its base would
+// overflow a duration after thirteen hours, long after it caught up, and jump three centuries back.
 func (s *Scaled) raw(o, real time.Time) time.Time {
-	return s.start.Add(time.Duration(float64(real.Sub(o)) * s.factor))
+	return s.start.Add(time.Duration(min(float64(real.Sub(o))*s.factor, 1<<62)))
 }
 
 // Now is the scaled time, never ahead of the base clock.

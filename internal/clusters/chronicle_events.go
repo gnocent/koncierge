@@ -142,6 +142,49 @@ func readChronicleEventsTo(ctx context.Context, h chronicleHistory, self chronic
 			}
 		}
 	}
+	if self.Kind == chronicle.KindTopic {
+		// The rebalances of the consumer groups that read the topic: their own type, read by their names, the newest 200 of the
+		// period (the cut is told), and those that touch each other are one element.
+		var names []string
+		for _, n := range near {
+			if n.Kind == chronicle.KindGroup && n.Name != "" && !slices.Contains(names, n.Name) {
+				names = append(names, n.Name)
+			}
+		}
+		var evs []store.Event
+		for chunk := range slices.Chunk(names, chronicleSubjectsMax) {
+			got, _, _, err := h.SearchEventsBudget(ctx, from, hi, store.EventFilter{Types: []string{store.EvGroupRebalanced}, Subjects: chunk}, chronicleEventsMax+1, nil)
+			if err != nil {
+				return res, err
+			}
+			evs = append(evs, got...)
+		}
+		slices.SortStableFunc(evs, func(a, b store.Event) int { return int(b.TsHi - a.TsHi) })
+		if len(evs) > chronicleEventsMax {
+			evs, res.Partial = evs[:chronicleEventsMax], true
+		}
+		slices.Reverse(evs) // oldest first, to fold those that touch
+		var folded []ChronicleEvent
+		for _, e := range evs {
+			if !keep(e) {
+				continue
+			}
+			lo := e.TsLo
+			if lo == 0 {
+				lo = e.TsHi
+			}
+			if i := slices.IndexFunc(folded, func(c ChronicleEvent) bool {
+				return c.Subject == e.Subject && lo <= c.TsHi+interval.Milliseconds()
+			}); i >= 0 {
+				folded[i].TsHi, folded[i].Count = max(folded[i].TsHi, e.TsHi), folded[i].Count+1
+				continue
+			}
+			n := relBy[chronicle.KindGroup+"|"+e.Subject]
+			e.TsLo = lo
+			folded = append(folded, ChronicleEvent{Event: e, Object: n.Object, Relation: n.Relation, Count: 1})
+		}
+		res.Items = append(res.Items, folded...)
+	}
 	slices.SortStableFunc(res.Items, func(a, b ChronicleEvent) int { return int(b.TsHi - a.TsHi) })
 	if len(res.Items) > chronicleEventsMax { // the newest 200, the changes of the object first: a neighbour never takes its place
 		selfs := 0

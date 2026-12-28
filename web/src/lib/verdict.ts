@@ -2,19 +2,30 @@
 // the sentence in its language, and counts the delays itself from the dates the values carry (the English text of the
 // API is for whoever reads it as text).
 import type { GroupRow, Position, VerdictName, VerdictProof } from './api';
+import type { ObjectLevel } from './api/home';
 import { rateWords } from './flow';
-import { duration, num, shortTime } from './format';
+import { duration, num, shortTime, sinceClock } from './format';
+import { colouredBy, kindKey, wordKey } from './groupFacts';
 import { t, tn, type Key } from './i18n';
 import { lagCause } from './shareGroup';
 
 /** From the worst to the best: the order of the blocks, and of the sort of the list. */
-export const VERDICTS: VerdictName[] = ['retention', 'stuck', 'stopped', 'hot_partition', 'slow', 'healthy', 'idle', 'unknown'];
+export const VERDICTS: VerdictName[] = ['retention', 'stuck', 'stopped', 'hot_partition', 'slow', 'unsettled', 'healthy', 'idle', 'unknown'];
 
 export type Tone = 'bad' | 'warn' | 'ok' | 'idle' | 'unk';
 
 export { groupTone } from './level';
 
 export const verdictWord = (name: VerdictName): string => t(`verdict.${name}` as Key);
+
+/** The word of a verdict as a filter: it holds the groups that lost messages and those that did not (kindKey). */
+export const verdictKind = (name: VerdictName): string => t(kindKey(name) as Key);
+
+/** The word of the state of one consumer group, which has not always lost messages yet (wordKey); what colours it, when it is healthy but coloured. */
+export const verdictSaid = (name: VerdictName, g: Parameters<typeof wordKey>[1] & { level?: ObjectLevel }): string => {
+  const kind = colouredBy(name, g.level);
+  return kind ? t(`alerts.kind.${kind}` as Key) : t(wordKey(name, g));
+};
 
 const count = (v: unknown): number => (typeof v === 'number' ? v : 0);
 const text = (v: unknown): string => (v === undefined || v === null ? '' : String(v));
@@ -28,11 +39,14 @@ const on = (topic: unknown, topics: unknown): string => (count(topics) > 1 ? tn(
  */
 export function proofText(p: VerdictProof, now: number): string {
   const v = p.values ?? {};
-  const since = (ms: unknown) => (count(ms) > 0 ? t('verdict.p.since', { d: duration(now - count(ms)) }) : '');
+  const since = (ms: unknown) => (count(ms) > 0 ? t('verdict.p.since', { at: sinceClock(count(ms), now) }) : '');
   const waiting = tn('verdict.p.waiting', count(v.lag));
   switch (p.code) {
-    case 'retention_lost':
-      return t('verdict.p.retentionLost', { topic: on(v.topic, v.topics) });
+    case 'retention_lost': {
+      // How many were erased is told only when the start of every log was read.
+      const erased = count(v.lost) > 0 ? ` ${tn('verdict.p.erased', count(v.lost))}` : '';
+      return `${t('verdict.p.retentionLost', { topic: on(v.topic, v.topics) })}${erased}`;
+    }
     case 'retention_close':
       return t('verdict.p.retentionClose', {
         topic: on(v.topic, v.topics),
@@ -70,6 +84,25 @@ export function proofText(p: VerdictProof, now: number): string {
       const produced = typeof v.produced === 'number' ? rateWords(v.produced) : '';
       const rates = read && produced ? t('verdict.p.ratesBoth', { read, produced }) : read ? t('verdict.p.ratesRead', { read }) : produced ? t('verdict.p.ratesProduced', { produced }) : '';
       return t('verdict.p.growing', { topic: on(v.topic, v.topics), since: since(v.since), rates });
+    }
+    case 'oldest_unread': {
+      const age = duration(count(v.age_ms));
+      const head = t('verdict.p.oldest', { topic: on(v.topic, v.topics), age: v.open ? t('group.behindOpen', { d: age }) : age, waiting });
+      const rates = typeof v.read === 'number' && typeof v.produced === 'number' ? { read: rateWords(v.read), produced: rateWords(v.produced) } : undefined;
+      if (typeof v.eta_ms === 'number') {
+        const eta = duration(v.eta_ms);
+        return `${head} ${rates ? t('verdict.p.oldestShrinkingBase', { eta, ...rates }) : t('verdict.p.oldestShrinking', { eta })}`;
+      }
+      if (!v.steady) return head;
+      return `${head} ${rates ? t('verdict.p.oldestSteadyBase', rates) : t('verdict.p.oldestSteady')}`;
+    }
+    case 'rebalancing_often': {
+      const longest = count(v.longest_ms) > 0 ? `, ${t('group.rebalances.longest', { d: duration(count(v.longest_ms)) })}` : '';
+      return tn('verdict.p.rebalancingOften', count(v.count), { longest });
+    }
+    case 'member_lagging': {
+      const unread = count(v.unread) > 0 ? ` ${tn('verdict.p.unread', count(v.unread))}` : '';
+      return `${tn('verdict.p.memberLagging', count(v.members), { since: since(v.since) })}${unread}`;
     }
     case 'up_to_date':
       return t('verdict.p.upToDate');

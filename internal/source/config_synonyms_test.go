@@ -13,11 +13,13 @@ import (
 )
 
 // The reading of one topic or one broker asks for the synonyms and brings back the type and the chain; the
-// periodic reading of the topology does not ask for them (it is the one that reads thousands of topics).
-func TestOneConfigAsksForTheSynonymsAndThePeriodicReadingDoesNot(t *testing.T) {
+// periodic reading asks for them for the brokers, never for the topics (it is the one that reads thousands of them), and
+// keeps of a broker only the chains of two origins or more, without any value of a secret.
+func TestOneConfigAsksForTheSynonymsAndThePeriodicReadingOnlyForTheBrokers(t *testing.T) {
 	clk := clock.NewManual(time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC))
 	fc, k := onFake(t, KafkaOptions{Clock: clk, ConfigInterval: time.Minute}, kfake.NumBrokers(1), kfake.SeedTopics(1, "t"))
-	var withSynonyms, without atomic.Int64
+	var withSynonyms, without, topicsWith, brokersWithout atomic.Int64
+	var asked atomic.Bool // the readings of one object, after the periodic one
 	str := func(s string) *string { return &s }
 	fc.ControlKey(int16(kmsg.DescribeConfigs), func(req kmsg.Request) (kmsg.Response, error, bool) {
 		fc.KeepControl()
@@ -26,6 +28,14 @@ func TestOneConfigAsksForTheSynonymsAndThePeriodicReadingDoesNot(t *testing.T) {
 			withSynonyms.Add(1)
 		} else {
 			without.Add(1)
+		}
+		for _, res := range r.Resources {
+			if res.ResourceType == kmsg.ConfigResourceTypeTopic && r.IncludeSynonyms {
+				topicsWith.Add(1)
+			}
+			if res.ResourceType == kmsg.ConfigResourceTypeBroker && !r.IncludeSynonyms {
+				brokersWithout.Add(1)
+			}
 		}
 		resp := r.ResponseKind().(*kmsg.DescribeConfigsResponse)
 		for _, res := range r.Resources {
@@ -54,18 +64,43 @@ func TestOneConfigAsksForTheSynonymsAndThePeriodicReadingDoesNot(t *testing.T) {
 				sy.Name, sy.Value, sy.Source = "ssl.key.password", str("secret"), kmsg.ConfigSourceStaticBrokerConfig
 				p.ConfigSynonyms = append(p.ConfigSynonyms, sy)
 			}
-			out.Configs = append(out.Configs, c, p)
+			// a secret with a chain of two, and a key with a single origin
+			if r.IncludeSynonyms && !asked.Load() {
+				p.ConfigSynonyms = append(p.ConfigSynonyms, p.ConfigSynonyms[0])
+			}
+			one := kmsg.NewDescribeConfigsResponseResourceConfig()
+			one.Name, one.Value, one.Source = "num.io.threads", str("8"), kmsg.ConfigSourceDefaultConfig
+			if r.IncludeSynonyms {
+				sy := kmsg.NewDescribeConfigsResponseResourceConfigConfigSynonym()
+				sy.Name, sy.Value, sy.Source = "num.io.threads", str("8"), kmsg.ConfigSourceDefaultConfig
+				one.ConfigSynonyms = append(one.ConfigSynonyms, sy)
+			}
+			out.Configs = append(out.Configs, c, p, one)
 			resp.Resources = append(resp.Resources, out)
 		}
 		return resp, nil, true
 	})
 	ctx := context.Background()
 
-	if _, err := k.Topology(ctx); err != nil {
+	topo, err := k.Topology(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if withSynonyms.Load() != 0 || without.Load() == 0 {
-		t.Fatalf("the periodic reading asked for the synonyms: with %d, without %d", withSynonyms.Load(), without.Load())
+	if topicsWith.Load() != 0 || brokersWithout.Load() != 0 || withSynonyms.Load() == 0 || without.Load() == 0 {
+		t.Fatalf("periodic reading: with %d (topics %d), without %d (brokers %d)", withSynonyms.Load(), topicsWith.Load(), without.Load(), brokersWithout.Load())
+	}
+	asked.Store(true)
+	chains := map[string][]ConfigSynonym{}
+	for _, e := range topo.Brokers[0].Settings {
+		chains[e.Key] = e.Synonyms
+	}
+	if len(chains["retention.ms"]) != 3 || chains["num.io.threads"] != nil || len(chains["ssl.key.password"]) != 2 {
+		t.Fatalf("kept chains: %+v", chains)
+	}
+	for _, sy := range chains["ssl.key.password"] {
+		if sy.Value != "" {
+			t.Fatalf("a secret in the kept chain: %+v", sy)
+		}
 	}
 
 	for name, read := range map[string]func() ([]ConfigEntry, error){

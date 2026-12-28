@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Request } from '@playwright/test';
 import { login, scenario } from './helpers';
 
 // v34 lot A, F1/F2: the audit of the switches of views. On every screen that has a ViewSwitch, the block of the view chosen starts at the same y
@@ -6,7 +6,7 @@ import { login, scenario } from './helpers';
 // The block measured is the view's own: the first element below the switch that is not drawn in every
 // view of the switch (what all the views share, a panel, a bar, a header, is not the view); no threshold of size. The blocks of two views must differ
 // (else the test would pass with the same block in both, the defect A2 of origin). A screen with no switch, or too slow to draw it in 15 s, fails.
-// No fixed delay and no threshold in ms: each measure waits for the layout to be the same on two frames in a row.
+// No fixed delay and no threshold in ms: each measure waits for the page to await no answer of the API, then for the layout to be the same on two frames in a row.
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const TOLERANCE = 8;
@@ -42,6 +42,11 @@ const PREPARE: Record<string, (page: Page) => Promise<void>> = {
     });
     await page.route('**/api/v1/clusters/atelier/moves/9001*', (r) => r.fulfill({ json: { job: posed, items: [] } }));
   },
+  // The masking has its two views once a rule aims at the topic: the demo has none, two are posed in the answer.
+  'topic-config-masking': async (page) => {
+    const rule = (name: string, field: string) => ({ rule: name, pattern: 'orders', field, method: 'last-4', category: 'PII' });
+    await page.route('**/api/v1/clusters/demo/topics/orders/masking', (r) => r.fulfill({ json: { rules: [rule('pii-key', 'key'), rule('pii-email', 'value.customer.email')], unmasked: false, exempt_by: null } }));
+  },
   approvals: async (page) => {
     const items = [request(1), request(2), request(3)];
     await page.route(/\/api\/v1\/clusters\/approvals\/approvals(\?.*)?$/, async (route) => {
@@ -59,6 +64,10 @@ const VISIBLE = `:is(${GROUP}):visible`;
 /**
  * [name, address]. Taken out of the list after reading the code (no switch of the views of one subject on them):
  * - group-flow: the choice « Vue du flux » (Group.svelte, Blocks group-flow-block) picks the content of one block (sankey of the machines or partitions and members), kept in a local state, not in the address;
+ * - group-access: the Settings tab has one choice of axis (what warns, who may), no switch of views of one subject (0.59);
+ * - topic-messages, messages: one list of the messages read, its JSON / Tableau / Brut forms left in 0.59 (c3-messages-fiche, § 6);
+ * - broker-config: one choice of axis (what differs, all), no view (0.59);
+ * - schemas: one button, Tableau, turned on or off in the row of the filters (the drawing validated on 23/12, c4-schemas-fiche);
  * - broker-summary, broker-health: pages/broker/Summary and Health draw no ViewSwitch nor Blocks of views (their views are other tabs);
  * - settings-alerts: the section alerts is AlertRules; the only ViewSwitch of Settings is the form / YAML pair of one setting picked, not a switch of views of the screen.
  */
@@ -71,7 +80,6 @@ const SCREENS: [string, string][] = [
   ['topic-partitions', '/c/demo/t/orders?tab=partitions'],
   ['topic-consumers', '/c/demo/t/orders?tab=consumers'],
   ['topic-activity', '/c/demo/t/orders?tab=activity'],
-  ['topic-messages', '/c/demo/t/orders?tab=messages&partition=2&offset=100'],
   ['topic-config', '/c/demo/t/orders?tab=config'],
   ['topic-config-masking', '/c/demo/t/orders?tab=config&view=masking'],
   ['topic-config-schemas', '/c/atelier/t/orders?tab=config&view=schemas'],
@@ -79,10 +87,8 @@ const SCREENS: [string, string][] = [
   ['group-crossing', '/c/demo/g/clickstream-agg/t/clickstream'],
   ['group-members', '/c/demo/g/billing?view=members'],
   ['group-activity', '/c/demo/g/billing?view=activity'],
-  ['group-access', '/c/demo/g/billing?view=access'],
   ['broker-replicas', '/c/agents/b/1?tab=replicas&win=1h'],
   ['broker-restarts', '/c/demo/b/1?tab=restarts'],
-  ['broker-config', '/c/demo/b/1?tab=config'],
   ['cluster-map', '/c/demo'],
   ['flow', '/c/demo/flow?level=topics'],
   ['compare', '/c/demo/compare'],
@@ -93,14 +99,12 @@ const SCREENS: [string, string][] = [
   ['streams', '/c/streams33/streams'],
   ['connect', '/c/atelier/connect'],
   ['connector', '/c/atelier/connect/main/warehouse-sink'],
-  ['schemas', '/c/atelier/schemas'],
   ['security', '/c/atelier/security'],
   ['journal', '/c/atelier/journal'],
   ['replays', '/c/atelier/replays'],
   ['spread', '/c/atelier/spread?measure=cpu'],
   ['versions', '/c/demo/versions'],
   ['approvals', '/c/approvals/approvals'],
-  ['messages', '/c/demo/messages?topic=orders&partition=2&offset=100'],
   ['audit', '/audit'],
   ['clusters', '/'],
 ];
@@ -111,7 +115,8 @@ const KNOWN: Record<string, string> = {};
 type Cand = { sig: string; y: number };
 type Spot = { cands: Cand[] | null; n: number };
 
-/** The elements that follow the switch number `g`, below its row, in sight, in the order of the page: a signature (test id, else tag and class) and a y. */
+/** The elements that follow the switch number `g`, below its row, in sight, in the order of the page: a signature (test id, else tag, class and first words) and a y.
+ * The figures are left out of the words: a count, as that of the audit, changes between two readings. */
 async function spot(page: Page, g: number): Promise<Spot> {
   return page.evaluate(
     ({ sel, g }) => {
@@ -128,7 +133,7 @@ async function spot(page: Page, g: number): Promise<Spot> {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
         if (r.height < 1 || r.width < 1 || r.top < row - 1 || cs.visibility !== 'visible' || cs.position === 'absolute' || cs.position === 'fixed') continue;
-        const sig = el.getAttribute('data-testid') ?? `${el.tagName.toLowerCase()}.${(el.getAttribute('class') ?? '').split(/\s+/).filter((c) => c && !c.startsWith('svelte-'))[0] ?? ''}:${(el.textContent ?? '').trim().slice(0, 24)}`;
+        const sig = el.getAttribute('data-testid') ?? `${el.tagName.toLowerCase()}.${(el.getAttribute('class') ?? '').split(/\s+/).filter((c) => c && !c.startsWith('svelte-'))[0] ?? ''}:${(el.textContent ?? '').trim().replace(/\d+/g, '0').slice(0, 24)}`;
         cands.push({ sig, y: Math.round(r.top + window.scrollY) });
       }
       return { cands, n: groups.length };
@@ -137,10 +142,21 @@ async function spot(page: Page, g: number): Promise<Spot> {
   );
 }
 
-/** Waits for the layout to be the same on two frames in a row, then answers it. */
+/** The answers of the API a page still awaits: a block drawn in two answers (the Audit: its gestures, then the alerts around them) is not settled between the two. */
+const awaited = new WeakMap<Page, Set<Request>>();
+function follow(page: Page) {
+  const asked = new Set<Request>();
+  awaited.set(page, asked);
+  page.on('request', (r) => void (r.url().includes('/api/') && r.resourceType() !== 'eventsource' && asked.add(r)));
+  page.on('requestfinished', (r) => void asked.delete(r));
+  page.on('requestfailed', (r) => void asked.delete(r));
+}
+
+/** Waits for the page to await nothing and for the layout to be the same on two frames in a row, then answers it. */
 async function settled(page: Page, g: number): Promise<Spot> {
   let last: Spot = { cands: null, n: 0 };
   await expect(async () => {
+    expect([...(awaited.get(page) ?? [])].map((r) => r.url())).toEqual([]);
     const a = await spot(page, g);
     await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
     const b = await spot(page, g);
@@ -152,6 +168,7 @@ async function settled(page: Page, g: number): Promise<Spot> {
 
 test.describe('the view chosen is shown at the same place whatever the view', () => {
   test.beforeEach(async ({ page }) => {
+    follow(page);
     await login(page);
   });
   for (const [name, path] of SCREENS) {
@@ -201,17 +218,16 @@ test.describe('the view chosen is shown at the same place whatever the view', ()
   }
 });
 
-// The grid of placement belongs to the view Placement alone: the views Balance and Table of the partitions draw none (the defect A2 of origin drew it above both).
-test('the grid of placement is drawn in the view Placement only', async ({ page }) => {
+// The drawing of the partitions belongs to its form alone: the table draws none (the defect A2 of origin drew a grid above the other views).
+test('the drawing of the partitions is drawn in the drawing form only', async ({ page }) => {
   await login(page);
   await page.goto('/c/demo/t/orders?tab=partitions');
-  await expect(page.getByTestId('topic-grid')).toBeVisible({ timeout: 15_000 });
-  await page.getByTestId('partitions-view-balance').click({ timeout: 10_000 });
-  await expect(page).toHaveURL(/view=balance/);
-  await expect(page.getByTestId('topic-grid')).toHaveCount(0);
-  await page.getByTestId('partitions-view-table').click({ timeout: 10_000 });
-  await expect(page).toHaveURL(/view=table/);
-  await expect(page.getByTestId('topic-grid')).toHaveCount(0);
-  await page.getByTestId('topic-tab-placement').click({ timeout: 10_000 });
-  await expect(page.getByTestId('topic-grid')).toBeVisible();
+  const drawing = page.getByTestId('topic-partitions').locator('svg.draw');
+  await expect(drawing).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('topic-parts-form-table').click({ timeout: 10_000 });
+  await expect(page).toHaveURL(/form=table/);
+  await expect(page.getByTestId('topic-parts-table')).toBeVisible();
+  await expect(drawing).toHaveCount(0);
+  await page.getByTestId('topic-parts-form-map').click({ timeout: 10_000 });
+  await expect(drawing).toBeVisible();
 });

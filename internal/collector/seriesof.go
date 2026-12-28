@@ -58,11 +58,8 @@ const foldBatch = 100
 // to emit, key after key and in time order, and keeps none. The slots of the block are reused for the next one, so emit copies what
 // it keeps. The blocks are the stored ones and those still in memory; for a slot that both hold, the one in memory wins, as in SeriesOf.
 func (c *Cluster) FoldSeries(ctx context.Context, kind string, keys []string, step int32, from, to int64, emit func(key string, b series.Block)) error {
-	span := spanHour
-	if step == StepAgg {
-		span = spanDay
-	}
-	var vals []int64
+	span := spanOf(step)
+	var vals, over []int64
 	for lo := 0; lo < len(keys); lo += foldBatch {
 		batch := keys[lo:min(lo+foldBatch, len(keys))]
 		buffered := map[string][]series.Block{}
@@ -85,28 +82,41 @@ func (c *Cluster) FoldSeries(ctx context.Context, kind string, keys []string, st
 			c.afterStored()
 		}
 		for _, key := range batch {
-			// A slice in memory is laid over the stored one that starts where it does, as Merge does: the measures that it holds win.
+			// What is laid over a slice, as Merge does: the measures that it holds win. The blocks of one slice are one per run of the
+			// server (a restart opens a segment), and the slice in memory comes last. All of them are laid over the first and the slice is
+			// emitted once: a reader that sums would count twice what two of them hold.
 			mem := buffered[key]
 			used := make([]bool, len(mem))
-			for _, sb := range stored[key] {
-				d, err := series.DecodeInto(sb.Data, vals)
-				if err != nil {
-					c.log.Warn("corrupt series block", "kind", kind, "key", key, "start", sb.Start, "err", err)
+			blocks := stored[key]
+			for i := 0; i < len(blocks); {
+				var d series.Block
+				j := i
+				for ; j < len(blocks) && blocks[j].Start == blocks[i].Start; j++ {
+					into := vals
+					if d.Step != 0 {
+						into = over
+					}
+					s, err := series.DecodeInto(blocks[j].Data, into)
+					if err != nil {
+						c.log.Warn("corrupt series block", "kind", kind, "key", key, "start", blocks[j].Start, "err", err)
+						continue
+					}
+					if d.Step == 0 {
+						d = s
+					} else {
+						over = s.Vals[:cap(s.Vals)]
+						d.Vals = layOver(d.Vals, s.Vals)
+					}
+					vals = d.Vals[:cap(d.Vals)]
+				}
+				i = j
+				if d.Step == 0 {
 					continue
 				}
-				vals = d.Vals[:cap(d.Vals)]
-				for i, m := range mem {
+				for k, m := range mem {
 					if m.Start == d.Start && m.Step == d.Step {
-						used[i] = true
-						// The block in memory may run past the stored one: its tail is kept, as Merge does.
-						for len(d.Vals) < len(m.Vals) {
-							d.Vals = append(d.Vals, series.Missing)
-						}
-						for j, v := range m.Vals {
-							if v != series.Missing {
-								d.Vals[j] = v
-							}
-						}
+						used[k] = true
+						d.Vals = layOver(d.Vals, m.Vals)
 						vals = d.Vals[:cap(d.Vals)]
 					}
 				}
@@ -120,4 +130,17 @@ func (c *Cluster) FoldSeries(ctx context.Context, kind string, keys []string, st
 		}
 	}
 	return nil
+}
+
+// layOver writes the measures of vals over those of base, which start at the same date: base grows when vals run past it.
+func layOver(base, vals []int64) []int64 {
+	for len(base) < len(vals) {
+		base = append(base, series.Missing)
+	}
+	for i, v := range vals {
+		if v != series.Missing {
+			base[i] = v
+		}
+	}
+	return base
 }

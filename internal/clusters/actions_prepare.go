@@ -31,6 +31,9 @@ func readsTopology(kind string) bool {
 // reading parts as absent would act on the whole topic or cluster, a move given a ceiling would
 // run without it.
 func checkFields(b actionBody) error {
+	if b.Draft && b.Kind != actProduce {
+		return api.BadRequest("draft applies to message.produce, not to " + b.Kind)
+	}
 	if b.Parts != nil {
 		if b.Kind != actMove && b.Kind != actUndo && b.Kind != actOffsetsReset && b.Kind != actOffsetsSkip {
 			return api.BadRequest("parts applies to a move of copies, to the undo of a job and to the reset and the jump of a group, not to " + b.Kind)
@@ -186,7 +189,12 @@ func (h *handlers) prepare(ctx context.Context, c *Cluster, b actionBody) (*prep
 	if b.Kind == actCancel {
 		b.readFrom = c.clk.Now().UnixMilli()
 	}
-	if readsTopology(b.Kind) {
+	switch {
+	case b.Draft:
+		if topo = c.coll.Latest().Topology; topo == nil {
+			return nil, api.Error(http.StatusServiceUnavailable, "no_reading", "no reading of this cluster yet")
+		}
+	case readsTopology(b.Kind):
 		if topo, err = c.src.Topology(ctx); err != nil {
 			return nil, api.Error(http.StatusBadGateway, "cluster_unreachable", err.Error())
 		}

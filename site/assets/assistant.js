@@ -1,26 +1,28 @@
 "use strict";
-/* Real exchange taken from the product demo, copied word for word (first 3 columns and first 3 rows of the table). */
+/* Real exchange taken from the product demo, copied word for word (three columns and three rows of its table). */
 const ASSISTANT={
  fr:{
+  by:"Qwen 4 35B A3B",
   question:"Quels consumer groups sont en retard, et pourquoi ?",
-  intro:"Cinq consumer groups de kafka-prod-par1 sont en retard et leur lag croît ; le plus critique est audit-archiver-consumer, à la limite de la rétention.",
-  head:["Consumer group","Lag","Cause"],
+  intro:"Cinq consumer groups de kafka-prod-par1 sont en retard : un est arrêté depuis 12 jours avec des messages déjà perdus, un lit 50 fois moins vite que la production (risque de perte sous la rétention de 7 jours), et trois lisent légèrement moins vite que les producteurs.",
+  head:["Consumer group", "Âge du plus ancien non lu", "Cause"],
   rows:[
-   ["audit-archiver-consumer","38 109 825","Lit 1,5 msg/s pour 115,3 produits sur audit.user-actions.v1 ; le plus ancien message non lu a 6 j 13 h pour une rétention de 7 j : risque de perte imminent"],
-   ["legacy-order-importer","1 838 272","Arrêté depuis le 29 nov. (aucun membre) et la rétention a déjà supprimé des messages non lus sur orders.created.v0-legacy"],
-   ["fraud-scoring-consumer","432 884","Lit 31 msg/s pour 53,6 produits sur payments.authorized.v1 ; lag croît depuis 3 h"]
+   ["legacy-order-importer", "12 j 22 h", "Arrêté (aucun membre depuis 12 j 13 h) ; 853 214 messages déjà supprimés par la rétention avant d'être lus"],
+   ["audit-archiver-consumer", "6 j 13 h", "Lit 1,5 msg/s pour 76,9 produits : ne rattrapera jamais ; marge de ~7 h avant la rétention (7 j)"],
+   ["fraud-scoring-consumer", "18 min", "Lit 34,5 msg/s pour 36,5 produits depuis 76 min"]
   ],
-  tools:["list_groups","diagnose_group","diagnose_group","diagnose_group","diagnose_group","diagnose_group"]
+  tools:["groups_board", "diagnose_group", "diagnose_group", "diagnose_group", "diagnose_group", "diagnose_group"]
  },
  en:{
+  by:"Qwen 4 35B A3B",
   question:"Which consumer groups are late, and why?",
-  intro:"Five of the nine groups on kafka-prod-par1 are late; the worst is audit-archiver-consumer, which is also at risk of losing messages.",
-  head:["Group","Lag","Why"],
+  intro:"Five of the 11 groups on kafka-prod-par1 are late (40.2 M messages waiting in all); two are losing messages to retention, three read slower than they are produced.",
+  head:["Group", "Oldest unread", "Why"],
   rows:[
-   ["audit-archiver-consumer","38.1 M, rising since Dec 5","Reads 1.5 msg/s against 115 produced on audit.user-actions.v1 — verdict retention: the oldest unread message is 6 d 13 h old for a 7 d retention, so messages will be lost soon"],
-   ["legacy-order-importer","1.84 M, growing","Stopped: no member since Nov 29 (last advance 12 d ago), and the retention already deleted messages before its position on orders.created.v0-legacy — those are gone"],
-   ["fraud-scoring-consumer","435 k, rising since 16:26","Reads 31 msg/s against 54 produced on payments.authorized.v1 — verdict slow"]
+   ["legacy-order-importer", "~12 d 22 h", "Stopped: no member since 14 Dec, and the retention already deleted 853 270 unread messages on orders.created.v0-legacy — those are gone"],
+   ["audit-archiver-consumer", "6 d 13 h", "Reads 1.5 msg/s against 76.8 produced; lag growing for 6 d 20 h; retention is 7 d, so little margin before more loss"],
+   ["fraud-scoring-consumer", "~18 min", "Reads 34.5 msg/s against 36.5 produced, lag growing since 18:55"]
   ],
-  tools:["list_groups","diagnose_group","diagnose_group","diagnose_group","diagnose_group","diagnose_group"]
+  tools:["groups_board", "diagnose_group", "diagnose_group", "diagnose_group", "diagnose_group", "diagnose_group"]
  }
 };

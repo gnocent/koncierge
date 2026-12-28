@@ -36,6 +36,8 @@ type Watcher struct {
 	jSince int64 // where the next reading of the journal starts
 	// queue holds the writes that failed: Step and Drop have changed the memory already, so they would never be produced again.
 	queue []seenWrite
+	// held are the brokers an operation followed at the last capture, by its id: those it leaves away are taken up.
+	held map[int32]int64
 	// write is the store's, replaced in tests.
 	write func(ctx context.Context, w seenWrite) error
 }
@@ -143,7 +145,7 @@ func (m *Watcher) Once(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	followed := map[int32]bool{}
+	followed := map[int32]int64{}
 	for _, op := range ops {
 		if !op.Active() {
 			continue
@@ -151,12 +153,15 @@ func (m *Watcher) Once(ctx context.Context) error {
 		var sc Scope
 		_ = json.Unmarshal(op.Scope, &sc)
 		for _, b := range sc.Brokers {
-			followed[b] = true
+			followed[b] = op.ID
 		}
 	}
-	skip := func(b int32) bool { return followed[b] }
+	skip := func(b int32) bool { return followed[b] != 0 }
 	for _, r := range m.w.Drop(skip) {
 		m.queue = append(m.queue, seenWrite{del: true, row: r})
+	}
+	if err := m.takeUp(ctx, in, followed); err != nil {
+		return err
 	}
 	interval := m.d.EveryOr()
 	x := SeenInput{In: in, Interval: interval, Skip: skip}
@@ -182,6 +187,39 @@ func (m *Watcher) Once(ctx context.Context) error {
 	}
 	m.last = in.Topology.At
 	return m.flush(ctx)
+}
+
+// takeUp opens the row of a broker still away that no operation follows any more, dated from the stop of its unit.
+func (m *Watcher) takeUp(ctx context.Context, in diag.Input, followed map[int32]int64) error {
+	gone := away(in)
+	for b, id := range m.held {
+		if followed[b] != 0 || !gone[b] {
+			continue
+		}
+		op, err := m.d.Store.Operation(ctx, m.d.Cluster, id)
+		if err != nil {
+			return err
+		}
+		units, err := m.d.Store.OperationUnits(ctx, id)
+		if err != nil {
+			return err
+		}
+		var sc Scope
+		_ = json.Unmarshal(op.Scope, &sc)
+		down := in.Topology.At
+		for _, d := range Units(in, op.Unit, sc.Brokers) {
+			i := slices.IndexFunc(units, func(u store.OperationUnit) bool { return u.Unit == d.ID })
+			if i >= 0 && units[i].Down > 0 && slices.Contains(d.Brokers, b) {
+				down = units[i].Down
+			}
+		}
+		r := store.SeenRestart{Cluster: m.d.Cluster, Broker: b, Down: down, State: SeenDown}
+		if m.w.Adopt(r) {
+			m.queue = append(m.queue, seenWrite{row: r})
+		}
+	}
+	m.held = followed
+	return nil
 }
 
 // outsideOperations leaves out the restarts of the journal that an operation, finished or not, holds.

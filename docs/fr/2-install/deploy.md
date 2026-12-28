@@ -57,3 +57,7 @@ et sinon les refuse toutes, la connexion comprise. Le cookie de session reçoit 
 (`X-Forwarded-Proto` n'est pas lu). Le frein sur les connexions compte par adresse de client, qui derrière un proxy est celle du proxy ; il garde 100 000 clés au plus en mémoire, les plus anciennes évincées (une première connexion n'est jamais refusée).
 
 Voir aussi : [sauvegarde et restauration](backup-restore.md), [disque plein](full-disk.md), [premier démarrage](first-run.md).
+
+## Version et mises à jour
+
+Votre version est dans le menu du compte, en bas : « À propos » la donne avec sa date, et mène à la liste des versions publiées sur GitHub (la plus récente en haut, avec ce qu'elle change). Koncierge ne vérifie rien lui-même : il n'appelle jamais GitHub.

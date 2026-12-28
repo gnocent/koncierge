@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { login } from './helpers';
-import { domain, screen, todo } from './frame-helpers';
+import { domain, screen, todo, wholeInColumn } from './frame-helpers';
 
 // v31, lot F2a: the operations declared on a cluster (cluster `maintenance`, scenario rolling, open to actions).
 test.describe('onglet', () => {
@@ -20,6 +20,16 @@ test.describe('onglet', () => {
 const HOUR = 3600_000;
 const now = () => Date.now();
 
+// The reading of « En cours » (`/operations/live`) for the states that the scenario does not reach: `fake` gives the list and the detail.
+async function firstFake(page: import('@playwright/test').Page, advice: Record<string, unknown>, extra: Record<string, unknown> = {}, stale = false) {
+  await fake(page, advice, extra);
+  await page.route('**/api/v1/clusters/maintenance/operations/live*', async (route) => {
+    const t0 = Date.now();
+    const operation = await page.evaluate(async () => (await (await fetch('/api/v1/clusters/maintenance/operations/91')).json()) as unknown);
+    await route.fulfill({ json: { at: stale ? t0 - 600_000 : t0, every_ms: 30_000, stale, operation, ended: 0 } });
+  });
+}
+
 test.describe('frise', () => {
   test('a job, an operation and a stretch outside Koncierge are bars of the frieze, each to its line', async ({ page }) => {
     await login(page);
@@ -36,25 +46,28 @@ test.describe('frise', () => {
       });
     });
     await page.goto('/c/maintenance/operations?block=history&win=24h');
-    await expect(page.getByTestId('operation-gantt')).toBeVisible();
-    const bar = page.getByTestId('operation-bar');
+    await expect(page.getByTestId('operation-frieze')).toBeVisible();
+    const bar = page.locator('[data-testid=lane-mark][data-id^="op:"]');
     await expect(bar).toHaveCount(1);
-    await expect(bar).toHaveAttribute('data-state', 'ended');
-    await expect(page.getByTestId('operation-job')).toHaveAttribute('href', /\/c\/maintenance\/moves.*job=3/);
-    await expect(page.getByTestId('operation-outside')).toContainText('64');
-    await bar.click();
+    // The bar says its state in words.
+    await expect(bar).toHaveAccessibleName(/finie|sans bilan/);
+    await expect(page.locator('[data-testid=lane-mark][data-id^="outside:"]')).toContainText('64');
+    // On the bar itself: the words written beside it leave a hole at the centre of the mark.
+    await page.locator('[data-testid=lane-mark][data-id="job:3"] path.body').click();
+    await expect(page.getByTestId('operations-past-detail').getByRole('link', { name: /Réassignations/ })).toHaveAttribute('href', /\/c\/maintenance\/moves.*job=3/);
+    await bar.locator('path.body').click();
     await expect(page).toHaveURL(/op=7/);
   });
 });
 
 test.describe('états : vide', () => {
-  test('without any operation the page says so, and the frieze still has its lines', async ({ page }) => {
+  test('without any operation the page says so, and no bar is drawn', async ({ page }) => {
     await login(page);
     await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: { operations: null, jobs: null, outside: null } }));
     await page.goto('/c/maintenance/operations?block=history');
     await expect(page.getByTestId('operations-empty')).toBeVisible();
-    await expect(page.getByTestId('operation-gantt')).toBeVisible();
-    await expect(page.getByTestId('operation-gantt-empty')).toBeVisible();
+    await expect(page.getByTestId('operations-empty')).toContainText('Aucune intervention');
+    await expect(page.getByTestId('lane-mark')).toHaveCount(0);
   });
 });
 
@@ -81,8 +94,8 @@ test.describe('déclarer', () => {
     await page.getByTestId('operation-submit').click();
     await expect(page).toHaveURL(/op=\d+/);
     await expect(page.getByTestId('operation-form')).toHaveCount(0);
-    await expect(page).toHaveURL(/block=declared/);
-    await expect(page.getByTestId('operations-block-declared')).toHaveAttribute('aria-current', 'page');
+    await expect(page).not.toHaveURL(/block=/);
+    await expect(page.getByTestId('operations-block-follow')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('operation-current')).toHaveAttribute('data-state', 'programmed');
     await expect(page.getByTestId('operation-current')).toContainText('Correctifs du système');
   });
@@ -162,35 +175,32 @@ test.describe('suivre', () => {
     const current = page.getByTestId('operation-current');
     await expect(current).toHaveAttribute('data-state', 'active');
     await todo(page);
-    const advice = page.getByTestId('operation-advice');
-    await expect(page.getByTestId('operation-unit')).toHaveCount(6);
-    // The machines stop on a script: the first stops 30 s after the start of the server.
-    await expect(advice).toHaveAttribute('data-kind', 'wait_isr', { timeout: 200_000 });
-    await expect(page.getByTestId('operation-advice-head')).toContainText('Attendez');
-    await expect(page.locator('[data-testid=operation-unit][data-touch=true]').first()).toBeVisible();
-    await expect(advice).toHaveAttribute('data-kind', 'go', { timeout: 200_000 });
-    await expect(page.getByTestId('operation-advice-head')).toContainText('Tu peux passer au suivant');
-    await expect(page.locator('[data-testid=operation-unit][data-next=true]').first()).toBeVisible();
+    const advice = page.getByTestId('operations-live-todo');
+    await expect(page.locator('[data-testid=operations-live-unit]:not([data-unit^="seen:"])')).toHaveCount(6);
+    // The machines stop on a script: the first stops 30 s after the start of the server. The advice names the unit waited for.
+    await expect(advice).toContainText(/Attendre : .+ n’a pas retrouvé tous ses réplicas/, { timeout: 200_000 });
+    await expect(advice.locator('b').first()).toBeVisible();
+    await expect(advice).toContainText(/Le suivant peut s’arrêter : \S+/, { timeout: 200_000 });
+    await expect(advice.locator('b').first()).toBeVisible();
   });
 });
 
 test.describe('états : injoignable, dépassement', () => {
   test('a cluster that is no longer read says that the advice is old', async ({ page }) => {
     await login(page);
-    await fake(page, { kind: 'stale', touch: ['kafka-a1'] });
+    await firstFake(page, { kind: 'stale', touch: ['kafka-a1'] }, {}, true);
     await page.goto('/c/maintenance/operations?op=91');
     await todo(page);
-    await expect(page.getByTestId('operation-advice')).toHaveAttribute('data-kind', 'stale');
-    await expect(page.getByTestId('operation-advice-head')).toContainText('Plus de capture');
+    await expect(page.getByTestId('operations-live-todo')).toContainText('plus de capture depuis');
+    await expect(page.getByTestId('operations-live-top')).toContainText('Mesure figée');
   });
 
   test('a unit stopped beyond what is declared is named (the alerts held for it are tested in Go, clusters/ops_alerts_test.go)', async ({ page }) => {
     await login(page);
-    await fake(page, { kind: 'over', touch: ['kafka-a1', 'kafka-a2'], beyond: ['kafka-a2'] }, { beyond: ['kafka-a2'] });
+    await firstFake(page, { kind: 'over', touch: ['kafka-a1', 'kafka-a2'], beyond: ['kafka-a2'] }, { beyond: ['kafka-a2'] });
     await page.goto('/c/maintenance/operations?op=91');
     await todo(page);
-    await expect(page.getByTestId('operation-advice')).toHaveAttribute('data-kind', 'over');
-    await expect(page.getByTestId('operation-beyond')).toContainText('kafka-a2');
+    await expect(page.getByTestId('operations-live-todo')).toContainText(/plus d’arrêts que prévu à la fois \([^)]*kafka-a2[^)]*\)/);
   });
 });
 
@@ -206,9 +216,9 @@ const unitsOf = (state: string) => [
 test.describe('contrôle', () => {
   test('a unit checked says each point face to its state before, in words', async ({ page }) => {
     await login(page);
-    await fake(page, { kind: 'go', go: ['kafka-a2'] }, { units: unitsOf('worse') });
+    await firstFake(page, { kind: 'go', go: ['kafka-a2'] }, { units: unitsOf('worse') });
     await page.goto('/c/maintenance/operations?op=91');
-    await page.locator('[data-testid=operation-unit][data-unit=kafka-a1]').click();
+    await page.locator('[data-testid=operations-live-unit][data-unit=kafka-a1]').click();
     const check = page.getByTestId('operation-check');
     await expect(check).toBeVisible();
     await expect(check.locator('[data-point=isr]')).toContainText('comme avant');
@@ -234,18 +244,29 @@ test.describe('fin', () => {
     }
     await expect(page.getByTestId('operation-current')).toHaveAttribute('data-state', 'active');
     // A unit that nobody stopped yet is said done by a person.
-    await page.locator('[data-testid=operation-unit][data-unit=kafka-c2]').click();
+    await page.locator('[data-testid=operations-live-unit][data-unit=kafka-c2]').click();
     await page.getByTestId('operation-unit-mark').click();
-    await expect(page.locator('[data-testid=operation-unit][data-unit=kafka-c2]')).toHaveAttribute('data-state', 'marked', { timeout: 20_000 });
+    await expect(page.locator('[data-testid=operation-unit-panel][data-unit=kafka-c2]')).toHaveAttribute('data-state', 'marked', { timeout: 20_000 });
     await page.getByTestId('operation-end').click();
-    await expect(page.getByTestId('operation-end-ask')).toBeVisible();
+    await wholeInColumn(page.getByTestId('operation-end-ask'));
     await page.getByTestId('operation-end-no').click();
     await expect(page.getByTestId('operation-end-ask')).toHaveCount(0);
+    const id = await page.getByTestId('operation-current').getAttribute('data-operation');
     await page.getByTestId('operation-end').click();
     await page.getByTestId('operation-end-yes').click();
-    await expect(page.getByTestId('operation-current')).toHaveAttribute('data-state', 'ended', { timeout: 20_000 });
+    // It leaves « En cours », and is read in the history.
+    await expect(page.locator(`[data-testid=operation-current][data-operation="${id}"]`)).toHaveCount(0, { timeout: 20_000 });
+    await page.goto(`/c/maintenance/operations?op=${id}`);
+    await expect(page).toHaveURL(/block=history/);
+    await expect(page.locator(`[data-testid=operations-past-detail][data-id="op:${id}"]`)).toContainText(/terminée par/i);
     await expect(page.getByTestId('operation-end')).toHaveCount(0);
   });
+
+  // Second half: In progress reads the one route of the live work, History reads the list; a fake answers both.
+  async function secondCancelled(page: import('@playwright/test').Page, id: number) {
+    await expect(page).toHaveURL(/block=history/, { timeout: 20_000 });
+    await expect.poll(() => page.evaluate(async (i) => (await (await fetch(`/api/v1/clusters/maintenance/operations/${i}`)).json()) as { state: string; operation: { ended_by?: string; started?: number } }, id)).toMatchObject({ state: 'ended', operation: { ended_by: 'cancelled' } });
+  }
 
   test('a programmed operation is cancelled with a click, and it does not start', async ({ page }) => {
     await login(page);
@@ -253,10 +274,18 @@ test.describe('fin', () => {
     const listed = await page.evaluate(async () => (await (await fetch('/api/v1/clusters/maintenance/operations?from=0')).json()) as { operations: { id: number; state: string }[] | null });
     const programmed = listed.operations?.find((o) => o.state === 'programmed');
     expect(programmed).toBeTruthy();
+    // With another one in progress, the cancelled one is not the one in front: it has to be read again after the gesture.
+    if (!listed.operations?.some((o) => o.state === 'active')) {
+      await page.goto('/c/maintenance/operations?declare=1&kind=system_patches&unit=machine&hours=1');
+      await page.getByTestId('operation-submit').click();
+      await expect(page.getByTestId('operation-current')).toHaveAttribute('data-state', 'active');
+    }
     await page.goto(`/c/maintenance/operations?op=${programmed?.id}`);
     await page.getByTestId('operation-cancel').click();
     await page.getByTestId('operation-cancel-yes').click();
-    await expect(page.getByTestId('operation-current')).toHaveAttribute('data-state', 'ended', { timeout: 20_000 });
+    await secondCancelled(page, programmed!.id);
+    const state = await page.evaluate(async (i) => (await (await fetch(`/api/v1/clusters/maintenance/operations/${i}`)).json()) as { operation: { started?: number } }, programmed!.id);
+    expect(state.operation.started ?? 0).toBe(0);
     await expect(page.getByTestId('operation-cancel')).toHaveCount(0);
   });
 });
@@ -276,15 +305,40 @@ test.describe('attendue', () => {
   });
 });
 
+const secondFake = async (page: import('@playwright/test').Page, advice: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+  const t0 = Date.now();
+  const op = { id: 91, cluster: 'maintenance', kind: 'system_patches', scope: { brokers: [1, 2, 3, 4] }, unit: 'machine', parallel: 1, start: t0 - HOUR, end: t0 + 3 * HOUR, started: t0 - HOUR, author: 'admin', created: t0 - HOUR, state: 'active', units: { down: 1, pending: 1 } };
+  const detail = {
+    operation: op,
+    state: 'active',
+    defs: [
+      { id: 'kafka-a1', kind: 'machine', brokers: [1, 2], rack: 'dc-a', machine: 'kafka-a1' },
+      { id: 'kafka-a2', kind: 'machine', brokers: [3, 4], rack: 'dc-a', machine: 'kafka-a2' },
+    ],
+    units: [
+      { operation: 91, unit: 'kafka-a1', state: 'down', down: t0 - 60_000 },
+      { operation: 91, unit: 'kafka-a2', state: 'pending' },
+    ],
+    advice,
+    ...extra,
+  };
+  await page.route('**/api/v1/clusters/maintenance/operations/live', (route) => route.fulfill({ json: { at: Date.now(), every_ms: 30_000, operation: detail, ended: 0 } }));
+  await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: { operations: [op], jobs: null, outside: null } }));
+  await page.route('**/api/v1/clusters/maintenance/operations/91', (route) => route.fulfill({ json: detail }));
+};
+const secondUnit = (page: import('@playwright/test').Page, unit: string) => page.locator(`[data-testid=operations-live-unit][data-unit=${unit}]`);
+
 test.describe('états : lecteur', () => {
   test('a reader follows an operation without a command to end it, to mark a unit or to cancel', async ({ page }) => {
     await login(page, 'lecteur');
-    await fake(page, { kind: 'wait_isr', touch: ['kafka-a1'], out_of_isr: 6 }, { units: unitsOf('catching_up') });
+    await secondFake(page, { kind: 'wait_isr', touch: ['kafka-a1'], out_of_isr: 6 }, { units: unitsOf('catching_up') });
     await page.goto('/c/maintenance/operations?op=91');
     await todo(page);
-    await expect(page.getByTestId('operation-advice')).toBeVisible();
+    await expect(page.getByTestId('operations-live-todo')).toContainText('kafka-a1');
+    await expect(page.getByTestId('operation-current')).toHaveAttribute('data-state', 'active');
     await expect(page.getByTestId('operation-end')).toHaveCount(0);
-    await page.locator('[data-testid=operation-unit][data-unit=kafka-a1]').click();
+    await expect(page.getByTestId('operation-cancel')).toHaveCount(0);
+    await secondUnit(page, 'kafka-a1').click();
     await expect(page.getByTestId('operation-unit-panel')).toBeVisible();
     await expect(page.getByTestId('operation-unit-mark')).toHaveCount(0);
   });
@@ -309,6 +363,7 @@ test.describe('bilan', () => {
     const ended = listed.operations?.find((o) => o.state === 'ended' && o.reported);
     expect(ended).toBeTruthy();
     await page.goto(`/c/maintenance/operations?op=${ended?.id}`);
+    await page.getByTestId('operations-past-full').click();
     await expect(page.getByTestId('operation-report')).toBeVisible();
     await expect(page.getByTestId('operation-figures')).toContainText('Durée');
     await expect(page.getByTestId('operation-final').locator('li')).toHaveCount(4);
@@ -327,6 +382,7 @@ test.describe('bilan', () => {
       silenced: [{ id: 7, alert: 'broker_mute:3', kind: 'broker_mute', subject: '3', from: t0 - 2 * HOUR }],
     });
     await page.goto('/c/maintenance/operations?op=92');
+    await page.getByTestId('operations-past-full').click();
     await expect(page.getByTestId('operation-forgotten')).toContainText('kafka-c2');
     await expect(page.locator('li[data-risk=loss_sent]')).toContainText('Alerte de perte envoyée');
     await expect(page.getByTestId('operation-alerts-sent')).toHaveAttribute('data-count', '1');
@@ -354,12 +410,16 @@ test.describe('bilan, suites', () => {
       not_preferred: 8,
     });
     await page.goto('/c/maintenance/operations?op=92');
+    await page.getByTestId('operations-past-full').click();
     await expect(page.getByTestId('operation-sequence')).toBeVisible();
     await expect(page.getByTestId('operation-risk-bar')).toHaveAttribute('data-risk', 'under_min_isr');
     await expect(page.locator('[data-testid=operation-leaders] li')).toHaveCount(2);
     await expect(page.getByTestId('operation-not-preferred')).toContainText('8 partitions');
     await page.getByTestId('operation-elect').click();
     await expect(page.getByTestId('operation-launch-elect')).toHaveAttribute('aria-pressed', 'true');
+    // Its form heads the page, above the drawing of the operations.
+    const [form, drawing] = await Promise.all([page.getByTestId('action-panel').boundingBox(), page.getByTestId('operations-past-line').boundingBox()]);
+    expect(form!.y + form!.height).toBeLessThanOrEqual(drawing!.y);
     await page.getByTestId('operation-redo').click();
     await expect(page).toHaveURL(/declare=1/);
     await expect(page.getByTestId('operation-kind-system_patches')).toHaveAttribute('aria-pressed', 'true');
@@ -374,6 +434,7 @@ test.describe('états : cluster fermé', () => {
     const t0 = Date.now();
     await fakeEnded(page, { sequence: SEQ(t0), leaders_before: { '1': 8 }, leaders_after: { '1': 8 } }, 'demo');
     await page.goto('/c/demo/operations?op=92');
+    await page.getByTestId('operations-past-full').click();
     await expect(page.getByTestId('operation-report')).toBeVisible();
     await expect(page.getByTestId('operation-elect')).toBeDisabled();
     await expect(page.getByTestId('operation-elect-closed')).toBeVisible();
@@ -386,13 +447,15 @@ test.describe('états : cluster fermé', () => {
 test.describe('prêt ? : à une date', () => {
   test('the unit of an operation read at a date has no question', async ({ page }) => {
     await login(page);
-    await fake(page, { kind: 'wait_isr', touch: ['kafka-a1'], out_of_isr: 6 });
+    await secondFake(page, { kind: 'wait_isr', touch: ['kafka-a1'], out_of_isr: 6 });
     await page.goto('/c/maintenance/operations?op=91');
-    await page.locator('[data-testid=operation-unit][data-unit=kafka-a1]').click();
+    await secondUnit(page, 'kafka-a1').click();
     await expect(page.getByTestId('operation-unit-ready')).toBeVisible();
     await page.goto(`/c/maintenance/operations?op=91&at=${Date.now() - 600_000}`);
-    await page.locator('[data-testid=operation-unit][data-unit=kafka-a1]').click();
-    await expect(page.getByTestId('operation-unit-panel')).toBeVisible();
+    // In progress is read at the present only: no unit, so no question about one.
+    await expect(page.getByTestId('operations-live-past')).toBeVisible();
+    await expect(page.getByTestId('operations-live-unit')).toHaveCount(0);
+    await expect(page.getByTestId('operation-unit-panel')).toHaveCount(0);
     await expect(page.getByTestId('operation-unit-ready')).toHaveCount(0);
   });
 });
@@ -401,19 +464,23 @@ test.describe('prêt ? : à une date', () => {
 test.describe('prêt ? : l’unité choisie', () => {
   test('another unit of the card asks its own question', async ({ page }) => {
     await login(page);
-    await fake(page, { kind: 'wait_isr', touch: ['kafka-a1'], out_of_isr: 6 });
+    await secondFake(page, { kind: 'wait_isr', touch: ['kafka-a1'], out_of_isr: 6 });
     const asked: string[] = [];
     page.on('request', (req) => {
       const m = /restart-ready\?machine=([^&]+)/.exec(req.url());
       if (m) asked.push(decodeURIComponent(m[1]!));
     });
     await page.goto('/c/maintenance/operations?op=91');
-    await page.locator('[data-testid=operation-unit][data-unit=kafka-a1]').click();
+    await secondUnit(page, 'kafka-a1').click();
     await page.getByTestId('operation-unit-ready').click();
     await expect.poll(() => asked).toContain('kafka-a1');
-    await page.locator('[data-testid=operation-unit][data-unit=kafka-a2]').click();
+    await secondUnit(page, 'kafka-a2').click();
     await expect(page.getByTestId('operation-unit-panel')).toHaveAttribute('data-unit', 'kafka-a2');
+    // The answer of the unit left is not shown under this one: its question is asked from here.
+    await expect(page.getByTestId('restart-ready')).toHaveCount(0);
+    await page.getByTestId('operation-unit-ready').click();
     await expect.poll(() => asked).toContain('kafka-a2');
+    await expect(page.getByTestId('restart-ready')).toHaveCount(1);
   });
 });
 

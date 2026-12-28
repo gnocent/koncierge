@@ -6,12 +6,22 @@
   // a row what it fetched for the visible lines (`series`, `pads`); without it the cell is the figure and its drawing where it has one.
   import { bytes, bytesFit, num } from '../../lib/format';
   import { rateWords } from '../../lib/flow';
+  import { andBytes } from '../../lib/volume';
   import { t, tn } from '../../lib/i18n';
   import { bubbleFill, listFill } from '../../lib/retentionEffective';
   import { tip } from '../../lib/tip';
   import type { TopicRow } from '../../lib/api';
   import SparkPair from '../SparkPair.svelte';
-  import type { TileLevel, TileSeries } from './TopicTile.svelte';
+  import type { Niveau } from '../../lib/frame.svelte';
+
+  export type TileLevel = Niveau;
+  /** The series of the curve of a tile: what is produced (dashed) and what is read (solid), cells of the `grid` route. */
+  export interface TileSeries {
+    from: number;
+    step: number;
+    intake: (number | null)[];
+    read: (number | null)[];
+  }
 
   /** A row of the table, with what the page fetched for it. */
   export type CellRow = TopicRow & {
@@ -68,8 +78,8 @@
 <!-- What is produced: the words and, where the page has the series, the curve of produced against read. -->
 {#snippet producedCell(r: CellRow)}
   {#if r.rate === undefined}—{:else}
-    <span class="cell" data-testid="topic-cell-produced" use:tip={rateWords(r.rate)}>
-      {#if r.series}<SparkPair read={r.series.read} intake={r.series.intake} from={r.series.from} step={r.series.step} w={64} h={16} testid="topic-cell-spark" />{/if}
+    <span class="cell" data-testid="topic-cell-produced" use:tip={r.series ? '' : andBytes(rateWords(r.rate), r.rate, r.mean_size)}>
+      {#if r.series}<SparkPair read={r.series.read} intake={r.series.intake} from={r.series.from} step={r.series.step} w={64} h={16} testid="topic-cell-spark" fmt={rateWords} msgBytes={r.mean_size} name={r.name} />{/if}
       <span>{rateWords(r.rate)}</span>
     </span>
   {/if}

@@ -1,9 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
+import { openCompare, pickAtFoot } from './foot-helpers';
 
 // The marks of the curves of a topic (v33, lot D4a). The cluster `chronique` (see serve.sh, the seed `-chronicle`) holds, in the history of
 // payments.orders, a change of its retention with the gesture of alice that made it, and a change declared by a person; a curve carries
 // nothing unless the address asks for it (`marks=self` or `marks=near`), and then every curve of the page carries the same marks.
+// The curves of a topic are the view Courbes of its Historique.
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -21,6 +23,12 @@ function chronicleCalls(page: Page): URL[] {
   return calls;
 }
 
+/**
+ * Those of them that are read for the marks of the curves: their window ends on a whole minute. The Historique of the topic reads the
+ * chronicle for its own drawing too, over its own period, whatever `marks` says.
+ */
+const forMarks = (calls: URL[]) => calls.filter((u) => Number(u.searchParams.get('to')) % 60_000 === 0);
+
 /** The two curves of the topic have their readings (the replay of the cluster gives them a few minutes of them). */
 async function drawn(page: Page) {
   for (const kind of ['topic_end', 'topic_bytes']) {
@@ -34,28 +42,31 @@ test('a curve opens on the object and its neighbours (the choice validated for v
   const calls = chronicleCalls(page);
   await page.goto(TOPIC);
   await drawn(page);
-  await expect(page.getByTestId('marks-near')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('marks-none')).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(() => calls.length).toBeGreaterThan(0);
-  expect(calls[0].searchParams.get('near')).toBe('near');
+  await openCompare(page);
+  await expect(page.getByTestId('foot-marks-near')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('foot-marks-none')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => forMarks(calls).length).toBeGreaterThan(0);
+  expect(forMarks(calls)[0].searchParams.get('near')).toBe('near');
 });
 
-test('none is chosen and kept: nothing is drawn and the chronicle is not read', async ({ page }) => {
+test('none is chosen and kept: nothing is drawn and the chronicle is not read for the curves', async ({ page }) => {
   const calls = chronicleCalls(page);
   await page.goto(`${TOPIC}&marks=none`);
   await drawn(page);
-  await expect(page.getByTestId('marks-none')).toHaveAttribute('aria-pressed', 'true');
+  await openCompare(page);
+  await expect(page.getByTestId('foot-marks-none')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('curve-mark')).toHaveCount(0);
-  expect(calls).toHaveLength(0);
+  expect(forMarks(calls)).toHaveLength(0);
 });
 
 test('this object: its change, its gesture and its declared change are drawn solid on every curve of the page, and the choice is in the address', async ({ page }) => {
   const calls = chronicleCalls(page);
   await page.goto(TOPIC);
   await drawn(page);
-  await page.getByTestId('marks-self').click();
+  await openCompare(page);
+  await page.getByTestId('foot-marks-self').click();
   await expect(page).toHaveURL(/marks=self/);
-  await expect(page.getByTestId('marks-self')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('foot-marks-self')).toHaveAttribute('aria-pressed', 'true');
   for (const id of ['curve-topic_end', 'curve-topic_bytes']) {
     const curve = page.getByTestId(id);
     await expect(curve.locator('[data-testid="curve-mark"][data-kind="change"]')).not.toHaveCount(0);
@@ -64,17 +75,18 @@ test('this object: its change, its gesture and its declared change are drawn sol
     await expect(curve.getByTestId('curve-mark-icon').first()).toBeVisible();
   }
   // The gesture that made the change is on the same line as the change (one mark): the answer says whose it is.
-  const answer = await (await page.request.get(`/api/v1/clusters/chronique/chronicle?${calls.at(-1)!.searchParams}`)).json();
+  const answer = await (await page.request.get(`/api/v1/clusters/chronique/chronicle?${forMarks(calls).at(-1)!.searchParams}`)).json();
   const change = answer.items.find((it: { source: string; type: string }) => it.source === 'event' && it.type === 'topic_config_changed');
   expect(change.gesture_id).toBeGreaterThan(0);
   expect(change.actor).toBe('alice');
-  expect(calls.at(-1)!.searchParams.get('near')).toBe('self');
-  expect(calls.at(-1)!.searchParams.get('name')).toBe('payments.orders');
+  expect(forMarks(calls).at(-1)!.searchParams.get('near')).toBe('self');
+  expect(forMarks(calls).at(-1)!.searchParams.get('name')).toBe('payments.orders');
   // A page loaded on the address shows the same, and going back to none takes the marks off and puts `none` in the address (the default is the neighbours).
   await page.reload();
-  await expect(page.getByTestId('marks-self')).toHaveAttribute('aria-pressed', 'true');
+  await openCompare(page);
+  await expect(page.getByTestId('foot-marks-self')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('curve-topic_end').getByTestId('curve-mark').first()).toBeVisible();
-  await page.getByTestId('marks-none').click();
+  await page.getByTestId('foot-marks-none').click();
   await expect(page).toHaveURL(/marks=none/);
   await expect(page.getByTestId('curve-mark')).toHaveCount(0);
 });
@@ -85,15 +97,16 @@ test('and its neighbours: the same marks at least, read with near=near', async (
   const mine = page.getByTestId('curve-topic_end').getByTestId('curve-mark');
   await expect(mine.first()).toBeVisible();
   const own = await mine.count();
-  await page.getByTestId('marks-near').click();
+  await openCompare(page);
+  await page.getByTestId('foot-marks-near').click();
   await expect(page).toHaveURL(/marks=near/);
-  await expect.poll(() => calls.at(-1)?.searchParams.get('near')).toBe('near');
+  await expect.poll(() => forMarks(calls).at(-1)?.searchParams.get('near')).toBe('near');
   await expect.poll(() => mine.count()).toBeGreaterThanOrEqual(own);
 });
 
 test('over seven and fifteen days the window of the chronicle is the one of the band, and the server answers it', async ({ page }) => {
   for (const [win, days] of [['7d', 7], ['15d', 15]] as const) {
-    const answered = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/chronicle'));
+    const answered = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/chronicle') && forMarks([new URL(r.url())]).length === 1);
     await page.goto(`/c/chronique/t/payments.orders?tab=curves&win=${win}&marks=self`);
     const r = await answered;
     expect(r.status()).toBe(200);
@@ -189,14 +202,33 @@ test('a window that ends now is pending: it is said next to the empty state, nev
   await expect(page.getByTestId('marks-pending')).toBeVisible();
 });
 
-// The curves of a group, a crossing, a broker and a connector carry the same marks as the ones of a topic: the page reads the chronicle of
+// The curves of a broker and of a source connector carry the same marks as the ones of a topic: the page reads the chronicle of
 // its own object (`kind`, `name`), and the answer of the server is completed with one change of this object, dated from the window that it was asked.
 const OTHERS: [string, string, string, string, string, string][] = [
-  ['group', `/c/kafka4-replay/g/clickstream-agg?view=history&win=1h`, 'group_total', 'group', 'clickstream-agg', 'kafka4-replay'],
-  ['crossing', `/c/kafka4-replay/g/clickstream-agg/t/clickstream?view=history&win=1h`, 'group_lag', 'group', 'clickstream-agg', 'kafka4-replay'],
-  ['broker', `/c/jbod/b/2?tab=health&win=1h`, 'broker_leaders', 'broker', '2', 'jbod'],
-  ['connector', `/c/histoire/connect/main/warehouse-sink?view=history&win=1h`, 'group_total', 'connector', 'main/warehouse-sink', 'histoire'],
+  ['broker', `/c/jbod/b/2?tab=health&view=curves&win=1h`, 'broker_leaders', 'broker', '2', 'jbod'],
+  // A source writes into topics and has their rate as its curve; a sink has none, its lag is in the drawing of its Activity.
+  ['connector', `/c/histoire/connect/main/orders-source?win=1h`, 'topic_end', 'connector', 'main/orders-source', 'histoire'],
 ];
+test('group: the History tab asks the chronicle of the consumer group, and draws its change', async ({ page }) => {
+  const calls = chronicleCalls(page);
+  await page.route('**/chronicle?*', async (route) => {
+    const r = await route.fetch();
+    const a = await r.json();
+    const to = Number(new URL(route.request().url()).searchParams.get('to'));
+    a.items = [{ source: 'event', type: 'topic_config_changed', ts: to - 600_000, ts_lo: 0, count: 1, ref: 7001, relation: 'self', object: { kind: 'group', name: 'clickstream-agg' }, details: { key: 'retention.ms', old: '1', new: '2' } }];
+    await route.fulfill({ response: r, json: a });
+  });
+  await page.goto('/c/kafka4-replay/g/clickstream-agg?view=activity&win=1h');
+  const marks = page.getByTestId('history-rung');
+  await expect(marks).toHaveCount(1, { timeout: 60_000 });
+  expect(calls.at(-1)!.searchParams.get('kind')).toBe('group');
+  expect(calls.at(-1)!.searchParams.get('name')).toBe('clickstream-agg');
+  // « Montrer » takes them away.
+  await page.getByTestId('filter-drawer-open').click();
+  await page.getByTestId('group-history-show-done').click();
+  await expect(marks).toHaveCount(0);
+});
+
 for (const [label, url, curveKind, kind, name] of OTHERS) {
   test(`${label}: the curves ask the chronicle of their object, and draw its change`, async ({ page }) => {
     const calls = chronicleCalls(page);
@@ -207,20 +239,22 @@ for (const [label, url, curveKind, kind, name] of OTHERS) {
       a.items = [{ source: 'event', type: kind === 'broker' ? 'broker_lost' : 'topic_config_changed', ts: to - 600_000, ts_lo: 0, count: 1, ref: 7001, object: { kind, name }, details: { key: 'retention.ms', old: '1', new: '2' } }];
       await route.fulfill({ response: r, json: a });
     });
-    // The marks of a broker are chosen in its Activité pane and drawn on the curves of its Santé pane.
-    await page.goto(`${kind === 'broker' ? url.replace('tab=health', 'tab=activity') : url}&marks=self`);
-    await expect(page.getByTestId('marks-pick')).toBeVisible();
-    await expect(page.getByTestId('marks-self')).toHaveAttribute('aria-pressed', 'true');
-    if (kind === 'broker') await page.goto(`${url}&marks=self`);
+    await page.goto(`${url}&marks=self`);
+    await openCompare(page);
+    await expect(page.getByTestId('foot-marks-self')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId(`curve-${curveKind}`).getByTestId('curve-mark').first()).toBeVisible({ timeout: 60_000 });
-    expect(calls.at(-1)!.searchParams.get('kind')).toBe(kind);
-    expect(calls.at(-1)!.searchParams.get('name')).toBe(name);
+    expect(forMarks(calls).at(-1)!.searchParams.get('kind')).toBe(kind);
+    expect(forMarks(calls).at(-1)!.searchParams.get('name')).toBe(name);
+    await pickAtFoot(page, 'foot-marks-none');
     if (kind === 'broker') {
-      // The choice is made in Activité and the pane of the curves keeps it.
-      await page.goto(`${url.replace('tab=health', 'tab=activity')}&marks=self`);
-      await page.getByTestId('marks-none').click();
+      // The choice is kept from a pane of the broker to the other.
+      await page.getByTestId('broker-tab-activity').click();
       await page.getByTestId('broker-tab-health').click();
-    } else await page.getByTestId('marks-none').click();
+      await expect(page).toHaveURL(/marks=none/);
+      await page.locator('a[href*="view=curves"]').first().click();
+      await expect(page.getByTestId(`curve-${curveKind}`)).toBeVisible();
+      await expect(page).toHaveURL(/marks=none/);
+    }
     await expect(page.getByTestId('curve-mark')).toHaveCount(0);
   });
 }

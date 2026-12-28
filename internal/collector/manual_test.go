@@ -132,6 +132,37 @@ func TestAManualGroupWhoseCommitsMoveIsActive(t *testing.T) {
 	}
 }
 
+// The light judgement, which the count of the stopped groups reads, says of each manual group what the whole of Live says.
+func TestTheLightJudgementOfAManualGroupIsTheOneOfLive(t *testing.T) {
+	m := newManualRig(t, nil)
+	var seen []string
+	same := func() {
+		t.Helper()
+		whole, light := m.coll.Live().Manual, m.coll.ManualActivity()
+		if len(whole) != 1 || len(light) != 1 {
+			t.Fatalf("judged by Live %v, by the light judgement %v, want assign-app alone", whole, light)
+		}
+		w, l := whole["assign-app"], light["assign-app"]
+		if w.State != l.State || w.Source != l.Source || w.LastAdvance != l.LastAdvance || w.Window != l.Window || w.BeyondEnd != l.BeyondEnd {
+			t.Fatalf("Live says %+v, the light judgement %+v", w, l)
+		}
+		if len(seen) == 0 || seen[len(seen)-1] != l.State {
+			seen = append(seen, l.State)
+		}
+	}
+	for i := range 4 {
+		m.step(int64(100+10*i), 15*time.Second)
+		same()
+	}
+	for range 4 * 30 { // stopped for half an hour
+		m.step(130, 15*time.Second)
+	}
+	same()
+	if want := []string{diag.ActivityUnknown, diag.ActivityActive, diag.ActivityInactive}; !slices.Equal(seen, want) {
+		t.Fatalf("the states compared are %v, want %v", seen, want)
+	}
+}
+
 // A reset moves the position once: it is no activity, however long after.
 func TestAResetIsNoActivity(t *testing.T) {
 	m := newManualRig(t, nil)

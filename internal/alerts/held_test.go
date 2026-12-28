@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -104,5 +105,27 @@ func TestChannelThatDidNotHearTheRootIsServed(t *testing.T) {
 	r.tick(fenced, l)
 	if got := r.phases(); got != "growing_lag:start" {
 		t.Errorf("messages: %s", got)
+	}
+}
+
+// What a rule or a problem tells: the channels that hear its severity, a warning when there is none yet, and
+// those of the teams that own an object of it.
+func TestTells(t *testing.T) {
+	r := newRig(t)
+	e := r.e
+	e.SetNotify(config.AlertNotify{Channels: []config.NotifyChannel{{Channel: ChannelWebhook, MinSeverity: diag.Severe}}})
+	if got := e.Tells(diag.KindGrowingLag, "", nil, nil); len(got) != 0 {
+		t.Errorf("a warning under the least severity: %v", got)
+	}
+	if got := e.Tells(diag.KindGrowingLag, diag.Severe, nil, nil); !slices.Equal(got, []string{ChannelWebhook}) {
+		t.Errorf("severe: %v", got)
+	}
+	e.SetTeams([]config.Team{{Name: "web", Groups: []string{"^web"}, Webhook: config.AlertWebhook{URL: "http://web.invalid/hook"}}})
+	want := []string{"team:web:webhook"}
+	if got := e.Tells(diag.KindGrowingLag, "", []string{"web-pages"}, nil); !slices.Equal(got, want) {
+		t.Errorf("the team of an object: %v", got)
+	}
+	if got := e.Tells(diag.KindRuleCrossed, "", []string{"web-pages"}, []string{"web"}); !slices.Equal(got, want) {
+		t.Errorf("the teams of the diagnosis: %v", got)
 	}
 }

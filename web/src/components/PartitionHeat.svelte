@@ -5,8 +5,9 @@
   import { untrack } from 'svelte';
   import { api, type Grid } from '../lib/api';
   import { rateWords } from '../lib/flow';
+  import { andBytes } from '../lib/volume';
   import { duration, num } from '../lib/format';
-  import { cruiseScale, hourWhen, lastValue, median, spanWords } from '../lib/heat';
+  import { cruiseScale, hourWhen, median, spanWords } from '../lib/heat';
   import { t, tn } from '../lib/i18n';
   import { periodColumns } from '../lib/period';
   import { Poll } from '../lib/poll.svelte';
@@ -22,7 +23,10 @@
     at,
     win,
     href,
+    size,
   }: {
+    /** The mean size of the messages of the topic: the bytes are said beside each rate. */
+    size?: number;
     cluster: string;
     /** The partitions of this topic, or ... */
     topic?: string;
@@ -67,7 +71,7 @@
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
   };
   const parts = $derived(
-    (grid?.rows ?? []).map((r) => ({ n: Number(r.key.slice(r.key.lastIndexOf('/') + 1)), topic: r.key.slice(0, r.key.lastIndexOf('/')), key: r.key, cells: r.cells })),
+    (grid?.rows ?? []).map((r) => ({ n: Number(r.key.slice(r.key.lastIndexOf('/') + 1)), topic: r.key.slice(0, r.key.lastIndexOf('/')), key: r.key, cells: r.cells, now: r.now ?? null })),
   );
   // Up to 48 rows, by number; beyond, the 48 busiest, the busiest first. Keys named: in the order given, none folded.
   const drawn = $derived(
@@ -97,25 +101,30 @@
   // The median of each row, which the bubble of a cell compares the cell with.
   const medians = $derived(new Map<string, number>([...drawn.map((p) => [`p${keys ? p.key : p.n}`, median(p.cells)] as const), ['rest', median(folded ?? [])]]));
 
-  const rowOf = (key: string, label: string, title: string, aria: string, cells: (number | null)[], extra: Partial<HeatRow> = {}): HeatRow => {
+  // The greatest present figure of the folded rows, as their cells are the greatest of each column.
+  const foldedNow = $derived.by(() => {
+    const v = rest.map((p) => p.now).filter((x): x is number => x !== null);
+    return v.length ? Math.max(...v) : null;
+  });
+
+  const rowOf = (key: string, label: string, title: string, aria: string, cells: (number | null)[], now: number | null, extra: Partial<HeatRow> = {}): HeatRow => {
     const measured = cells.some((v) => v !== null);
-    const v = lastValue(cells);
-    return { key, label, title, aria, cells: measured ? cells : null, na: measured ? undefined : t('heat.noData'), value: v === undefined ? undefined : rateWords(v), scale: measured ? rowScale(cells) : undefined, ...extra };
+    return { key, label, title, aria, cells: measured ? cells : null, now, na: measured ? undefined : t('heat.noData'), value: now === null ? undefined : andBytes(rateWords(now), now, size), scale: measured ? rowScale(cells) : undefined, ...extra };
   };
   const blocks = $derived.by<HeatBlock[]>(() => {
     if (!grid || !parts.length) return [];
     const list = drawn.map((p) => {
       const named = keys ? t('inside.keyLabel', { topic: p.topic, p: p.n }) : '';
-      return rowOf(`p${keys ? p.key : p.n}`, keys ? named : t('pheat.partLabel', { p: p.n }), keys ? named : t('pheat.part', { p: p.n }), keys ? named : t('pheat.row', { p: p.n }), p.cells, { href: href(p.n, p.topic) });
+      return rowOf(`p${keys ? p.key : p.n}`, keys ? named : t('pheat.partLabel', { p: p.n }), keys ? named : t('pheat.part', { p: p.n }), keys ? named : t('pheat.row', { p: p.n }), p.cells, p.now, { href: href(p.n, p.topic) });
     });
-    if (folded) list.push(rowOf('rest', tn('pheat.others', rest.length), t('pheat.fold', { n: num(rest.length) }), t('pheat.fold', { n: num(rest.length) }), folded, { fold: true }));
+    if (folded) list.push(rowOf('rest', tn('pheat.others', rest.length), t('pheat.fold', { n: num(rest.length) }), t('pheat.fold', { n: num(rest.length) }), folded, foldedNow, { fold: true }));
     return [{ key: 'all', rows: list }];
   });
 
   function describe(row: HeatRow, i: number, v: number): Said {
     const med = medians.get(row.key) ?? 0;
     const gap = med > 0 ? `${v >= med ? '+' : '−'}${num(Math.round((Math.abs(v - med) / med) * 100))} %` : '';
-    return { title: row.title, when: hourWhen(grid?.from ?? 0, grid?.step ?? 3600, i), value: `${rateWords(v)}${gap ? ` · ${t('pheat.gap', { gap })}` : ''}` };
+    return { title: row.title, when: hourWhen(grid?.from ?? 0, grid?.step ?? 3600, i), value: `${andBytes(rateWords(v), v, size)}${gap ? ` · ${t('pheat.gap', { gap })}` : ''}` };
   }
   // 7 and 15 days: the series by partition are kept 72 h, so the first columns have nothing.
   const long = $derived(win === '7d' || win === '15d');

@@ -1,14 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
+import { todo } from './frame-helpers';
 
 // The icon "where this data comes from" (v29, lot I1, figure 2): absent while every source of the
 // cluster is in time, present in the exceptional with its bubble, and leading to the cell of the health page.
-
-// Since a14 the problems fill « Detail », so « Que faire ? » is folded on arrival: open it before reading the advice.
-async function openTodo(page: Page) {
-  const head = page.getByTestId('side-todo').getByRole('button').first();
-  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
-}
 
 test.beforeEach(() => {
   test.setTimeout(150_000);
@@ -43,7 +38,7 @@ test('the state of the home says a mute broker and a silent agent, with the bubb
   await page.goto('/c/mute');
   await expect(page.getByTestId('state-pill')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('data-origin')).toHaveCount(0);
-  await openTodo(page);
+  await todo(page);
   await expect(page.getByTestId('phys-home-mute')).toBeVisible();
   await page.getByTestId('phys-home-mute').hover();
   const bubble = page.locator('.tip-bubble');
@@ -56,11 +51,12 @@ test('the state of the home says a mute broker and a silent agent, with the bubb
   await expect(link).toHaveAttribute('href', /\/koncierge\/health\?cluster=mute&source=metadata$/);
   await link.click();
   await expect(page).toHaveURL(/\/koncierge\/health\?cluster=mute&source=metadata$/);
-  await expect(page.getByTestId('health-detail')).toContainText('Métadonnées de Mute');
+  await expect(page.getByTestId('health-detail').locator('h4')).toHaveText('Mute');
+  await expect(page.getByTestId('health-detail').locator('dd').first()).toHaveText('métadonnées');
   // The cluster whose agents are silent: the state says it, the bubble names the agents, the link leads to the cell of the agents.
   await page.goto('/c/agents');
   await expect(page.getByTestId('state-pill')).toBeVisible({ timeout: 30_000 });
-  await openTodo(page);
+  await todo(page);
   await expect(page.getByTestId('phys-home-agents')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('phys-home-agents').hover();
   await expect(page.locator('.tip-bubble')).toContainText('Agents de Agents');
@@ -68,19 +64,31 @@ test('the state of the home says a mute broker and a silent agent, with the bubb
   await expect(agentsLink).toHaveAttribute('href', /\/koncierge\/health\?cluster=agents&source=agents$/);
   await agentsLink.click();
   await expect(page).toHaveURL(/\/koncierge\/health\?cluster=agents&source=agents$/);
-  await expect(page.getByTestId('health-detail')).toContainText('Agents de Agents');
+  await expect(page.getByTestId('health-detail').locator('h4')).toHaveText('Agents');
+  await expect(page.getByTestId('health-detail').locator('dd').first()).toHaveText('agents');
 });
 
 // v34 D1 a7 (SO-15): on the Topics screen the origin is in the state, only when it is abnormal: the pill is « muette » and the advice leads to the health page.
+// v0.59: abnormal is a source that no longer reads the cluster (lost, late, failing, never). A mute broker warns on a fresh reading: the
+// screen is not said mute for it; the late source is the health as served, one cell changed.
 test('the state of the topics says a silent source', async ({ page }) => {
   await login(page, 'ecoute');
   await expect
     .poll(async () => (await (await page.request.get('/api/v1/koncierge/health')).json()).clusters.find((c: { id: string }) => c.id === 'mute')?.cells.some((x: { level: string }) => x.level === 'warn' || x.level === 'bad'), { timeout: 120_000 })
     .toBe(true);
   await page.goto('/c/mute/org?tab=topics');
+  await expect(page.getByTestId('state-pill')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('state-pill')).not.toHaveAttribute('data-niveau', 'mute');
+  await expect(page.getByTestId('topics-advice-mute')).toHaveCount(0);
+  await page.route('**/api/v1/koncierge/health', async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    const cell = body.clusters.find((c: { id: string }) => c.id === 'mute').cells.find((c: { source: string }) => c.source === 'metadata');
+    Object.assign(cell, { state: 'late', level: 'warn' });
+    await route.fulfill({ response: answer, json: body });
+  });
+  await page.reload();
   await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'mute', { timeout: 30_000 });
   await expect(page.getByTestId('topics-advice-mute')).toBeVisible();
-  await expect(page.getByTestId('topics-advice-mute-link')).toHaveAttribute('href', /\/koncierge\/health\?cluster=mute&source=/);
-  await page.goto('/c/agents/org?tab=topics');
-  await expect(page.getByTestId('state-pill')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('topics-advice-mute-link')).toHaveAttribute('href', /\/koncierge\/health\?cluster=mute&source=metadata$/);
 });

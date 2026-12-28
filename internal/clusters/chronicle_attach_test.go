@@ -3,6 +3,7 @@ package clusters
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"koncierge/internal/chronicle"
@@ -17,10 +18,10 @@ func (attachOthers) EpisodesBetween(context.Context, []string, int64, int64) ([]
 }
 func (attachOthers) Operations(context.Context, string, int64, int64) ([]store.Operation, error) {
 	sc, _ := json.Marshal(map[string]any{"brokers": []int{4}})
-	return []store.Operation{{ID: 7, Scope: sc}}, nil
+	return []store.Operation{{ID: 7, Kind: "maintenance", Author: "ops", Scope: sc}}, nil
 }
 func (attachOthers) MoveJobsNear(context.Context, string, int64, int64) ([]store.MoveJob, error) {
-	return []store.MoveJob{{ID: 1, Target: "orders"}, {ID: 2, Target: "main/sink"}}, nil
+	return []store.MoveJob{{ID: 1, Kind: "reassign", Actor: "ana", Target: "orders"}, {ID: 2, Target: "main/sink"}}, nil
 }
 func (attachOthers) Annotations(context.Context, string, int64, int64) ([]store.Annotation, error) {
 	return nil, nil
@@ -77,6 +78,33 @@ func TestChronicleAttachEpisodesJobsAndOperationsToTheirRealObject(t *testing.T)
 	}
 	if op.Object.Kind != chronicle.KindBroker || op.Relation != chronicle.RelSelf {
 		t.Errorf("operation on broker 4: %+v", op)
+	}
+}
+
+// An operation and a reassignment say what they are and who asked for them: "maintenance declared by ops".
+func TestChronicleOperationsAndJobsCarryTheirKindAndAuthor(t *testing.T) {
+	d := chronicleDeps{Others: attachOthers{}, Topo: &source.Topology{Topics: []source.Topic{{Name: "orders"}}}, Cluster: "c1"}
+	ans, err := buildChronicle(context.Background(), d, chronicle.Object{Kind: chronicle.KindTopic, Name: "orders"}, true, 0, 100, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range ans.Items {
+		switch it.Source + "/" + refKey(it.Ref) {
+		case "job/1":
+			if it.Type != "reassign" || it.Author != "ana" {
+				t.Errorf("job: %+v", it)
+			}
+		case "operation/7":
+			if it.Type != "maintenance" || it.Author != "ops" {
+				t.Errorf("operation: %+v", it)
+			}
+		}
+	}
+	b, _ := buildChronicle(context.Background(), d, chronicle.Object{Kind: chronicle.KindBroker, Name: "4"}, false, 0, 100, false)
+	if !slices.ContainsFunc(b.Items, func(it chronicle.Item) bool {
+		return it.Source == "operation" && it.Type == "maintenance" && it.Author == "ops"
+	}) {
+		t.Errorf("operation on broker 4: %+v", b.Items)
 	}
 }
 

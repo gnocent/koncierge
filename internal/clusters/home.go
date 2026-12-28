@@ -26,10 +26,29 @@ func registerHome(s *api.Server, h *handlers) {
 	s.Handle("GET /api/v1/clusters/{id}/issues", api.Reader, h.issues)
 	s.Handle("GET /api/v1/clusters/{id}/map", api.Reader, h.clusterMap)
 	s.Handle("GET /api/v1/clusters/{id}/exposure", api.Reader, h.exposure)
+	s.Handle("GET /api/v1/clusters/{id}/place/topics", api.Reader, h.placeTopics)
+	s.Handle("GET /api/v1/clusters/{id}/through", api.Reader, h.through)
+	s.Handle("GET /api/v1/clusters/{id}/exchanges", api.Reader, h.exchanges)
+	s.Handle("GET /api/v1/clusters/{id}/brokers/lot", api.Reader, h.brokerLot)
 	s.Handle("GET /api/v1/clusters/{id}/brokers/{broker}", api.Reader, h.broker)
+	s.Handle("GET /api/v1/clusters/{id}/brokers/{broker}/neighbours", api.Reader, h.brokerNeighbours)
+	s.Handle("GET /api/v1/clusters/{id}/brokers/{broker}/changes", api.Reader, h.brokerChanges)
 }
 
 // input gathers what the diagnosis needs for a view.
+// readAtOf is the date (ms) of the reading that a view at a past date shows (the newest point of its slice of 5 minutes);
+// 0 live or when none is known. The slice is cached, so asking again costs nothing.
+func (c *Cluster) readAtOf(ctx context.Context, v *view) int64 {
+	if v.Live {
+		return 0
+	}
+	a, err := c.coll.AggregatesAt(ctx, v.At)
+	if err != nil {
+		return 0
+	}
+	return a.At
+}
+
 func (c *Cluster) input(ctx context.Context, v *view) (diag.Input, error) {
 	in := diag.Input{Topology: v.Topology, Hosts: c.Cfg.Hosts}
 	known, err := c.hist.KnownBrokers(ctx, v.At)
@@ -42,9 +61,13 @@ func (c *Cluster) input(ctx context.Context, v *view) (diag.Input, error) {
 		a := c.coll.Live()
 		in.Manual, in.Activity = a.Manual, a.Activity
 		in.Rebalancing, in.ShareUnreadable = a.Rebalancing, a.ShareUnreadable
+		c.completeRebalancing(ctx, &in, true, v.Topology.At)
 		in.NoPosition, in.CoordLost = a.NoPosition, a.CoordLost
-		in.Lags, in.Rates, in.Ends = withoutIdleRates(a.Lags, v.Topology, a.Manual), a.Rates, a.Ends
+		in.Lags, in.Rates, in.Ends = withoutIdleRates(a.Lags, v.Topology, a.Manual, true), a.Rates, a.Ends
 		in.RateUnknown = a.RateUnknown
+		in.GroupsMissing = groupsMissing(v.Snapshot)
+		in.Incomplete = c.coll.Health().ReadingIncomplete != nil
+		in.Offsets = v.Snapshot.Offsets
 		setAsideAbandoned(in.Lags, v.Topology, a.Manual, a.Activity, c.clk.Now().UnixMilli(), int(c.abandoned.Load()))
 		in.ShareNotRead = shareNotRead(v, in.Lags)
 		if v.Snapshot.Offsets != nil {
@@ -66,7 +89,12 @@ func (c *Cluster) input(ctx context.Context, v *view) (diag.Input, error) {
 	}
 	// At a date nothing says whether a group that assigns its partitions itself ran: the judgement
 	// of the v14 stands, a group without member does not read (a limit, said in the notes).
-	in.Lags, in.Rates, in.Ends = withoutIdleRates(a.Lags, v.Topology, nil), a.Rates, a.Ends
+	in.Lags, in.Rates, in.Ends = withoutIdleRates(a.Lags, v.Topology, nil, false), a.Rates, a.Ends
+	in.RateUnknown, in.Past = a.RateUnknown, true
+	c.completeRebalancing(ctx, &in, false, v.Topology.At)
+	// The dates of today serve a past one: an advance older than it was already the last one then. A group that has
+	// read since is judged as before.
+	setAsideAbandoned(in.Lags, v.Topology, nil, c.coll.ActiveDates(), v.At, int(c.abandoned.Load()))
 	in.ShareNotRead = shareNotRead(v, in.Lags)
 	return in, nil
 }
@@ -85,7 +113,7 @@ func activeControllers(a collector.Agents, topo *source.Topology, now int64) []i
 	var out []int32
 	for _, b := range a.Brokers {
 		id, err := strconv.ParseInt(b.Name, 10, 32)
-		if err != nil || b.ValuesAt <= 0 || now-b.ValuesAt > staleAfter.Milliseconds() || freshest-b.ValuesAt > cycle || b.Values[brokermetrics.ActiveController] < 1 {
+		if err != nil || !presentValue(true, b.ValuesAt, now) || freshest-b.ValuesAt > cycle || b.Values[brokermetrics.ActiveController] < 1 {
 			continue
 		}
 		if topo == nil || !slices.ContainsFunc(topo.Brokers, func(x source.Broker) bool { return x.ID == int32(id) }) {
@@ -133,34 +161,58 @@ func (c *Cluster) groupsSeen(topo *source.Topology) map[string]diag.GroupSeen {
 
 // withoutIdleRates gives no speed to the groups that nobody reads: without members, their commits
 // can move, after a reset, but nobody reads; a group that assigns its partitions itself and is
-// judged active (manual) keeps it. The aggregates are shared: this works on a copy.
-func withoutIdleRates(lags []diag.GroupLag, topo *source.Topology, manual map[string]diag.Activity) []diag.GroupLag {
+// judged active (manual) keeps it. Where nothing says whether it is read, the speed is unknown, not 0: a group whose members are
+// not known, and at a date one that assigns its partitions itself. The aggregates are shared: this works on a copy.
+func withoutIdleRates(lags []diag.GroupLag, topo *source.Topology, manual map[string]diag.Activity, live bool) []diag.GroupLag {
 	out := slices.Clone(lags)
 	for i := range out {
 		if g := topo.Group(out[i].Group); g != nil && !diag.GroupReads(g, manual) {
 			out[i].Rate = 0
+			out[i].RateUnknown = out[i].RateUnknown || membersUnknown(g, live) || !live && diag.CoordinationOf(*g) == diag.CoordManual
 		}
 	}
 	return out
 }
 
+// membersUnknown says that how many members a group has is not known: the broker did not describe it, or, at a date, where
+// that is not kept, a group of the consumer type shows none.
+func membersUnknown(g *source.Group, live bool) bool {
+	return g.Undescribed || !live && g.Type == "consumer" && len(g.Members) == 0
+}
+
 // setAsideAbandoned marks the pairs of the groups that nobody reads and whose position has not moved for more than days
 // days (diag.Activity.ActiveAt): they are no longer judged, so they leave the color of their family, and stay listed.
-// Live only (the dates are those of the collection); days 0 sets none aside. lags is the copy that withoutIdleRates made.
+// now is the date judged and the dates are those of the collection; days 0 sets none aside. lags is the copy that withoutIdleRates made.
 func setAsideAbandoned(lags []diag.GroupLag, topo *source.Topology, manual, activity map[string]diag.Activity, now int64, days int) {
 	if days <= 0 {
 		return
 	}
-	limit := int64(days) * 24 * 3_600_000
+	names, _ := abandonedGroups(topo, manual, activity, now, days)
 	for i := range lags {
-		g := topo.Group(lags[i].Group)
-		if g == nil || diag.GroupReads(g, manual) {
-			continue
-		}
-		if at := activity[g.Name].ActiveAt; at > 0 && now-at > limit {
+		if names[lags[i].Group] {
 			lags[i].Abandoned = true
 		}
 	}
+}
+
+// abandonedGroups names the groups that setAsideAbandoned sets aside; undated says that a group without member that
+// nobody reads has no date of reading, so that nothing says whether it is one. days is over 0.
+func abandonedGroups(topo *source.Topology, manual, activity map[string]diag.Activity, now int64, days int) (names map[string]bool, undated bool) {
+	names = map[string]bool{}
+	limit := int64(days) * 24 * 3_600_000
+	for i := range topo.Groups {
+		g := &topo.Groups[i]
+		if diag.GroupReads(g, manual) {
+			continue
+		}
+		switch at := activity[g.Name].ActiveAt; {
+		case at <= 0:
+			undated = undated || len(g.Members) == 0
+		case now-at > limit:
+			names[g.Name] = true
+		}
+	}
+	return names, undated
 }
 
 func (h *handlers) issues(w http.ResponseWriter, r *http.Request) {
@@ -297,6 +349,16 @@ func withoutPaths(items []diag.Issue, operator bool) []diag.Issue {
 // not need a topology. Items is never nil, for the JSON.
 func (c *Cluster) unreadIssues() []diag.Issue {
 	items := slices.Concat(c.collectionIssue(), c.metaLogIssue(), c.certIssue(), c.versionsIssue(), c.connectIssues(), c.registryIssue())
+	// Never read, not even before a restart: nothing says yet that the cluster is in trouble, only that it is not seen.
+	if c.hist != nil {
+		if last, err := c.hist.LastReadCapture(context.Background()); err == nil && last == nil {
+			for i := range items {
+				if items[i].Kind == diag.KindCollectionFailed {
+					items[i].Severity = diag.Warn
+				}
+			}
+		}
+	}
 	bySeverity(items)
 	if items == nil {
 		items = []diag.Issue{}
@@ -313,8 +375,9 @@ func (c *Cluster) viewIssues(ctx context.Context, v *view) ([]diag.Issue, error)
 	return c.issuesOf(ctx, v, in)
 }
 
-// issuesOf is viewIssues on the input of the view, already gathered.
-func (c *Cluster) issuesOf(ctx context.Context, v *view, in diag.Input) ([]diag.Issue, error) {
+// diskTrend puts on an input what the disks are judged on beside the reading: the objective of filling and, live, what
+// the trend of the last days fills. The problems, the advice and the gestures judge on the same.
+func (c *Cluster) diskTrend(ctx context.Context, v *view, in *diag.Input) {
 	// The objective of today, also for a date in the past and for the export: said in the bubble of the problem.
 	in.DiskWarn = c.DiskTarget()
 	if v.Live { // the trend of the disks is that of now
@@ -322,11 +385,15 @@ func (c *Cluster) issuesOf(ctx context.Context, v *view, in diag.Input) ([]diag.
 			in.DiskFills, in.SaturationDays = diskFills(fills), int(c.satDays.Load())
 		}
 	}
+}
+
+// issuesOf is viewIssues on the input of the view, already gathered.
+func (c *Cluster) issuesOf(ctx context.Context, v *view, in diag.Input) ([]diag.Issue, error) {
+	c.diskTrend(ctx, v, &in)
 	c.projectRetention(ctx, v, in.Lags)
+	// Live, the problems keep the names of all their objects: the alerts of one object are looked for among them.
+	in.KeepObjects = in.KeepObjects || v.Live
 	items := diag.Issues(in)
-	if v.Live { // the thresholds keep the names of their objects when there is a root to correlate them with
-		in.KeepObjects = len(diag.Roots(items)) > 0
-	}
 	drainHours(v, items)
 	c.retentionDeadlines(ctx, v, items)
 	if err := c.dateCauses(ctx, v, items); err != nil {
@@ -336,7 +403,7 @@ func (c *Cluster) issuesOf(ctx context.Context, v *view, in diag.Input) ([]diag.
 		items = slices.Concat(c.collectionIssue(), c.moveIssue(ctx), c.replayIssue(ctx), items)
 		// The connectors, the agents of metrics and the thresholds of the operators come in among the rest by their severity;
 		// a cluster without Connect and without agents keeps the order it always had.
-		if extra := slices.Concat(c.connectIssues(), c.agentIssues(ctx, in.KeepObjects), c.metaLogIssue(), c.quorumIssue(), c.certIssue(), c.versionsIssue(), c.ruleIssues(v, in), c.preferredIssue(in), c.leadershipIssue(ctx, in.Topology), c.unbalancedIssue(v, in), c.eagerIssue(ctx, in), c.streamsIssues(in), c.registryIssue()); len(extra) > 0 {
+		if extra := slices.Concat(c.connectIssues(), c.agentIssues(ctx, in.KeepObjects), c.metaLogIssue(), c.quorumIssue(), c.certIssue(), c.versionsIssue(), c.ruleIssues(v, in), c.preferredIssue(ctx, in), c.leadershipIssue(ctx, in.Topology), c.unbalancedIssue(v, in), c.eagerIssue(ctx, in), c.streamsIssues(in), c.registryIssue()); len(extra) > 0 {
 			items = append(items, extra...)
 			bySeverity(items)
 		}
@@ -364,8 +431,8 @@ func (c *Cluster) liveLevels(v *view) (diag.Levels, bool) {
 // levelsOf is the level of every object of a view (diag.LevelsOf): live, the one of the last cycle of the alerts (never a
 // diagnosis per request); at a past date, computed from the problems of the view.
 // issues are those the answer already holds; nil makes issuesOf draw them (a second pass of the diagnosis, which a response
-// without problems pays). The judgement of the flow of the groups is taken live only: at a past date the groups it does not
-// name as a problem are mute ("past"), not ok. V3b and V3c read it too.
+// without problems pays). At a past date the flow of a group is judged where the age of its oldest message not read is known
+// (GroupStatesByAge); the groups that nothing names then are mute ("past"), not ok. V3b and V3c read it too.
 func (c *Cluster) levelsOf(ctx context.Context, v *view, in diag.Input, issues []diag.Issue) (diag.Levels, error) {
 	if lv, ok := c.liveLevels(v); ok {
 		return lv, nil
@@ -376,7 +443,11 @@ func (c *Cluster) levelsOf(ctx context.Context, v *view, in diag.Input, issues [
 			return diag.Levels{}, err
 		}
 	}
-	lv := diag.LevelsOf(in, issues, nil)
+	var flow map[string]string
+	if in.Topology != nil {
+		flow = diag.GroupStatesByAge(in)
+	}
+	lv := diag.LevelsOf(in, issues, flow)
 	if in.Topology != nil {
 		for i := range in.Topology.Groups {
 			if name := in.Topology.Groups[i].Name; lv.Groups[name].State == "" {
@@ -541,6 +612,7 @@ func (c *Cluster) diagnose(ctx context.Context) (issues []diag.Issue, known bool
 		c.correlate(*in, items)
 	}
 	c.remember(ctx, items, in)
+	c.readersUnread.Store(in != nil && diag.ReadersUnknown(*in))
 	return items, known, nil
 }
 
@@ -558,6 +630,7 @@ func (c *Cluster) issuesNow(ctx context.Context) (items []diag.Issue, in *diag.I
 	}
 	// The alerts go to the teams of all the objects of a problem, not of the fifty it shows.
 	inp.Teams = c.teamsNow()
+	c.diskTrend(ctx, v, &inp) // the gestures of the problems are built on this input
 	items, err = c.issuesOf(ctx, v, inp)
 	if err != nil {
 		return nil, nil, false, err
@@ -661,6 +734,25 @@ func (c *Cluster) dateCauses(ctx context.Context, v *view, items []diag.Issue) e
 	return nil
 }
 
+// stoppedGroups counts the groups that nobody reads, by the rule of the board of the groups.
+func (c *Cluster) stoppedGroups(v *view) int {
+	var manual map[string]diag.Activity
+	if v.Live {
+		manual = c.coll.ManualActivity() // not the whole of Live, which costs a third of a second on a very large cluster
+	}
+	return countStopped(v.Topology.Groups, manual, !v.Live)
+}
+
+func countStopped(groups []source.Group, manual map[string]diag.Activity, past bool) int {
+	n := 0
+	for i := range groups {
+		if diag.KnownStopped(&groups[i], manual, past) {
+			n++
+		}
+	}
+	return n
+}
+
 func (h *handlers) clusterMap(w http.ResponseWriter, r *http.Request) {
 	c, ok := h.cluster(w, r)
 	if !ok {
@@ -686,13 +778,44 @@ func (h *handlers) clusterMap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	applyLevels(&m, lv, v.Live)
+	if !unmeasured(lv) {
+		withUneven(&m, h.unevenOf(r.Context(), c, v, func() diag.Map { return m }))
+	}
+	h.adviseMap(r.Context(), c, v, in, &m)
+	if err := c.setLedBefore(r.Context(), v, &m); err != nil {
+		c.log.Warn("map: the leaders before a departure could not be read", "cluster", c.Cfg.ID, "err", err)
+	}
 	api.WriteJSON(w, http.StatusOK, struct {
 		At   int64 `json:"at"`
 		Live bool  `json:"live"`
 		diag.Map
+		// Technical counts, among counts.topics, the topics of Kafka, Kafka Streams, Connect and the registry (diag.Technical).
+		Technical int `json:"technical"`
+		// GroupsStopped counts, among counts.groups, those that nobody reads (diag.KnownStopped); left out when none is.
+		GroupsStopped int `json:"groups_stopped,omitempty"`
+		// Rates are the messages a second of the whole cluster, known without an agent.
+		Rates *mapRates `json:"rates,omitempty"`
 		// Config says how fresh the configurations are, live only.
 		Config *source.ConfigState `json:"config,omitempty"`
-	}{v.At, v.Live, m, config})
+	}{v.At, v.Live, m, diag.TechnicalIn(v.Topology.Topics, c.declaredTopics()), c.stoppedGroups(v), mapRatesOf(v.Topology, &in), config})
+}
+
+// mapRates is what the cluster writes and what its groups read, in messages a second, as on the fleet (ratesOf). A side with a
+// rate not known yet is a floor; Read is left out when no group is measured.
+type mapRates struct {
+	Produce        float64  `json:"produce"`
+	ProducePartial bool     `json:"produce_partial,omitempty"`
+	Read           *float64 `json:"read,omitempty"`
+	ReadPartial    bool     `json:"read_partial,omitempty"`
+}
+
+// mapRatesOf is nil while no topic has a known rate: two readings of the offsets are needed.
+func mapRatesOf(topo *source.Topology, in *diag.Input) *mapRates {
+	produce, read := ratesOf(topo, in)
+	if produce == nil {
+		return nil
+	}
+	return &mapRates{Produce: *produce, ProducePartial: producePartialOf(topo, in), Read: read, ReadPartial: readPartialOf(topo, in)}
 }
 
 // refresh reads every configuration again, for what changed outside Koncierge.
@@ -720,29 +843,106 @@ func (h *handlers) exposure(w http.ResponseWriter, r *http.Request) {
 	scope, name := q.Get("scope"), q.Get("name")
 	switch scope {
 	case diag.ScopeRack, diag.ScopeMachine, diag.ScopeBroker:
+	case scopeAll:
+		if name != "" {
+			h.s.Fail(w, r, api.BadRequest("scope all takes no name"))
+			return
+		}
+		h.exposureAll(w, r, c)
+		return
 	default:
 		h.s.Fail(w, r, api.BadRequest("scope must be rack, machine or broker"))
 		return
+	}
+	// The topics are cut at the most that Expose gives unless limit asks for fewer.
+	limit := -1
+	if s := q.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			h.s.Fail(w, r, api.BadRequest("limit must be a number, 0 or more"))
+			return
+		}
+		limit = n
 	}
 	v, ok := h.resolve(w, r, c)
 	if !ok {
 		return
 	}
-	in, err := c.input(r.Context(), v)
-	if err != nil {
-		h.s.Fail(w, r, err)
-		return
+	// Kept as for scope all: the pages ask it again at every reading.
+	key := scope + "/" + name
+	var e diag.Exposure
+	kept := false
+	if v.Live {
+		var got any
+		if got, kept = c.exposeMemo.get(key, v.Topology, 0); kept {
+			e = got.(diag.Exposure)
+		}
 	}
-	e, found := diag.Expose(in, scope, name)
-	if !found {
-		h.s.Fail(w, r, api.NotFound("unknown "+scope))
-		return
+	if !kept {
+		in, err := c.input(r.Context(), v)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		var found bool
+		if e, found = diag.Expose(in, scope, name); !found {
+			h.s.Fail(w, r, api.NotFound("unknown "+scope))
+			return
+		}
+		if v.Live {
+			c.exposeMemo.put(key, v.Topology, 0, e)
+		}
+	}
+	if limit >= 0 {
+		e.Topics = e.Topics[:min(limit, len(e.Topics))]
+	}
+	// A copy: the answer kept stays as computed.
+	e.Topics = slices.Clone(e.Topics)
+	families := model.NewFamilies(c.Cfg.Families)
+	for i := range e.Topics {
+		e.Topics[i].Family = families.Topic(e.Topics[i].Name)
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
 		At   int64 `json:"at"`
 		Live bool  `json:"live"`
 		diag.Exposure
 	}{v.At, v.Live, e})
+}
+
+// scopeAll asks the exposure of every failure domain at once.
+const scopeAll = "all"
+
+// exposureAll depends on the topology alone, so that the offsets read since do not make it computed again.
+func (h *handlers) exposureAll(w http.ResponseWriter, r *http.Request, c *Cluster) {
+	v, ok := h.resolve(w, r, c)
+	if !ok {
+		return
+	}
+	var all diag.Exposures
+	kept := false
+	// A date of the past keeps nothing: it would take the place of the latest topology.
+	if v.Live {
+		var got any
+		if got, kept = c.exposeMemo.get(scopeAll, v.Topology, 0); kept {
+			all = got.(diag.Exposures)
+		}
+	}
+	if !kept {
+		in, err := c.input(r.Context(), v)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		all = diag.ExposeAll(in)
+		if v.Live {
+			c.exposeMemo.put(scopeAll, v.Topology, 0, all)
+		}
+	}
+	api.WriteJSON(w, http.StatusOK, struct {
+		At   int64 `json:"at"`
+		Live bool  `json:"live"`
+		diag.Exposures
+	}{v.At, v.Live, all})
 }
 
 func (h *handlers) broker(w http.ResponseWriter, r *http.Request) {
@@ -773,7 +973,14 @@ func (h *handlers) broker(w http.ResponseWriter, r *http.Request) {
 		c.log.Warn("broker: the level could not be computed", "cluster", c.Cfg.ID, "broker", id, "err", err)
 	} else {
 		l := brokerLevel(lv, int32(id), b.Lost && v.Live)
+		if !unmeasured(lv) {
+			l = unevenLevel(l, h.unevenOf(r.Context(), c, v, func() diag.Map { return diag.BuildMap(in) }).brokers[int32(id)])
+		}
 		b.Level = &l
+	}
+	// The list is most of the answer: a screen that only needs the counts leaves it out.
+	if r.URL.Query().Get("items") == "false" {
+		b.Items = nil
 	}
 	families := model.NewFamilies(c.Cfg.Families)
 	for i := range b.Items {
@@ -795,15 +1002,19 @@ func (h *handlers) broker(w http.ResponseWriter, r *http.Request) {
 		}
 		deleted = diag.DeletedRate(v.Topology, int32(id), snap.Previous, snap.Offsets)
 	}
+	state, advice := h.adviceOfBroker(r.Context(), c, v, in, int32(id), b.Level)
 	api.WriteJSON(w, http.StatusOK, struct {
 		At   int64 `json:"at"`
 		Live bool  `json:"live"`
 		diag.BrokerView
+		// State is the pill of the page and Advice what to do about it, absent when not judged.
+		State  *diag.ObjectState `json:"state,omitempty"`
+		Advice []diag.Advice     `json:"advice,omitzero"`
 		// LedLag is the lag of the groups on the partitions the broker leads (messages), DeletedRate the messages per second that
 		// retention removed from them between the last two readings; live only, absent when not known.
 		LedLag      *int64   `json:"led_lag,omitempty"`
 		DeletedRate *float64 `json:"deleted_rate,omitempty"`
 		// Largest are the 10 topics that hold the most bytes on the broker, from the sizes of its directories (absent when not read).
 		Largest []diag.TopicShare `json:"largest_topics,omitempty"`
-	}{v.At, v.Live, b, ledLag, deleted, diag.LargestTopics(v.Topology, int32(id), 10)})
+	}{v.At, v.Live, b, state, advice, ledLag, deleted, diag.LargestTopics(v.Topology, int32(id), 10)})
 }

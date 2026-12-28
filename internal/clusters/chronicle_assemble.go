@@ -148,7 +148,7 @@ func buildChronicle(ctx context.Context, d chronicleDeps, self chronicle.Object,
 			end = o.Ended
 		}
 		lo, hi := spanIn(start, end, to)
-		add(chronicle.Item{Source: "operation", TsLo: lo, Ts: hi, Object: n.Object, Relation: n.Relation, Ref: o.ID, Ongoing: goesOn(end, to)})
+		add(chronicle.Item{Source: "operation", Type: o.Kind, Author: o.Author, TsLo: lo, Ts: hi, Object: n.Object, Relation: n.Relation, Ref: o.ID, Ongoing: goesOn(end, to)})
 	}
 	for _, j := range oth.Jobs {
 		n := at.of(j.Target)
@@ -156,10 +156,10 @@ func buildChronicle(ctx context.Context, d chronicleDeps, self chronicle.Object,
 			n = chronicle.Near{Object: self, Relation: chronicle.RelSelf}
 		}
 		lo, hi := spanIn(j.Created, j.Ended, to)
-		add(chronicle.Item{Source: "job", TsLo: lo, Ts: hi, Object: n.Object, Relation: n.Relation, Ref: j.ID, Ongoing: goesOn(j.Ended, to)})
+		add(chronicle.Item{Source: "job", Type: j.Kind, Author: j.Actor, TsLo: lo, Ts: hi, Object: n.Object, Relation: n.Relation, Ref: j.ID, Ongoing: goesOn(j.Ended, to)})
 	}
 	for _, a := range oth.Annotations {
-		add(chronicle.Item{Source: "annotation", Type: a.Nature, TsLo: a.From, Ts: max(a.To, a.From), Object: chronicle.Object{Kind: a.Scope, Name: a.Name}, Relation: at.relationOf(chronicle.Object{Kind: a.Scope, Name: a.Name}), Ref: a.ID})
+		add(chronicle.Item{Source: "annotation", Type: a.Nature, TsLo: a.From, Ts: max(a.To, a.From), Object: chronicle.Object{Kind: a.Scope, Name: a.Name}, Relation: at.relationOf(chronicle.Object{Kind: a.Scope, Name: a.Name}), Ref: a.ID, Author: a.Author, Text: a.Text})
 	}
 	gs, cut, err := readChronicleGestures(ctx, d.Journal, d.Cluster, self, near, from, to, seeGestures)
 	if err != nil {

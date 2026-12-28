@@ -30,7 +30,7 @@ func lagClassOf(c *diag.CatchUp, health string) string {
 	if c == nil {
 		return ""
 	}
-	return diag.LagClass(c.Trend, health)
+	return diag.LagClassOf(c, health)
 }
 
 func classRank(class string) int {

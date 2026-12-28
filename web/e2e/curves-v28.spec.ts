@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { login } from './helpers';
+import { openCompare } from './foot-helpers';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -29,13 +30,14 @@ test('the list of the clusters says where the history starts: a date for a clust
 test('on a young cluster every comparison is out of the history before any click', async ({ page }) => {
   await page.goto('/c/demo/t/clickstream?tab=curves&win=24h');
   const curve = page.getByTestId('curve-topic_end');
-  await expect(curve.getByTestId('curve-compare')).toBeVisible({ timeout: 30_000 });
+  await expect(curve).toBeVisible({ timeout: 30_000 });
+  await openCompare(page);
   for (const c of ['1h', '1d', '1w']) {
-    await expect(curve.getByTestId(`curve-compare-${c}`)).toBeDisabled();
-    await expect(curve.getByTestId(`curve-compare-${c}`)).toContainText('hors historique');
+    await expect(page.getByTestId(`foot-compare-${c}`)).toBeDisabled();
+    await expect(page.getByTestId(`foot-compare-${c}`)).toContainText('hors historique');
   }
-  await expect(curve.getByTestId('curve-compare-1w')).toHaveAttribute('aria-label', /Le cluster n’a pas d’historique aussi loin/);
-  await expect(curve.getByTestId('curve-compare-note')).toHaveCount(0);
+  await expect(page.getByTestId('foot-compare-1w')).toHaveAttribute('aria-label', /Le cluster n’a pas d’historique aussi loin/);
+  await expect(page.getByTestId('foot-compare-note')).toHaveCount(0);
   // Nothing was read to learn it.
   await expect(curve.getByTestId('curve-cmp-line')).toHaveCount(0);
 });
@@ -50,18 +52,19 @@ test('a shift read empty greys that shift only: Yesterday, then None, then Week 
   });
   await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
   const curve = page.getByTestId('curve-topic_end');
-  await expect(curve.getByTestId('curve-compare')).toBeVisible({ timeout: 30_000 });
-  for (const c of ['1h', '1d', '1w']) await expect(curve.getByTestId(`curve-compare-${c}`)).toBeEnabled();
-  await curve.getByTestId('curve-compare-1d').click();
+  await expect(curve).toBeVisible({ timeout: 30_000 });
+  await openCompare(page);
+  for (const c of ['1h', '1d', '1w']) await expect(page.getByTestId(`foot-compare-${c}`)).toBeEnabled();
+  await page.getByTestId('foot-compare-1d').click();
   // The day before is proved empty: this block says it, and it alone.
-  await expect(curve.getByTestId('curve-compare-1d')).toContainText('passé absent', { timeout: 30_000 });
-  await curve.getByTestId('curve-compare-none').click();
+  await expect(page.getByTestId('foot-compare-1d')).toContainText('passé absent', { timeout: 30_000 });
+  await page.getByTestId('foot-compare-none').click();
   await expect(page).not.toHaveURL(/cmp=/);
-  await expect(curve.getByTestId('curve-compare-1w')).toBeEnabled();
-  await expect(curve.getByTestId('curve-compare-1w')).not.toContainText('passé absent');
-  await curve.getByTestId('curve-compare-1w').click();
+  await expect(page.getByTestId('foot-compare-1w')).toBeEnabled();
+  await expect(page.getByTestId('foot-compare-1w')).not.toContainText('passé absent');
+  await page.getByTestId('foot-compare-1w').click();
   await expect(page).toHaveURL(/[?&]cmp=1w(&|$)/);
-  await expect(curve.getByTestId('curve-compare-1w')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('foot-compare-1w')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('with three days of history Yesterday, None, then Yesterday again stay open, and only the week is out of history', async ({ page }) => {
@@ -79,19 +82,20 @@ test('with three days of history Yesterday, None, then Yesterday again stay open
     .toBeGreaterThan(0);
   await page.goto(`/c/${REPLAY}/t/prod.commandes?tab=curves&win=24h`);
   const curve = page.getByTestId('curve-topic_end');
-  await expect(curve.getByTestId('curve-compare')).toBeVisible({ timeout: 30_000 });
-  await expect(curve.getByTestId('curve-compare-1w')).toBeDisabled();
-  await expect(curve.getByTestId('curve-compare-1w')).toContainText('hors historique');
-  for (const c of ['1h', '1d']) await expect(curve.getByTestId(`curve-compare-${c}`)).toBeEnabled();
-  await curve.getByTestId('curve-compare-1d').click();
+  await expect(curve).toBeVisible({ timeout: 30_000 });
+  await openCompare(page);
+  await expect(page.getByTestId('foot-compare-1w')).toBeDisabled();
+  await expect(page.getByTestId('foot-compare-1w')).toContainText('hors historique');
+  for (const c of ['1h', '1d']) await expect(page.getByTestId(`foot-compare-${c}`)).toBeEnabled();
+  await page.getByTestId('foot-compare-1d').click();
   await expect(curve.getByTestId('curve-cmp-line').first()).toBeVisible({ timeout: 30_000 });
-  await curve.getByTestId('curve-compare-none').click();
+  await page.getByTestId('foot-compare-none').click();
   await expect(curve.getByTestId('curve-cmp-line')).toHaveCount(0);
   for (const c of ['1h', '1d']) {
-    await expect(curve.getByTestId(`curve-compare-${c}`)).toBeEnabled();
-    await expect(curve.getByTestId(`curve-compare-${c}`)).not.toContainText(/passé absent|hors historique/);
+    await expect(page.getByTestId(`foot-compare-${c}`)).toBeEnabled();
+    await expect(page.getByTestId(`foot-compare-${c}`)).not.toContainText(/passé absent|hors historique/);
   }
-  await curve.getByTestId('curve-compare-1d').click();
+  await page.getByTestId('foot-compare-1d').click();
   await expect(curve.getByTestId('curve-cmp-line').first()).toBeVisible({ timeout: 30_000 });
 });
 
@@ -117,7 +121,7 @@ test('the three curves of a broker have the same width at "Now" and in the past'
   // A date of the past that the cluster has read: its first capture is the start of the server, and the history before it holds series only.
   await expect.poll(async () => Date.now() - (await historyFrom(page, 'saturation')), { timeout: 90_000, intervals: [1000] }).toBeGreaterThan(40_000);
   const past = (await historyFrom(page, 'saturation')) + 20_000;
-  await page.goto('/c/saturation/b/5?tab=health&win=1h');
+  await page.goto('/c/saturation/b/5?tab=health&view=curves&win=1h');
   await expect(page.getByTestId('broker-curves').getByTestId('saturation-line')).toBeVisible({ timeout: 30_000 });
   for (const k of KINDS) await expect(page.getByTestId(`curve-${k}`)).toBeVisible();
   const now = await widths(page);
@@ -126,13 +130,13 @@ test('the three curves of a broker have the same width at "Now" and in the past'
   const [sat, grid] = await Promise.all([page.getByTestId('saturation').boundingBox(), page.getByTestId('broker-curves-grid').boundingBox()]);
   expect(sat!.y + sat!.height).toBeLessThanOrEqual(grid!.y + 1);
 
-  await page.goto(`/c/saturation/b/5?tab=health&win=1h&at=${past}`);
+  await page.goto(`/c/saturation/b/5?tab=health&view=curves&win=1h&at=${past}`);
   await expect(page.getByTestId('saturation')).toHaveCount(0);
   for (const k of KINDS) await expect(page.getByTestId(`curve-${k}`)).toBeVisible({ timeout: 30_000 });
   expect(await widths(page)).toEqual(now);
 });
 
-/** Every comparison bar under `scope` has its six blocks (None, an hour, a day, a week, hidden, band) at one top: none dropped to a second line. */
+/** The only bar left under a curve is the one of a latency: its band and its mean, four blocks at one top. */
 async function oneLine(page: Page, scope: Locator, what: string) {
   const bars = scope.getByTestId('curve-cmpbar');
   await expect(bars.first()).toBeVisible({ timeout: 30_000 });
@@ -142,32 +146,30 @@ async function oneLine(page: Page, scope: Locator, what: string) {
     const bar = bars.nth(i);
     await expect(bar).toBeVisible({ timeout: 30_000 });
     const tops = await bar.getByRole('button').evaluateAll((bs) => bs.map((e) => Math.round(e.getBoundingClientRect().top)));
-    // Six blocks; ten on a latency curve, which adds its band and its mean (v32): the bar says which it is.
-    const latency = (await bar.getByTestId('lat-spread').count()) > 0;
-    expect(tops.length, `${what} #${i}: ${tops.length} blocks`).toBe(latency ? 10 : 6);
+    expect(tops.length, `${what} #${i}: ${tops.length} blocks`).toBe(4);
     expect(new Set(tops).size, `${what} #${i}: ${tops}`).toBe(1);
   }
 }
 
-test('the comparison blocks and the usual stand on one line past 900 px of window, on each curve of a broker', async ({ page }) => {
+test('no curve of a broker or of a topic keeps a bar of comparison, the foot has it', async ({ page }) => {
   await projected(page);
-  for (const width of [950, 1280, 1500, 1920]) {
-    await page.setViewportSize({ width, height: 950 });
-    await page.goto('/c/saturation/b/5?tab=health&win=1h');
-    await expect(page.getByTestId('broker-curves').getByTestId('saturation-line')).toBeVisible({ timeout: 30_000 });
-    for (const k of KINDS) await oneLine(page, page.getByTestId(`curve-${k}`), `${k} at ${width} px`);
-  }
+  await page.goto('/c/saturation/b/5?tab=health&view=curves&win=1h');
+  await expect(page.getByTestId('broker-curves').getByTestId('saturation-line')).toBeVisible({ timeout: 30_000 });
+  for (const k of KINDS) await expect(page.getByTestId(`curve-${k}`)).toBeVisible();
+  await expect(page.getByTestId('broker-curves-grid').getByTestId('curve-cmpbar')).toHaveCount(0);
+  // The agents' curves of the same view keep the bar of their latencies only (the next test): no other bar is left.
+  await expect.poll(async () => (await page.getByTestId('curve-cmpbar').count()) - (await page.getByTestId('agent-curves').getByTestId('curve-cmpbar').count())).toBe(0);
+  await expect(page.getByTestId('curve-cmpbar').getByTestId(/^foot-compare|^curve-compare/)).toHaveCount(0);
+  await expect(page.getByTestId('foot-compare-button')).toBeVisible();
+  await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
+  await expect(page.getByTestId('curve-topic_end')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('curve-cmpbar')).toHaveCount(0);
 });
 
-test('the comparison blocks stand on one line on the curves of the agents of a broker, and on a page of topic and of group at 950 px', async ({ page }) => {
+test('the band and the mean of a latency stand on one line on the curves of the agents of a broker', async ({ page }) => {
   for (const width of [950, 1280, 1920]) {
     await page.setViewportSize({ width, height: 950 });
     await page.goto('/c/agents/b/1?tab=health&win=1h&view=sat');
     await oneLine(page, page.getByTestId('agent-curves'), `agent curves at ${width} px`);
   }
-  await page.setViewportSize({ width: 950, height: 950 });
-  await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
-  await expect(page.getByTestId('curve-topic_end')).toBeVisible({ timeout: 30_000 });
-  await oneLine(page, page.getByTestId('topic-curves'), 'curves of a topic at 950 px');
-  // 0.57: the trajectory of a group draws its own bands, with no comparison bar: the check of the group curves has no subject left.
 });

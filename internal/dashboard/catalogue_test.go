@@ -30,18 +30,19 @@ func expected(f Form, m Measure, window string) bool {
 		return f.Name == "indicator" || (f.Name == "line" && window != "now")
 	case !m.Series:
 		return f.Name == "indicator" || f.Name == "bars" // a measure with no series has a present value only
-	case f.Name == "line" || f.Name == "heat":
+	case f.Name == "line" || f.Name == "heat" || f.Name == "peaks":
 		return window != "now"
 	}
 	return true
 }
 
-var newForms = []string{"quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon"}
+var newForms = []string{"quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon",
+	"cumulative", "candles", "ridges", "parallel", "marimekko"}
 
 func TestAllowedEnumerated(t *testing.T) {
 	for _, f := range Forms {
 		if has(newForms, f.Name) {
-			continue // the seven forms of the transverse renderings have their own cases
+			continue // these forms have their own cases
 		}
 		for _, w := range Windows {
 			switch f.Name {
@@ -76,7 +77,7 @@ func TestAllowedEnumerated(t *testing.T) {
 }
 
 func TestCatalogueShape(t *testing.T) {
-	if len(Forms) != 22 {
+	if len(Forms) != 28 {
 		t.Fatalf("forms: %d", len(Forms))
 	}
 	for _, f := range Forms {
@@ -373,6 +374,69 @@ func TestTransverseForms(t *testing.T) {
 	}
 	if n := len(WaterfallParents()); n != len(WaterfallChildren) {
 		t.Errorf("waterfall parents: %d, want %d", n, len(WaterfallChildren))
+	}
+}
+
+// the five forms added after the transverse ones: one case admitted, one refused for the object, the measure and the window.
+func TestFiveMoreForms(t *testing.T) {
+	cases := []struct {
+		form, obj, measure, window string
+		code                       string // "" admitted, else the code of the refusal
+	}{
+		{"cumulative", ObjGroup, "", "6h", ""},
+		{"cumulative", ObjGroup, "", "15d", ""},
+		{"cumulative", ObjTopic, "", "24h", CodeObject},
+		{"cumulative", ObjGroup, "group_lag", "24h", CodeMeasure},
+		{"cumulative", ObjGroup, "", "1h", CodeWindow},
+		{"candles", ObjTopic, "topic_rate", "24h", ""},
+		{"candles", ObjCluster, "cluster_rate", "15d", ""},
+		{"candles", ObjCluster, "topic_rate", "24h", CodeMeasure},
+		{"candles", "partition", "topic_rate", "24h", CodeObject},
+		{"candles", ObjTopic, "topic_readers", "24h", CodeMeasure},
+		{"candles", ObjTopic, "topic_rate", "6h", CodeWindow},
+		{"ridges", ObjGroup, "group_lag", "7d", ""},
+		{"ridges", ObjCluster, "cluster_size", "15d", ""},
+		{"ridges", "partition", "group_lag", "7d", CodeObject},
+		{"ridges", ObjTopic, "group_lag", "7d", CodeMeasure},
+		{"ridges", ObjGroup, "group_lag", "72h", CodeWindow},
+		{"parallel", ObjBroker, "broker_disk", "now", ""},
+		{"parallel", ObjHost, "host_cpu_busy", "now", ""},
+		{"parallel", ObjRack, "rack_disk", "now", CodeObject},
+		{"parallel", ObjTopic, "group_lag", "now", CodeMeasure},
+		{"parallel", ObjTopic, TopicGrowth, "now", CodeMeasure},
+		{"parallel", ObjTopic, "topic_size", "24h", CodeWindow},
+		{"marimekko", ObjTopic, "topic_size", "now", ""},
+		{"marimekko", ObjBroker, "topic_size", "now", CodeObject},
+		{"marimekko", ObjTopic, "topic_rate", "now", CodeMeasure},
+		{"marimekko", ObjTopic, "topic_size", "24h", CodeWindow},
+	}
+	for _, c := range cases {
+		err := Allowed(c.form, c.obj, c.measure, c.window)
+		if c.code == "" {
+			if err != nil {
+				t.Errorf("%+v must be admitted: %v", c, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("%+v must be refused", c)
+			continue
+		}
+		if got := CodeOf(err).Code; got != c.code {
+			t.Errorf("%+v: code %q, want %q (%v)", c, got, c.code, err)
+		}
+	}
+	// A case shared by several forms names the one that is judged.
+	for _, c := range []struct{ form, object, measure, window string }{
+		{"parallel", ObjRack, "rack_disk", "now"},
+		{"parallel", ObjTopic, TopicGrowth, "now"},
+		{"parallel", ObjTopic, "topic_size", "24h"},
+		{"candles", ObjTopic, "topic_readers", "24h"},
+		{"ridges", ObjGroup, "group_lag", "24h"},
+	} {
+		if err := Allowed(c.form, c.object, c.measure, c.window); err == nil || !strings.Contains(err.Error(), c.form) {
+			t.Errorf("%+v: the message must name the form: %v", c, err)
+		}
 	}
 }
 

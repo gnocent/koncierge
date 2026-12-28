@@ -16,18 +16,18 @@ export const rank = (h?: string): number => (h === 'bad' ? 0 : h === 'warn' ? 1 
 /**
  * Whether a group is stopped, the way the server judges it: a group that assigns its partitions itself by its
  * commits (`active`), the others by their members. A manual group not judged (a view at a date, or too few advances
- * of its position to say) is not stopped: nothing says it is.
+ * of its position to say) is not stopped: nothing says it is, and neither does one whose members were not read (absent).
  */
-export function isStopped(g: { members: number } & ManualJudgement): boolean {
+export function isStopped(g: { members?: number } & ManualJudgement): boolean {
   return g.coordination === 'manual' ? g.active === 'inactive' : g.members === 0;
 }
 
 /**
  * What a group does, to say it in a list: running, stopped, unknown (a manual group with too few advances), or not judged (a manual
- * group in a view at a date, or live before the first reading). The server counts the last two together, as "unknown".
+ * group in a view at a date, or live before the first reading, or members that were not read). The server counts the last two together, as "unknown".
  */
-export function activityOf(g: { members: number } & ManualJudgement): 'active' | 'stopped' | 'unknown' | 'notJudged' {
-  if (g.coordination !== 'manual') return g.members > 0 ? 'active' : 'stopped';
+export function activityOf(g: { members?: number } & ManualJudgement): 'active' | 'stopped' | 'unknown' | 'notJudged' {
+  if (g.coordination !== 'manual') return g.members === undefined ? 'notJudged' : g.members > 0 ? 'active' : 'stopped';
   return g.active === 'active' ? 'active' : g.active === 'inactive' ? 'stopped' : g.active === 'unknown' ? 'unknown' : 'notJudged';
 }
 
@@ -66,7 +66,7 @@ export function delayRange(r: GroupTopic | undefined): { lo: number; hi: number;
 /** The estimated delay of a topic in words (the lag over the rate it is read at, what the state of health rests on: no catch-up); a dash when nothing is consumed. */
 export function estimateText(r: GroupTopic | undefined): string {
   if (r?.delay === undefined) return '—';
-  return r.delay === 0 ? t('flow.upToDate') : t('flow.approx', { d: duration(Math.max(1, r.delay) * 1000) });
+  return r.delay === 0 ? t('flow.upToDate') : duration(Math.max(1, r.delay) * 1000);
 }
 
 /** The delay of a topic in words: the age of the oldest unread, bounded, when known, else the estimated delay. */

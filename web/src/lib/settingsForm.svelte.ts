@@ -4,7 +4,7 @@
 // to confirm, then the real write. The lock of a save (the version it starts from), the refusals and the conflicts are those of the YAML editor.
 // The keys of the value that a form does not know are kept as they are in the draft, so a save sends them back; the form counts them.
 import { ApiError } from './api';
-import { confirmedOf, problemOf, settingsApi, shownWeaker, type LdapProof, type SectionText, type SettingsProblem, type Weakening, type WriteResult } from './settings';
+import { confirmedOf, problemOf, settingsApi, staleConflict, shownWeaker, type LdapProof, type SectionText, type SettingsProblem, type Weakening, type WriteResult } from './settings';
 
 // ---- Paths and values (pure) ----
 
@@ -314,17 +314,7 @@ export class SettingsForm {
 
   /** The conflict of a draft that was started from a version that is no longer the current one: who saved it, and when, if the history says. */
   private async staleDraft(theirs: SectionText) {
-    const p: SettingsProblem = { code: 'version_conflict', error: '', current: theirs.base_version };
-    try {
-      const v = (await settingsApi.versions(1)).versions[0];
-      if (v && v.id === theirs.base_version) {
-        p.by = v.actor;
-        p.ts = v.ts;
-      }
-    } catch {
-      /* said without it */
-    }
-    this.conflict = { p, theirs };
+    this.conflict = { p: await staleConflict(theirs), theirs };
   }
 
   /** Puts the draft away: back to what is saved, nothing checked. */
@@ -466,8 +456,14 @@ const forms = new Map<string, SettingsForm>();
 /** The form of a section, made on the first call (the options of the first call are the ones that count). */
 export function formOf(key: string, opts: FormOptions): SettingsForm {
   let f = forms.get(key);
-  if (!f) forms.set(key, (f = new SettingsForm(key, opts)));
-  return f;
+  if (!f) {
+    // A root of its own: the derived values of a form made inside a component would stop following it once that component is gone.
+    $effect.root(() => {
+      f = new SettingsForm(key, opts);
+    });
+    forms.set(key, f!);
+  }
+  return f!; // set just above: the assignment inside the root is not followed by the types
 }
 
 /** The form of a section if it was opened, to tell whether it holds changes. */

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"koncierge/internal/diag"
+	"koncierge/internal/registry/semdiff"
 )
 
 // Who reads a subject, and which side to update first, told with the preview of a level or of a registration (SCH-12). It is
@@ -60,6 +61,21 @@ func orderOfLevel(level string) string {
 	return orderNone
 }
 
+// orderOfVerdict is the order of the update that a change asks for, from what still reads what; "" when it is not judged.
+func orderOfVerdict(v *semdiff.Verdict) string {
+	switch {
+	case v == nil || v.Partial:
+		return ""
+	case v.Backward && v.Forward:
+		return orderAny
+	case v.Backward:
+		return orderConsumersFirst
+	case v.Forward:
+		return orderProducersFirst
+	}
+	return orderNone
+}
+
 // schemaReadersOf tells who reads a subject (all that follow the global level when subject is empty), for the given effective level.
 func (c *Cluster) schemaReadersOf(ctx context.Context, subject, level string) *schemaReaders {
 	out := &schemaReaders{Order: orderOfLevel(level), Level: level}
@@ -100,7 +116,7 @@ func (c *Cluster) schemaReadersOf(ctx context.Context, subject, level string) *s
 	}
 	for _, topic := range topics {
 		t := readersTopic{Name: topic, Readers: diag.TopicReaders(in, topic)}
-		if rate, ok := in.Rates[topic]; ok {
+		if rate, ok := in.Rates[topic]; ok && !in.RateUnknown[topic] {
 			t.Rate = &rate
 		}
 		out.Topics = append(out.Topics, t)

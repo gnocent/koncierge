@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, login, putLang } from './helpers';
-import { openFold } from './donnees-helpers';
+import { choosePartitions, openPiece } from './messages-ask';
 
 // v33, lot C4a: saved readings. The readings are kept through the API on a topic made for the spec; nothing is read when they are shown or opened.
 const stamp = Date.now().toString(36);
@@ -27,6 +27,9 @@ function readsOf(page: Page) {
   return reads;
 }
 
+/** The tab of the saved readings, at the address of a reading. */
+const savedTab = (page: Page, query = '') => page.goto(`/c/atelier/t/${topic}?tab=messages&mode=saved${query}`);
+
 let mine = 0;
 let team = 0;
 test.describe.configure({ mode: 'serial' });
@@ -47,7 +50,6 @@ test.describe('enregistrées', () => {
   test('enregistrées, lien: a link with only saved=<id> (the one of the assistant) fills the form and reads nothing', async ({ page }) => {
     const reads = readsOf(page);
     await page.goto(`/c/atelier/t/${topic}?tab=messages&saved=${mine}`);
-    await openFold(page, 'saved-reads');
     await expect(page.getByTestId('saved-opened')).toContainText('rien n’est lu');
     await expect.poll(() => new URL(page.url()).searchParams.get('key')).toBe('client-1');
     const url = new URL(page.url());
@@ -60,8 +62,7 @@ test.describe('enregistrées', () => {
 
   test('enregistrées, ouverture: the readings are drawn, opening fills the address and reads nothing', async ({ page }, testInfo) => {
     const reads = readsOf(page);
-    await page.goto(`/c/atelier/t/${topic}?tab=messages`);
-    await openFold(page, 'saved-reads');
+    await savedTab(page);
     await expect(page.getByTestId('saved-reads')).toBeVisible();
     await expect(page.getByTestId(`saved-${mine}`)).toContainText('Erreurs du client 1');
     await expect(page.getByTestId(`saved-${mine}`).getByTestId('saved-line')).toContainText('Partition 0 · 50 derniers · 1 filtre');
@@ -75,6 +76,7 @@ test.describe('enregistrées', () => {
     expect(url.searchParams.get('key')).toBe('client-1');
     expect(url.searchParams.get('last')).toBe('50');
     await expect(page.getByTestId('saved-opened')).toContainText('rien n’est lu');
+    await page.getByTestId('messages-mode-saved').click();
     await page.getByTestId(`saved-${team}`).getByTestId('saved-open').click();
     expect(new URL(page.url()).searchParams.get('key')).toBeNull();
     expect(new URL(page.url()).searchParams.get('partition')).toBe('all');
@@ -83,6 +85,7 @@ test.describe('enregistrées', () => {
     await expect(page.getByTestId('saved-opened')).toContainText('Tout depuis 24 h');
     await page.waitForLoadState('networkidle');
     expect(reads).toEqual([]);
+    await page.getByTestId('messages-mode-saved').click();
     for (const w of [1280, 1500]) {
       await page.setViewportSize({ width: w, height: 900 });
       await page.getByTestId('saved-reads').screenshot({ path: testInfo.outputPath(`c4a-saved-${w}.png`) });
@@ -96,8 +99,7 @@ test.describe('enregistrées', () => {
       [{ status: 503, json: { code: 'masking_unavailable', error: 'masking_unavailable' } }, 'saved-closed', 'ne sont pas en vigueur'],
     ] as const) {
       await page.route('**/messages/readings', (route) => route.fulfill(fulfill));
-      await page.goto(`/c/atelier/t/${topic}?tab=messages`);
-      await openFold(page, 'saved-reads');
+      await savedTab(page);
       await expect(page.getByTestId(testid)).toContainText(text);
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     }
@@ -106,8 +108,7 @@ test.describe('enregistrées', () => {
 
 test.describe('enregistrer', () => {
   test('enregistrer: the typed filters are kept (never a message), rename, share, delete, a name taken is refused', async ({ page }) => {
-    await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=1&key=client-0`);
-    await openFold(page, 'saved-reads');
+    await savedTab(page, `&partition=1&key=client-0`);
     await expect(page.getByTestId('save-read')).toBeVisible();
     await expect(page.getByTestId('save-submit')).toBeDisabled();
     await page.getByTestId('save-name').fill('Clients zéro');
@@ -145,8 +146,7 @@ test.describe('refus', () => {
   test('enregistrer, refus: the refusal of a name taken is a sentence of the screen in both languages, never the message of the server', async ({ page }) => {
     try {
       await putLang(page, 'en');
-      await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=0`);
-      await openFold(page, 'saved-reads');
+      await savedTab(page, '&partition=0');
       await page.getByTestId('save-name').fill('Erreurs du client 1');
       await page.getByTestId('save-submit').click();
       await expect(page.getByTestId('save-failure')).toHaveText('A reading of that name already exists on this topic: choose another name.');
@@ -159,22 +159,20 @@ test.describe('refus', () => {
 test.describe('relecture web', () => {
   test('enregistrées, relecture 14: a reading made from « depuis 24 h » is kept with its span, after « Lire » on an address and after opening a saved reading', async ({ page }) => {
     const keptSpec = async (name: string) => (await (await page.request.get(base)).json()).items.find((r: { name: string }) => r.name === name).spec;
+    // « Enregistrer » stands above the list of what was read.
     const save = async (name: string) => {
+      await page.getByTestId('messages-read').click();
+      await expect(page.getByTestId('messages-status')).toContainText('6 messages lus');
+      await page.getByTestId('messages-save-action').click();
       await page.getByTestId('save-name').fill(name);
       await page.getByTestId('save-submit').click();
-      await expect(page.getByTestId(/^saved-\d+$/).filter({ hasText: name })).toBeVisible();
+      await expect(page.getByTestId('messages-saved-done')).toBeVisible();
     };
     await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=all&from=-PT24H`);
-    await openFold(page, 'saved-reads');
-    await page.getByTestId('messages-read').click();
-    await expect(page.getByTestId('messages-summary')).toBeVisible();
     await save('Après Lire, 24 h');
     expect((await keptSpec('Après Lire, 24 h')).window).toEqual({ from_span: '-PT24H' });
-    await page.goto(`/c/atelier/t/${topic}?tab=messages`);
-    await openFold(page, 'saved-reads');
+    await savedTab(page);
     await page.getByTestId(`saved-${team}`).getByTestId('saved-open').click();
-    await page.getByTestId('messages-read').click();
-    await expect(page.getByTestId('messages-summary')).toBeVisible();
     await save('Après ouverture, 24 h');
     expect((await keptSpec('Après ouverture, 24 h')).window).toEqual({ from_span: '-PT24H' });
   });
@@ -191,11 +189,13 @@ test.describe('relecture web', () => {
       fromOf.push(f);
     });
     await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=all&from=-PT24H`);
-    await openFold(page, 'saved-reads');
     await page.getByTestId('messages-read').click();
-    await expect(page.getByTestId('messages-summary')).toBeVisible();
-    await page.getByTestId('messages-partition-1').click();
+    await expect(page.getByTestId('messages-status')).toContainText('6 messages lus');
+    await choosePartitions(page, 1);
     await page.getByTestId('messages-read').click();
+    await expect(page.getByTestId('messages-status')).toContainText('2 messages lus');
+    // the last readings stand at the foot of « what to read »
+    await openPiece(page, 'what');
     await expect(page.locator('[data-testid^="last-read-"]')).toHaveCount(2);
     const before = fromOf.length;
     await page.getByTestId('last-read-1').click();
@@ -212,11 +212,11 @@ test.describe('relecture web', () => {
   test('enregistrées, relecture 15: a span asked while the strip is at a past date says it is counted from now', async ({ page }) => {
     const at = (await (await page.request.get('/api/v1/clusters/atelier/summary')).json()).at;
     await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=all&from=-PT24H`);
-    await openFold(page, 'saved-reads');
+    await openPiece(page, 'what');
     await expect(page.getByTestId('messages-span')).toBeVisible();
     await expect(page.getByTestId('messages-span')).not.toContainText('date passée');
     await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=all&from=-PT24H&at=${at}`);
-    await openFold(page, 'saved-reads');
+    await openPiece(page, 'what');
     await expect(page.getByTestId('messages-span')).toContainText('date passée');
   });
 
@@ -225,8 +225,7 @@ test.describe('relecture web', () => {
     page.on('request', (r) => {
       if (r.method() === 'POST' && r.url().endsWith('/messages/readings')) posted++;
     });
-    await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=1&key=${'k'.repeat(300)}`);
-    await openFold(page, 'saved-reads');
+    await savedTab(page, `&partition=1&key=${'k'.repeat(300)}`);
     await page.getByTestId('save-name').fill('Trop long');
     await page.getByTestId('save-submit').click();
     await expect(page.getByTestId('save-failure')).toContainText('dépasse 256 caractères');
@@ -234,8 +233,7 @@ test.describe('relecture web', () => {
   });
 
   test('enregistrées, relecture 6: opening a saved reading leaves the group of the address', async ({ page }) => {
-    await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=1&group=autre`);
-    await openFold(page, 'saved-reads');
+    await savedTab(page, `&partition=1&group=autre`);
     await page.getByTestId(`saved-${mine}`).getByTestId('saved-open').click();
     await expect(page.getByTestId('saved-opened')).toBeVisible();
     expect(new URL(page.url()).searchParams.get('group')).toBeNull();
@@ -243,8 +241,7 @@ test.describe('relecture web', () => {
 
   test('enregistrées, relecture 16: a list that cannot be read says so and offers to try again', async ({ page }) => {
     await page.route(`**/${topic}/messages/readings`, (route) => route.fulfill({ status: 500, json: { code: 'internal', message: 'x' } }));
-    await page.goto(`/c/atelier/t/${topic}?tab=messages`);
-    await openFold(page, 'saved-reads');
+    await savedTab(page);
     await expect(page.getByTestId('saved-error')).toContainText('n’ont pas pu être lues');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.getByTestId('saved-retry').click();
@@ -259,8 +256,7 @@ test.describe('relecture web', () => {
       for (const r of j.items) r.mine = false;
       await route.fulfill({ response: res, json: j });
     });
-    await page.goto(`/c/atelier/t/${topic}?tab=messages`);
-    await openFold(page, 'saved-reads');
+    await savedTab(page);
     const shared = page.getByTestId(`saved-${team}`);
     await expect(shared.getByTestId('saved-rename')).toBeVisible();
     await expect(page.getByTestId(`saved-${mine}`).getByTestId('saved-rename')).toHaveCount(0);

@@ -1,5 +1,5 @@
 // Types and calls of the domain "operations" of the koncierge REST API (see web/src/lib/api.ts, the façade).
-import type { MoveJob } from './actions';
+import type { MoveJob, MovePause } from './actions';
 import type { FleetOperation } from './home';
 import { enc, get, post } from './http';
 
@@ -29,6 +29,10 @@ export interface Operation {
   /** The units by state (the list only). */
   units?: Partial<Record<UnitState, number>>;
   reported?: boolean;
+  /** From the report once ended, from the engine while in progress (the list only); absent: neither says it. */
+  held?: number;
+  not_preferred?: number;
+  restarts?: number;
 }
 
 /** A restart that no operation declared. `journal`: only the journal says it, no check was made. */
@@ -55,10 +59,12 @@ export interface OperationList {
   operations: Operation[] | null;
   jobs: MoveJob[] | null;
   /** Stretches of changes of replicas that no job of Koncierge explains. */
-  outside: { from: number; to: number; count: number }[] | null;
+  outside: { from: number; to: number; count: number; partitions?: number }[] | null;
+  /** Distinct partitions moved outside Koncierge over the period, each once: the bars add up to more when one moved in several. */
+  outside_partitions?: number;
   /** The history could not be read: no bar outside Koncierge says nothing. */
   outside_missing?: boolean;
-  /** Only the last 50 jobs are listed and the oldest listed starts after the period began. */
+  /** The bound of 200 jobs was reached within the period. */
   jobs_more?: boolean;
   seen?: SeenGroup[] | null;
   seen_more?: number;
@@ -128,6 +134,7 @@ export interface OperationUnit {
   early?: boolean;
   checks?: UnitChecks;
   marked_by?: string;
+  marked_at?: number;
 }
 
 export interface UnitDef {
@@ -144,6 +151,8 @@ export interface AdviceCandidate {
   offline: number;
   under_min_isr: number;
   structural: number;
+  unknown?: boolean;
+  quorum_unplaced?: boolean;
 }
 
 export interface OperationAdvice {
@@ -241,6 +250,90 @@ export interface OperationDetail {
   before?: OperationSnapshot;
   report?: OperationReport;
   around?: Around;
+  /** The three below come from the route of one operation; each is absent when it is not known. */
+  course?: OperationCourse;
+  held?: ExpectedAlert[];
+  forecast?: OperationForecast;
+}
+
+/** Over the whole cluster, one point per step: [at, under replicated, under min ISR, offline], the worst of each. */
+export interface OperationCourse {
+  step_ms: number;
+  points: [number, number, number, number][];
+  /** [at, leaders away], in steps. */
+  leaders?: [number, number][];
+  before?: number;
+  most?: number;
+  /** [from, to] with nothing measured. */
+  gaps?: [number, number][];
+}
+
+/** An estimate of what is to come, in ms; a time absent already happened or cannot be told. */
+export interface UnitForecast {
+  unit: string;
+  down?: number;
+  back?: number;
+  synced?: number;
+  checked?: number;
+}
+
+export interface OperationForecast {
+  units?: UnitForecast[];
+  /** Absent: the end is not known. */
+  end_ms?: number;
+  earliest?: boolean;
+  late?: { unit: string; since: number; usual_ms: number; alert_at?: number; released_at?: number; alert_episode?: number; notified_at?: number };
+  from?: 'observed' | 'usual';
+}
+
+/** Partitions with a replica on the unit (`of`), those not in the ISR (`left`), and its leaders. */
+export interface UnitImpact {
+  missing: { left: number; of: number };
+  leaders: number;
+}
+
+export interface LiveSeen extends SeenGroup {
+  alerts: { sent: number; open: number; episode?: number };
+  /** Absent or 0: not known. */
+  usual_ms?: number;
+}
+
+export interface LiveWork {
+  /** The action of the job; reassignment for what was started elsewhere. */
+  kind: string;
+  job?: number;
+  external?: boolean;
+  brokers?: number[];
+  from?: number;
+  done?: number;
+  of?: number;
+  failed?: number;
+  percent?: number;
+  eta_state?: string;
+  end_ms?: number;
+  ready?: number;
+  not_ready?: number;
+  /** `since` is the last change of the job: the pause may be older. */
+  blocked?: { since?: number; reason?: string; detail?: MovePause };
+}
+
+/** Everything the screen of the work in progress reads (`/operations/live`). */
+export interface OperationsLive {
+  at?: number;
+  every_ms: number;
+  stale?: boolean;
+  /** The one in progress, else the next programmed one. */
+  operation?: OperationDetail;
+  forecast?: OperationForecast;
+  impact?: Record<string, UnitImpact>;
+  ahead?: [number, number][];
+  now?: { under_replicated: number; under_min_isr: number; offline: number; leaders_away?: number; copies?: { left: number; of: number } };
+  course?: OperationCourse;
+  held?: ExpectedAlert[];
+  seen_open?: LiveSeen[];
+  work?: LiveWork[];
+  next?: Operation[];
+  ended: number;
 }
 
 export interface OperationBody {
@@ -266,6 +359,7 @@ export interface PreviewUnit {
   under_min_isr: number;
   structural: number;
   safe: boolean;
+  quorum_unplaced?: boolean;
 }
 
 export interface OperationPreview {
@@ -273,7 +367,9 @@ export interface OperationPreview {
   structural: { name: string; partitions: number }[] | null;
   safe: boolean;
   before: ClusterState;
+  /** 0: not known. */
   usual_ms: number;
+  forecast?: OperationForecast;
   overlap?: Operation;
   from: number;
   to: number;
@@ -283,6 +379,7 @@ export const operationsApi = {
   /** `outside: false` leaves out the bars outside Koncierge (the bands do not read them). */
   operations: (c: string, from: number, to: number, s?: AbortSignal, outside = true) =>
     get<OperationList>(`/clusters/${enc(c)}/operations`, outside ? { from, to } : { from, to, outside: 0 }, s),
+  operationsLive: (c: string, s?: AbortSignal) => get<OperationsLive>(`/clusters/${enc(c)}/operations/live`, {}, s),
   operationAround: (c: string, key: { job: number } | { seen: number }, s?: AbortSignal) => get<Around>(`/clusters/${enc(c)}/operations/around`, key, s),
   /** The operation declared and in progress (the line at the top of the pages), `null` when none. */
   operationCurrent: (c: string, s?: AbortSignal) => get<{ current: FleetOperation | null }>(`/clusters/${enc(c)}/operations/current`, {}, s),
@@ -326,7 +423,50 @@ export interface VersionHost {
   brokers: number[];
   mixed: boolean;
 }
+/** A broker and the version it runs, as the climb counts it. */
+export interface ClimbBroker {
+  broker: number;
+  version: string;
+}
+/** Where the move of the brokers from a version to another stands (`GET …/versions`). `order`, `every_ms`, `end` and `next` are absent at a past date. */
+export interface Climb {
+  state: 'going' | 'to_finalize';
+  from?: string;
+  to: string;
+  since?: number;
+  declared?: { id: number; by: string; at: number; unit: string; version?: string };
+  unit: 'broker' | 'machine' | 'rack';
+  done?: ClimbBroker[];
+  left?: ClimbBroker[];
+  off?: ClimbBroker[];
+  unread?: number[];
+  down?: number[];
+  patch_unread?: number;
+  order?: string[];
+  every_ms?: number;
+  end?: number;
+  /** `end` is the soonest possible, no usual duration being known. */
+  earliest?: boolean;
+  next?: { unit: string; brokers: number[]; ready: RestartReady['ready']; others?: { broker: number; copies: number; late: number }[] };
+}
+export interface KafkaFeatureRef {
+  id: string;
+  url: string;
+}
+export interface NextLine {
+  line: string;
+  brings?: KafkaFeatureRef[];
+  latest?: boolean;
+  url: string;
+}
 export interface Versions {
+  climb?: Climb;
+  /** The finalised line of the metadata; absent when not read, and at a past date. */
+  finalized?: { line: string; level_name: string; can?: string };
+  opens?: KafkaFeatureRef[];
+  back?: boolean;
+  nexts?: NextLine[];
+  nexts_why?: 'zookeeper' | 'too_old' | 'unread';
   partial?: boolean;
   /** A version_upgrade operation is declared and in progress: the mix is expected. */
   upgrade?: boolean;
@@ -351,10 +491,58 @@ export interface RestartReady {
   ready: {
     verdict: ReadyVerdict;
     reasons: string[] | null;
-    quorum: 'kept' | 'lost' | 'not_applicable';
-    counts: Partial<Record<'partitions' | 'hopeless' | 'offline' | 'under_min' | 'acks_all_refused' | 'acks_all_topics' | 'already' | 'out_of_isr' | 'reassigning' | 'unread' | 'leaders' | 'group_coordinators' | 'txn_coordinators', number>>;
+    quorum: 'kept' | 'lost' | 'unknown' | 'not_applicable';
+    counts: Partial<Record<'partitions' | 'hopeless' | 'offline' | 'under_min' | 'acks_all_refused' | 'at_mercy' | 'acks_all_topics' | 'already' | 'out_of_isr' | 'reassigning' | 'unread' | 'leaders' | 'group_coordinators' | 'txn_coordinators', number>>;
   };
+  /** Absent when the quorum is not read; `last` (the active controller is in the unit) is absent with it. */
+  quorum?: ReadyQuorum;
+  last?: boolean;
+  stopped?: ReadyStopped[];
+  late?: ReadyLate[];
+  /** Absent when no partition is held, or a minimum is not read. */
+  margin?: { left: number; min: number; factor: number };
+  /** Absent without offsets; `unread` also when one lag is not known. */
+  groups?: number;
+  unread?: number;
+  /** With `wider` only. */
+  machine?: ReadyWider;
+  rack?: ReadyWider;
+  /** With `others` only; `takes` (partitions it would lead) is absent when the server does not say it. */
+  others?: { broker: number; copies: number; late: number; takes?: number }[];
+  /** With `topics` only, and absent from a server that does not say it. */
+  topics?: { topic: string; here: number; leaders: number; takers?: number[]; under_min: number; groups?: { id: string; unread?: number; coordinated?: boolean }[] }[];
+  /** Those past the bound of the server. */
+  topics_more?: number;
 }
+
+export interface ReadyQuorum {
+  voters: number[];
+  left: number[];
+  /** Voters that run nobody knows where; `kept` is absent when they decide. */
+  unknown?: number[];
+  need: number;
+  kept?: boolean;
+  leader?: number;
+}
+export interface ReadyStopped {
+  broker: number;
+  /** ms; absent when no event dates it. */
+  since?: number;
+}
+export interface ReadyLate {
+  broker: number;
+  partitions: number;
+  first: string;
+  since?: number;
+  missing_bytes?: number;
+  end_ms?: number;
+}
+export interface ReadyWider {
+  brokers: number[];
+  state: ReadyVerdict;
+  last?: boolean;
+}
+export type ReadyUnit = { broker: string } | { machine: string } | { rack: string };
 
 export type DemotionState = 'running' | 'paused' | 'cancelling' | 'finishing' | 'done' | 'cancelled';
 export interface Demotion {
@@ -388,6 +576,7 @@ export interface LeadershipAway {
 
 export const versionsApi = {
   versions: (c: string, from: number, to: number, s?: AbortSignal) => get<Versions>(`/clusters/${enc(c)}/versions`, to > 0 ? { from, to } : { from }, s),
-  restartReady: (c: string, unit: { broker: string } | { machine: string } | { rack: string }, s?: AbortSignal) => get<RestartReady>(`/clusters/${enc(c)}/restart-ready`, unit, s),
+  restartReady: (c: string, unit: ReadyUnit, s?: AbortSignal, more: { wider?: boolean; others?: boolean; topics?: boolean } = {}) =>
+    get<RestartReady>(`/clusters/${enc(c)}/restart-ready`, { ...unit, wider: more.wider ? 'true' : undefined, others: more.others ? 'true' : undefined, topics: more.topics ? 'true' : undefined }, s),
   leadershipAway: (c: string, s?: AbortSignal) => get<LeadershipAway>(`/clusters/${enc(c)}/leadership-away`, {}, s),
 };

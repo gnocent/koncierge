@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -150,6 +151,8 @@ func TestTheDownloadIsTheBundleOfThePreview(t *testing.T) {
 func TestHealthVerdictIgnoresTheStoreOfAClusterNotSeen(t *testing.T) {
 	s, w, _ := healthServer(t)
 	w.mu.Lock()
+	// The room left on the machine that runs the test is not its subject.
+	w.resources.VolumeTotal, w.resources.VolumeFree, w.resources.UsedRatio = 100<<30, 90<<30, 0.1
 	w.resources.Clusters = []ClusterSizes{{ID: "a"}, {ID: "b", StoreError: "io"}}
 	w.resources.Level, w.resources.Reasons = JudgeResources(w.resources)
 	w.mu.Unlock()
@@ -167,5 +170,57 @@ func TestHealthVerdictIgnoresTheStoreOfAClusterNotSeen(t *testing.T) {
 	}
 	if got := w.Resources(nil); got.Level != LevelBad {
 		t.Errorf("the whole is still judged bad: %v", got.Level)
+	}
+}
+
+// A reader of one cluster learns nothing of the others from the sizes: when another one writes more, only what is said of
+// the whole volume may change. The scope is "all" only for who has a role by default and on every cluster.
+func TestHealthResourcesAreThoseOfTheReader(t *testing.T) {
+	s, w, _ := healthServer(t)
+	get := func(u auth.User, otherPerDay int64) map[string]any {
+		t.Helper()
+		w.mu.Lock()
+		w.resources = Resources{At: 1, VolumeKnown: true, VolumeFree: 1 << 40, MetaBytes: 7, OwnBytes: 1, ProjectionDays: -1,
+			Clusters: []ClusterSizes{{ID: "a", WeekBytes: 100, MarksBytes: 10, PerDayBytes: 50}, {ID: "b", WeekBytes: otherPerDay, PerDayBytes: otherPerDay}}}
+		w.resources.ProjectionDays, w.resources.Projection = Project(1<<40, w.resources.total())
+		w.mu.Unlock()
+		_, body, err := s.Call(context.Background(), u, "GET", HealthRoute, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var h struct {
+			Resources map[string]any `json:"resources"`
+		}
+		if err := json.Unmarshal(body, &h); err != nil {
+			t.Fatal(err)
+		}
+		return h.Resources
+	}
+	reader := auth.User{Name: "r", Clusters: map[string]auth.Role{"a": auth.RoleReader}}
+	little, much := get(reader, 1<<20), get(reader, 1<<30)
+	if little["projection_days"] == much["projection_days"] {
+		t.Errorf("the volume is judged whole: %v", much["projection_days"])
+	}
+	for _, m := range []map[string]any{little, much} {
+		delete(m, "projection")
+		delete(m, "projection_days")
+	}
+	if !reflect.DeepEqual(little, much) {
+		t.Errorf("%v\n%v", little, much)
+	}
+	if much["per_day_bytes"] != 50.0 || much["growth_7d_bytes"] != 350.0 || much["settles_bytes"] != 100.0 || much["own_bytes"] != 110.0 || much["scope"] != "yours" {
+		t.Errorf("%v", much)
+	}
+	all := get(auth.User{Name: "s", Role: auth.RoleReader}, 1000)
+	if all["scope"] != "all" || all["own_bytes"] != 1117.0 || all["per_day_bytes"] != 1050.0 {
+		t.Errorf("%v", all)
+	}
+	hidden := get(auth.User{Name: "e", Role: auth.RoleReader, Clusters: map[string]auth.Role{"b": auth.RoleNone}}, 1000)
+	if hidden["scope"] != "yours" || hidden["own_bytes"] != 110.0 {
+		t.Errorf("%v", hidden)
+	}
+	// meta.db holds what the accounts of every cluster write: only who sees all of them reads its size.
+	if _, told := much["meta_bytes"]; told || hidden["meta_bytes"] != nil || all["meta_bytes"] != 7.0 {
+		t.Errorf("meta: %v %v %v", much["meta_bytes"], hidden["meta_bytes"], all["meta_bytes"])
 	}
 }

@@ -30,9 +30,10 @@ func TestCatchUpIsTheLagOverWhatItGains(t *testing.T) {
 	if c == nil || c.State != CatchEta || c.ETA != 120000 || c.Topic != "orders" || c.Read == nil || *c.Read != 60 || c.Produced == nil || *c.Produced != 10 {
 		t.Fatalf("catch-up: %+v", c)
 	}
-	// Not the delay: the lag over the speed it reads at is 100 s, what judge keeps for the state of health.
+	// Not the delay: that is the age of the oldest unread message.
+	in.Lags[0].Behind = &Behind{Lo: 100_000, Hi: 100_000, Est: 100_000}
 	if d, _ := judge(in.Lags[0], true); d == nil || *d != 100 {
-		t.Fatalf("the delay of the state of health changed: %v", d)
+		t.Fatalf("delay: %v", d)
 	}
 }
 
@@ -65,8 +66,8 @@ func TestCatchUpOfTheLongestTopic(t *testing.T) {
 	in := catchInput(GroupLag{Topic: "a", Lag: 600, Rate: 20}, GroupLag{Topic: "b", Lag: 3000, Rate: 20}, GroupLag{Topic: "c", Lag: 0, Rate: 1})
 	in.Rates["a"], in.Rates["b"], in.Rates["c"] = 10, 15, 1
 	c := catchOfApp(in)
-	if c.State != CatchEta || c.ETA != 600000 || c.Topic != "b" || *c.Read != 20 || *c.Produced != 15 {
-		t.Errorf("the longest is b, 3000 over 5 msg/s: %+v", c)
+	if c.State != CatchEta || c.ETA != 600000 || c.Topic != "b" || *c.TopicRead != 20 || *c.TopicProduced != 15 || *c.Read != 41 || *c.Produced != 26 {
+		t.Errorf("the longest is b, 3000 over 5 msg/s; the group reads 41 of the 26 produced: %+v", c)
 	}
 	// One topic that does not gain: the group does not catch up, whatever the others do.
 	in.Rates["a"] = 25
@@ -148,12 +149,13 @@ func TestCatchUpHypothesis(t *testing.T) {
 
 func TestCatchUpOfTheFlow(t *testing.T) {
 	in := flowInput()
+	in.Lags[0].Behind = &Behind{Lo: 30_000, Hi: 30_000, Est: 30_000}
 	fl := BuildFlow(in, model.NewFamilies(config.Families{}), FlowQuery{})
 	agg := node(fl.Groups, "gf:agg")
 	if agg == nil || agg.CatchUp == nil || agg.CatchUp.State != CatchNever || *agg.CatchUp.Read != 30 || *agg.CatchUp.Produced != 60 {
 		t.Fatalf("a family that reads under what is produced: %+v", agg)
 	}
-	// The delay, what the state rests on, is the same as before: the lag over the speed of reading.
+	// The delay is the age of the oldest unread message, apart from the catch-up.
 	if agg.Delay == nil || *agg.Delay != 30 {
 		t.Errorf("delay: %v", agg.Delay)
 	}
@@ -225,7 +227,7 @@ func TestCatchUpKeepingPaceAmongOtherTopics(t *testing.T) {
 	in := catchInput(GroupLag{Topic: "a", Lag: 600, Rate: 20}, GroupLag{Topic: "b", Lag: 3000, Rate: 100}, GroupLag{Topic: "c", Lag: 50, Rate: 1})
 	in.Rates["a"], in.Rates["b"], in.Rates["c"] = 10, 102, 1
 	c := catchOfApp(in)
-	if c.State != CatchKeepingPace || c.ETA != 0 || c.Topic != "b" || *c.Read != 100 || *c.Produced != 102 {
+	if c.State != CatchKeepingPace || c.ETA != 0 || c.Topic != "b" || *c.TopicRead != 100 || *c.TopicProduced != 102 {
 		t.Errorf("keeping pace on b, the topic with most lag of those that do: %+v", c)
 	}
 	in.Rates["c"] = 5
@@ -247,5 +249,15 @@ func TestCatchUpKeepingPaceHasNoHypothesis(t *testing.T) {
 	c.Habit(120, 7)
 	if c.State != CatchKeepingPace || c.Hypothesis != nil {
 		t.Errorf("%+v", c)
+	}
+}
+
+// A speed of reading that is a rough one (the position moved once in the window) does not rank the catch-up: the group is not
+// said to keep pace or to never catch up on it.
+func TestCatchUpDoesNotRestOnARoughSpeed(t *testing.T) {
+	in := catchInput(GroupLag{Topic: "orders", Lag: 6000, Rate: 5, RateRough: true})
+	in.Rates["orders"] = 50
+	if c := catchOfApp(in); c == nil || c.State != CatchUnknown || c.ETA != 0 {
+		t.Errorf("a rough speed: %+v, want unknown", c)
 	}
 }

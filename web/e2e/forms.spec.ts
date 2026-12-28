@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, actionCall, login } from './helpers';
 import { msgSide, topicAct } from './donnees-helpers';
-import { crossingUrl } from './conso-helpers';
+import { crossingUrl, openRemoval } from './conso-helpers';
 import { view } from './frame-helpers';
 
 // Choosing without typing (v4, criterion 2): a finite set is picked in
@@ -19,10 +19,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** The fields of the panel that the cadre refuses, once it has loaded what it shows. */
-async function refused(page: Page): Promise<string[]> {
-  await expect(panel(page)).toBeVisible();
-  await expect(panel(page).locator('.loading')).toHaveCount(0);
-  return panel(page)
+async function refused(page: Page, scope = panel(page)): Promise<string[]> {
+  await expect(scope).toBeVisible();
+  await expect(scope.locator('.loading')).toHaveCount(0);
+  return scope
     .locator('select, input[type="number"]:not([data-exact])')
     .evaluateAll((els) => els.map((e) => e.outerHTML.slice(0, 120)));
 }
@@ -37,7 +37,7 @@ async function openExact(page: Page) {
 test('no action panel holds a dropdown or a number field with arrows', async ({ page }) => {
   test.setTimeout(120_000);
   // Each panel the screens of the simulator reach, and what opens more fields in it.
-  const panels: { path: string; open: string; then?: string[]; exact?: boolean }[] = [
+  const panels: { path: string; open: string; then?: string[]; exact?: boolean; removal?: boolean }[] = [
     { path: `${base}/t/orders`, open: 'topic-reassign-action', exact: true },
     { path: `${base}/t/orders`, open: 'topic-replication-action', exact: true },
     { path: `${base}/t/orders`, open: 'topic-leaders-action' },
@@ -45,7 +45,8 @@ test('no action panel holds a dropdown or a number field with arrows', async ({ 
     { path: `${base}/t/orders`, open: 'topic-delete-action' },
     { path: `${base}/t/orders`, open: 'topic-align-action', then: ['align-mode-keep', 'align-mode-transfer'] },
     { path: `${base}/t/orders?tab=config`, open: 'config-edit' },
-    { path: `${base}/t/orders?tab=messages`, open: 'produce-action' },
+    // Producing is no panel of an action: a sentence whose pieces each open their choices, read on the whole screen.
+    { path: `${base}/t/orders?tab=messages`, open: 'produce-action', then: ['messages', 'topic', 'partition', 'format'].map((id) => `messages-say-${id}`) },
     { path: `${base}/org?tab=topics`, open: 'topic-create-action', exact: true },
     { path: `${base}/b/1`, open: 'broker-move-action', exact: true },
     { path: `${base}/b/1`, open: 'broker-drain-action', exact: true },
@@ -53,24 +54,31 @@ test('no action panel holds a dropdown or a number field with arrows', async ({ 
     { path: base, open: 'cluster-leaders-action' },
     { path: `${base}/g/analytics`, open: 'group-action-reset', then: ['offsets-to-offset', 'offsets-to-date'] },
     { path: `${base}/g/analytics`, open: 'group-action-align' },
-    { path: `${base}/g/analytics`, open: 'group-action-delete' },
-    { path: `${base}/g/analytics`, open: 'group-action-clean' },
-    { path: crossingUrl('atelier', 'analytics', 'orders'), open: 'crossing-action-transfer' },
-    { path: crossingUrl('atelier', 'analytics', 'orders'), open: 'crossing-action-delete' },
+    { path: `${base}/g/analytics`, open: 'group-action-delete', removal: true },
+    { path: `${base}/g/analytics`, open: 'group-action-clean', removal: true },
+    // The former crossing is the group filtered on the topic: its two gestures are those of the group.
+    { path: crossingUrl('atelier', 'analytics', 'orders'), open: 'group-action-transfer' },
+    { path: crossingUrl('atelier', 'analytics', 'orders'), open: 'group-action-delete', removal: true },
   ];
   for (const p of panels) {
     await page.goto(p.path);
     if (/^topic-.*-action$/.test(p.open)) await topicAct(page, p.open);
     else if (p.open === 'produce-action') await msgSide(page, 'produce');
-    else await page.getByTestId(p.open).click();
-    expect(await refused(page), p.open).toEqual([]);
+    else {
+      if (p.removal) await openRemoval(page);
+      await page.getByTestId(p.open).click();
+    }
+    const scope = p.open === 'produce-action' ? page.getByTestId('screen') : panel(page);
+    if (p.open === 'produce-action') await expect(page.getByTestId('produce-steps')).toBeVisible();
+    expect(await refused(page, scope), p.open).toEqual([]);
     if (p.exact) {
       await openExact(page);
       expect(await refused(page), `${p.open}, exact entries open`).toEqual([]);
     }
     for (const step of p.then ?? []) {
       await page.getByTestId(step).click();
-      expect(await refused(page), `${p.open}, ${step}`).toEqual([]);
+      if (p.open === 'produce-action') await expect(page.getByTestId(step.replace('-say-', '-panel-'))).toBeVisible();
+      expect(await refused(page, scope), `${p.open}, ${step}`).toEqual([]);
     }
   }
 

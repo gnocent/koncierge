@@ -1,7 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { login } from './helpers';
-import { rulesTable } from './exploitation-helpers';
 
 // The rules of the screen Alerts (v28, lot 6 bis, T13.15, T18.26, C22.7), on `thresholds`: the clusters a rule covers, how far its
 // episodes went, and the exports of the alerts followed and of the rules. The rules of serve.sh all name `thresholds`; the other
@@ -18,7 +17,13 @@ interface RuleAnswer {
   replay: { state: string; count?: number; episodes?: { top: string; worst?: number }[] };
 }
 const rules = async (page: Page): Promise<RuleAnswer[]> => (await (await page.request.get(`/api/v1/clusters/${CLUSTER}/rules`)).json()).items;
-const row = (page: Page, name: string) => page.locator(`[data-testid="rule"][data-name="${name}"]`);
+// A rule is read in the column on the right, chosen by the address.
+async function openRule(page: Page, name: string) {
+  await page.goto(`/c/${CLUSTER}/alerts?view=rules&lu=rule:${name}`);
+  const detail = page.getByTestId('rules-detail');
+  await expect(detail).toContainText(name);
+  return detail;
+}
 
 test('a rule says whether it covers this cluster alone, all of them, or others too', async ({ page }) => {
   // The server gives the clusters a rule names, this one first.
@@ -35,11 +40,9 @@ test('a rule says whether it covers this cluster alone, all of them, or others t
     });
     await route.fulfill({ response: res, json: { ...body, items } });
   });
-  await page.goto(`/c/${CLUSTER}/alerts?view=rules`);
-  await rulesTable(page);
-  await expect(row(page, 'cpu-hot').getByTestId('rule-clusters')).toHaveText('ce cluster seul');
-  await expect(row(page, 'fs-90').getByTestId('rule-clusters')).toHaveText('tous les clusters');
-  await expect(row(page, 'queue-b1').getByTestId('rule-clusters')).toHaveText('aussi sur kafka4-replay, offsets');
+  await expect(await openRule(page, 'cpu-hot')).toContainText('ce cluster seul');
+  await expect(await openRule(page, 'fs-90')).toContainText('tous les clusters');
+  await expect(await openRule(page, 'queue-b1')).toContainText('aussi sur kafka4-replay, offsets');
 });
 
 test('the episodes of a rule say their worst gap, in the unit of the rule or as a variation', async ({ page }) => {
@@ -58,32 +61,32 @@ test('the episodes of a rule say their worst gap, in the unit of the rule or as 
     });
     await route.fulfill({ response: res, json: { ...body, items } });
   });
-  await page.goto(`/c/${CLUSTER}/alerts?view=rules`);
-  await rulesTable(page);
   const worst = async (name: string) => {
-    await row(page, name).getByTestId('rule-toggle').click();
-    const open = page.locator(`[data-testid="rule-episodes"][data-name="${name}"]`);
-    await expect(open.locator('thead')).toContainText('Pire écart');
-    return open.getByTestId('rule-worst');
+    const gap = (await openRule(page, name)).getByTestId('rules-episodes').locator('li b');
+    // What the figure is, in its bubble.
+    await expect(gap).toHaveAttribute('title', /^Le pire/);
+    return gap;
   };
-  await expect(await worst('cpu-hot')).toHaveText(/^62([.,]\d)? ?%$/);
-  await expect(await worst('rate-orders')).toHaveText('−83 %');
+  await expect(await worst('cpu-hot')).toHaveText(/· au pire 62([.,]\d)? ?%$/);
+  await expect(await worst('rate-orders')).toHaveText(/· au pire −83 ?%$/);
 });
 
 test('the alerts followed and the rules are exported as tables', async ({ page }) => {
   await expect.poll(async () => ((await (await page.request.get(`/api/v1/alerts?cluster=${CLUSTER}`)).json()).items ?? []).length, { timeout: 60_000 }).toBeGreaterThan(0);
   await page.goto(`/c/${CLUSTER}/alerts`);
-  const save = async (scope: ReturnType<Page['getByTestId']>) => {
-    await scope.getByTestId('export-button').click();
+  const save = async () => {
+    // « Exporter » is one, at the foot of the column.
+    await page.getByTestId('export-button').click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-go').click()]);
     return { name: download.suggestedFilename(), text: readFileSync(await download.path(), 'utf8') };
   };
-  const alerts = await save(page.getByTestId('action-bar')); // the export is in the action bar since d18
+  const alerts = await save();
   expect(alerts.name).toMatch(/^koncierge-thresholds-alerts-.*\.csv$/);
   expect(alerts.text).toContain('cluster,id,kind,severity,subject,objects,total,since,notified,gone,state');
   expect(alerts.text).toMatch(/thresholds,rule_crossed:/);
   await page.goto(`/c/${CLUSTER}/alerts?view=rules`); // the rules have their own view since v29
-  const ruleList = await save(page.getByTestId('action-bar')); // the export of the rules is in the action bar of the pane too (v34)
+  await expect(page.getByTestId('rules-board')).toBeVisible();
+  const ruleList = await save();
   expect(ruleList.name).toMatch(/^koncierge-thresholds-rules-.*\.csv$/);
   expect(ruleList.text).toContain('name,kind,metric,op,value,unit');
   expect(ruleList.text).toContain('cpu-hot,threshold,broker.process_cpu,>,0.4');

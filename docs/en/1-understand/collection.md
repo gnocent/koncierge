@@ -39,7 +39,10 @@ lowers with age. Every interval below is the default; the keys sit under `cluste
 | Topology and configurations | every change, with its date | 15 days | `retention.topology` |
 | Events journal | each event, with its details | 180 days | `retention.events` |
 
-- A coarser point is the last value present in its slot, not an average: a peak stays visible in the finer tiers only.
+- A coarser point sums up its slot according to the measure. For topics and groups it is the last value of the slot.
+  For the agents of brokers and hosts, it is the mean of the rates (bytes, messages and requests per second, network
+  and disk of a host), the lowest value of the free threads, and the highest of all the rest (lag, queues, p99,
+  counts of partitions, processor, memory, disk space). The points of 5 minutes kept before this change stay means.
 - Broker and host metrics start at the minute: kept 72 h at 1 minute, then 15 days at 5 minutes.
 - Events about a single partition (leader changed, ISR shrunk…) live as long as the topology; the others are archived
   before their week is deleted and kept for `retention.events`.

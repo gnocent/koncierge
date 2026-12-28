@@ -99,6 +99,16 @@ var catalog = []Def{
 	{NetTransmitted, Counter, "bytes/s", "Bytes sent by an interface.", []string{"node_network_transmit_bytes_total"}},
 }
 
+// IsRate says that a metric is a rate that a column and a sum over machines mean: bytes per second of the network and
+// of the disks. The rest (processor, memory, disk space, time spent in I/O) is read at its worst.
+func IsRate(m Metric) bool {
+	switch m {
+	case NetReceived, NetTransmitted, DiskRead, DiskWritten:
+		return true
+	}
+	return false
+}
+
 // Catalog lists the normalized metrics, in a stable order.
 func Catalog() []Def { return slices.Clone(catalog) }
 
@@ -181,8 +191,14 @@ var (
 	excludedFS = regexp.MustCompile(`^(tmpfs|devtmpfs|devpts|overlay|squashfs|proc|procfs|sysfs|cgroup2?|ramfs|rootfs|autofs|binfmt_misc|bpf|configfs|debugfs|efivarfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|pstore|rpc_pipefs|securityfs|selinuxfs|tracefs|fuse\.lxcfs|fuse\.snapfuse)$`)
 	// Disks that are not storage.
 	excludedDisk = regexp.MustCompile(`^(loop|ram|zram)\d*$`)
-	// The loopback and the interfaces of containers and bridges.
-	excludedNet = regexp.MustCompile(`^(lo|veth.*|docker.*|br-.*|virbr.*|cni.*|flannel.*|cali.*)$`)
+	// The loopback, the interfaces of containers and bridges, and the VLANs (a name with a dot), whose
+	// bytes the interface below them has counted already.
+	excludedNet = regexp.MustCompile(`^(lo|veth.*|docker.*|br-.*|br\d*|virbr.*|cni.*|flannel.*|cali.*|.*\..*)$`)
+	// An aggregate of interfaces: when one exists, its slaves are left out, their bytes are its own.
+	aggregateNet = regexp.MustCompile(`^(bond|team)\d*$`)
+	// Devices that stack on others (LVM, RAID), and the partitions of a disk: their bytes pass the physical disk.
+	stackedDisk   = regexp.MustCompile(`^(dm-\d+|md\d*)$`)
+	partitionDisk = regexp.MustCompile(`^((?:sd|vd|xvd|hd)[a-z]+|(?:nvme\d+n\d+|mmcblk\d+))p?\d+$`)
 )
 
 // perItem lists the series that are read for each item, with the label that names

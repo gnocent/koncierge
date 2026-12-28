@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { act, login } from './helpers';
 import { openFold } from './donnees-helpers';
+import { dateWords } from '../src/lib/dateWords';
 
 // v33, lot C4a: « Analyser les clés ». The messages are produced here by the API, on a topic made for the spec.
 const stamp = Date.now().toString(36);
@@ -11,10 +12,14 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 test.beforeAll(async ({ browser }) => {
+  test.setTimeout(120_000);
   const page = await browser.newPage();
   await login(page);
   await act(page, { kind: 'topic.create', topic, partitions: 3, replication: 3 });
   for (let i = 0; i < 12; i++) await act(page, { kind: 'message.produce', topic, partition: i % 3, key: `client-${i % 2}`, value: `{"n":${i}}` });
+  // The cost of a window rests on the rate of the topic, which two readings of the collection make.
+  const rate = async () => (await (await page.request.get(`/api/v1/clusters/atelier/topics/${topic}`)).json()).summary?.rate;
+  await expect.poll(rate, { timeout: 90_000, intervals: [1000] }).toBeDefined();
   await page.close();
 });
 
@@ -26,6 +31,7 @@ test.describe('écran', () => {
       if (r.method() === 'POST' && u.pathname.endsWith('/messages/keys')) posts.push(r.url());
     });
     await page.goto(`/c/atelier/t/${topic}?tab=messages`);
+    await page.getByTestId('messages-mode-keys').click();
     await openFold(page, 'keys-ask');
     await expect(page.getByTestId('keys-ask')).toBeVisible();
     await expect(page.getByTestId('keys-window-10m')).toHaveAttribute('aria-pressed', 'true');
@@ -50,7 +56,7 @@ test.describe('écran', () => {
 
 test.describe('résultat', () => {
   test('clés, résultat: the keys and their partitions are drawn, the detail is folded, « Partitions ↗ » goes to the partitions', async ({ page }, testInfo) => {
-    await page.goto(`/c/atelier/t/${topic}?tab=messages`);
+    await page.goto(`/c/atelier/t/${topic}?tab=messages&mode=keys`);
     await openFold(page, 'keys-ask');
     await page.getByTestId('keys-run').click();
     await expect(page.getByTestId('keys-result')).toBeVisible();
@@ -85,7 +91,7 @@ test.describe('coût', () => {
       else j.rate = rate;
       await route.fulfill({ response: res, json: j });
     });
-    await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=0`);
+    await page.goto(`/c/atelier/t/${topic}?tab=messages&mode=keys&partition=0`);
     await openFold(page, 'keys-ask');
     // 10 min at 500 offsets a second is 300 000: bounded by the 61 000 held
     await expect(page.getByTestId('keys-cost')).toContainText(/Environ 61\s000 offsets/);
@@ -108,7 +114,7 @@ async function answer(page: import('@playwright/test').Page, change: (j: any) =>
     change(j);
     await route.fulfill({ response: res, json: j });
   });
-  await page.goto(`/c/atelier/t/${topic}?tab=messages`);
+  await page.goto(`/c/atelier/t/${topic}?tab=messages&mode=keys`);
   await openFold(page, 'keys-ask');
   await page.getByTestId('keys-run').click();
 }
@@ -168,7 +174,7 @@ test.describe('états', () => {
       ['masking_changed', 'keys-failure', 'Les règles ont changé'],
     ] as const) {
       await page.route('**/messages/keys*', (route) => route.fulfill({ status: 409, json: { code, error: code } }));
-      await page.goto(`/c/atelier/t/${topic}?tab=messages`);
+      await page.goto(`/c/atelier/t/${topic}?tab=messages&mode=keys`);
       await openFold(page, 'keys-ask');
       await page.getByTestId('keys-run').click();
       await expect(page.getByTestId(testid)).toContainText(text);
@@ -189,7 +195,7 @@ test.describe('partition', () => {
     page.on('response', async (r) => {
       if (r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/messages/keys')) body = await r.json();
     });
-    await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=0`);
+    await page.goto(`/c/atelier/t/${topic}?tab=messages&mode=keys&partition=0`);
     await openFold(page, 'keys-ask');
     await expect(page.getByTestId('keys-partition-all')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('keys-partition-one')).toContainText('Partition 0');
@@ -208,7 +214,7 @@ test.describe('partition', () => {
       ([a, b]) => [a, b].map((ms) => new Date(ms).toLocaleString('fr-FR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })),
       [body.from_ms, body.to_ms],
     );
-    expect(shown).toContain(`${from} à ${to}`);
+    expect(shown).toContain(dateWords(`· ${from} à ${to}`, { from, to }, 'fr'));
   });
 });
 
@@ -266,7 +272,7 @@ test.describe('relecture web', () => {
   test('clés, relecture 16: a refused right and a busy cluster are told apart, and never « par un autre compte »', async ({ page }) => {
     let status = 403;
     await page.route('**/messages/keys*', (route) => (route.request().method() === 'POST' ? route.fulfill({ status, json: { code: status === 409 ? 'keys_running' : 'forbidden', message: 'x' } }) : route.continue()));
-    await page.goto(`/c/atelier/t/${topic}?tab=messages`);
+    await page.goto(`/c/atelier/t/${topic}?tab=messages&mode=keys`);
     await openFold(page, 'keys-ask');
     await page.getByTestId('keys-run').click();
     await expect(page.getByTestId('keys-failure')).toContainText('n’a pas le droit de lire les messages');

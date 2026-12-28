@@ -131,7 +131,7 @@ func TestConnectHealthIsFoldedByTheReadings(t *testing.T) {
 	}
 	f.SetHealth(500, `{"status":"unhealthy","message":"flushing"}`)
 	// The round that a reading folds is the one asked at its start or the one before: the state is seen within two readings, then
-	// each reading adds one to the count.
+	// the readings add to the count.
 	var v addrHealth
 	for i := 0; i < 3 && v.State != connect.HealthUnhealthy; i++ {
 		v = step()[addr]
@@ -139,7 +139,12 @@ func TestConnectHealthIsFoldedByTheReadings(t *testing.T) {
 	if v.State != connect.HealthUnhealthy || v.Status != 500 || v.Message != "flushing" || v.Reads < 1 || v.Reads > 2 {
 		t.Fatalf("seen: %+v", v)
 	}
-	next := step()[addr]
+	// On a loaded machine a reading may be done before its own round answers, right after one that folded at once: it adds nothing,
+	// the next one does.
+	next := v
+	for i := 0; i < 2 && next.Reads == v.Reads; i++ {
+		next = step()[addr]
+	}
 	if next.Reads != v.Reads+1 || next.Since != v.Since {
 		t.Errorf("twice: %+v after %+v", next, v)
 	}

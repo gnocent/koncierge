@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"koncierge/internal/api"
 	"koncierge/internal/brokermetrics"
@@ -18,8 +17,7 @@ import (
 
 // The ceilings of a rebalance and of a drain (cap_cpu, cap_net) read the load of the brokers as
 // the agents last gave it. Only a recent measure counts: an agent that dates is not read, since a
-// ceiling that rests on it would tell what the brokers were doing a while ago.
-const measureFresh = 2 * time.Minute
+// ceiling that rests on it would tell what the brokers were doing a while ago (presentFor).
 
 // netMetric names the network of a host as a ceiling reads it: the greater of the bytes received
 // and sent, the sum of the interfaces but lo (as the rules host.net_* do), since a link is full
@@ -34,7 +32,7 @@ type measureOut struct {
 	AgeMs  int64   `json:"age_ms"`
 }
 
-// brokerLoad is the recent load of a broker: the CPU of its process, else of its host, and the
+// brokerLoad is the recent load of a broker: the CPU of its process, else of its host when its agent says none, and the
 // network of its host. A measure that is missing or old is absent.
 type brokerLoad struct {
 	Broker int32       `json:"broker"`
@@ -60,7 +58,7 @@ func (c *Cluster) brokerLoads() []brokerLoad {
 	now := c.clk.Now().UnixMilli()
 	// age is the age of a measure of that date, ok if it is recent.
 	age := func(at int64) (int64, bool) {
-		return now - at, at > 0 && now-at <= measureFresh.Milliseconds()
+		return now - at, at > 0 && now-at <= presentFor.Milliseconds()
 	}
 	loads := map[int32]*brokerLoad{}
 	of := func(id int32) *brokerLoad {
@@ -69,7 +67,6 @@ func (c *Cluster) brokerLoads() []brokerLoad {
 		}
 		return loads[id]
 	}
-	hostCPU := map[int32]*measureOut{}
 	for _, h := range agents.Hosts {
 		ms, fresh := age(h.ValuesAt)
 		for _, id := range h.Brokers {
@@ -78,9 +75,6 @@ func (c *Cluster) brokerLoads() []brokerLoad {
 			if !fresh {
 				continue
 			}
-			if v, ok := h.Values[hostmetrics.Key{Metric: hostmetrics.CPUBusy}]; ok {
-				hostCPU[id] = &measureOut{Value: v, Metric: rules.HostCPUBusy, AgeMs: ms}
-			}
 			rx, okRx := netSum(h, hostmetrics.NetReceived)
 			tx, okTx := netSum(h, hostmetrics.NetTransmitted)
 			if okRx || okTx {
@@ -88,23 +82,20 @@ func (c *Cluster) brokerLoads() []brokerLoad {
 			}
 		}
 	}
-	for _, b := range agents.Brokers {
-		id, err := strconv.Atoi(b.Name)
-		if err != nil {
+	// A ceiling compares the broker itself: the machines of the others are not needed, only the process or the host.
+	for id, r := range cpuOf(agents, func(_ bool, at int64) bool { _, ok := age(at); return ok }) {
+		v, at, ofMachine, ok := r.Broker()
+		if !ok {
 			continue
 		}
-		l := of(int32(id))
-		if ms, fresh := age(b.ValuesAt); fresh {
-			if v, ok := b.Values[brokermetrics.ProcessCPU]; ok {
-				l.CPU = &measureOut{Value: v, Metric: string(brokermetrics.ProcessCPU), AgeMs: ms}
-			}
+		metric := string(brokermetrics.ProcessCPU)
+		if ofMachine {
+			metric = rules.HostCPUBusy
 		}
+		of(id).CPU = &measureOut{Value: v, Metric: metric, AgeMs: now - at}
 	}
 	out := make([]brokerLoad, 0, len(loads))
-	for id, l := range loads {
-		if l.CPU == nil {
-			l.CPU = hostCPU[id]
-		}
+	for _, l := range loads {
 		out = append(out, *l)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Broker < out[j].Broker })
@@ -200,5 +191,5 @@ func (h *handlers) load(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []brokerLoad{}
 	}
-	api.WriteJSON(w, http.StatusOK, loadOut{FreshMs: measureFresh.Milliseconds(), Items: items})
+	api.WriteJSON(w, http.StatusOK, loadOut{FreshMs: presentFor.Milliseconds(), Items: items})
 }

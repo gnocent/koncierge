@@ -62,4 +62,5 @@ Le son (2 Mio au plus) est relayé tel quel au serveur de transcription et n'est
 
 - [L'assistant avec un modèle local](assistant-local-model.md)
 - [L'assistant](assistant.md)
+- [Lecture à voix haute](read-aloud.md)
 - [Configuration](../3-configure/yaml-and-database.md)

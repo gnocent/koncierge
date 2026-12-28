@@ -3,6 +3,7 @@
 import type { HealthCell, HealthCluster, HealthRight, HealthSource, KonciergeHealth, HealthLevel } from './api';
 import { bytes, duration, timeOfDay } from './format';
 import { t, tk, tn } from './i18n';
+import { agentsRefused } from '../pages/health-koncierge/shape';
 
 export const sourceName = (s: HealthSource): string => tk(`kh.source.${s}`);
 
@@ -14,9 +15,6 @@ export function ageText(ms: number): string {
   return duration(ms);
 }
 
-/** The age from which a source is late: three times the wait in force, 30 s at least (as the server judges it). */
-export const lateAfterMs = (c: HealthCell): number => Math.max(3 * Math.max(c.every_ms ?? 0, c.paced_ms ?? 0), 30_000);
-
 /** A right as the ACLs name it: "Describe sur Group" (an operation, on a type of resource). */
 export const rightText = (r: HealthRight): string => (r.resource ? `${r.operation} ${t('kh.right.on')} ${r.resource}` : r.operation);
 
@@ -25,12 +23,13 @@ export function cellLine(cluster: HealthCluster, c: HealthCell): string {
   const v = { source: sourceName(c.source), cluster: cluster.name };
   switch (c.state) {
     case 'late':
-      return t('kh.line.late', { ...v, age: ageText(c.age_ms), limit: ageText(lateAfterMs(c)) });
+      return t('kh.line.late', { ...v, age: ageText(c.age_ms), limit: ageText(c.warn_after_ms ?? 0) });
     case 'partial':
       if (c.muted?.length) return tn('kh.line.partial.mute', c.muted.length, { ...v, brokers: c.muted.join(', ') });
       if (c.silent) return t('kh.line.partial.agents', { ...v, silent: c.silent, total: c.total ?? 0 });
       return t('kh.line.partial', v);
     case 'denied': {
+      if (agentsRefused(c)) return t('kh.line.denied.agents', v);
       // A refusal does not hide a mute broker: the sentence says both.
       const refused = c.right ? t('kh.line.denied', { ...v, right: rightText(c.right) }) : t('kh.line.denied.unknown', v);
       return c.muted?.length ? `${refused} ${tn('kh.line.denied.mute', c.muted.length, { brokers: c.muted.join(', ') })}` : refused;
@@ -78,7 +77,7 @@ export function summarize(h: KonciergeHealth | null, downSince = 0, down = false
     const out: string[] = [];
     const pct = Math.round(res.used_ratio * 100);
     if (res.reasons?.some((r) => r.startsWith('volume'))) out.push(t('kh.line.disk', { pct, free: bytes(res.volume_free) }));
-    if (res.reasons?.includes('projection')) out.push(t('kh.line.projection', { days: duration(res.projection_days * 86_400_000) }));
+    if (res.reasons?.includes('projection') || res.reasons?.includes('projection_warn')) out.push(t(res.projection_at_most ? 'kh.line.projection.atmost' : 'kh.line.projection', { days: duration(res.projection_days * 86_400_000) }));
     for (const c of res.clusters ?? []) if (c.store_error) out.push(t('kh.line.store', { error: c.store_error }));
     return out;
   };
@@ -89,7 +88,7 @@ export function summarize(h: KonciergeHealth | null, downSince = 0, down = false
       const title = res.reasons?.includes('volume_bad')
         ? t('kh.title.bad.disk', { pct })
         : res.reasons?.includes('projection')
-          ? t('kh.title.bad.projection', { days: duration(res.projection_days * 86_400_000) })
+          ? t(res.projection_at_most ? 'kh.title.bad.projection.atmost' : 'kh.title.bad.projection', { days: duration(res.projection_days * 86_400_000) })
           : t('kh.title.bad.store');
       return { level: 'bad', title, lines: resourceLines() };
     }
@@ -97,7 +96,16 @@ export function summarize(h: KonciergeHealth | null, downSince = 0, down = false
   }
   if (h.verdict.level === 'warn') {
     const out = lines(cells);
-    if (h.verdict.code === 'resources') return { level: 'warn', title: t('kh.title.warn.disk', { pct }), lines: resourceLines() };
+    if (h.verdict.code === 'resources') {
+      // Room still left and a day in sight is said as a day, not as a share of the volume.
+      const soon = res.reasons?.includes('projection_warn') && !res.reasons.includes('volume_warn');
+      const title = soon
+        ? res.projection_at_most
+          ? tn('kh.title.warn.projection.atmost', Math.ceil(res.projection_days))
+          : tn('kh.title.warn.projection', Math.floor(res.projection_days))
+        : t('kh.title.warn.disk', { pct });
+      return { level: 'warn', title, lines: resourceLines() };
+    }
     return { level: 'warn', title: tn('kh.title.warn', cells.length), lines: out };
   }
   // In time: the oldest datum of the clusters that are read, for the line that proves it.
@@ -122,37 +130,8 @@ export function cellFigure(c: HealthCell): string {
   return c.every_ms ? ageText(c.age_ms) : t('kh.state.demandAge', { age: ageText(c.age_ms) });
 }
 
-/** What the cell says under its figure: its state, and the one thing that matters about it. */
-export function cellSub(c: HealthCell): string {
-  switch (c.state) {
-    case 'ok':
-      return c.paced_ms && c.every_ms && c.paced_ms > c.every_ms ? t('kh.cell.paced', { every: duration(c.paced_ms) }) : t('kh.state.ok');
-    case 'late':
-      return t('kh.state.late');
-    case 'partial':
-      if (c.muted?.length) return t(c.muted.length === 1 ? 'kh.cell.mute' : 'kh.cell.mutes', { brokers: c.muted.join(', ') });
-      if (c.silent) return t('kh.cell.silent', { silent: c.silent, total: c.total ?? 0 });
-      return t('kh.state.partial');
-    case 'denied': {
-      const missing = c.right ? t('kh.cell.missing', { right: rightText(c.right) }) : t('kh.state.denied');
-      return c.muted?.length ? `${missing} · ${t(c.muted.length === 1 ? 'kh.cell.mute' : 'kh.cell.mutes', { brokers: c.muted.join(', ') })}` : missing;
-    }
-    case 'failing':
-      return c.failures && c.failures > 1 ? t('kh.cell.failures', { n: c.failures }) : t('kh.state.failing');
-    default:
-      return '';
-  }
-}
-
-/** The look of a cell besides its colour: nc (dashed, not configured or simulated), never (hatched), deny (dashed, a right missing). */
-export const cellClass = (c: HealthCell): string =>
-  c.state === 'off' || c.state === 'sim' || c.state === 'blocked' ? 'nc' : (c.state === 'never' && c.level === 'bad') || c.state === 'lost' ? 'never' : c.state === 'denied' ? 'deny' : c.level;
-
 /** The bubble of a cell: what it says in a sentence, and the last error as the server scrubbed it. */
 export const cellBubble = (cl: HealthCluster, c: HealthCell): string => [cellLine(cl, c) || `${sourceName(c.source)} : ${cellFigure(c)}`, c.err ?? ''].filter(Boolean).join('\n');
-
-/** A cluster that deserves a look first: one of its sources is outside its limit, or it is lost. */
-export const needsLook = (c: HealthCluster): boolean => c.lost || c.cells.some((x) => x.level === 'warn' || x.level === 'bad');
 
 const agentsLine = (agents: { name: string; state: string }[]): string => {
   const silent = agents.filter((a) => a.state === 'silent' || a.state === 'denied').map((a) => a.name);
@@ -168,7 +147,7 @@ export function originBubble(found: { cl: HealthCluster; cell: HealthCell }[]): 
       '',
       t('kh.origin.source', { source: sourceName(cell.source), cluster: cl.name }),
       cell.last_ok_at_ms ? t('kh.origin.last', { time: timeOfDay(cell.last_ok_at_ms, true), age: ageText(cell.age_ms) }) : t('kh.origin.last.never'),
-      cell.every_ms ? t('kh.origin.rhythm', { every: duration(cell.every_ms), limit: ageText(lateAfterMs(cell)) }) : '',
+      cell.every_ms && cell.warn_after_ms ? t('kh.origin.rhythm', { every: duration(cell.every_ms), limit: ageText(cell.warn_after_ms) }) : '',
       ...causesOf(cell).map((cause) => t('kh.origin.cause', { cause: causeText(cause) })),
       // The mute brokers are named even when the cell is refused: the refusal does not hide them.
       cell.muted?.length ? t('kh.origin.muted', { brokers: cell.muted.join(', ') }) : '',

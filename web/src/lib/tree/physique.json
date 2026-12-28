@@ -182,7 +182,11 @@
         "quand": {
           "block": "versions"
         }
-      }
+      },
+      { "route": "versions", "quand": { "view": "table" }, "vers": { "as": "table" } },
+      { "route": "versions", "quand": { "view": "history" } },
+      { "route": "versions", "quand": { "view": "map" } },
+      { "route": "versions", "quand": { "features": "table" } }
     ]
   },
   {

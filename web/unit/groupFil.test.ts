@@ -1,7 +1,7 @@
 // Unit tests of the model of the first view of a consumer group: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupFil, lagDurations, laneTopic, memberRows, partitionRows, memberLabels, memberSpread, partitionSide } from '../src/lib/groupFil.ts';
+import { groupFil, laneTopic, memberRows, partitionRows, memberLabels, memberSpread, partitionSide } from '../src/lib/groupFil.ts';
 import type { Flow } from '../src/lib/api/flow.ts';
 import type { GroupDetail, GroupMember, LagGrid } from '../src/lib/api/groups.ts';
 
@@ -96,10 +96,6 @@ test('series absent or unavailable: no series, the lines stay', () => {
     assert.deepEqual([f.produced, f.layers, f.read, f.lag], [[], [], [], []]);
     assert.equal(f.topics.length, 3);
   }
-});
-
-test('lagDurations: seconds per column, null where a figure or the rate is missing', () => {
-  assert.deepEqual(lagDurations([100, 50, null, 10, 0], [10, 0, 5, null, 4]), [10, null, null, null, 0]);
 });
 
 test('laneTopic: the selection, else the first topic, else null', () => {
@@ -206,6 +202,7 @@ test('memberLabels keeps what tells the members apart', () => {
   const rows = (ls: string[]) => ls.map((label, i) => ({ id: `m-${i}-ab${i}f`, label }));
   assert.deepEqual(memberLabels(rows(['clickstream-enricher-consumer-1', 'clickstream-enricher-consumer-12'])), ['…consumer-1', '…consumer-12']);
   assert.deepEqual(memberLabels(rows(['app-1', 'app-2'])), ['app-1', 'app-2']);
+  assert.deepEqual(memberLabels(rows(['stock-reservations-1', 'stock-reservations-2'])), ['…reservations-1', '…reservations-2']);
   assert.deepEqual(memberLabels(rows(['billing', 'orders'])), ['billing', 'orders']);
   assert.deepEqual(memberLabels(rows(['same-client', 'same-client'])), ['same-client · ab0f', 'same-client · ab1f']);
   assert.deepEqual(memberLabels(rows(['alone'])), ['alone']);

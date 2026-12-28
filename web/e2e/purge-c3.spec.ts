@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { topicAct } from './donnees-helpers';
-import { crossingUrl } from './conso-helpers';
+import { groupUrl } from './conso-helpers';
 
 // The purge up to the position of a group (lot C3a of v31) on `split31`. Previews only: nothing is run.
 const T = '/c/split31/t';
@@ -59,9 +59,9 @@ test.describe('lien plan_topic_purge', () => {
     await expect(page).not.toHaveURL(/plan=/);
   });
 
-  test('the action of the crossing opens the purge on the group', async ({ page }) => {
-    await page.goto(crossingUrl('split31', 'clics-agregation', 'clics.web'));
-    await page.getByTestId('crossing-action-purge').click();
+  test('the detail of a topic of the group opens the purge on the group', async ({ page }) => {
+    await page.goto(groupUrl('split31', 'clics-agregation', undefined, { lu: 'topic:clics.web' }));
+    await page.getByTestId('group-topic-purge').click();
     await expect(page.getByTestId('purge-group-frozen')).toContainText('clics-agregation');
   });
 });

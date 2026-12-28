@@ -103,7 +103,7 @@
 </script>
 
 <h4 class="step">{t('placement.scope.label')}</h4>
-<Blocks label={t('placement.scope.label')} choices={kinds} value={kind} onchange={choose} note={t(`placement.scope.help.${kind}` as 'placement.scope.help.all')} name="scope" />
+<Blocks bare label={t('placement.scope.label')} choices={kinds} value={kind} onchange={choose} note={t(`placement.scope.help.${kind}` as 'placement.scope.help.all')} name="scope" />
 
 {#if kind === 'family'}
   <div class="pick" data-testid="scope-pick-family">
@@ -164,18 +164,23 @@
     picked={avoid}
     ontoggle={flip}
     onset={(ids, on) => put(ids, on)}
-    title={t('placement.avoid.title')}
+    title={t('placement.avoid.help')}
     name="avoid"
     off={(b) => b.lost}
     none={() => (avoid = [])}
     all={() => (avoid = [...alive])}
   />
-  <p class="help muted small">{t('placement.avoid.help')}</p>
 {:else}
   <p class="help muted loading">{t('common.loading')}</p>
 {/if}
 
 <style>
+  .step {
+    flex: 1 1 100%;
+    margin: var(--s1) 0 0;
+    font-size: var(--t2);
+    font-weight: 600;
+  }
   .pick {
     flex: 1 1 100%;
     display: grid;

@@ -6,30 +6,37 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-// 0.57 (was v34 hd, Cartographie): Retard › Carte by topic, a block per topic, a tile per partition in it, a click opens the sheet on the right.
-test('Carte: a block per topic, tiles that carry topic and partition, a click opens the sheet on the right', async ({ page }) => {
+// 0.59 (was Retard › Carte by topic): by topic, a value per topic, a line per partition, a click opens the sheet on the right.
+test('by topic: a value per topic, lines that carry topic and partition, a click opens the sheet on the right', async ({ page }) => {
   await readsTwoTopics(page, 'demo', 'billing');
   await page.goto(groupUrl('demo', 'billing') + '?view=topics&by=topic');
-  await expect(page.getByTestId('group-sub-map')).toHaveAttribute('aria-label', 'Carte');
-  await expect(page.getByTestId('group-sub-map')).toHaveAttribute('aria-pressed', 'true');
-  const blocks = page.getByTestId('group-axis-map-block');
-  await expect(blocks).toHaveCount(2);
-  const tile = page.getByTestId('group-axis-map-tile').first();
-  await expect(tile).toBeVisible();
-  const [topic, partition] = [await tile.getAttribute('data-topic'), await tile.getAttribute('data-partition')];
-  await expect(page.locator(`[data-testid="group-axis-map-block"][data-value="${topic}"]`)).toHaveCount(1);
-  await tile.click();
+  await expect(page.getByTestId('group-form-map')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+  const values = page.getByTestId('group-lag-value');
+  await expect(values).toHaveCount(2);
+  const line = page.getByTestId('group-lag-line').last();
+  await expect(line).toBeVisible();
+  const [topic, partition] = [await line.getAttribute('data-topic'), await line.getAttribute('data-partition')];
+  await expect(page.locator(`[data-testid="group-lag-value"][data-key="${topic}"]`)).toHaveCount(1);
+  await line.click();
   const sheet = page.getByTestId('group-part-sheet');
   await expect(sheet).toBeVisible();
   await expect(sheet).toHaveAttribute('data-topic', topic!);
   await expect(sheet).toHaveAttribute('data-partition', partition!);
 });
 
-// 0.57: the map caps its tiles (the 200 most behind); the others are counted in a note instead of the former « one frame for the other topics ».
-test('Carte: past the tiles it can draw, the others are counted in one note', async ({ page }) => {
+// 0.59: no more tiles nor a cap on them: what cannot be drawn line by line is drawn by family, and no partition is left out of the counts.
+test('Carte: past what it can draw line by line, every partition is counted by family', async ({ page }) => {
   // `archive` of `wide` reads 2,000 topics.
   await page.goto('/c/wide/g/archive?view=topics&by=topic');
-  await expect(page.getByTestId('group-axis-map')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('group-axis-map-tile')).toHaveCount(200, { timeout: 30_000 });
-  await expect(page.getByTestId('group-axis-map-more')).toContainText('partitions de plus');
+  const crowd = page.getByTestId('group-lag-card');
+  await expect(crowd).toBeVisible({ timeout: 30_000 });
+  // « 1 311 sur 1 500 »: the late ones and all those of each family; together, the whole consumer group.
+  await expect
+    .poll(async () => {
+      // Text by text: « 1 500 » and the age that follows it, « 26 min », are two of them.
+      const said = (await crowd.locator('text').allTextContents()).join(' | ');
+      const pairs = [...said.matchAll(/(\d[\d\s]*?) sur (\d[\d\s]*\d)/g)].map((m) => [m[1], m[2]].map((v) => Number(v.replace(/\s/g, ''))));
+      return pairs.reduce(([a, b], [late, all]) => [a + late, b + all], [0, 0]);
+    })
+    .toEqual([5000, 6000]);
 });

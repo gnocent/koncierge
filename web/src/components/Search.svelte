@@ -4,6 +4,7 @@
   import { api, ApiError, type Hit, type SchemaByID } from '../lib/api';
   import { clusters } from '../lib/clusters.svelte';
   import { router, href, enc } from '../lib/router.svelte';
+  import { brokerPath, groupPath, machinePath, topicPath } from '../lib/objectPath';
   import { t, type Key } from '../lib/i18n';
   import Icon from './Icon.svelte';
 
@@ -20,6 +21,8 @@
   let ctrl: AbortController | undefined;
   /** The text changed and its results have not been asked yet. */
   let waiting = false;
+  /** The results asked and not come yet. */
+  let reading: Promise<void> | undefined;
 
   // W-22: a number, "id 1042" or "#1042" asks for a schema. The collection answers while typing; the registry is asked on a click only.
   const idAsked = $derived(Number(/^(?:id\s*|#\s*)?(\d{1,10})$/i.exec(q.trim())?.[1] ?? 0));
@@ -61,8 +64,15 @@
       return;
     }
     ctrl = new AbortController();
+    const asked = read(q, ctrl.signal);
+    reading = asked;
+    await asked;
+    if (reading === asked) reading = undefined;
+  }
+
+  async function read(text: string, signal: AbortSignal) {
     try {
-      const found = await api.search(q, cluster, ctrl.signal);
+      const found = await api.search(text, cluster, signal);
       // The order of the sections is the order of the arrows.
       hits = kinds.flatMap((k) => found.filter((h) => h.kind === k));
       active = 0;
@@ -80,13 +90,13 @@
     const keep = { at: router.query.get('at'), win: router.query.get('win') };
     switch (h.kind) {
       case 'broker':
-        return href(`${c}/b/${enc(h.value)}`, keep);
+        return href(brokerPath(c, h.value), keep);
       case 'machine':
-        return href(`${c}/m/${enc(h.value)}`, keep);
+        return href(machinePath(c, h.value), keep);
       case 'topic':
-        return href(`${c}/t/${enc(h.value)}`, keep);
+        return href(topicPath(c, h.value), keep);
       case 'group':
-        return href(`${c}/g/${enc(h.value)}`, keep);
+        return href(groupPath(c, h.value), keep);
       case 'schema':
         return href(`${c}/schemas`, { ...keep, subject: h.value });
     }
@@ -110,9 +120,9 @@
 
   async function key(e: KeyboardEvent) {
     // Faster than the results: Enter takes the first one when it comes.
-    if (e.key === 'Enter' && waiting) {
+    if (e.key === 'Enter' && (waiting || reading)) {
       e.preventDefault();
-      await run();
+      await (waiting ? run() : reading);
       if (hits.length) choose(hits[0]);
       return;
     }
@@ -264,7 +274,7 @@
     padding: 0 0.3rem;
     border: 1px solid var(--border);
     border-radius: 4px;
-    font: 400 0.7rem var(--mono);
+    font: 400 12px var(--mono);
     color: var(--muted);
     pointer-events: none;
   }

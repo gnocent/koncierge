@@ -157,7 +157,9 @@ func (h *handlers) topicTimeline(w http.ResponseWriter, r *http.Request) {
 
 	var brackets map[int32]collector.Bracket
 	group := q.Get("group")
-	if group != "" && v.Live {
+	// A share group has no commit to date.
+	g := v.Topology.Group(group)
+	if group != "" && v.Live && (g == nil || g.Type != "share") {
 		brackets = c.coll.CommitDates(group, tp.Name)
 	} else {
 		group = ""

@@ -23,7 +23,8 @@ function ask(cluster: string, again: number) {
   api
     .rules(cluster)
     .then((items) => {
-      byCluster = { ...byCluster, [cluster]: items };
+      // A rule that is off in the environment of the cluster draws no line.
+      byCluster = { ...byCluster, [cluster]: items.filter((r) => r.active !== false) };
       if (again < AGAIN_MAX && items.some((r) => r.replay?.state === 'pending')) setTimeout(() => ask(cluster, again + 1), AGAIN_MS);
     })
     .catch(() => asked.delete(cluster)); // asked again the next time a curve is drawn

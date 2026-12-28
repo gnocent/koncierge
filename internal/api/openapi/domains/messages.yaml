@@ -2,7 +2,7 @@ paths:
   /api/v1/clusters/{id}/topics/{name}/tail:
     get:
       summary: What is written on a topic, as it is written
-      description: Server-sent events, for 10 minutes at most. Each message is an event; a `stats` event says each second what was read (`read`), how many of those pass the filters (`passed`) and what was left out (`skipped`), 20 messages a second being shown at most; an `end` event closes the stream. Same rights as reading messages, one entry in the audit trail when it opens. A message is a `MessagePage` item without the headers, with `masked` and the masked text for a caller who is not exempted; the filters look at that text. Each message carries its RAW view (`raw`) unless a rule of the masking aims at the topic for the caller (the `stats` events then carry `raw_masked`).
+      description: Server-sent events, for 10 minutes at most. Each message is an event; a `stats` event says each second what was read (`read`), how many of those pass the filters (`passed`) and what was left out (`skipped`), 20 messages a second being shown at most; an `end` event closes the stream. Same rights as reading messages, one entry in the audit trail when it opens. A message is a `MessagePage` item without the headers, with `cells` (same bounds, drawn from the masked text), with `masked` and the masked text for a caller who is not exempted; the filters look at that text. Each message carries its RAW view (`raw`) unless a rule of the masking aims at the topic for the caller (the `stats` events then carry `raw_masked`).
       tags: [topics]
       security:
         - session: []
@@ -129,7 +129,7 @@ paths:
   /api/v1/clusters/{id}/topics/{name}/log:
     get:
       summary: Extent of each partition and position of the groups
-      description: What the strip of the log draws, live or at a date. It shows no content; `readable` says whether this caller may open the messages.
+      description: What the strip of the log draws, live or at a date. The 20 groups the most behind (unread messages, then name), every group with `partition`; `groups_total` counts them all. Only the groups that have a position are listed and counted (a share group has none). It shows no content; `readable` says whether this caller may open the messages.
       tags: [messages]
       security:
         - session: []
@@ -137,6 +137,10 @@ paths:
         - $ref: "#/components/parameters/ClusterID"
         - $ref: "#/components/parameters/TopicName"
         - $ref: "#/components/parameters/At"
+        - name: partition
+          in: query
+          description: "A list of partitions of the topic, such as `3,7` (100 at most). The answer then holds these partitions alone and every group, and each position says `rate`, `member`, `host`, `rack` and `wait_ms`."
+          schema: {type: string}
       responses:
         "200":
           description: The log.
@@ -144,6 +148,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TopicLog"
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "404":
@@ -154,7 +160,7 @@ paths:
       description: |
         Without `partition`, every partition is read, between two dates (see below). With one: from `offset` or from the date `from`, to the date `until` if there is one, filtered on a part of the key and of the value, on a header and on a field of the value read as JSON. Operators only unless the cluster opens the contents to the readers; every reading goes to the audit trail, with `masked` (whether the masking applied to the caller), the `header` and `field` filters when there are some (with `field`, also `not_json`) and `until` with the offset it resolved to (`until_offset`). The fields of the masking rules are hidden for a caller who is not exempted (`masked` on each message). It stops at the end of the page, of the log, of its 8 MiB, or of its budget of 200,000 messages or 5 s, says which in `stopped`, and `next` is where to go on.
 
-        Without `partition` (the screen's "all partitions"), the partitions of the topic are read, at most 8 at a time, from the date `from` (required, unless `cursor` is given) to the date `until` if there is one, with the same filters, and the messages come merged by date, then partition, then offset, each with its `partition`; the order between partitions is that of the dates, which Kafka does not guarantee. `limit` and the 8 MiB bound the page, and the budgets of 200,000 messages judged and 5 s are those of the whole reading, shared by all the partitions (a topic of a thousand partitions of which one is active reads that one up to the budget); the offsets of the window are listed once for all the partitions, partitions with nothing in the window are not opened, and what the reading holds is bounded (at most about five times `limit` messages and 16 MiB, and one message for each partition, whatever their number). A partition that has not had the time to give all it has holds the merge back where it could no longer tell the next message: the page gives what is sure, the messages dated before what that partition reached, and `stopped` says which budget (`scan`, `time`, `bytes`). `offset`, `until_offset`, `around`, `before` and `after` are a 400 without a partition, as is the absence of both `from` and `cursor`, and `cursor` with a partition. The answer is an `AllMessagesPage`: `partitions_read`, `partitions_failed` (a partition that cannot be read, without leader or in error, is listed with its error and does not fail the reading; when no partition can be read, it is a 502 `cluster_unreachable`) and `cursor`, to give back as `cursor` with the same filters, `until` and `limit` to go on from where the page stopped, with no message given twice or missed (the `from` of the cursor then stands, and `from` is not needed); it is absent once the reading is over (`stopped` is `end` or `until`) and no partition failed, and goes on while a partition fails, to read it again. Masking, rights, `raw` view and audit are those of one partition: the audit entry `messages.read` has the target `cluster/topic/all`, with `partitions_read`, `partitions_failed`, the `from` in milliseconds and the offsets read: `offsets`, the first and the last offset given of each partition that gave messages (50 partitions at most, in the order of the partitions) and `offsets_partitions`, how many there are. The `cursor` is signed with a key that this server draws at its start and tied to the cluster, the topic and the window (`from`, `until`) of the first page: one that is forged, was given for another topic or window, or before a restart of the server, is a 400 `cursor_invalid`, and the reading begins again with `from`.
+        Without `partition` (the screen's "all partitions"), the partitions of the topic are read, at most 8 at a time, from the date `from` (required, unless `cursor` is given) to the date `until` if there is one, with the same filters, and the messages come merged by date, then partition, then offset, each with its `partition`; the order between partitions is that of the dates, which Kafka does not guarantee. `limit` and the 8 MiB bound the page, and the budgets of 200,000 messages judged and 5 s are those of the whole reading, shared by all the partitions (a topic of a thousand partitions of which one is active reads that one up to the budget); the offsets of the window are listed once for all the partitions, partitions with nothing in the window are not opened, and what the reading holds is bounded (at most about five times `limit` messages and 16 MiB, and one message for each partition, whatever their number). A partition that has not had the time to give all it has holds the merge back where it could no longer tell the next message: the page gives what is sure, the messages dated before what that partition reached, and `stopped` says which budget (`scan`, `time`, `bytes`). `offset`, `until_offset`, `around`, `before` and `after` are a 400 without a partition, as is the absence of both `from` and `cursor`, and `cursor` with a partition number. A list such as `partition=5,8-15` is read the same way, these partitions alone, and its `cursor` is given back with the same list (another is a 400 `cursor_invalid`); the audit entry then names them in `partitions`. The answer is an `AllMessagesPage`: `partitions_read`, `partitions_failed` (a partition that cannot be read, without leader or in error, is listed with its error and does not fail the reading; when no partition can be read, it is a 502 `cluster_unreachable`) and `cursor`, to give back as `cursor` with the same filters, `until` and `limit` to go on from where the page stopped, with no message given twice or missed (the `from` of the cursor then stands, and `from` is not needed); it is absent once the reading is over (`stopped` is `end` or `until`) and no partition failed, and goes on while a partition fails, to read it again. Masking, rights, `raw` view and audit are those of one partition: the audit entry `messages.read` has the target `cluster/topic/all`, with `partitions_read`, `partitions_failed`, the `from` in milliseconds and the offsets read: `offsets`, the first and the last offset given of each partition that gave messages (50 partitions at most, in the order of the partitions) and `offsets_partitions`, how many there are. The `cursor` is signed with a key that this server draws at its start and tied to the cluster, the topic and the window (`from`, `until`) of the first page: one that is forged, was given for another topic or window, or before a restart of the server, is a 400 `cursor_invalid`, and the reading begins again with `from`.
       tags: [messages]
       security:
         - session: []
@@ -163,11 +169,15 @@ paths:
         - $ref: "#/components/parameters/TopicName"
         - name: partition
           in: query
-          description: The partition to read. Absent, every partition is read (see above).
-          schema: {type: integer, format: int32}
+          description: "The partition to read. Absent, every partition is read (see above). A list of numbers and ranges such as `5,8-15` reads these partitions as every partition is (merged by date, `from` or `cursor` required, an `AllMessagesPage`; `offset`, `around` and the like and `bare` are a 400). A partition that the topic does not have is a 404, another form a 400. The `cursor` keeps the subset: with another one it is a 400 `cursor_invalid`. The audit entry has the target `cluster/topic/all` and `partitions` says the subset."
+          schema: {type: string}
+        - name: readers
+          in: query
+          description: "`1` to have `read_by` in the answer: where the groups stand on the partitions of the messages given, read after them."
+          schema: {type: integer, enum: [1]}
         - name: cursor
           in: query
-          description: "Without `partition` only (a 400 with one): the `cursor` of the page before, to go on from where it stopped. It replaces `from`; `from` and `until`, when given with it, are those of the first page (another window is a 400 `cursor_invalid`, as is a cursor that this server did not give, for this cluster and this topic, since it last started)."
+          description: "Without `partition` or with a list of partitions (a 400 with a partition number), a list being given again as on the first page: the `cursor` of the page before, to go on from where it stopped. It replaces `from`; `from` and `until`, when given with it, are those of the first page (another window is a 400 `cursor_invalid`, as is a cursor that this server did not give, for this cluster and this topic, since it last started)."
           schema: {type: string}
         - name: offset
           in: query
@@ -175,7 +185,7 @@ paths:
           schema: {type: integer, format: int64}
         - name: from
           in: query
-          description: "Date, epoch milliseconds or RFC 3339, or a duration back from now, written `-PnDTnHnMnS` (`-PT15M`, `-P1DT2H`; days at the largest unit, a year at the most, resolved when the request is served): wins over offset. Required without a partition, unless there is a `cursor`. A duration with a `cursor`, or in another form, is a 400."
+          description: "Date, epoch milliseconds or RFC 3339, or a duration back from now, written `-PnDTnHnMnS` (`-PT15M`, `-P1DT2H`; days at the largest unit, a year at the most, resolved when the request is served): wins over offset. Required without a partition number (none, or a list), unless there is a `cursor`. A duration with a `cursor`, or in another form, is a 400."
           schema: {type: string}
         - name: until
           in: query
@@ -203,7 +213,7 @@ paths:
           schema: {type: boolean, default: false}
         - name: last
           in: query
-          description: "The last N offsets of the partition, 1 to 1,000: the reading starts N offsets before the end of the log, listed when the request is served (or at the start of the log when it holds fewer), and ends at that end, so that what is written meanwhile is not read. It is a start and an end of its own: `offset`, `from`, `until`, `until_offset`, `around`, `before` and `after` with it are a 400. Without `partition`, it is the last N offsets of the topic: the offsets of the whole topic are listed once, N is shared among the partitions by what each holds (at least one for each that holds something, never more than it holds), each partition is read from its share before its end to that end, and the messages are merged by date; there is no `cursor` (the window is bounded: a reading that its budget stopped says `stopped`, and `last.unread` the partitions it left). When more partitions hold something than N, each gives its last offset and the N most recent messages are kept (`last.one_per_partition`). More than 1,000 partitions is a 400 `too_many_partitions`: choose a partition. `from`, `until` and `cursor` with it are a 400. The page is N messages (`limit` does not apply); the filters apply on the N offsets, so that a filter leaves fewer. Compaction and the markers of transactions leave offsets that are no message: `last` of the page says how many offsets the window held (`offsets`) against the messages given."
+          description: "The last N offsets of the partition, 1 to 1,000: the reading starts N offsets before the end of the log, listed when the request is served (or at the start of the log when it holds fewer), and ends at that end, so that what is written meanwhile is not read. It is a start and an end of its own: `offset`, `from`, `until`, `until_offset`, `around`, `before` and `after` with it are a 400. Without `partition`, it is the last N offsets of the topic: the offsets of the whole topic are listed once, N is shared among the partitions by what each holds (at least one for each that holds something, never more than it holds), each partition is read from its share before its end to that end, and the messages are merged by date; there is no `cursor` (the window is bounded: a reading that its budget stopped says `stopped`, and `last.unread` the partitions it left). When more partitions hold something than N, each gives its last offset and the N most recent messages are kept (`last.one_per_partition`). A list of partitions is read the same way, these partitions alone. More than 1,000 partitions is a 400 `too_many_partitions`: choose fewer. `from`, `until` and `cursor` with it are a 400. The page is N messages (`limit` does not apply); the filters apply on the N offsets, so that a filter leaves fewer. Compaction and the markers of transactions leave offsets that are no message: `last` of the page says how many offsets the window held (`offsets`) against the messages given."
           schema: {type: integer, minimum: 1, maximum: 1000}
         - name: id
           in: query
@@ -251,7 +261,7 @@ paths:
           schema: {type: string}
       responses:
         "200":
-          description: The page, a `MessagePage` for one partition, an `AllMessagesPage` without `partition`.
+          description: The page, a `MessagePage` for one partition, an `AllMessagesPage` without `partition` or with a list of partitions.
           content:
             application/json:
               schema:
@@ -520,7 +530,7 @@ paths:
   /api/v1/clusters/{id}/topics/{name}/messages/estimate:
     get:
       summary: What a reading of messages would cost, before it is asked
-      description: "The cost of a reading, told from the collection alone: no call to the cluster, no message read. The request carries the reading it prepares: `mode` (`last`, `date`, `around`, `from_offset`, `tail`), `partition` (a number; none or `all` for every partition), the bounds of the mode (`last`; `from` and `until`; `around`, `before`, `after`; `offset`), `limit` and the filters (`where` and the others, validated as for `messages`: a bad one is a 400). The answer says the offsets the reading goes through (all of its window when there is a filter: Kafka does not filter on the broker side), their size on disk, the rate and the time it is given. What is not known is left out and said in `notes`: the rate of a partition is the topic's over its partitions (`approx_rate`), the mean size comes from the size on disk and Kafka gives whole batches (`mean_from_disk`), a compacted topic has no mean size (`mean_unknown`) and may hold fewer messages than offsets (`holes`), a topic whose rate is not measured yet gives no estimate for a reading by dates (`rate_unknown`). `duration_ms` is the bound of the reading (5 s; 10 minutes for a tail), not a measure of latency. Same rights as `messages`."
+      description: "The cost of a reading, told from the collection alone: no call to the cluster, no message read. The request carries the reading it prepares: `mode` (`last`, `date`, `around`, `from_offset`, `tail`), `partition` (a number; a list such as `5,8-15`; none or `all` for every partition), the bounds of the mode (`last`; `from` and `until`; `around`, `before`, `after`; `offset`), `limit` and the filters (`where` and the others, validated as for `messages`: a bad one is a 400). The answer says the offsets the reading goes through (all of its window when there is a filter: Kafka does not filter on the broker side; without one, the page, or for several partitions the first round, which reads up to four pages), their size on disk, the rate and the time it is given. What is not known is left out and said in `notes`: the rate of a partition is the topic's over its partitions (`approx_rate`), the mean size comes from the size on disk and Kafka gives whole batches (`mean_from_disk`), a compacted topic has no mean size (`mean_unknown`) and may hold fewer messages than offsets (`holes`), a topic whose rate is not measured yet gives no estimate for a reading by dates (`rate_unknown`). `duration_ms` is the bound of the reading (5 s; 10 minutes for a tail), not a measure of latency. Same rights as `messages`."
       tags: [messages]
       security:
         - session: []
@@ -528,7 +538,7 @@ paths:
         - $ref: "#/components/parameters/ClusterID"
         - $ref: "#/components/parameters/TopicName"
         - {name: mode, in: query, required: true, schema: {type: string, enum: [last, date, around, from_offset, tail]}}
-        - {name: partition, in: query, description: "A partition, or `all` (the default). `around` and `from_offset` need one.", schema: {type: string}}
+        - {name: partition, in: query, description: "A partition, a list such as `5,8-15`, or `all` (the default). `around` and `from_offset` need one partition, and a list takes no `tail` (a 400).", schema: {type: string}}
         - {name: last, in: query, description: "With `mode=last`: N, 1 to 1,000, 100 by default.", schema: {type: integer, minimum: 1, maximum: 1000}}
         - {name: from, in: query, description: "With `mode=date`: the start, epoch milliseconds, RFC 3339 or a duration back from now (`-PT15M`).", schema: {type: string}}
         - {name: until, in: query, description: "With `mode=date`: the end; none is now.", schema: {type: string}}
@@ -734,6 +744,8 @@ components:
             enabled:
               type: boolean
               description: Reading messages is enabled on this cluster.
+            offsets_at: {type: integer, format: int64, description: "When the offsets were read (ms), which `behind` is counted from; `at` is that of the topology. Absent at a date."}
+            groups_incomplete: {type: boolean, description: "Some consumer groups did not answer at the latest reading: groups may be missing. Absent otherwise, and at a date."}
             partitions:
               type: array
               items:
@@ -749,8 +761,18 @@ components:
                       properties:
                         group: {type: string}
                         offset: {type: integer, format: int64}
-                        lag: {type: integer, format: int64}
+                        lag: {type: integer, format: int64, description: "Messages that wait on the partition. Absent when the end of the partition is not known."}
                         active: {type: boolean}
+                        rate: {type: number, description: "With `partition` only: what the group reads of the partition, msg/s. Absent when not measured, and at a date."}
+                        member: {type: string, description: "With `partition` only: the client.id of the member that holds the partition. Absent when no member holds it."}
+                        host: {type: string, description: "With `partition` only: the machine of that member. Absent when no member holds the partition."}
+                        rack: {type: string, description: "With `partition` only: the client.rack that member declares. Absent when no member holds the partition or it declares none."}
+                        wait_ms: {type: integer, format: int64, description: "With `partition` only: how long it takes to read what waits at `rate`. 0 when nothing waits; absent when the rate is zero or unknown, or no member holds the partition."}
+                        behind:
+                          type: integer
+                          format: int64
+                          nullable: true
+                          description: "Age (ms) of the oldest message not read: 0 when nothing waits, null when it is not dated or the view is at a date. The message the group has reached is dated `offsets_at - behind`."
     ShownValue:
       type: object
       description: >-
@@ -929,7 +951,7 @@ components:
         spec:
           type: object
           additionalProperties: true
-          description: "The address, from a list of allowed keys (mode, partition, window, filters, formats, view), 8 KiB at most."
+          description: "The address, from a list of allowed keys (mode, partition, window, filters, formats, view), 8 KiB at most. `partition` is a number, `all`, or a list such as `5,8-15`."
         filters_withheld: {type: boolean}
         created: {type: integer, format: int64}
         updated: {type: integer, format: int64}
@@ -959,6 +981,8 @@ components:
         columns_cut: {type: boolean, description: "True, and only then present, when the values hold more than 200 fields: the 200 most frequent are the columns."}
         structure:
           $ref: "#/components/schemas/Structure"
+        read_by:
+          $ref: "#/components/schemas/ReadBy"
         last:
           $ref: "#/components/schemas/LastInfo"
         raw_masked:
@@ -1137,6 +1161,7 @@ components:
         partitions: {type: integer, description: "The partitions that the reading goes over."}
         brokers: {type: integer, description: "The brokers that lead those partitions, as the last collection knows them (0 when it knows none)."}
         held: {type: integer, format: int64, description: "The offsets that those partitions hold now."}
+        unknown_partitions: {type: array, items: {type: integer, format: int32}, description: "The partitions whose end is not known: `held` leaves them out (it is partial), and `messages`, `bytes` and, but by dates, `kept` are absent. Absent when every end is known."}
         messages: {type: integer, format: int64, description: "The offsets that the reading goes through; absent when it cannot be told."}
         kept: {type: integer, format: int64, description: "The most messages that the reading gives."}
         bytes: {type: integer, format: int64, description: "The size on disk of what it goes through; absent when not known."}
@@ -1175,6 +1200,29 @@ components:
               bytes: {type: integer, format: int64}
               todo: {type: integer, format: int64, description: "The offsets that the window of the partition holds; absent when not known."}
               done: {type: boolean}
+    ReadBy:
+      type: object
+      description: "Only with `readers=1`: where the groups that had a position on the topic stand on the partitions of the messages given, read after them. Absent when who read is not known (not asked, a `bare` reading, no message, no reading of the positions or a failure), which is not the same as nobody (`groups_total` 0): it is also absent when the coordinators were not found or when no group asked answered."
+      required: [at, groups, positions, groups_total, incomplete]
+      properties:
+        at: {type: integer, format: int64, description: "When the positions were read (ms)."}
+        groups:
+          type: array
+          description: "100 at most, the most behind first. A group that did not answer at the latest reading is named if it had a position on the topic at the reading before."
+          items: {type: string}
+        positions:
+          type: array
+          items:
+            type: object
+            required: [partition, commits]
+            properties:
+              partition: {type: integer, format: int32}
+              commits:
+                type: array
+                description: "The committed offset of each group of `groups`, in its order; null: not known."
+                items: {type: integer, format: int64, nullable: true}
+        groups_total: {type: integer, description: "The groups with a position on the topic, those beyond 100 included."}
+        incomplete: {type: boolean, description: "Some groups did not answer at the latest reading: a group that reads the topic may be missing from `groups` and `groups_total`."}
     LastInfo:
       type: object
       description: "What a reading of `last` went over, present on the answer of such a reading only."
@@ -1183,7 +1231,7 @@ components:
         asked: {type: integer, description: "N of `last=N`."}
         offsets: {type: integer, format: int64, description: "The offsets that the window held, from where each partition starts to the end that was listed: at most `asked`, fewer when the log holds fewer. Offsets are not all messages (compaction, markers of transactions): `items` can be fewer."}
         partitions: {type: integer, description: "The partitions that the window reaches (the ones that hold something)."}
-        unread: {type: integer, description: "Every partition: the partitions that the budget of time left unread (their messages are not in `items`)."}
+        unread: {type: integer, description: "Every partition: the partitions that the budget of time, or a stop by the author, left unread or partly read."}
         one_per_partition: {type: boolean, description: "Every partition: true, and only then present, when more partitions hold something than N: each gave its last offset and the N most recent messages are kept."}
     AllMessagesPage:
       type: object
@@ -1207,6 +1255,8 @@ components:
           $ref: "#/components/schemas/MessagePage/properties/not_json"
         scanned: {type: integer, description: "The messages judged on all the partitions, at most 200,000."}
         scanned_bytes: {type: integer, description: "As for `MessagePage`, on all the partitions."}
+        read_by:
+          $ref: "#/components/schemas/ReadBy"
         read_at:
           $ref: "#/components/schemas/MessagePage/properties/read_at"
         scanned_first: {type: integer, format: int64, description: "As for `MessagePage`, over all the partitions."}
@@ -1218,7 +1268,8 @@ components:
           enum: [limit, bytes, end, until, scan, time, stopped]
         last:
           $ref: "#/components/schemas/LastInfo"
-        partitions_read: {type: integer, description: "The partitions that were read: all but those of `partitions_failed`."}
+        partitions_read: {type: integer, description: "The partitions that were read: those that gave messages to judge, and those whose window is empty."}
+        incomplete: {type: array, items: {type: integer, format: int32}, description: "The partitions that the reading did not get to (the budget ran out, its author stopped it), neither read nor failed. Absent when there is none."}
         partitions_failed:
           type: array
           description: "The partitions that could not be read (no leader, a connection lost, a silence before the end of the log), with why. What is given is then incomplete: nothing of such a partition is there, or only what it gave before the failure."

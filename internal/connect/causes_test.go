@@ -40,8 +40,8 @@ func TestEachCauseIsRecognisedInItsTrace(t *testing.T) {
 			t.Errorf("no trace for %s", code)
 		}
 	}
-	if len(Codes()) != 12 {
-		t.Errorf("the table has %d causes, the plan 12", len(Codes()))
+	if len(Codes()) != 13 {
+		t.Errorf("the table has %d causes, the plan 13", len(Codes()))
 	}
 }
 
@@ -73,5 +73,49 @@ func TestAnInvalidConfigurationWithTimeoutInItsWordsIsNotATimeout(t *testing.T) 
 	got := Classify("org.apache.kafka.common.config.ConfigException: Invalid value -1 for configuration request.timeout.ms: timeout must be positive")
 	if len(got) == 0 || got[0].Code != "invalid_config" {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestWordsOfATrace(t *testing.T) {
+	for file, want := range map[string]string{
+		"target_missing":     "The specified bucket does not exist",
+		"unreadable_message": "Unknown magic byte!",
+		"target_unreachable": "Connection refused (Connection refused)",
+		"target_auth":        `FATAL: password authentication failed for user "connect"`,
+	} {
+		raw, err := os.ReadFile("testdata/traces/" + file + ".txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Words(string(raw)); got != want {
+			t.Errorf("%s: %q, want %q", file, got, want)
+		}
+	}
+	if got := Words("java.sql.SQLException: refused (password=Sup3r-S3cret-Pw)"); strings.Contains(got, "Sup3r") || !strings.HasPrefix(got, "refused") {
+		t.Errorf("secret: %q", got)
+	}
+	if got := Words("java.lang.RuntimeException: " + strings.Repeat("é", 400)); len([]rune(got)) != 300 {
+		t.Errorf("long: %d", len([]rune(got)))
+	}
+	// A deepest cause that is a class alone leaves the word to the line above it.
+	if got := Words("org.x.ConnectException: top\nCaused by: java.io.IOException: disk is full\nCaused by: java.lang.NullPointerException"); got != "disk is full" {
+		t.Errorf("class alone: %q", got)
+	}
+	for _, empty := range []string{"", "java.net.SocketTimeoutException"} {
+		if got := Words(empty); got != "" {
+			t.Errorf("%q: %q", empty, got)
+		}
+	}
+}
+
+// A column that the target lacks is a matter of the data, not a target that is not there.
+func TestAMissingColumnIsNotAMissingTarget(t *testing.T) {
+	for _, line := range []string{
+		`org.postgresql.util.PSQLException: ERROR: column "total" of relation "orders" does not exist`,
+		`java.sql.SQLSyntaxErrorException: Column 'total' in table 'orders' does not exist`,
+	} {
+		if got := Classify(line); slices.ContainsFunc(got, func(c Cause) bool { return c.Code == "target_missing" }) {
+			t.Errorf("%s: %+v", line, got)
+		}
 	}
 }

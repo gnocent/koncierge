@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -47,6 +48,48 @@ type impactOut struct {
 	diag.Impact
 }
 
+// brokerState is where a broker stands at the date of a view, since when (0 when not found), and its last departure and return.
+type brokerState struct {
+	state               string
+	since, left, joined int64
+}
+
+func (c *Cluster) brokerStateOf(ctx context.Context, v *view, id int32, lost, isFenced bool, staleSince int64) (brokerState, error) {
+	out := brokerState{state: brokerUp}
+	// The departures and the returns of the broker, newest first.
+	events, _, err := c.hist.Events(ctx, v.At-lostWindow, v.At, []string{"broker_left", "broker_joined"}, 5000, nil)
+	if err != nil {
+		return out, err
+	}
+	subject := strconv.Itoa(int(id))
+	for _, e := range events {
+		switch {
+		case e.Subject != subject || e.TsHi > v.At: // an event that may be after the date asked is not read
+		case e.Type == "broker_left" && out.left == 0:
+			out.left = e.TsHi
+		case e.Type == "broker_joined" && out.joined == 0:
+			out.joined = e.TsHi
+		}
+	}
+	var fenced int64
+	for _, f := range v.Topology.Fenced {
+		if f.ID == id {
+			fenced = f.Since
+		}
+	}
+	switch {
+	case isFenced && fenced > 0:
+		out.state, out.since = brokerIsolated, fenced
+	case lost:
+		out.state, out.since = brokerLost, out.left
+	case staleSince > 0:
+		out.state, out.since = brokerMute, staleSince
+	case out.joined > out.left && out.left > 0 && v.At-out.joined < brokerReturnedFor.Milliseconds():
+		out.state, out.since = brokerReturned, out.left
+	}
+	return out, nil
+}
+
 func (h *handlers) brokerImpact(w http.ResponseWriter, r *http.Request) {
 	c, ok := h.cluster(w, r)
 	if !ok {
@@ -77,40 +120,14 @@ func (h *handlers) brokerImpact(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.NotFound("unknown broker"))
 		return
 	}
-	out := impactOut{At: v.At, Live: v.Live, State: brokerUp}
-	// The departures and the returns of the broker, newest first.
-	events, _, err := c.hist.Events(r.Context(), v.At-lostWindow, v.At, []string{"broker_left", "broker_joined"}, 5000, nil)
+	out := impactOut{At: v.At, Live: v.Live}
+	st, err := c.brokerStateOf(r.Context(), v, id, detail.Lost, detail.Fenced, detail.StaleSince)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
 	}
-	var left, joined int64
-	subject := strconv.Itoa(int(id))
-	for _, e := range events {
-		switch {
-		case e.Subject != subject || e.TsHi > v.At: // an event that may be after the date asked is not read
-		case e.Type == "broker_left" && left == 0:
-			left = e.TsHi
-		case e.Type == "broker_joined" && joined == 0:
-			joined = e.TsHi
-		}
-	}
-	var fenced int64
-	for _, f := range v.Topology.Fenced {
-		if f.ID == id {
-			fenced = f.Since
-		}
-	}
-	switch {
-	case detail.Fenced && fenced > 0:
-		out.State, out.Since = brokerIsolated, fenced
-	case detail.Lost:
-		out.State, out.Since = brokerLost, left
-	case detail.StaleSince > 0:
-		out.State, out.Since = brokerMute, detail.StaleSince
-	case joined > left && left > 0 && v.At-joined < brokerReturnedFor.Milliseconds():
-		out.State, out.Since = brokerReturned, left
-	}
+	out.State, out.Since = st.state, st.since
+	left, joined := st.left, st.joined
 	out.Modes = []string{diag.ImpactPotential}
 	if out.State != brokerUp {
 		out.Modes = append(out.Modes, diag.ImpactReal)

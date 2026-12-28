@@ -50,6 +50,9 @@ type UsualOut struct {
 	Days    int      `json:"days"`
 	Reason  string   `json:"reason,omitempty"`
 	AgeDays *int     `json:"age_days,omitempty"`
+	// Weekly says that Value is the median of the days of the same kind (weekend or working day) of the 14 days before; false,
+	// of the last 7 days: the days of that kind are too few, or the series is younger than 9 days.
+	Weekly bool `json:"weekly,omitempty"`
 }
 
 // out is the usual of the pass for a series.
@@ -61,7 +64,7 @@ func (r *usualRef) out() *UsualOut {
 	switch r.why {
 	case usualWhyNone:
 		v := float64(r.val)
-		o.Value = &v
+		o.Value, o.Weekly = &v, r.weekly
 	case usualWhyHistory:
 		age := int(r.age)
 		o.Reason, o.AgeDays = "short_history", &age
@@ -305,6 +308,7 @@ func (c *Cluster) usualOfKind(ctx context.Context, kind string, rate bool, w *us
 		if cur == nil || key != last {
 			if cur = accs[key]; cur == nil {
 				cur = newUsualWin(w, rate)
+				cur.low = usualIsDelay(kind)
 				accs[key] = cur
 			}
 			last = key

@@ -19,7 +19,7 @@ async function open(page: import('@playwright/test').Page, change: (instances: a
     await route.fulfill({ response: res, json: b });
   });
   await page.goto(`/c/streams33/streams/${encodeURIComponent(name)}?view=members`);
-  await expect(page.getByTestId('stream-band-toggle')).toBeVisible({ timeout: 120000 });
+  await expect(page.getByTestId('stream-presence')).toBeVisible({ timeout: 120000 });
   return errors;
 }
 
@@ -31,8 +31,7 @@ test('members refused: the page does not break and never says no member or 0 ins
     i.why = 'describe_denied';
     i.before = { state: 'unknown', now: 0, count: 0, drop_from: 0, drop_to: 0, red: false };
   });
-  await page.getByTestId('stream-band-toggle').click();
-  await expect(page.getByTestId('stream-instances-unknown')).toBeVisible();
+  await expect(page.getByTestId('stream-ind-instances')).toContainText('—');
   await expect(page.locator('body')).not.toContainText('Aucun membre');
   await expect(page.locator('body')).not.toContainText('0 instance');
   expect(errors).toEqual([]);
@@ -54,8 +53,6 @@ test('a stopped application (known, no instance) is not said unknown', async ({ 
     i.items = [];
     i.before = { state: 'absent', now: 0, count: 2, drop_from: 0, drop_to: 0, red: true };
   });
-  await page.getByTestId('stream-band-toggle').click();
-  await expect(page.getByTestId('stream-instances')).toBeVisible();
-  await expect(page.getByTestId('stream-instances-unknown')).toHaveCount(0);
+  await expect(page.getByTestId('stream-ind-instances')).toContainText('aucune instance');
   expect(errors).toEqual([]);
 });

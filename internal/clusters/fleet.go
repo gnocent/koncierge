@@ -55,6 +55,10 @@ type FleetCounts struct {
 	Upcoming int `json:"upcoming"`
 }
 
+// Attention is the number of points that ask for attention: the high and medium problems and the risks to come, without the
+// low ones. The park, the dashboards and the export read it, so that one cluster has one number.
+func (n FleetCounts) Attention() int { return n.Severe + n.Warn + n.Upcoming }
+
 // fleetMemo is what the last pass of the alerts found of a cluster. It is never changed once stored: readers keep it.
 type fleetMemo struct {
 	At      int64
@@ -63,6 +67,10 @@ type fleetMemo struct {
 	// Issues are the lines of an ok cluster, in the order of the diagnosis; none otherwise.
 	Issues []FleetIssue
 	Counts FleetCounts
+	// Judged is what the pass could judge each shipped problem on (rules_judged.go); nil for a cluster that was not read.
+	Judged map[string]judgement
+	// Worst is, for the disks that are full, the fullest one of the pass, full or not (rules_worst.go).
+	Worst map[string]*ruleObjectOut
 	// Totals are the counters of the last reading, or of the last capture when the cluster is not read now (the
 	// last figures known, said so); zero when there is none.
 	Totals source.Counts
@@ -71,8 +79,12 @@ type fleetMemo struct {
 	// LagContexts is what coincides with the rise of the lag of each group that a problem of the lag names (lag_context.go), by
 	// group name; the list of the alerts reads it here, it does not make the diagnosis again.
 	LagContexts map[string]*diag.LagContextOut
-	// Summary is the line of the block, for an ok cluster.
-	Summary FleetSummary
+	// Summary is the line of the block, for an ok cluster; an unreachable one keeps that of its last reading, without the
+	// lags in resorption nor the leaders away. SummaryAt is the date of that reading (Unix ms), 0 when there is none
+	// (never read since Koncierge started), and Logical what it held without the internal topics, kept the same way.
+	Summary   FleetSummary
+	SummaryAt int64
+	Logical   *FleetLogical
 	// Levels is the level of every object of the cluster, computed once per cycle with the problems (diag.LevelsOf); nil
 	// before the first reading of the topology. Not serialized: the views read it (levelsOf).
 	Levels *diag.Levels `json:"-"`
@@ -194,23 +206,85 @@ func (c *Cluster) remember(ctx context.Context, items []diag.Issue, in *diag.Inp
 		m.Issues, m.Counts = classify(items, m.At)
 		m.Totals = topo.Counts()
 		m.Summary = c.summarize(topo, in)
+		m.SummaryAt, m.Logical = m.At, logicalOf(topo, c.declaredTopics())
 		if in != nil {
+			// Copies: the items of the pass are also those that the alerts read.
+			for i := range m.Issues {
+				m.Issues[i].Items = diag.Measured(m.Issues[i].Issue, *in, m.At)
+			}
 			m.LagContexts = c.lagContextsOf(items, *in)
 			lv := diag.LevelsOf(*in, items, diag.GroupStates(*in))
 			m.Levels = &lv
+			m.Judged = c.judged(ctx, *in)
+			m.Worst = worstDisks(in.Topology, c.coll.Agents())
 		}
 		m.Summary.LeadersOff = leadersOffOf(m.Issues, m.Totals.Partitions)
 		m.Operations = c.operationsOf(ctx, topo)
 		if in != nil {
-			c.remedies.Store(&remedySet{At: m.At, Items: buildRemediesWith(m.Issues, *in, m.At, c.principal(), c.rates24(ctx, *in, m.At))})
+			c.remedies.Store(&remedySet{At: m.At, Items: buildRemediesWith(m.Issues, *in, m.At, c.principal(), c.rates24(ctx, *in, m.At), c.declaredTopics())})
 		}
+	}
+	if prev := c.fleetNow(); m.State == StateUnreachable && prev != nil && prev.SummaryAt != 0 {
+		m.Summary, m.SummaryAt, m.Logical = prev.Summary, prev.SummaryAt, prev.Logical
+		m.Summary.Resorbing, m.Summary.LeadersOff = nil, 0
 	}
 	if m.State != StateOK { // the declared operation is the engine's alone: a cluster out of reach still has it
 		m.Operations = c.withDeclared(m.Operations)
 	}
-	m.Level = clusterLevel(m.State, m.Levels)
+	m.Level = clusterLevel(m.State, m.Issues)
 	c.fleet.Store(m)
 	c.syncIntervals(ctx, m.State, m.Issues, m.At)
+}
+
+// FleetLogical are the topics of a cluster that are not internal, and their partitions.
+type FleetLogical struct {
+	Topics int `json:"topics"`
+	// Technical counts, among Topics, those of Kafka Streams, Connect and the like (diag.Technical).
+	Technical  int `json:"technical"`
+	Partitions int `json:"partitions"`
+}
+
+func logicalOf(t *source.Topology, declared map[string]string) *FleetLogical {
+	l := &FleetLogical{}
+	for _, tp := range t.Topics {
+		if !tp.Internal {
+			l.Topics++
+			if diag.Technical(&tp, declared) {
+				l.Technical++
+			}
+			l.Partitions += len(tp.Partitions)
+		}
+	}
+	return l
+}
+
+// NamedMeasure is the figure of one object of a problem.
+type NamedMeasure struct {
+	Name string `json:"name"`
+	diag.Measure
+}
+
+// measuresOf gives the figures of the objects of the problem behind an alert, worst first, as the last pass of the
+// alerts measured them; none when the problem is not there any more or has no figure.
+func (c *Cluster) measuresOf(alertID string) []NamedMeasure {
+	m := c.fleetNow()
+	if m == nil {
+		return nil
+	}
+	var out []NamedMeasure
+	for _, is := range m.Issues {
+		if is.ID != alertID {
+			continue
+		}
+		for _, it := range is.Items {
+			if it.Measure != nil {
+				out = append(out, NamedMeasure{Name: it.Name, Measure: *it.Measure})
+			}
+		}
+	}
+	// The objects come in the order of the problem, which is not always that of the figure: sorted before any cut.
+	slices.SortStableFunc(out, func(a, b NamedMeasure) int { return diag.CompareMeasures(a.Measure, b.Measure) })
+	return out
 }
 
 // FillFleet makes the pass of the alerts on every cluster now, which fills the memo of the home screen: what the loop does

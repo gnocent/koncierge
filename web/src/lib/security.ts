@@ -1,7 +1,7 @@
 // What the screens of the security share: the operations that a type of resource
 // takes, the limits that an entity takes, and how a limit is said.
 import type { ACL, Quota, ResourceType, SCRAMUser } from './api';
-import { bytes, bytesFit, num, rate } from './format';
+import { bytes, bytesFit, locale, num, rate } from './format';
 import { t, tk } from './i18n';
 
 /** The operations an ACL on a resource of that type can name, All aside (as the server checks them). */
@@ -40,7 +40,10 @@ export function limitText(key: string, v: number): string {
  */
 export function limitFit(key: string, values: number[]): (v: number) => string {
   if (key.endsWith('_byte_rate')) {
-    return bytesFit(values, '/s');
+    const fit = bytesFit(values, '/s');
+    // « 1 Mio/s », not « 1,0 Mio/s »: only the decimal separator of the language, the other one groups thousands.
+    const empty = new RegExp(`\\${(1.5).toLocaleString(locale())[1]}0+(?=\\s)`);
+    return (v) => fit(v).replace(empty, '');
   }
   if (key.endsWith('_rate') && Math.max(0, ...values) >= 1000) {
     return (v) => `${rate(v / 1000)} k/s`;

@@ -184,3 +184,24 @@ func TestACallAfterAChangeDoesNotJoinTheReadingOfBefore(t *testing.T) {
 		t.Errorf("joined the reading of before the change: %+v", got)
 	}
 }
+
+// A refusal that was kept stays a refusal when the reading that follows it is slow: there is no value to serve.
+func TestAKeptRefusalIsNotServedAsAValue(t *testing.T) {
+	var o readOnce[*int]
+	now := time.Now()
+	clock := func() time.Time { return now }
+	o.get(context.Background(), clock, func(context.Context) (*int, error) { return nil, security.ErrDenied })
+	now = now.Add(securityTTL + time.Second)
+	release := make(chan struct{})
+	short, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	got := o.get(short, clock, func(context.Context) (*int, error) { <-release; return new(int), nil })
+	o.mu.Lock()
+	f := o.flight
+	o.mu.Unlock()
+	close(release)
+	<-f.done
+	if got.usable() || !errors.Is(got.err, security.ErrDenied) {
+		t.Errorf("usable %v: %+v", got.usable(), got)
+	}
+}

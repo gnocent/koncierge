@@ -104,3 +104,51 @@ func TestCatalogueComplete(t *testing.T) {
 		t.Errorf("%s is not what the code gives: run go test -run CatalogueComplete -update", path)
 	}
 }
+
+// additiveMeasures are the measures whose values of several objects add up; the 54 are classed, so a measure added
+// without a decision fails here.
+var additiveMeasures = map[string]bool{
+	"group_lag": true, "group_delay": false, "group_read": true, "topic_size": true, "topic_rate": true, "topic_bytes_in": true,
+	"topic_growth": true, "broker_disk": true, "broker_leaders": true, "broker_out_of_isr": true, "broker_in": true,
+	"broker_out": true, "broker_replicated": true, "rack_disk": true, "rack_in": true, "rack_out": true, "group_commits": true,
+	"topic_readers_lag": true, "topic_readers": true, "group_topic_delay": false, "group_parts": true, "broker_messages_in": true,
+	"broker_disk_ratio": false, "broker_replicas": true, "rack_leaders": true, "rack_out_of_isr": true, "cluster_issues": true,
+	"cluster_partitions": true, "cluster_alerts": true, "cluster_rate": true, "cluster_size": true, "cluster_lag": true,
+	"broker_produce_p99_ms": false, "broker_fetch_consumer_p99_ms": false, "broker_request_handler_idle": false,
+	"broker_network_idle": false, "broker_request_queue_size": true, "broker_produce_failed": true, "broker_fetch_failed": true,
+	"broker_process_cpu": false, "broker_heap_used_bytes": true, "broker_fd_used_ratio": false,
+	"broker_under_replicated_partitions": true, "broker_offline_partitions": true, "broker_isr_shrinks": true,
+	"broker_isr_expands": true, "host_cpu_busy": false, "host_memory_used_ratio": false, "host_fs_used_ratio": false,
+	"host_disk_read_bytes": true, "host_disk_written_bytes": true, "host_disk_io_seconds": false,
+	"host_net_receive_bytes": true, "host_net_transmit_bytes": true,
+}
+
+func TestEveryMeasureIsClassedAdditiveOrNot(t *testing.T) {
+	if len(additiveMeasures) != len(Measures) {
+		t.Fatalf("%d measures classed, %d in the catalogue", len(additiveMeasures), len(Measures))
+	}
+	for _, m := range Measures {
+		want, ok := additiveMeasures[m.Name]
+		if !ok {
+			t.Errorf("%s: not classed", m.Name)
+		} else if m.Additive != want {
+			t.Errorf("%s: Additive = %v, want %v", m.Name, m.Additive, want)
+		}
+	}
+}
+
+func TestSumOfAMeasureThatDoesNotAddUpIsRefused(t *testing.T) {
+	f, _ := FormByName("indicator")
+	b := Block{Measure: "broker_disk_ratio", Reduce: "sum"}
+	if _, err := checkReduce(b, f); err == nil {
+		t.Error("the sum of a share of fill is accepted")
+	}
+	b.Reduce = "max"
+	if _, err := checkReduce(b, f); err != nil {
+		t.Errorf("the worst of a share of fill is refused: %v", err)
+	}
+	b.Measure, b.Reduce = "broker_in", "sum"
+	if _, err := checkReduce(b, f); err != nil {
+		t.Errorf("the sum of a rate is refused: %v", err)
+	}
+}

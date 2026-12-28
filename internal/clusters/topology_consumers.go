@@ -120,21 +120,21 @@ func (h *handlers) consumersTopology(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	delays := map[string]int64{} // the longest delay of each group, from the bounds on its worst partition (live)
-	for _, l := range rows.in.Lags {
-		if l.Behind != nil {
-			delays[l.Group] = max(delays[l.Group], l.Behind.Hi)
-		}
-	}
 	var off *source.OffsetsSample
 	if v.Live {
 		off = v.Snapshot.Offsets
 	}
+	var delay func(string, string, int32) (int64, bool)                     // at a date, no delay is dated by partition
+	read := func(string, string, int32) (float64, bool) { return 0, false } // at a date, no speed is read
+	if v.Live {
+		read, delay = v.Snapshot.ConsumeRate, c.behindOf(v)
+	}
 	in := diag.TopoInput{
+		Read:     read,
 		Topology: v.Topology, Groups: groups, Stale: v.stale(), Offsets: off,
 		Lag: v.partitionLag(), Rate: v.partitionRate(),
 		Class:   func(g string) string { return byName[g].Class },
-		DelayMs: func(g string) (int64, bool) { hi, ok := delays[g]; return hi, ok },
+		DelayMs: delay,
 		Leader: func(g string) string {
 			if gr := v.Topology.Group(g); gr != nil {
 				if lo, _ := leaders.of(gr); lo != nil {

@@ -42,12 +42,12 @@ export const fr = {
   'zones.card.clear': 'Effacer mon étiquette',
   'zones.card.saved': 'Enregistrée le {at} par {by}',
   'zones.card.readonly': 'Lecture seule : seul un super administrateur peut étiqueter les zones.',
-  'zones.card.failed': 'Enregistrement impossible, réessaie dans un instant.',
+  'zones.card.failed': 'Enregistrement impossible, réessayez dans un instant.',
   'zones.panel.labelled': 'Étiquetées : {n} sur {total}',
   'zones.panel.onlyUnlabelled': 'Non étiquetées seulement',
   'zones.panel.copy': 'Copier mes étiquettes',
   'zones.panel.copied': 'Étiquettes copiées',
-  'zones.panel.copyBy': 'Copie impossible : sélectionne le texte ci-dessous.',
+  'zones.panel.copyBy': 'Copie impossible : sélectionnez le texte ci-dessous.',
 };
 
 export const en: Record<keyof typeof fr, string> = {

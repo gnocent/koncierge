@@ -3,7 +3,7 @@
   // collection and stops nothing. A request for approval shows the readers of the time it was made, with the date of the reading.
   import CurveIcon from './CurveIcon.svelte';
   import type { SchemaReaders } from '../lib/api';
-  import { num, timeOfDay } from '../lib/format';
+  import { fullRate, num, timeOfDay } from '../lib/format';
   import { t, tn, type Key } from '../lib/i18n';
   import { enc, href } from '../lib/router.svelte';
 
@@ -32,7 +32,7 @@
       <p class="small" data-testid="schema-readers-topic" data-topic={tp.name}>
         {t('sr.tied')} <span class="mono">{tp.name}</span>
         <a class="go" href={`${base}/t/${enc(tp.name)}`} title={t('sreg.usage.topic')}>↗</a>
-        {#if tp.rate !== undefined}<span class="muted">· {num(Math.round(tp.rate))} msg/s {t('sr.produced')}</span>{/if}
+        {#if tp.rate !== undefined}<span class="muted">· {fullRate(tp.rate)} msg/s {t('sr.produced')}</span>{/if}
       </p>
       <p class="small" data-testid="schema-readers-count"><b>{tn('sr.readers', tp.readers.length)}</b>
         {#if readers.read_at}<span class="muted">{t('sr.readAt', { at: timeOfDay(readers.read_at) })}</span>{/if}

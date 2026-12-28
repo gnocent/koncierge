@@ -226,3 +226,25 @@ func (*fakeChronicleHistory) CountEventFacts(context.Context, int64, int64, stor
 func (limitHistory) CountEventFacts(context.Context, int64, int64, store.EventFilter) (int, map[string]int, error) {
 	return 0, nil, nil
 }
+
+func TestChronicleEventsOfATopicTellTheRebalancesOfItsGroups(t *testing.T) {
+	h := &fakeChronicleHistory{events: []store.Event{
+		{ID: 1, TsLo: 1000, TsHi: 1000, Type: store.EvGroupRebalanced, Subject: "billing"},
+		{ID: 2, TsLo: 1100, TsHi: 1100, Type: store.EvGroupRebalanced, Subject: "billing"}, // touches the first: one element
+		{ID: 3, TsLo: 9000, TsHi: 9000, Type: store.EvGroupRebalanced, Subject: "billing"},
+		{ID: 4, TsLo: 1000, TsHi: 1000, Type: store.EvGroupRebalanced, Subject: "other"}, // reads another topic
+	}}
+	self := chronicle.Object{Kind: chronicle.KindTopic, Name: "orders"}
+	near := []chronicle.Near{{Object: chronicle.Object{Kind: chronicle.KindGroup, Name: "billing"}, Relation: chronicle.RelReadBy}}
+	res, err := readChronicleEvents(context.Background(), h, self, near, 0, 10_000, time.Second, 1<<40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range res.Items {
+		got = append(got, fmt.Sprintf("%s/%s/%d", it.Object.Name, it.Relation, it.Count))
+	}
+	if !slices.Equal(got, []string{"billing/" + chronicle.RelReadBy + "/1", "billing/" + chronicle.RelReadBy + "/2"}) || res.Partial {
+		t.Errorf("rebalances of the groups that read the topic, those that touch folded: %v %+v", got, res)
+	}
+}

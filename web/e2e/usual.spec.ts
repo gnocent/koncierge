@@ -1,7 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
+import { showColumns } from './frame-helpers';
 import { login, scenario } from './helpers';
+import { openCompare } from './foot-helpers';
 import { BAND_KINDS, BAND_WINDOW_MS, bandAt, bandHours, bandOff } from '../src/lib/usualBand';
 import { deviation, FLOOR, nodeFigure, pctSign, THRESHOLD } from '../src/lib/usual';
+import { chosen } from './flow-panel';
 
 // The gap to the usual (v25): what a figure says of itself against the median of the same hour over 7 days, judged on the
 // two figures the server gives (`value`, the usual; `now`, the mean of the last hour). Pure reasoning: the states with a
@@ -10,9 +13,11 @@ test.describe('the gap to the usual, in figures', () => {
   test('the threshold, the floor and the sign', () => {
     expect([THRESHOLD, FLOOR]).toEqual([25, 1]);
     // Over the threshold: the change against the usual, rounded to the percent.
-    expect(deviation({ value: 27_100, now: 38_210, days: 7 })).toEqual({ state: 'pct', pct: 41, value: 27_100, now: 38_210 });
-    expect(deviation({ value: 214, now: 86, days: 7 })).toEqual({ state: 'pct', pct: -60, value: 214, now: 86 });
+    expect(deviation({ value: 27_100, now: 38_210, days: 7 })).toEqual({ state: 'pct', pct: 41, value: 27_100, now: 38_210, weekly: false });
+    expect(deviation({ value: 214, now: 86, days: 7 })).toEqual({ state: 'pct', pct: -60, value: 214, now: 86, weekly: false });
     expect(deviation({ value: 59_000, now: 241_900, days: 7 })).toMatchObject({ state: 'pct', pct: 310 });
+    // Which days it was compared to, as the server says it: those of the same kind, or the last 7.
+    expect(deviation({ value: 100, now: 200, days: 8, weekly: true })).toMatchObject({ state: 'pct', weekly: true });
     // The threshold itself shows (25 %, rounded), under it nothing does, in both senses.
     expect(deviation({ value: 4_800, now: 6_000, days: 7 })).toMatchObject({ state: 'pct', pct: 25 });
     expect(deviation({ value: 100, now: 75, days: 7 })).toMatchObject({ state: 'pct', pct: -25 });
@@ -33,8 +38,8 @@ test.describe('the gap to the usual, in figures', () => {
   });
 
   test('a usual of zero has no percentage: it says so when the figure is over the floor', () => {
-    expect(deviation({ value: 0, now: 12, days: 7 })).toEqual({ state: 'zero', now: 12 });
-    expect(deviation({ value: 0, now: 1, days: 7 })).toEqual({ state: 'zero', now: 1 });
+    expect(deviation({ value: 0, now: 12, days: 7 })).toEqual({ state: 'zero', now: 12, weekly: false });
+    expect(deviation({ value: 0, now: 1, days: 7 })).toEqual({ state: 'zero', now: 1, weekly: false });
     // Zero as usual, or under the floor: nothing.
     expect(deviation({ value: 0, now: 0, days: 7 })).toEqual({ state: 'quiet' });
     expect(deviation({ value: 0, now: 0.4, days: 7 })).toEqual({ state: 'quiet' });
@@ -125,12 +130,12 @@ test.describe('the screens without a usual', () => {
     test.setTimeout(300_000);
     await usualAge(page, 'prod.commandes');
     await page.goto(`/c/${REPLAY}/t/prod.commandes`);
-    const words = page.getByTestId('topic-produced-sub');
-    await expect(words).toHaveAttribute('title', /^pas d’habitude connue \(\d+ jours? d’historique, il en faut 7\)$/, { timeout: 30_000 });
+    const words = page.getByTestId('topic-live-produced');
+    await expect(words).toHaveAttribute('aria-description', /pas d’habitude connue \(\d+ jours? d’historique, il en faut 7\)/, { timeout: 30_000 });
     // The days it says are those the server counts.
-    const said = Number(((await words.getAttribute('title')) ?? '').match(/\d+/)?.[0]);
+    const said = Number(((await words.getAttribute('aria-description')) ?? '').match(/connue \((\d+)/)?.[1]);
     expect(await usualAge(page, 'prod.commandes')).toBe(said);
-    await expect(page.getByTestId('topic-produced').getByTestId('usual-dev')).toHaveCount(0);
+    await expect(page.getByTestId('usual-dev')).toHaveCount(0);
     // The list: rows with their rates, and no pill on any.
     await page.goto(`/c/${REPLAY}/org?tab=topics&as=table`);
     await expect(page.locator('td[data-col="produced"]').first()).toContainText('msg/s', { timeout: 30_000 });
@@ -151,22 +156,26 @@ test.describe('the groups without a usual', () => {
       .poll(
         async () => {
           const r = await page.request.get(`/api/v1/clusters/${REPLAY}/groups?limit=50`);
-          const items: { name: string; usual?: { read?: { value?: number; days: number }; lag?: { value?: number } } }[] = r.ok() ? ((await r.json()).items ?? []) : [];
-          group = items.find((g) => g.usual?.read && g.usual.lag && g.usual.read.value === undefined && g.usual.lag.value === undefined)?.name ?? '';
+          const items: { name: string; members?: number; usual?: { read?: { value?: number; days: number }; lag?: { value?: number } } }[] = r.ok() ? ((await r.json()).items ?? []) : [];
+          group = items.find((g) => g.members && g.usual?.read && g.usual.lag && g.usual.read.value === undefined && g.usual.lag.value === undefined)?.name ?? '';
           return group;
         },
         { timeout: 240_000, intervals: [3000] },
       )
       .not.toBe('');
-    // The figures of the head (lag, read) are in the Lag pane.
+    // The figures of the head (lag, read) are in the Lag pane: each says it in its bubble.
     await page.goto(`/c/${REPLAY}/g/${encodeURIComponent(group)}?view=topics`);
-    const sentence = /^pas d’habitude connue \(\d+ jours? d’historique, il en faut 7\)$/;
-    await expect(page.getByTestId('group-lag').getByTestId('usual-words')).toHaveText(sentence, { timeout: 30_000 });
-    await expect(page.getByTestId('group-read').getByTestId('usual-words')).toHaveText(sentence, { timeout: 30_000 });
+    const sentence = /pas d’habitude connue \(\d+ jours? d’historique, il en faut 7\)/;
+    const top = page.getByTestId('group-lag-top');
+    await expect(top.locator('a', { has: page.getByTestId('group-lag') })).toHaveAttribute('aria-description', sentence, { timeout: 30_000 });
+    await expect(page.getByTestId('group-lag-reads')).toHaveAttribute('aria-description', sentence, { timeout: 30_000 });
     await expect(page.getByTestId('usual-dev')).toHaveCount(0);
     // The list: the read and the lag of every row, and no pill.
     await page.goto(`/c/${REPLAY}/org?tab=groups&as=table`);
-    await expect(page.locator('td[data-col="read"]').first()).toContainText('msg/s', { timeout: 30_000 });
+    await showColumns(page, 'org-groups', 'trend');
+    // The column says what is read of what is produced, in the unit of its header: the row of the group chosen above has its figure, what is read being a dash when it is not measured (nothing is produced in the replay).
+    const line = page.locator('tbody tr').filter({ has: page.getByRole('link', { name: group, exact: true }) });
+    await expect(line.locator('td[data-col="read"]')).toHaveText(/^\s*(–|\d[\d\s,.]*) \/ \d[\d\s,.]*$/, { timeout: 30_000 });
     await expect(page.locator('td[data-col="lag"]').first()).toBeVisible();
     await expect(page.getByTestId('usual-dev')).toHaveCount(0);
   });
@@ -191,11 +200,12 @@ test.describe('the flow without a usual', () => {
         { timeout: 240_000, intervals: [3000] },
       )
       .toBe(true);
-    await page.goto(`/c/${REPLAY}/flow?group=billing`);
-    for (const id of ['g:billing', 't:orders']) {
-      const node = page.locator(`.node[data-testid="flow-node-${id}"]`);
-      await expect(node).toContainText('msg/s', { timeout: 30_000 });
-      await expect(node.getByTestId('usual-dev')).toHaveCount(0);
+    // The nodes and their pill are gone: the usual is a row of the detail, left out where it is not known.
+    for (const [lu, row] of [['group:billing', 'Lit'], ['topic:orders', 'Produits']]) {
+      await page.goto(`/c/${REPLAY}/flow?group=billing&lu=${encodeURIComponent(lu)}`);
+      await expect(chosen(page)).toContainText(row, { timeout: 30_000 });
+      await expect(chosen(page)).toContainText('msg/s');
+      await expect(chosen(page)).not.toContainText('Habitude');
     }
   });
 });
@@ -213,31 +223,44 @@ test.describe('the usual band of a curve', () => {
     await scenario(page);
     await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
     const curve = page.getByTestId('curve-topic_end');
-    const blocks = curve.getByTestId('curve-usual');
-    await expect(blocks).toBeVisible({ timeout: 30_000 });
+    const blocks = page.getByTestId('foot-usual');
+    await expect(curve).toBeVisible({ timeout: 30_000 });
+    await openCompare(page);
+    await expect(blocks).toBeVisible();
     // Blocks, not a list: hidden at first, nothing drawn.
     await expect(blocks.getByRole('button')).toHaveText([/Masqué/, /Bande/]);
-    await expect(curve.getByTestId('curve-usual-none')).toHaveAttribute('aria-pressed', 'true');
-    await expect(curve.getByTestId('curve-usual-band')).toBeEnabled();
-    await curve.getByTestId('curve-usual-band').click();
+    await expect(page.getByTestId('foot-usual-none')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('foot-usual-band')).toBeEnabled();
+    await page.getByTestId('foot-usual-band').click();
     await expect(page).toHaveURL(/[?&]usual=band(&|$)/);
     // The cluster has minutes of history: no hour has a usual. The block says it and says why, with nothing drawn.
-    await expect(curve.getByTestId('curve-usual-band')).toContainText('il faut 7 j', { timeout: 30_000 });
-    await expect(curve.getByTestId('curve-usual-band')).toBeDisabled();
-    await expect(curve.getByTestId('curve-usual-band')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('foot-usual-band')).toContainText('il faut 7 j', { timeout: 30_000 });
+    await expect(page.getByTestId('foot-usual-band')).toBeDisabled();
+    await expect(page.getByTestId('foot-usual-band')).toHaveAttribute('aria-pressed', 'true');
     // The reason is no paragraph under the blocks (it pushed the next graph down): it is the bubble of the block switched off,
     // which the pointer reaches through the host of the disabled button.
     await expect(curve.getByTestId('curve-usual-note')).toHaveCount(0);
-    await expect(curve.getByTestId('curve-usual-band')).toHaveAttribute('aria-label', /Il faut 7 jours d’historique/);
-    await curve.getByTestId('curve-usual-band').locator('..').hover();
+    await expect(page.getByTestId('foot-usual-note')).toHaveCount(0);
+    await expect(page.getByTestId('foot-usual-band')).toHaveAttribute('aria-label', /Il faut 7 jours d’historique/);
+    await page.getByTestId('foot-usual-band').locator('..').hover();
     await expect(page.getByRole('tooltip')).toContainText('Il faut 7 jours d’historique');
+    // The bubble is over the panel of the foot, not behind it (the panel is in the top layer).
+    expect(
+      await page.getByRole('tooltip').evaluate((e: HTMLElement) => {
+        e.style.pointerEvents = 'auto';
+        const r = e.getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        e.style.pointerEvents = '';
+        return top === e;
+      }),
+    ).toBe(true);
     await page.mouse.move(0, 0);
     // The keyboard reaches the same bubble: the Tab that follows the block before it stops on the host and opens it.
-    await curve.getByTestId('curve-usual-none').focus();
+    await page.getByTestId('foot-usual-none').focus();
     await page.keyboard.press('Tab');
-    await expect(curve.getByTestId('curve-usual-band').locator('..')).toBeFocused();
+    await expect(page.getByTestId('foot-usual-band').locator('..')).toBeFocused();
     await expect(page.getByRole('tooltip')).toContainText('Il faut 7 jours d’historique');
-    await expect(curve.getByTestId('curve-usual-band').locator('..')).toHaveAttribute('aria-description', /Il faut 7 jours d’historique/);
+    await expect(page.getByTestId('foot-usual-band').locator('..')).toHaveAttribute('aria-description', /Il faut 7 jours d’historique/);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('tooltip')).toBeHidden();
     await expect(curve.getByTestId('curve-band')).toHaveCount(0);
@@ -245,13 +268,16 @@ test.describe('the usual band of a curve', () => {
     await expect(curve.getByTestId('curve-usual-read')).toHaveCount(0);
     // The line is still there, and the comparison is still offered.
     await expect(curve.locator('path.line')).toHaveAttribute('d', /^M.* L/);
-    await expect(curve.getByTestId('curve-compare')).toBeVisible();
+    // Escape has closed the panel with the bubble.
+    await openCompare(page);
+    await expect(page.getByTestId('foot-compare')).toBeVisible();
     // The address keeps the choice; the other one hides it again.
     await page.reload();
-    await expect(page.getByTestId('curve-topic_end').getByTestId('curve-usual-band')).toHaveAttribute('aria-pressed', 'true');
-    await curve.getByTestId('curve-usual-none').click();
+    await openCompare(page);
+    await expect(page.getByTestId('foot-usual-band')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('foot-usual-none').click();
     await expect(page).not.toHaveURL(/usual=/);
-    await expect(curve.getByTestId('curve-usual-none')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('foot-usual-none')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('a band that cannot be read says so in the words of the project, and leaves the curve as it was', async ({ page }) => {
@@ -263,31 +289,39 @@ test.describe('the usual band of a curve', () => {
     await expect(curve.getByTestId('curve-usual-error')).toHaveText('Erreur : le serveur ne répond pas', { timeout: 30_000 });
     await expect(curve.getByTestId('curve-band')).toHaveCount(0);
     await expect(curve.locator('path.line')).toHaveAttribute('d', /^M.* L/);
-    await expect(curve.getByTestId('curve-usual')).toBeVisible();
+    await openCompare(page);
+    await expect(page.getByTestId('foot-usual')).toBeVisible();
   });
 
   test('a series that has no usual, or a window longer than a day, greys the block with its word', async ({ page }) => {
     await scenario(page);
     // A disk of a broker has none, a partition has none.
-    await page.goto('/c/demo/b/1?tab=health&win=1h');
-    const broker = page.getByTestId('curve-broker_disk_ratio');
-    await expect(broker.getByTestId('curve-usual-band')).toBeDisabled({ timeout: 30_000 });
-    await expect(broker.getByTestId('curve-usual-band')).toContainText('non conservé');
-    await expect(broker.getByTestId('curve-usual-band')).toHaveAttribute('aria-label', /ni par partition, ni pour une latence ou un disque/);
+    await page.goto('/c/demo/b/1?tab=health&view=curves&win=1h');
+    const band = page.getByTestId('foot-usual-band');
+    await expect(page.getByTestId('curve-broker_disk_ratio')).toBeVisible({ timeout: 30_000 });
+    await openCompare(page);
+    await expect(band).toBeDisabled({ timeout: 30_000 });
+    await expect(band).toContainText('non conservé');
+    await expect(band).toHaveAttribute('aria-label', /ni par partition, ni pour une latence ou un disque/);
     await page.goto('/c/demo/t/clickstream?tab=curves&partition=0&win=1h');
-    const partition = page.getByTestId('curve-end');
-    await expect(partition.getByTestId('curve-usual-band')).toBeDisabled({ timeout: 30_000 });
-    await expect(partition.getByTestId('curve-usual-band')).toContainText('non conservé');
+    await expect(page.getByTestId('curve-end')).toBeVisible({ timeout: 30_000 });
+    await openCompare(page);
+    await expect(band).toBeDisabled({ timeout: 30_000 });
+    await expect(band).toContainText('non conservé');
     // The size of a topic neither; its rate does, over a day or less only.
     await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
-    await expect(page.getByTestId('curve-topic_bytes').getByTestId('curve-usual-band')).toBeDisabled({ timeout: 30_000 });
-    await expect(page.getByTestId('curve-topic_end').getByTestId('curve-usual-band')).toBeEnabled();
+    await expect(page.getByTestId('curve-topic_bytes').getByTestId('curve-usual-off')).toContainText('non conservé', { timeout: 30_000 });
+    await openCompare(page);
+    await expect(band).toBeEnabled();
     await page.goto('/c/demo/t/clickstream?tab=curves&win=7d');
-    const week = page.getByTestId('curve-topic_end');
-    await expect(week.getByTestId('curve-usual-band')).toBeDisabled({ timeout: 30_000 });
-    await expect(week.getByTestId('curve-usual-band')).toContainText('lue sur 24 h');
+    await expect(page.getByTestId('curve-topic_end')).toBeVisible({ timeout: 30_000 });
+    await openCompare(page);
+    await expect(band).toBeDisabled({ timeout: 30_000 });
+    await expect(band).toContainText('lue sur 24 h');
     // A group has it on its lag.
-    await page.goto('/c/demo/g/billing?win=1h&view=history');
-    await expect(page.getByTestId('curve-group_total').getByTestId('curve-usual-band')).toBeEnabled({ timeout: 30_000 });
+    await page.goto('/c/demo/g/billing?win=1h&view=activity');
+    await expect(page.getByTestId('group-ribbon')).toBeVisible({ timeout: 30_000 });
+    await openCompare(page);
+    await expect(band).toBeEnabled({ timeout: 30_000 });
   });
 });

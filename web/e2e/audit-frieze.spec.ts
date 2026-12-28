@@ -23,7 +23,7 @@ const P = (o: Partial<FriezeParams> = {}): FriezeParams => ({ axis: 'actor', fro
 // A folded series (what `fold` makes of changes of replicas in a row), written by hand.
 const series = (cs: AuditEntry[], topics: string[]): Row[] => [{ e: cs[0], series: { key: 'job:48', changes: cs, job: 48, partitions: cs.length, topics } }];
 // A gesture with the change that explains it folded under.
-const seenRow = (g: AuditEntry, c: AuditEntry): Row[] => [{ e: g, seen: c }];
+const seenRow = (g: AuditEntry, c: AuditEntry): Row[] => [{ e: g, seen: [c] }];
 
 test.describe('the frieze of the journal', () => {
   test('nothing, or empty bounds: no line, no unread zone without pages', () => {

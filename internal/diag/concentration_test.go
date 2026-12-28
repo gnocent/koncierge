@@ -168,3 +168,47 @@ func TestConcentrate(t *testing.T) {
 		}
 	})
 }
+
+// Each value says how many of its partitions are late, from the age of the oldest message not read; a partition without an age
+// counts in neither, and a value none of whose partitions has one says nothing (not 0).
+func TestConcentrateCountsTheLatePartitionsOfEachValue(t *testing.T) {
+	ms := func(n int64) *int64 { return &n }
+	ages := []*int64{ms(0), ms(59_999), ms(60_000), ms(300_000), nil, nil}
+	parts := concGrid(6, func(i int, p *ConcentrationPart) {
+		p.Host = "10.0.0.1"
+		if i >= 4 {
+			p.Host = "10.0.0.2"
+		}
+		p.Behind = ages[i]
+	})
+	c := Concentrate(parts, true)
+	for _, v := range concAxis(c, AxisHost).Values {
+		switch v.Key {
+		case "10.0.0.1":
+			if v.Late == nil || *v.Late != 2 || v.Beyond == nil || *v.Beyond != 1 || v.Behind == nil || *v.Behind != 300_000 {
+				t.Errorf("dated: %+v", v)
+			}
+		default:
+			if v.Late != nil || v.Beyond != nil || v.Behind != nil {
+				t.Errorf("not dated: late, beyond and behind are left out: %+v", v)
+			}
+		}
+	}
+	// Up to date and dated: 0, which is not absent.
+	up := Concentrate(concGrid(2, func(_ int, p *ConcentrationPart) { p.Behind = ms(0) }), true)
+	if v := concAxis(up, AxisTopic).Values[0]; v.Late == nil || *v.Late != 0 || v.Beyond == nil || *v.Beyond != 0 || v.Behind == nil || *v.Behind != 0 {
+		t.Errorf("up to date: %+v", v)
+	}
+}
+
+// The partitions read from another rack are counted over those whose two racks are known.
+func TestConcentrateCountsThePartitionsReadFromAnotherRack(t *testing.T) {
+	racks := [][2]string{{"rA", "rA"}, {"rA", "rB"}, {"rB", "rA"}, {"", "rA"}, {"rA", ""}}
+	c := Concentrate(concGrid(len(racks), func(i int, p *ConcentrationPart) { p.ClientRack, p.BrokerRack = racks[i][0], racks[i][1] }), true)
+	if x := c.CrossRack; x == nil || x.Count != 2 || x.Known != 3 {
+		t.Errorf("cross rack: %+v", x)
+	}
+	if x := Concentrate(concGrid(2, func(_ int, p *ConcentrationPart) { p.BrokerRack = "rA" }), true).CrossRack; x != nil {
+		t.Errorf("no rack of a member known: %+v", x)
+	}
+}

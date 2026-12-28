@@ -89,7 +89,7 @@ function title(s: Spec, v: string | number, say: Say, fmt: FilterFormat, counts:
     case 'min_partitions': return say('donnees.filter.min.partitions', { n: fmt.num(Number(v)) });
     case 'min_lag': return say('donnees.filter.min.lag', { n: fmt.num(Number(v)) });
     case 'min_mean_size': return say('donnees.filter.min.meanSize', { n: fmt.bytes(Number(v)) });
-    case 'team': return say('donnees.filter.teamIs', { name: id });
+    case 'team': return id === '-' ? say('team.none') : say('donnees.filter.teamIs', { name: id });
     case 'family': return say('donnees.filter.familyIs', { name: id });
     default: return say('donnees.filter.tagIs', { name: id });
   }
@@ -131,7 +131,8 @@ export function topicGroups(i: GroupsInput): FilterGroup[] {
   const out: FilterGroup[] = [];
   for (const s of SPECS) {
     if (s.param === 'split' && i.past) continue;
-    let ids: (string | number)[] = s.param === 'team' ? [...(i.teams ?? [])] : [...s.values];
+    // What no team owns is a choice of its own, `-`, as on the consumer groups.
+    let ids: (string | number)[] = s.param === 'team' ? (i.teams?.length ? [...i.teams, '-'] : []) : [...s.values];
     const have = held[s.param];
     if (have !== undefined && !ids.map(String).includes(have)) {
       // A threshold typed on a slider falls in its place among the notches; a name is appended.
@@ -149,7 +150,7 @@ export function filterTestids(groups: FilterGroup[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const g of groups) {
     const name = SPECS.find((s) => s.param === g.id)?.name ?? `org-${g.id}`;
-    for (const o of g.options) out[`${g.id}:${o.id}`] = `${name}-${o.id}`;
+    for (const o of g.options) out[`${g.id}:${o.id}`] = `${name}-${g.id === 'team' && o.id === '-' ? 'none' : o.id}`;
   }
   return out;
 }

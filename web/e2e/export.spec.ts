@@ -23,7 +23,8 @@ function shorten(page: Page, size: number, failAt?: number) {
   const ats: (string | null)[] = [];
   let failed = false;
   const ready = page.route(
-    (u) => u.pathname.startsWith(`${API}/`) && u.searchParams.get('limit') === '500',
+    // The column of the security screen reads the ACLs of one account 500 at a time too: never the export's.
+    (u) => u.pathname.startsWith(`${API}/`) && u.searchParams.get('limit') === '500' && !u.searchParams.has('account'),
     async (route) => {
       const u = new URL(route.request().url());
       u.searchParams.set('limit', String(size));
@@ -157,11 +158,12 @@ for (const format of ['json', 'csv'] as const) {
 for (const format of ['json', 'csv'] as const) {
   test(`ACLs at the filters of the screen: the ${format} equals the API, dated at the reading`, async ({ page }) => {
     test.setTimeout(60_000);
-    const read = shorten(page, 5);
-    await read.ready;
     await page.goto('/c/banc/security?type=topic&permission=allow');
     await view(page, 'security-view-table');
     await expect(page.getByTestId('security-acls')).toBeVisible();
+    // The table itself asks 500 ACLs: the route is laid once it has them, so it cuts and counts the export alone.
+    const read = shorten(page, 5);
+    await read.ready;
     const want = await allItems(page, 'banc/security/acls', { type: 'topic', permission: 'allow' });
     expect(want.length).toBeGreaterThan(10);
     const before = Date.now();
@@ -489,7 +491,7 @@ test('a curve with thresholds and rules: both are in the image, dashed and solid
   expect(text).not.toContain('var(--');
 
   // The disk of a broker carries the thresholds of the server, dashed.
-  await page.goto('/c/demo/b/1?tab=health&win=1h');
+  await page.goto('/c/demo/b/1?tab=health&win=1h&view=curves');
   const disk = page.getByTestId('curve-broker_disk_ratio');
   await expect(disk).toBeVisible();
   await expect.poll(async () => Number(await disk.getAttribute('data-points')), { timeout: 15_000 }).toBeGreaterThan(1);
@@ -528,11 +530,15 @@ test('a curve: the PNG has the signature, a size, dimensions, and a drawn line',
       if (d[i] === 255 && d[i + 1] === 255 && d[i + 2] === 255) white++;
       else if (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 60) coloured++;
     }
-    return { total: d.length / 4, white, coloured, corner: [d[0], d[1], d[2], d[3]] };
+    const at = (x: number, y: number) => Array.from(d.slice((y * c.width + x) * 4, (y * c.width + x) * 4 + 4));
+    return { total: d.length / 4, white, coloured, corners: [at(0, 0), at(c.width - 1, 0), at(0, c.height - 1), at(c.width - 1, c.height - 1)] };
   }, file.bytes.toString('base64'));
-  expect(pixels.corner).toEqual([255, 255, 255, 255]);
-  expect(pixels.white / pixels.total).toBeGreaterThan(0.5);
+  // A white ground to its four corners; the area under the line is a pale gradient (0.59) that takes as much
+  // of the plot as the data does, so only the room outside the plot is sure to stay white, and strong colour is the line.
+  expect(pixels.corners).toEqual(Array(4).fill([255, 255, 255, 255]));
+  expect(pixels.white / pixels.total).toBeGreaterThan(0.2);
   expect(pixels.coloured).toBeGreaterThan(500);
+  expect(pixels.coloured / pixels.total).toBeLessThan(0.1);
 });
 
 test('the map and the flow: one format, one click, items equal to the API at the date and the zoom of the screen', async ({ page }) => {
@@ -553,21 +559,21 @@ test('the map and the flow: one format, one click, items equal to the API at the
   expect(gotMap.items).toEqual(wantMap);
 
   await page.goto(`/c/demo/flow?at=${at}&level=topics&view=physical`);
-  await expect(page.getByTestId('flow')).toHaveAttribute('data-level', 'topics');
+  await expect(page.getByTestId('flow-by-broker')).toHaveAttribute('aria-pressed', 'true');
   const flow = await download(page, body, null);
   expect(flow.name).toBe(`koncierge-demo-flow-${day(at)}.json`);
   const gotFlow = JSON.parse(flow.bytes.toString('utf8')) as { view: string; at: number; filters: object; items: { topics: unknown[] } };
-  expect([gotFlow.view, gotFlow.at, gotFlow.filters]).toEqual(['flow', at, { level: 'topics', view: 'physical' }]);
-  const wantFlow = await (await page.request.get(`${API}/demo/flow?at=${at}&level=topics&view=physical`)).json();
+  expect([gotFlow.view, gotFlow.at, gotFlow.filters]).toEqual(['flow', at, { view: 'physical' }]);
+  const wantFlow = await (await page.request.get(`${API}/demo/flow?at=${at}&view=physical&groups=auto&middle=racks`)).json();
   expect(gotFlow.items.topics.length).toBeGreaterThan(0);
   expect(gotFlow.items).toEqual(wantFlow);
 
   // Zoomed on a topic, the zoom is in the filters, and the file is the answer of the zoom.
   await page.goto(`/c/demo/flow?at=${at}&topic=clickstream`);
-  await expect(page.getByTestId('flow')).toHaveAttribute('data-level', 'topic');
+  await expect(page.getByTestId('flow-by-topic')).toHaveAttribute('aria-pressed', 'true');
   const zoom = JSON.parse((await download(page, body, null)).bytes.toString('utf8')) as { filters: object; items: unknown };
   expect(zoom.filters).toEqual({ topic: 'clickstream' });
-  expect(zoom.items).toEqual(await (await page.request.get(`${API}/demo/flow?at=${at}&topic=clickstream`)).json());
+  expect(zoom.items).toEqual(await (await page.request.get(`${API}/demo/flow?at=${at}&topic=clickstream&groups=auto&middle=none`)).json());
 });
 
 // --- a list is one list: the date of a live reading, the state of a part that was not read ----------------------
@@ -663,8 +669,12 @@ test('a total that changes between two pages of a list with no date stops the ex
   const downloads: string[] = [];
   page.on('download', (d) => downloads.push(d.suggestedFilename()));
   let calls = 0;
+  await page.goto('/c/banc/security?type=topic&permission=allow');
+  await view(page, 'security-view-table');
+  await expect(page.getByTestId('security-acls')).toBeVisible();
+  // Laid once the screen has its own ACLs (it asks 500 too): the pages counted are the export's.
   await page.route(
-    (u) => u.pathname === `${API}/banc/security/acls` && u.searchParams.get('limit') === '500',
+    (u) => u.pathname === `${API}/banc/security/acls` && u.searchParams.get('limit') === '500' && !u.searchParams.has('account'),
     async (route) => {
       const u = new URL(route.request().url());
       u.searchParams.set('limit', '5');
@@ -675,9 +685,6 @@ test('a total that changes between two pages of a list with no date stops the ex
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     },
   );
-  await page.goto('/c/banc/security?type=topic&permission=allow');
-  await view(page, 'security-view-table');
-  await expect(page.getByTestId('security-acls')).toBeVisible();
   const want = await allItems(page, 'banc/security/acls', { type: 'topic', permission: 'allow' });
   expect(want.length).toBeGreaterThan(10);
 
@@ -777,4 +784,23 @@ test('the box of a reading comes only when the reading lasts: a list of one page
   const [slow] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-go').click()]);
   expect(slow.suggestedFilename()).toMatch(/\.json$/);
   expect(await page.evaluate(() => (window as unknown as { __reading: boolean }).__reading)).toBe(true);
+});
+
+// v59 L0.12: at the foot of the column, the box opens upward and the column does not cut it.
+test('opened from a button near the bottom, the box of the export is whole in the window', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/_briques');
+  await page.getByTestId('side-foot').getByTestId('export-button').click();
+  const pop = page.getByTestId('export-pop');
+  await expect(pop).toBeVisible();
+  // Inside the window, and what stands at its four corners is the box itself: nothing cuts it.
+  const seen = await pop.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const at = [[r.left + 4, r.top + 4], [r.right - 4, r.top + 4], [r.left + 4, r.bottom - 4], [r.right - 4, r.bottom - 4]];
+    return {
+      inside: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+      uncut: at.every(([x, y]) => el.contains(document.elementFromPoint(x, y))),
+    };
+  });
+  expect(seen).toEqual({ inside: true, uncut: true });
 });

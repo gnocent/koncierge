@@ -258,6 +258,14 @@ paths:
                     $ref: "#/components/schemas/SettingsSection"
                   text: {type: string}
                   value: {description: "The section as JSON (see above); `null` when it has no text.", nullable: true}
+                  in_force:
+                    nullable: true
+                    description: >-
+                      The section as it runs, in the form of `value` (`null`: no text): the version that a
+                      save last put in force, else the one of the start; for `alerts`, the keys in `hot_keys`
+                      from the first and the others from the second; with no version, the configuration file,
+                      without the secrets it writes inline. Absent when it cannot be told: the file keeps
+                      the section, or the server runs without the settings of the database.
                   base_version: {type: integer, format: int64}
                   text_version: {type: integer, format: int64, description: The version that the text is read from (the current one, or the one in force after a fall back).}
                   replaces: {type: integer, format: int64, description: Present when the current version was refused by the start and does not read; a save replaces it.}
@@ -852,7 +860,15 @@ components:
           items: {type: string}
           description: The paths of the secrets written inline (`secret_inline`), or `comment, line N` (the line in the document) for a secret left in a comment, never their values.
         present: {type: boolean, description: The section has a text.}
-        count: {type: integer, description: The number of clusters, of teams or of masking rules.}
+        count: {type: integer, description: "The number of clusters, of teams, of masking rules or of rules of the alerts (those on events included)."}
+        thresholds_set:
+          type: array
+          items:
+            type: string
+            enum: [saturation_days, disk_target, abandoned_days, producer_silent, partitioning, future_timestamp, certificates]
+          description: >-
+            alerts, in the list of the sections: the thresholds that its current text writes; empty, they
+            are all the defaults. Absent on the other sections, and when the file keeps alerts.
         apply:
           type: string
           enum: [restart, hot, partial]
@@ -901,6 +917,42 @@ components:
           description: The sections it changes from the version before it.
         applied: {type: boolean, description: The server runs with it.}
         current: {type: boolean, description: It is the latest saved.}
+        changes:
+          type: array
+          description: >-
+            In the list and the detail of the versions: what differs, per section, from the version
+            before; in the detail, from the version of `against` (with `against=current`, what coming
+            back to this version would do). Absent when one of the two texts does not read.
+          items:
+            type: object
+            required: [section, status, apply, lines_added, lines_removed, added, removed, changed, reordered]
+            properties:
+              section: {type: string}
+              status: {type: string, enum: [added, removed, changed]}
+              apply: {type: string, enum: [restart, hot, partial]}
+              lines_added: {type: integer, description: Lines of text.}
+              lines_removed: {type: integer, description: Lines of text.}
+              added: {$ref: "#/components/schemas/SettingsNamedChange"}
+              removed: {$ref: "#/components/schemas/SettingsNamedChange"}
+              changed: {$ref: "#/components/schemas/SettingsNamedChange"}
+              reordered:
+                allOf:
+                  - $ref: "#/components/schemas/SettingsNamedChange"
+                description: Those that change of rank among the ones that stay, where the order decides (teams, masking rules); count 0 elsewhere.
+    SettingsNamedChange:
+      type: object
+      required: [count, names]
+      description: >-
+        What is added, removed or changed in a section: the clusters by `id`; the teams, masking rules,
+        alert rules and rules on events by `name`; else the keys of the first level. Never a value.
+        A comment alone changes lines and nothing here.
+      properties:
+        count: {type: integer}
+        names:
+          type: array
+          maxItems: 5
+          items: {type: string}
+          description: The first 5 names.
     SettingsOverview:
       type: object
       required: [saved, applied, from_yaml, pending, restart_required, version, sections]
@@ -913,6 +965,7 @@ components:
             The latest version that is wholly in force (the one the server started with until a save is put in
             force and nothing of it waits), 0 for none. What is in force section by section is in `sections`.
         started_with: {type: integer, format: int64, description: The version the server started with, 0 for none.}
+        confirmed: {type: integer, format: int64, description: "The last confirmed version, the one a start goes back to when the saved one does not hold; 0 for none."}
         from_yaml: {type: boolean}
         masking_closed:
           type: boolean
@@ -1041,6 +1094,11 @@ components:
           description: Where each section that the version changes stands (saved only).
           items:
             $ref: "#/components/schemas/SettingsSection"
+        changes:
+          type: array
+          nullable: true
+          description: With a dry run, what each section changes by name, as in the versions.
+          items: {type: object, required: [section, reordered], additionalProperties: true, properties: {section: {type: string}, reordered: {$ref: "#/components/schemas/SettingsNamedChange"}}}
         would_apply:
           type: array
           description: With a dry run, how each section that the version changes would be put in force.

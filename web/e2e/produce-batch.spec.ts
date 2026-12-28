@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 import { actionCall, login } from './helpers';
-import { msgSide } from './donnees-helpers';
 import type { ActionRun, ProducedOutcome } from '../src/lib/api';
 
 // The mode « Produire » of the screen Messages (v26, step 26-6): a gesture of 1 to 100 messages, previewed before it is written.
@@ -27,54 +26,94 @@ async function newTopic(page: Page, cluster = 'atelier', partitions = 3) {
 /** The form of a topic, on a cluster. */
 async function openForm(page: Page, topic: string, cluster = 'atelier') {
   await page.goto(`/c/${cluster}/messages?mode=produce&topic=${topic}`);
-  await expect(page.getByTestId('produce-batch')).toBeVisible();
+  await expect(page.getByTestId('messages-produce')).toBeVisible();
 }
 
+/** Shows message `i`: with several, one is on screen, picked by its tab. */
+async function show(page: Page, i: number) {
+  if ((await msg(page, i).count()) > 0) await msg(page, i).click();
+}
+async function fill(page: Page, i: number, what: 'key' | 'value' | 'headers', text: string) {
+  await show(page, i);
+  await page.getByTestId(`produce-${what}`).fill(text);
+}
+/** A line of the form of a schema, for the message on screen. */
+const line = (page: Page, path: string) => page.getByTestId(`produce-field-${path}`);
+const cause = (page: Page, at: string) => page.getByTestId(`produce-cause-${at}`);
+
 const msg = (page: Page, i: number) => page.getByTestId(`produce-msg-${i}`);
-const field = (page: Page, i: number, what: 'key' | 'value' | 'headers') => page.getByTestId(`produce-msg-${i}-${what}`);
-const counter = (page: Page) => page.getByTestId('produce-counter');
+const card = (page: Page) => page.getByTestId('produce-card');
+const verdict = (page: Page) => page.getByTestId('produce-top-verdict');
+const size = (page: Page) => page.getByTestId('produce-top-size');
+const count = (page: Page) => page.getByTestId('messages-say-messages');
 const preview = (page: Page) => page.getByTestId('action-preview-button');
+/** No form and no way to write: a closed screen keeps its sheet and its sentence, with the button off. */
+async function noForm(page: Page) {
+  for (const id of ['produce-steps', 'produce-value', 'produce-add', 'action-confirm']) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(preview(page)).toBeDisabled();
+}
+const stepAt = (page: Page, s: 'write' | 'preview' | 'send') => expect(page.getByTestId(`produce-step-${s}`)).toHaveAttribute('aria-current', 'step');
+
+/** Opens a panel of the sentence, does something in it, closes it. */
+async function inPanel(page: Page, piece: 'partition' | 'format', work: () => Promise<unknown>) {
+  await page.getByTestId(`messages-say-${piece}`).click();
+  await work();
+  await page.getByTestId(`messages-say-${piece}`).click();
+}
+const format = (page: Page, role: 'key' | 'value', f: string) => inPanel(page, 'format', () => page.getByTestId(`produce-${role}-format-${f}`).click());
+const bySubject = (page: Page, f: 'avro' | 'jsonschema', subject: string) =>
+  inPanel(page, 'format', async () => {
+    await page.getByTestId(`produce-value-format-${f}`).click();
+    await page.getByTestId(`produce-value-subjects-${subject}`).click();
+  });
+const choosePartition = (page: Page, p: number) =>
+  inPanel(page, 'partition', async () => {
+    await page.getByTestId('produce-partition-mode-chosen').click();
+    await page.getByTestId(`produce-pick-${p}`).click();
+  });
+
+/** From a preview to the written messages: the step that shows what the write does, then the write. */
+async function confirm(page: Page) {
+  await page.getByTestId('produce-continue').click();
+  await page.getByTestId('action-confirm').click();
+}
+/** The table of the preview, folded at first. */
+const table = (page: Page) => page.getByTestId('produce-table-toggle').click();
 
 test.describe('the mode Produire, open or closed', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
   });
 
-  test('an operator of a cluster open to the writing has Lire and Produire as blocks, and the mode is in the address', async ({ page }) => {
+  test('an operator of a cluster open to the writing has Lire and Produire at the title, and the mode is in the address', async ({ page }) => {
     await page.goto('/c/atelier/messages');
-    const mode = page.getByTestId('messages-mode');
-    await expect(mode.getByRole('button')).toHaveCount(2);
-    await expect(mode.getByRole('button', { name: 'Lire' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(mode.getByRole('button', { name: 'Produire' })).toBeEnabled();
+    const read = page.getByTestId('messages-mode-read');
+    await expect(read).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('messages-produce-closed')).toHaveCount(0);
 
-    await msgSide(page, 'produce');
+    await page.getByTestId('messages-mode-produce').click();
     await expect(page).toHaveURL(/mode=produce/);
-    await expect(mode.getByRole('button', { name: 'Produire' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('messages-pick')).toContainText('pour y produire');
-    // Writing reads nothing: the reading of the topic is not drawn.
-    await page.getByTestId('messages-topic-search').fill('orders');
-    await page.getByTestId('messages-topic-found-orders').click();
-    await expect(page.getByTestId('messages-form')).toHaveCount(0);
+    await expect(page.getByTestId('messages-mode-produce')).toHaveAttribute('aria-current', 'page');
+    // Writing reads nothing: the topics are offered, and the reading is not drawn.
+    await page.getByTestId('messages-pick').getByTestId('messages-topic-search').fill('orders');
+    await page.getByTestId('messages-topic-orders').click();
+    await expect(page.getByTestId('messages-produce')).toBeVisible();
+    await expect(page.getByTestId('messages-status')).toHaveCount(0);
 
-    await msgSide(page, 'read');
+    await read.click();
     await expect(page).not.toHaveURL(/mode=produce/);
-    await expect(page.getByTestId('messages-form')).toBeVisible();
+    await expect(page.getByTestId('messages-produce')).toHaveCount(0);
   });
 
-  test('a cluster that does not open the writing keeps the block, switched off, and says why', async ({ page }) => {
+  test('a cluster that does not open the writing draws no form, and says why', async ({ page }) => {
     // `wide` is open to actions, not to the writing of messages: the setting actions.produce is closed there.
-    await page.goto('/c/wide/messages');
-    const block = page.getByTestId('messages-mode').getByRole('button', { name: 'Produire' });
-    await expect(block).toBeDisabled();
-    await expect(page.getByTestId('messages-produce-closed')).toContainText('La production de messages est fermée sur Wide');
-    await expect(page.getByTestId('messages-produce-closed')).toContainText('actions.produce');
     // The address cannot force it open.
     await page.goto('/c/wide/messages?mode=produce');
-    await expect(page.getByTestId('messages-mode').getByRole('button', { name: 'Lire' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('messages-produce-closed')).toBeVisible();
+    await expect(page.getByTestId('messages-produce-closed')).toContainText('La production de messages est fermée sur Wide');
+    await expect(page.getByTestId('messages-produce-closed')).toContainText('actions.produce');
+    await noForm(page);
     // A cluster closed to every action says the same.
-    await page.goto('/c/banc/messages');
+    await page.goto('/c/banc/messages?mode=produce');
     await expect(page.getByTestId('messages-produce-closed')).toContainText('La production de messages est fermée sur Banc');
   });
 });
@@ -82,11 +121,9 @@ test.describe('the mode Produire, open or closed', () => {
 test('a reader has no way to produce, and the role is what the reason says', async ({ page }) => {
   await login(page, 'lecteur');
   await page.goto('/c/atelier/messages?mode=produce');
-  await expect(page.getByTestId('messages-mode').getByRole('button', { name: 'Produire' })).toBeDisabled();
   await expect(page.getByTestId('messages-produce-closed')).toContainText('Produire demande le rôle opérateur');
   await expect(page.getByTestId('messages-produce-closed')).toContainText('Votre rôle sur Atelier : lecteur');
-  await expect(page.getByTestId('messages-mode').getByRole('button', { name: 'Lire' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('produce-batch')).toHaveCount(0);
+  await noForm(page);
 });
 
 test.describe('the form of a gesture', () => {
@@ -97,66 +134,66 @@ test.describe('the form of a gesture', () => {
   test('it starts with one empty message, which cannot be previewed; messages are added, duplicated, removed and counted', async ({ page }) => {
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await expect(page.getByTestId('produce-counter-messages')).toHaveText('1');
-    await expect(page.getByTestId('produce-counter-bytes')).toHaveText('0 B');
+    await expect(count(page)).toContainText('1 message');
+    await expect(size(page)).toContainText('0 o');
     await expect(preview(page)).toBeDisabled();
-    await expect(page.getByTestId('produce-problem')).toContainText('Corrigez le message 1');
-    await expect(page.getByTestId('produce-msg-0-fault')).toContainText('Message vide');
+    await expect(verdict(page)).toContainText('Message à écrire');
+    // Headers alone make no message.
+    await fill(page, 0, 'headers', 'a=b');
+    await expect(page.getByTestId('produce-cause')).toContainText('Message vide');
+    await expect(preview(page)).toBeDisabled();
     // The only message cannot be removed.
-    await expect(page.getByTestId('produce-msg-0-remove')).toBeDisabled();
+    await expect(page.getByTestId('produce-remove')).toHaveCount(0);
 
     // 2 bytes of key, 5 of value, 1 + 1 of header.
-    await field(page, 0, 'key').fill('k1');
-    await field(page, 0, 'value').fill('hello');
-    await field(page, 0, 'headers').fill('a=b');
-    await expect(page.getByTestId('produce-counter-bytes')).toHaveText('9 B');
-    await expect(page.getByTestId('produce-msg-0-size')).toHaveText('9 B');
+    await fill(page, 0, 'key', 'k1');
+    await fill(page, 0, 'value', 'hello');
+    await expect(size(page)).toContainText('9 o');
+    await expect(page.getByTestId('produce-size')).toHaveText('9 o');
     await expect(preview(page)).toBeEnabled();
-    await expect(page.getByTestId('produce-problem')).toHaveCount(0);
+    await expect(page.getByTestId('produce-cause')).toHaveCount(0);
 
     await page.getByTestId('produce-add').click();
-    await expect(page.getByTestId('produce-counter-messages')).toHaveText('2');
-    await expect(page.getByTestId('produce-msg-1-fault')).toBeVisible();
+    await expect(count(page)).toContainText('2 messages');
     await expect(preview(page)).toBeDisabled();
-    await field(page, 1, 'value').fill('xx');
-    await expect(page.getByTestId('produce-counter-bytes')).toHaveText('11 B');
+    await fill(page, 1, 'value', 'xx');
+    await expect(size(page)).toContainText('11 o');
 
     // A copy comes right after its model, and is its own message afterwards.
-    await page.getByTestId('produce-msg-0-duplicate').click();
-    await expect(page.getByTestId('produce-counter-messages')).toHaveText('3');
-    await expect(field(page, 1, 'key')).toHaveValue('k1');
-    await expect(field(page, 1, 'value')).toHaveValue('hello');
-    await expect(field(page, 1, 'headers')).toHaveValue('a=b');
-    await expect(field(page, 2, 'value')).toHaveValue('xx');
-    await field(page, 1, 'value').fill('changed');
-    await expect(field(page, 0, 'value')).toHaveValue('hello');
+    await show(page, 0);
+    await page.getByTestId('produce-duplicate').click();
+    await expect(count(page)).toContainText('3 messages');
+    await show(page, 1);
+    await expect(page.getByTestId('produce-key')).toHaveValue('k1');
+    await expect(page.getByTestId('produce-value')).toHaveValue('hello');
+    await expect(page.getByTestId('produce-headers')).toHaveValue('a=b');
+    await show(page, 2);
+    await expect(page.getByTestId('produce-value')).toHaveValue('xx');
+    await fill(page, 1, 'value', 'changed');
+    await show(page, 0);
+    await expect(page.getByTestId('produce-value')).toHaveValue('hello');
 
-    await page.getByTestId('produce-msg-2-remove').click();
-    await expect(page.getByTestId('produce-counter-messages')).toHaveText('2');
+    await show(page, 2);
+    await page.getByTestId('produce-remove').click();
+    await expect(count(page)).toContainText('2 messages');
     await expect(msg(page, 2)).toHaveCount(0);
-    // A card folds to its header and opens again.
-    await page.getByTestId('produce-msg-0-toggle').click();
-    await expect(field(page, 0, 'value')).toHaveCount(0);
-    await expect(page.getByTestId('produce-msg-0-size')).toBeVisible();
-    await page.getByTestId('produce-msg-0-toggle').click();
-    await expect(field(page, 0, 'value')).toHaveValue('hello');
   });
 
   test('the ceiling of 100 messages switches Add and Duplicate off, and says it', async ({ page }) => {
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await field(page, 0, 'value').fill('x');
-    for (let i = 1; i < 100; i++) await page.getByTestId('produce-msg-0-duplicate').click();
-    await expect(page.getByTestId('produce-counter-messages')).toHaveText('100');
-    await expect(counter(page)).toContainText('sur 100');
+    await fill(page, 0, 'value', 'x');
+    for (let i = 1; i < 100; i++) await page.getByTestId('produce-duplicate').click();
+    await expect(count(page)).toContainText('100 messages');
+    await expect(count(page)).toContainText('100 au plus');
     await expect(page.getByTestId('produce-add')).toBeDisabled();
-    await expect(page.getByTestId('produce-msg-0-duplicate')).toBeDisabled();
-    await expect(page.getByTestId('produce-full')).toContainText('100 messages au plus');
+    await expect(page.getByTestId('produce-duplicate')).toBeDisabled();
+    await expect(page.getByTestId('produce-add')).toHaveAttribute('title', '100 messages au plus');
     // The gesture of 100 is whole: it can be previewed.
     await expect(preview(page)).toBeEnabled();
-    await page.getByTestId('produce-msg-99-remove').click();
+    await show(page, 99);
+    await page.getByTestId('produce-remove').click();
     await expect(page.getByTestId('produce-add')).toBeEnabled();
-    await expect(page.getByTestId('produce-full')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/produce-batch/ceiling-messages.png' });
 
     // The server holds the same bound, whatever the form says.
@@ -166,73 +203,71 @@ test.describe('the form of a gesture', () => {
     expect((await r.json()).code).toBe('produce_batch_size');
   });
 
-  test('the ceiling of 1 MiB turns the counter, says why, and leaves no preview', async ({ page }) => {
+  test('the ceiling of 1 MiB says why, and leaves no preview', async ({ page }) => {
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await field(page, 0, 'value').fill('a'.repeat(1_600_000));
-    await expect(page.getByTestId('produce-counter-bytes')).toHaveText('1,5 MiB');
-    await expect(counter(page)).toHaveClass(/bad/);
-    await expect(page.getByTestId('produce-problem')).toContainText('1 MiB au plus');
+    await fill(page, 0, 'value', 'a'.repeat(1_600_000));
+    await expect(size(page)).toContainText('1,5 Mio');
+    await expect(verdict(page)).toContainText('1 Mio au plus');
     await expect(preview(page)).toBeDisabled();
     await page.screenshot({ path: 'test-results/produce-batch/ceiling-bytes.png' });
-    await field(page, 0, 'value').fill('a'.repeat(1000));
-    await expect(counter(page)).not.toHaveClass(/bad/);
+    await fill(page, 0, 'value', 'a'.repeat(1000));
+    await expect(verdict(page)).not.toContainText('1 Mio au plus');
     await expect(preview(page)).toBeEnabled();
   });
 
   test('a JSON is checked for its syntax where it is typed, and the preview waits for it', async ({ page }) => {
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await expect(page.getByTestId('produce-value-format-help')).toContainText('Aucun schéma, pas d’octet magique');
-    await page.getByTestId('produce-value-format-json').click();
-    await expect(page.getByTestId('produce-value-format-help')).toContainText('seule la syntaxe est vérifiée');
-    await field(page, 0, 'value').fill('{"event_id": "e-1", "type": "click",}');
-    await expect(page.getByTestId('produce-msg-0-fault')).toContainText('Valeur : JSON invalide');
-    await expect(field(page, 0, 'value')).toHaveAttribute('aria-invalid', 'true');
+    await format(page, 'value', 'json');
+    await fill(page, 0, 'value', '{"event_id": "e-1", "type": "click",}');
+    await expect(cause(page, 'value')).toContainText('Valeur : JSON invalide');
+    await expect(page.getByTestId('produce-value')).toHaveAttribute('aria-invalid', 'true');
     await expect(preview(page)).toBeDisabled();
-    await field(page, 0, 'value').fill('{"event_id": "e-1", "type": "click"}');
-    await expect(page.getByTestId('produce-msg-0-fault')).toHaveCount(0);
+    await fill(page, 0, 'value', '{"event_id": "e-1", "type": "click"}');
+    await expect(cause(page, 'value')).toHaveCount(0);
     await expect(preview(page)).toBeEnabled();
     // An empty value is no JSON; the key is checked the same way once it is JSON too.
-    await field(page, 0, 'value').fill('');
-    await expect(page.getByTestId('produce-msg-0-fault')).toContainText('un JSON est attendu');
-    await field(page, 0, 'value').fill('{}');
-    await page.getByTestId('produce-key-format-json').click();
-    await field(page, 0, 'key').fill('nope');
-    await expect(page.getByTestId('produce-msg-0-fault')).toContainText('Clé : JSON invalide');
-    await field(page, 0, 'key').fill('"k-1"');
+    await fill(page, 0, 'key', 'nope');
+    await fill(page, 0, 'value', '');
+    await expect(cause(page, 'value')).toContainText('un JSON est attendu');
+    await expect(preview(page)).toBeDisabled();
+    await fill(page, 0, 'value', '{}');
+    await format(page, 'key', 'json');
+    await expect(cause(page, 'key')).toContainText('Clé : JSON invalide');
+    await fill(page, 0, 'key', '"k-1"');
     await expect(preview(page)).toBeEnabled();
   });
 
-  test('the partition is automatic, or picked once for the whole gesture', async ({ page }) => {
+  test('the partition is the one of the key, or picked once for the whole gesture', async ({ page }) => {
     const topic = await newTopic(page, 'atelier', 3);
     await openForm(page, topic);
-    await field(page, 0, 'value').fill('hello');
-    await expect(page.getByTestId('produce-partition-mode-auto')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('produce-partition-auto')).toContainText('La clé choisit');
-    await page.getByTestId('produce-partition-mode-chosen').click();
-    await expect(page.getByTestId('produce-partition-0')).toBeVisible();
-    await expect(page.getByTestId('produce-partition-2')).toBeVisible();
-    await expect(page.getByTestId('produce-partition-3')).toHaveCount(0);
-    await expect(page.getByTestId('produce-problem')).toContainText('Choisissez une partition');
-    await expect(preview(page)).toBeDisabled();
-    await page.getByTestId('produce-partition-1').click();
+    await fill(page, 0, 'value', 'hello');
+    await expect(page.getByTestId('messages-say-partition')).toContainText('celle de la clé');
+    await inPanel(page, 'partition', async () => {
+      await expect(page.getByTestId('produce-partition-mode-auto')).toHaveAttribute('aria-pressed', 'true');
+      await page.getByTestId('produce-partition-mode-chosen').click();
+      await expect(page.getByTestId('produce-pick-0')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByTestId('produce-pick-2')).toBeVisible();
+      await expect(page.getByTestId('produce-pick-3')).toHaveCount(0);
+      await page.getByTestId('produce-pick-1').click();
+    });
+    await expect(page.getByTestId('messages-say-partition')).toContainText('partition 1');
     await expect(preview(page)).toBeEnabled();
-    await page.getByTestId('produce-partition-mode-auto').click();
-    await expect(page.getByTestId('produce-partition-1')).toHaveCount(0);
+    await inPanel(page, 'partition', () => page.getByTestId('produce-partition-mode-auto').click());
+    await expect(page.getByTestId('messages-say-partition')).toContainText('celle de la clé');
     await expect(preview(page)).toBeEnabled();
   });
 
   test('Avro and JSON Schema are offered where there is a registry, by a subject of that type', async ({ page }) => {
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await expect(page.getByTestId('produce-value-format-avro')).toBeVisible();
-    await field(page, 0, 'value').fill('{"id":"O-1"}');
+    await fill(page, 0, 'value', '{"id":"O-1"}');
+    await page.getByTestId('messages-say-format').click();
     await page.getByTestId('produce-value-format-avro').click();
     // No subject carries this topic's name: the list of the registry comes straight, and the preview waits for a whole choice.
     await expect(page.getByTestId('produce-value-subjects')).toBeVisible();
     await expect(preview(page)).toBeDisabled();
-    await expect(page.getByTestId('produce-problem')).toContainText('choisissez le sujet et la version');
     // A subject of another type is said, not taken.
     await page.getByTestId('produce-value-subjects-clickstream-value').click();
     await expect(page.getByTestId('produce-value-wrongtype')).toContainText('clickstream-value est de type JSON Schema, pas Avro');
@@ -240,27 +275,27 @@ test.describe('the form of a gesture', () => {
     await page.getByTestId('produce-value-subjects-orders-value').click();
     await expect(page.getByTestId('produce-value-wrongtype')).toHaveCount(0);
     await expect(page.getByTestId('produce-value-version-latest')).toBeVisible();
-    await expect(preview(page)).toBeEnabled();
     // The format of the key is its own, and so is the choice of its schema.
     await page.getByTestId('produce-key-format-avro').click();
     await expect(preview(page)).toBeDisabled();
     await page.getByTestId('produce-key-format-text').click();
-    await expect(preview(page)).toBeEnabled();
     // The same subjects, picked for JSON Schema: the other type is the one said.
     await page.getByTestId('produce-value-format-jsonschema').click();
     await page.getByTestId('produce-value-subjects-orders-value').click();
     await expect(page.getByTestId('produce-value-wrongtype')).toContainText('est de type Avro, pas JSON Schema');
     await page.getByTestId('produce-value-subjects-clickstream-value').click();
-    await expect(preview(page)).toBeEnabled();
+    await expect(page.getByTestId('produce-value-wrongtype')).toHaveCount(0);
   });
 
   test('a cluster without a registry offers Text and JSON only', async ({ page }) => {
     const topic = await newTopic(page, 'relais');
     await openForm(page, topic, 'relais');
-    await expect(page.getByTestId('produce-value-format-text')).toBeVisible();
-    await expect(page.getByTestId('produce-value-format-json')).toBeVisible();
-    await expect(page.getByTestId('produce-value-format-avro')).toHaveCount(0);
-    await expect(page.getByTestId('produce-key-format-jsonschema')).toHaveCount(0);
+    await inPanel(page, 'format', async () => {
+      await expect(page.getByTestId('produce-value-format-text')).toBeVisible();
+      await expect(page.getByTestId('produce-value-format-json')).toBeVisible();
+      await expect(page.getByTestId('produce-value-format-avro')).toHaveCount(0);
+      await expect(page.getByTestId('produce-key-format-jsonschema')).toHaveCount(0);
+    });
   });
 });
 
@@ -279,21 +314,22 @@ test.describe('the preview, obligatory before any write', () => {
   test('it says for each message the partition and how it is chosen, the bytes, and what holds for the whole gesture', async ({ page }) => {
     const topic = await newTopic(page, 'atelier', 4);
     await openForm(page, topic);
-    await field(page, 0, 'key').fill('k-a');
-    await field(page, 0, 'value').fill('first');
+    await fill(page, 0, 'key', 'k-a');
+    await fill(page, 0, 'value', 'first');
     await page.getByTestId('produce-add').click();
-    await field(page, 1, 'key').fill('k-b');
-    await field(page, 1, 'value').fill('second');
-    await field(page, 1, 'headers').fill('trace-id=t1');
+    await fill(page, 1, 'key', 'k-b');
+    await fill(page, 1, 'value', 'second');
+    await fill(page, 1, 'headers', 'trace-id=t1');
     await page.getByTestId('produce-add').click();
-    await field(page, 2, 'value').fill('no key');
-    await expect(page.getByTestId('produce-steps').locator('li.on')).toHaveText('Saisie');
-    await expect(page.getByTestId('action-preview')).toHaveCount(0);
+    await fill(page, 2, 'value', 'no key');
+    await stepAt(page, 'write');
+    await expect(page.getByTestId('action-confirm')).toHaveCount(0);
     await preview(page).click();
+    await table(page);
 
-    const table = page.getByTestId('produce-preview-table');
-    await expect(table).toBeVisible();
-    await expect(table.locator('tbody tr')).toHaveCount(3);
+    const rowsShown = page.getByTestId('produce-preview-table');
+    await expect(rowsShown).toBeVisible();
+    await expect(rowsShown.locator('tbody tr')).toHaveCount(3);
     // The partitions are the server's own calculation, for the same messages.
     const truth = await planned(page, topic, [
       { key: 'k-a', value: 'first' },
@@ -310,20 +346,22 @@ test.describe('the preview, obligatory before any write', () => {
     await expect(page.getByTestId('produce-preview-partition-2')).toHaveText('choisie par le client');
     await expect(page.getByTestId('produce-preview-row-2')).toHaveAttribute('data-by', 'client');
     // 3 + 5, then 3 + 6 + 8 (the header name and its value), then 6.
-    await expect(page.getByTestId('produce-preview-bytes-0')).toHaveText('8 B');
-    await expect(page.getByTestId('produce-preview-bytes-1')).toHaveText('19 B');
-    await expect(page.getByTestId('produce-preview-bytes-2')).toHaveText('6 B');
+    await expect(page.getByTestId('produce-preview-bytes-0')).toHaveText('8 o');
+    await expect(page.getByTestId('produce-preview-bytes-1')).toHaveText('19 o');
+    await expect(page.getByTestId('produce-preview-bytes-2')).toHaveText('6 o');
     await expect(page.getByTestId('produce-preview-conformity-0')).toHaveText('sans schéma');
-    await expect(page.getByTestId('produce-preview-total')).toHaveText('33 B sur 1 MiB · 3 messages sur 100');
+    await expect(page.getByTestId('produce-preview-total')).toHaveText('33 o sur 1 Mio · 3 messages sur 100');
     await expect(page.getByTestId('produce-preview-topic')).toContainText('4 partitions');
     // The header added, and why its value is not shown.
     await expect(page.getByTestId('produce-preview-header')).toContainText('koncierge-produced');
     await expect(page.getByTestId('produce-preview-header')).toContainText('identifiant de l’entrée d’audit');
     // Several messages: not atomic, said as a warning that does not stop the write.
-    await expect(page.getByTestId('action-warning-not_atomic')).toContainText('écriture non atomique');
-    await expect(page.getByTestId('action-confirm')).toBeEnabled();
+    await expect(page.getByTestId('produce-warning-not_atomic')).toContainText('écriture non atomique');
+    await stepAt(page, 'preview');
+    // The preview does not write: the button that does comes a step later.
+    await expect(page.getByTestId('action-confirm')).toHaveCount(0);
+    await page.getByTestId('produce-continue').click();
     await expect(page.getByTestId('action-confirm')).toHaveText('Écrire 3 messages');
-    await expect(page.getByTestId('produce-steps').locator('li.on')).toContainText('Aperçu');
     // Nothing is written by a preview.
     const log = await (await page.request.get(`/api/v1/clusters/atelier/topics/${topic}/log`)).json();
     expect(log.partitions.reduce((n: number, p: { end: number }) => n + p.end, 0)).toBe(0);
@@ -332,105 +370,106 @@ test.describe('the preview, obligatory before any write', () => {
   test('a partition picked is the one of every message, and one message alone is not said to be non atomic', async ({ page }) => {
     const topic = await newTopic(page, 'atelier', 3);
     await openForm(page, topic);
-    await field(page, 0, 'key').fill('whatever');
-    await field(page, 0, 'value').fill('one');
-    await page.getByTestId('produce-partition-mode-chosen').click();
-    await page.getByTestId('produce-partition-2').click();
+    await fill(page, 0, 'key', 'whatever');
+    await fill(page, 0, 'value', 'one');
+    await choosePartition(page, 2);
     await preview(page).click();
+    await table(page);
     await expect(page.getByTestId('produce-preview-partition-0')).toHaveText(/^\s*2\s*choisie\s*$/);
     await expect(page.getByTestId('produce-preview-row-0')).toHaveAttribute('data-by', 'chosen');
-    await expect(page.getByTestId('action-warning-not_atomic')).toHaveCount(0);
+    await expect(page.getByTestId('produce-warning-not_atomic')).toHaveCount(0);
+    await page.getByTestId('produce-continue').click();
     await expect(page.getByTestId('action-confirm')).toHaveText('Écrire 1 message');
   });
 
   test('a change of the form takes the preview away, and with it the button that writes', async ({ page }) => {
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await field(page, 0, 'value').fill('one');
+    await fill(page, 0, 'value', 'one');
     await preview(page).click();
+    await page.getByTestId('produce-continue').click();
     await expect(page.getByTestId('action-confirm')).toBeEnabled();
-    await field(page, 0, 'value').fill('one, changed');
-    await expect(page.getByTestId('action-preview')).toHaveCount(0);
+    await page.getByTestId('produce-back').click();
+    await page.getByTestId('produce-back').click();
+    await fill(page, 0, 'value', 'one, changed');
     await expect(page.getByTestId('action-confirm')).toHaveCount(0);
-    await expect(page.getByTestId('produce-steps').locator('li.on')).toHaveText('Saisie');
+    await expect(page.getByTestId('produce-continue')).toHaveCount(0);
+    await stepAt(page, 'write');
     await preview(page).click();
-    await expect(page.getByTestId('action-confirm')).toBeEnabled();
+    await expect(page.getByTestId('produce-continue')).toBeEnabled();
+    await page.getByTestId('produce-back').click();
     await page.getByTestId('produce-add').click();
+    await expect(page.getByTestId('produce-continue')).toHaveCount(0);
     await expect(page.getByTestId('action-confirm')).toHaveCount(0);
   });
+
+  // A refusal is said by the preview of what is typed, a moment after the last key: the form stays, and nothing leads to a write.
+  const refused = async (page: Page) => {
+    await expect(preview(page)).toBeDisabled();
+    await expect(page.getByTestId('produce-continue')).toHaveCount(0);
+    await expect(page.getByTestId('action-confirm')).toHaveCount(0);
+  };
 
   test('a header reserved to Koncierge refuses the message that types it, whatever its case', async ({ page }) => {
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await field(page, 0, 'value').fill('fine');
+    await fill(page, 0, 'value', 'fine');
     await page.getByTestId('produce-add').click();
-    await field(page, 1, 'value').fill('not fine');
-    await field(page, 1, 'headers').fill('Koncierge-Produced=act-1');
-    await preview(page).click();
-    await expect(page.getByTestId('action-blocker-produce_header_reserved')).toContainText('Message 2');
-    await expect(page.getByTestId('action-blocker-produce_header_reserved')).toContainText('koncierge-produced est ajouté par Koncierge');
-    await expect(page.getByTestId('produce-msg-1-blocker-produce_header_reserved')).toBeVisible();
-    await expect(page.getByTestId('produce-msg-0-blocker-produce_header_reserved')).toHaveCount(0);
-    await expect(page.getByTestId('action-confirm')).toBeDisabled();
+    await fill(page, 1, 'value', 'not fine');
+    await fill(page, 1, 'headers', 'Koncierge-Produced=act-1');
+    await expect(card(page)).toContainText('koncierge-produced est ajouté par Koncierge');
+    await expect(msg(page, 1)).toHaveClass(/refused/);
+    await expect(msg(page, 0)).not.toHaveClass(/refused/);
+    await refused(page);
   });
 
   test('a message over the limit of the topic is refused with its number and the two sizes', async ({ page }) => {
     const topic = unique('batch-small');
     await make(page, 'atelier', { kind: 'topic.create', topic, partitions: 1, replication: 3, config: { 'max.message.bytes': '2000' } });
     await openForm(page, topic);
-    await field(page, 0, 'value').fill('small');
+    await fill(page, 0, 'value', 'small');
     await page.getByTestId('produce-add').click();
-    await field(page, 1, 'value').fill('x'.repeat(5000));
-    await preview(page).click();
-    await expect(page.getByTestId('action-blocker-message_too_large')).toContainText('Message 2');
+    await fill(page, 1, 'value', 'x'.repeat(5000));
+    await expect(msg(page, 1)).toHaveClass(/refused/);
     // The size is the one of the batch on the wire (the value of 5000 bytes, the framing of its record, the header koncierge-produced and the header of the batch), not the 4,9 KiB of the value alone.
-    await expect(page.getByTestId('action-blocker-message_too_large')).toContainText('5 KiB une fois emballé');
-    await expect(page.getByTestId('action-blocker-message_too_large')).toContainText('pour 2 KiB au plus');
-    await expect(page.getByTestId('produce-preview-topic')).toContainText('max.message.bytes 2');
-    await expect(page.getByTestId('action-confirm')).toBeDisabled();
-    await page.getByTestId('produce-msg-1-remove').click();
+    await expect(card(page)).toContainText('5 Kio une fois emballé');
+    await expect(card(page)).toContainText('pour 2 Kio au plus');
+    await refused(page);
+    await page.getByTestId('produce-remove').click();
     await preview(page).click();
-    await expect(page.getByTestId('action-confirm')).toBeEnabled();
+    await table(page);
+    await expect(page.getByTestId('produce-preview-topic')).toContainText('max.message.bytes 2');
+    await expect(page.getByTestId('produce-continue')).toBeEnabled();
   });
 
-  test('a JSON Schema message that does not conform is refused with the path of the field, the others stay conform', async ({ page }) => {
+  test('a JSON Schema message that does not conform is refused under its field, the others stay conform', async ({ page }) => {
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await page.getByTestId('produce-value-format-jsonschema').click();
-    await page.getByTestId('produce-value-subjects-clickstream-value').click();
-    await field(page, 0, 'value').fill('{"session":"s-1","page":"/home"}');
+    await bySubject(page, 'jsonschema', 'clickstream-value');
+    await line(page, 'session').fill('s-1');
+    await line(page, 'page').fill('/home');
     await page.getByTestId('produce-add').click();
-    // `page` is a string in the schema; `session` is required.
-    await field(page, 1, 'value').fill('{"session":"s-2","page":123}');
-    await page.getByTestId('produce-add').click();
-    await field(page, 2, 'value').fill('{"page":"/x"}');
-    await preview(page).click();
-
-    await expect(page.getByTestId('produce-preview-conformity-0')).toHaveText('conforme');
-    await expect(page.getByTestId('produce-preview-conformity-1')).toContainText('refusé');
-    await expect(page.getByTestId('produce-preview-conformity-1')).toContainText('page');
-    await expect(page.getByTestId('produce-preview-conformity-2')).toContainText('refusé');
-    await expect(page.getByTestId('produce-preview-row-1')).toHaveAttribute('data-conformity', 'refused');
-    await expect(page.getByTestId('produce-preview-schema-0')).toContainText(/^clickstream-value v1 · id \d+$/);
-    await expect(page.getByTestId('produce-preview-value-schema')).toContainText('JSON Schema');
-    // The blocker is the server's, with the number of the message and the field in the words of the schema.
-    await expect(page.getByTestId('action-blocker-encode_failed').first()).toContainText('Message 2');
-    await expect(page.getByTestId('produce-msg-1-blocker-encode_failed')).toContainText('Valeur refusée par le schéma');
-    await expect(page.getByTestId('produce-msg-1-blocker-encode_failed')).toContainText('page');
-    await expect(page.getByTestId('produce-msg-0-blocker-encode_failed')).toHaveCount(0);
-    await expect(page.getByTestId('action-confirm')).toBeDisabled();
+    // `session` is required.
+    await line(page, 'page').fill('/x');
+    await expect(cause(page, 'session')).toBeVisible();
+    await expect(msg(page, 1)).toHaveClass(/refused/);
+    await expect(msg(page, 0)).not.toHaveClass(/refused/);
+    await expect(verdict(page)).toContainText('1 message refusé sur 2');
+    await refused(page);
+    await show(page, 0);
+    await expect(cause(page, 'session')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/produce-batch/refused-jsonschema.png' });
   });
 
   test('an Avro message that conforms says its schema, its id and its encoded size', async ({ page }) => {
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await page.getByTestId('produce-value-format-avro').click();
-    await page.getByTestId('produce-value-subjects-orders-value').click();
+    await bySubject(page, 'avro', 'orders-value');
     const order = '{"id":"O-1","customer":"C-1","amount":12.5,"currency":"EUR","channel":"web"}';
-    await field(page, 0, 'key').fill('C-1');
-    await field(page, 0, 'value').fill(order);
+    await fill(page, 0, 'key', 'C-1');
+    for (const [path, v] of Object.entries(JSON.parse(order) as Record<string, unknown>)) await line(page, path).fill(String(v));
     await preview(page).click();
+    await table(page);
     const truth = await planned(page, topic, [{ key: 'C-1', value: order }], { value_schema: { subject: 'orders-value', latest: true } });
     const m = truth.after.messages[0];
     await expect(page.getByTestId('produce-preview-schema-0')).toHaveText(`orders-value v${m.value_schema.version} · id ${m.value_schema.id}`);
@@ -439,16 +478,18 @@ test.describe('the preview, obligatory before any write', () => {
     expect(m.bytes).not.toBe(order.length + 3);
     await expect(page.getByTestId('produce-preview-bytes-0')).toHaveAttribute('title', /valeur/);
     await expect(page.getByTestId('produce-preview-value-schema')).toContainText('Avro');
-    await expect(page.getByTestId('action-confirm')).toBeEnabled();
+    await expect(page.getByTestId('produce-continue')).toBeEnabled();
   });
 
   test('a topic that moved between the preview and the write sends back to the preview, and nothing is written', async ({ page }) => {
     const topic = await newTopic(page, 'atelier', 2);
     await openForm(page, topic);
-    await field(page, 0, 'key').fill('k-1');
-    await field(page, 0, 'value').fill('before the move');
+    await fill(page, 0, 'key', 'k-1');
+    await fill(page, 0, 'value', 'before the move');
     await preview(page).click();
+    await table(page);
     await expect(page.getByTestId('produce-preview-topic')).toContainText('2 partitions');
+    await page.getByTestId('produce-continue').click();
     // The topic gets a partition behind the form: where a key goes may change, so the plan is stale.
     await make(page, 'atelier', { kind: 'topic.partitions', topic, partitions: 3 });
     await page.getByTestId('action-confirm').click();
@@ -457,6 +498,7 @@ test.describe('the preview, obligatory before any write', () => {
     const log = await (await page.request.get(`/api/v1/clusters/atelier/topics/${topic}/log`)).json();
     expect(log.partitions.reduce((n: number, p: { end: number }) => n + p.end, 0)).toBe(0);
     // The preview shown now is the one that can be confirmed.
+    await page.getByTestId('produce-continue').click();
     await expect(page.getByTestId('action-confirm')).toBeEnabled();
   });
 });
@@ -479,17 +521,16 @@ const partial: ProducedOutcome = {
 async function writeFour(page: Page) {
   const topic = await newTopic(page, 'atelier', 1);
   await openForm(page, topic);
-  await page.getByTestId('produce-value-format-json').click();
-  await page.getByTestId('produce-partition-mode-chosen').click();
-  await page.getByTestId('produce-partition-0').click();
+  await format(page, 'value', 'json');
+  await choosePartition(page, 0);
   for (let i = 0; i < 4; i++) {
     if (i) await page.getByTestId('produce-add').click();
-    await field(page, i, 'key').fill(`cus-${i}`);
-    await field(page, i, 'value').fill(`{"n":${i}}`);
+    await fill(page, i, 'key', `cus-${i}`);
+    await fill(page, i, 'value', `{"n":${i}}`);
   }
   await page.route('**/actions/execute', (route) => route.fulfill({ json: { result: partial, warning: { code: 'partial_write', detail: '2 written, 1 refused, 1 unknown' } } satisfies { result: ProducedOutcome } & Partial<ActionRun> }));
   await preview(page).click();
-  await page.getByTestId('action-confirm').click();
+  await confirm(page);
   return topic;
 }
 
@@ -504,28 +545,29 @@ test.describe('the result', () => {
     const values = ['first', 'second', 'third'];
     for (const [i, v] of values.entries()) {
       if (i) await page.getByTestId('produce-add').click();
-      await field(page, i, 'key').fill(`key-${i}`);
-      await field(page, i, 'value').fill(v);
+      await fill(page, i, 'key', `key-${i}`);
+      await fill(page, i, 'value', v);
     }
-    await field(page, 0, 'headers').fill('trace-id=t-0');
+    await fill(page, 0, 'headers', 'trace-id=t-0');
     await preview(page).click();
+    await table(page);
     const announced = await Promise.all([0, 1, 2].map(async (i) => Number(await page.getByTestId(`produce-preview-row-${i}`).getAttribute('data-partition'))));
-    await page.getByTestId('action-confirm').click();
+    await confirm(page);
 
     await expect(page.getByTestId('produce-written')).toContainText(`3 messages écrits dans ${topic}`);
-    await expect(page.getByTestId('produce-result').getByTestId('produce-steps')).toHaveAttribute('data-at', 'write');
-    await expect(page.getByTestId('produce-journal')).toBeVisible();
+    await expect(page.getByTestId('produce-result')).toHaveAttribute('data-status', 'written');
     // Not a partial write: no warning, no error.
     await expect(page.getByTestId('produce-partial')).toHaveCount(0);
     await expect(page.getByTestId('action-error')).toBeHidden();
+    // The entry of the journal is the one of this gesture.
+    await expect(page.getByTestId('produce-journal')).toHaveAttribute('href', /\/journal\?.*entry=\d+/);
     // The partition announced by the preview is the one written (the simulator places keys as the Java client does).
-    const rows = page.getByTestId('produce-result-table').locator('tbody tr');
-    await expect(rows).toHaveCount(3);
     const written: { partition: number; offset: number }[] = [];
     for (let i = 0; i < 3; i++) {
-      const cells = await rows.nth(i).locator('td').allTextContents();
-      written.push({ partition: Number(cells[2]), offset: Number(cells[4].replace(/\s/g, '')) });
-      expect(cells[1]).toBe(`key-${i}`);
+      const row = page.getByTestId(`produce-result-row-${i}`);
+      await expect(row).toContainText(`key-${i}`);
+      const at = /p(\d+), offset ([\d\s]+)/.exec((await row.textContent()) ?? '')!;
+      written.push({ partition: Number(at[1]), offset: Number(at[2].replace(/\s/g, '')) });
       expect(written[i].partition).toBe(announced[i]);
     }
 
@@ -541,31 +583,34 @@ test.describe('the result', () => {
     // « Lire autour » opens the reading of the mode Lire at that offset.
     await page.getByTestId('produce-result-read-1').click();
     await expect(page).toHaveURL(new RegExp(`topic=${topic}.*partition=${written[1].partition}.*around=${written[1].offset}|around=${written[1].offset}.*partition=${written[1].partition}`));
-    await expect(page.getByTestId('messages-mode').getByRole('button', { name: 'Lire' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('messages-status')).toContainText(/\d+ messages/);
-    await expect(page.getByTestId('messages-screen').locator('..').getByText('second').locator('visible=true').first()).toBeVisible();
+    await expect(page.getByTestId('messages-mode-read')).toHaveAttribute('aria-current', 'page');
+    // The reading around an offset holds what its partition got of the three.
+    const there = written.filter((w) => w.partition === written[1].partition).length;
+    await expect(page.getByTestId('messages-status')).toContainText(there === 1 ? '1 message lu' : `${there} messages lus`);
+    await expect(page.getByTestId('messages-screen').getByText('second').locator('visible=true').first()).toBeVisible();
     await page.screenshot({ path: 'test-results/produce-batch/read-back.png' });
   });
 
   test('a new gesture starts from an empty form that asks for its own preview, the formats kept', async ({ page }) => {
     const topic = await newTopic(page, 'atelier', 1);
     await openForm(page, topic);
-    await page.getByTestId('produce-value-format-json').click();
-    await field(page, 0, 'value').fill('{"n":1}');
+    await format(page, 'value', 'json');
+    await fill(page, 0, 'value', '{"n":1}');
     await preview(page).click();
-    await page.getByTestId('action-confirm').click();
+    await confirm(page);
     await expect(page.getByTestId('produce-written')).toBeVisible();
     await page.getByTestId('produce-new').click();
     await expect(page.getByTestId('produce-result')).toHaveCount(0);
-    await expect(page.getByTestId('produce-counter-messages')).toHaveText('1');
-    await expect(field(page, 0, 'value')).toHaveValue('');
-    await expect(page.getByTestId('produce-value-format-json')).toHaveAttribute('aria-pressed', 'true');
+    await expect(count(page)).toContainText('1 message');
+    await expect(page.getByTestId('produce-value')).toHaveValue('');
+    await expect(page.getByTestId('messages-say-format')).toContainText('JSON');
     // The same text again: the old preview does not come back, a new one is asked for.
-    await field(page, 0, 'value').fill('{"n":1}');
+    await fill(page, 0, 'value', '{"n":1}');
     await expect(page.getByTestId('action-confirm')).toHaveCount(0);
-    await expect(page.getByTestId('produce-steps')).toHaveAttribute('data-at', 'input');
+    await expect(page.getByTestId('produce-continue')).toHaveCount(0);
+    await stepAt(page, 'write');
     await preview(page).click();
-    await expect(page.getByTestId('action-confirm')).toBeEnabled();
+    await expect(page.getByTestId('produce-continue')).toBeEnabled();
   });
 
   test('a cluster that does not open the writing refuses the gesture itself, whatever the form says', async ({ page }) => {
@@ -582,44 +627,37 @@ test.describe('the result', () => {
       await writeFour(page);
       const warning = page.getByTestId('produce-partial');
       await expect(warning).toBeVisible();
-      await expect(page.getByTestId('produce-partial-count')).toHaveText('Écriture partielle : 2 écrits, 1 refusé, 1 sans réponse.');
+      for (const said of ['2 écrits', '1 refusé', '1 sans réponse']) await expect(verdict(page)).toContainText(said);
       await expect(warning).toContainText('Relancer le geste entier les écrirait une seconde fois');
-      // Only the count is in bold; the explanation is in the regular weight.
-      expect(await page.getByTestId('produce-partial-count').evaluate((el) => Number(getComputedStyle(el).fontWeight))).toBeGreaterThanOrEqual(600);
-      expect(await page.getByTestId('produce-partial-unknown').evaluate((el) => Number(getComputedStyle(el).fontWeight))).toBeLessThan(600);
       await expect(page.getByTestId('produce-partial-unknown')).toContainText('Kafka a peut-être écrit ce message');
       await expect(page.getByTestId('produce-written')).toHaveCount(0);
       await expect(page.getByTestId('action-error')).toBeHidden();
       await expect(page.getByTestId('produce-result')).toHaveAttribute('data-status', 'partial');
-      // What is wrong comes first, with the reason of Kafka; what is written is folded below, with its offsets.
-      const table = page.getByTestId('produce-result-table');
-      await expect(table.locator('tbody tr')).toHaveCount(2);
+      // Each message says its own answer, with the reason of Kafka or its offset.
       await expect(page.getByTestId('produce-result-row-1')).toHaveAttribute('data-state', 'refused');
       await expect(page.getByTestId('produce-result-row-1')).toContainText('cus-1');
       await expect(page.getByTestId('produce-result-error-1')).toContainText('max.message.bytes 1048588');
       await expect(page.getByTestId('produce-result-read-1')).toHaveCount(0);
       await expect(page.getByTestId('produce-result-row-2')).toHaveAttribute('data-state', 'unknown');
-      await expect(page.getByTestId('produce-result-maybe-2')).toHaveText('Kafka a peut-être écrit');
-      await expect(page.getByTestId('produce-result-done')).not.toHaveAttribute('open', '');
-      await page.getByTestId('produce-result-done').locator('summary').click();
-      await expect(page.getByTestId('produce-result-done').getByTestId('produce-result-row-0')).toContainText('10');
-      await expect(page.getByTestId('produce-result-done').getByTestId('produce-result-row-3')).toContainText('11');
+      await expect(page.getByTestId('produce-result-maybe-2')).toContainText('peut-être écrit');
+      await expect(page.getByTestId('produce-result-row-0')).toContainText('offset 10');
+      await expect(page.getByTestId('produce-result-row-3')).toContainText('offset 11');
       await page.screenshot({ path: 'test-results/produce-batch/partial.png' });
     });
 
     test('« go on with the refused » fills a new input with those messages only, in the same format, and asks for a new preview', async ({ page }) => {
       await writeFour(page);
-      await expect(page.getByTestId('produce-retry')).toHaveText('Reprendre avec le refusé');
+      await expect(page.getByTestId('produce-retry')).toHaveText('Reprendre le refusé');
       await page.getByTestId('produce-retry').click();
       await expect(page.getByTestId('produce-result')).toHaveCount(0);
-      await expect(page.getByTestId('produce-counter-messages')).toHaveText('1');
-      await expect(field(page, 0, 'key')).toHaveValue('cus-1');
-      await expect(field(page, 0, 'value')).toHaveValue('{"n":1}');
+      await expect(count(page)).toContainText('1 message');
+      await expect(page.getByTestId('produce-key')).toHaveValue('cus-1');
+      await expect(page.getByTestId('produce-value')).toHaveValue('{"n":1}');
       // The uncertain message and the written ones are not in it; the format and the partition are the gesture's.
-      await expect(page.getByTestId('produce-value-format-json')).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByTestId('produce-partition-0')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByTestId('messages-say-format')).toContainText('JSON');
+      await expect(page.getByTestId('messages-say-partition')).toContainText('partition 0');
       await expect(page.getByTestId('action-confirm')).toHaveCount(0);
-      await expect(page.getByTestId('produce-steps')).toHaveAttribute('data-at', 'input');
+      await stepAt(page, 'write');
       await expect(preview(page)).toBeEnabled();
     });
 
@@ -628,16 +666,16 @@ test.describe('the result', () => {
       await expect(page.getByTestId('produce-result')).toBeVisible();
       // What Kafka may have written is never put back in the form by a button; the way out is to read the partition first.
       await expect(page.getByTestId('produce-retry-unknown')).toHaveCount(0);
-      await expect(page.getByTestId('produce-retry')).toHaveText('Reprendre avec le refusé');
+      await expect(page.getByTestId('produce-retry')).toHaveText('Reprendre le refusé');
       const check = page.getByTestId('produce-result-check-2');
-      await expect(check).toHaveText('Lire la fin de la partition 0');
+      await expect(check).toHaveText('Lire la fin');
       await expect(check).toHaveAttribute('href', /\/messages\?.*partition=0/);
       await expect(check).toHaveAttribute('href', /around=/);
       await expect(check).toHaveAttribute('href', new RegExp(`topic=${topic}`));
       // The refused message has none: only an uncertain one may have been written.
       await expect(page.getByTestId('produce-result-check-1')).toHaveCount(0);
       await check.click();
-      await expect(page.getByTestId('messages-mode')).toBeVisible();
+      await expect(page.getByTestId('messages-mode-read')).toHaveAttribute('aria-current', 'page');
       await expect(page).toHaveURL(/partition=0/);
     });
   });
@@ -648,11 +686,12 @@ test.describe('on a cluster that submits the messages to a second operator', () 
     await login(page, 'croise');
     const topic = await newTopic(page, 'relais', 2);
     await openForm(page, topic, 'relais');
-    await field(page, 0, 'key').fill('k-1');
-    await field(page, 0, 'value').fill('waits for a second operator');
+    await fill(page, 0, 'key', 'k-1');
+    await fill(page, 0, 'value', 'waits for a second operator');
     await preview(page).click();
+    await page.getByTestId('produce-continue').click();
     await expect(page.getByTestId('approval-note')).toContainText('Sur Relais, les actions de messages demandent l’accord d’un second opérateur');
-    await expect(page.getByTestId('action-confirm')).toHaveText('Soumettre pour approbation');
+    await expect(page.getByTestId('action-confirm')).toHaveText('Demander l’approbation');
     await page.getByTestId('approval-reason').fill('Rejeu de commandes perdues');
     await page.getByTestId('action-confirm').click();
     await expect(page.getByTestId('approval-sent-text')).toContainText('Demande n°');
@@ -766,7 +805,7 @@ test.describe('the approver of a gesture of messages', () => {
     const id = await submit(page, { kind: 'message.produce', topic, partition: 0, messages: [{ key: 'k', value: `plain text with ${card}, no JSON` }] });
     await as(page, 'admin');
     await page.goto(`/c/relais/approvals?approval=${id}`);
-    await expect(page.getByTestId('produce-content-whole-0')).toContainText('Valeur cachée en entier');
+    await expect(page.getByTestId('approval-now').getByTestId('produce-content-whole-0')).toContainText('Valeur cachée en entier');
     await expect(page.locator('body')).not.toContainText(card);
     await expect(page.getByTestId('produce-content-value-0')).toHaveCount(0);
   });
@@ -806,22 +845,21 @@ test.describe('on a narrow screen and in the dark', () => {
       return (hi + 0.05) / (lo + 0.05);
     });
 
-  test('the form, the preview with a refusal and the result do not scroll the page sideways at 390 px', async ({ page }) => {
+  test('the form, a refusal and the preview do not scroll the page sideways at 390 px', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     const topic = await newTopic(page);
     await openForm(page, topic);
     expect(await fits(page), 'the form').toBe(true);
-    await page.getByTestId('produce-value-format-jsonschema').click();
-    await page.getByTestId('produce-value-subjects-clickstream-value').click();
-    const long = 'k'.repeat(120);
-    await field(page, 0, 'key').fill(long);
-    await field(page, 0, 'value').fill(`{"session":"${'s'.repeat(150)}","page":123}`);
-    await field(page, 0, 'headers').fill(`trace-id=${'t'.repeat(100)}`);
-    await page.getByTestId('produce-add').click();
-    await field(page, 1, 'value').fill('{"session":"s-1","page":"/ok"}');
-    expect(await fits(page), 'the form with long texts').toBe(true);
+    await bySubject(page, 'jsonschema', 'clickstream-value');
+    await fill(page, 0, 'key', 'k'.repeat(120));
+    await line(page, 'page').fill('/x');
+    await fill(page, 0, 'headers', `trace-id=${'t'.repeat(100)}`);
+    await expect(cause(page, 'session')).toBeVisible();
+    expect(await fits(page), 'a refusal under long texts').toBe(true);
+    await line(page, 'session').fill('s'.repeat(150));
     await preview(page).click();
-    await expect(page.getByTestId('produce-preview-conformity-0')).toContainText('refusé');
+    await table(page);
+    await expect(page.getByTestId('produce-preview-table')).toBeVisible();
     expect(await fits(page), 'the preview').toBe(true);
     await page.screenshot({ path: 'test-results/produce-batch/narrow-preview.png', fullPage: true });
   });
@@ -846,7 +884,7 @@ test.describe('on a narrow screen and in the dark', () => {
     await page.context().clearCookies();
     await login(page, 'admin');
     await page.goto(`/c/relais/approvals?approval=${id}`);
-    await expect(page.getByTestId('produce-content-0')).toBeVisible();
+    await expect(page.getByTestId('approval-now').getByTestId('produce-content-0')).toBeVisible();
     // The page of the approvals itself is wider than a narrow screen already (its list and its detail, which this work did not touch):
     // what is proved here is that the contents stay in their box, the long texts folding or scrolling inside it.
     const box = await page.getByTestId('approval-now').evaluate((el) => ({ inside: el.scrollWidth <= el.clientWidth, right: el.getBoundingClientRect().right }));
@@ -854,31 +892,30 @@ test.describe('on a narrow screen and in the dark', () => {
     expect(box.right).toBeLessThanOrEqual(390);
   });
 
-  test('in the dark the words that matter keep a ratio of 4.5: the fault, the refusal, the warning, the counter, the mask', async ({ page }) => {
+  test('in the dark the words that matter keep a ratio of 4.5: the fault, the refusal, the warning, the ceiling', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     const topic = await newTopic(page);
     await openForm(page, topic);
-    await page.getByTestId('produce-value-format-json').click();
-    await field(page, 0, 'value').fill('{"broken":');
-    await expect(page.getByTestId('produce-msg-0-fault')).toBeVisible();
-    const seen: Record<string, number> = { fault: await contrast(page, 'produce-msg-0-fault') };
-    await field(page, 0, 'value').fill('a'.repeat(1_600_000));
-    await page.getByTestId('produce-value-format-text').click();
-    await expect(page.getByTestId('produce-problem')).toBeVisible();
-    seen.problem = await contrast(page, 'produce-problem');
-    seen.counter = await contrast(page, 'produce-counter-bytes');
-    await field(page, 0, 'value').fill('{"session":"s-1","page":123}');
-    await page.getByTestId('produce-value-format-jsonschema').click();
-    await page.getByTestId('produce-value-subjects-clickstream-value').click();
+    await format(page, 'value', 'json');
+    await fill(page, 0, 'value', '{"broken":');
+    const seen: Record<string, number> = { fault: await contrast(page, 'produce-cause-value') };
+    await format(page, 'value', 'text');
+    await fill(page, 0, 'value', 'a'.repeat(1_600_000));
+    seen.problem = await contrast(page, 'produce-top-verdict');
+    await fill(page, 0, 'value', 'x');
     await page.getByTestId('produce-add').click();
-    await field(page, 1, 'value').fill('{"session":"s-2","page":"/ok"}');
+    await fill(page, 1, 'value', 'y');
     await preview(page).click();
-    await expect(page.getByTestId('produce-preview-conformity-0')).toContainText('refusé');
-    seen.refused = await contrast(page, 'produce-preview-conformity-0');
-    seen.conform = await contrast(page, 'produce-preview-conformity-1');
-    seen.notAtomic = await contrast(page, 'action-warning-not_atomic');
-    seen.blocker = await contrast(page, 'produce-msg-0-blocker-encode_failed');
+    seen.notAtomic = await contrast(page, 'produce-warning-not_atomic');
+    await table(page);
     seen.header = await contrast(page, 'produce-preview-header');
+    await page.getByTestId('produce-back').click();
+    await show(page, 1);
+    await page.getByTestId('produce-remove').click();
+    await fill(page, 0, 'value', '');
+    await bySubject(page, 'jsonschema', 'clickstream-value');
+    await line(page, 'page').fill('/x');
+    seen.refused = await contrast(page, 'produce-cause-session');
     await page.screenshot({ path: 'test-results/produce-batch/dark-preview.png' });
     for (const [what, ratio] of Object.entries(seen)) expect(ratio, `${what}: ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
   });
@@ -889,7 +926,7 @@ test.describe('on a narrow screen and in the dark', () => {
     await expect(page.getByTestId('produce-partial')).toBeVisible();
     const seen: Record<string, number> = {
       warning: await contrast(page, 'produce-partial'),
-      count: await contrast(page, 'produce-partial-count'),
+      count: await contrast(page, 'produce-top-verdict'),
       error: await contrast(page, 'produce-result-error-1'),
       refused: await contrast(page, 'produce-result-row-1'),
     };
@@ -904,7 +941,7 @@ test.describe('on a narrow screen and in the dark', () => {
     await page.context().clearCookies();
     await login(page, 'admin');
     await page.goto(`/c/relais/approvals?approval=${id}`);
-    await expect(page.getByTestId('produce-content-masked-0')).toBeVisible();
+    await expect(page.getByTestId('approval-now').getByTestId('produce-content-masked-0')).toBeVisible();
     seen.masked = await contrast(page, 'produce-content-masked-0');
     seen.value = await contrast(page, 'produce-content-value-0');
     await page.screenshot({ path: 'test-results/produce-batch/dark-approver.png' });

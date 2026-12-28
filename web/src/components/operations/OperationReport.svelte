@@ -1,4 +1,5 @@
 <script lang="ts">
+  import See from '../frame/See.svelte';
   // The report of an operation, frozen when it ended: what was done, what was forgotten, the moments at risk, the alerts that were
   // expected (nothing sent), under a silence or sent, and the cluster at the end face to the cluster at the start.
   import type { Around, ClusterState, EpisodeRef, Operation, OperationReport, Risk } from '../../lib/api';
@@ -97,7 +98,8 @@
   </div>
 
   <div class="block" data-testid="operation-alerts">
-    <h4>{t('operation.report.alerts')} <a class="small" href={alertsHref}>↗</a></h4>
+    <h4>{t('operation.report.alerts')}</h4>
+    <See href={alertsHref} />
     <div class="cols">
       {#each alertGroups as g (g.id)}
         <div data-testid={`operation-alerts-${g.id}`} data-count={g.list.length}>

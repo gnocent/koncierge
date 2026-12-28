@@ -139,6 +139,25 @@ func TestTheListOfGroupsByPriorityTrendAndRetention(t *testing.T) {
 	if tr := names("sort=trend&desc=true"); len(tr) == 0 || tr[0] == "" {
 		t.Errorf("trend: %v", tr)
 	}
+	// By the age of the oldest unread message: every row carries it, those without one are last both ways.
+	for _, dir := range []string{"", "&desc=true"} {
+		var last int64 = -1
+		unknown := false
+		for _, n := range names("sort=behind" + dir) {
+			b := groups[n].Behind
+			if b == nil {
+				unknown = true
+				continue
+			}
+			if unknown || (last >= 0 && (dir == "" && b.Age() < last || dir != "" && b.Age() > last)) {
+				t.Errorf("sort=behind%s: %s is out of order", dir, n)
+			}
+			last = b.Age()
+		}
+		if last < 0 {
+			t.Errorf("sort=behind%s: no row carries its delay", dir)
+		}
+	}
 	ret := names("sort=retention")
 	if ret[0] != "session-export" {
 		t.Errorf("the group nearest its retention comes first: %v", ret[:3])

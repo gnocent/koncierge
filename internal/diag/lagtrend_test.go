@@ -42,8 +42,14 @@ func TestTrendIsReadInTheCatchUp(t *testing.T) {
 	if c.Since != 5000 {
 		t.Errorf("since %d", c.Since)
 	}
-	// Within 5 %: stable, and no rise to date.
+	// Within 5 % and the collector sees the lag grow: it rises, with its since.
 	c = trendOfRows(false, map[string]float64{"a": 100}, GroupLag{Topic: "a", Lag: 3000, Rate: 97, Growing: true, Since: 5000})
+	checkTrend(t, "keeping pace, growing", c, TrendRising, fp(3), fp(3))
+	if c.State != CatchNever || c.Since != 5000 {
+		t.Errorf("within 5%% and growing: %+v", c)
+	}
+	// Within 5 % and the lag does not grow: stable, and no rise to date.
+	c = trendOfRows(false, map[string]float64{"a": 100}, GroupLag{Topic: "a", Lag: 3000, Rate: 97})
 	checkTrend(t, "keeping pace", c, TrendStable, fp(3), fp(3))
 	if c.Since != 0 {
 		t.Errorf("a stable lag has no since: %d", c.Since)
@@ -66,12 +72,17 @@ func TestTrendIsReadInTheCatchUp(t *testing.T) {
 func TestTrendOfSeveralTopics(t *testing.T) {
 	rates := map[string]float64{"a": 0, "b": 20, "c": 50}
 	checkTrend(t, "stopped on three topics", trendOfRows(true, rates,
-		GroupLag{Topic: "a", Lag: 9000}, GroupLag{Topic: "b", Lag: 4000}, GroupLag{Topic: "c", Lag: 2000}), TrendRising, fp(100), fp(20))
-	checkTrend(t, "one falls, one rises", trendOfRows(false, map[string]float64{"a": 100, "b": 100},
-		GroupLag{Topic: "a", Lag: 9000, Rate: 150}, GroupLag{Topic: "b", Lag: 100, Rate: 60}), TrendRising, fp(40), fp(40))
+		GroupLag{Topic: "a", Lag: 9000}, GroupLag{Topic: "b", Lag: 4000}, GroupLag{Topic: "c", Lag: 2000}), TrendRising, fp(100), fp(70))
+	// The slope of the group is that of the sum: 220 read of 200 produced falls, while the state names the topic that rises.
+	c := trendOfRows(false, map[string]float64{"a": 100, "b": 100},
+		GroupLag{Topic: "a", Lag: 9000, Rate: 160}, GroupLag{Topic: "b", Lag: 100, Rate: 60})
+	checkTrend(t, "one falls, one rises", c, TrendFalling, fp(-10), fp(-20))
+	if c.State != CatchNever || c.Topic != "b" {
+		t.Errorf("the sum falls, the topic b rises: %+v", c)
+	}
 	// A rising one is not the longest: the base is the one that lags most among those that do not catch up.
 	checkTrend(t, "two that rise", trendOfRows(false, map[string]float64{"a": 100, "b": 100},
-		GroupLag{Topic: "a", Lag: 9000, Rate: 80}, GroupLag{Topic: "b", Lag: 100, Rate: 10}), TrendRising, fp(20), fp(20))
+		GroupLag{Topic: "a", Lag: 9000, Rate: 80}, GroupLag{Topic: "b", Lag: 100, Rate: 10}), TrendRising, fp(55), fp(110))
 }
 
 // The since of a node, a link or a family, which gather positions, is the oldest of those that rise.
@@ -118,5 +129,54 @@ func TestTheBaseIsOneTopicForEveryFigure(t *testing.T) {
 		GroupLag{Topic: "a", Lag: 9000, Rate: 0}, GroupLag{Topic: "b", Lag: 100, Rate: 60})
 	if c.Topic != "b" || c.NetPct == nil || *c.NetPct != 40 {
 		t.Errorf("the topic b decides: %+v", c)
+	}
+}
+
+// A production that is not measured is not a production of nothing: no time to catch up is told from it.
+func TestAProductionNotMeasuredIsNotZero(t *testing.T) {
+	in := catchInput(GroupLag{Topic: "a", Lag: 30000, Rate: 100, Growing: true, Since: 1000})
+	in.Rates["a"] = 0
+	in.RateUnknown = map[string]bool{"a": true}
+	c := catchOfApp(in)
+	if c == nil || c.State != CatchUnknown || c.ETA != 0 || c.Trend != "" {
+		t.Fatalf("an unmeasured production tells nothing: %+v", c)
+	}
+	rows := in.Lags
+	p, ok := slowProof(in, rows, 30000, 5000)
+	if !ok {
+		t.Fatal("no proof")
+	}
+	if p.Values["produced"] != nil {
+		t.Errorf("the production that is not measured is not told: %+v", p)
+	}
+}
+
+// The slope of a group is the sum of those of its topics: +15 and +400 msg/s make +415, and the topic that decides stays named.
+func TestTheSlopeOfAGroupIsTheSumOfItsTopics(t *testing.T) {
+	c := trendOfRows(false, map[string]float64{"a": 1000, "b": 5000},
+		GroupLag{Topic: "a", Lag: 100000, Rate: 985, Growing: true, Since: 900}, GroupLag{Topic: "b", Lag: 300000, Rate: 4600, Growing: true, Since: 700})
+	checkTrend(t, "two topics", c, TrendRising, fp(6.9), fp(415))
+	if c.Topic != "b" || c.TopicNetRate == nil || *c.TopicNetRate != 400 || *c.Read != 5585 || *c.Produced != 6000 || c.Since != 700 {
+		t.Errorf("the base stays b: %+v", c)
+	}
+	// A group of one topic says what it said: no speed of a topic apart.
+	one := trendOfRows(false, map[string]float64{"a": 100}, GroupLag{Topic: "a", Lag: 3000, Rate: 72})
+	if one.TopicRead != nil || one.TopicNetRate != nil || *one.Read != 72 {
+		t.Errorf("one topic: %+v", one)
+	}
+	// Where a speed is not measured, the sum is partial.
+	p := trendOfRows(false, map[string]float64{"a": 100, "b": 100}, GroupLag{Topic: "a", Lag: 3000, Rate: 72}, GroupLag{Topic: "b", Lag: 10, RateUnknown: true})
+	if !p.Partial || *p.Read != 72 {
+		t.Errorf("partial: %+v", p)
+	}
+}
+
+// The slope of a group on 2000 topics: it reads 7070 of the 7466 produced, +5.3 %, not the +60 % of the topic that lags most.
+func TestTheSlopeOfAGroupIsNotThatOfItsWorstTopic(t *testing.T) {
+	c := trendOfRows(false, map[string]float64{"a": 25, "b": 7441},
+		GroupLag{Topic: "a", Lag: 900000, Rate: 10, Growing: true, Since: 100}, GroupLag{Topic: "b", Lag: 100, Rate: 7060})
+	checkTrend(t, "lakehouse", c, TrendRising, fp(5.3), fp(396))
+	if c.Topic != "a" || *c.TopicRead != 10 {
+		t.Errorf("the topic that decides: %+v", c)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"koncierge/internal/config"
@@ -336,6 +337,31 @@ func TestTheErrorsOfConnect(t *testing.T) {
 	}
 	if _, err := c.Topics(ctx, "x"); !errors.As(err, &ce) || ce.Status != 500 || ce.Message != "boom" {
 		t.Errorf("a fault: %v", err)
+	}
+}
+
+// Right after a change of a connector, Connect refuses a read for an instant: it is asked again, and a refusal that lasts is told.
+func TestAReadJustBeforeARebalanceIsAskedAgain(t *testing.T) {
+	var asked atomic.Int32
+	refused := int32(2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asked.Add(1) <= refused {
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"error_code":500,"message":"Request cannot be completed because a rebalance is expected"}`))
+			return
+		}
+		w.Write([]byte(`{"batch.size":"500"}`))
+	}))
+	defer srv.Close()
+	c, _ := New(config.Connect{Name: "main", URLs: []string{srv.URL}}, nil)
+	if cfg, err := c.rawConfig(context.Background(), "x"); err != nil || cfg["batch.size"] != "500" || asked.Load() != 3 {
+		t.Errorf("read %v after %d requests (%v)", cfg, asked.Load(), err)
+	}
+	asked.Store(0)
+	refused = 1000
+	var ce *Error
+	if _, err := c.rawConfig(context.Background(), "x"); !errors.As(err, &ce) || ce.Status != 500 || !strings.Contains(ce.Message, "a rebalance is expected") || asked.Load() != rebalanceTries {
+		t.Errorf("a refusal that lasts: %v after %d requests", err, asked.Load())
 	}
 }
 

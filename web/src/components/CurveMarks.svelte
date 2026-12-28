@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { menuOuvert } from '../lib/menu';
   // The marks over a curve (v33, lot D4a): a line at the moment of each one, solid for what stands on the object of the page, dashed for a
   // neighbour or the cluster, and its pictogram on a rail at the foot; a pile when marks are closer than 28 px. What a person announced
   // (a declared change over a span) is hatched pink. A mark opens, at the pointer or on a click, in a bubble: the old and the new value
   // first, then the key, who did it, and the shortcuts. It says what lies close in time, never what caused the curve.
+  import { BUBBLE, onEscape } from '../lib/keys';
   import { MARK_COLOURS, MARK_PICTOS, PILE_LINES, boundsOf, hasSpan, marksIn, pilesOf, startOf, valuesOf, whenKind, type Mark, type Pile } from '../lib/marks';
   import { activityHref, markLinks } from '../lib/marksLinks';
   import { useMarks } from '../lib/marksRead.svelte';
@@ -41,15 +41,16 @@
     const k = whenKind(m);
     return k === 'instant' ? timeOfDay(m.at, true) : k === 'since' ? t('marks.since', { from: timeOfDay(m.from || m.at) }) : t(k === 'between' ? 'marks.between' : 'marks.span', { from: timeOfDay(m.from), to: timeOfDay(m.at) });
   };
-  const close = () => {
-    // A form being written in the bubble is not closed by Escape: the text would be lost with it.
-    if (writing()) return;
-    pinned = null;
-    hovered = null;
-  };
+  // A form being written in the bubble is not closed by Escape: the text would be lost with it.
+  $effect(() =>
+    onEscape(BUBBLE, () => {
+      if (writing() || (pinned === null && hovered === null)) return false;
+      pinned = null;
+      hovered = null;
+      return true;
+    }),
+  );
 </script>
-
-<svelte:window onkeydown={(e) => e.key === 'Escape' && !menuOuvert() && close()} />
 
 <div class="marks" bind:clientWidth={width} data-testid="curve-marks">
   {#each spans as m (m.key)}

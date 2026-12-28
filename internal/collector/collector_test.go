@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"reflect"
@@ -250,6 +251,25 @@ func TestRateAtADateAfterAStartInsideASlice(t *testing.T) {
 	}
 	if rate := a.Rates["clickstream"]; math.Abs(rate-60) > 6 {
 		t.Errorf("clickstream at that date: %.1f msg/s", rate)
+	}
+}
+
+// A topic with one reading at a date, or whose end went back, has no rate there: it is named, not told as 0.
+func TestAggregatesAtSayTheRatesNotMeasured(t *testing.T) {
+	r := newRig(t)
+	t0 := start.Unix() / 300 * 300
+	step := int64(StepAgg)
+	r.coll.aggTopicEnd.Add("once", t0+step, 100)
+	r.coll.aggTopicEnd.Add("back", t0, 100)
+	r.coll.aggTopicEnd.Add("back", t0+step, 50)
+	r.coll.aggTopicEnd.Add("quiet", t0, 100)
+	r.coll.aggTopicEnd.Add("quiet", t0+step, 100)
+	a, err := r.coll.AggregatesAt(context.Background(), (t0+2*step)*1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"once": true, "back": true}; !maps.Equal(a.RateUnknown, want) {
+		t.Errorf("rates not measured: %v, want %v", a.RateUnknown, want)
 	}
 }
 

@@ -26,7 +26,7 @@ export interface ACLTracking {
 }
 
 export interface SecurityOverview {
-  acls: SecurityRead & { count: number; by_type: Partial<Record<ResourceType, number>>; denies: number; tracking: ACLTracking };
+  acls: SecurityRead & { count: number; by_type: Partial<Record<ResourceType, number>>; by_operation: Record<string, number>; denies: number; tracking: ACLTracking };
   users: SecurityRead & { count: number };
   quotas: SecurityRead & { count: number };
   settings: SecuritySettings;
@@ -54,15 +54,25 @@ export interface ACLQuery {
   permission?: string;
   /** A team's name, or `-` for the principals no team owns. */
   team?: string;
+  /** A principal to the letter; `q`: text of the principal or the name; `everyone`: those of User:*. */
+  account?: string;
+  /** `literal:<name>` or `prefixed:<name>`: that resource alone, to the letter. */
+  exact?: string;
+  q?: string;
+  everyone?: 1;
   limit: number;
   offset: number;
 }
 
-export interface SCRAMUser {
+export interface SCRAMUser extends Partial<AccountReview> {
   name: string;
   mechanisms: { mechanism: string; iterations: number }[];
   /** The team that owns the principal User:<name>; absent when none does. */
   team?: string;
+  /** Absent when the brokers hide super.users. */
+  super_user?: boolean;
+  /** Its mechanisms at the least number of iterations. */
+  weak?: string[];
   /** The ACLs that name the account (`User:<name>`, `User:*` aside); absent when the ACLs cannot be read. */
   acl_count?: number;
   /** The limits that apply to the account, by key, with where each comes from (the precedence of Kafka); absent when the quotas cannot be read. */
@@ -74,6 +84,8 @@ export interface Quota {
   values: Record<string, number>;
   /** Whom the quota applies to, given the others of the cluster (the precedence of Kafka, computed by the server); absent from a source that does not say. */
   applies?: QuotaScope;
+  /** Limit by limit, by key: what masks it, or what applies where it is not set. */
+  limits?: Record<string, QuotaLimit>;
 }
 
 /** `level` is the entry of the precedence; `except` the entries placed before it that take a part of its connections (`except_more` more, not named); `nobody`: never read. */
@@ -102,7 +114,8 @@ export interface ResourceAccess {
   acls: number;
   no_acl: boolean;
   fallback?: 'allow' | 'deny' | 'unknown';
-  principals: { principal: string; rights: Right[] }[];
+  /** `super`: in super.users, above the ACLs; absent otherwise, or when the brokers hide super.users. */
+  principals: { principal: string; super?: boolean; rights: Right[] }[];
 }
 
 export interface PatternAccess {
@@ -134,7 +147,8 @@ export interface SecurityAccess extends SecurityRead {
   principal?: PrincipalReport;
   /** What the patterns of a principal reach among the objects used over the last 24 hours (epoch ms); absent with its reason in touches_absent. */
   touches?: { topics: Touched; groups: Touched; from: number; to: number; last: number };
-  touches_absent?: 'acls_unreadable' | 'no_collection';
+  /** `unread` is never served: the page sets it when the reading of the usage failed. */
+  touches_absent?: 'acls_unreadable' | 'no_collection' | 'not_asked' | 'unread';
 }
 
 /** The objects that a principal's patterns cover, and among them those used in the period. */
@@ -238,14 +252,196 @@ export interface SecurityFlow extends SecurityRead {
 
 export type SecurityFlowQuery = Omit<ACLQuery, 'limit' | 'offset'>;
 
+export type RowPattern = 'literal' | 'prefixed';
+
+/** A row of topics: a root prefix, an exact name outside every prefix, or `*`. */
+export interface RowKey {
+  pattern: RowPattern;
+  name: string;
+}
+
+/** A count of names, with the first of them. */
+export interface Coverage {
+  count: number;
+  sample: string[];
+}
+
+/** From which machines a right holds, all of them when empty; `by_host`: it changes from a topic to another. */
+export interface HostScope {
+  only_from?: string[];
+  except_from?: string[];
+  by_host?: boolean;
+}
+
+/** What every ACL, those of * and of everyone included, makes of an account on a row. */
+export interface Party extends HostScope {
+  principal: string;
+  effect: Effect;
+  /** Those of the row it is permitted on; absent when the topics were not read. */
+  topics?: number;
+  /** Those that decide, none for a super user. */
+  acls: ACL[];
+  acls_total: number;
+  super_user?: boolean;
+}
+
+/** An operation that the ACLs deny and that no Party tells; `hosts` absent: from every machine. */
+export interface Refusal {
+  operation: string;
+  principal: string;
+  hosts?: string[];
+}
+
+export interface RowRight extends HostScope {
+  topics?: number;
+}
+
+export interface TopicRightsRow extends RowKey {
+  topics?: number;
+  sample?: string[];
+  acls: number;
+  writers: Party[];
+  readers: Party[];
+  writers_more?: number;
+  readers_more?: number;
+  everyone?: { read?: RowRight; write?: RowRight };
+  refused?: Refusal[];
+}
+
+export type AccountKind = 'admin' | 'everywhere' | 'write' | 'read' | 'group' | 'other' | 'denied' | 'none';
+
+export interface Reach extends HostScope {
+  topics?: number;
+  except?: Coverage;
+}
+
+export interface Account {
+  principal: string;
+  kind: AccountKind;
+  acls: number;
+  acls_kept: number;
+  denies: number;
+  writes: RowKey[];
+  writes_more?: number;
+  reads: RowKey[];
+  reads_more?: number;
+  other: string[];
+  refused: string[];
+  everywhere?: { read?: Reach; write?: Reach };
+  /** Absent when the brokers hide super.users. */
+  super_user?: boolean;
+  /** Empty without a SCRAM account of that name, null when the accounts were not read. */
+  scram: string[] | null;
+}
+
+/** What goes round the topic rows; each coverage absent when it cannot be known. */
+export interface Beyond {
+  supers?: Coverage;
+  admins: Coverage;
+  everywhere: Coverage;
+  groups: { named: { count: number; sample: RowKey[] }; accounts: Coverage };
+  uncovered?: Coverage;
+  star_only?: Coverage;
+  gone?: Coverage;
+}
+
+export type Fallback = 'allow' | 'deny' | 'unknown';
+
+export interface RightsSummary {
+  accounts: number;
+  acls: number;
+  denies: number;
+  denied: Coverage;
+  /** `read` and `written` count topics, absent when the topics were not read. */
+  /** `read_from`, `written_from`: the machines those counts hold from, absent when from every one. */
+  everyone: { read?: number; written?: number; sample?: string[]; read_from?: HostScope; written_from?: HostScope; any: number; grants: number; operations: string[] };
+  fallback: Fallback;
+}
+
+/** Nothing but the state is served when the ACLs cannot be read: every other field is then absent. */
+export interface SecurityRights extends SecurityRead {
+  topology?: boolean;
+  rows?: TopicRightsRow[];
+  rows_more?: { rows: number; topics?: number };
+  accounts?: Account[];
+  accounts_more?: number;
+  /** What `User:*` is given; absent when no ACL names it. */
+  everyone?: Account;
+  beyond?: Beyond;
+  summary?: RightsSummary;
+  /** Whether Kafka hides no topic from Koncierge, null when its account is not known. */
+  all_topics?: boolean | null;
+  /** When the topics counted were read (ms); absent when they are not. */
+  topology_at?: number;
+}
+
+export type ReviewReason = 'no_acl' | 'all_rights' | 'gone_topic';
+
+/** What the ACLs say of an account; absent from a user when they are not read. */
+export interface AccountReview {
+  admin: boolean;
+  reads: RowKey[];
+  reads_more?: number;
+  writes: RowKey[];
+  writes_more?: number;
+  review: { reason: ReviewReason; topic?: string; more?: number }[];
+}
+
+export interface UsersSummary {
+  accounts: number;
+  weak: number;
+  sha256: number;
+  sha512_only: number;
+  supers?: number;
+  review?: { no_acl: number; all_rights: number; gone_topic?: number };
+}
+
+export interface AccountFamily extends RowKey {
+  readers: number;
+  writers: number;
+}
+
+export type SecurityUsers = SecurityPage<SCRAMUser> & {
+  wildcard_acls?: number;
+  summary?: UsersSummary;
+  families?: AccountFamily[];
+  families_more?: number;
+  /** The reading of the ACLs that `acl_count`, `review` and `families` rest on. */
+  acls?: SecurityRead;
+  topology_at?: number;
+};
+
+export interface QuotaLimit {
+  /** Absent when the entry does not set this limit. */
+  value?: number;
+  /** The first entry placed before that covers all of it. */
+  masked?: { level: string; entity: QuotaEntity[] };
+  fallback?: { value: number; level: string; entity: QuotaEntity[] };
+  by_account: boolean;
+}
+
+export interface QuotaSummary {
+  quotas: number;
+  limits: number;
+  masked: number;
+  own: number;
+  /** Absent when the accounts are not read. */
+  at_default?: { limited: boolean; count: number; names: string[] };
+  lowest?: { value: number; entity: QuotaEntity[]; key: string };
+}
+
+export type QuotaPage = SecurityPage<Quota> & { summary?: QuotaSummary };
+
 export const securityApi = {
   /** The security of a cluster, part by part: as it is now, never at a date. */
   security: (c: string, s?: AbortSignal) => get<SecurityOverview>(`/clusters/${enc(c)}/security`, {}, s),
   securityACLs: (c: string, q: ACLQuery, s?: AbortSignal) => get<SecurityPage<ACL>>(`/clusters/${enc(c)}/security/acls`, { ...q }, s),
   /** The same ACLs as `securityACLs`, gathered for the flow: same filters, same reading of the cluster. */
   securityFlow: (c: string, q: SecurityFlowQuery, s?: AbortSignal) => get<SecurityFlow>(`/clusters/${enc(c)}/security/flow`, { ...q }, s),
+  /** Who may write and read what; `row=<pattern>:<name>` gives one row without cap. */
+  securityRights: (c: string, q: Omit<ACLQuery, 'limit' | 'offset'> & { row?: string }, s?: AbortSignal) => get<SecurityRights>(`/clusters/${enc(c)}/security/rights`, { ...q }, s),
   /** Who may do what on a resource (`topic:orders`), or what a principal (`User:alice`) may do. */
-  securityAccess: (c: string, q: { resource?: string; principal?: string }, s?: AbortSignal) => get<SecurityAccess>(`/clusters/${enc(c)}/security/access`, { ...q }, s),
-  securityUsers: (c: string, q: { q?: string; mechanism?: string; team?: string; no_acl?: boolean; limit: number; offset: number }, s?: AbortSignal) => get<SecurityPage<SCRAMUser> & { wildcard_acls?: number }>(`/clusters/${enc(c)}/security/users`, { ...q }, s),
-  securityQuotas: (c: string, q: { type?: string; q?: string; team?: string; limit: number; offset: number }, s?: AbortSignal) => get<SecurityPage<Quota>>(`/clusters/${enc(c)}/security/quotas`, { ...q }, s),
+  securityAccess: (c: string, q: { resource?: string; principal?: string; account?: string; touches?: 0 }, s?: AbortSignal) => get<SecurityAccess>(`/clusters/${enc(c)}/security/access`, { ...q }, s),
+  securityUsers: (c: string, q: { q?: string; mechanism?: string; team?: string; no_acl?: boolean; account?: string; quotas?: 0; limit: number; offset: number }, s?: AbortSignal) => get<SecurityUsers>(`/clusters/${enc(c)}/security/users`, { ...q }, s),
+  securityQuotas: (c: string, q: { type?: string; q?: string; team?: string; limit: number; offset: number }, s?: AbortSignal) => get<QuotaPage>(`/clusters/${enc(c)}/security/quotas`, { ...q }, s),
 };

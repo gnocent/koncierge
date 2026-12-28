@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { openFilters, crossingUrl, groupUrl } from './conso-helpers';
 import { topicAct } from './donnees-helpers';
+import { showColumns } from './frame-helpers';
 
 // Consumers that assign their partitions themselves (assign(), Flink, Spark; v15, C6.4), on the
 // preset manual of the simulator: ledger-sink is active, nightly-export stopped after three minutes,
@@ -33,57 +34,43 @@ const judged = (page: Page, cluster: string, group: string, active: string) =>
     )
     .toBe(active);
 
-const banner = (page: Page) => page.getByTestId('group-manual-banner');
+/** The redrawn tabs: the verdict of the server in the pill of the head, how a manual group is judged in the bubble of the verdict line. */
+const pill = (page: Page) => page.getByTestId('state-pill');
+const activity = (page: Page) => page.getByTestId('group-activity-top-verdict');
+const rows = (page: Page) => page.getByTestId('group-lag-row');
+const table = (cluster: string, group: string, query = '') => `/c/${cluster}/g/${group}?view=topics&form=table${query}`;
 
-test('an active manual group says so, lists its committed partitions and has no member zone', async ({ page }) => {
+test('an active manual group says so, names its undeclared reader and has no tab of members', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manual', 'ledger-sink', 'active');
-  // The head is read on the Summary, then the view of the members.
-  await page.goto(groupUrl('manual', 'ledger-sink'));
-  await expect(page.getByTestId('group-manual')).toHaveText('Affectation manuelle');
-  // Active on the stream: the banner says it, no badge of activity.
-  await expect(banner(page)).toHaveAttribute('data-kind', 'active');
-  await expect(banner(page)).toContainText('Koncierge le juge actif tant que ses positions avancent');
-  await expect(page.getByTestId('group-activity')).toHaveCount(0);
-  // The figures of the head are in the Lag pane.
-  await page.goto(groupUrl('manual', 'ledger-sink', 'topics'));
-  await expect(page.getByTestId('group-members-figure')).toContainText('—');
-  await expect(page.getByTestId('group-members-figure')).toContainText('aucun : affectation manuelle');
-  await expect(page.getByTestId('group-last-commit')).toContainText('il y a');
-  await expect(page.getByTestId('group-last-commit')).toContainText('Dernière avancée');
-  await page.goto('/c/manual/g/ledger-sink?view=messages');
-  // The zone of the committed partitions in place of the members and of the partitions without a member.
-  await expect(page.getByTestId('group-member')).toHaveCount(0);
-  await expect(page.getByTestId('group-orphans')).toHaveCount(0);
-  await expect(page.getByTestId('group-scale')).toHaveCount(0);
-  await expect(page.getByTestId('group-committed')).toContainText('Partitions commitées');
-  await expect(page.getByTestId('group-committed-row')).toHaveCount(6);
-  await expect(page.getByTestId('group-committed-table')).toContainText('Dernier commit');
-  await expect(page.getByTestId('group-committed-row').first()).toContainText('ledger.entries');
-  await expect(page.getByTestId('group-committed-row').first()).toContainText('il y a');
-  // None committed long ago: nothing is said to have stopped.
-  await expect(page.locator('[data-testid="group-committed-row"][data-stale="true"]')).toHaveCount(0);
-  await expect(page.getByTestId('group-stale-count')).toHaveCount(0);
-  // Where it stands, since it reads.
-  await expect(page.getByTestId('group-stop-ledger.entries')).toContainText('Là où il en est');
+  await page.goto('/c/manual/g/ledger-sink');
+  // Active on the stream: said in the bubble of the verdict.
+  await expect(activity(page)).toHaveAttribute('aria-description', /Koncierge le juge actif tant que ses positions avancent/);
+  await expect(page.getByTestId('activity-undeclared')).toBeVisible();
+  await expect(page.getByTestId('group-top-members')).toContainText('inconnu');
+  await expect(page.getByTestId('group-view-members')).toHaveCount(0);
+  // The addresses of the members of before lead to the Activity.
+  for (const view of ['members', 'messages']) {
+    await page.goto(`/c/manual/g/ledger-sink?view=${view}`);
+    await expect(page.getByTestId('activity-undeclared')).toBeVisible();
+    await expect(page).not.toHaveURL(/view=/);
+  }
+  await page.goto(table('manual', 'ledger-sink'));
+  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page).first()).toHaveAttribute('data-topic', 'ledger.entries');
+  await expect(page.getByTestId('group-lag-table')).toContainText('Lecteur non déclaré');
 });
 
 test('a stopped manual group says since when, and shows where it stopped', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manual', 'nightly-export', 'inactive');
-  await page.goto(groupUrl('manual', 'nightly-export'));
-  await expect(page.getByTestId('group-manual')).toBeVisible();
-  await expect(page.getByTestId('group-activity')).toHaveAttribute('data-activity', 'inactive');
-  await expect(page.getByTestId('group-activity')).toHaveText('arrêté');
-  // The banner of the v15 is the proof of the verdict now (v16, A6).
-  await expect(page.getByTestId('group-verdict')).toHaveAttribute('data-verdict', 'stopped');
-  await expect(page.getByTestId('group-verdict-proof').first()).toContainText('ses commits n’avancent plus depuis');
-  await expect(banner(page)).toHaveCount(0);
-  await page.goto(groupUrl('manual', 'nightly-export', 'topics'));
-  await expect(page.getByTestId('group-last-commit')).toContainText('il y a');
-  await page.goto('/c/manual/g/nightly-export?view=messages');
-  await expect(page.getByTestId('group-stop-exports.requests')).toContainText('Là où il s’est arrêté');
-  await expect(page.getByTestId('group-committed-row')).toHaveCount(4);
+  await page.goto('/c/manual/g/nightly-export');
+  await expect(activity(page)).toHaveAttribute('data-niveau', 'bad');
+  await expect(activity(page)).toContainText('Plus rien lu depuis');
+  await expect(pill(page)).toHaveAttribute('title', /ses commits n’avancent plus depuis/);
+  await expect(page.getByTestId('activity-undeclared')).toHaveCount(0);
+  await page.goto(table('manual', 'nightly-export'));
+  await expect(rows(page)).toHaveCount(4);
 });
 
 test('a partition that no longer commits, behind, is told apart while the group still runs', async ({ page }) => {
@@ -101,65 +88,43 @@ test('a partition that no longer commits, behind, is told apart while the group 
       { timeout: 90_000, intervals: [1000] },
     )
     .toBeGreaterThanOrEqual(12 * 60_000);
-  // The banner is a block of the head (the Summary pane of the v34): read there, then the positions of the view.
-  await page.goto(groupUrl('manual', 'fraud-feed'));
-  await expect(banner(page)).toHaveAttribute('data-kind', 'active');
-  await page.goto('/c/manual/g/fraud-feed?view=messages');
-  const stale = page.locator('[data-testid="group-committed-row"][data-stale="true"]');
+  await page.goto(table('manual', 'fraud-feed'));
+  const stale = page.locator('[data-testid="group-lag-row"][data-stuck="true"]');
   await expect(stale).toHaveCount(1);
-  await expect(stale).toContainText('fraud.signals');
-  // The simulator dates the partition at the start of the stream, which replayed fifteen minutes: twelve minutes at least by then.
-  await expect(stale).toContainText(/il y a (1[2-9] min|[2-5]\d min|\d+ h)/);
-  await expect(stale).toContainText('ne commite plus');
-  await expect(page.getByTestId('group-stale-count')).toHaveText('1 ne commite plus');
+  await expect(stale).toHaveAttribute('data-topic', 'fraud.signals');
+  await expect(rows(page)).toHaveCount(6);
   // The server says it, not the page: the partition 4, dated by the stream, and no topic of its own.
   const summary = (await (await page.request.get('/api/v1/clusters/manual/groups/fraud-feed')).json()).summary;
   expect(summary.stalled).toEqual([expect.objectContaining({ topic: 'fraud.signals', partition: 4 })]);
   expect(summary.stalled[0].no_commit).toBeUndefined();
-  await expect(page.getByTestId('group-stalled-topics')).toHaveCount(0);
   // The others commit: the group is not said stopped.
-  await expect(page.locator('[data-testid="group-committed-row"][data-stale="false"]')).toHaveCount(5);
-  await expect(page.getByTestId('group-activity')).toHaveCount(0);
+  await page.goto('/c/manual/g/fraud-feed');
+  await expect(activity(page)).toHaveAttribute('aria-description', /ses positions avancent/);
 });
 
 test('a manual group seen on one commit only is not judged', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manual', 'legacy-loader', 'unknown');
-  await page.goto(groupUrl('manual', 'legacy-loader'));
-  await expect(page.getByTestId('group-activity')).toHaveText('inconnu');
-  await expect(page.getByTestId('group-verdict')).toHaveAttribute('data-verdict', 'unknown');
-  await expect(page.getByTestId('group-verdict-proof').first()).toContainText('moins de deux avancées');
-  await expect(banner(page)).toHaveCount(0);
-  await page.goto(groupUrl('manual', 'legacy-loader', 'topics'));
-  await expect(page.getByTestId('group-last-commit')).toContainText('—');
-  await expect(page.getByTestId('group-last-commit')).toContainText('inconnu');
+  await page.goto('/c/manual/g/legacy-loader');
+  await expect(pill(page)).toContainText('Indéterminé');
+  await expect(pill(page)).toHaveAttribute('title', /moins de deux avancées/);
+  await expect(activity(page)).toHaveAttribute('data-niveau', 'mute');
+  await expect(activity(page)).toHaveAttribute('aria-description', /pas encore vu deux avancées/);
 });
 
 test('without the stream, the judgement is on the positions and says it is coarser', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manualnoflux', 'ledger-sink', 'active');
-  await page.goto(groupUrl('manualnoflux', 'ledger-sink'));
-  await expect(page.getByTestId('group-activity')).toHaveText('actif (d’après les positions)');
-  await expect(banner(page)).toHaveAttribute('data-kind', 'active-positions');
-  await expect(banner(page)).toContainText('positions relevées toutes les 15 s');
-  // No date of last commit without the stream: neither in the strip (Lag pane) nor by partition.
-  await page.goto(groupUrl('manualnoflux', 'ledger-sink', 'topics'));
-  await expect(page.getByTestId('group-last-commit')).toContainText('inconnu');
-  await page.goto('/c/manualnoflux/g/ledger-sink?view=messages');
-  await expect(page.getByTestId('group-committed-row')).toHaveCount(6);
-  await expect(page.getByTestId('group-committed-table')).not.toContainText('Dernier commit');
-  await expect(page.getByTestId('group-stale-count')).toHaveCount(0);
+  await page.goto('/c/manualnoflux/g/ledger-sink');
+  await expect(activity(page)).toHaveAttribute('aria-description', /positions relevées toutes les 15 s/);
+  await page.goto(table('manualnoflux', 'ledger-sink'));
+  await expect(rows(page)).toHaveCount(6);
 
-  // Stopped, and indistinguishable from stuck: the problem stays raised.
+  // Stopped, and indistinguishable from stuck: the problem stays raised, the verdict of the server says it is not settled.
   await judged(page, 'manualnoflux', 'nightly-export', 'inactive');
-  await page.goto(groupUrl('manualnoflux', 'nightly-export'));
-  // The verdict says « Indéterminé »: no red badge « arrêté avec du retard » next to it.
-  await expect(page.getByTestId('group-activity')).toHaveCount(0);
-  await expect(page.getByTestId('group-verdict')).toHaveAttribute('data-verdict', 'unknown');
-  await expect(page.getByTestId('group-verdict-name')).toHaveText('Indéterminé');
-  await expect(page.getByTestId('group-verdict-proof').first()).toContainText('arrêté, bloqué ou commits rares, impossible à distinguer');
-  await expect(page.getByTestId('group-verdict-source')).toHaveText('D’après les relevés');
-  await expect(banner(page)).toHaveCount(0);
+  await page.goto('/c/manualnoflux/g/nightly-export');
+  await expect(pill(page)).toContainText('Indéterminé');
+  await expect(pill(page)).toHaveAttribute('title', /arrêté, bloqué ou commits rares, impossible à distinguer/);
 });
 
 test('live before the first reading a manual group is not yet judged, which is not a past date', async ({ page }) => {
@@ -174,10 +139,10 @@ test('live before the first reading a manual group is not yet judged, which is n
     delete body.summary.last_advance;
     await route.fulfill({ response, json: body });
   });
-  await page.goto(groupUrl('manual', 'ledger-sink'));
-  await expect(banner(page)).toHaveAttribute('data-kind', 'pending');
-  await expect(banner(page)).toContainText('pas encore lu les positions de ce consumer group');
-  await expect(banner(page)).not.toContainText('date passée');
+  await page.goto('/c/manual/g/ledger-sink');
+  await expect(activity(page)).toHaveAttribute('data-niveau', 'mute');
+  await expect(activity(page)).toHaveAttribute('aria-description', /pas encore lu les positions de ce consumer group/);
+  await expect(activity(page)).not.toHaveAttribute('aria-description', /date passée/);
 });
 
 test('a coordinated group keeps its page: members, bars, no manual badge', async ({ page }) => {
@@ -186,31 +151,28 @@ test('a coordinated group keeps its page: members, bars, no manual badge', async
   await expect(page.getByTestId('group-manual-banner')).toHaveCount(0);
   await expect(page.getByTestId('group-members-figure')).toHaveCount(0);
   await page.goto('/c/banc/g/analytics?view=members&sub=balance');
-  await expect(page.getByTestId('group-positions')).toBeVisible();
-  await expect(page.getByTestId('group-balance')).toBeVisible();
+  // No member: the members tab draws the partitions nobody reads, each with what it has left.
+  await expect(page.getByTestId('group-members-nobody')).toContainText('6 partitions');
   await expect(page.getByTestId('group-committed')).toHaveCount(0);
-  // No member and a lag: stopped, as ever.
-  await expect(page.getByTestId('group-stop-orders')).toContainText('Là où il s’est arrêté');
+  // No member and a lag: stopped, as ever, and the column says where it stopped in the partition chosen.
+  await expect(pill(page)).toContainText('Arrêté');
+  await expect(page.getByTestId('side-panel').or(page.getByRole('complementary', { name: 'Colonne de droite' })).first()).toContainText(/Position lue\s*\d/);
 });
 
 test('at a past date a manual group is marked but not judged', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manual', 'nightly-export', 'inactive');
   const at = String(Date.now() - 5 * 60_000);
-  await page.goto(groupUrl('manual', 'nightly-export', undefined, { at }));
-  await expect(page.getByTestId('group-manual')).toBeVisible();
-  await expect(banner(page)).toHaveAttribute('data-kind', 'past');
-  await expect(page.getByTestId('group-activity')).toHaveCount(0);
-  await expect(page.getByTestId('group-last-commit')).toHaveCount(0);
-  await page.goto(groupUrl('manual', 'nightly-export', 'messages', { at }));
+  await page.goto(`/c/manual/g/nightly-export?at=${at}`);
   // Not said stopped: nothing says it.
-  await expect(page.getByTestId('group-stop-exports.requests')).toContainText('Là où il en est');
+  await expect(activity(page)).toHaveAttribute('data-niveau', 'mute');
+  await expect(activity(page)).toHaveAttribute('aria-description', /à une date passée/);
 });
 
 test('a reset of an active manual group warns that the consumer will write its positions again', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manual', 'ledger-sink', 'active');
-  await page.goto('/c/manual/g/ledger-sink?view=messages');
+  await page.goto('/c/manual/g/ledger-sink');
   await page.getByTestId('group-action-reset').click();
   await page.getByTestId('offsets-to-earliest').click();
   await page.getByTestId('action-preview-button').click();
@@ -226,79 +188,71 @@ test('the list of consumers says the coordination and the verdict apart from the
   await page.goto('/c/manual/org?tab=groups');
   await page.getByTestId('org-as-table').click();
   const table = page.getByTestId('org-groups');
-  await expect(table.locator('thead th')).toContainText(['Nom', 'Coordination', 'État', 'Verdict', 'Membres']);
-  const cell = (group: string, i: number) => table.locator('tbody tr', { hasText: group }).locator('td').nth(i);
-  // name, type, coordination, state, verdict, coordinator (v31: its own column after the verdict), members
-  const at = [2, 3, 4, 6];
+  // The coordination is a column to tick; the verdict of Koncierge is headed « État », the state in Kafka « État Kafka ».
+  await showColumns(page, 'org-groups', 'coordination');
+  await expect(table.locator('thead th')).toContainText(['Consumer group', 'État', 'État Kafka', 'Membres', 'Coordination']);
+  const cell = (group: string, column: string) => table.locator('tbody tr', { hasText: group }).locator(`td[data-col="${column}"]`);
+  const at = ['coordination', 'state', 'verdict', 'members'];
   for (const [group, expected] of [
-    ['ledger-sink', ['Affectation manuelle', 'Vide', 'sain', '—']],
-    ['nightly-export', ['Affectation manuelle', 'Vide', 'arrêté', '—']],
-    ['legacy-loader', ['Affectation manuelle', 'Vide', 'indéterminé', '—']],
-    ['billing', ['Consumer group coordonné', 'Stable', 'sain', '2']],
+    ['ledger-sink', ['Affectation manuelle', 'Vide', 'Sain', '–']],
+    ['nightly-export', ['Affectation manuelle', 'Vide', 'Arrêté', '–']],
+    ['legacy-loader', ['Affectation manuelle', 'Vide', 'Indéterminé', '–']],
+    ['billing', ['Consumer group coordonné', 'Stable', 'Sain', '2']],
     // Empty in Kafka and nobody in it: stopped, whatever its commits.
-    ['analytics', ['Consumer group coordonné', 'Vide', 'arrêté', '0']],
+    ['analytics', ['Consumer group coordonné', 'Vide', 'Arrêté', '0']],
   ] as const) {
     for (const [i, text] of expected.entries()) await expect(cell(group, at[i])).toHaveText(text);
   }
-  await expect(table.locator('th', { hasText: 'Verdict' })).toHaveAttribute('aria-description', /Un seul mot par consumer group/);
+  await expect(table.locator('th').filter({ hasText: /^\s*État\s*$/ })).toHaveAttribute('aria-description', /Un seul mot par consumer group/);
 });
 
-test('at a past date the list says the same of a manual group in its column and in its blocks: not judged, undetermined', async ({ page }) => {
+test('at a past date the list says the same of a manual group in its column and in its options: not judged, undetermined', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manual', 'nightly-export', 'inactive');
   await page.goto(`/c/manual/org?tab=groups&as=table&coordination=manual&at=${Date.now() - 5 * 60_000}`);
   const table = page.getByTestId('org-groups');
   await openFilters(page);
   await expect(table.locator('tbody tr')).toHaveCount(4);
-  // The same words in the four cells of the column, as the block that counts them.
-  await expect(table.locator('tbody tr td:nth-child(5)')).toHaveText(Array(4).fill('indéterminé'));
-  await expect(page.getByTestId('org-verdict').getByRole('button')).toHaveText([
-    /^Tous \(4\) ?$/,
-    ...['Rattrapé par la rétention', 'Bloqué', 'Arrêté', 'Partition chaude', 'Lent', 'Sain', 'Inactif'].map((word) => new RegExp(`^${word} \\(0\\) ?$`)),
-    /^Indéterminé \(4\) ?$/,
-  ]);
+  // The same words in the four cells of the column, as the option that counts them.
+  await expect(table.locator('td[data-col="verdict"]')).toHaveText(Array(4).fill('Indéterminé'));
+  for (const v of ['retention', 'stuck', 'stopped', 'hot_partition', 'slow', 'unsettled', 'healthy', 'idle']) await expect(page.getByTestId(`org-verdict-${v}`)).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-unknown')).toContainText('(4)');
 });
 
-test('the blocks Coordination and Verdict filter the list on the server and say what each would give', async ({ page }) => {
+test('the options Coordination and Verdict filter the list on the server and say what each would give', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manual', 'nightly-export', 'inactive');
   await judged(page, 'manual', 'legacy-loader', 'unknown');
   await page.goto('/c/manual/org?tab=groups&as=table');
   const table = page.getByTestId('org-groups');
+  await showColumns(page, 'org-groups', 'coordination');
   await openFilters(page);
-  const coord = page.getByTestId('org-coordination');
-  const verdict = page.getByTestId('org-verdict');
-  await expect(coord.getByRole('button')).toHaveText([/^Tous \(\d+\) ?$/, /^Consumer group coordonné \(\d+\) ?$/, /^Affectation manuelle \(4\) ?$/]);
-  await expect(verdict.getByRole('button')).toHaveText([
-    /^Tous \(\d+\) ?$/,
-    /^Rattrapé par la rétention \(0\) ?$/,
-    /^Bloqué \(0\) ?$/,
-    /^Arrêté \(\d+\) ?$/,
-    /^Partition chaude \(1\) ?$/,
-    /^Lent \(\d+\) ?$/,
-    /^Sain \(\d+\) ?$/,
-    /^Inactif \(0\) ?$/,
-    /^Indéterminé \(1\) ?$/,
-  ]);
-  await expect(page.getByTestId('org-coordination-all')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('org-coordination-coordinated')).toContainText(/\(\d+\)/);
+  await expect(page.getByTestId('org-coordination-manual')).toContainText('(4)');
+  await expect(page.getByTestId('org-verdict-retention')).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-stuck')).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-hot_partition')).toContainText('(1)');
+  await expect(page.getByTestId('org-verdict-unsettled')).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-idle')).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-unknown')).toContainText('(1)');
+  await expect(page.getByTestId('filter-line').locator('[data-testid$="-retirer"]')).toHaveCount(0);
 
   await page.getByTestId('org-coordination-manual').click();
   await expect(page).toHaveURL(/coordination=manual/);
   await expect(table.locator('tbody tr')).toHaveCount(4);
   await expect(table).not.toContainText('billing');
-  await expect(page.getByTestId('org-chip-coordination')).toContainText('Affectation manuelle');
-  // The verdict blocks count the manual groups now: ledger-sink, fraud-feed, nightly-export, legacy-loader.
-  await expect(verdict.getByRole('button')).toHaveText([
-    /^Tous \(4\) ?$/,
-    /^Rattrapé par la rétention \(0\) ?$/,
-    /^Bloqué \(0\) ?$/,
-    /^Arrêté \(1\) ?$/,
-    /^Partition chaude \(1\) ?$/,
-    /^Lent \(0\) ?$/,
-    /^Sain \(1\) ?$/,
-    /^Inactif \(0\) ?$/,
-    /^Indéterminé \(1\) ?$/,
-  ]);
+  await expect(page.getByTestId('org-coordination-manual-retirer')).toContainText('Affectation manuelle');
+  // The verdict options count the manual groups now: ledger-sink, fraud-feed, nightly-export, legacy-loader.
+  await openFilters(page);
+  await expect(page.getByTestId('org-verdict-retention')).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-stuck')).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-stopped')).toContainText('(1)');
+  await expect(page.getByTestId('org-verdict-hot_partition')).toContainText('(1)');
+  await expect(page.getByTestId('org-verdict-slow')).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-unsettled')).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-healthy')).toContainText('(1)');
+  await expect(page.getByTestId('org-verdict-idle')).toContainText('(0)');
+  await expect(page.getByTestId('org-verdict-unknown')).toContainText('(1)');
 
   await page.getByTestId('org-verdict-stopped').click();
   await expect(table.locator('tbody tr')).toHaveCount(1);
@@ -309,14 +263,15 @@ test('the blocks Coordination and Verdict filter the list on the server and say 
   await page.getByTestId('org-coordination-coordinated').click();
   await expect(table.locator('tbody tr')).not.toHaveCount(0);
   await expect(table).not.toContainText('nightly-export');
-  await expect(table.locator('tbody tr td:nth-child(3)')).toHaveText(/^Consumer group coordonné$/);
-  await expect(table.locator('tbody tr td:nth-child(5)')).toHaveText(/^arrêté$/);
+  await expect(table.locator('td[data-col="coordination"]')).toHaveText(/^Consumer group coordonné$/);
+  await expect(table.locator('td[data-col="verdict"]')).toHaveText(/^Arrêté$/);
 });
 
 test('with no manual-assignment consumer, its block says so', async ({ page }) => {
   await page.goto('/c/demo/org?tab=groups&coordination=manual');
   await openFilters(page);
-  await expect(page.getByTestId('org-no-manual')).toHaveText('Aucun consommateur à affectation manuelle sur ce cluster.');
+  // The empty state also holds the button that takes the filter off.
+  await expect(page.getByTestId('org-no-manual')).toContainText('Aucun consommateur à affectation manuelle sur ce cluster.');
   await expect(page.getByTestId('org-coordination-manual')).toContainText('(0)');
   // Another filter on: the sentence would not be true of the cluster, the usual one stands.
   await page.goto('/c/demo/org?tab=groups&coordination=manual&state=Stable');
@@ -327,30 +282,35 @@ test('with no manual-assignment consumer, its block says so', async ({ page }) =
 test('the topic page judges its manual readers by their commits, not by their members', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manual', 'nightly-export', 'inactive');
-  await page.goto('/c/manual/t/exports.requests?tab=consumers&view=table');
-  await expect(page.getByTestId('consumer-nightly-export')).toContainText('arrêté');
-  await expect(page.getByTestId('consumer-nightly-export').locator('td').nth(2)).toHaveText('—');
+  await page.goto('/c/manual/t/exports.requests?tab=consumers&form=table');
+  await expect(page.getByTestId('consumer-nightly-export')).toContainText(/arrêté/i);
+  await expect(page.getByTestId('consumer-nightly-export').locator('td').nth(2)).toHaveText('–');
   // Active: it has no member, and it is not said stopped.
-  await page.goto('/c/manual/t/ledger.entries?tab=consumers&view=table');
+  await page.goto('/c/manual/t/ledger.entries?tab=consumers&form=table');
   await expect(page.getByTestId('consumer-ledger-sink')).toBeVisible();
-  await expect(page.getByTestId('consumer-ledger-sink').locator('td').nth(1)).not.toContainText('arrêté');
-  await expect(page.getByTestId('consumer-ledger-sink').locator('td').nth(2)).toHaveText('—');
+  await expect(page.getByTestId('consumer-ledger-sink').locator('td').nth(1)).not.toContainText(/arrêté/i);
+  await expect(page.getByTestId('consumer-ledger-sink').locator('td').nth(2)).toHaveText('–');
 });
 
 test('the page of a topic read by a manual group does not call it stopped while it commits', async ({ page }) => {
   test.setTimeout(120_000);
   await judged(page, 'manual', 'nightly-export', 'inactive');
   await judged(page, 'manual', 'fraud-feed', 'active');
-  const health = page.getByTestId('crossing-health');
+  // The page of one topic of a group is the page of the group filtered on the topic: the pill and the figures of the head judge it.
+  const band = page.getByRole('navigation', { name: 'Indicateurs' });
   // Active: it has no member, and the page does not say it is stopped, however far behind it is.
-  await page.goto(crossingUrl('manual', 'fraud-feed', 'fraud.signals'));
-  await expect(health).toBeVisible();
-  await expect(health).not.toContainText('arrêté');
-  await page.goto(crossingUrl('manual', 'ledger-sink', 'ledger.entries'));
-  await expect(health).not.toContainText('arrêté');
+  for (const [group, topic] of [['fraud-feed', 'fraud.signals'], ['ledger-sink', 'ledger.entries']]) {
+    await page.goto(crossingUrl('manual', group, topic));
+    await expect(page).toHaveURL(new RegExp(`q=${topic.replace('.', '\\.')}`));
+    await expect(band).toContainText('non lus');
+    await expect(pill(page)).toBeVisible();
+    await expect(pill(page)).not.toContainText(/arrêté/i);
+    await expect(band).not.toContainText(/arrêté/i);
+  }
   // Stopped, with lag.
   await page.goto(crossingUrl('manual', 'nightly-export', 'exports.requests'));
-  await expect(health).toContainText('arrêté avec du retard');
+  await expect(pill(page)).toContainText('Arrêté');
+  await expect(band).toContainText(/[1-9][\d\s ,]*(k |M )?(messages )?non lus/);
 });
 
 test('aligning the groups of a topic reads a manual group active, stopped or unknown by its commits', async ({ page }) => {
@@ -382,11 +342,14 @@ test('the home counts the manual groups that stopped committing, not those that 
   test.setTimeout(120_000);
   await judged(page, 'manual', 'nightly-export', 'inactive');
   await page.goto('/c/manual');
+  // The home shows a broker in its column: the problems of the cluster are one click away.
+  await page.getByTestId('board-elsewhere').click();
   const stopped = page.getByTestId('issue-stopped_with_lag');
   await expect(stopped).toContainText('3 consumer groups en retard sans lecteur');
+  // What the problem means is in the bubble of its line.
+  await expect(stopped).toHaveAttribute('aria-description', /Aucun membre actif ni commit récent, et des messages attendent d’être lus\./);
   await stopped.click();
-  await expect(page.locator('.help')).toContainText('Aucun membre actif ni commit récent, et des messages attendent d’être lus.');
-  const objects = page.locator('.objects');
+  const objects = page.getByTestId('issues-panel');
   await expect(objects).toContainText('nightly-export');
   await expect(objects).toContainText('legacy-loader');
   await expect(objects).toContainText('analytics');

@@ -164,13 +164,27 @@ func streamsMembersWithGaps(spans []store.GroupSpan, truncated bool, okAt []int6
 				continue
 			}
 			if before := streams.Instances(streamsMembersOf(s.Members)); len(before) == out.Before.Count {
-				d := streams.DepartureOf(before, out.Instances)
-				out.Departure = &d
+				if after, ok := streamsInstancesAfter(spans, out.Before.DropTo); ok {
+					// those gone are told against the drop, not against now: a later restart may have changed every identifier
+					d := streams.DepartureOf(before, out.Instances)
+					d.Carried = streams.DepartureOf(before, after).Carried
+					out.Departure = &d
+				}
 				break
 			}
 		}
 	}
 	return out
+}
+
+// streamsInstancesAfter gives the instances of the first described interval that goes on after a drop.
+func streamsInstancesAfter(spans []store.GroupSpan, drop int64) ([]streams.Instance, bool) {
+	for _, s := range spans {
+		if s.ProtocolType != "" && s.To > drop {
+			return streams.Instances(streamsMembersOf(s.Members)), true
+		}
+	}
+	return nil, false
 }
 
 // streamsMembers reads the history of the group of an application and says its instances. A history that cannot

@@ -93,6 +93,16 @@ func cellsOf(tree any) (map[string]cellOut, []string) {
 	return cells, order
 }
 
+// drawCells gives a message the cells of its value as the caller reads it; none when it is cut for the display.
+func (m *messageOut) drawCells(value seen) {
+	if m.Value.Truncated {
+		return
+	}
+	if tree, ok := value.tree(); ok {
+		m.Cells, m.cellOrder = cellsOf(tree)
+	}
+}
+
 // columnsOf gives the columns of the messages of a reading: the paths of their cells, the most frequent
 // first and, among the equals, in the order they appear in (which is the order of the schema where each
 // message has each field). It says whether more than maxColumns were left out.

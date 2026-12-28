@@ -1,7 +1,11 @@
 package store
 
 import (
+	"cmp"
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -62,6 +66,12 @@ type brokerRun struct {
 	// OwedID: the broker_left already written (how unknown, dated by the log of metadata or the bounds of the
 	// capture) whose verdict waits; flushOwed completes it in place, the journal being read by cursor.
 	OwedID int64 `json:"owed_id,omitempty"`
+	// RestartID: the broker_restarted still to be completed with synced_at and led_at (0: none), in the file of
+	// the week RestartWeek; RestartAt is the date of the return, Synced that synced_at is written.
+	RestartID   int64  `json:"restart_id,omitempty"`
+	RestartWeek string `json:"restart_week,omitempty"`
+	RestartAt   int64  `json:"restart_at,omitempty"`
+	Synced      bool   `json:"synced,omitempty"`
 }
 
 func parseRuns(s string) map[int32]*brokerRun {
@@ -180,6 +190,7 @@ func (w *writer) brokerRuns(topo *source.Topology) error {
 				returned := slices.ContainsFunc(f.Runs[i+1:], func(x source.BrokerRun) bool { return x.Kind == source.BrokerRunRegistered })
 				one := BrokerFacts{FencedAt: r.At, FencedEpoch: r.Epoch}
 				st.LeftEpoch, st.LeftAt = r.Epoch, r.At
+				st.RestartID = 0 // gone before it caught up: that restart is not measured
 				if present[id] && !returned && (st.ShutdownAt > 0 || w.exact.BrokersCovered) {
 					st.How, st.HowBy, st.Pending = "", "", true // not gone from the listing yet: wait, do not conclude
 					continue
@@ -219,6 +230,7 @@ func (w *writer) registered(id int32, st *brokerRun, r source.BrokerRun) error {
 	}
 	// This incarnation starts clean: its shutdown, its departure and the verdict of the one before are told below.
 	st.ShutdownAt, st.LeftAt, st.How, st.HowBy, st.Pending, st.Fetch = 0, 0, "", "", false, 0
+	st.RestartID = 0
 	if !restart || w.first {
 		return nil
 	}
@@ -243,6 +255,7 @@ func (w *writer) registered(id int32, st *brokerRun, r source.BrokerRun) error {
 	if err := write(EvBrokerRestarted, SevInfo, details); err != nil {
 		return err
 	}
+	st.RestartID, st.RestartWeek, st.RestartAt, st.Synced = w.events[len(w.events)-1].ID, w.cs.week.Key, r.At, false
 	before, now := old.Dirs, r.Dirs
 	if len(before) == 0 || len(now) == 0 {
 		return nil // a list that is empty is not known: nothing is told
@@ -254,6 +267,121 @@ func (w *writer) registered(id int32, st *brokerRun, r source.BrokerRun) error {
 	return write(EvBrokerLogDirsChanged, SevWarn, map[string]any{
 		"before": len(before), "now": len(now), "added": added, "removed": removed,
 	})
+}
+
+// catchUp completes the restarts still open with what this capture shows: synced_at when the broker is out of no
+// ISR, led_at when it leads again all it is the preferred leader of. A week that changed meanwhile leaves them
+// unmeasured (the event is in the file before).
+func (w *writer) catchUp(topo *source.Topology) error {
+	var open []int32
+	for id, st := range w.cs.runs {
+		if st.RestartID > 0 && st.RestartWeek != w.cs.week.Key {
+			st.RestartID = 0
+		}
+		if st.RestartID > 0 && slices.ContainsFunc(topo.Brokers, func(b source.Broker) bool { return b.ID == id }) {
+			open = append(open, id)
+		}
+	}
+	// A topic not read keeps its partitions of before: nothing is concluded from them.
+	if len(open) == 0 || slices.ContainsFunc(topo.Topics, func(t source.Topic) bool { return t.Err != "" }) {
+		return nil
+	}
+	slices.Sort(open)
+	behind, away := map[int32]bool{}, map[int32]bool{}
+	for _, tv := range w.cs.topics {
+		for _, p := range tv.parts {
+			for i, id := range p.replicas {
+				if slices.Contains(p.adding, id) {
+					continue // a copy on its way is neither late nor away
+				}
+				if !slices.Contains(p.isr, id) {
+					behind[id] = true
+				}
+				if i == 0 && p.leader != id {
+					away[id] = true
+				}
+			}
+		}
+	}
+	for _, id := range open {
+		st := w.cs.runs[id]
+		if behind[id] {
+			continue
+		}
+		if !st.Synced {
+			if at := w.caughtAt(id, EvISRExpanded, st.RestartAt); at > 0 {
+				if err := w.noteRestart(id, st, "$.synced_at", at); err != nil {
+					return err
+				}
+			}
+			st.Synced = true
+		}
+		if !away[id] {
+			if at := w.caughtAt(id, EvLeaderChanged, st.RestartAt); at > 0 {
+				if err := w.noteRestart(id, st, "$.led_at", at); err != nil {
+					return err
+				}
+			}
+			st.RestartID = 0
+		}
+	}
+	return nil
+}
+
+// caughtAt dates what the capture sees done for a broker: the latest of the events of this type that give it its place back, and of
+// the exits and returns that only the log of the metadata sees; the capture itself when none dates it. 0, not measured: nothing
+// dates it and a hole of the collection or of the log lies before this capture.
+func (w *writer) caughtAt(id int32, typ string, since int64) int64 {
+	var at int64
+	var undated, hole bool
+	for _, e := range w.events {
+		if e.Type == EvCollectionGap {
+			hole = true
+		}
+		if e.Type != typ {
+			continue
+		}
+		var d struct {
+			Added []int32 `json:"added"`
+			To    *int32  `json:"to"`
+		}
+		if json.Unmarshal(e.Details, &d) == nil && (slices.Contains(d.Added, id) || d.To != nil && *d.To == id) {
+			at = max(at, e.TsHi)
+			undated = undated || e.TsLo != e.TsHi
+		}
+	}
+	if w.exact != nil {
+		hole = hole || len(w.exact.MetaGaps) > 0
+		back := func(from, to int64) {
+			if to >= since && w.exactWindow(from, to) {
+				at = max(at, to)
+			}
+		}
+		if typ == EvISRExpanded {
+			for _, f := range w.exact.ISRFlaps {
+				if f.Broker == id {
+					back(f.OutMs, f.BackMs)
+				}
+			}
+		} else {
+			for _, r := range w.exact.LeaderRoundTrips {
+				if r.Before == id {
+					back(r.LeftMs, r.BackMs)
+				}
+			}
+		}
+	}
+	if hole && (undated || at == 0) {
+		return 0
+	}
+	return cmp.Or(at, w.ts)
+}
+
+// noteRestart writes a date in the broker_restarted of the broker, never before its return.
+func (w *writer) noteRestart(id int32, st *brokerRun, path string, at int64) error {
+	_, err := w.exec(`UPDATE event SET details_json = json_set(details_json, ?, ?) WHERE id = ? AND type = ? AND subject = ?`,
+		path, max(at, st.RestartAt), st.RestartID, EvBrokerRestarted, strconv.Itoa(int(id)))
+	return err
 }
 
 // holdLeft keeps the broker_left of a broker whose verdict waits for the next capture (see brokerRun.Fetch): the
@@ -328,4 +456,32 @@ func diffSets(before, now []string) (added, removed []string) {
 	slices.Sort(added)
 	slices.Sort(removed)
 	return added, removed
+}
+
+// FollowedRestart names the return of the broker whose copies are still waited for: the week file that holds its event and the ID
+// there; 0 when none.
+func (h *History) FollowedRestart(ctx context.Context, broker int32) (week string, id int64, err error) {
+	h.mu.Lock()
+	var last Week
+	if len(h.keys) > 0 {
+		last = h.keys[len(h.keys)-1]
+	}
+	h.mu.Unlock()
+	if last.Key == "" {
+		return "", 0, nil
+	}
+	d, err := h.week(ctx, last, false)
+	if err != nil || d == nil {
+		return "", 0, err
+	}
+	var runs string
+	err = d.r.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = 'broker_runs'`).Scan(&runs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, nil
+	}
+	st := parseRuns(runs)[broker]
+	if err != nil || st == nil || st.Synced || st.RestartID == 0 || st.RestartWeek != last.Key {
+		return "", 0, err
+	}
+	return st.RestartWeek, st.RestartID, nil
 }

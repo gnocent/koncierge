@@ -7,6 +7,7 @@
   // Line 2 of the frame: the screens of the domain, as links that keep the date and the window. A screen that has panes (`volets`) puts its
   // own entry behind « Écran ▾ » and shows its panes after it; the closed entries stay in the DOM (`hidden`). Past the width the line scrolls
   // sideways; a fade on the edge that hides links says there are more, and the current link is kept in sight.
+  import { PANEL, onEscape } from '../../lib/keys';
   import type { Snippet } from 'svelte';
   import CurveIcon from '../CurveIcon.svelte';
   import { t, type Key } from '../../lib/i18n';
@@ -90,14 +91,16 @@
     else if (r.right > c.right - FADE) el.scrollLeft += r.right - (c.right - FADE);
   });
 
-  function onkey(ev: KeyboardEvent) {
-    if (ev.key === 'Escape' && open) open = false;
-  }
+  $effect(() =>
+    onEscape(PANEL, () => {
+      if (!open) return false;
+      open = false;
+      return true;
+    }),
+  );
 </script>
 
-<svelte:window onkeydown={onkey} />
-
-<div class="menu" data-testid="menu-band">
+<div class="menu" data-anchor="menus" data-testid="menu-band">
   <div class="scroller" bind:this={scroller} data-testid="menu-scroller">
     <nav class="line" aria-label={t('frame.screens.label')}>
       {#if drop}

@@ -5,7 +5,7 @@
   import { untrack } from 'svelte';
   import { api, type BytesInGrid } from '../lib/api';
   import { num } from '../lib/format';
-  import { bytesPerSecond, cruiseScale, hourWhen, lastValue, median } from '../lib/heat';
+  import { bytesPerSecond, cruiseScale, hourWhen, median } from '../lib/heat';
   import { t } from '../lib/i18n';
   import { clockWord } from '../lib/localDate';
   import type { Band } from '../lib/period';
@@ -48,11 +48,6 @@
   // The scale B is centred on the median of all the brokers of the cluster over the period, whatever the rack drawn.
   const med = $derived(median((grid?.racks ?? []).flatMap((r) => r.brokers.flatMap((b) => (b.agent ? (b.cells ?? []) : [])))));
   const scale = $derived(cruiseScale(med, t('heat.in.median', { v: bytesPerSecond(med) })));
-  /** The latest hour that has a measure: the value at the right of the row. */
-  const latest = (cells: (number | null)[] | null | undefined): string | undefined => {
-    const v = lastValue(cells);
-    return v === undefined ? undefined : bytesPerSecond(v);
-  };
   const blocks = $derived<HeatBlock[]>(
     racks.map((r) => ({
       key: `rack-${r.rack}`,
@@ -63,7 +58,8 @@
         title: t('heat.in.broker', { id: b.id }),
         aria: t('heat.in.row', { id: b.id }),
         cells: b.agent ? (b.cells ?? null) : null,
-        value: b.agent ? latest(b.cells) : undefined,
+        now: b.now ?? null,
+        value: b.now === null || b.now === undefined ? undefined : bytesPerSecond(b.now),
         na: b.agent ? undefined : t('heat.in.noAgent'),
         frame: b.id === broker,
         sub: b.id === broker ? t('heat.in.thisBroker') : undefined,

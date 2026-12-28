@@ -22,6 +22,9 @@ import (
 // AgentsSpec shapes the agents of a simulated cluster. The zero value is a cluster whose
 // agents all answer, with every metric.
 type AgentsSpec struct {
+	// Patches gives the version that the agent of a broker says ("3.9.1") for the line of
+	// software it runs; a line that is not there, no version.
+	Patches map[string]string
 	// SilentBrokers and SilentHosts are the agents that never answer.
 	SilentBrokers []int32
 	SilentHosts   []string
@@ -113,6 +116,16 @@ func (c *Cluster) SetAgentSilent(broker int32, silent bool) {
 	c.agents.spec.SilentBrokers = slices.DeleteFunc(c.agents.spec.SilentBrokers, func(b int32) bool { return b == broker })
 	if silent {
 		c.agents.spec.SilentBrokers = append(c.agents.spec.SilentBrokers, broker)
+	}
+}
+
+// SetHostSilent makes the agent of a machine answer again, or stop answering.
+func (c *Cluster) SetHostSilent(host string, silent bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.agents.spec.SilentHosts = slices.DeleteFunc(c.agents.spec.SilentHosts, func(h string) bool { return h == host })
+	if silent {
+		c.agents.spec.SilentHosts = append(c.agents.spec.SilentHosts, host)
 	}
 }
 
@@ -238,11 +251,11 @@ func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (broke
 			ctr.produceFailed += produce * failingProduce * dt
 			ctr.fetchFailed += fetch * failingFetch * dt
 		}
-		pools := 1.0
+		idle := 1 - u
 		if slices.Contains(c.voters, b.id) {
-			pools = 2 // Kafka 3.9 in combined mode: the counter adds the pool of the controller
+			idle += 0.99 // Kafka 3.9 in combined mode: the counter adds the pool of the controller, almost free
 		}
-		ctr.idleNs += (1 - u) * pools * dt * 1e9
+		ctr.idleNs += idle * dt * 1e9
 		switch {
 		case l.underReplicated > ctr.underReplicated:
 			ctr.shrinks += float64(l.underReplicated - ctr.underReplicated)
@@ -252,8 +265,13 @@ func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (broke
 		ctr.at, ctr.underReplicated = now, l.underReplicated
 	}
 	voter := slices.Contains(c.voters, b.id)
+	line := b.release
+	if line == "" {
+		line = defaultRelease
+	}
 	s := brokermetrics.Sample{
-		At: now, Source: brokermetrics.SourcePrometheus, AllPools: voter,
+		Version: c.agents.spec.Patches[line],
+		At:      now, Source: brokermetrics.SourcePrometheus, AllPools: voter,
 		Gauges: map[brokermetrics.Metric]float64{
 			brokermetrics.RequestQueueSize:         math.Round(u * u * 40),
 			brokermetrics.NetworkIdle:              1 - u/2,
@@ -294,7 +312,7 @@ func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (broke
 		s.Gauges[brokermetrics.OpenFDs] = math.Round(fdFullShare * maxFDs)
 	}
 	if !slices.Contains(c.agents.spec.NoCPU, b.id) {
-		s.Gauges[brokermetrics.ProcessCPU] = 0.04 + 0.5*u
+		s.Gauges[brokermetrics.ProcessCPU] = processShare(u)
 	}
 	if voter {
 		s.Gauges[brokermetrics.ActiveController] = 0
@@ -352,10 +370,10 @@ func (a hostAgents) Read(ctx context.Context, e hostmetrics.Endpoint) (hostmetri
 		l := loads[b.id]
 		in += l.bytesIn
 		out += l.bytesOut
-		cpu += c.utilization(b, l, now)
+		cpu += processShare(c.utilization(b, l, now))
 	}
 	k := swing(now, int32(len(m.name)), 0.1)
-	busy := min(0.03+0.35*cpu/float64(len(m.brokers)), 0.95)
+	busy := min(0.03+cpu, 0.95) // the processes of its brokers, and the system around them
 	ctr := c.agents.hosts[m.name]
 	if ctr == nil {
 		ctr = &hostCounters{at: now, busy: 4e6, total: 3e7, read: 2e11, written: 9e11, io: 2e6, rx: 8e11, tx: 1e12}
@@ -415,3 +433,6 @@ func (c *Cluster) SetSaturated(broker int32, saturated bool) {
 		c.agents.spec.Saturated = append(c.agents.spec.Saturated, broker)
 	}
 }
+
+// processShare is the share of its whole machine that a broker process uses at a utilization u.
+func processShare(u float64) float64 { return 0.04 + 0.5*u }

@@ -1,15 +1,7 @@
 // The slope of a lag, as figures (no words: lagtrendText.ts says them, and this file can be played by a spec without the catalogues).
 // The server says it in the catch-up (`trend`, `net_pct`, `net_rate`, `since`), read in the same formula as the time to empty.
 // One sign everywhere: positive, the lag rises (« +28 % »); negative, it falls (« −30 % »).
-import type { CatchUp, GroupRow, LagClass, LagContext, LagTrend, RetentionLeft } from './api';
-
-/** The class of a group: to deal with, or draining; none for a healthy one. Mirrors `diag.LagClass`. */
-export function lagClass(trend: LagTrend | undefined, health: string | undefined): LagClass | undefined {
-  if (health !== 'warn' && health !== 'bad') return undefined;
-  if (trend === 'rising' || trend === 'stable') return 'act';
-  if (trend === 'falling') return 'easing';
-  return undefined;
-}
+import type { CatchUp, GroupRow, LagContext, LagTrend, RetentionLeft } from './api';
 
 export const ARROWS: Record<LagTrend, string> = { rising: '↗', stable: '→', falling: '↘' };
 
@@ -29,6 +21,10 @@ export interface TrendFigures {
   produced?: number;
   read?: number;
   topic?: string;
+  /** For a group of several topics, the speeds of the topic that decides (its net speed in msg/s, absolute). */
+  topicNet?: number;
+  topicProduced?: number;
+  topicRead?: number;
   /** How long it has been rising, ms. */
   sinceMs?: number;
   /** When it began to rise, Unix ms. */
@@ -44,6 +40,7 @@ export function trendFigures(c: CatchUp | undefined, now: number): TrendFigures 
   const f: TrendFigures = {
     kind: c.trend, arrow: ARROWS[c.trend], case: c.trend, pct: c.net_pct, net: c.net_rate === undefined ? undefined : Math.abs(c.net_rate),
     produced: c.produced, read: c.read, topic: c.topic, since: c.since,
+    topicNet: c.topic_net_rate === undefined ? undefined : Math.abs(c.topic_net_rate), topicProduced: c.topic_produced, topicRead: c.topic_read,
   };
   if (c.net_pct !== undefined) f.readPct = Math.round(100 - c.net_pct);
   if (c.trend === 'rising') {
@@ -77,6 +74,7 @@ export interface RetentionFigures {
   topic?: string;
   reason?: string;
   bytesToo?: boolean;
+  basis?: 'time' | 'size';
   /** Less than an hour left. */
   urgent?: boolean;
 }
@@ -84,7 +82,7 @@ export interface RetentionFigures {
 export function retentionFigures(r: RetentionLeft | undefined): RetentionFigures {
   if (!r) return { kind: 'none' };
   if (r.lost) return { kind: 'lost', topic: r.topic };
-  if (r.ms !== undefined) return { kind: r.open ? 'open' : 'ms', ms: r.ms, retentionMs: r.retention_ms, topic: r.topic, bytesToo: r.bytes_too, urgent: r.ms < 3_600_000 };
+  if (r.ms !== undefined) return { kind: r.open ? 'open' : 'ms', ms: r.ms, retentionMs: r.retention_ms, topic: r.topic, bytesToo: r.bytes_too, basis: r.basis, urgent: r.ms < 3_600_000 };
   return { kind: 'reason', reason: r.reason, topic: r.topic };
 }
 

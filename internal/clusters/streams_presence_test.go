@@ -36,3 +36,25 @@ func TestStreamsPresenceFromGroupIntervals(t *testing.T) {
 		t.Errorf("history of 3 days: %+v", q)
 	}
 }
+
+// The presence counts the rebalances that the journal of the group counts, not the changes it saw between two readings: a baseline
+// is no rebalance, and a journal with nothing for the group says nothing.
+func TestCountedDatesOfAGroupJournal(t *testing.T) {
+	ev := func(at int64, counted bool) store.Event {
+		d := `{"counted":false}`
+		if counted {
+			d = `{"counted":true}`
+		}
+		return store.Event{Type: store.EvGroupRebalanced, Subject: "app", TsHi: at, Details: []byte(d)}
+	}
+	got := countedDates([]store.Event{ev(300, true), ev(200, false), ev(100, true)}) // newest first
+	if len(got) != 2 || got[0] != 100 || got[1] != 300 {
+		t.Errorf("two counted of three, oldest first: %v", got)
+	}
+	if got := countedDates([]store.Event{ev(100, false)}); got == nil || len(got) != 0 {
+		t.Errorf("events and none counted is a 0, not an absence: %#v", got)
+	}
+	if countedDates(nil) != nil {
+		t.Error("no event: the journal says nothing")
+	}
+}

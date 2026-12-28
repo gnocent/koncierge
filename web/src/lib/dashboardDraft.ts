@@ -15,6 +15,8 @@ export interface Choices {
   usual?: boolean;
   measureY?: string;
   measureSize?: string;
+  /** The form parallel: the axes after the first one, which is `measure`. */
+  measures?: string[];
   title: string;
   w: number;
   h: number;
@@ -40,6 +42,7 @@ export function blockOf(c: Choices): DashboardBlock {
     if (c.measureY) b.measure_y = c.measureY;
     if (c.measureSize) b.measure_size = c.measureSize;
   }
+  if (c.form === 'parallel' && c.measures) b.measures = c.measures;
   return b;
 }
 
@@ -61,6 +64,7 @@ export function choicesOf(b: DashboardBlock): Choices {
     if (b.measure_y) c.measureY = b.measure_y;
     if (b.measure_size) c.measureSize = b.measure_size;
   }
+  if (b.form === 'parallel' && b.measures) c.measures = b.measures;
   return c;
 }
 
@@ -89,10 +93,17 @@ export function startChoices(cluster: string | undefined, cat: DashboardCatalogu
   };
 }
 
-/** Another object: the selection and the measure go back to their defaults and the usual band is dropped. */
+/** Another object: the selection and the measure go back to their defaults and the usual band is dropped.
+ * The forms quadrant and parallel refuse the selection `all`: they take the top 5 by their first measure. */
 export function withObject(c: Choices, object: string, cat: DashboardCatalogue): Choices {
-  const { usual: _u, measureY: _y, measureSize: _s, ...rest } = c;
-  return { ...rest, object: object as Choices['object'], ...defaults(object, cat) };
+  const { usual: _u, measureY: _y, measureSize: _s, measures: _m, ...rest } = c;
+  const out: Choices = { ...rest, object: object as Choices['object'], ...defaults(object, cat) };
+  // The cluster has no selection.
+  if (object === 'cluster' || (c.form !== 'quadrant' && c.form !== 'parallel')) return out;
+  // The axes of the new object start from nothing: the measure of `defaults` must not come first.
+  const measure = (c.form === 'parallel' && withParallelAxes({ ...out, measure: '' }, cat).measure) || out.measure;
+  const axed = withParallelAxes({ ...out, measure }, cat);
+  return { ...axed, selection: { mode: 'top', n: 5, by: axed.measure } };
 }
 
 /** Another measure (the usual band is dropped: it belongs to the measure). */
@@ -103,7 +114,7 @@ export function withMeasure(c: Choices, measure: string): Choices {
 
 /** Another form: the current reduction stays if the verdict admits it, else the first admitted; `usual` only for the line, `scale` only for multiples. */
 export function withForm(c: Choices, form: string, verdict?: DraftVerdict): Choices {
-  const { usual, scale, measureY, measureSize, ...rest } = c;
+  const { usual, scale, measureY, measureSize, measures, ...rest } = c;
   const out: Choices = { ...rest, form };
   if (verdict && verdict.reduces.length && !verdict.reduces.includes(c.reduce)) out.reduce = verdict.reduces[0] as Choices['reduce'];
   if (usual && form === 'line') out.usual = usual;
@@ -112,6 +123,7 @@ export function withForm(c: Choices, form: string, verdict?: DraftVerdict): Choi
     if (measureY) out.measureY = measureY;
     if (measureSize) out.measureSize = measureSize;
   }
+  if (form === 'parallel' && measures) out.measures = measures;
   return out;
 }
 
@@ -149,8 +161,64 @@ export function withQuadrantAxes(c: Choices, cat: DashboardCatalogue): Choices {
   const ys = measuresWithout(cat, c.object, [c.measure]).flatMap((g) => g.measures.map((m) => m.name));
   if (!out.measureY || !ys.includes(out.measureY)) out.measureY = ys[0];
   if (out.measureY === undefined) delete out.measureY;
-  if (out.measureSize && (out.measureSize === c.measure || out.measureSize === out.measureY)) delete out.measureSize;
+  const offered = measureGroups(cat, c.object).groups.flatMap((g) => g.measures.map((m) => m.name));
+  if (out.measureSize && (out.measureSize === c.measure || out.measureSize === out.measureY || !offered.includes(out.measureSize))) delete out.measureSize;
   return out;
+}
+
+/** The bounds of the axes of parallel, and how many are proposed. */
+export const AXES_MIN = 3;
+export const AXES_MAX = 6;
+const AXES_PROPOSED = 4;
+
+/** The measures an axis of parallel can take for an object, by family: not topic_growth (it needs a window) nor those of an absent agent. */
+export function axesOf(cat: DashboardCatalogue, object: string): { family: string; measures: { name: string; agent: boolean }[] }[] {
+  return measuresWithout(cat, object, ['topic_growth']);
+}
+
+/** The axes ticked, in their order: `measure`, then `measures`. */
+export function chosenAxes(c: Choices): string[] {
+  return [c.measure, ...(c.measures ?? [])].filter(Boolean);
+}
+
+function withAxes(c: Choices, axes: string[]): Choices {
+  const [measure, ...measures] = axes;
+  const out: Choices = { ...c, measure, measures };
+  if (!measures.length) delete out.measures;
+  return out;
+}
+
+/** Ticks a measure (it becomes the last axis) or unticks it; nothing is unticked at 3 axes, nothing is added at 6. */
+export function toggleAxis(c: Choices, measure: string): Choices {
+  const axes = chosenAxes(c);
+  if (axes.includes(measure)) return axes.length <= AXES_MIN ? c : withAxes(c, axes.filter((a) => a !== measure));
+  return axes.length >= AXES_MAX ? c : withAxes(c, [...axes, measure]);
+}
+
+/** Parallel takes its axes: those kept that are still offered; under 3, completed to 4 by the first measure of each family, then the next ones. */
+export function withParallelAxes(c: Choices, cat: DashboardCatalogue): Choices {
+  if (c.form !== 'parallel') return c;
+  const groups = axesOf(cat, c.object).map((g) => g.measures.map((m) => m.name));
+  const offered = groups.flat();
+  const axes = [...new Set(chosenAxes(c))].filter((a) => offered.includes(a)).slice(0, AXES_MAX);
+  if (axes.length < AXES_MIN) {
+    const firsts = groups.filter((g) => !g.some((m) => axes.includes(m))).map((g) => g[0]);
+    for (const m of [...firsts, ...offered]) if (axes.length < AXES_PROPOSED && !axes.includes(m)) axes.push(m);
+  }
+  return axes.length ? withAxes(c, axes) : c;
+}
+
+/** The choices under the catalogue of another cluster: a measure that it does not offer (an absent agent) is replaced, or dropped where it is optional. */
+export function withCatalogue(c: Choices, cat: DashboardCatalogue): Choices {
+  const offered = measureGroups(cat, c.object).groups.flatMap((g) => g.measures.map((m) => m.name));
+  let out = c;
+  if (c.measure && !offered.includes(c.measure)) {
+    const { usual: _u, ...rest } = c;
+    out = { ...rest, measure: defaults(c.object, cat).measure };
+  }
+  out = withParallelAxes(withQuadrantAxes(out, cat), cat);
+  const by = out.selection.by;
+  return by && !offered.includes(by) ? { ...out, selection: { ...out.selection, by: out.measure } } : out;
 }
 
 /** The forms in the order of the catalogue: admitted, or refused with the key and parameters of the reason. */
@@ -160,7 +228,7 @@ export function formChoices(cat: DashboardCatalogue, verdicts: DraftVerdict[]): 
     if (!v || v.ok) return { form: f.name, group: f.group, ok: true };
     let why: { key: string; params: Record<string, string | number> };
     if (v.code === 'object') why = { key: 'dashboard.menu.why.object', params: { objects: f.objects.join(', ') } };
-    else if (v.code === 'window') why = { key: 'dashboard.menu.why.window', params: { windows: f.windows.join(', ') } };
+    else if (v.code === 'window') why = { key: 'dashboard.menu.why.window', params: { windows: (v.windows ?? f.windows).join(', ') } };
     else if (v.code === 'objects' && v.n !== undefined && v.max !== undefined && v.n > v.max) why = { key: 'dashboard.menu.why.atMost', params: { max: v.max } };
     else if (v.code === 'objects' && v.n !== undefined && v.min !== undefined && v.n < v.min) why = { key: 'dashboard.menu.why.atLeast', params: { min: v.min } };
     else why = { key: `dashboard.refusal.${v.code ?? 'other'}`, params: { min: v.min ?? 0, max: v.max ?? 0, n: v.n ?? 0 } };

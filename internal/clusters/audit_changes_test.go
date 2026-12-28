@@ -383,3 +383,16 @@ func (w *waitingHistory) SearchEventsBudget(ctx context.Context, from, to int64,
 	}
 	return w.fakeHistory.SearchEventsBudget(ctx, from, to, f, limit, before)
 }
+
+// The ids of the events repeat from a week to the next: those of the archive are named by the week they come from.
+func TestAuditChangeIDsOfTheArchive(t *testing.T) {
+	first, second := ev(3, 20, store.ArchiveWeek, store.EvACLRemoved), ev(3, 10, store.ArchiveWeek, store.EvACLRemoved)
+	first.ArchivedWeek, second.ArchivedWeek = "2026-W02", "2026-W01"
+	page, err := ReadChanges(context.Background(), []ChangeSource{{"a", &fakeHistory{events: []store.Event{first, second}}}}, ChangeQuery{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Changes) != 2 || page.Changes[0].ID != "a/2026-W02/3" || page.Changes[1].ID != "a/2026-W01/3" {
+		t.Fatalf("%+v", page.Changes)
+	}
+}

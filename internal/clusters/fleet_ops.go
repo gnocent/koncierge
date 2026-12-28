@@ -6,6 +6,8 @@ import (
 	"strconv"
 
 	"koncierge/internal/kafkaclient"
+	"koncierge/internal/moves"
+	"koncierge/internal/operations"
 	"koncierge/internal/source"
 	"koncierge/internal/store"
 )
@@ -28,7 +30,7 @@ type FleetOperation struct {
 	Partitions int `json:"partitions,omitempty"`
 	Topics     int `json:"topics,omitempty"`
 	// Job, Done and Of, when Koncierge runs the move (a job of its own): the partitions done out of those it moves, and
-	// Percent of them. Without a job none is given: a move started elsewhere says no progress, and External says so.
+	// Percent of them. Without a job none is given, and External says so.
 	Job     int64 `json:"job,omitempty"`
 	Done    int   `json:"done,omitempty"`
 	Of      int   `json:"of,omitempty"`
@@ -40,7 +42,9 @@ type FleetOperation struct {
 	EndMs     int64  `json:"end_ms,omitempty"`
 	EndLowMs  int64  `json:"end_low_ms,omitempty"`
 	EndHighMs int64  `json:"end_high_ms,omitempty"`
-	// External says that the reassignment was not started by Koncierge: its progress and its end are not known.
+	AtLeast   bool   `json:"at_least,omitempty"`
+	// External says that the reassignment was not started by Koncierge: its end is that of /moves/outside (the same estimate), said
+	// by ETAState and the ends; no job, so no Done and no Percent.
 	External bool `json:"external,omitempty"`
 	// For a throttle: the limit of the brokers that carry it, in bytes per second. Nothing says since when.
 	Rate    int64   `json:"rate,omitempty"`
@@ -52,6 +56,8 @@ type FleetOperation struct {
 	Advice     string `json:"advice,omitempty"`
 	AdviceUnit string `json:"advice_unit,omitempty"`
 	Expected   int    `json:"expected,omitempty"`
+	// AdviceReserve: the unit that can go goes with a reserve (controllers nobody can place).
+	AdviceReserve bool `json:"advice_reserve,omitempty"`
 }
 
 // declaredOf is the operation declared and in progress, worked out by the engine alone: it needs neither a topology nor a healthy
@@ -75,6 +81,7 @@ func (c *Cluster) declaredOf() *FleetOperation {
 		op.Advice = st.Advice.Kind
 		if len(st.Advice.Go) > 0 {
 			op.AdviceUnit = st.Advice.Go[0]
+			op.AdviceReserve = slices.ContainsFunc(st.Advice.Candidates, func(c operations.Candidate) bool { return c.Unit == op.AdviceUnit && c.QuorumUnplaced })
 		} else if len(st.Advice.Touch) > 0 {
 			op.AdviceUnit = st.Advice.Touch[0]
 		}
@@ -113,29 +120,34 @@ func (c *Cluster) liveOperationsOf(ctx context.Context, topo *source.Topology) [
 			moving, topics = moving+n, topics+1
 		}
 	}
-	if moving > 0 {
+	var job *store.MoveJob
+	var jobErr error
+	if c.moves != nil {
+		job, jobErr = c.moves.Active(ctx)
+	}
+	// A job in pause is work in progress even when no partition is moving.
+	if moving > 0 || (job != nil && job.State == store.MovePaused) {
 		op := FleetOperation{Kind: OpReassignment, Partitions: moving, Topics: topics}
-		if c.moves != nil {
-			job, err := c.moves.Active(ctx)
-			switch {
-			case err != nil: // what runs is not known: neither said ours nor external
-			case job == nil:
-				op.External = true
-			default:
-				op.Job, op.Done = job.ID, job.Counts[store.ItemDone]
-				for _, n := range job.Counts {
-					op.Of += n
-				}
-				if op.Of > 0 {
-					pc := min(100, op.Done*100/op.Of)
-					op.Percent = &pc
-				}
-				if p, _, _, err := c.moves.Progress(ctx, *job); err == nil && p.ETA != nil {
-					op.ETAState, op.EndMs, op.EndLowMs, op.EndHighMs = p.ETA.State, p.ETA.EndMs, p.ETA.EndLowMs, p.ETA.EndHighMs
-				}
-			}
-		} else {
+		switch {
+		case jobErr != nil: // what runs is not known: neither said ours nor external
+		case job == nil:
 			op.External = true
+			// The figures of /moves/outside: the same speed and the same end.
+			if o, err := c.outsideRun(ctx, topo, false, false); err == nil && o.ETA != nil {
+				op.ETAState, op.EndMs, op.EndLowMs, op.EndHighMs, op.AtLeast = o.ETA.State, o.ETA.EndMs, o.ETA.EndLowMs, o.ETA.EndHighMs, o.ETA.AtLeast
+			}
+		default:
+			op.Job = job.ID
+			op.Done, op.Of, _ = sharesOf(*job)
+			if op.Of > 0 {
+				pc := min(100, op.Done*100/op.Of)
+				op.Percent = &pc
+			}
+			if moving == 0 {
+				op.ETAState = moves.ETAPaused
+			} else if p, _, _, err := c.moves.Progress(ctx, *job); err == nil && p.ETA != nil {
+				op.ETAState, op.EndMs, op.EndLowMs, op.EndHighMs, op.AtLeast = p.ETA.State, p.ETA.EndMs, p.ETA.EndLowMs, p.ETA.EndHighMs, p.ETA.AtLeast
+			}
 		}
 		out = append(out, op)
 	}

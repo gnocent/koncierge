@@ -346,6 +346,10 @@ func (f *EventFeed) auditEvent(a store.AuditEntry) export.Event {
 	if strings.HasPrefix(a.Action, "messages.") {
 		skip = []string{"key", "value"}
 	}
+	// The address of a login stays in the journal of audit (a refused or rescue one has it as its target).
+	if a.Action == "login" {
+		skip = []string{"ip"}
+	}
 	e.Fields = export.Flatten(a.Details, skip...)
 	if e.Fields == nil {
 		e.Fields = map[string]string{}

@@ -5,13 +5,9 @@ src/components/AnnotationForm.svelte
 src/components/AnswerChart.svelte
 src/components/AssistantPanel.svelte
 src/components/Blocks.svelte
-src/components/BrandMark.svelte
-src/components/BrokerEvolution.svelte
 src/components/BrokerPicker.svelte
-src/components/BrokerTile.svelte
 src/components/ChartSkeleton.svelte
 src/components/ChronicleNotes.svelte
-src/components/ClusterMap.svelte
 src/components/CriteriaPicker.svelte
 src/components/Crumbs.svelte
 src/components/CurveActs.svelte
@@ -29,7 +25,6 @@ src/components/HealthLegend.svelte
 src/components/Heat.svelte
 src/components/Info.svelte
 src/components/LogStrip.svelte
-src/components/messages/CompareTree.svelte
 src/components/NamePicker.svelte
 src/components/ObjectActs.svelte
 src/components/PasswordDialog.svelte
@@ -52,7 +47,6 @@ src/components/TimeRail.svelte
 src/components/TokensDialog.svelte
 src/components/TopicAdder.svelte
 src/components/TopicNatureFilter.svelte
-src/components/versions/VersionsView.svelte
 src/components/ZoneCard.svelte
 src/components/ZonesOverlay.svelte
 src/pages/Cluster.svelte

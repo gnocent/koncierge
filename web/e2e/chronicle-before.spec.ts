@@ -1,7 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
+import { afterAChange } from './donnees-helpers';
+import { problems } from './physique-helpers';
 
-// « Just before » at the head of the Activity tab (v33, lot D4a, step 33). The date is taken from the window the page itself asks for, never
+// « Just before » on the History tab of a topic and of a group (v33, lot D4a, step 33). The date is taken from the window the page itself asks for, never
 // from the clock of the test; the cases of a hole, an empty window and a failure complete or refuse a real answer.
 
 const TAB = '/c/chronique/t/payments.orders?tab=activity&win=1h';
@@ -16,8 +18,8 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-test('an address with before= opens the three steps above the ribbon, and says that closeness is not cause', async ({ page }) => {
-  const before = await theDate(page);
+test('an address with before= opens the three steps beside the history, and says that closeness is not cause', async ({ page }) => {
+  const before = await afterAChange(page);
   const asked = page.waitForRequest((r) => /\/chronicle\?/.test(r.url()) && r.url().includes('before='));
   await page.goto(`${TAB}&before=${before}`);
   // The neighbours are asked for: without near=near the server counts none, and "next to it" would be a false zero.
@@ -27,25 +29,19 @@ test('an address with before= opens the three steps above the ribbon, and says t
   const lanes = page.locator('[data-testid^="jb-lane-"]');
   await expect(lanes).toHaveCount(3);
   await expect(page.getByTestId('jb-lane-self')).toContainText('payments.orders');
-  await expect(page.getByTestId('act-ribbon')).toBeVisible();
+  await expect(page.getByTestId('topic-past')).toBeVisible();
   await expect(page.getByTestId('just-before')).not.toContainText(/cause[sz]? par|à cause/);
 });
 
 test('without before= the section is not there', async ({ page }) => {
   await page.goto(TAB);
-  await expect(page.getByTestId('act-ribbon')).toBeVisible();
+  await expect(page.getByTestId('topic-past')).toBeVisible();
   await expect(page.getByTestId('just-before')).toHaveCount(0);
 });
 
 test('a click on a dot opens what it holds, one at a time, as many rows as it counts', async ({ page }) => {
   // The date is one second after a change that the history really holds on the topic: there is always something just before it.
-  const asked = page.waitForRequest('**/chronicle?*');
-  await page.goto(TAB);
-  const q = new URL((await asked).url()).searchParams;
-  const real = await (await page.request.get(`/api/v1/clusters/chronique/chronicle?kind=topic&name=payments.orders&from=${Number(q.get('from'))}&to=${q.get('to')}`)).json();
-  const mine = (real.items as { ts: number; relation?: string }[]).filter((i) => i.relation === 'self' && i.ts > 0);
-  expect(mine.length, 'the seeded history holds a change on payments.orders').toBeGreaterThan(0);
-  await page.goto(`${TAB}&before=${mine[0].ts + 1000}`);
+  await page.goto(`${TAB}&before=${await afterAChange(page)}`);
   const dot = page.getByTestId('jb-pile').or(page.getByTestId('jb-span')).first();
   await expect(dot).toBeVisible();
   const n = Number(await dot.getAttribute('data-count'));
@@ -104,7 +100,7 @@ test('a history that does not answer is said, the rest of the tab stays, and a r
   });
   await page.goto(`${TAB}&before=${before}`);
   await expect(page.getByTestId('jb-error')).toContainText('Non lu');
-  await expect(page.getByTestId('act-ribbon')).toBeVisible();
+  await expect(page.getByTestId('topic-past')).toBeVisible();
   fail = false;
   await page.getByTestId('jb-retry').click();
   await expect(page.getByTestId('jb-error')).toHaveCount(0);
@@ -128,11 +124,12 @@ test('the detail of an alert holds the section on a full-width line, dated from 
   await page.goto('/c/banc/alerts');
   const first = page.getByTestId('alert').first();
   await expect(first).toBeVisible({ timeout: 45_000 });
-  const id = await first.getAttribute('data-id');
-  const card = page.locator(`[data-testid="alert"][data-id="${id}"]`);
+  const ids = await first.getAttribute('data-ids');
+  const card = page.locator(`[data-testid="alert"][data-ids="${ids}"]`);
   const asked = page.waitForRequest((r) => r.url().includes('/chronicle?') && r.url().includes('before='));
-  await card.getByTestId('alert-detail-toggle').click();
+  await card.click();
   const column = page.getByTestId('side-detail');
+  await column.getByTestId('alert-more-why').locator('summary').click();
   const section = column.getByTestId('just-before');
   await expect(section).toBeVisible();
   await expect(column.getByTestId('jb-sub')).toContainText('À proximité, pas forcément lié');
@@ -149,9 +146,14 @@ test('the problems panel reads just before only when a problem asks for it, and 
     if (r.url().includes('/chronicle?') && r.url().includes('before=')) reads++;
   });
   await page.goto('/c/retard');
+  await problems(page);
   const issue = page.getByTestId('issue-growing_lag');
-  await expect(issue).toBeVisible({ timeout: 90_000 });
-  const line = page.locator('li', { has: issue });
+  await expect(issue).toBeAttached({ timeout: 90_000 });
+  if (!(await issue.isVisible())) await page.getByTestId('issues-lesser').click();
+  // The gestures of a problem are under the one chosen, and choosing it reads nothing yet.
+  await issue.click();
+  const line = page.getByTestId('issues-panel');
+  await expect(line.getByTestId('issue-before')).toBeVisible();
   expect(reads).toBe(0);
   await line.getByTestId('issue-before').click();
   const counts = line.getByTestId('jb-counts');
@@ -160,7 +162,7 @@ test('the problems panel reads just before only when a problem asks for it, and 
   await expect(counts.locator('[data-testid^="jbc-"][data-count]')).toHaveCount(3);
   await expect(counts.getByTestId('jbc-see')).toHaveAttribute('href', /before=\d+/);
   expect(reads).toBe(1);
-  await expect(issue).toHaveAttribute('aria-expanded', 'false');
+  await expect(issue).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('a click on a point of a curve keeps it marked, shows three counts and annotate-here, and does not move the page', async ({ page }) => {
@@ -195,7 +197,7 @@ async function hdr(page: Page) {
 }
 
 test('the events open just before on their subject when the address carries before=, and not without it', async ({ page }) => {
-  const at = Date.now() - 60_000;
+  const at = await afterAChange(page);
   await page.goto(`${EVENTS}&subject=payments.orders&of=topic&before=${at}`);
   await expect(page.getByTestId('just-before')).toBeVisible();
   await expect(page.getByTestId('jb-lane-self')).toContainText('payments.orders');
@@ -210,7 +212,7 @@ test('an annotation of the period is a line of its own across the page, with its
   expect(made.ok()).toBeTruthy();
   const id = (await made.json()).id;
   try {
-    await page.goto(EVENTS);
+    await page.goto(`${EVENTS}&as=table`);
     const line = page.getByTestId('events-note').filter({ hasText: text });
     await expect(line).toBeVisible();
     await expect(line).toContainText('INC-37');
@@ -260,6 +262,9 @@ test('a point chosen on a curve is let go when the window changes', async ({ pag
   const curve = page.getByTestId('curve-topic_end');
   await expect(curve).toBeVisible({ timeout: 45_000 });
   await expect.poll(async () => Number(await curve.getAttribute('data-points')), { timeout: 60_000 }).toBeGreaterThan(1);
+  // A change of window must not break the page: the detail of the column is between two readings at that moment.
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
   await curve.locator('svg[role="img"]').click();
   await expect(page.getByTestId('curve-acts').first()).toBeVisible();
   await page.evaluate(() => {
@@ -267,4 +272,5 @@ test('a point chosen on a curve is let go when the window changes', async ({ pag
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   await expect(page.getByTestId('curve-acts')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

@@ -11,6 +11,17 @@ test.describe('the sticky stack of the frame', () => {
     test(`${p.path} (${p.id}, ${p.compte}): each element sticks where the one above ends`, async ({ page }) => {
       await login(page, p.compte);
       await page.goto(p.path);
+      // The assistant to add a cluster is a full-screen page (v0.58): of the stack it has line 1 only, and starts under it.
+      if (p.id === 'assistant-cluster') {
+        await expect(page.getByTestId('wizard-page')).toHaveCount(1);
+        await expect(page.getByTestId('menu-band')).toHaveCount(0);
+        await expect(page.getByTestId('foot')).toHaveCount(0);
+        const line1 = (await page.locator('header.ln1').boundingBox())!;
+        const wizard = (await page.getByTestId('wizard-page').boundingBox())!;
+        expect(line1.y).toBeCloseTo(0, 0);
+        expect(wizard.y).toBeGreaterThanOrEqual(line1.y + line1.height - 1);
+        return;
+      }
       await expect(page.getByTestId('screen')).toHaveCount(1);
       await expect(page.getByTestId('side-panel')).toHaveCount(1);
       await expect(page.getByTestId('menu-band')).toHaveCount(hasLine2(p) ? 1 : 0);

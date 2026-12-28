@@ -27,10 +27,12 @@
   // two ceilings, the CPU and the network of the brokers: one over a ceiling
   // receives no copy. Their sliders start from what the agents measure, and
   // stay grey, at none, when no agent does.
+  import { planTopics, stillAwaited, undoView } from '../lib/formKeeps';
   import { untrack } from 'svelte';
   import { CPU_CAPS, guardrails, NET_CAPS, startingCaps, throttleMarks, toMib, toRate } from '../lib/actions';
   import { api, type ActionBody, type ActionPlan, type ClusterMap, type MapBroker, type PlacementView, type PlanCriterion } from '../lib/api';
   import { num } from '../lib/format';
+  import { goneParts } from '../lib/offsetsScope';
   import { t, tn, type Key } from '../lib/i18n';
   import ActionPanel from './ActionPanel.svelte';
   import Blocks, { type Choice } from './Blocks.svelte';
@@ -97,20 +99,27 @@
   // The search for a topic to add: drawn at two places (beside the picker, then among the chips), so its state is here.
   let adding = $state(false);
   let addQ = $state('');
-  async function addTopic(name: string, only?: number[]) {
+  // The topics of a plan that are not read yet: nothing is sent without them.
+  let awaited = $state(untrack(() => planTopics(seed?.parts, topic)));
+  let unread = $state(false);
+  async function addTopic(name: string, only = awaited.find((x) => x.topic === name)?.partitions) {
     if (picks.some((c) => c.name === name)) return;
     try {
       const d = await api.topic(cluster, name);
       const parts = (d.partitions ?? []).map((p) => ({ id: p.id, replicas: p.replicas }));
       if (!picks.some((c) => c.name === name)) picks.push({ name, parts, picked: only ?? parts.map((p) => p.id) });
+      awaited = stillAwaited(awaited, name);
     } catch {
-      // The topic is gone, or the cluster does not answer: the chip is not added.
+      // The topic is gone, or the cluster does not answer: the chip is not added, and one of a plan stays awaited.
     }
   }
   // A plan of several topics: those beside the page's are read, then added with the partitions it names.
-  untrack(async () => {
-    for (const x of seed?.parts ?? []) if (x.topic !== topic) await addTopic(x.topic, x.partitions);
-  });
+  async function readPlan() {
+    unread = false;
+    for (const x of awaited) await addTopic(x.topic, x.partitions);
+    unread = true;
+  }
+  untrack(readPlan);
   const dropTopic = (name: string) => picks.splice(0, picks.length, ...picks.filter((c) => c.name !== name));
   // The brokers the copies leave: those picked for a topic, those added to the broker of the page otherwise.
   let chosen = $state<number[]>(untrack(() => seed?.from ?? []));
@@ -202,7 +211,12 @@
   // « Only what is ready » is the whole work whatever the grids say: they are neither read nor drawn.
   const partly = $derived(kind === 'undo' && !readyOnly);
   let back = $state.raw<Back[] | null>(null);
+  let backFailed = $state(false);
+  let backTry = $state(0);
+  const backView = $derived(undoView(back, backFailed));
   $effect(() => {
+    void backTry;
+    backFailed = false;
     if (!partly || job === undefined) return;
     const ctrl = new AbortController();
     api.undoable(cluster, job, ctrl.signal).then(
@@ -213,7 +227,7 @@
         });
       },
       () => {
-        if (!ctrl.signal.aborted) back = [];
+        if (!ctrl.signal.aborted) backFailed = true;
       },
     );
     return () => ctrl.abort();
@@ -231,6 +245,7 @@
   // The topics with something picked: one without any is not part of the move.
   const leaving = $derived(picks.filter((c) => c.picked.length > 0));
   const total = $derived(leaving.reduce((n, c) => n + c.picked.length, 0));
+  const gone = $derived(kind === 'move' && broker === undefined ? goneParts(leaving.map((c) => ({ name: c.name, picked: c.picked, ids: partsOf(c).map((x) => x.id) }))) : []);
   // The brokers that hold the partitions picked, today.
   const holding = $derived(
     broker === undefined ? new Set(leaving.flatMap((c) => partsOf(c).filter((x) => c.picked.includes(x.id)).flatMap((x) => x.replicas))) : undefined,
@@ -324,6 +339,7 @@
     }
     if (kind === 'retry') return { kind: 'placement.retry', job, rate };
     if (kind === 'replication') return factor > 0 ? { kind: 'placement.replication', topic, replication: factor, rate } : null;
+    if ((awaited.length && broker === undefined) || gone.length) return null;
     if (!sources.length || !destinations.length) return null;
     return { kind: 'placement.move', ...where(), from: sorted(sources), brokers: sorted(destinations), rate };
   });
@@ -376,6 +392,9 @@
 {:else}
   <ActionPanel {cluster} {title} {request} {label} said={some ? undoSaid : undefined} {previewFirst} live={kind === 'undo'} {onclose}>
     <p class="help" data-testid="placement-help">{t(`placement.help.${kind === 'retry' ? 'retry' : some ? 'undoPart' : kind === 'move' && broker !== undefined ? 'moveBroker' : kind}` as Key)}</p>
+    {#if kind === 'move' && broker === undefined && unread && awaited.length}
+      <p class="note inactive" role="alert" data-testid="plan-unread">{t('placement.plan.unread', { topics: awaited.map((x) => x.topic).join(', ') })} <button type="button" onclick={readPlan}>{t('placement.read.again')}</button></p>
+    {/if}
     {#if kind === 'move'}
       <h4 class="step">{t('placement.from.title')}</h4>
       {#if broker === undefined}
@@ -399,6 +418,9 @@
             title={many ? c.name : t('placement.from.partitions')}
             name={c.name === topic ? 'action-parts' : `parts-${c.name}`}
           />
+        {/each}
+        {#each gone as g (g.name)}
+          <p class="note inactive" role="alert" data-testid="parts-gone">{tn('placement.parts.gone', g.missing.length, { list: g.missing.join(', '), topic: g.name })}</p>
         {/each}
         {#if !many}<TopicAdder {cluster} taken={picks.map((c) => c.name)} onadd={addTopic} bind:open={adding} bind:q={addQ} />{/if}
         {#if many}
@@ -445,9 +467,11 @@
       {/if}
     {:else if partly}
       <h4 class="step">{t('placement.undo.what')}</h4>
-      {#if !back}
+      {#if backView === 'failed'}
+        <p class="note inactive" role="alert" data-testid="undo-unread">{t('placement.undo.unread')} <button type="button" onclick={() => backTry++}>{t('placement.read.again')}</button></p>
+      {:else if !back}
         <p class="help muted loading">{t('common.loading')}</p>
-      {:else if !back.length}
+      {:else if backView === 'none'}
         <p class="note inactive" data-testid="undo-none">{t('placement.undo.none')}</p>
       {:else}
         <p class="q" data-testid="undo-count">{tn('parts.picked', returned, { total: num(ofJob) })}{ofJob > returned ? ` · ${tn('placement.undo.rest', ofJob - returned)}` : ''}</p>

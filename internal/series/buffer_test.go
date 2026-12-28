@@ -449,3 +449,47 @@ func TestBufferSweep(t *testing.T) {
 		t.Fatalf("old = %v %v", v, ok)
 	}
 }
+
+// EachSince gives the measures of the block in progress that Get gives, from the date asked, and where the block starts.
+func TestEachSinceGivesTheMeasuresOfTheBlockInProgress(t *testing.T) {
+	b := NewBuffer(15, 3600)
+	b.Add("k", 3600+15, 100)
+	b.Add("k", 3600+45, 90) // a fall
+	b.Add("k", 3600+60, 400)
+	var got [][2]int64
+	start, ok := b.EachSince("k", 3600+30, func(at, v int64) { got = append(got, [2]int64{at, v}) })
+	if !ok || start != 3600 || len(got) != 2 || got[0] != [2]int64{3645, 90} || got[1] != [2]int64{3660, 400} {
+		t.Errorf("EachSince = %v from %d (%v), want [{3645 90} {3660 400}] from 3600", got, start, ok)
+	}
+	if _, ok := b.EachSince("absent", 0, func(int64, int64) { t.Error("called") }); ok {
+		t.Error("a key without a block is said to have one")
+	}
+}
+
+func TestKeptBlocksAreReadableUntilTheirSliceIsForgotten(t *testing.T) {
+	b := NewBuffer(15, 3600)
+	b.Add("k", 100, 5)
+	b.Add("k", 3700, 6)
+	closed := b.Finished()
+	if len(b.Kept("k")) != 0 {
+		t.Fatal("nothing kept yet")
+	}
+	before := b.Bytes()
+	b.Keep(closed)
+	if got := b.Kept("k"); len(got) != 1 {
+		t.Fatalf("kept %d blocks, want 1", len(got))
+	} else if v, ok := got[0].At(90); !ok || v != 5 {
+		t.Fatalf("kept block at 90: %d %v", v, ok)
+	}
+	if b.Bytes() <= before {
+		t.Error("kept blocks do not count in Bytes")
+	}
+	b.Forget(3599)
+	if len(b.Kept("k")) != 1 {
+		t.Error("forgotten too early")
+	}
+	b.Forget(3600)
+	if len(b.Kept("k")) != 0 || b.Bytes() != before {
+		t.Error("still kept after Forget")
+	}
+}

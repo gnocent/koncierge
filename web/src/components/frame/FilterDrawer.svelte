@@ -1,11 +1,14 @@
 <script lang="ts">
-  import { menuOuvert } from '../../lib/menu';
   // The drawer of the filters, on the right: one block of toggles per group (a finite choice is never a drop-down list), « Tout effacer »,
   // and an optional free text field. Escape closes it and the focus goes back to the button that opened it (`retour`).
+  import { PANEL, onEscape } from '../../lib/keys';
   import { tick, type Snippet } from 'svelte';
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
+  import { num } from '../../lib/format';
+  import { DRAWN, drawnOptions } from '../../lib/filterOptions';
 
-  export type Groupe = { id: string; titre: string; options: { id: string; titre: string; desactive?: boolean }[] };
+  /** `n`: what the option holds, written at its right. */
+  export type Groupe = { id: string; titre: string; options: { id: string; titre: string; desactive?: boolean; n?: number }[] };
 
   let {
     groupes,
@@ -15,6 +18,7 @@
     onclose,
     testids,
     libre,
+    libreAilleurs = false,
     retour,
     children,
   }: {
@@ -28,6 +32,8 @@
     testids?: Record<string, string>;
     /** An optional free text field. */
     libre?: { titre: string; valeur: string; onchange: (valeur: string) => void; testid?: string };
+    /** The free text field stands on the line, not in the drawer (the compact line); « Tout effacer » still empties it. */
+    libreAilleurs?: boolean;
     /** The element that gets the focus back on closing. */
     retour?: HTMLElement | null;
     /** Further controls of the screen (a threshold on a scale of notches), after the blocks. */
@@ -35,6 +41,8 @@
   } = $props();
 
   let panel = $state<HTMLElement | null>(null);
+  /** What is typed to narrow a group too long to draw, by group. */
+  let queries = $state<Record<string, string>>({});
 
   const key = (g: Groupe, o: { id: string }) => `${g.id}:${o.id}`;
   function toggle(k: string) {
@@ -44,19 +52,19 @@
     onclose();
     void tick().then(() => retour?.focus());
   }
-  // On the window, so that Escape closes the drawer whatever holds the focus while it is open.
-  function keydown(e: KeyboardEvent) {
-    if (ouvert && e.key === 'Escape' && !menuOuvert()) {
-      e.stopPropagation();
+  // Heard from the window, so that Escape closes the drawer whatever holds the focus while it is open.
+  $effect(() =>
+    onEscape(PANEL, () => {
+      if (!ouvert) return false;
       close();
-    }
-  }
+      return true;
+    }),
+  );
   $effect(() => {
     if (ouvert) void tick().then(() => panel?.querySelector<HTMLElement>('button, input')?.focus());
   });
 </script>
 
-<svelte:window onkeydown={keydown} />
 
 {#if ouvert}
   <div class="tiroir" role="dialog" aria-label={t('frame.filter.drawer')} tabindex="-1" bind:this={panel} data-testid="filter-drawer">
@@ -65,23 +73,28 @@
       <button type="button" class="discret" onclick={close} data-testid="filter-drawer-close">{t('frame.filter.close')}</button>
     </div>
     {#each groupes as g (g.id)}
+      {@const cut = drawnOptions(g.options, (o) => actifs.includes(key(g, o)), queries[g.id])}
       <div class="groupe" role="group" aria-label={g.titre}>
         <span class="titre">{g.titre}</span>
+        {#if g.options.length > DRAWN}
+          <input type="text" aria-label={t('frame.filter.search', { group: g.titre })} placeholder={t('frame.filter.search', { group: g.titre })} bind:value={queries[g.id]} data-testid="filter-search-{g.id}" />
+        {/if}
         <div class="blocs">
-          {#each g.options as o (o.id)}
+          {#each cut.drawn as o (o.id)}
             <button
               type="button"
               class="bloc"
               aria-pressed={actifs.includes(key(g, o))}
               disabled={o.desactive}
               onclick={() => toggle(key(g, o))}
-              data-testid={testids?.[key(g, o)]}>{o.titre}</button>
+              data-testid={testids?.[key(g, o)]}>{o.n === undefined ? o.titre : t('frame.filter.option', { name: o.titre, n: num(o.n) })}</button>
           {/each}
         </div>
+        {#if cut.more}<span class="titre" data-testid="filter-more-{g.id}">{tn('frame.filter.more', cut.more)}</span>{/if}
       </div>
     {/each}
     {@render children?.()}
-    {#if libre}
+    {#if libre && !libreAilleurs}
       <label class="groupe">
         <span class="titre">{libre.titre}</span>
         <input type="text" value={libre.valeur} oninput={(e) => libre.onchange(e.currentTarget.value)} data-testid={libre.testid} />

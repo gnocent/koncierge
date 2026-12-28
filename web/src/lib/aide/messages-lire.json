@@ -1,0 +1,77 @@
+{
+  "id": "messages-lire",
+  "ecran": "messages",
+  "quand": {
+    "absent": "mode"
+  },
+  "essai": "/c/demo/messages?topic=orders",
+  "zones": [
+    {
+      "ancre": "phrase",
+      "fr": {
+        "titre": "La phrase de lecture",
+        "quoi": "Combien de messages, de quel topic, sur quelles partitions, à quelle condition.",
+        "regarder": "Chaque morceau se clique pour le changer."
+      },
+      "en": {
+        "titre": "The reading sentence",
+        "quoi": "How many messages, of which topic, on which partitions, on what condition.",
+        "regarder": "Each part can be clicked to change it."
+      }
+    },
+    {
+      "ancre": "lire",
+      "fr": {
+        "titre": "Avant de lire",
+        "quoi": "Ce que la lecture coûtera, en octets et en secondes.",
+        "regarder": "Elle ne déplace aucun consumer group.",
+        "ensuite": "Cliquez « Lire »."
+      },
+      "en": {
+        "titre": "Before reading",
+        "quoi": "What the reading will cost, in bytes and in seconds.",
+        "regarder": "It moves no consumer group.",
+        "ensuite": "Click “Read”."
+      }
+    },
+    {
+      "ancre": "quand",
+      "fr": {
+        "titre": "Quand lire",
+        "quoi": "Ce qui a été produit, heure par heure.",
+        "regarder": "Un clic sur la courbe choisit la date."
+      },
+      "en": {
+        "titre": "When to read",
+        "quoi": "What was produced, hour by hour.",
+        "regarder": "A click on the curve chooses the date."
+      }
+    },
+    {
+      "ancre": "partitions",
+      "fr": {
+        "titre": "Les partitions",
+        "quoi": "Rangées par le rack du broker qui les mène.",
+        "regarder": "Utile si un seul broker ou un seul rack pose problème."
+      },
+      "en": {
+        "titre": "The partitions",
+        "quoi": "Sorted by the rack of the broker that leads them.",
+        "regarder": "Useful when a single broker or rack is in trouble."
+      }
+    },
+    {
+      "ancre": "lecteurs",
+      "fr": {
+        "titre": "Qui le lit",
+        "quoi": "Les consumer groups de ce topic, et ce qu’il leur reste à lire.",
+        "regarder": "Un grand nombre : il est peut-être en retard."
+      },
+      "en": {
+        "titre": "Who reads it",
+        "quoi": "The consumer groups of this topic, and what they have left to read.",
+        "regarder": "A large number: it may be late."
+      }
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"net/http"
+	"slices"
 
 	"koncierge/internal/api"
 	"koncierge/internal/diag"
@@ -26,5 +27,22 @@ func (h *handlers) configGaps(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	api.WriteJSON(w, http.StatusOK, configGapsAnswer{At: v.At, Live: v.Live, ConfigPeers: diag.ComparePeers(v.Topology.Brokers, v.Topology.At)})
+	brokers := v.Topology.Brokers
+	var peers diag.ConfigPeers
+	if v.Live {
+		peers = diag.ComparePeers(brokers, v.Topology.At)
+	} else {
+		brokers = c.coll.FillDefaults(r.Context(), brokers, v.At)
+		peers = diag.ComparePastPeers(brokers, v.Topology.At)
+	}
+	// the history is read only when a gap can be waiting for a restart
+	if slices.ContainsFunc(peers.Gaps, func(g diag.ConfigGap) bool { return !g.Tie && g.Hot != nil && !*g.Hot }) {
+		rows, started, err := c.configPast(r.Context(), v.At)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		diag.MarkWaits(&peers, brokers, rows, started)
+	}
+	api.WriteJSON(w, http.StatusOK, configGapsAnswer{At: v.At, Live: v.Live, ConfigPeers: peers})
 }

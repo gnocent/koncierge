@@ -137,13 +137,8 @@ func compareBool(a, b bool) int {
 func walkTopics(in Input, f *Frame) (brokers []Broker, topics []Topic, partitions []Partition) {
 	topo, snap := in.Snapshot.Topology, &in.Snapshot
 	// What the replicas hold, as the API sums them: by topic and by partition.
-	topicBytes := make(map[string]int64, len(topo.Topics))
-	partBytes := make(map[source.PartitionRef]int64, len(topo.ReplicaSizes)/2+1)
-	for i := range topo.ReplicaSizes {
-		rs := &topo.ReplicaSizes[i]
-		topicBytes[rs.Topic] += rs.Size
-		partBytes[source.PartitionRef{Topic: rs.Topic, Partition: rs.Partition}] += rs.Size
-	}
+	topicSizes := diag.TopicSizes(topo)
+	partBytes := diag.AllPartitionSizes(topo)
 
 	brokers = make([]Broker, 0, len(topo.Brokers))
 	index := make(map[int32]int, len(topo.Brokers))
@@ -177,7 +172,11 @@ func walkTopics(in Input, f *Frame) (brokers []Broker, topics []Topic, partition
 	partitions = make([]Partition, 0, count)
 	for i := range topo.Topics {
 		tp := &topo.Topics[i]
-		t := Topic{Name: tp.Name, Partitions: len(tp.Partitions), Bytes: topicBytes[tp.Name], Rate: Unknown}
+		t := Topic{Name: tp.Name, Partitions: len(tp.Partitions), Bytes: Unknown, Rate: Unknown}
+		// A size with a replica missing is a floor, which nothing here can say: it is left out, as from the curves.
+		if z, ok := topicSizes[tp.Name]; ok && z.State != diag.SizeMissing {
+			t.Bytes = z.Bytes
+		}
 		var ends, starts map[int32]int64
 		if o := snap.Offsets; o != nil {
 			ends, starts = o.End[tp.Name], o.Start[tp.Name]
@@ -193,7 +192,7 @@ func walkTopics(in Input, f *Frame) (brokers []Broker, topics []Topic, partition
 					b.Leaders++
 				}
 			}
-			if p.Leader >= 0 && len(p.ISR) < len(p.Replicas) {
+			if p.Leader >= 0 && p.UnderReplicated() {
 				t.UnderReplicated++
 			}
 			part := Partition{Topic: tp.Name, ID: p.ID, Leader: p.Leader, Replicas: p.Replicas, ISR: p.ISR,
@@ -242,11 +241,10 @@ func walkTopics(in Input, f *Frame) (brokers []Broker, topics []Topic, partition
 			}
 		}
 	}
-	for _, d := range topo.LogDirs {
-		// Total is -1 when the broker does not say; so is Usable.
-		if i, ok := index[d.Broker]; ok && d.Total >= 0 && d.Usable >= 0 {
-			brokers[i].DiskTotal = max(brokers[i].DiskTotal, 0) + d.Total
-			brokers[i].DiskUsed = max(brokers[i].DiskUsed, 0) + d.Total - d.Usable
+	for i := range brokers {
+		// A broker with a directory that is not read has no figure: a sum of the others would be taken for a disk that empties.
+		if used, total, whole := topo.DiskBytes(brokers[i].ID); whole {
+			brokers[i].DiskUsed, brokers[i].DiskTotal = used, total
 		}
 	}
 	slices.SortFunc(brokers, func(a, b Broker) int { return cmp.Compare(a.ID, b.ID) })

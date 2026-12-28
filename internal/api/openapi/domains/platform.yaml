@@ -239,6 +239,40 @@ paths:
           $ref: "#/components/responses/Error"
         "502":
           $ref: "#/components/responses/Error"
+  /api/v1/assistant/speech:
+    post:
+      summary: Turn a sentence into sound, with the voice of the server
+      description: >-
+        When `assistant.speech.url` is set. The panel sends one sentence (600
+        characters at most) and the server asks the text-to-speech endpoint
+        for an mp3, which comes back as is (2 MiB at most). The last sounds are
+        kept in memory (32 MiB at most), never the text; the journal keeps the
+        length and the duration, never the text.
+      tags: [assistant]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 600}
+                lang: {type: string, enum: [fr, en]}
+      responses:
+        "200":
+          description: The sound.
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
   /api/v1/assistant/chat:
     post:
       summary: Ask the assistant of the chat panel
@@ -309,6 +343,25 @@ paths:
                   navigate:
                     type: string
                     description: The screen the answer opens, when the model opened one (open_screen).
+                  guide:
+                    type: object
+                    description: >-
+                      The explanation of the screen opened that the panel unrolls zone by zone, when the model opened it with
+                      steps (open_screen after explain_screen). It is the one of the last screen opened: a later open_screen
+                      without steps leaves none.
+                    required: [explanation, steps]
+                    properties:
+                      explanation: {type: string, description: The id of the explanation of the screen (web/src/lib/aide).}
+                      steps:
+                        type: array
+                        description: One to six, in the order to show.
+                        items:
+                          type: object
+                          required: [zone]
+                          properties:
+                            zone: {type: string, description: The zone, as the explanation names it.}
+                            object: {type: string, description: The whole name of the object of the zone to show; the whole zone when absent from the screen.}
+                            say: {type: string, description: One sentence, 240 characters at most; the text of the explanation when absent.}
                   steps:
                     type: array
                     items:
@@ -345,7 +398,7 @@ paths:
                           type: string
                           description: >-
                             What is drawn: a measure of the history tool (group_lag, group_topic_lag, group_delay,
-                            group_read, topic_size, topic_rate, broker_disk, broker_leaders, broker_out_of_isr, broker_in, broker_out, broker_replicated), activity_topics,
+                            group_read, topic_size, topic_rate, broker_disk, broker_leaders, broker_out_of_isr, broker_in, broker_out, broker_replicated, broker_served), activity_topics,
                             activity_groups, topics_size, topics_partitions, brokers_leaders, brokers_replicas,
                             brokers_disk; lag_by_topic (a flow of the lag of a group by topic) and leaders_by_topic
                             (a flow of the leaders of a broker by topic).
@@ -904,6 +957,26 @@ paths:
           schema:
             type: integer
             format: int64
+        - name: habits
+          in: query
+          description: >-
+            With `1` and `from`, each entry says in `off` whether it lies outside the usual hours of its actor: the hours of the
+            day served on 3 distinct days of the 90 full days before the period, one hour wider on each side, working days and
+            week-ends apart, drawn from the entries that the caller may read.
+          schema:
+            type: boolean
+        - name: tz
+          in: query
+          description: Offset of the viewer in minutes, east of UTC, for `habits`.
+          schema:
+            type: integer
+            minimum: -840
+            maximum: 840
+            default: 0
+        - name: zone
+          in: query
+          description: "Zone of the viewer, a name of the IANA base: each date takes its own offset, and `tz` is not used. Absent: `tz` for every date."
+          schema: {type: string}
       responses:
         "200":
           description: The entries, with their `nature` and `family`.
@@ -988,6 +1061,26 @@ paths:
           schema:
             type: integer
             format: int64
+        - name: habits
+          in: query
+          description: >-
+            With `1` and `from`, each entry says in `off` whether it lies outside the usual hours of its actor: the hours of the
+            day served on 3 distinct days of the 90 full days before the period, one hour wider on each side, working days and
+            week-ends apart, drawn from the entries that the caller may read.
+          schema:
+            type: boolean
+        - name: tz
+          in: query
+          description: Offset of the viewer in minutes, east of UTC, for `habits`.
+          schema:
+            type: integer
+            minimum: -840
+            maximum: 840
+            default: 0
+        - name: zone
+          in: query
+          description: "Zone of the viewer, a name of the IANA base: each date takes its own offset, and `tz` is not used. Absent: `tz` for every date."
+          schema: {type: string}
       responses:
         "200":
           description: The entries, with their `nature` and `family`.
@@ -1000,6 +1093,199 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/audit/around:
+    get:
+      summary: What happened around the gestures of the audit, over every cluster
+      description: >-
+        The events, alerts and operations of the clusters where the caller has a role, in the shapes of
+        `/clusters/{id}/chronicle/lanes`, each with its `cluster`. A cluster not read within 1 s is named in `away`; it is
+        read on and kept a minute for the next call. `gaps` are the times when none of the clusters read was collected.
+        With `entry`, `links` ties that gesture to the events that it made (`established`; they are in `events.told`, with
+        their `id`) and to the first alert opened on its object within the hour (`time`). A reader may follow its own
+        gestures only; a gesture out of reach has no link.
+      parameters:
+        - {name: from, in: query, description: "Start of the period; 24 hours before `to` by default, 30 days at the most.", schema: {type: string}}
+        - {name: to, in: query, description: "End of the period; now by default.", schema: {type: string}}
+        - {name: cols, in: query, description: Columns of the period., schema: {type: integer, minimum: 60, maximum: 240}}
+        - {name: entry, in: query, description: Entry of the journal to follow., schema: {type: integer, format: int64}}
+        - {name: mine, in: query, description: The entry is one of the caller's own gestures., schema: {type: boolean}}
+      responses:
+        "200":
+          description: The three lanes.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuditAround"}
+  /api/v1/audit/gestures:
+    get:
+      summary: The gestures of a period over every cluster
+      description: >-
+        The entries of the journal that the caller may read, lined up by who did them (`by=actor`), by what they were done to
+        (`by=object`) or by cluster (`by=cluster`, key `""` for what bears on none). By actor, what no account made (anonymous
+        refusals, names typed at the login that are those of no account) is one row of kind `nobody`, the typed name staying on
+        each item. Rows with refusals first, then the most numerous. For the operators, and for a super administrator who asks for
+        one platform access. The changes seen by the collection are not read. `partial` says that a bound cut the reading.
+      tags: [platform]
+      security:
+        - session: []
+      parameters:
+        - name: from
+          in: query
+          description: "Start of the period, epoch ms (24 h before `to` when absent; 30 days at the most, a longer one is cut)."
+          schema: {type: integer, format: int64}
+        - name: to
+          in: query
+          description: "End of the period, epoch ms, included (now when absent)."
+          schema: {type: integer, format: int64}
+        - name: by
+          in: query
+          description: Axis of the rows.
+          schema: {type: string, enum: [actor, object, cluster], default: actor}
+        - name: rows
+          in: query
+          description: Rows at most; what is beyond is in `rest`.
+          schema: {type: integer, minimum: 1, maximum: 40, default: 12}
+        - name: cols
+          in: query
+          description: Columns of the period at most.
+          schema: {type: integer, minimum: 60, maximum: 240, default: 240}
+        - name: focus_from
+          in: query
+          description: "Start of a frame cut in columns of its own, given with `focus_to`."
+          schema: {type: string, format: date-time}
+        - name: focus_to
+          in: query
+          description: "End of the frame, excluded."
+          schema: {type: string, format: date-time}
+        - name: tz
+          in: query
+          description: "Offset of the viewer in minutes, east of UTC: the usual hours are those of the viewer."
+          schema: {type: integer, minimum: -840, maximum: 840, default: 0}
+        - name: zone
+          in: query
+          description: "Zone of the viewer, a name of the IANA base: each date takes its own offset, and `tz` is not used. Absent: `tz` for every date."
+          schema: {type: string}
+        - name: cluster
+          in: query
+          description: Clusters kept, repeated.
+          schema: {type: array, items: {type: string}}
+        - name: show
+          in: query
+          description: "Nature kept, as on the journal."
+          schema: {type: string, enum: [all, actions, reads, changes, denied]}
+        - name: kind
+          in: query
+          description: "Families kept, repeated."
+          schema: {type: array, items: {type: string}}
+        - name: actor
+          in: query
+          description: One author.
+          schema: {type: string}
+        - name: object
+          in: query
+          description: One object.
+          schema: {type: string}
+        - name: q
+          in: query
+          description: A text of the entry.
+          schema: {type: string}
+        - name: platform
+          in: query
+          description: "One platform access, as on the journal."
+          schema: {type: string}
+      responses:
+        "200":
+          description: The rows.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuditGestures"}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/audit/gestures/mine:
+    get:
+      summary: My own gestures of a period
+      description: The same rows over the entries of the caller and those that name them as the requester, as `/audit/mine`.
+      tags: [platform]
+      security:
+        - session: []
+      parameters:
+        - name: from
+          in: query
+          description: "Start of the period, epoch ms (24 h before `to` when absent; 30 days at the most, a longer one is cut)."
+          schema: {type: integer, format: int64}
+        - name: to
+          in: query
+          description: "End of the period, epoch ms, included (now when absent)."
+          schema: {type: integer, format: int64}
+        - name: by
+          in: query
+          description: Axis of the rows.
+          schema: {type: string, enum: [actor, object, cluster], default: actor}
+        - name: rows
+          in: query
+          description: Rows at most; what is beyond is in `rest`.
+          schema: {type: integer, minimum: 1, maximum: 40, default: 12}
+        - name: cols
+          in: query
+          description: Columns of the period at most.
+          schema: {type: integer, minimum: 60, maximum: 240, default: 240}
+        - name: focus_from
+          in: query
+          description: "Start of a frame cut in columns of its own, given with `focus_to`."
+          schema: {type: string, format: date-time}
+        - name: focus_to
+          in: query
+          description: "End of the frame, excluded."
+          schema: {type: string, format: date-time}
+        - name: tz
+          in: query
+          description: "Offset of the viewer in minutes, east of UTC: the usual hours are those of the viewer."
+          schema: {type: integer, minimum: -840, maximum: 840, default: 0}
+        - name: zone
+          in: query
+          description: "Zone of the viewer, a name of the IANA base: each date takes its own offset, and `tz` is not used. Absent: `tz` for every date."
+          schema: {type: string}
+        - name: cluster
+          in: query
+          description: Clusters kept, repeated.
+          schema: {type: array, items: {type: string}}
+        - name: show
+          in: query
+          description: "Nature kept, as on the journal."
+          schema: {type: string, enum: [all, actions, reads, changes, denied]}
+        - name: kind
+          in: query
+          description: "Families kept, repeated."
+          schema: {type: array, items: {type: string}}
+        - name: object
+          in: query
+          description: One object.
+          schema: {type: string}
+        - name: q
+          in: query
+          description: A text of the entry.
+          schema: {type: string}
+        - name: via
+          in: query
+          description: Way in of the entries.
+          schema: {type: string, enum: [ui, assistant, platform]}
+      responses:
+        "200":
+          description: The rows.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuditGestures"}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
   /api/v1/audit/summary:
     get:
@@ -1143,7 +1429,7 @@ paths:
     get:
       summary: Rights of Koncierge
       description: >-
-        What the account of Koncierge may do on each cluster where the caller has a role, function by function (the 32 things Koncierge
+        What the account of Koncierge may do on each cluster where the caller has a role, function by function (the 36 things Koncierge
         does, in the order of the screens): each is `complete`, `degraded` (a right is missing, or held for some of the objects seen),
         `closed` (every right is missing), `unknown` (a right cannot be established; none is missing), `off` (a service that the
         cluster does not use) or `shut` (a gesture that the configuration of the cluster closed on purpose: counted apart, never a
@@ -1152,7 +1438,9 @@ paths:
         once an hour and when a super administrator rechecks) and from the refusals that the collection met. A right that Koncierge
         cannot establish (a simulated cluster, a broker that reports nothing, a group outside the sample of 200, a topic that is not
         described) is `unknown`, never `missing`. Nothing is tried and no ACL is read. Read from memory, with no call to a cluster.
-        No secret and no connection identifier. The lines of `kafka-acls.sh` to copy name the account of Koncierge by a placeholder.
+        No secret and no connection identifier, except for the session of a super administrator (never a call of a tool, never the
+        diagnostic bundle): the account of Koncierge (`account`), whether it is in `super.users` (`super_user`), and that account,
+        quoted for a shell, in the lines of `kafka-acls.sh` to copy. Anyone else gets a placeholder in those lines.
       tags: [koncierge]
       responses:
         "200":
@@ -1235,8 +1523,297 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/audit/gestures/{entry}:
+    get:
+      summary: One gesture of the audit and what it did
+      description: >-
+        One entry as `GET /audit` gives it to the caller (`mine=1`: as `/audit/mine` does). On a cluster, the answer of
+        `/clusters/{id}/chronicle/gestures/{entry}`; on none, what the entry itself keeps. An entry out of the caller's reach
+        is answered as an unknown one. Without `mine`, for the operators, and for a super administrator who asks for one
+        platform access.
+      tags: [platform]
+      security:
+        - session: []
+      parameters:
+        - name: entry
+          in: path
+          required: true
+          description: Number of the entry of the journal.
+          schema: {type: integer, format: int64}
+        - name: mine
+          in: query
+          description: An entry of the caller's own.
+          schema: {type: boolean, default: false}
+        - name: platform
+          in: query
+          description: "One platform access, as on the journal."
+          schema: {type: string}
+      responses:
+        "200":
+          description: The gesture.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GestureDetail"}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
 components:
   schemas:
+    GestureDetail:
+      type: object
+      required: [entry, result]
+      properties:
+        entry:
+          type: object
+          description: "The entry: `id`, `ts` (epoch ms), `actor`, `action`, `target` without the cluster, `cluster` (audit of every cluster only), `nature`, `failed`, `leaders` (`balance` or `away`: which election of leaders; absent: the preferred ones, or another action)."
+        result: {type: string, enum: [done, partial, failed, denied, unknown], description: "`unknown`: the answer was lost, it may have been applied."}
+        change:
+          type: object
+          description: "Absent: before and after are not kept for this action, or not known yet."
+          properties:
+            of: {type: string, enum: [leaders, partitions, config, offsets, replicas, rights], description: "`rights`: roles of an account, or a new access or token."}
+            columns:
+              type: array
+              description: Twelve at most, those that changed first.
+              items:
+                type: object
+                required: [name, before, after, hit]
+                properties:
+                  name: {type: string}
+                  before: {type: string, nullable: true, description: "null: none, or not known."}
+                  after: {type: string, nullable: true, description: "null: none, or not known."}
+                  hit: {type: boolean, description: It changed.}
+            rest: {type: integer, description: Columns not told.}
+        effects:
+          type: array
+          description: "Empty: read, nothing. Absent: see `effects_why`; without it, the capture that follows the gesture has not come."
+          items:
+            type: object
+            properties:
+              ts: {type: integer, format: int64, description: Epoch ms.}
+              type: {type: string}
+              severity: {type: string}
+              subject: {type: string}
+        effects_why: {type: string, enum: [not_followed, cut], description: "Why `effects` is absent for good: `not_followed`, no event is tied to this kind of gesture; `cut`, the search stopped before it found any."}
+        effects_total: {type: integer, description: Present when `effects` is cut at 200.}
+        partial: {type: boolean, description: "True when more events answered than one search reads (5,000): `effects` misses some. Absent otherwise."}
+        closed:
+          type: array
+          description: For a gesture on the leaders only, the alerts `leaders_not_preferred` and `leadership_away` on the brokers it concerns, closed between the gesture and a capture after its end. Absent when none.
+          items:
+            type: object
+            properties:
+              id: {type: integer, format: int64}
+              alert: {type: string}
+              kind: {type: string}
+              from: {type: integer, format: int64, description: Epoch ms.}
+              to: {type: integer, format: int64, description: Epoch ms.}
+        away: {type: array, items: {type: integer}, description: Brokers an election of leaders takes them from. Absent for any other gesture.}
+    AuditAround:
+      type: object
+      required: [from, to, step_ms, events, alerts, operations, gaps, away, links]
+      properties:
+        from: {type: integer, format: int64, description: Epoch ms.}
+        to: {type: integer, format: int64, description: "Epoch ms, excluded."}
+        step_ms: {type: integer, format: int64, description: "Width of a column, ms."}
+        events:
+          type: object
+          properties:
+            total: {type: integer}
+            severities: {type: object, additionalProperties: {type: integer}}
+            kinds:
+              type: array
+              description: "`cells` are `[start ms, n, expected, warn, severe]`, summed over the clusters."
+              items: {type: object, properties: {kind: {type: string}, total: {type: [integer, "null"], description: "Null: not kept."}, cells: {type: array, items: {type: array, items: {type: integer, format: int64}}}}}
+            told:
+              type: array
+              description: What stands out, 6 at the most; the linked events first, with their `id`.
+              items: {type: object, properties: {ts: {type: integer, format: int64, description: Epoch ms.}, type: {type: string}, level: {type: string}, subject: {type: string}, count: {type: integer}, cluster: {type: string}, id: {type: string}}}
+        alerts: {type: array, description: "The alerts of the lanes of a cluster, with `cluster`, oldest first.", items: {type: object}}
+        operations: {type: array, description: "The operations of the lanes of a cluster, with `cluster`, oldest first.", items: {type: object}}
+        gaps: {type: array, items: {type: object, properties: {from: {type: integer, format: int64}, to: {type: integer, format: int64}, ongoing: {type: boolean}}}}
+        away: {type: array, description: Clusters not read in time or not started., items: {type: string}}
+        links:
+          type: array
+          items:
+            type: object
+            properties:
+              to: {type: string, enum: [event, alert]}
+              id: {description: "The `id` of the told event (string) or of the alert (integer)."}
+              link: {type: string, enum: [established, time]}
+        partial: {type: boolean}
+    AuditGestures:
+      type: object
+      required: [from, to, step_ms, total, natures, people, rows, scope, own_logins, logins, rights, known_days, off]
+      properties:
+        from: {type: integer, format: int64, description: Epoch ms.}
+        to: {type: integer, format: int64, description: "Epoch ms, excluded."}
+        step_ms: {type: integer, format: int64, description: "Width of a column, ms."}
+        focus:
+          type: object
+          description: The frame. Absent without one.
+          properties:
+            from: {type: integer, format: int64, description: Epoch ms.}
+            to: {type: integer, format: int64, description: "Epoch ms, excluded."}
+            step_ms: {type: integer, format: int64, description: ms.}
+        total: {type: integer, description: Entries of the period.}
+        natures: {type: object, additionalProperties: {type: integer}, description: "`gesture`, `read`, `denied`, `failed` and `change`; each entry in one. `change` is absent over every cluster and in the actions of the caller, where the changes are not read."}
+        people: {type: integer, description: "Authors, what no account made aside."}
+        rows:
+          type: array
+          items:
+            type: object
+            required: [key, total, denied, failed, cells, items]
+            properties:
+              key: {type: string, description: "Actor, object line or cluster; empty for the row of no account and for what bears on no cluster."}
+              kind: {type: string, enum: [person, program, nobody], description: "By actor only."}
+              total: {type: integer}
+              denied: {type: integer}
+              failed: {type: integer}
+              usual:
+                type: array
+                description: "Usual hours of the account over the period, `[from ms, to ms]`. By actor, or by object when one account only acted. Absent: no habit known."
+                items: {type: array, items: {type: integer, format: int64}}
+              new: {type: boolean, description: "The account wrote nothing that the caller reads in the 90 days before."}
+              days: {type: integer, description: "Days of activity of the account out of the 90 before. Absent: not judged."}
+              cells: {type: array, description: "`[start ms, total, failed, denied]` by column, outside the frame.", items: {type: array, items: {type: integer, format: int64}}}
+              inner: {type: array, description: The same inside the frame., items: {type: array, items: {type: integer, format: int64}}}
+              items:
+                type: array
+                description: The entries of the row, oldest first; all of them when 14 at the most lie outside the frame, else those of the frame and the refusals, 40 at the most.
+                items:
+                  type: object
+                  required: [id, ts, actor, action, nature]
+                  properties:
+                    id: {type: integer, format: int64}
+                    ts: {type: integer, format: int64, description: Epoch ms.}
+                    actor: {type: string}
+                    action: {type: string}
+                    target: {type: string, description: Without the cluster.}
+                    cluster: {type: string, description: Absent for what bears on none.}
+                    leaders: {type: string, enum: [balance, away], description: "Which election of leaders the entry was: `balance` (it reordered first) or `away` (a removal from brokers). Absent: the preferred ones, or another action."}
+                    nature: {type: string}
+                    failed: {type: boolean}
+                    off: {type: boolean, description: "Outside the usual hours of the account. Absent: not judged; refusals never are."}
+                    rescue: {type: boolean, description: "A connection by the rescue account, whose own line is folded into it."}
+        rest:
+          type: object
+          description: The rows beyond `rows`, summed. Absent when there is none.
+          properties:
+            rows: {type: integer}
+            total: {type: integer}
+            denied: {type: integer}
+            failed: {type: integer}
+            cells: {type: array, items: {type: array, items: {type: integer, format: int64}}}
+            inner: {type: array, items: {type: array, items: {type: integer, format: int64}}}
+        partial: {type: boolean}
+        moment:
+          type: object
+          description: >-
+            The newest unusual moment of the entries read: somebody gets in (after three refused connections within 15 minutes,
+            or with an account never served), a right is given within the hour, and whoever got it acts outside its usual hours
+            within the day. With `scope` = `clusters`, only the first gesture of a new account makes one. Absent: nothing
+            unusual; never given by `/mine` nor for one platform access.
+          required: [from, to, actor, new, refused, links, others]
+          properties:
+            from: {type: integer, format: int64, description: Epoch ms.}
+            to: {type: integer, format: int64, description: Epoch ms.}
+            actor: {type: string, description: Who got in.}
+            new: {type: boolean, description: The account had written nothing in the 90 days before.}
+            refused: {type: integer, description: Refused connections counted before the entry; 0 when fewer than three.}
+            refused_from: {type: integer, format: int64, description: "Epoch ms of the first. Absent when `refused` is 0."}
+            entered:
+              type: object
+              description: The connection. Absent when the connections are not read.
+              properties:
+                entry: {type: integer, format: int64}
+                at: {type: integer, format: int64, description: Epoch ms.}
+                ip: {type: string, description: Absent when not kept.}
+                rescue: {type: boolean, description: By the rescue account.}
+            gives:
+              type: object
+              description: The right given. Absent when none followed.
+              properties:
+                entry: {type: integer, format: int64}
+                at: {type: integer, format: int64, description: Epoch ms.}
+                to: {type: string}
+                by: {type: string}
+                change:
+                  type: object
+                  description: The roles given, for an account.
+                  properties:
+                    role: {type: string}
+                    clusters: {type: object, additionalProperties: {type: string}}
+                    before:
+                      type: object
+                      description: The roles from before. Absent when not kept.
+                      properties:
+                        role: {type: string}
+                        clusters: {type: object, additionalProperties: {type: string}}
+            then:
+              type: object
+              description: The gesture that followed. Absent when none did.
+              properties:
+                entry: {type: integer, format: int64}
+                at: {type: integer, format: int64, description: Epoch ms.}
+                actor: {type: string}
+                action: {type: string}
+                target: {type: string, description: With its cluster.}
+                cluster: {type: string, description: Absent for what bears on none.}
+            links:
+              type: array
+              description: "`established` when the journal says that one step made the next possible, `time` when it only followed."
+              items:
+                type: object
+                properties:
+                  from: {type: string, enum: [entered, gives]}
+                  to: {type: string, enum: [gives, then]}
+                  link: {type: string, enum: [established, time]}
+            others: {type: integer, description: The other unusual moments of the period.}
+        scope:
+          type: string
+          enum: [all, part, clusters]
+          description: "`all`: an operator by default; `part`: by default, but only a reader of some cluster; `clusters`: operator of some clusters, what bears on no cluster is not read."
+        own_logins: {type: integer, description: "Connections of the caller: when `total` holds nothing else, nothing was done."}
+        logins:
+          type: [object, "null"]
+          description: Connections that succeeded. Null when they are not read (`clusters`, a chosen `cluster`, one platform access).
+          properties:
+            total: {type: integer}
+            people: {type: integer}
+        rights:
+          type: [object, "null"]
+          description: "Rights given in Koncierge: a change of role counts only when it raised one, told by what was before. Null when they are not read."
+          properties:
+            total: {type: integer}
+            entries:
+              type: array
+              description: The newest, 40 at the most.
+              items:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: integer, format: int64}
+                  to: {type: string, description: Who or what got the right.}
+        habits:
+          type: string
+          enum: [computing]
+          description: >-
+            The usual hours are still being prepared: `off`, `usual` and `moment` are not told yet. Absent once they are
+            ready.
+        known_days: {type: integer, description: "Days of journal before the period that the caller reads, 90 at the most. Below 14 nobody is judged."}
+        off:
+          type: [object, "null"]
+          description: Entries outside the usual hours, refusals aside. Null when nobody can be judged.
+          properties:
+            entries: {type: integer}
+            people: {type: integer}
+            judged: {type: integer, description: "Accounts whose hours could be judged; the others of `people` are told neither way."}
     Health:
       type: object
       required: [status, version, uptime]
@@ -1321,6 +1898,10 @@ components:
           type: integer
           format: int64
           description: End of the session, in milliseconds since the epoch; absent without a session.
+        built_ms:
+          type: integer
+          format: int64
+          description: Date of the version (the commit it was built from), in milliseconds since the epoch; absent without a session, or when the binary does not say.
         assistant:
           type: object
           description: Absent when the assistant is off, and for a caller without a session.
@@ -1332,6 +1913,12 @@ components:
             mcp:
               type: boolean
               description: The MCP server is on, with the personal tokens.
+            dictation:
+              type: boolean
+              description: The microphone is offered (a transcription endpoint is configured).
+            speech:
+              type: boolean
+              description: The server has a voice for the read-aloud (a speech endpoint is configured).
             models:
               type: array
               description: The models the person may choose in the panel, the default first.
@@ -1423,6 +2010,9 @@ components:
         theme:
           type: string
           enum: [light, dark, auto]
+        tour_seen:
+          type: boolean
+          description: The guided tour was offered to the account. Once true it stays true; a PUT that omits it keeps it. The language and the theme left out of a PUT are kept too.
     PasswordChange:
       type: object
       required: [old, new]
@@ -1465,6 +2055,18 @@ components:
             `scanned_to` (epoch milliseconds, the oldest entry read). For the element `scan.missing` (a page that asked for the
             changes, never written in the base): `clusters`, those whose history could not be read, so that their changes are
             missing from the page.
+        habits:
+          type: string
+          enum: [computing]
+          description: >-
+            Set on the gestures of a list asked with `habits=1` while the usual hours are being prepared: `off` is then
+            absent because nothing is known yet. Ask again later.
+        off:
+          type: boolean
+          description: >-
+            Whether the entry lies outside the usual hours of its actor (see `habits`). Absent when it was not asked or nobody
+            is judged: a refusal, an account with fewer than 5 days of activity, the actors of Koncierge itself, fewer than 14
+            days of journal, the entries of one platform access, and in "My actions" the entries of another person.
         nature:
           type: string
           enum: [gesture, read, denied, change]
@@ -1597,6 +2199,14 @@ components:
           type: integer
           format: int64
           description: The wait in force when the collection slowed down by itself.
+        warn_after_ms:
+          type: integer
+          format: int64
+          description: Age from which the source is late (milliseconds); absent for a source without a rhythm.
+        bad_after_ms:
+          type: integer
+          format: int64
+          description: Age from which the source is lost (milliseconds); absent for a source without a rhythm.
         failures:
           type: integer
           format: int64
@@ -1682,15 +2292,49 @@ components:
         meta_bytes:
           type: integer
           format: int64
+          description: Size of meta.db; absent when `scope` is `yours`, or when it cannot be measured.
         per_day_bytes:
           type: integer
           format: int64
         growth_7d_bytes:
           type: integer
           format: int64
+        projection:
+          type: string
+          enum: [days, empty, early, never]
+          description: >-
+            What can be said of the day the volume is full, the purge of the old weeks counted: `days` (see
+            `projection_days`), `empty` (no cluster has written anything), `early` (a cluster that writes has under a day of
+            history), `never` (the history settles below the free room). Judged over the whole volume. Absent when the
+            volume cannot be measured.
         projection_days:
           type: number
-          description: Days the free room lasts at the pace of the history; -1 when not known.
+          description: Days before the volume is full, what Koncierge writes alone counted; -1 unless `projection` is `days`.
+        projection_at_most:
+          type: boolean
+          description: >-
+            `projection_days` is an upper bound, to be said "at most": a cluster that writes has under a day of history, or its
+            first capture cannot be read, so its pace is only a floor. Absent otherwise.
+        settles_bytes:
+          type: integer
+          format: int64
+          description: >-
+            Bytes the history of the clusters listed settles at once the purge runs (not the marks, nor meta.db). Absent when
+            nothing is written or it is too early to say.
+        own_bytes:
+          type: integer
+          format: int64
+          description: Bytes kept for the clusters listed (history and marks), plus meta.db when `scope` is `all`.
+        scope:
+          type: string
+          enum: [all, yours]
+          description: >-
+            What the sums cover: `all` for a caller with a role by default and on every cluster, `yours` otherwise (the
+            clusters where the caller has a role; nothing says whether others exist).
+        volume_level:
+          allOf:
+            - $ref: "#/components/schemas/KonciergeLevel"
+          description: The colour of the volume alone (use and days left), without the writes refused.
         level:
           $ref: "#/components/schemas/KonciergeLevel"
         reasons:
@@ -1713,6 +2357,22 @@ components:
               per_day_bytes:
                 type: integer
                 format: int64
+              weeks:
+                type: array
+                description: The week files of the history, absent when there is none.
+                items:
+                  type: object
+                  properties:
+                    key:
+                      type: string
+                      description: ISO week, for example 2026-W44.
+                    from_ms:
+                      type: integer
+                      format: int64
+                      description: Monday 00:00 UTC of the week (epoch milliseconds).
+                    bytes:
+                      type: integer
+                      format: int64
               store_error:
                 type: string
               disk_full:
@@ -1733,14 +2393,64 @@ components:
             $ref: "#/components/schemas/KonciergeClusterRights"
     KonciergeClusterRights:
       type: object
-      required: [id, name, actions, read_at, readable, groups_asked, groups_total, topics, counts, functions, missing, copy]
+      required: [id, name, actions, read_at, readable, groups_asked, groups_total, topics, counts, functions, missing, copy, rights]
       properties:
+        rights:
+          type: array
+          description: >-
+            Each distinct right once, with the functions that ask it: `missing` first, then `partial`, `unknown` and `granted`, and
+            within a state those that the most functions ask. A right asked only by gestures that are `shut` keeps its state and
+            has no line to copy.
+          items:
+            type: object
+            required: [operation, resource, state, functions]
+            properties:
+              operation:
+                type: string
+              resource:
+                type: string
+              name:
+                type: string
+                description: The name of an internal topic; absent for every object of that type.
+              state:
+                type: string
+                enum: [granted, missing, partial, unknown]
+              evidence:
+                type: string
+                enum: [authorized, refused]
+                description: How the state is known; absent when it is `unknown`.
+              have:
+                type: integer
+                description: For a right on a set of objects, how many of the objects seen hold it; absent when not counted or 0.
+              of:
+                type: integer
+                description: How many objects were seen; absent when not counted.
+              functions:
+                type: array
+                items:
+                  type: string
+                description: The ids of the functions that ask this right.
+              copy:
+                type: array
+                items:
+                  type: string
+                description: The `kafka-acls.sh` line that grants it; absent when the right is held or unknown.
         id:
           type: string
         name:
           type: string
         sim:
           type: boolean
+        account:
+          type: string
+          description: >-
+            The Kafka account of Koncierge. Only for the session of a super administrator; absent for anyone else, for a tool, and
+            when the configuration does not tell it.
+        super_user:
+          type: boolean
+          description: >-
+            Whether `account` is in `super.users`. Only for the session of a super administrator; absent for anyone else, and when
+            the account is not known or the brokers do not report `super.users` (not known is not no).
         actions:
           type: boolean
           description: The gestures are open on this cluster (its configuration).

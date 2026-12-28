@@ -35,6 +35,7 @@ func TestAdviseWaitISRAndItsETA(t *testing.T) {
 
 func TestAdviseGoNamesTheMachineOfTheSameRack(t *testing.T) {
 	f := newFake(1) // minimum of one: any machine is safe
+	f.spread()
 	f.rf = 3
 	defs := machines(f)
 	us := pending(defs)
@@ -62,6 +63,7 @@ func TestAdviseBlockedWhenALossMakesPartitionsOffline(t *testing.T) {
 // A topic whose minimum equals its factor goes under it with any loss: counted apart, it does not block.
 func TestAdviseStructuralTopicsDoNotBlock(t *testing.T) {
 	f := newFake(3) // minimum 3, factor 3
+	f.spread()
 	defs := machines(f)
 	a := Advise(adviseIn(f, defs, pending(defs), nil, 1000))
 	must(t, a.Kind == AdviceGo && len(a.Go) == 4, "%+v", a)
@@ -96,6 +98,7 @@ func TestAdviseOverAndStale(t *testing.T) {
 // The advice at 75,000 partitions: under a second (the plan's figure; a slow machine may exceed it without a regression).
 func TestAdviseAt75000Partitions(t *testing.T) {
 	f := newFake(1)
+	f.spread()
 	base := f.topics[0].Partitions
 	big := make([]source.Partition, 0, 75_000)
 	for i := range 75_000 {
@@ -111,4 +114,41 @@ func TestAdviseAt75000Partitions(t *testing.T) {
 	t.Logf("advice at 75000 partitions: %v", d)
 	must(t, a.Kind == AdviceGo, "%+v", a)
 	must(t, d < time.Second, "%v", d)
+}
+
+// A unit that takes the quorum under its majority is refused, and one whose touched topic has no minimum read is not known.
+func TestAdviseRefusesALostQuorumAndAnUnreadMinimum(t *testing.T) {
+	f := newFake(1) // no partition closes whatever the machine
+	f.spread()
+	defs := machines(f)
+	a := adviseIn(f, defs, pending(defs), nil, 1000)
+	a.In.Topology.Quorum = &source.Quorum{LeaderID: 1, Voters: []int32{1, 2, 3}}
+	got := Advise(a)
+	must(t, got.Candidates[0].Unit == "h1" && !got.Candidates[0].Safe && !slices.Contains(got.Go, "h1"), "h1 holds two voters of three: %+v", got)
+	must(t, got.Candidates[2].Safe && !got.Candidates[2].Unknown, "h3 holds none: %+v", got)
+	for _, unread := range []func(){
+		func() { f.topics[0].MinISR = 0 },
+		func() { f.topics[0].MinISR, f.topics[0].ConfigUnread = 1, true },
+	} {
+		unread()
+		got = Advise(adviseIn(f, defs, pending(defs), nil, 1000))
+		must(t, got.Kind == AdviceBlocked && len(got.Go) == 0, "%+v", got)
+		for _, c := range got.Candidates {
+			must(t, !c.Safe && c.Unknown, "%+v", c)
+		}
+	}
+}
+
+// Under KRaft with combined roles, a quorum that is not read leaves every unit not known, as "ready to restart?" says.
+func TestAdviseAnUnreadQuorumIsNotKnown(t *testing.T) {
+	f := newFake(1)
+	f.spread()
+	for _, c := range f.config {
+		c["process.roles"] = "broker,controller"
+	}
+	got := Advise(adviseIn(f, machines(f), pending(machines(f)), nil, 1000))
+	must(t, got.Kind == AdviceBlocked && len(got.Go) == 0 && len(got.Candidates) == 4, "%+v", got)
+	for _, c := range got.Candidates {
+		must(t, !c.Safe && c.Unknown, "%+v", c)
+	}
 }

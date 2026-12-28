@@ -1,0 +1,8 @@
+# Screens that do not hold a rule of the charter yet (layout-rules.spec.ts), one « screen[/pane] rule » per line, sorted.
+# It only gets shorter: a screen brought to the rules loses its lines here; the test says which (and prints `layout: <line>` for each gap).
+bricks/empty hauteur
+bricks/main chiffres
+bricks/main choix
+bricks/main hauteur
+reglages/sections choix
+tableau-global hauteur

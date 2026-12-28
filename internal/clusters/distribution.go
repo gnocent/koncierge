@@ -1,6 +1,8 @@
 package clusters
 
 import (
+	"cmp"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -11,12 +13,12 @@ import (
 	"koncierge/internal/source"
 )
 
-// The skew of an axis is judged orange from skewOrange and red from skewRed (arbitrage 1 of the lot C3a).
 const (
-	skewOrange = 2.0
-	skewRed    = 4.0
 	// offPreferredShown bounds the partitions listed as led away from their preferred leader: the count says the rest.
 	offPreferredShown = 200
+	// Under these, a partition is not named for standing out: 100 MB kept, one message a second.
+	outlierSizeFloor = 100e6
+	outlierRateFloor = 1.0
 )
 
 // distValue is one bar of an axis: a partition, a broker or a rack, and what it carries.
@@ -37,7 +39,9 @@ type distAxis struct {
 	Skew          *float64 `json:"skew,omitempty"`
 	// Top is the id of the heaviest value.
 	Top string `json:"top,omitempty"`
-	// Level is "ok", "orange", "red", or "none" when no ratio can be given; Note then says why: "unmeasured" (fewer than two
+	// Outliers are the ids that stand out of the reference (diag.Uneven), the heaviest first.
+	Outliers []string `json:"outliers,omitempty"`
+	// Level is "ok", "orange", or "none" when no ratio can be given; Note then says why: "unmeasured" (fewer than two
 	// partitions measured), "one_carries_all" (the median is zero, one partition carries it), "nothing_to_spread".
 	Level string `json:"level"`
 	Note  string `json:"note,omitempty"`
@@ -47,9 +51,11 @@ type distAxis struct {
 type distPreferred struct {
 	Led int `json:"led"`
 	Of  int `json:"of"`
-	// Away lists the partitions led elsewhere (offPreferredShown at most), AwayCount is how many there are.
+	// Away lists the partitions led elsewhere (offPreferredShown at most), AwayCount is how many there are, Waiting how many of
+	// them have a preferred replica that is not in the ISR (no election helps them yet). A partition being reassigned is in none.
 	Away      []distAway `json:"away,omitempty"`
 	AwayCount int        `json:"away_count"`
+	Waiting   int        `json:"waiting,omitempty"`
 }
 
 type distAway struct {
@@ -76,6 +82,8 @@ type distribution struct {
 	Concentrated bool `json:"concentrated"`
 	// Partitioning is the verdict on the number of partitions (partitioning.go), absent when not computed.
 	Partitioning *partitioning `json:"partitioning,omitempty"`
+	// Late lists the partitions read late, live only (distribution_late.go): empty when none is, absent at a date.
+	Late []distLate `json:"late,omitzero"`
 }
 
 // distInput is what the calculation takes: the topic, the brokers, the load of each partition, what breaks the rule.
@@ -87,10 +95,8 @@ type distInput struct {
 }
 
 func skewLevel(ratio float64) string {
-	switch {
-	case ratio >= skewRed:
-		return "red"
-	case ratio >= skewOrange:
+	// An uneven share breaks nothing by itself: to watch, never to treat.
+	if ratio >= diag.UnevenFrom {
 		return "orange"
 	}
 	return "ok"
@@ -113,24 +119,50 @@ func partitionAxis(key string, loads []diag.PartitionLoad, of func(diag.Partitio
 		a.Note = "unmeasured"
 		return a
 	}
-	sorted := slices.Clone(vals)
-	slices.Sort(sorted)
-	n := len(sorted)
-	a.Reference = sorted[n/2]
-	if n%2 == 0 {
-		a.Reference = (sorted[n/2-1] + sorted[n/2]) / 2
-	}
+	a.Reference = diag.Median(vals)
 	ratio, top, ok := diag.Skew(vals)
 	if !ok {
 		a.Note = "nothing_to_spread"
 		if slices.Max(vals) > 0 {
 			a.Note = "one_carries_all"
 			a.Top = a.Values[slices.Index(vals, slices.Max(vals))].ID
+			// The median is zero: the heaviest alone is named.
+			if diag.Uneven(slices.Max(vals), 0, outlierFloor(key)) {
+				a.Outliers = []string{a.Top}
+			}
 		}
 		return a
 	}
 	a.Skew, a.Top, a.Level = &ratio, a.Values[top].ID, skewLevel(ratio)
+	// More than a third of the partitions do not stand out of their lot.
+	if out := outliers(a, outlierFloor(key)); len(out)*3 <= len(vals) {
+		a.Outliers = out
+	}
 	return a
+}
+
+// outlierFloor is the value under which a partition is not named on an axis.
+func outlierFloor(key string) float64 {
+	switch key {
+	case "size":
+		return outlierSizeFloor
+	case "produced", "read":
+		return outlierRateFloor
+	case "lag": // never named
+		return math.Inf(1)
+	}
+	return 0
+}
+
+// outliers gives the ids of the values of an axis that stand out of its reference, the heaviest first.
+func outliers(a distAxis, floor float64) []string {
+	heavy := slices.DeleteFunc(slices.Clone(a.Values), func(v distValue) bool { return !diag.Uneven(v.Value, a.Reference, floor) })
+	slices.SortStableFunc(heavy, func(x, y distValue) int { return cmp.Compare(y.Value, x.Value) })
+	var out []string
+	for _, v := range heavy {
+		out = append(out, v.ID)
+	}
+	return out
 }
 
 // sharedAxis builds an axis of brokers or racks: the heaviest holder over the fair share ⌈n ÷ holders⌉, so that a small
@@ -154,6 +186,18 @@ func sharedAxis(key string, held map[string]int, holders []string, total int) di
 	}
 	ratio := a.Values[top].Value / fair
 	a.Skew, a.Top, a.Level = &ratio, a.Values[top].ID, skewLevel(ratio)
+	if a.Values[top].Value <= fair+1 {
+		// One more than its share: twice as much when the share is one, and nothing to act on.
+		a.Level = "ok"
+		return a
+	}
+	if key != "replicas_by_rack" {
+		for _, id := range outliers(a, 0) {
+			if held[id] > int(fair)+1 {
+				a.Outliers = append(a.Outliers, id)
+			}
+		}
+	}
 	return a
 }
 
@@ -203,12 +247,15 @@ func distributionOf(in distInput) *distribution {
 				perRack[rk]++
 			}
 		}
-		if p.Leader >= 0 && len(p.Replicas) > 0 {
+		if p.Leader >= 0 && len(p.Replicas) > 0 && len(p.Adding) == 0 && len(p.Removing) == 0 {
 			pref.Of++
 			if p.Leader == p.Replicas[0] {
 				pref.Led++
 			} else {
 				pref.AwayCount++
+				if p.Away() == source.AwayWaiting {
+					pref.Waiting++
+				}
 				if len(pref.Away) < offPreferredShown {
 					pref.Away = append(pref.Away, distAway{Partition: p.ID, Preferred: p.Replicas[0], Leader: p.Leader})
 				}

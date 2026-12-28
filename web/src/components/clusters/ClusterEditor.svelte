@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The form of one cluster, in foldable groups: Connexion, Registre de schémas, Connect, Agents, Gestes, Approbations, Garde. A group that holds
-  // an error opens; a closed group says in a line what it holds. The other settings of the cluster are not drawn: they are kept and counted
-  // below the form (advanced settings).
+  // The form of one cluster: its rights, what waits for a second agreement and its guard rails, always open; then what is left, folded in
+  // boxes. A box that holds an error opens; a closed one says in a line what it holds. The other settings of the cluster are not drawn: they
+  // are kept and counted below the form (advanced settings).
   import ClusterAgents from './ClusterAgents.svelte';
   import ClusterApprovals from './ClusterApprovals.svelte';
   import ClusterConnect from './ClusterConnect.svelte';
@@ -10,60 +10,61 @@
   import ClusterGuard from './ClusterGuard.svelte';
   import ClusterRegistry from './ClusterRegistry.svelte';
   import FormGroup from '../form/FormGroup.svelte';
+  import { FORM_PARTS, REST_PARTS } from '../../pages/settings/facts';
   import { t } from '../../lib/i18n';
   import * as sum from '../../lib/clusterForm';
+  import type { Picto } from '../../lib/pictos';
   import type { SettingsForm } from '../../lib/settingsForm.svelte';
 
   let {
     form,
     at,
-    onback,
-    onremove,
   }: {
     form: SettingsForm;
     /** The path of the cluster in the draft (`[2]`). */
     at: string;
-    onback: () => void;
-    onremove: () => void;
   } = $props();
 
+  type Rest = (typeof REST_PARTS)[number];
   const c = $derived((form.get(at) ?? {}) as Record<string, unknown>);
-  const under = (...keys: string[]) => keys.reduce((n, k) => n + form.errorsUnder(`${at}.${k}`), 0);
-  let open = $state({ connection: true, registry: false, connect: false, agents: false, gestures: false, approvals: false, guard: false });
+  const under = (part: keyof typeof FORM_PARTS) => FORM_PARTS[part].reduce((n, k) => n + form.errorsUnder(`${at}.${k}`), 0);
+  let open = $state<Record<Rest, boolean>>({ identity: false, connection: false, agents: false, registry: false, connect: false });
+
+  const BOXES: Record<Rest, { picto: Picto; testid: string }> = {
+    identity: { picto: 'configuration', testid: 'settings-cluster-group:identity' },
+    connection: { picto: 'lock', testid: 'settings-cluster-group:connection' },
+    agents: { picto: 'cible', testid: 'settings-cluster-group:agents' },
+    registry: { picto: 'schema', testid: 'settings-cluster-group:registry' },
+    connect: { picto: 'plug', testid: 'settings-cluster-group:connect' },
+  };
+  const titles = (p: Rest) => (p === 'identity' ? t('settings.form.clusters.identity') : p === 'registry' ? t('settingsForms.registry') : t(`settings.form.clusters.group.${p}`));
+  // A simulated part has no address to sum up: it says that it is simulated.
+  const simulated = (v: unknown) => !!v && typeof v === 'object' && !!(v as { sim?: unknown }).sim;
+  const summaries: Record<Rest, (c: Record<string, unknown>) => string> = {
+    identity: (c) => t(`home.environment.${(c.environment as 'production') || 'none'}`).toLowerCase(),
+    connection: (c) => (c.sim && !c.bootstrap ? t('settingsForms.simulated.connection', { tls: sum.transportOf(c) }) : sum.connectionSummary(c)),
+    agents: (c) => (simulated(c.metrics) ? t('settingsFrame.side.simulated') : sum.agentsSummary(c)),
+    registry: (c) => (simulated(c.schema_registry) ? t('settingsForms.simulated') : sum.registrySummary(c)),
+    connect: sum.connectSummary,
+  };
 </script>
 
 <div class="solo" data-testid="settings-cluster:{at}">
-  <div class="crumb">
-    <button type="button" class="link" onclick={onback} data-testid="settings-cluster-back">{t('settings.form.clusters.title')}</button>
-    <span aria-hidden="true">›</span>
-    <b class="cn">{(c.name as string) || (c.id as string) || t('settings.form.clusters.newOne')}</b>
-  </div>
+  <span class="muted">{t('settingsForms.rights')}</span>
+  <div data-testid="settings-cluster-group:gestures"><ClusterGestures {form} {at} /></div>
+  <div data-testid="settings-cluster-group:approvals"><ClusterApprovals {form} {at} /></div>
+  <div class="guard" data-testid="settings-cluster-group:guard"><ClusterGuard {form} {at} /></div>
 
-  <FormGroup title={t('settings.form.clusters.group.connection')} summary={sum.connectionSummary(c)} errors={under('id', 'name', 'client_id', 'principal', 'bootstrap', 'tls', 'sasl')} bind:open={open.connection} testid="settings-cluster-group:connection">
-    <ClusterConnection {form} {at} />
-  </FormGroup>
-  <FormGroup title={t('settings.form.clusters.group.registry')} summary={sum.registrySummary(c)} errors={under('schema_registry')} bind:open={open.registry} testid="settings-cluster-group:registry">
-    <ClusterRegistry {form} {at} />
-  </FormGroup>
-  <FormGroup title={t('settings.form.clusters.group.connect')} summary={sum.connectSummary(c)} errors={under('connect')} bind:open={open.connect} testid="settings-cluster-group:connect">
-    <ClusterConnect {form} {at} />
-  </FormGroup>
-  <FormGroup title={t('settings.form.clusters.group.agents')} summary={sum.agentsSummary(c)} errors={under('metrics')} bind:open={open.agents} testid="settings-cluster-group:agents">
-    <ClusterAgents {form} {at} />
-  </FormGroup>
-  <FormGroup title={t('settings.form.clusters.group.gestures')} summary={sum.gesturesSummary(c)} errors={under('actions.enabled', 'actions.security', 'actions.produce')} bind:open={open.gestures} testid="settings-cluster-group:gestures">
-    <ClusterGestures {form} {at} />
-  </FormGroup>
-  <FormGroup title={t('settings.form.clusters.group.approvals')} summary={sum.approvalsSummary(c)} errors={under('actions.approval')} bind:open={open.approvals} testid="settings-cluster-group:approvals">
-    <ClusterApprovals {form} {at} />
-  </FormGroup>
-  <FormGroup title={t('settings.form.clusters.group.guard')} summary={sum.guardSummary(c)} errors={under('actions.guardrails')} bind:open={open.guard} testid="settings-cluster-group:guard">
-    <ClusterGuard {form} {at} />
-  </FormGroup>
-
-  <div class="row foot">
-    <button type="button" onclick={onremove} data-testid="settings-cluster-remove">{t('settings.form.clusters.remove')}</button>
-    <span class="muted small">{t('settings.form.clusters.removeNote')}</span>
+  <span class="muted">{t('settingsForms.rest')}</span>
+  <div class="rest">
+    {#each REST_PARTS as p (p)}
+      <FormGroup picto={BOXES[p].picto} title={titles(p)} summary={summaries[p](c)} errors={under(p)} bind:open={open[p]} testid={BOXES[p].testid}>
+        {#if p === 'identity' || p === 'connection'}<ClusterConnection {form} {at} part={p} />
+        {:else if p === 'agents'}<ClusterAgents {form} {at} />
+        {:else if p === 'registry'}<ClusterRegistry {form} {at} />
+        {:else}<ClusterConnect {form} {at} />{/if}
+      </FormGroup>
+    {/each}
   </div>
 </div>
 
@@ -73,31 +74,25 @@
     gap: var(--s2);
     min-width: 0;
   }
-  .crumb {
-    display: flex;
-    align-items: baseline;
-    gap: var(--s1);
-    font-size: var(--t2);
-    min-width: 0;
-  }
-  /* A long name goes to the next line. */
-  .cn {
-    overflow-wrap: anywhere;
-    min-width: 0;
-  }
-  .link {
-    border: none;
-    background: none;
-    padding: 0;
-    color: var(--accent);
-    box-shadow: none;
-    cursor: pointer;
-  }
-  .foot {
-    gap: var(--s2);
-    align-items: center;
-  }
-  .small {
+  .muted {
     font-size: var(--t1);
+    color: var(--muted);
+  }
+  .guard {
+    display: grid;
+    gap: var(--s2);
+  }
+  .rest {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    align-items: start;
+  }
+  .rest > :global(*) {
+    flex: 1 1 auto;
+  }
+  /* An open box takes the line. */
+  .rest > :global([open]) {
+    flex-basis: 100%;
   }
 </style>

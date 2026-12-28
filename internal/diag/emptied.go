@@ -20,6 +20,9 @@ const (
 	emptiedWindow = 24 * time.Hour
 )
 
+// EmptiedAfter is emptiedAfter, for who says the threshold.
+const EmptiedAfter = emptiedAfter
+
 // canBeEmptied says that a group may be told to have been emptied: described, of the classic or the consumer
 // protocol (a share group has no position and no steady members), with no member now and nothing that reads it
 // otherwise (a group that assigns its partitions itself and whose commits move runs).

@@ -66,6 +66,8 @@ var catalog = map[string][]Entry{
 		wk("group_stuck", "skip", GestureSkip, "crossing"), out("group_stuck", "consumer", LayerFix)},
 	"growing_lag": {chk("growing_lag", "slope", "group"), chk("growing_lag", "flow", "flow"),
 		wk("growing_lag", "partitions", GesturePartitions, "topic"), out("growing_lag", "consumer", LayerFix)},
+	"group_late": {chk("group_late", "age", "group"), chk("group_late", "flow", "flow"),
+		out("group_late", "consumer", LayerFix)},
 	"stopped_with_lag": {chk("stopped_with_lag", "verdict", "crossing"), chk("stopped_with_lag", "member", "group"),
 		wk("stopped_with_lag", "delete", GestureGroupDelete, "group"), out("stopped_with_lag", "restart", LayerFix)},
 	"group_no_position": {chk("group_no_position", "members", "group"), txt("group_no_position", "fix", LayerFix, "group")},

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,10 +40,18 @@ func (r *rig) seedSeries(kind, key string, from, to time.Time, f func(t time.Tim
 	}
 }
 
+// fillsStarted is the rigs whose clock has moved past the readings of the simulator.
+var fillsStarted sync.Map
+
 // fills seeds a disk that is at `level` at the date of the rig and has been filling at perDay
 // a day for the last `back`.
 func (r *rig) fills(kind, key string, back time.Duration, level, perDay float64) {
 	r.t.Helper()
+	// The last reading of a disk is its level, so the readings of the simulator (a disk at 0) must stay behind the
+	// ones seeded here: the clock moves on once, before the first.
+	if _, done := fillsStarted.LoadOrStore(r, true); !done {
+		r.clk.Advance(time.Hour)
+	}
 	now := r.clk.Now()
 	r.seedSeries(kind, key, now.Add(-back), now, func(t time.Time) float64 {
 		return level - perDay*now.Sub(t).Hours()/24
@@ -116,7 +125,7 @@ func TestTheDisksOfTheBrokersAreProjectedAndTheSoonFullOnesAreProblems(t *testin
 	// Broker 4 is steady, and broker 5 has half a day of readings.
 	r.fills(collector.KindBrokerDiskRatio, "1", 3*d, 0.75, 0.10)
 	r.fills(collector.KindBrokerDiskRatio, "2", 3*d, 0.90, 0.15)
-	r.fills(collector.KindBrokerDiskRatio, "3", 3*d, 0.56, 0.02)
+	r.fills(collector.KindBrokerDiskRatio, "3", 7*d, 0.56, 0.02)
 	r.fills(collector.KindBrokerDiskRatio, "4", 3*d, 0.40, 0)
 	r.fills(collector.KindBrokerDiskRatio, "5", d/2, 0.60, 0.4)
 
@@ -166,20 +175,20 @@ func TestTheProjectionIsRefreshedEveryFiveMinutesAtMost(t *testing.T) {
 	r := newRig(t)
 	r.run(2)
 	d := 24 * time.Hour
-	r.fills(collector.KindBrokerDiskRatio, "1", 3*d, 0.50, 0.01)
+	r.fills(collector.KindBrokerDiskRatio, "1", 7*d, 0.70, 0.01)
 	var a saturationReply
 	r.get("/api/v1/clusters/demo/saturation", &a)
-	if it := a.item("broker", "1"); it == nil || *it.DaysLeft < 40 {
+	if it := a.item("broker", "1"); it == nil || *it.DaysLeft < 25 {
 		t.Fatalf("%+v", it)
 	}
 	if _, ok := r.satIssueOf("disk_saturation", 0); ok {
-		t.Error("full in 50 days, and a problem")
+		t.Error("full in 30 days, and a problem")
 	}
 	// The disk fills fast now; the answer does not move for four minutes...
-	r.fills(collector.KindBrokerDiskRatio, "1", 3*d, 0.90, 0.20)
+	r.fills(collector.KindBrokerDiskRatio, "1", 7*d, 0.90, 0.10)
 	r.clk.Advance(4 * time.Minute)
 	r.get("/api/v1/clusters/demo/saturation", &a)
-	if it := a.item("broker", "1"); it == nil || *it.DaysLeft < 40 {
+	if it := a.item("broker", "1"); it == nil || *it.DaysLeft < 25 {
 		t.Errorf("read again before five minutes: %+v", it)
 	}
 	// ... and then it does.
@@ -224,6 +233,9 @@ func TestTheFileSystemsOfTheHostsAreProjectedToo(t *testing.T) {
 	// The data file system of kafka-b: 92 % now, 10 % more a day, full in 19 hours.
 	key := collector.HostSeriesKey("kafka-b", hostmetrics.Key{Metric: collector.HostFSUsed, Item: "/data/broker-5"})
 	r.fills(collector.KindHostMetric, key, 72*time.Hour, 0.92, 0.10)
+	// The root file system holds no Kafka: it stays the problem of the machine.
+	root := collector.HostSeriesKey("kafka-b", hostmetrics.Key{Metric: collector.HostFSUsed, Item: "/"})
+	r.fills(collector.KindHostMetric, root, 72*time.Hour, 0.92, 0.10)
 	var a saturationReply
 	if status := r.get("/api/v1/clusters/demo/saturation", &a); status != 200 {
 		t.Fatalf("status %d", status)
@@ -237,11 +249,13 @@ func TestTheFileSystemsOfTheHostsAreProjectedToo(t *testing.T) {
 	if found == nil || found.Status != "full_in" || found.DaysLeft == nil || math.Abs(*found.DaysLeft-0.8) > 0.08 || len(found.Brokers) == 0 {
 		t.Fatalf("%+v", a.Items)
 	}
+	// /data/broker-5 is the disk of broker 5, which says its size: the problem of the broker tells it, the machine does not
+	// (Total 1). The root file system holds no Kafka: it stays the problem of the machine.
 	iss, ok := r.satIssueOf("host_disk_saturation", 0)
 	if !ok {
 		t.Fatal("no problem of saturation")
 	}
-	if iss.Severity != "severe" || iss.Total != 1 || iss.Items[0].Name != "kafka-b /data/broker-5" || iss.Items[0].Value < 17 || iss.Items[0].Value > 21 {
+	if iss.Severity != "severe" || iss.Total != 1 || iss.Items[0].Name != "kafka-b /" || iss.Items[0].Value < 17 || iss.Items[0].Value > 21 {
 		t.Errorf("%+v", iss)
 	}
 	r.reg.SetSaturation(0)
@@ -309,5 +323,68 @@ func TestTheDisksThatFillStayThroughEveryRereadWhileTheCollectionGoesOn(t *testi
 	}
 	if len(reads) < 3 {
 		t.Errorf("the projection was read %d times in 30 minutes, five minutes apart at most: %v", len(reads), reads)
+	}
+}
+
+// The stable disks come with all=true only, and each disk says what its last day says.
+func TestTheSaturationSaysThePaceAndTheStableDisksOnDemand(t *testing.T) {
+	r := rigWith(t, agentsYAML)
+	r.runAgents(2)
+	d := 24 * time.Hour
+	r.clk.Advance(8 * d) // the readings of the rig itself are out of the week read
+	r.fills(collector.KindBrokerDiskRatio, "1", 3*d, 0.75, 0.10)
+	r.fills(collector.KindBrokerDiskRatio, "4", 3*d, 0.92, 0)
+	mount := collector.HostSeriesKey("kafka-b", hostmetrics.Key{Metric: collector.HostFSUsed, Item: "/data/broker-5"})
+	r.fills(collector.KindHostMetric, mount, 3*d, 0.85, 0)
+
+	type item struct {
+		saturationItem
+		Used       *float64 `json:"used"`
+		UsedAt     int64    `json:"used_at"`
+		TakenDay   *float64 `json:"taken_day"`
+		FullAtDay  int64    `json:"full_at_day"`
+		OverSince  int64    `json:"over_since"`
+		OverBefore bool     `json:"over_before"`
+	}
+	read := func(query string) map[string]item {
+		var a struct {
+			Items []item `json:"items"`
+		}
+		if status := r.get("/api/v1/clusters/demo/saturation"+query, &a); status != 200 {
+			t.Fatalf("%q: status %d", query, status)
+		}
+		out := map[string]item{}
+		for _, it := range a.Items {
+			out[it.Name+" "+it.Item] = it
+			if it.Scope == "broker" {
+				out[it.Name] = it
+			}
+		}
+		return out
+	}
+	moving, all := read(""), read("?all=true")
+	if _, ok := moving["4"]; ok {
+		t.Errorf("a stable disk without all: %+v", moving["4"])
+	}
+	for name, it := range moving {
+		if it.Status == statusStable || all[name].Status != it.Status {
+			t.Errorf("%s: %+v then %+v", name, it, all[name])
+		}
+	}
+	one := moving["1"]
+	if one.Used == nil || math.Abs(*one.Used-0.75) > 0.01 || one.UsedAt == 0 || one.TakenDay == nil || math.Abs(*one.TakenDay-0.10) > 0.01 || one.FullAtDay <= one.UsedAt || one.Item == "" {
+		t.Errorf("broker 1: %+v", one)
+	}
+	four := all["4"]
+	if four.Status != statusStable || !four.OverBefore || four.OverSince != 0 || four.FullAtDay != 0 || four.DaysLeft != nil {
+		t.Errorf("broker 4: %+v", four)
+	}
+	// A file system at 85 % is not over.
+	fs, ok := all["kafka-b /data/broker-5"]
+	if !ok || fs.OverBefore || fs.OverSince != 0 {
+		t.Errorf("file system at 85 %%: %+v", fs)
+	}
+	if status := r.get("/api/v1/clusters/demo/saturation?all=1", nil); status != 400 {
+		t.Errorf("all=1: status %d", status)
 	}
 }

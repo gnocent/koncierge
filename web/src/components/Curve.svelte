@@ -15,15 +15,16 @@
   // from the same API of curves, on the shifted window.
   // As bars, for a count per slice of time that does not need a fine reading, it
   // draws a bar for each point, lower, on the same band and with the same scale.
-  // Blocks under the title compare the curve with itself an hour, a day or a week earlier (`cmp` in the
-  // address, like `win`): the same series read on the window moved back, drawn on this one as a dashed line,
-  // written in a legend and read at the point the pointer is on. A block that cannot be taken stays in view
+  // It can be compared with itself an hour, a day or a week earlier (`cmp` in the address, like `win`, set at the foot of the page,
+  // components/frame/CompareFoot.svelte): the same series read on the window moved back, drawn on this one as a dashed line,
+  // written in a legend and read at the point the pointer is on. A shift it cannot take while other curves can is said in the legend
   // with its word: the series is not kept at this step, or the cluster has no past that far (lib/curveCompare.ts).
-  // Beside them a second choice, the usual (`usual=band` in the address), draws behind the line the usual value of each hour, the median
-  // of the same hour over 7 days, ±25 %, as a hatched band read from the server (lib/usualBand.ts): it has one for the rate of a topic and
-  // the lag of a group, none for a partition or a broker, and not over more than a day; a cluster too young for it says so once it has read.
+  // The usual (`usual=band` in the address) draws behind the line the usual value of each hour, the median of the same hour over
+  // 7 days, ±25 %, as a hatched band read from the server (lib/usualBand.ts): it has one for the rate of a topic and the lag of a
+  // group, none for a partition or a broker, and not over more than a day; a cluster too young for it says so once it has read.
   import { untrack } from 'svelte';
   import { api, ApiError, type CurveKind, type CurvePoint } from '../lib/api';
+  import { edge, hideReading, showReading, span as covers, type ReadLine } from '../lib/readout';
   import { dateTime, duration, num, shortDate, shortTime, timeOfDay } from '../lib/format';
   import { curvePNG, curveSVG, imageSize, type ImageModel } from '../lib/curveImage';
   import { exportName, snapshotJob, type Format, type Job } from '../lib/export';
@@ -39,11 +40,13 @@
   import { bandAt, bandHours, bandOff, type NoBand } from '../lib/usualBand';
   import type { Band } from '../lib/period';
   import { tip } from '../lib/tip';
+  import { andBytes, inBytes } from '../lib/volume';
   import { andPhrase, ruleSentence } from '../lib/rules';
   import type { Picto } from '../lib/pictos';
   import { Poll } from '../lib/poll.svelte';
   import { windowHelp, windowWords, type Gesture, type RateWindow } from '../lib/flow';
   import { useMarks } from '../lib/marksRead.svelte';
+  import { curveFoot, type Why } from '../lib/curveFoot.svelte';
   import Blocks, { type Choice } from './Blocks.svelte';
   import CurveMarks from './CurveMarks.svelte';
   import CurveActs from './CurveActs.svelte';
@@ -69,7 +72,10 @@
     rules,
     bars,
     bands,
+    msgBytes,
   }: {
+    /** The mean size of the messages that a rate counts: the bytes are said beside it. */
+    msgBytes?: number;
     /** Spans of the time axis that the screen marks (Unix seconds): tinted over the drawing, hatched up to now when open, with a badge that leads to `href`. */
     bands?: Band[];
     cluster: string;
@@ -137,7 +143,6 @@
   });
 
   // The comparison asked for in the address, and the series it reads, by a poll of its own like the references below.
-  type Why = Off | 'absent';
   const cmp = $derived(bars ? undefined : asCompare(router.query.get('cmp')));
   const cmpPoll = new Poll();
   let cmpRead = $state.raw<{ c: Compare; points: CurvePoint[] } | null>(null);
@@ -178,14 +183,6 @@
   // What the comparison draws: the series of the shift that is asked for, never one that a former choice read.
   const cmpDrawn = $derived(active && cmpRead?.c === active && cmpRead.points.length ? shifted(cmpRead.points, active) : null);
   const cmpFailed = $derived(!!active && cmpPoll.status === 'failed' && cmpRead?.c !== active);
-  const choices = $derived<Choice<string>[]>([
-    { value: 'none', text: t('curve.cmp.none') },
-    ...COMPARES.map((c) => {
-      const why = off[c];
-      return { value: c, text: t(`curve.cmp.${c}`), tag: why ? t(`curve.cmp.off.${why}`) : undefined, off: !!why, why: why ? t(`curve.cmp.why.${why}`) : undefined };
-    }),
-  ]);
-  const pick = (v: string) => router.set({ cmp: v === 'none' ? null : v });
   // A reading whose network failed says it in the words of the project, not in those of the browser (« Failed to fetch »): what the
   // server answered (an ApiError) is said as it is.
   async function readable<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T> {
@@ -231,11 +228,17 @@
     return () => bandPoll.stop();
   });
 
-  const bandChoices = $derived<Choice<string>[]>([
-    { value: 'none', text: t('curve.usual.none') },
-    { value: 'band', text: t('curve.usual.band'), tag: bandWhy ? t(`curve.usual.off.${bandWhy}`) : undefined, off: !!bandWhy, why: bandWhy ? t(`curve.usual.why.${bandWhy}`) : undefined },
-  ]);
-  const pickBand = (v: string) => router.set({ usual: v === 'band' ? 'band' : null });
+  // What the foot sets and this curve cannot follow while another one can: said in its legend.
+  const cmpOff = $derived(cmp && !curveFoot.off[cmp] ? off[cmp] : undefined);
+  const usualOff = $derived(!bars && curveFoot.habituel ? bandWhy : undefined);
+
+  // The control of the foot offers what at least one curve on screen takes; bars take none of it.
+  const footId = Symbol();
+  $effect(() => {
+    if (bars) return;
+    const says = { off, habituel: !bandWhy, sansHabituel: bandWhy, reperes: !!pageMarks };
+    return untrack(() => curveFoot.inscrire(footId, says));
+  });
 
   // The latencies of a broker add two readings in the address: `spread=1` the band of each column (lowest to highest) and `mean=1` the mean of the
   // requests of each interval of measure, the agent's own series. The band is read from 6 h (three measures a column); the mean is greyed
@@ -366,8 +369,12 @@
     if (!ongoing || s?.state !== 'crossed' || !s.since || s.since / 1000 < a) return t('curve.rel.crossFrom', { at: stamp(a) });
     return t(s.since_before ? 'curve.rel.crossSinceBefore' : 'curve.rel.crossSince', { at: stamp(a), ring: timeOfDay(s.since) });
   };
-  const absentWords = (a: [number, number][]) =>
-    t('curve.rel.absent', { ranges: a.map(([from, to]) => t('curve.rel.absentRange', { from: stamp(from), to: stamp(to) })).join(', ') });
+  // A hole of one slice is a moment, and not a range from it to itself.
+  const holeAt = ([from, to]: [number, number]) => {
+    const [a, b] = [stamp(from), stamp(to)];
+    return a === b ? t('curve.rel.absentAt', { at: a }) : t('curve.rel.absentRange', { from: a, to: b });
+  };
+  const absentWords = (a: [number, number][]) => t('curve.rel.absent', { ranges: a.map(holeAt).join(', ') });
   const factor = (r: RuleLine) => num(Math.round((1 + r.value / 100) * 1000) / 1000);
 
   // The scale reaches the data, the least height asked for, the thresholds of the operators and what the
@@ -429,7 +436,7 @@
       ? t('curve.cmp.gap', {
           what: t(`curve.cmp.${active}`),
           span: duration(cmpDrawn.holes.reduce((n, [a, b]) => n + b - a + cmpDrawn.slice, 0) * 1000),
-          ranges: cmpDrawn.holes.map(([a, b]) => t('curve.rel.absentRange', { from: stamp(a), to: stamp(b) })).join(', '),
+          ranges: cmpDrawn.holes.map(holeAt).join(', '),
         })
       : '',
   );
@@ -549,7 +556,7 @@
     const m = imageModel();
     const image = curveSVG(plotEl, m);
     const png = await curvePNG(image.svg, image.width, image.height);
-    return { title: m.title, lines: [m.when, ...(p ? [`${label(p.t)} · ${format(p.v)}`] : [])], png };
+    return { title: m.title, lines: [m.when, ...(p ? [`${label(p.t)} · ${andBytes(format(p.v), p.v, msgBytes)}`] : [])], png };
   }
 
   function pickPoint(e: MouseEvent) {
@@ -561,6 +568,7 @@
   function onKey(e: KeyboardEvent) {
     const pts = points ?? [];
     if (!pts.length) return;
+    pointerY = null;
     const i = hover ? pts.findIndex((p) => p.t === hover!.t) : pts.length;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       hover = pts[Math.min(pts.length - 1, Math.max(0, i + (e.key === 'ArrowLeft' ? -1 : 1)))];
@@ -568,12 +576,42 @@
       const p = hover ?? pts[pts.length - 1];
       hover = p;
       picked = picked?.t === p.t ? null : p;
-    } else if (e.key === 'Escape') picked = null;
+    } else if (e.key === 'Escape' && picked) picked = null;
     else return;
     e.preventDefault();
   }
 
+  // Beside the point read, the bubble says what the head of the curve says (`lib/readout`).
+  let pointerY: number | null = null;
+  $effect(() => {
+    const [el, p] = [plotEl, hover];
+    if (!el) return;
+    if (!p) return hideReading(el);
+    const r = el.getBoundingClientRect();
+    const px = r.left + (x(centre(p)) / WIDTH) * r.width;
+    const py = r.top + (y(p.v) / HEIGHT) * r.height;
+    const one = (colour: string, words: string, v: number, on = false): ReadLine => ({ colour, name: words, value: format(v), also: inBytes(v, msgBytes), on });
+    const lines = [
+      one(tone[verdict], title, p.v, true),
+      ...(active && compared ? [one('var(--muted)', t(`curve.cmp.read.${active}`), compared.v)] : []),
+      ...(meanNow ? [one('var(--text)', t('curve.lat.mean.read'), meanNow.v)] : []),
+      ...(usualNow ? [one('var(--text)', t('curve.usual.read'), usualNow.v)] : []),
+    ];
+    showReading(el, { x: px, y: pointerY ?? py, right: edge(r.right, r.width), dots: [{ x: px, y: py, colour: tone[verdict] }] }, { when: bars ? covers((p.t - slice) * 1000, slice * 1000) : covers(p.t * 1000, 0), lines });
+  });
+  $effect(() => {
+    const el = plotEl;
+    if (!el) return;
+    const gone = () => (hover = null);
+    el.addEventListener('readouthide', gone);
+    return () => {
+      el.removeEventListener('readouthide', gone);
+      hideReading(el);
+    };
+  });
+
   function move(e: PointerEvent) {
+    pointerY = e.clientY;
     const box = (e.currentTarget as SVGElement).getBoundingClientRect();
     const s = range.from + ((e.clientX - box.left) / box.width) * (range.to - range.from);
     hover = (points ?? []).reduce<CurvePoint | null>((best, p) => (best === null || Math.abs(centre(p) - s) < Math.abs(centre(best) - s) ? p : best), null);
@@ -584,7 +622,7 @@
   <figcaption>
     <CurveIcon name={icon} />
     <span>{#if gesture}<Rate {gesture} text={title} />{:else}{title}{/if}</span>
-    {#if shown}<b class={verdict} data-testid="curve-value" data-level={thresholds ? verdict : undefined}>{format(shown.v)}</b>{#if over}<span class="muted" data-testid="curve-window" title={windowHelp(over)}>{windowWords(over)}</span>{/if}{/if}
+    {#if shown}<b class={verdict} data-testid="curve-value" data-level={thresholds ? verdict : undefined}>{format(shown.v)}</b>{#if inBytes(shown.v, msgBytes)}<span class="muted" data-testid="curve-bytes">{inBytes(shown.v, msgBytes)}</span>{/if}{#if over}<span class="muted" data-testid="curve-window" title={windowHelp(over)}>{windowWords(over)}</span>{/if}{/if}
     {#if hover}<span class="muted when" data-testid="curve-when">{dateTime(hover.t * 1000)}</span>{/if}
     {#if alertHere}<a class="alert-here" href={alertHere} title={t('rules.curve.alertHereTip')} data-testid="curve-alert-here">{t('rules.curve.alertHere')}</a>{/if}
     {#if points?.length}
@@ -616,15 +654,13 @@
     <p class="muted none">{t('curve.none')}</p>
   {:else if points}
     {#if !bars}
-      <div class="cmpbar" data-testid="curve-cmpbar">
-        <Blocks label={t('curve.cmp.label')} {choices} value={cmp ?? 'none'} onchange={pick} name="curve-compare" />
-        <Blocks label={t('curve.usual.label')} choices={bandChoices} value={bandAsked ? 'band' : 'none'} onchange={pickBand} name="curve-usual" />
-        {#if mean}
+      {#if mean}
+        <div class="cmpbar" data-testid="curve-cmpbar">
           <Blocks label={t('curve.lat.band')} choices={spreadChoices} value={spreadOn ? 'on' : 'none'} onchange={pickSpread} name="lat-spread" />
           <Blocks label={t('curve.lat.mean')} choices={meanChoices} value={meanAsked && !meanAbsent ? 'on' : 'none'} onchange={pickMean} name="lat-mean" />
           {#if meanAbsent}<a class="muted small" href={href('/settings', { section: 'clusters' })} data-testid="lat-mean-rules">{t('curve.lat.rules')} ↗</a>{/if}
-        {/if}
-      </div>
+        </div>
+      {/if}
       {#if (active && compared) || usualNow || meanNow}
         <p class="reads muted">
           {#if active && compared}<span data-testid="curve-cmp-read" data-value={compared.v}>{t(`curve.cmp.read.${active}`)} : <b>{format(compared.v)}</b>{variation}</span>{/if}
@@ -639,7 +675,7 @@
     <div class="plot" class:gutter={limits.length > 0} data-top={top}>
       <div class="field">
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
-        <svg viewBox="0 0 {WIDTH} {HEIGHT}" preserveAspectRatio="none" role="img" tabindex="0" aria-label={title} bind:this={plotEl} onkeydown={onKey} onpointermove={move} onpointerleave={() => (hover = null)} onclick={pickPoint}>
+        <svg viewBox="0 0 {WIDTH} {HEIGHT}" preserveAspectRatio="none" role="img" tabindex="0" aria-label={title} bind:this={plotEl} onkeydown={onKey} onpointermove={move} onpointerdown={move} onpointerleave={(e) => e.pointerType === 'mouse' && (hover = null)} onfocusout={() => pointerY === null && (hover = null)} onclick={pickPoint}>
           <defs>
             {#if !bars}
               <linearGradient id={fade} gradientUnits="userSpaceOnUse" x1="0" y1={crest} x2="0" y2={HEIGHT}>
@@ -767,6 +803,12 @@
         {#if bandDrawn}<li class="usual" data-testid="curve-usual-legend"><i></i>{t('curve.usual.line')}</li>{/if}
       </ul>
       {#if holeWords && cmpDrawn}<p class="gapnote" data-testid="curve-cmp-gap">{holeWords}</p>{/if}
+    {/if}
+    {#if cmpOff || usualOff}
+      <ul class="legend">
+        {#if cmp && cmpOff}<li data-testid="curve-compare-off">{t(`curve.cmp.${cmp}`)} : {t(`curve.cmp.off.${cmpOff}`)}</li>{/if}
+        {#if usualOff}<li data-testid="curve-usual-off">{t('curve.usual.label')} : {t(`curve.usual.off.${usualOff}`)}</li>{/if}
+      </ul>
     {/if}
     {#if lineRules.length || peerRules.length}
       <ul class="rules" data-testid="curve-rules">
@@ -935,8 +977,7 @@
     stroke-dasharray: 7 4;
     vector-effect: non-scaling-stroke;
   }
-  /* The two choices stand side by side on one line. Their notes (why a block is off) say it in as many lines as they need under the
-     block they are about: they never set the width of their choice, or the second one would drop to a line of its own. */
+  /* The band and the mean of a latency stand side by side; their notes never set the width of their choice. */
   .cmpbar {
     display: flex;
     flex-wrap: wrap;
@@ -947,7 +988,6 @@
   .cmpbar :global(.note) {
     contain: inline-size;
   }
-  /* Smaller blocks than the steps of a band: six of them have to stand on one line of a curve. */
   .cmpbar :global(.block) {
     min-width: 1.5rem;
     padding: 0 0.2rem;

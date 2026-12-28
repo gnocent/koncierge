@@ -52,6 +52,7 @@ test('a missing hour is said in the page, on the band and on the comparison, not
   const [from, to] = [Date.UTC(2026, 2, 28, 12), Date.UTC(2026, 2, 30, 12)];
   await page.goto(`/c/demo/compare?from=${from}&to=${to}`);
   await expect(page.getByTestId('compare-gap')).toHaveCount(0);
+  await page.getByTestId('compare-dates-open').click();
   await page.getByTestId('compare-from').fill(GAP);
   await expect(page.getByTestId('compare-gap')).toContainText('Cette heure n’existe pas');
   await page.getByTestId('compare-from').fill(AFTER);
@@ -68,32 +69,37 @@ test('the live tail says that it is connecting until the server opens the stream
     await held;
     await route.continue().catch(() => {});
   });
-  await page.goto('/c/banc/t/clickstream?tab=messages');
-  const toggle = page.getByTestId('tail-toggle');
-  await toggle.click();
-  await expect(toggle).toContainText('Connexion…');
-  await expect(toggle).not.toContainText('Arrêter');
-  // A click while it connects stops it: nothing was opened, the button offers the live again.
-  await toggle.click();
-  await expect(toggle).toContainText('En continu');
+  await page.goto('/c/banc/t/clickstream?tab=messages&tail=1');
+  const go = page.getByTestId('messages-read');
+  const verdict = page.getByRole('group', { name: 'Verdict' });
+  await go.click();
+  await expect(verdict).toContainText('Connexion…');
+  await expect(verdict).not.toContainText('En continu');
+  // A click while it connects stops it: nothing was opened, the button offers to read again.
+  await expect(go).toContainText('Arrêter');
+  await go.click();
+  await expect(go).toContainText('Lire');
+  await expect(verdict).toContainText('Suivi arrêté');
   expect(opened).toBeGreaterThan(0);
   release();
 });
 
-test('once the server has opened the stream the button says Stop', async ({ page }) => {
+test('once the server has opened the stream the screen says it is live, and the button says Stop', async ({ page }) => {
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route('**/api/v1/clusters/banc/topics/clickstream/tail*', async (route) => {
     await held;
     await route.continue();
   });
-  await page.goto('/c/banc/t/clickstream?tab=messages');
-  const toggle = page.getByTestId('tail-toggle');
-  await toggle.click();
-  await expect(toggle).toContainText('Connexion…');
+  await page.goto('/c/banc/t/clickstream?tab=messages&tail=1');
+  const go = page.getByTestId('messages-read');
+  const verdict = page.getByRole('group', { name: 'Verdict' });
+  await go.click();
+  await expect(verdict).toContainText('Connexion…');
   release();
-  await expect(toggle).toContainText('Arrêter');
-  await expect(page.getByTestId('tail').locator('li').first()).toBeVisible({ timeout: 10_000 });
-  await toggle.click();
-  await expect(toggle).toContainText('En continu');
+  await expect(verdict).toContainText('En continu');
+  await expect(go).toContainText('Arrêter');
+  await expect(page.getByTestId('tail').locator('[data-testid^="message-row-"]').first()).toBeVisible({ timeout: 10_000 });
+  await go.click();
+  await expect(go).toContainText('Lire');
 });

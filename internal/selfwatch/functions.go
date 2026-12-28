@@ -43,7 +43,7 @@ func needs(n ...Need) []Need           { return n }
 // (schema_registry.history_topic) replaces it in the rights of that cluster (ComputeRights).
 const SchemaTopicName = "_schemas"
 
-// Functions is the table: the 33 things Koncierge does, in the order of the screens. The Group "write" functions are the gestures
+// Functions is the table: the 36 things Koncierge does, in the order of the screens. The Group "write" functions are the gestures
 // that need an operator's click; the others read.
 var Functions = []Function{
 	{ID: "connection", Group: "read", Requests: reqs("ApiVersions"), Status: "C"},

@@ -11,8 +11,9 @@ import (
 // single domain reads. The ones shared by several domains stay in guidance.go.
 var paramsConsommation = map[string]any{
 	"app":            prop("string", "The Kafka Streams application, for the screen stream."),
-	"view":           enum("Screen moves: list (the partitions of the job as a list; their flow is the default). Screen compare: flux (the replicas moved, broker to broker), table (the partitions); the drawing by rack is the default. Screen versions: history (the history by machine), table; the map is the default, without a value. Screen settings: versions (the versions of the settings) or exchange (export and import); the sections are the default. Screen clusters: dense (the Compacte) or table (the Table); the blocks are the default. Screen connector: the pane of its sheet (flow, config or history; none for its summary). The view of a consumer group, six panes: flow (Activity, the thread of the group, the default), description (Description: what the group is, its identity, flow, roles and clients, assignment and essential settings), topics (Retard, the lag of the topics read), members (Membres), access (Réglages, the settings), activity (History, the changes over time); messages and time, of before the tabs, open members and topics; of a Kafka Streams application (screen stream): members or activity, none for its summary."+topicViewsText, allViews()...),
+	"view":           enum("Screen moves: time, table (the partitions; with by=past the jobs); the drawing is the default. Screen compare: table; the drawing is the default. Screen versions: table; the drawing is the default, without a value. Screen settings: versions (the versions of the settings) or exchange (export and import); the sections are the default. Screen clusters: dense (the Compacte) or table (the Table); the blocks are the default. Screen flow: path (the end to end axis: producers, topics, brokers, consumers and consumer groups in one chain; the drawing by family is the default). Screen connector: the pane of its sheet (flow, config or history; none for its summary). The view of a consumer group, six panes: flow (Activity, the thread of the group, the default), description (Description: what the group is, its identity, flow, roles and clients, assignment and essential settings), topics (Retard, the lag of the topics read), members (Membres), access (Réglages, the settings), activity (History, the changes over time); messages and time, of before the tabs, open members and topics; of a Kafka Streams application (screen stream): summary or members, none (or activity) for its health."+topicViewsText, append(allViews(), "path")...),
 	"sub":            enum("The sub-view of a consumer group under its view. View topics (Retard): treemap (the view 'Par topic', by default), time (the lag in time), retention (the corridor of the retention), curves and heatmap (the lag over time), messages (the table). View members (Membres): balance (the balance, the default when the distribution has an object), treemap, machines, time, messages. The others fall back on the one of office.", groupSubs...),
+	"member":         prop("string", "Screen flow with view=path: one consumer shown alone, written <consumer group>/<member id> (the member ids are those of the screen group, view members)."),
 	"physical":       prop("boolean", "The physical view of the flow: its middle stage is the brokers (by rack at the level of the cluster) instead of the partitions of the topic zoomed (logical view)."),
 	"members":        prop("boolean", "The members of the consumer groups in the flow (the switch « Détail des consommateurs »): a column of members before the consumer groups; on by default when the flow is zoomed on a consumer group."),
 	"state":          enum("List groups: their state in Kafka. Screen approvals: the state of the requests (pending is the default, then running, executed, failed, refused, withdrawn, expired, all). Screen connect: only the connectors in this state (FAILED: the connector or one of its tasks).", stateValues()...),
@@ -29,8 +30,13 @@ var paramsConsommation = map[string]any{
 	"balance":        enum("List groups: how the load is shared between the members: balanced, unbalanced, idle (a member has no partition), no_member, unmeasured (the rates are not known), not_applicable (a share or manual group).", groupBalances...),
 }
 
-// The views of the list of the groups: the page reads them as they are, the blocks (the view of office) being absent from the address.
-var groupListViews = []string{"blocks", "time", "topology", "table"}
+// The list of the groups is a drawing, the view of office, or the table; by is the axis of the drawing, absent for one row a consumer group.
+var (
+	groupListViews = []string{"table"}
+	groupListAxes  = []string{"host", "subnet", "broker", "topic", "size"}
+	// The views that the list had before: still accepted, written as the page now reads them.
+	groupListFormerViews = []string{"blocks", "time", "topology"}
+)
 
 // connectStates are the states of a connector that the tool connectors and the screen connect filter on.
 var connectStates = []string{"FAILED", "PAUSED", "RUNNING", "OTHER"}

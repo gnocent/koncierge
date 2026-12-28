@@ -77,7 +77,7 @@ func newProduceEncoder(ctx context.Context, c *Cluster, p *prepared, b actionBod
 		if c.schemasErr != nil {
 			detail = c.schemasErr.Error()
 		}
-		e.block(nil, "no_schema_registry", detail)
+		e.block(nil, "", "no_schema_registry", detail)
 		e.value, e.key = unusable("value", b.ValueSchema), unusable("key", b.KeySchema)
 		return e
 	}
@@ -92,9 +92,10 @@ func unusable(name string, ref *producedSchema) *producedSide {
 	return &producedSide{name: name, ref: ref}
 }
 
-// block adds a reason not to go on with, on the message index (nil: on the gesture).
-func (e *produceEncoder) block(index *int, code, detail string) {
-	e.p.plan.Blockers = append(e.p.plan.Blockers, note{Code: code, Detail: detail, Index: index})
+// block adds a reason not to go on with, on the message index (nil: on the gesture). part is the side that
+// it is about ("key", "value"), empty for neither.
+func (e *produceEncoder) block(index *int, part, code, detail string) {
+	e.p.plan.Blockers = append(e.p.plan.Blockers, note{Code: code, Part: part, Detail: detail, Index: index})
 }
 
 func (e *produceEncoder) resolve(ctx context.Context, name string, ref *producedSchema) *producedSide {
@@ -109,10 +110,10 @@ func (e *produceEncoder) resolve(ctx context.Context, name string, ref *produced
 	s, err := e.c.schemas.Version(ctx, ref.Subject, version)
 	switch {
 	case registry.NotFound(err):
-		e.block(nil, "schema_unknown", name+": "+ref.Subject+versionText(ref))
+		e.block(nil, name, "schema_unknown", name+": "+ref.Subject+versionText(ref))
 		return sd
 	case err != nil:
-		e.block(nil, "schema_unavailable", name+": "+err.Error())
+		e.block(nil, name, "schema_unavailable", name+": "+err.Error())
 		return sd
 	}
 	sd.id = s.ID
@@ -122,7 +123,7 @@ func (e *produceEncoder) resolve(ctx context.Context, name string, ref *produced
 		names, err := e.c.decoder.Messages(ctx, s.ID)
 		switch {
 		case err != nil:
-			e.block(nil, encodeCode(err), name+": "+err.Error())
+			e.block(nil, name, encodeCode(err), name+": "+err.Error())
 			return sd
 		case ref.Message != "":
 			sd.info["message"] = ref.Message
@@ -163,14 +164,18 @@ func (e *produceEncoder) encode(ctx context.Context, index *int, m producedMessa
 			return text, nil
 		}
 		if len(text) == 0 {
-			e.block(index, "encode_failed", sd.name+": nothing to encode (the "+sd.name+" is empty)")
+			e.block(index, sd.name, "encode_failed", sd.name+": nothing to encode (the "+sd.name+" is empty)")
 			refused = true
 			return text, nil
 		}
 		info := maps.Clone(sd.info)
 		wire, err := e.c.decoder.EncodeMessage(ctx, sd.id, text, sd.ref.Message)
 		if err != nil {
-			e.p.plan.Blockers = append(e.p.plan.Blockers, note{Code: encodeCode(err), Detail: sd.name + ": " + err.Error(), safe: sd.name + ": " + decode.Redacted(err), Index: index})
+			n := note{Code: encodeCode(err), Part: sd.name, Detail: sd.name + ": " + err.Error(), safe: sd.name + ": " + decode.Redacted(err), Index: index}
+			if n.Code == "encode_failed" {
+				n.listFields(e.c.decoder.Refusals(ctx, sd.id, text, sd.ref.Message))
+			}
+			e.p.plan.Blockers = append(e.p.plan.Blockers, n)
 			refused = true
 			return text, info
 		}
@@ -187,6 +192,20 @@ func (e *produceEncoder) encode(ctx context.Context, index *int, m producedMessa
 		out.conformity = "conform"
 	}
 	return out
+}
+
+// listFields puts on a note the fields refused, with and without the values that they cite.
+func (n *note) listFields(refusals []decode.Refusal, more int) {
+	if len(refusals) == 0 {
+		return
+	}
+	fields, safe := make([]noteField, len(refusals)), make([]noteField, len(refusals))
+	for i, r := range refusals {
+		fields[i] = noteField{Path: r.Path, Code: r.Code, Expected: r.Expected, Detail: r.Detail}
+		safe[i] = fields[i]
+		safe[i].Path, safe[i].Detail = r.SafePath, r.Safe
+	}
+	n.Fields, n.safeFields, n.FieldsMore = &fields, &safe, more
 }
 
 // encodeCode says which blocker an error of the decoder is: the registry that does not answer,

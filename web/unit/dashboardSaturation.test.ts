@@ -1,7 +1,7 @@
 // Unit tests of the layout of the form saturation: `npm run test:unit`. The clock is fixed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fullDelayParts, growthPerDay, labelWidth, layoutSaturation, MAXI_MIN_W, saturationMode, trajectory, type SaturationSize, type ToneFn } from '../src/lib/dashboardSaturation.ts';
+import { fullDelayParts, growthPerDay, labelWidth, layoutSaturation, MAXI_MIN_W, saturationMode, trajectory, unlistedCalm, type SaturationSize, type ToneFn } from '../src/lib/dashboardSaturation.ts';
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const DAY = 86_400_000;
@@ -12,6 +12,12 @@ const disk = (name: string, days: number, extra = {}) => ({ name, share: 0.9, da
 const six = [1.5, 3.5, 4, 5, 6, 8].map((d, i) => disk(String(i + 1), d));
 const size = (w: number, h: number, cols: number, rows: number): SaturationSize => ({ w, h, cols, rows });
 const run = (objects: ReturnType<typeof disk>[], sz: SaturationSize, object: 'broker' | 'host' | 'rack' = 'broker', s = sat) => layoutSaturation({ objects, saturation: s, object, size: sz, now: NOW, tone });
+
+test('the calm objects listed by the descriptors are not counted again at the foot', () => {
+  const objects = [{ name: '1', status: 'stable' as const }, { name: '2', status: 'stable' as const }];
+  assert.equal(unlistedCalm({ ...sat, calm: 2, limit: 'fd' }, objects), 0);
+  assert.equal(unlistedCalm({ ...sat, calm: 2, limit: 'disk' }, objects), 2);
+});
 
 test('the mode by size in cells', () => {
   assert.equal(saturationMode(3, 2), 'mini');
@@ -238,4 +244,11 @@ test('the names of the curves stay below the top of the chart, whatever the leve
   const one = run(six.slice(0, 1), size(1414, 424, 12, 4)).chart;
   assert.ok(one && one.box.y < c.box.y);
   assert.ok(one.curves.every((k) => k.labelY - 13 >= 0));
+});
+
+test('the pace written beside the date full is the one that gave the date', async () => {
+  const { fullPace } = await import('../src/lib/diskFull.ts');
+  assert.equal(fullPace({ full_basis: 'day', taken_day: 0.4, per_day: 0.1 }), 0.4);
+  assert.equal(fullPace({ full_basis: 'week', taken_day: 0.4, per_day: 0.1 }), 0.1);
+  assert.equal(fullPace({ full_basis: 'day', per_day: 0.1 }), 0.1);
 });

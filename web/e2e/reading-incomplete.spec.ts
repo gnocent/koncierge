@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { issue, login } from './helpers';
-import { brokerAct } from './physique-helpers';
+import { brokerAct, problems } from './physique-helpers';
 
 // A reading of the cluster that lacks topics and partitions another broker still holds (v19, step C3b). `partial` is
 // `small` read in full for ten seconds, then without four topics (16 partitions of them) for good, with a second opinion that
@@ -45,18 +45,26 @@ test('the home says that the reading is incomplete, with what it lacks and the b
   expect(lack).toEqual({ topics: 4, partitions: 16, broker: 1 });
 
   await page.goto('/c/partial');
+  // The head of the map does not say that nothing is missing.
+  await expect(page.getByTestId('summary-band')).toContainText('Lecture du cluster incomplète', { timeout: 90_000 });
+  await expect(page.getByTestId('summary-band')).not.toContainText('rien ne manque');
+  await problems(page, 'reading_incomplete');
   const card = issue(page, 'reading_incomplete');
-  await expect(card).toHaveCount(1, { timeout: 90_000 });
+  await expect(card).toHaveCount(1);
   await expect(card).toContainText('Lecture du cluster incomplète');
-  await expect(card).toContainText('4 topics concernés');
-  await expect(card).toContainText('16 partitions manquantes');
-  await expect(card).toContainText('le broker 1 les connaît encore');
   await shot(page, '02a-lecture-incomplete-accueil');
 
-  // Opened, it says what it means for the previews and what to do.
+  // Its bubble says what it means for the previews and what to do.
+  await card.hover();
+  await expect(page.locator('#tip-bubble')).toContainText('refusés tant que cela dure');
+  await expect(page.locator('#tip-bubble')).toContainText('Attendez');
+
+  // Opened, it says what is lacking.
   await card.click();
-  await expect(page.locator('.detail .help')).toContainText('refusés tant que cela dure');
-  await expect(page.locator('.detail .help')).toContainText('Attendez');
+  const panel = page.getByTestId('issues-panel');
+  await expect(panel).toContainText('4 topics concernés');
+  await expect(panel).toContainText('16 partitions manquantes');
+  await expect(panel).toContainText('le broker 1 les connaît encore');
   await shot(page, '02b-lecture-incomplete-deplie');
 });
 

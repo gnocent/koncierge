@@ -15,6 +15,8 @@ func versionTools() []*Tool {
 			"the stops (from its leaving to its return; with `early` the leaving is not read and `from` is only the earliest date of the stop, never its date), the machines with their rack and whether a machine runs mixed versions, `lost` for a broker that the map no longer lists (its last version is not one it runs). A version never read is unknown, never a guess. " +
 			"`partial` says that the recall is bounded and some broker has no version read at the start (what it ran before, and a stop begun earlier, are unknown). `upgrade` says that a version_upgrade was in progress at the end of the period (the mix is expected). " +
 			"`mixed_since` dates the mix of versions by the rule of the alert (`mixed_at_least`: no moment without it is known, so it is the first date read); `read_at` is the date of the capture that the answer rests on and `stale` says that it is older than five minutes. " +
+			"`climb` (absent without a mix, a declared upgrade or metadata to finalise) gives the version left and the one gone to, the brokers done, left, off the plan and unread, and, for the present alone, the order proposed, the rhythm, the end when it can be told and the next unit with what restart_ready says of it. " +
+			"`finalized` is the finalised line, `opens` and `back` what finalising on `finalized.can` opens and whether it can go back (absent: the documentation does not say), `nexts` the lines of Kafka reachable in one step (`nexts_why` when none is listed). " +
 			"Answers \"which version does each broker run\", \"is the climb under way\", \"when did broker 3 come back on 4.0\". Reading only.",
 		Params: object(nil, map[string]any{
 			"cluster": argCluster,
@@ -25,13 +27,16 @@ func versionTools() []*Tool {
 	}, {
 		Name: "restart_ready",
 		Description: "Can this broker, machine or rack be stopped now? Answers from the last capture alone, never from the cluster, with one verdict: unknown (no recent reading, or something unread), no (a partition would have no replica or fall under its minimum even once everything is back, " +
-			"or the quorum would be lost), wait (a partition would fall under its minimum or offline because a replica has yet to come back, a replica of the unit is out of sync, another unit is down), yes_but (writes with acks=all would be refused on the topics counted) and yes. " +
-			"The counts (offline, under_min, acks_all_refused, already) and the leaders, group coordinators and transactions that the unit holds are given: those are said, never blocking. Give exactly one of broker, machine and rack. Koncierge gives no order and writes nothing.",
+			"or the quorum would be lost), wait (a partition would fall under its minimum or offline because a replica has yet to come back, a replica of the unit is out of sync, another unit is down), yes_but (writes with acks=all would be refused on the topics counted, or partitions, at_mercy, have or would be left with a single replica in sync: the unit is then neither ready nor safe; or quorum_unplaced: dedicated controllers run nobody knows where, or the quorum is not read, say to check that none is on this machine or rack) and yes. " +
+			"The counts (offline, under_min, acks_all_refused, already) and the leaders, group coordinators and transactions that the unit holds are given: those are said, never blocking. Give exactly one of broker, machine and rack. wider also judges the machine and the rack that hold the unit, others lists the brokers outside it that share its partitions, topics the topics it holds. Koncierge gives no order and writes nothing.",
 		Params: object(nil, map[string]any{
 			"cluster": argCluster,
 			"broker":  prop("integer", "A broker id."),
 			"machine": prop("string", "A machine (host), as list_brokers gives it."),
 			"rack":    prop("string", "A rack."),
+			"wider":   prop("boolean", "Also judge the machine and the rack that hold the whole unit."),
+			"others":  prop("boolean", "Also list the brokers outside the unit that hold a copy of its partitions."),
+			"topics":  prop("boolean", "Also list the topics that the unit holds."),
 		}),
 		run: restartReadyRead,
 	}, {
@@ -82,11 +87,16 @@ func restartReadyRead(x *exec, a args) (any, error) {
 	if len(q) != 1 {
 		return nil, fmt.Errorf("give exactly one of broker, machine and rack")
 	}
+	for _, name := range []string{"wider", "others", "topics"} {
+		if a.flag(name) {
+			q.Set(name, "true")
+		}
+	}
 	var out map[string]any
 	if err := x.get("/clusters/"+esc(id)+"/restart-ready", q, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return fitLists(out), nil
 }
 
 func leadershipAwayRead(x *exec, a args) (any, error) {

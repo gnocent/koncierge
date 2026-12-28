@@ -1,13 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
-import { openMenu } from './frame-helpers';
-import { open, panel, zoomOn } from './flow-panel';
-import { openFilters, crossingUrl } from './conso-helpers';
+import { chosen, line } from './flow-panel';
+import { openFilters } from './conso-helpers';
 
 // The flow, small gaps filled (lot H0 of v30): the filter « En difficulté », the ways out of a group and of a topic, the curve of what is
 // produced against what is read, the gaps upstream, the comparison of two dates. Each block reads the names it needs in the answer of the
 // API (the clusters of the suite change), never in the text of this file.
-const node = (page: Page, id: string) => page.getByTestId(`flow-node-${id}`);
+const groupOf = (cluster: string, name: string, more = '') => `/c/${cluster}/flow?level=topics&lu=${encodeURIComponent(`group:${name}`)}${more}`;
 const api = async (page: Page, path: string) => (await page.request.get(`/api/v1/clusters/${path}`)).json();
 
 test.beforeEach(async ({ page }) => {
@@ -29,66 +28,27 @@ test.describe('difficulté', () => {
     const blocks = page.getByTestId('flow-filter-trouble');
     await expect(blocks).toContainText(String(count));
     await expect(blocks).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByTestId('flow-filter-hidden')).toHaveCount(0);
 
     await blocks.click();
     await expect(page).toHaveURL(/trouble=1/);
     await expect(blocks).toHaveAttribute('aria-pressed', 'true');
-    // What stays is what the server kept: the same groups, and the same count in the block.
-    await expect(page.locator('[data-testid^="flow-node-g:"]')).toHaveCount(names(bad).length);
-    for (const n of names(bad)) await expect(node(page, `g:${n}`)).toBeVisible();
-    await expect(blocks).toContainText(String(count));
+    // What stays is what the server kept.
     await page.getByTestId('filter-drawer-close').click();
-    await expect(page.getByTestId('flow-summary')).toContainText(`${bad.topics_total} topic`);
-    // The topics nobody reads are not told apart, and the filter says what it hides.
+    for (const n of names(bad)) await expect(line(page, 'group', n)).toBeVisible();
+    await expect(page.getByTestId('flow-group')).toHaveCount(names(bad).length);
     await expect(page.getByTestId('flow-noreader')).toHaveCount(0);
-    await expect(page.getByTestId('flow-filter-hidden')).toBeVisible();
 
     // A zoom keeps the filter, and so does a reload.
     const first = names(bad)[0];
-    await zoomOn(page, node(page, `g:${first}`));
+    await line(page, 'group', first).click();
+    await chosen(page).getByRole('button', { name: 'Ne montrer que lui' }).click();
     await expect(page).toHaveURL(new RegExp(`group=${encodeURIComponent(first).replace(/\./g, '\\.')}`));
     await expect(page).toHaveURL(/trouble=1/);
     await page.reload();
     await openFilters(page);
     await expect(page.getByTestId('flow-filter-trouble')).toHaveAttribute('aria-pressed', 'true');
-
-    // « Tout afficher » gives everything back.
-    await page.getByTestId('flow-filter-hidden-all').click();
+    await page.getByTestId('flow-filter-trouble').click();
     await expect(page).not.toHaveURL(/trouble=/);
-  });
-
-  test('a scope where nothing is in trouble says so, with the hour it was looked at, and gives everything back', async ({ page }) => {
-    // The answer of the server with nothing left in it: what a calm cluster gives with the filter on.
-    await page.route(/\/api\/v1\/clusters\/banc\/flow\?.*trouble=1/, async (route) => {
-      const real = await (await route.fetch({ url: route.request().url().replace(/trouble=1&?/, '') })).json();
-      await route.fulfill({ json: { ...real, producers: [], scope: [], topics: [], brokers: [], members: [], groups: [], links: [], topics_total: 0, groups_total: 0 } });
-    });
-    await page.goto('/c/banc/flow?level=topics&trouble=1');
-    const none = page.getByTestId('flow-filter-none');
-    await expect(none).toContainText('Aucun flux ne correspond à ces filtres');
-    await expect(none).toContainText(/\d{2}:\d{2}/);
-    await expect(page.getByTestId('flow-summary')).toContainText('0 topic');
-    await openFilters(page);
-    await expect(page.getByTestId('flow-filter-trouble')).toContainText('0');
-    await page.getByTestId('filter-drawer-close').click();
-    await page.getByTestId('flow-filter-none-all').click();
-    await expect(page).not.toHaveURL(/trouble=/);
-    await expect(page.locator('[data-testid^="flow-node-g:"]').first()).toBeVisible();
-    void [open, panel];
-  });
-
-  test('the viewbar keeps its single line with the new header', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/c/banc/flow?level=topics&trouble=1');
-    const bar = page.getByTestId('viewbar');
-    await expect(bar).toBeVisible();
-    // No item starts under another: the bar is on one line.
-    const stacked = await bar.locator(':scope > *').evaluateAll((els) => {
-      const rects = els.map((e) => e.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
-      return rects.some((a) => rects.some((b) => b !== a && b.top >= a.bottom - 1));
-    });
-    expect(stacked).toBe(false);
   });
 });
 
@@ -101,54 +61,30 @@ test.describe('sorties', () => {
     return g!;
   };
 
-  test('the panel of a group leads to its topics, its position on the worst topic and the messages at that position, the flow itself reading nothing', async ({ page }) => {
+  test('the detail of a group leads to its page and to the messages at its position, the flow itself reading nothing', async ({ page }) => {
     const g = await aGroup(page);
     const reads: string[] = [];
     page.on('request', (r) => {
       if (/\/topics\/[^/]+\/messages(\?|$)/.test(new URL(r.url()).pathname + new URL(r.url()).search) && !r.url().includes('/estimate')) reads.push(r.url());
     });
-    await page.goto('/c/banc/flow?level=topics');
-    await open(page, node(page, `g:${g.name}`));
-    // The way out that existed stays the first.
-    await expect(panel(page).locator('[data-menu="open"] a').first()).toHaveAttribute('data-testid', 'flow-panel-exit-groups');
-    const href = (key: string) => page.getByTestId(`flow-panel-exit-${key}`).getAttribute('href');
-    expect(await href('group-topics')).toMatch(new RegExp(`/c/banc/g/${encodeURIComponent(g.name)}\\?.*view=topics`));
-    expect(await href('position')).toContain(crossingUrl('banc', g.name, g.worst_topic!));
-    await expect(page.getByTestId('flow-panel-exit-position')).toContainText(g.worst_topic!);
-    const messages = await href('group-messages');
-    expect(messages).toContain('/c/banc/messages');
-    expect(messages).toContain(`topic=${encodeURIComponent(g.worst_topic!)}`);
-    expect(messages).toContain(`group=${encodeURIComponent(g.name)}`);
-
-    await openMenu(page.getByTestId('flow-panel'));
-    await page.getByTestId('flow-panel-exit-position').click();
-    await expect(page).toHaveURL(new RegExp(`/g/${encodeURIComponent(g.name)}/t/`));
-    await page.goBack();
-    await open(page, node(page, `g:${g.name}`));
-    // The flow, its panel and its ways out read no message: only the screen of the messages does, on arriving (it goes to where the group
-    // stopped, as it does from any link with a group).
+    await page.goto(groupOf('banc', g.name));
+    await expect(chosen(page)).toContainText(g.worst_topic!);
+    // The ways stand in the box of links at the foot of the column, under the detail.
+    const box = page.getByTestId('around');
+    await expect(box.getByRole('link', { name: 'Consumer group', exact: true })).toHaveAttribute('href', new RegExp(`/c/banc/g/${encodeURIComponent(g.name)}`));
+    const of = `/c/banc/g/${encodeURIComponent(g.name)}`;
+    await expect(box.getByRole('link', { name: 'Retard', exact: true })).toHaveAttribute('href', new RegExp(`${of}\\?.*view=topics`));
+    // The worst topic is one of the topics the box names, with its age: a name under « Topics » leads to the sheet of the topic.
+    await expect(box.locator(`a[href^="/c/banc/t/${encodeURIComponent(g.worst_topic!)}"]`).first()).toBeVisible();
+    const messages = box.getByRole('link', { name: 'Messages à cette position' });
+    const href = await messages.getAttribute('href');
+    expect(href).toContain('/c/banc/messages');
+    expect(href).toContain(`topic=${encodeURIComponent(g.worst_topic!)}`);
+    expect(href).toContain(`group=${encodeURIComponent(g.name)}`);
     await page.waitForTimeout(500);
     expect(reads).toEqual([]);
-    await openMenu(page.getByTestId('flow-panel'));
-    await page.getByTestId('flow-panel-exit-group-messages').click();
-    await expect(page).toHaveURL(/\/c\/banc\/messages\?/);
-  });
-
-  // The maquette says « rien n'est lu à l'ouverture ». Today the screen of the messages reads on arriving when a group is given (it goes
-  // to where the group stopped). The change is made in TopicMessages.svelte, which lot C1b also changes: the coordinator makes it at the
-  // integration and turns this test on.
-  test('the screen of the messages, opened from the panel of a group, reads nothing on arriving, and « Lire » reads', async ({ page }) => {
-    const g = await aGroup(page);
-    const reads: string[] = [];
-    page.on('request', (r) => {
-      if (/\/topics\/[^/]+\/messages(\?|$)/.test(new URL(r.url()).pathname + new URL(r.url()).search) && !r.url().includes('/estimate')) reads.push(r.url());
-    });
-    await page.goto('/c/banc/flow?level=topics');
-    await open(page, node(page, `g:${g.name}`));
-    await openMenu(page.getByTestId('flow-panel'));
-    await page.getByTestId('flow-panel-exit-group-messages').click();
-    await expect(page).toHaveURL(/\/c\/banc\/messages\?/);
-    // The jump to where the group stopped fills the form (the address says the message to read around) and reads nothing.
+    await messages.click();
+    // The jump to where the group stopped fills the form and reads nothing until « Lire ».
     await expect(page).toHaveURL(/around=/);
     await page.waitForTimeout(1000);
     expect(reads).toEqual([]);
@@ -158,74 +94,54 @@ test.describe('sorties', () => {
     await expect(page).not.toHaveURL(/wait=1/);
   });
 
-  test('a reader keeps the way out to the messages, greyed, with the role it needs', async ({ page }) => {
+  test('a reader keeps the way out to the messages, shut, with the right it needs', async ({ page }) => {
     await page.context().clearCookies();
     await login(page, 'lecteur');
-    const flow = await api(page, 'banc/flow?level=topics');
-    const g = (flow.groups as { name: string; worst_topic?: string }[]).find((n) => n.worst_topic)!;
-    await page.goto('/c/banc/flow?level=topics');
-    await open(page, node(page, `g:${g.name}`));
-    const off = page.getByTestId('flow-panel-exit-group-messages');
-    await expect(off).toHaveAttribute('aria-disabled', 'true');
-    await expect(off).toContainText('rôle opérateur');
-    await expect(off).not.toHaveAttribute('href', /.+/);
-    await expect(page.getByTestId('flow-panel-exit-position')).toHaveAttribute('href', /\/t\//);
-    void zoomOn;
+    const g = await aGroup(page);
+    await page.goto(groupOf('banc', g.name));
+    // The way out stays, shut: its reason is in its bubble.
+    const shut = chosen(page).getByRole('button', { name: 'Messages à cette position' });
+    await expect(shut).toBeDisabled();
+    await expect(chosen(page).getByRole('link', { name: 'Messages à cette position' })).toHaveCount(0);
+    await shut.locator('..').hover();
+    await expect(page.locator('#tip-bubble')).toContainText('Demande le droit d’exploiter ce cluster.');
   });
 });
 
-test.describe('panneau du topic', () => {
-  type TopicNode = { id: string; name: string; last_write?: number; last_write_open?: boolean; never_written?: boolean; mean_size?: number };
+test.describe('détail du topic', () => {
+  type TopicNode = { id: string; name: string; last_write?: number; mean_size?: number };
   const topicsOf = async (page: Page, cluster: string) => ((await api(page, `${cluster}/flow?level=topics`)).topics ?? []) as TopicNode[];
 
-  test('the panel of a topic says its last write and the mean size of a message, and leads to the schemas only where there is a registry', async ({ page }) => {
+  test('the detail of a topic says its last write and the mean size of a message, and leads to the schemas only where there is a registry', async ({ page }) => {
     test.setTimeout(240_000);
     for (const [cluster, registry] of [['atelier', true], ['banc', false]] as const) {
-      // The last writes are dated from the series: a cluster that has just started has none for a minute or two.
-      let t: TopicNode | undefined;
-      await expect
-        .poll(async () => (t = (await topicsOf(page, cluster)).find((n) => n.last_write !== undefined && n.mean_size !== undefined)), { timeout: 90_000, intervals: [3000] })
-        .toBeTruthy();
-      await page.goto(`/c/${cluster}/flow?level=topics`);
-      await open(page, node(page, t!.id));
-      const write = page.getByTestId('flow-panel-write');
-      await expect(write).toContainText(t!.last_write_open ? /Dernière écriture avant le/ : /Dernière écriture (il y a|moins)/);
-      await expect(write).toContainText('taille moyenne d’un message');
-      // Never told to the second.
-      await expect(write).not.toContainText(/\d+ s\b/);
-      await expect(page.getByTestId('flow-panel-exit-schemas')).toHaveCount(registry ? 1 : 0);
-      if (registry) {
-        expect(await page.getByTestId('flow-panel-exit-schemas').getAttribute('href')).toContain(`/c/atelier/t/${encodeURIComponent(t!.name)}?tab=schemas`);
-      }
-      await expect(page.getByTestId('flow-panel-exit-messages')).toContainText('lecture attend');
+      const found = (await topicsOf(page, cluster))[0];
+      await page.goto(`/c/${cluster}/flow?level=topics&lu=${encodeURIComponent(`topic:${found.name}`)}`);
+      const box = page.getByTestId('around');
+      await expect(box.getByRole('link', { name: 'Messages', exact: true })).toHaveAttribute('href', new RegExp(`/c/${cluster}/t/${encodeURIComponent(found.name)}\\?.*tab=messages`));
+      const schemas = box.getByRole('link', { name: 'Schémas', exact: true });
+      await expect(schemas).toHaveCount(registry ? 1 : 0);
+      if (registry) await expect(schemas).toHaveAttribute('href', new RegExp(`/c/${cluster}/t/${encodeURIComponent(found.name)}\\?tab=config&view=schemas`));
     }
-  });
-
-  test('never written, older than the data, and a past date', async ({ page }) => {
-    const nodes = await topicsOf(page, 'banc');
-    const one = nodes[0];
-    await page.route(/\/api\/v1\/clusters\/banc\/flow\?/, async (route) => {
-      const res = await route.fetch();
-      const flow = await res.json();
-      flow.topics = (flow.topics ?? []).map((n: TopicNode, i: number) =>
-        i === 0 ? { ...n, never_written: true, last_write: undefined, last_write_open: undefined } : i === 1 ? { ...n, last_write: Date.parse('2026-11-12T09:40:00Z'), last_write_open: true, mean_size: 310 } : n,
-      );
-      await route.fulfill({ response: res, json: flow });
-    });
-    await page.goto('/c/banc/flow?level=topics');
-    await open(page, node(page, one.id));
-    await expect(page.getByTestId('flow-panel-write')).toContainText('Jamais écrit');
-    await page.getByTestId('flow-panel-close').click();
-    await open(page, node(page, nodes[1].id));
-    await expect(page.getByTestId('flow-panel-write')).toContainText(/Dernière écriture avant le .*début des données gardées · taille moyenne d’un message 310 B/);
-  });
-
-  test('at a past date the panel says that the last write is live only', async ({ page }) => {
-    const nodes = await topicsOf(page, 'kafka4-replay');
-    const at = Date.now() - 3600_000;
-    await page.goto(`/c/kafka4-replay/flow?level=topics&at=${at}`);
-    await node(page, nodes[0].id).locator('.name').first().click();
-    await expect(page.getByTestId('flow-panel-write')).toContainText('en direct seulement');
+    // The last writes are dated from the series: a cluster that has just started has none for a minute or two.
+    let t: TopicNode | undefined;
+    await expect
+      .poll(async () => (t = (await topicsOf(page, 'banc')).find((n) => n.last_write !== undefined && n.mean_size !== undefined)), { timeout: 90_000, intervals: [3000] })
+      .toBeTruthy();
+    await page.goto(`/c/banc/flow?level=topics&lu=${encodeURIComponent(`topic:${t!.name}`)}`);
+    await expect(chosen(page)).toContainText('Dernière écriture');
+    await expect(chosen(page)).toContainText('Taille moyenne');
+    await expect(page.getByTestId('around').getByRole('link', { name: 'Topic', exact: true })).toBeVisible();
+    // At a past date the last write is not said: a dash, and why.
+    // The date is the one of that last write, so the history holds it: a server just started has no five minutes behind it.
+    const at = t!.last_write!;
+    await expect.poll(async () => ((await api(page, `banc/flow?level=topics&at=${at}`)).topics ?? []).some((n: TopicNode) => n.id === t!.id), { timeout: 90_000, intervals: [3000] }).toBe(true);
+    await page.goto(`/c/banc/flow?level=topics&lu=${encodeURIComponent(`topic:${t!.name}`)}&at=${at}`);
+    await expect(chosen(page)).toContainText('Produits');
+    const written = chosen(page).locator('dt:text-is("Dernière écriture") + dd');
+    await expect(written).toHaveText('–');
+    await written.hover();
+    await expect(page.locator('#tip-bubble')).toContainText('date passée');
   });
 });
 
@@ -248,7 +164,7 @@ test.describe('produit et lu', () => {
     const { flow, g } = found!;
     expect(flow.intake_series?.[g!.id]?.cells?.length, 'the server gives the intake of the group').toBeGreaterThan(0);
     await page.goto('/c/kafka4-replay/flow?level=topics&win=1h');
-    await open(page, node(page, g!.id));
+    await page.goto(groupOf('kafka4-replay', g!.id.slice(2), '&win=1h'));
     const spark = page.getByTestId('flow-panel-spark-read');
     await expect(spark).toHaveAttribute('data-pair', '');
     // The same size as the curves of the panel.
@@ -258,9 +174,8 @@ test.describe('produit et lu', () => {
     await expect(page.getByTestId('flow-panel-pair-key')).toContainText('produit dans ses topics');
     await expect(page.getByTestId('flow-panel-pair-key')).toContainText('écart qui se creuse');
     // The curve of a topic stays what it was.
-    await page.keyboard.press('Escape');
-    const topic = (flow.topics as { id: string }[])[0];
-    await open(page, node(page, topic.id));
+    const topic = (flow.topics as { name: string }[])[0];
+    await page.goto(`/c/kafka4-replay/flow?level=topics&win=1h&lu=${encodeURIComponent(`topic:${topic.name}`)}`);
     await expect(page.getByTestId('flow-panel-spark-produced')).not.toHaveAttribute('data-pair', '');
   });
 
@@ -278,8 +193,7 @@ test.describe('produit et lu', () => {
       body.intake_series = { ...body.intake_series, [id]: { cells: intake } };
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto('/c/kafka4-replay/flow?level=topics&win=1h');
-    await open(page, node(page, id));
+    await page.goto(groupOf('kafka4-replay', id.slice(2), '&win=1h'));
     const areas = page.getByTestId('flow-panel-spark-read-area');
     await expect.poll(() => areas.count()).toBeGreaterThan(2);
     const kinds = await areas.evaluateAll((els) => els.map((e) => e.getAttribute('data-widening')));
@@ -296,8 +210,7 @@ test.describe('produit et lu', () => {
       body.intake_series = { [g!.id]: { na: 'capped' } };
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto('/c/kafka4-replay/flow?level=topics&win=1h');
-    await open(page, node(page, g!.id));
+    await page.goto(groupOf('kafka4-replay', g!.id.slice(2), '&win=1h'));
     await expect(page.getByTestId('flow-panel-spark-read')).not.toHaveAttribute('data-pair', '');
     await expect(page.getByTestId('flow-panel-intake-na')).toContainText('plafond de la requête');
   });
@@ -340,8 +253,7 @@ test.describe('écarts', () => {
         },
       };
     });
-    await page.goto('/c/banc/flow?level=topics');
-    await open(page, node(page, group));
+    await page.goto(groupOf('banc', group.slice(2)));
     await expect(page.getByTestId('flow-panel-gap-text')).toHaveCount(0);
     await page.getByTestId('flow-panel-gap').click();
     const text = page.getByTestId('flow-panel-gap-text');
@@ -354,17 +266,14 @@ test.describe('écarts', () => {
     await expect(page.getByTestId('flow-panel-gap-below')).toContainText('Sous le seuil : orders.retry (1,1 fois).');
     await expect(page.getByTestId('flow-panel-gap-below')).toContainText('14 topics lus regardés, dessinés ou non.');
     await expect(text).toContainText('pas une cause');
-    await expect(page.getByTestId(`flow-gap-badge-${topic}`)).toHaveText('× 1,54');
-    // The group says its own ratio too, the other topics are sent back.
-    await expect(page.getByTestId(`flow-gap-badge-${group}`)).toHaveText('× 0,68');
-    expect(await page.locator('[data-testid^="flow-gap-badge-"]').count()).toBe(2);
+    await expect(page.getByTestId('flow').locator('rect.box.lit')).toHaveCount(1);
     await page.getByTestId('flow-panel-gap').click();
-    await expect(page.locator('[data-testid^="flow-gap-badge-"]')).toHaveCount(0);
+    await expect(page.getByTestId('flow').locator('rect.box.lit')).toHaveCount(0);
     // A group without an entry has no button.
     const other = groups.find((g) => g.id !== group);
     if (other) {
-      await page.keyboard.press('Escape');
-      await open(page, node(page, other.id));
+      await page.goto(groupOf('banc', other.id.slice(2)));
+      await expect(chosen(page)).toBeVisible();
       await expect(page.getByTestId('flow-panel-gap')).toHaveCount(0);
     }
   });
@@ -376,12 +285,10 @@ test.describe('écarts', () => {
       b.upstream = { [group]: { slow: 0.62, is_slow: true, read: 183, usual: 295 } };
       b.usual = { ...(b.usual ?? {}), [other.id]: { read: { days: 4, reason: 'short_history', age_days: 4 } } };
     });
-    await page.goto('/c/banc/flow?level=topics');
-    await open(page, node(page, group));
+    await page.goto(groupOf('banc', group.slice(2)));
     await page.getByTestId('flow-panel-gap').click();
     await expect(page.getByTestId('flow-panel-gap-none')).toContainText('Aucun topic lu ne produit au-dessus de 1,5 fois son habitude');
-    await page.keyboard.press('Escape');
-    await open(page, node(page, other.id));
+    await page.goto(groupOf('banc', other.id.slice(2)));
     await expect(page.getByTestId('flow-panel-gap-nousual')).toContainText('4 jours de données sur les 7');
     await expect(page.getByTestId('flow-panel-gap')).toHaveCount(0);
   });
@@ -392,15 +299,13 @@ test.describe('écarts', () => {
       // What the server serves for a reader that has stopped: the share is 0, so it is absent, and is_slow says it.
       b.upstream = { [group]: { is_slow: true, read: 0, usual: 270 } };
     });
-    await page.goto('/c/banc/flow?level=topics');
-    await open(page, node(page, group));
+    await page.goto(groupOf('banc', group.slice(2)));
     const button = page.getByTestId('flow-panel-gap');
     await button.hover();
     await expect(page.locator('#tip-bubble')).toContainText('lit 0 fois son habitude');
     await expect(page.locator('#tip-bubble')).not.toContainText('comme d’habitude');
     await button.click();
     await expect(page.getByTestId('flow-panel-gap-text')).toContainText('Lit 0 fois son habitude : 0 msg/s, habituellement 270');
-    await expect(page.getByTestId(`flow-gap-badge-${group}`)).toHaveText('× 0');
     void groups;
   });
 
@@ -409,8 +314,7 @@ test.describe('écarts', () => {
     const at = Date.now() - 300_000;
     let g: FNode | undefined;
     await expect.poll(async () => (g = ((await api(page, `demo/flow?level=topics&at=${at}`)).groups as FNode[] | undefined)?.find((n) => n.id.startsWith('g:'))), { timeout: 60_000 }).toBeTruthy();
-    await page.goto(`/c/demo/flow?level=topics&at=${at}`);
-    await node(page, g!.id).locator('.name').first().click();
+    await page.goto(groupOf('demo', g!.id.slice(2), `&at=${at}`));
     const button = page.getByTestId('flow-panel-gap');
     await expect(button).toBeDisabled();
     await button.hover({ force: true });
@@ -429,11 +333,8 @@ test.describe('écarts', () => {
   });
 });
 
-test.describe('comparaison, rangée', () => {
-  // demo holds 72 hours of history: its dates are all readable.
-  const SPAN = { 'flow-compare-h1': 3600_000, 'flow-compare-d1': 24 * 3600_000, 'flow-compare-d7': 7 * 24 * 3600_000 };
-
-  test('the blocks write vs, the flow is read once, « Actualiser » reads it again, « Quitter » leaves, a zoom keeps it', async ({ page }) => {
+test.describe('comparaison, lecture', () => {
+  test('a comparison is read once', async ({ page }) => {
     test.setTimeout(120_000);
     const withVs: string[] = [];
     page.on('request', (r) => {
@@ -442,55 +343,11 @@ test.describe('comparaison, rangée', () => {
     });
     // The replay of `demo` is over when its clock is the one of the day.
     await expect.poll(async () => Math.abs(Date.now() - ((await api(page, 'demo/flow?level=topics')).at as number)), { timeout: 90_000, intervals: [2000] }).toBeLessThan(120_000);
-    await page.goto('/c/demo/flow?level=topics');
-    await expect(page.getByTestId('flow-compare-row')).toHaveCount(0);
-    await page.getByTestId('flow-compare-open').click();
-    await expect(page.getByTestId('flow-compare-row')).toBeVisible();
-    await expect(page).not.toHaveURL(/vs=/);
-    expect(withVs).toEqual([]);
-
-    await page.getByTestId('flow-compare-h1').click();
-    await expect(page).toHaveURL(/vs=\d+/);
-    await expect(page.getByTestId('flow-compare-h1')).toHaveAttribute('aria-pressed', 'true');
+    await page.goto(`/c/demo/flow?level=topics&vs=${Date.now() - 3600_000}`);
     await expect.poll(() => withVs.length).toBe(1);
-    const vs1 = Number(new URL(page.url()).searchParams.get('vs'));
-    // The flow drawn is not live any more: the rates are those of slices of 5 minutes.
-    await expect(page.getByTestId('flow-rate-window')).toContainText('5 min');
     // One read: no poll (the live flow reads every 10 s).
     await page.waitForTimeout(12_000);
     expect(withVs.length).toBe(1);
-
-    await page.getByTestId('flow-compare-reload').click();
-    await expect.poll(() => withVs.length).toBe(2);
-
-    await page.getByTestId('flow-compare-d1').click();
-    await expect.poll(() => Number(new URL(page.url()).searchParams.get('vs'))).toBeLessThan(vs1 - 20 * 3600_000);
-    await expect(page.getByTestId('flow-compare-d1')).toHaveAttribute('aria-pressed', 'true');
-    const res = await page.request.get(`/api/v1/clusters/demo/flow?level=topics&vs=${new URL(page.url()).searchParams.get('vs')}`);
-    const flow = await res.json();
-    expect(res.status(), JSON.stringify(flow).slice(0, 300)).toBe(200);
-    // The two sides are 24 hours apart, to a slice of 5 minutes.
-    expect(Math.abs(flow.compare.at - flow.compare.vs - SPAN['flow-compare-d1'])).toBeLessThan(300_000);
-
-    await page.getByTestId('flow-compare-d7').click();
-    await expect(page.getByTestId('flow-compare-d7')).toHaveAttribute('aria-pressed', 'true');
-    // Another date: a field, on the clock chosen.
-    await page.getByTestId('flow-compare-other').click();
-    await expect(page.getByTestId('flow-compare-date')).toBeVisible();
-
-    // A zoom keeps the comparison.
-    await page.getByTestId('flow-compare-d1').click();
-    await expect(page.getByTestId('flow-compare-d1')).toHaveAttribute('aria-pressed', 'true');
-    const topic = page.locator('[data-testid^="flow-node-t:"]').first();
-    await topic.locator('.name').first().click();
-    await openMenu(page.getByTestId('flow-panel'));
-    await page.getByTestId('flow-panel-zoom').click();
-    await expect(page).toHaveURL(/topic=/);
-    await expect(page).toHaveURL(/vs=\d+/);
-
-    await page.getByTestId('flow-compare-quit').click();
-    await expect(page).not.toHaveURL(/vs=/);
-    await expect(page.getByTestId('flow-compare-row')).toHaveCount(0);
   });
 });
 
@@ -567,7 +424,6 @@ test.describe('comparaison, synthèse', () => {
     await expect(page.getByTestId('flow-gone-t:zz.old-topic>g:zz.old-group')).toContainText('lecture absente à la date récente · lisait 8 msg/s');
 
     await expect(page.getByTestId('flow-compare-gone')).toContainText('Disparus depuis');
-    await expect(page.getByTestId('flow-rate-window')).toContainText('5 min');
 
     // The replay between the two dates leaves the comparison and stays on the flow.
     const href = await page.getByTestId('flow-compare-play').getAttribute('href');
@@ -577,7 +433,6 @@ test.describe('comparaison, synthèse', () => {
     await page.getByTestId('flow-compare-play').click();
     await expect(page).toHaveURL(/\/flow/);
     await expect(page).not.toHaveURL(/vs=/);
-    await expect(page.getByTestId('flow-compare-row')).toHaveCount(0);
   });
 
   test('what is gone says its nature and the rate it had, a couple is written « group → topic », a topic and a group of one name are told apart', async ({ page }) => {
@@ -609,25 +464,6 @@ test.describe('comparaison, synthèse', () => {
     await expect(page.locator('[data-testid^="flow-gone-"]')).toHaveCount(5);
   });
 
-  test('the marks of a couple are on its ribbons at every level: through a broker, a partition or a member', async ({ page }) => {
-    const { link } = await ids(page);
-    const pair = { id: `${link.source}>${link.target}`, kind: 'pair', name: 'x', source: link.source, target: link.target, change: 'rate', before: 10, after: 4, pct: -60 };
-    await compareWith(page, (b) => ({ ...vsOf(b), nodes: [], links: [pair], new: 0, gone: 0, rate: 1, from_zero: 0 }));
-    const group = link.target.slice(2);
-    const topic = link.source.slice(2);
-    const at = await vsAt(page, 86_400_000);
-    // The physical view: the ribbons leave the racks (a cluster) or the brokers (a topic zoomed), and carry the topics read through them.
-    await page.goto(`/c/kafka4-replay/flow?level=topics&view=physical&vs=${at}`);
-    await expect(page.locator(`[data-testid^="flow-mark-pair-r:"][data-testid$=">${link.target}"]`).first()).toHaveText('−60 %');
-    await page.goto(`/c/kafka4-replay/flow?topic=${encodeURIComponent(topic)}&view=physical&vs=${at}`);
-    await expect(page.locator(`[data-testid^="flow-mark-pair-b:"][data-testid$=">${link.target}"]`).first()).toHaveText('−60 %');
-    // The members of the group zoomed: the ribbons end on a member.
-    await page.goto(`/c/kafka4-replay/flow?group=${encodeURIComponent(group)}&members=1&vs=${at}`);
-    await expect(page.locator(`[data-testid^="flow-mark-pair-"][data-testid*=">m:${group}/"]`).first()).toHaveText('−60 %');
-    // The topic zoomed: the ribbons leave its partitions.
-    await page.goto(`/c/kafka4-replay/flow?topic=${encodeURIComponent(topic)}&vs=${at}`);
-    await expect(page.locator(`[data-testid^="flow-mark-pair-pa:"][data-testid$=">${link.target}"]`).first()).toHaveText('−60 %');
-  });
 
   test('no reading at that date: the sentence says from when the history goes; nothing marked', async ({ page }) => {
     await compareWith(page, (b) => ({ vs: b.at - 86_400_000, at: b.at, none: 'no_history', history_from: b.at - 3_600_000 }));
@@ -636,7 +472,7 @@ test.describe('comparaison, synthèse', () => {
     await expect(page.getByTestId('flow-compare-none')).toContainText('Choisissez une date après celle-ci');
     await expect(page.locator('[data-testid^="flow-mark-"]')).toHaveCount(0);
     await expect(page.getByTestId('flow-compare-summary')).toHaveCount(0);
-    await expect(page.locator('[data-testid^="flow-node-t:"]').first()).toBeVisible();
+    await expect(page.getByTestId('flow-topic').first()).toBeVisible();
   });
 
   test('nothing changed by 25 % or more, and a comparison cut at 200 changes says so', async ({ page }) => {
@@ -663,7 +499,7 @@ test.describe('comparaison, synthèse', () => {
     const failed = page.getByTestId('flow-compare-failed');
     await expect(failed).toContainText('La comparaison n’a pas pu être lue : l’historique de Koncierge n’a pas répondu à temps.');
     await expect(failed).not.toContainText('internal');
-    await expect(page.locator('[data-testid^="flow-node-t:"]').first()).toBeVisible();
+    await expect(page.getByTestId('flow-topic').first()).toBeVisible();
     await expect(page.locator('[data-testid^="flow-mark-"]')).toHaveCount(0);
     failing = false;
     await page.getByTestId('flow-compare-retry').click();
@@ -690,9 +526,8 @@ test.describe('comparaison, synthèse', () => {
     await expect(page.locator('[data-testid^="flow-mark-"]')).toHaveCount(0);
     await expect(page.getByTestId('flow-compare-gone')).toHaveCount(0);
     // The flow is the live one: its rates are the sliding window, and the live figures are not said to be hidden.
-    await expect(page.getByTestId('flow-rate-window')).toContainText('24 relevés');
     await expect(page.getByTestId('flow-compare-hidden')).toHaveCount(0);
-    await expect(page.locator('[data-testid^="flow-node-t:"]').first()).toBeVisible();
+    await expect(page.getByTestId('flow-topic').first()).toBeVisible();
   });
 
   test('after a failure the flow read without the comparison is read again, with the header of a live flow; a date out of order can be tried again; no reading of the newer side is the state of a date with nothing', async ({ page }) => {
@@ -712,7 +547,6 @@ test.describe('comparaison, synthèse', () => {
     await page.goto(`/c/kafka4-replay/flow?level=topics&vs=${await vsAt(page, 86_400_000)}`);
     await expect(page.getByTestId('flow-compare-failed')).toContainText('La comparaison n’a pas pu être lue');
     // The header is the one of the flow that is on screen: a live flow, 24 readings, no live figure said to be hidden.
-    await expect(page.getByTestId('flow-rate-window')).toContainText('24 relevés');
     await expect(page.getByTestId('flow-compare-hidden')).toHaveCount(0);
     // And it is read again, as a live flow is (every 10 s).
     const before = plain.length;
@@ -720,7 +554,7 @@ test.describe('comparaison, synthèse', () => {
 
     // A date that is not before the one of the flow: told, with « Réessayer ».
     mode = 'order';
-    await page.getByTestId('flow-compare-reload').click();
+    await page.reload();
     await expect(page.getByTestId('flow-compare-failed')).toContainText('n’est pas avant celle du flux');
     await expect(page.getByTestId('flow-compare-retry')).toBeVisible();
     // Nothing recent in the history: the state of a date with nothing, not an error of the page.
@@ -728,10 +562,10 @@ test.describe('comparaison, synthèse', () => {
     await page.getByTestId('flow-compare-retry').click();
     await expect(page.getByTestId('flow-compare-none')).toContainText('Pas encore de lecture de ce cluster dans l’historique');
     await expect(page.getByTestId('flow-compare-failed')).toHaveCount(0);
-    await expect(page.locator('[data-testid^="flow-node-t:"]').first()).toBeVisible();
+    await expect(page.getByTestId('flow-topic').first()).toBeVisible();
     // Read well again: the comparison is back.
     mode = 'ok';
-    await page.getByTestId('flow-compare-reload').click();
+    await page.reload();
     await expect(page.getByTestId('flow-compare-summary').or(page.getByTestId('flow-compare-none'))).toBeVisible();
     await expect(page.getByTestId('flow-compare-failed')).toHaveCount(0);
   });

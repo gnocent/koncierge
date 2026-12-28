@@ -10,10 +10,12 @@
   import { enc } from '../../lib/router.svelte';
   import PlacementAction from '../PlacementAction.svelte';
 
-  let { cluster, operates = true, shut, broker, onundo, reset = 0 }: {
+  let { cluster, operates = true, shut, broker, quiet = false, onundo, reset = 0 }: {
     cluster: string;
     /** Display filter only: keeps the retirements that concern this broker. It changes nothing of what a gesture sends. */
     broker?: number;
+    /** Says only that the removals could not be read, whole or in part: none is listed (another line of the screen is chosen). */
+    quiet?: boolean;
     operates?: boolean;
     /** Why the gestures are closed (a reader, a cluster closed to actions): they stay in place, grey, and say it; without it, a closed cluster offers none. */
     shut?: string;
@@ -64,7 +66,7 @@
   const now = $derived(read && read.cluster === cluster ? read : null);
   const lost = $derived(failed && failed.cluster === cluster ? failed : null);
   const leaders = (b: number) => (lost ? undefined : now?.a.leaders?.[String(b)]);
-  const list = $derived(broker === undefined ? (now?.a.demotions ?? []) : (now?.a.demotions ?? []).filter((d) => d.away.includes(broker)));
+  const list = $derived(quiet ? [] : broker === undefined ? (now?.a.demotions ?? []) : (now?.a.demotions ?? []).filter((d) => d.away.includes(broker)));
   const unknown = $derived(now?.a.unknown ?? '');
   const brokersOf = (d: Demotion) => [...d.away].sort((x, y) => x - y);
   const names = (d: Demotion) => brokersOf(d).join(', ');
@@ -131,7 +133,7 @@
         </div>
       </div>
     {/each}
-    {#if !lost && (now?.a.left ?? 0) > 0}<p class="muted small" data-testid="leadership-away-left">{tn('leadership.left' as PluralKey, now?.a.left ?? 0)}</p>{/if}
+    {#if !quiet && !lost && (now?.a.left ?? 0) > 0}<p class="muted small" data-testid="leadership-away-left">{tn('leadership.left' as PluralKey, now?.a.left ?? 0)}</p>{/if}
     {#if undoing && open}
       {#key `${undoing.job}-${undoing.ready}`}
         <PlacementAction {cluster} kind="undo" job={undoing.job} readyOnly={undoing.ready} onclose={() => (undoing = null)} />

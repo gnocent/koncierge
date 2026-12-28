@@ -282,6 +282,9 @@ type actionBody struct {
 	// NoTry asks for a preview that tries nothing on the cluster (the panel asks one without a click: address, seed,
 	// reload); the next click on Preview tries. It is not part of the plan, nor of its fingerprint.
 	NoTry bool `json:"no_try,omitempty"`
+	// Draft asks for the preview of a message.produce still being typed: made of the last reading, without a call to
+	// the cluster and without an execution token. It is neither executed nor submitted.
+	Draft bool `json:"draft,omitempty"`
 	// validate has the cluster try the plan without writing it: set at the preview and at the approval, never at a
 	// review of a request, at the rendering or at the execution.
 	validate bool
@@ -356,10 +359,25 @@ type note struct {
 	// Names what it names (a group, a topic, partitions), in the order of the sentence. Detail is then the English sentence.
 	Reason string    `json:"reason,omitempty"`
 	Names  noteNames `json:"names,omitempty"`
+	// Part, on a note about the schema of the key or of the value of a message.produce, says which: "key" or "value".
+	Part string `json:"part,omitempty"`
+	// Fields, on an encode_failed, are the fields that the schema refuses, the first decode.MaxRefusals of them, and
+	// FieldsMore how many more there are. A pointer, so that a note stays comparable.
+	Fields     *[]noteField `json:"fields,omitempty"`
+	FieldsMore int          `json:"fields_more,omitempty"`
 	// safe is the detail without what the person wrote, when the detail cites it (a value that
 	// the schema refuses): it is what an approver reads in place of Detail (see hideValues). It
 	// never goes out as it is.
-	safe string
+	safe       string
+	safeFields *[]noteField
+}
+
+// noteField is one field that a schema refuses (see decode.Refusal).
+type noteField struct {
+	Path     string `json:"path"`
+	Code     string `json:"code"`
+	Expected string `json:"expected,omitempty"`
+	Detail   string `json:"detail"`
 }
 
 // planOut is what an action would do. Nothing is written to compute it.

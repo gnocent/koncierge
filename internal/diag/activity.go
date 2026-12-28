@@ -153,14 +153,15 @@ type Hot struct {
 // of them always holds half.
 const hotMinPartitions = 3
 
-// hotMinLag is the least lag of the hottest partition for a group to be said hot: a few dozen
-// messages of a group in good order make no hot partition (seen at the bench, A7).
-const hotMinLag = 1000
+// HotMinLag is the least lag of the hottest partition for a group to be said hot: a few dozen
+// messages of a group in good order make no hot partition (seen at the bench, A7). It is also the
+// least total lag for a few partitions to be named as holding it (the verdict of a crossing).
+const HotMinLag = 1000
 
 // Applies says whether one partition holds more than half of the lag of a group of at least three
 // partitions: the rule of the diagnosis of the assistant, which had it before the verdict.
 func (h Hot) Applies() bool {
-	return h.Counted >= hotMinPartitions && h.Lag >= hotMinLag && 2*h.Lag > h.Total
+	return h.Counted >= hotMinPartitions && h.Lag >= HotMinLag && 2*h.Lag > h.Total
 }
 
 // LagUnknown is the lag of a group when the end of some of its partitions is not known: a lag of

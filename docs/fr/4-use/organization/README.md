@@ -1,14 +1,12 @@
 # Organisation
 
-Le menu Organisation répond à : qui possède quoi, qui peut faire quoi, et qu'a écrit l'équipe ?
+Le menu Organisation répond à : qui peut faire quoi, qui possède quoi, et qu'a écrit l'équipe ?
 
 | Écran | Il répond à |
 |---|---|
-| [Équipes](teams.md) | Que possède chaque équipe sur ce cluster ? |
-| [Sécurité](security.md) | Quelles ACL, quels comptes et quels quotas existent, et que peut faire un principal ? |
-| [Fiches](notes.md) | Qu'a écrit l'équipe sur ses clusters ? |
-
-Équipes apparaît quand des équipes sont déclarées dans les réglages.
+| [Sécurité](security.md) | Qui peut lire, écrire ou tout faire, avec quels comptes et quelles limites ? |
+| [Équipes](teams.md) | À qui sont les topics et les consumer groups ? |
+| [Fiches](notes.md) | Ce qui compte est-il écrit ? |
 
 ## Voir aussi
 

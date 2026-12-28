@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"koncierge/internal/config"
+	"koncierge/internal/diag"
 	"koncierge/internal/security"
 )
 
@@ -161,5 +162,164 @@ func TestTeamObjectsWithoutACLs(t *testing.T) {
 	var denied objectsAnswer
 	if status := r.get("/api/v1/clusters/demo/teams/objects?type=principal", &denied); status != 200 || denied.Principals != "denied" || denied.Total != 0 {
 		t.Errorf("denied: %d %+v", status, denied)
+	}
+}
+
+func TestFamiliesSayTheirTeam(t *testing.T) {
+	r := objectsRig(t)
+	r.run(8)
+	type family struct {
+		Name       string              `json:"name"`
+		Topics     int                 `json:"topics"`
+		TopicState string              `json:"topic_state"`
+		States     map[string]int      `json:"states"`
+		Readers    []diag.FamilyReader `json:"readers"`
+		Team       string              `json:"team"`
+		Teams      int                 `json:"teams"`
+	}
+	var all struct {
+		Groups int      `json:"groups"`
+		Items  []family `json:"items"`
+	}
+	r.get("/api/v1/clusters/demo/families?limit=1000", &all)
+	if len(all.Items) == 0 || all.Groups == 0 {
+		t.Fatalf("%+v", all)
+	}
+	owned := 0
+	for _, f := range all.Items {
+		n := 0
+		for _, c := range f.States {
+			n += c
+		}
+		if n != f.Topics || f.TopicState == "" || f.Readers == nil {
+			t.Errorf("%s: %+v", f.Name, f)
+		}
+		if f.Team != "" {
+			owned++
+			if f.Teams != 1 {
+				t.Errorf("%s: team %s of %d", f.Name, f.Team, f.Teams)
+			}
+		}
+	}
+	if owned == 0 {
+		t.Errorf("no family has a team: %+v", all.Items)
+	}
+	state := all.Items[0].TopicState
+	var some struct {
+		Groups int      `json:"groups"`
+		Total  int      `json:"total"`
+		Items  []family `json:"items"`
+	}
+	r.get("/api/v1/clusters/demo/families?limit=1000&state="+state, &some)
+	if some.Total == 0 || some.Groups != all.Groups {
+		t.Errorf("state=%s: %+v", state, some)
+	}
+	for _, f := range some.Items {
+		if f.TopicState != state {
+			t.Errorf("state=%s keeps %s %s", state, f.Name, f.TopicState)
+		}
+	}
+	if status := r.get("/api/v1/clusters/demo/families?state=nothing", &some); status != 400 {
+		t.Errorf("unknown state: %d", status)
+	}
+}
+
+func TestTeamObjectsTakeSeveralTypesAndTeams(t *testing.T) {
+	r := objectsRig(t)
+	r.run(12)
+	for query, total := range map[string]int{
+		"type=topic,group":                          10,
+		"type=topic&team=sales,payments":            3,
+		"type=topic&team=sales&team=-":              5,
+		"type=topic&team=-":                         3,
+		"type=topic&team=sales&team=no%2Csuch,team": 2,
+	} {
+		var out objectsAnswer
+		if status := r.get("/api/v1/clusters/demo/teams/objects?"+query, &out); status != 200 || out.Total != total {
+			t.Errorf("%s: %d, %d objects, want %d", query, status, out.Total, total)
+		}
+	}
+	if status := r.get("/api/v1/clusters/demo/teams/objects?type=topic,broker", nil); status != 400 {
+		t.Errorf("an unknown type: %d", status)
+	}
+	if got := askedTeams([]string{"a,b"}, []string{"a,b"}); len(got) != 1 || !got["a,b"] {
+		t.Errorf("a name with a comma: %v", got)
+	}
+}
+
+func TestTeamObjectsSortByWhatToDo(t *testing.T) {
+	r := objectsRig(t)
+	r.run(12)
+	var out objectsAnswer
+	r.get("/api/v1/clusters/demo/teams/objects?sort=todo&type=topic,group&limit=1000", &out)
+	for i := 1; i < len(out.Items); i++ {
+		if out.Items[i-1].Team != "" && out.Items[i].Team == "" {
+			t.Errorf("what no team owns first: %v", out.names())
+		}
+	}
+	age := func(n int64) *int64 { return &n }
+	old, young := teamObject{Name: "z", AgeS: age(9)}, teamObject{Name: "a", AgeS: age(1)}
+	big, undated := teamObject{Name: "y", Bytes: age(5)}, teamObject{Name: "b"}
+	all := []teamObject{undated, big, young, old}
+	slices.SortFunc(all, func(a, b teamObject) int { return compareObjects(a, b, "todo", false) })
+	if all[0].Name != "z" || all[1].Name != "a" || all[2].Name != "y" {
+		t.Errorf("age, then size, then name: %+v", all)
+	}
+}
+
+func TestTeamObjectsSayTheirRuleAndTheirFigures(t *testing.T) {
+	r := objectsRig(t)
+	r.run(12)
+	var out struct {
+		Items []teamObject `json:"items"`
+	}
+	r.get("/api/v1/clusters/demo/teams/objects?team=sales&limit=1000", &out)
+	seen := map[string]teamObject{}
+	for _, o := range out.Items {
+		seen[o.Type] = o
+		if o.Rule == "" {
+			t.Errorf("a rule took it: %+v", o)
+		}
+	}
+	if tp := seen[objTopic]; tp.Bytes == nil || tp.Partitions == 0 || tp.Level == "" || tp.Links == nil {
+		t.Errorf("a topic: %+v", tp)
+	}
+	if g := seen[objGroup]; g.Level == "" || g.Links == nil || *g.Links == 0 {
+		t.Errorf("a group: %+v", g)
+	}
+	if p := seen[objPrincipal]; p.Level != "" || p.Links != nil {
+		t.Errorf("an account: %+v", p)
+	}
+}
+
+func TestFamiliesSayWhatTheyMissed(t *testing.T) {
+	r := objectsRig(t)
+	type family struct {
+		Name        string   `json:"name"`
+		Rate        *float64 `json:"rate"`
+		RatePartial bool     `json:"rate_partial"`
+		ReadPartial bool     `json:"read_partial"`
+	}
+	var got struct {
+		Items []family `json:"items"`
+	}
+	// One reading: no rate is measured yet, and none is a 0.
+	r.run(1)
+	r.get("/api/v1/clusters/demo/families?limit=1000", &got)
+	if len(got.Items) == 0 {
+		t.Fatal("no family")
+	}
+	for _, f := range got.Items {
+		if f.Rate != nil || !f.RatePartial {
+			t.Errorf("unmeasured %s: %+v", f.Name, f)
+		}
+	}
+	r.run(8)
+	got.Items = nil
+	r.get("/api/v1/clusters/demo/families?limit=1000", &got)
+	for _, f := range got.Items {
+		if f.Rate == nil || f.RatePartial {
+			t.Errorf("measured %s: %+v", f.Name, f)
+		}
 	}
 }

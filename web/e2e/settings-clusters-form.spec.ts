@@ -33,8 +33,17 @@ const open = async (page: Page) => {
 };
 const card = (page: Page, id: string) => page.locator(`[data-testid^="settings-cluster-card:"][data-id="${id}"]`);
 const openCluster = async (page: Page, id: string) => {
-  await card(page, id).getByRole('button', { name: 'Modifier' }).click();
+  // The box chooses the cluster; "Modifier" is in the right column.
+  await card(page, id).click();
+  await page.locator('[data-testid^="settings-cluster-open:"]').click();
   await expect(page.locator('[data-testid^="settings-cluster:["]')).toBeVisible();
+};
+
+// What is not a right of the cluster is folded in boxes, closed unless they hold an error: opens one, when it is not.
+const unfold = async (page: Page, part: 'identity' | 'connection' | 'agents' | 'registry' | 'connect') => {
+  const box = page.getByTestId(`settings-cluster-group:${part}`);
+  if ((await box.getAttribute('open')) === null) await box.locator('summary').first().click();
+  await expect(box).toHaveAttribute('open', '');
 };
 
 let baseline = 0;
@@ -65,20 +74,35 @@ test('the cards come in the order of the section, each with its brokers, its tra
   const list = await clusters(page);
   expect(list.length).toBeGreaterThan(10);
   const ids = await page.locator('[data-testid^="settings-cluster-card:"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-id')));
-  expect(ids).toEqual(list.map((c) => c.id));
-  // The last card adds a cluster, and nothing is to be saved yet.
+  // A column per environment; inside one, the clusters unlike the others may come first.
+  const envs = ['production', 'backup', 'preproduction', 'qualification', 'integration', 'development', ''];
+  const rank = new Map(list.map((c) => [c.id, envs.indexOf((c as { environment?: string }).environment ?? '')]));
+  expect([...ids].sort()).toEqual(list.map((c) => c.id).sort());
+  const ranks = ids.map((id) => rank.get(id!)!);
+  expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+  // The last card adds a cluster.
   await expect(page.getByTestId('settings-cluster-add')).toBeVisible();
-  await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
 
-  // A real cluster: its brokers and its transport. A simulated one says so. The gestures that are open, the approvals, the guard.
-  await expect(card(page, 'closed')).toContainText('127.0.0.1:1');
-  await expect(card(page, 'closed')).toContainText('sans TLS');
+  // A card says the gestures that are open and the approvals; the rest of a cluster is told by the column once it is chosen.
+  const side = page.getByTestId('side-detail');
+  const open_ = (id: string, k: string) => card(page, id).locator(`[data-right="${k}"]`);
   await expect(card(page, 'closed')).toContainText('lecture seule');
-  await expect(card(page, 'banc')).toContainText('cluster simulé : small');
-  await expect(card(page, 'atelier')).toContainText('écriture, sécurité, production ouvertes');
-  await expect(card(page, 'wide')).toContainText('écriture ouverte');
-  await expect(card(page, 'approvals')).toContainText('approbation : 2 familles');
-  await expect(card(page, 'approvals')).toContainText('Garde : avertit au-delà de 1 000 partitions');
+  await card(page, 'closed').click();
+  await expect(side).toContainText('127.0.0.1:1');
+  await expect(side).toContainText(/TLS\s*sans/);
+  await card(page, 'banc').click();
+  await expect(side).toContainText(/Brokers\s*simulés/);
+  for (const k of ['write', 'security', 'produce']) await expect(open_('atelier', k)).toHaveAttribute('data-open', 'true');
+  await expect(open_('wide', 'write')).toHaveAttribute('data-open', 'true');
+  for (const k of ['security', 'produce']) await expect(open_('wide', k)).toHaveAttribute('data-open', 'false');
+  await expect(open_('approvals', 'approval')).toHaveText('2');
+  await card(page, 'approvals').click();
+  await expect(side).toContainText(/1\s000\sau\splus/);
+  await expect(side).toContainText('avertit');
+  // Nothing is to be saved yet: the drawing holds no command, and those of a form that is opened are off.
+  await expect(page.getByTestId('settings-form-diff')).toHaveCount(0);
+  await openCluster(page, 'closed');
+  await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
 });
 
 test('a broker without a port is said under its line and blocks "Voir le diff"; with a port it is open again', async ({ page }) => {
@@ -90,6 +114,7 @@ test('a broker without a port is said under its line and blocks "Voir le diff"; 
   await expect(page.getByTestId(`settings-field:[${at}].bootstrap[0]`)).toHaveValue('127.0.0.1:1');
   await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
 
+  await unfold(page, 'connection');
   await page.getByTestId(`settings-field:[${at}].bootstrap[0]`).fill('127.0.0.1');
   await expect(page.getByTestId(`settings-cluster-group:connection`)).toContainText('1 erreur');
   await expect(page.getByTestId('settings-cluster-group:connection').getByTestId('settings-field-error')).toContainText('sans port');
@@ -100,6 +125,7 @@ test('a broker without a port is said under its line and blocks "Voir le diff"; 
   await expect(card(page, 'closed').getByTestId('settings-cluster-card-errors')).toContainText('1 erreur');
 
   await openCluster(page, 'closed');
+  // The box that holds the error is open by itself.
   await page.getByTestId(`settings-field:[${at}].bootstrap[0]`).fill('127.0.0.1:70000');
   await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
   await page.getByTestId(`settings-field:[${at}].bootstrap[0]`).fill('127.0.0.1:1');
@@ -115,6 +141,7 @@ test('a broker changed is a diff of one line, saved as the next version, and wha
   const was = await clusters(page);
   const at = await indexOf(page, 'closed');
   await openCluster(page, 'closed');
+  await unfold(page, 'connection');
   await page.getByTestId(`settings-field:[${at}].bootstrap[0]`).fill('127.0.0.1:2');
   await expect(page.getByTestId('settings-form-diff')).toBeEnabled();
 
@@ -153,15 +180,18 @@ test('a broker changed is a diff of one line, saved as the next version, and wha
   // The form reads it again: the card shows the new address, and the note counts the settings that are not drawn.
   await page.getByTestId('settings-form-again').click();
   await expect(page.getByTestId(`settings-field:[${at}].bootstrap[0]`)).toHaveValue('127.0.0.1:2');
-  await page.getByTestId('settings-cluster-back').click();
-  await expect(card(page, 'closed')).toContainText('127.0.0.1:2');
-  await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
   const note = page.getByTestId('settings-advanced');
   await expect(note).toContainText('réglages avancés');
   await note.locator('summary').click();
   await expect(note).toContainText(`[${now.findIndex((c) => c.id === 'atelier')}].collect`);
   await expect(note).toContainText(`[${now.findIndex((c) => c.id === 'atelier')}].schema_registry.sim`);
   await expect(note).toContainText(`[${now.findIndex((c) => c.id === 'agents')}].hosts`);
+  await page.getByTestId('settings-cluster-back').click();
+  // The card says that a value waits for a restart; the column, once it is chosen, says which.
+  await expect(card(page, 'closed')).toContainText('1 valeur attend');
+  await card(page, 'closed').click();
+  await expect(page.getByTestId('side-detail')).toContainText('127.0.0.1:2');
+  await expect(page.getByTestId('settings-form-diff')).toHaveCount(0);
 });
 
 test('opening a gesture asks to confirm the weakening at the diff, and nothing is saved without it', async ({ page }) => {
@@ -170,10 +200,11 @@ test('opening a gesture asks to confirm the weakening at the diff, and nothing i
   const before = (await overview(page)).saved;
   const at = await indexOf(page, 'wide');
   await openCluster(page, 'wide');
-  await page.getByTestId('settings-cluster-group:gestures').locator('summary').click();
   await expect(page.getByTestId(`settings-toggle:[${at}].actions.produce:false`)).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId(`settings-toggle:[${at}].actions.produce:true`).click();
-  await expect(page.getByTestId('settings-cluster-group:gestures')).toContainText('production ouverte');
+  await expect(page.getByTestId(`settings-toggle:[${at}].actions.produce:true`)).toHaveAttribute('aria-pressed', 'true');
+  // The column says what the draft changes.
+  await expect(page.getByTestId('side-detail')).toContainText(/Messages\s*fermés → ouverts/);
 
   await page.getByTestId('settings-form-diff').click();
   await expect(page.getByTestId('settings-valid')).toBeVisible();
@@ -187,8 +218,8 @@ test('opening a gesture asks to confirm the weakening at the diff, and nothing i
   expect((await overview(page)).saved).toBe(before);
 
   // Back to the form, the draft is put away: the gesture is closed again.
-  await page.getByRole('button', { name: 'Retour au formulaire' }).click();
-  await page.getByRole('button', { name: 'Annuler les modifications' }).click();
+  await page.getByRole('button', { name: 'Revenir au formulaire' }).click();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
   await expect(page.getByTestId(`settings-toggle:[${at}].actions.produce:false`)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
   expect((await overview(page)).saved).toBe(before);
@@ -199,14 +230,12 @@ test('an approval family is a block that is ticked, and the guard bounds are num
   await open(page);
   const at = await indexOf(page, 'approvals');
   await openCluster(page, 'approvals');
-  await page.getByTestId('settings-cluster-group:approvals').locator('summary').click();
   await expect(page.getByTestId(`settings-multi:[${at}].actions.approval:destructive`)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId(`settings-multi:[${at}].actions.approval:security`)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId(`settings-multi:[${at}].actions.approval:topics`)).toHaveAttribute('aria-pressed', 'false');
   await page.getByTestId(`settings-multi:[${at}].actions.approval:topics`).click();
-  await expect(page.getByTestId('settings-cluster-group:approvals')).toContainText('destructive, security, topics');
+  for (const f of ['destructive', 'security', 'topics']) await expect(page.getByTestId(`settings-multi:[${at}].actions.approval:${f}`)).toHaveAttribute('aria-pressed', 'true');
 
-  await page.getByTestId('settings-cluster-group:guard').locator('summary').click();
   await page.getByTestId(`settings-field:[${at}].actions.guardrails.max_partitions`).fill('200');
   await page.getByTestId(`settings-toggle:[${at}].actions.guardrails.strict:true`).click();
   await page.getByTestId('settings-form-diff').click();
@@ -215,8 +244,8 @@ test('an approval family is a block that is ticked, and the guard bounds are num
   await expect(diff).toContainText('topics');
   await expect(diff).toContainText('max_partitions: 200');
   await expect(diff).toContainText('strict: true');
-  await page.getByRole('button', { name: 'Retour au formulaire' }).click();
-  await page.getByRole('button', { name: 'Annuler les modifications' }).click();
+  await page.getByRole('button', { name: 'Revenir au formulaire' }).click();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
   await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
 });
 

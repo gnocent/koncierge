@@ -60,6 +60,7 @@ func (c *Cluster) setLogDir(id int32, off bool) error {
 	c.sync()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.rethrottle()
 	b := c.byID[id]
 	switch {
 	case b == nil:

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -270,5 +271,34 @@ func TestSimulatedRegistryHasContextsOnlyWithSimContexts(t *testing.T) {
 		if got := strings.Join(r.c.schemaSnapshot().Contexts, ","); got != tc.want {
 			t.Errorf("sim_contexts %s: contexts %q, want %q", tc.flag, got, tc.want)
 		}
+	}
+}
+
+// A registry that fails says how many times in a row, when it is tried again and where; one that answers says none of it.
+func TestAFailingRegistryCountsItsTries(t *testing.T) {
+	r, stub := stateRig(t, 2)
+	r.c.schemaPass(r.ctx)
+	if got := r.c.schemaSnapshot().collected(0); got.FailedTries != 0 || got.NextTryAt != 0 || got.Addresses != nil {
+		t.Fatalf("answering: %+v", got)
+	}
+	bare := r.c.Cfg.SchemaRegistry.URLs[0]
+	r.c.Cfg.SchemaRegistry.URLs = []string{strings.Replace(bare, "://", "://alice:secret@", 1)}
+	stub.mu.Lock()
+	stub.down = true
+	stub.mu.Unlock()
+	for range 2 {
+		r.clk.Advance(time.Minute)
+		r.c.schemaPass(r.ctx)
+	}
+	got := r.c.schemaSnapshot().collected(0)
+	if got.FailedTries != 2 || got.NextTryAt != r.clk.Now().Add(probeEvery).UnixMilli() || !slices.Equal(got.Addresses, []string{bare}) {
+		t.Errorf("down: %+v", got)
+	}
+	stub.mu.Lock()
+	stub.down = false
+	stub.mu.Unlock()
+	r.c.schemaPass(r.ctx)
+	if got := r.c.schemaSnapshot().collected(0); got.FailedTries != 0 || got.Addresses != nil {
+		t.Errorf("back: %+v", got)
 	}
 }

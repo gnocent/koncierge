@@ -3,6 +3,7 @@ package clusters
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -15,6 +16,9 @@ import (
 	"koncierge/internal/diag"
 	"koncierge/internal/model"
 	"koncierge/internal/series"
+	"koncierge/internal/sim"
+	"koncierge/internal/source"
+	"koncierge/internal/store"
 )
 
 // curvesFlow is what a flow asked for its curves (series=1) says of them.
@@ -29,6 +33,7 @@ type curvesFlow struct {
 	Produced    map[string]FlowCurve `json:"produced_series"`
 	Read        map[string]FlowCurve `json:"read_series"`
 	Lag         map[string]FlowCurve `json:"lag_series"`
+	Behind      map[string]FlowCurve `json:"behind_series"`
 	Unavailable bool                 `json:"series_unavailable"`
 }
 
@@ -57,6 +62,25 @@ func cellAt(c FlowCurve, i int) (float64, bool) {
 		return 0, false
 	}
 	return *c.Cells[i], true
+}
+
+// With series=1 the flow serves the age of its consumer groups beside their other curves, and none without it.
+func TestTheFlowServesTheAgeOfItsGroups(t *testing.T) {
+	r := newRig(t)
+	r.run(13)
+	q, from, to := r.window(4*time.Hour, 48)
+	r.seedRaw(collector.KindGroupBehind, "billing", from, to, func(time.Time) (int64, bool) { return 90, true })
+	var f curvesFlow
+	if status := r.get("/api/v1/clusters/demo/flow?level=topics"+q, &f); status != 200 {
+		t.Fatalf("flow: %d", status)
+	}
+	if v, ok := cellAt(f.Behind["g:billing"], 20); !ok || v != 90 {
+		t.Errorf("billing: %v %v, %+v", v, ok, f.Behind)
+	}
+	var without curvesFlow
+	if status := r.get("/api/v1/clusters/demo/flow?level=topics", &without); status != 200 || without.Behind != nil {
+		t.Errorf("not asked: %d %+v", status, without.Behind)
+	}
 }
 
 // The nodes of a flow asked for its curves have them over the period asked, in columns: a topic what it produces (a rate, the mean of
@@ -223,7 +247,7 @@ func TestTheSeriesAlreadyTakenCostNothingMore(t *testing.T) {
 	r.seedRaw(collector.KindGroupLag, "billing|orders", from, to, func(time.Time) (int64, bool) { return 1000, true })
 	r.seedRaw(collector.KindGroupLag, "billing|clickstream", from, to, func(time.Time) (int64, bool) { return 200, true })
 	defer func(n, p, m int) { flowSeriesNodePairs, flowSeriesRequest, flowSeriesMinPartial = n, p, m }(flowSeriesNodePairs, flowSeriesRequest, flowSeriesMinPartial)
-	flowSeriesRequest = 4 // the read and the lag of the two pairs of the group: nothing is left
+	flowSeriesRequest = 5 // the age of the group, then the read and the lag of its two pairs: nothing is left
 	curves, err := r.c.flowSeries(r.ctx, r.pairsFlow(true), seriesWindow{from: from.Unix(), to: to.Unix(), cols: 48})
 	if err != nil || curves == nil {
 		t.Fatalf("curves: %v %v", curves, err)
@@ -341,6 +365,37 @@ func TestTheCurvesAreKeptUntilTheNextSlot(t *testing.T) {
 	}
 }
 
+// A window that ends at a date still to come has only a part of its slots: it is not kept, the same link has all of them once the date is there.
+func TestTheCurvesOfADateToComeAreNotKept(t *testing.T) {
+	r := newRig(t)
+	r.run(40)
+	to := r.clk.Now().Add(20 * time.Minute).Truncate(5 * time.Minute)
+	q := "&series=1&cols=12&from=" + strconv.FormatInt(to.Add(-time.Hour).UnixMilli(), 10) + "&to=" + strconv.FormatInt(to.UnixMilli(), 10)
+	filled := func() (n int) {
+		var f curvesFlow
+		if status := r.get("/api/v1/clusters/demo/flow?topic=orders"+q, &f); status != 200 {
+			t.Fatalf("flow: %d", status)
+		}
+		for _, v := range f.Lag["g:billing"].Cells {
+			if v != nil {
+				n++
+			}
+		}
+		return n
+	}
+	early := filled()
+	if early == 0 {
+		t.Fatal("no column before the date: the case says nothing")
+	}
+	r.run(100)
+	if r.clk.Now().Before(to) {
+		t.Fatalf("the clock is at %s, before %s", r.clk.Now(), to)
+	}
+	if late := filled(); late <= early {
+		t.Errorf("%d columns before the date, %d after it: the first answer was served again", early, late)
+	}
+}
+
 // A cluster that replays its past (sim_replay) has only a part of a window that ends now: the curves asked during the replay are not kept,
 // the same window asked after it has them whole. They are kept from then on, once a reading is past the end of the window.
 func TestTheCurvesAskedDuringAReplayAreNotKept(t *testing.T) {
@@ -434,6 +489,257 @@ func TestAPeriodOfDaysReadsFewerSeries(t *testing.T) {
 		w := seriesWindow{from: 0, to: int64(span / time.Second), cols: 90}
 		if got := flowSeriesBound(w); got != want {
 			t.Errorf("%v: %d series, want %d", span, got, want)
+		}
+	}
+}
+
+// seedPartition writes a series of a partition at its step of a minute, in its blocks of an hour, from from to to, the minutes
+// that f leaves out missing.
+func (r *rig) seedPartition(kind, key string, from, to time.Time, f func(t time.Time) (int64, bool)) {
+	r.t.Helper()
+	buf := series.NewBuffer(collector.StepCoarse, 3600)
+	var blocks []store.SeriesBlock
+	put := func(keyed []series.Keyed) {
+		for _, k := range keyed {
+			blocks = append(blocks, store.SeriesBlock{Key: k.Key, Start: k.Start, Step: collector.StepCoarse, Data: k.Data})
+		}
+	}
+	for t := from; t.Before(to); t = t.Add(time.Minute) {
+		if v, ok := f(t); ok {
+			buf.Add(key, t.Unix(), v)
+		}
+		put(buf.Finished())
+	}
+	put(append(buf.Finished(), buf.Dirty()...))
+	if err := r.c.hist.PutSeries(r.ctx, kind, blocks); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// The curves of a member are the sums of those of the partitions it holds: what their positions move on a second, and their lag. A
+// column where one of them has no measure has none, and a member past what a request reads says why.
+func TestTheCurveOfAMemberAddsUpItsPartitions(t *testing.T) {
+	r := newRig(t)
+	r.run(13)
+	q, from, to := r.window(4*time.Hour, 48)
+	var f curvesFlow
+	r.get("/api/v1/clusters/demo/flow?group=billing&members=1"+q, &f)
+	var members []diag.FlowNode
+	for _, m := range f.Members {
+		if m.Group == "billing" && len(m.Assigned) > 0 {
+			members = append(members, m)
+		}
+	}
+	if len(members) < 2 {
+		t.Fatalf("billing has %d members with partitions", len(members))
+	}
+	// The member of rank i reads i+1 msg/s on each of its partitions and is (i+1)*100 late on each. One partition of the first
+	// misses the column 10.
+	gap := func(t time.Time) bool {
+		return !t.Before(from.Add(50*time.Minute)) && t.Before(from.Add(55*time.Minute))
+	}
+	for i, m := range members {
+		for j, key := range m.Assigned {
+			position := func(t time.Time) int64 { return 1_000_000 + int64(i+1)*int64(t.Sub(from).Seconds()) }
+			holed := i == 0 && j == 0
+			r.seedPartition(collector.KindCommit, "billing|"+key, from.Add(-5*time.Minute), to, func(t time.Time) (int64, bool) {
+				return position(t), !holed || !gap(t)
+			})
+			r.seedPartition(collector.KindEnd, key, from.Add(-5*time.Minute), to, func(t time.Time) (int64, bool) {
+				return position(t) + int64(i+1)*100, true
+			})
+		}
+	}
+	// Another window, so that the answer kept of the first is not served.
+	q, _, _ = r.window(4*time.Hour, 24)
+	var g curvesFlow
+	r.get("/api/v1/clusters/demo/flow?group=billing&members=1"+q, &g)
+	for i, m := range members {
+		n := float64(len(m.Assigned) * (i + 1))
+		if v, ok := cellAt(g.Read[m.ID], 3); !ok || !closeTo(v, n) {
+			t.Errorf("%s reads %v %v, want %v", m.ID, v, ok, n)
+		}
+		if v, ok := cellAt(g.Lag[m.ID], 3); !ok || !closeTo(v, 100*n) {
+			t.Errorf("%s is late %v %v, want %v", m.ID, v, ok, 100*n)
+		}
+	}
+	// Columns of a slot of a minute: the hole has no value, rather than the sum of the other partitions.
+	curves, err := r.c.flowSeries(r.ctx, r.pairsFlow(true), seriesWindow{from: from.Unix(), to: to.Unix(), cols: 240})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cellAt(curves.Lag[members[0].ID], 52); ok {
+		t.Errorf("a partition without a measure, and the member has a lag")
+	}
+	if v, ok := cellAt(curves.Lag[members[0].ID], 49); !ok || !closeTo(v, 100*float64(len(members[0].Assigned))) {
+		t.Errorf("the column before the hole: %v %v", v, ok)
+	}
+	old := heatMaxRead
+	heatMaxRead = 0
+	t.Cleanup(func() { heatMaxRead = old })
+	q, _, _ = r.window(4*time.Hour, 12)
+	var capped curvesFlow
+	r.get("/api/v1/clusters/demo/flow?group=billing&members=1"+q, &capped)
+	if c := capped.Lag[members[0].ID]; c.Na != curveCapped || len(c.Cells) != 0 {
+		t.Errorf("past what a request reads: %+v", c)
+	}
+}
+
+// The series of the partitions are kept 72 hours: over a longer window a member says so, like a partition, instead of columns
+// without a value.
+func TestTheCurveOfAMemberIsNotReadPastWhatIsKept(t *testing.T) {
+	r := newRig(t)
+	r.run(13)
+	to := time.Now().Truncate(5 * time.Minute)
+	for hours, want := range map[int]string{73: curveOld, 72: ""} {
+		curves, err := r.c.flowSeries(r.ctx, r.pairsFlow(true), seriesWindow{from: to.Add(-time.Duration(hours) * time.Hour).Unix(), to: to.Unix(), cols: 48})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for id, c := range curves.Read {
+			if !strings.HasPrefix(id, "m:") {
+				continue
+			}
+			n++
+			if c.Na != want || curves.Lag[id].Na != want {
+				t.Errorf("%d hours, %s: read %q, lag %q, want %q", hours, id, c.Na, curves.Lag[id].Na, want)
+			}
+		}
+		if n == 0 {
+			t.Fatalf("%d hours: no member has a curve", hours)
+		}
+	}
+}
+
+// What the curves of the members of a group of 2,000 partitions cost, 24 h of series at 1 min stored, in 96 columns, and what
+// the flow costs without them.
+func TestFlowMemberCurvesAtScale(t *testing.T) {
+	if testing.Short() {
+		t.Skip("fills 24 h of 2,000 partitions")
+	}
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "big", Partitions: 2000, RF: 3, RateMsgsPerSec: 2000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "big-reader", Topics: []string{"big"}, Members: 30}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(2)
+	q, from, to := r.window(24*time.Hour, 96)
+	for p := range int32(2000) {
+		key := source.PartitionKey("big", p)
+		end := func(t time.Time) int64 { return int64(t.Sub(from).Seconds()) * int64(1+p%7) }
+		r.seedPartition(collector.KindEnd, key, from, to, func(t time.Time) (int64, bool) { return end(t), true })
+		r.seedPartition(collector.KindCommit, "big-reader|"+key, from, to, func(t time.Time) (int64, bool) { return end(t) - int64(p%50), true })
+	}
+	for _, query := range []string{"", q} {
+		var f curvesFlow
+		start := time.Now()
+		status := r.get("/api/v1/clusters/demo/flow?group=big-reader&members=1"+query, &f)
+		t.Logf("2,000 partitions x 96 columns, series %v: %v", query != "", time.Since(start).Round(time.Millisecond))
+		if status != 200 {
+			t.Fatalf("status %d", status)
+		}
+		if query == "" {
+			continue
+		}
+		drawn := 0
+		for _, m := range f.Members {
+			if _, ok := cellAt(f.Lag[m.ID], 48); ok {
+				drawn++
+			}
+		}
+		if drawn != 30 {
+			t.Errorf("%d members with a lag curve, want 30: %d members", drawn, len(f.Members))
+		}
+	}
+}
+
+// A consumer group node has the age of what it has left to read, the highest of each column, from its own series; a
+// column without a measure has none, and a family of groups has no curve.
+func TestTheCurvesHoldTheAgeOfTheGroups(t *testing.T) {
+	r := newRig(t)
+	r.run(13)
+	to := time.Unix(r.clk.Now().Unix()/300*300, 0).UTC()
+	from := to.Add(-4 * time.Hour)
+	r.seedRaw(collector.KindGroupBehind, "billing", from, to, func(t time.Time) (int64, bool) {
+		slot := int64(t.Sub(from) / (5 * time.Minute))
+		return 60 + slot, slot != 4 && slot != 5 // the third column of 10 minutes has nothing
+	})
+	in := diag.Input{Topology: r.topology(), Lags: []diag.GroupLag{{Group: "billing", Topic: "orders"}}}
+	w := seriesWindow{from: from.Unix(), to: to.Unix(), cols: 24}
+	for _, level := range []string{diag.LevelTopics, diag.LevelFamilies} {
+		f := diag.BuildFlow(in, model.NewFamilies(r.c.Cfg.Families), diag.FlowQuery{Level: level, Series: true})
+		got, err := r.c.flowSeries(r.ctx, f, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if level == diag.LevelFamilies {
+			if len(got.Behind) != 0 {
+				t.Errorf("families: %+v", got.Behind)
+			}
+			continue
+		}
+		c := got.Behind["g:billing"]
+		for col, want := range map[int]float64{0: 61, 1: 63, 23: 107} {
+			if v, ok := cellAt(c, col); !ok || v != want {
+				t.Errorf("column %d: %v %v, want %v", col, v, ok, want)
+			}
+		}
+		if v, ok := cellAt(c, 2); ok {
+			t.Errorf("not measured is not 0: %v", v)
+		}
+	}
+}
+
+// The curves of age are kept room for before any other: three consumer groups of 2,000 topics fill the request, not them.
+func TestTheAgeOfTheGroupsIsNotCrowdedOut(t *testing.T) {
+	r := newRig(t)
+	r.run(13)
+	to := time.Unix(r.clk.Now().Unix()/300*300, 0).UTC()
+	topo := &source.Topology{}
+	var lags []diag.GroupLag
+	for i := range 2000 {
+		name := fmt.Sprintf("t%04d", i)
+		topo.Topics = append(topo.Topics, source.Topic{Name: name, Partitions: make([]source.Partition, 1)})
+		for _, g := range []string{"a", "b", "c"} {
+			lags = append(lags, diag.GroupLag{Group: g, Topic: name})
+		}
+	}
+	topo.Groups = []source.Group{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+	topo.Sort()
+	f := diag.BuildFlow(diag.Input{Topology: topo, Lags: lags}, model.NewFamilies(r.c.Cfg.Families), diag.FlowQuery{Level: diag.LevelTopics, Series: true})
+	got, err := r.c.flowSeries(r.ctx, f, seriesWindow{from: to.Add(-4 * time.Hour).Unix(), to: to.Unix(), cols: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"g:a", "g:b", "g:c"} {
+		if c, ok := got.Behind[id]; !ok || c.Na != "" {
+			t.Errorf("%s: %v %+v", id, ok, c)
+		}
+	}
+}
+
+// Under a zoom on a topic, the age of a consumer group is that of its reading of the topic, and says so; else of the
+// whole group.
+func TestTheAgeUnderATopicIsThatOfThePair(t *testing.T) {
+	r := newRig(t)
+	r.run(13)
+	q, from, to := r.window(4*time.Hour, 48)
+	r.seedRaw(collector.KindGroupBehind, "billing", from, to, func(time.Time) (int64, bool) { return 10800, true })
+	r.seedRaw(collector.KindGroupPairBehind, "billing|orders", from, to, func(time.Time) (int64, bool) { return 5, true })
+	for zoom, want := range map[string]struct {
+		age   float64
+		topic string
+	}{"level=topics": {10800, ""}, "topic=orders": {5, "orders"}} {
+		var f curvesFlow
+		if status := r.get("/api/v1/clusters/demo/flow?"+zoom+q, &f); status != 200 {
+			t.Fatalf("flow: %d", status)
+		}
+		c := f.Behind["g:billing"]
+		if v, ok := cellAt(c, 20); !ok || v != want.age || c.Topic != want.topic {
+			t.Errorf("%s: %v %v, %+v", zoom, v, ok, c)
 		}
 	}
 }

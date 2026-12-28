@@ -13,7 +13,8 @@
   import { noteDraft, noteKey } from '../lib/noteDraft.svelte';
   import AnnotationForm from './AnnotationForm.svelte';
 
-  let { cluster, id, onchanged }: { cluster: string; id: number; onchanged?: () => void } = $props();
+  // `bare`: what the annotation says is written by the caller; the card adds its gestures.
+  let { cluster, id, onchanged, bare = false }: { cluster: string; id: number; onchanged?: () => void; bare?: boolean } = $props();
 
   const LONG = 110;
   /** undefined: being read; null: gone (404); `unread`: the server did not answer, which says nothing of the annotation. */
@@ -132,7 +133,7 @@
 <div class="card" data-testid="note-card">
   {#if note}
     {@const a = note}
-    <p class="muted small" data-testid="note-card-by">{t('note.card', { who: a.author, from: dateTime(a.from) })}{#if a.ref} · <span class="mono" data-testid="note-card-ref">{a.ref}</span>{/if}</p>
+    {#if !bare}<p class="muted small" data-testid="note-card-by">{t('note.card', { who: a.author, from: dateTime(a.from) })}{#if a.ref} · <span class="mono" data-testid="note-card-ref">{a.ref}</span>{/if}</p>{/if}
     {#if editing}
       <AnnotationForm {draft} onchange={(d) => noteDraft.set(key, d)} fixed {shown} />
       {#if theirs}
@@ -150,9 +151,11 @@
         <button class="sec-b" onclick={() => (noteDraft.clear(key), (theirs = null))} data-testid="note-card-cancel">{t('note.cancel')}</button>
       </div>
     {:else}
+      {#if !bare}
       <p class="text" class:clamp={!more} data-testid="note-card-text">{a.text}</p>
       {#if a.text.length > LONG || a.text.includes('\n')}
         <button class="link" onclick={() => (more = !more)} aria-expanded={more} data-testid="note-card-more">{more ? t('note.less') : t('note.readMore')}</button>
+      {/if}
       {/if}
       {#if clusters.operates(cluster)}
         {#if asking}

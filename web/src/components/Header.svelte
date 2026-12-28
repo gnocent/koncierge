@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { menuOuvert } from '../lib/menu';
+  import { visite } from '../lib/aide/visite.svelte';
+  import { PANEL, onEscape } from '../lib/keys';
   import BrandMark from './BrandMark.svelte';
   import Icon from './Icon.svelte';
   import CurveIcon from './CurveIcon.svelte';
@@ -7,10 +8,12 @@
   import { router, href, enc } from '../lib/router.svelte';
   import { prefs } from '../lib/prefs.svelte';
   import { SEND_DELAY_SECONDS } from '../lib/dictation.svelte';
+  import { voix } from '../lib/aide/voix.svelte';
   import { offsetText } from '../lib/localDate';
   import { shortDate, shortTime } from '../lib/format';
   import { t, tk } from '../lib/i18n';
   import PasswordDialog from './PasswordDialog.svelte';
+  import AboutDialog from './AboutDialog.svelte';
   import TokensDialog from './TokensDialog.svelte';
   import { assistant } from '../lib/assistant.svelte';
   import { session } from '../lib/session.svelte';
@@ -22,21 +25,18 @@
   import Search from './Search.svelte';
   import HealthBadge from './HealthBadge.svelte';
   import DraftTray from './compose/DraftTray.svelte';
-  import { dashboard, scopeKey, refreshDashboard } from '../lib/dashboard.svelte';
 
   const cluster = $derived(router.route.params.cluster);
   const at = $derived(router.query.get('at'));
   // The v34 frame: the header is line 1, with the five domains (the screen in view says which one is lit).
   const domaine = $derived(screenOf(router.route.name, router.query, router.route.params)?.domaine);
 
-  // The star of the personal dashboard: shown once the person has a board somewhere; in a cluster without one it leads to the empty board.
+  // The star of the personal dashboard: always there, so that someone without a board finds it; it then opens the empty board.
   const starOn = $derived(router.route.name === (cluster ? 'dashboard' : 'dashboardGlobal'));
-  $effect(() => {
-    if (session.info) void refreshDashboard();
-  });
 
   let passwordOpen = $state(false);
   let tokensOpen = $state(false);
+  let aboutOpen = $state(false);
   let menu = $state<HTMLDetailsElement | null>(null);
   // The hours are written in the zone said here, once: the clock of the browser with its offset, or UTC.
   const zones = $derived([
@@ -92,16 +92,19 @@
     if (pickerOpen && !picker?.contains(e.target as Node)) pickerOpen = false;
   }
 
-  // Escape shuts the panel and only that: caught first, so the screen keeps its own Escape.
-  function escape(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !pickerOpen || menuOuvert()) return;
-    e.stopPropagation();
-    if (picker?.contains(document.activeElement)) toggle?.focus();
-    pickerOpen = false;
-  }
+  // Escape shuts the panel and only that: the screen keeps its own.
+  // It registers as it opens: of two panels, the last opened is the first to close.
+  $effect(() => {
+    if (!pickerOpen) return;
+    return onEscape(PANEL, () => {
+      if (picker?.contains(document.activeElement)) toggle?.focus();
+      pickerOpen = false;
+      return true;
+    });
+  });
 </script>
 
-<svelte:window onclick={closeMenu} onkeydowncapture={escape} />
+<svelte:window onclick={closeMenu} />
 
 <header class="ln1">
   <a class="brand" href="/">
@@ -122,7 +125,8 @@
         {#if cluster}<CurveIcon name="cluster" size={16} testid="header-picto" />{/if}
         <!-- A long name is cut, whole in its bubble; the rest never is. -->
         <span class="cn" class:ph={!cluster} use:tip={cluster ? current : ''}>{current || t('header.pickCluster')}</span>
-        {#if cluster}<span class="cid">{cluster}</span>{/if}
+        <!-- The identifier is said only when it is not the name. -->
+        {#if cluster && cluster !== current}<span class="cid">{cluster}</span>{/if}
         {#if info?.sim}<span class="badge">{t('home.sim')}</span>{/if}
         {#if info && !info.actions}
           <span class="badge ro" use:tip={t('cluster.readonlyHelp')} data-testid="cluster-readonly"><CurveIcon name="lock" size={14} testid="header-picto" /><span class="lbl">{t('cluster.readonly')}</span></span>
@@ -139,21 +143,19 @@
   <Domains {cluster} courant={domaine} offre={cluster ? offreOf(cluster) : {}} alertCount={frameCounts.alertCount} pending={info?.pending_approvals ?? 0} />
   <Search {cluster} />
   <div class="spacer"></div>
-  {#if dashboard.scopes.length > 0}
-    <a
-      class="star"
-      class:act={starOn}
-      href={cluster ? `/c/${enc(cluster)}/dashboard` : '/dashboard'}
-      aria-current={starOn ? 'page' : undefined}
-      aria-label={cluster ? t('dashboard.star.cluster', { cluster: current }) : t('dashboard.star.global')}
-      use:tip={cluster ? t('dashboard.star.cluster', { cluster: current }) : t('dashboard.star.global')}
-      data-testid="dashboard-star"
-    >
-      <CurveIcon name="star" size={22} testid="header-picto" />
-    </a>
-  {/if}
+  <a
+    class="star"
+    class:act={starOn}
+    href={cluster ? `/c/${enc(cluster)}/dashboard` : '/dashboard'}
+    aria-current={starOn ? 'page' : undefined}
+    aria-label={cluster ? t('dashboard.star.cluster', { cluster: current }) : t('dashboard.star.global')}
+    use:tip={cluster ? t('dashboard.star.cluster', { cluster: current }) : t('dashboard.star.global')}
+    data-testid="dashboard-star"
+  >
+    <CurveIcon name="star" size={22} testid="header-picto" />
+  </a>
   {#if session.info?.assistant?.panel}
-    <button class="assist" aria-pressed={assistant.open} onclick={() => assistant.toggle()} data-testid="assistant-toggle">{t('assistant.title')}</button>
+    <button class="assist" aria-pressed={assistant.open} onclick={() => assistant.toggle()} data-testid="assistant-toggle"><span class="ico" aria-hidden="true">✦</span><span class="lbl">{t('assistant.title')}</span></button>
   {/if}
   <HealthBadge />
   <DraftTray />
@@ -209,6 +211,9 @@
       {#if assistant.dictation}
         <label class="mesh hf"><input type="checkbox" checked={prefs.handsFree} onchange={(e) => prefs.setHandsFree(e.currentTarget.checked)} data-testid="menu-handsfree" /><span>{t('assistant.handsfree')}<small>{t('assistant.handsfree.hint', { n: SEND_DELAY_SECONDS })}</small></span></label>
       {/if}
+      {#if voix.disponible}
+        <label class="mesh hf"><input type="checkbox" checked={prefs.voix} onchange={(e) => { prefs.setVoix(e.currentTarget.checked); if (e.currentTarget.checked) voix.rearmer(); else voix.arreter(); }} data-testid="menu-voix" /><span>{t('aide.voix')}<small>{t('aide.voix.indice')}</small></span></label>
+      {/if}
       <button class="lang" onclick={() => prefs.setLang(prefs.lang === 'fr' ? 'en' : 'fr')}>{t('lang.switch')}</button>
       {#if named && session.info}
         {#if clusters.list.some((c) => clusters.operates(c.id))}
@@ -240,10 +245,15 @@
         {/if}
         <button onclick={() => session.logout()}>{t('user.logout')}</button>
       {/if}
+      <button data-testid="menu-visite" onclick={() => { shut(); visite.commencer(); }}>{t('aide.visite')}</button>
+      <button class="about" data-testid="menu-about" onclick={() => { shut(); aboutOpen = true; }}>
+        <span>{t('about.menu')}</span>{#if session.info?.version}<span class="muted ver">{session.info.version}</span>{/if}
+      </button>
     </div>
   </details>
 </header>
 {#if passwordOpen}<PasswordDialog onclose={() => (passwordOpen = false)} />{/if}
+{#if aboutOpen}<AboutDialog onclose={() => { aboutOpen = false; menu?.querySelector('summary')?.focus(); }} />{/if}
 {#if tokensOpen}<TokensDialog onclose={() => (tokensOpen = false)} />{/if}
 
 <style>
@@ -302,7 +312,7 @@
     background: var(--layer);
     min-width: 0;
   }
-  /* Only the name gives way, to its ellipsis: the identifier and the badges are never cut. */
+  /* The identifier gives way first, then the name, both to their ellipsis: the badges are never cut. */
   .cn {
     font-weight: 600;
     overflow: hidden;
@@ -315,7 +325,11 @@
     min-width: max-content;
   }
   .cid {
-    flex: none;
+    flex: 0 1000 auto;
+    min-width: 3ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font: 0.78rem var(--mono);
     color: var(--muted);
   }
@@ -329,8 +343,8 @@
     align-items: center;
     gap: 0.25rem;
   }
-  /* On a narrow window the lock alone says it (its bubble says the rest): the line must not overflow. */
-  @media (max-width: 1300px) {
+  /* Under 1500 px the lock alone says it (its bubble says the rest): beside the domains in French, its words left no room for the name. */
+  @media (max-width: 1499px) {
     .badge.ro .lbl {
       display: none;
     }
@@ -471,6 +485,11 @@
     color: var(--muted);
     font-size: 0.75rem;
   }
+  .menu > button.about {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+  }
   .menu a:hover,
   .menu > button:hover,
   .menu > label.mesh:hover {
@@ -519,7 +538,7 @@
   .star {
     display: inline-flex;
     align-items: center;
-    padding: 3px;
+    padding: 2px;
     border-radius: 50%;
   }
   .star.act {
@@ -529,5 +548,25 @@
   .journal,
   .assist {
     font-size: 0.85rem;
+  }
+  .assist .ico {
+    display: none;
+  }
+  /* On a phone the assistant is its sign (the word stays for the readers of screens): the button of the cluster keeps room to be pressed. */
+  @media (max-width: 700px) {
+    .picker {
+      overflow: hidden;
+    }
+    .assist .ico {
+      display: inline;
+    }
+    .assist .lbl {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 </style>

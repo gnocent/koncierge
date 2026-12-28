@@ -19,7 +19,7 @@ func TestAConnectorWhoseTaskHasNowhereToRunIsNotHealthy(t *testing.T) {
 		want string
 	}{
 		"all running":              {connect.Connector{State: connect.Running, Tasks: []connect.Task{task("RUNNING"), task("RUNNING")}}, healthRunning},
-		"no task":                  {connect.Connector{State: connect.Running}, healthRunning},
+		"no task":                  {connect.Connector{State: connect.Running}, healthOther},
 		"a task unassigned":        {connect.Connector{State: connect.Running, Tasks: []connect.Task{task("RUNNING"), task("UNASSIGNED")}}, healthOther},
 		"the only task unassigned": {connect.Connector{State: connect.Running, Tasks: []connect.Task{task("UNASSIGNED")}}, healthOther},
 		"a task restarting":        {connect.Connector{State: connect.Running, Tasks: []connect.Task{task("RESTARTING")}}, healthOther},

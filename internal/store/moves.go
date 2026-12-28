@@ -165,7 +165,18 @@ func scanMoveJob(row interface{ Scan(...any) error }) (MoveJob, error) {
 
 // counted fills the counts of a job.
 func (s *Store) counted(ctx context.Context, j *MoveJob) error {
-	rows, err := s.rdb.QueryContext(ctx, `SELECT state, count(*), sum(bytes) FROM move_item WHERE job = ? AND (before <> after OR state = 'failed') GROUP BY state`, j.ID)
+	return s.countedWhere(ctx, j, "")
+}
+
+// CountMoveJobOfBroker replaces the counts of a job by those of the partitions which have the broker before or after.
+func (s *Store) CountMoveJobOfBroker(ctx context.Context, j *MoveJob, broker int32) error {
+	j.Elections = nil
+	return s.countedWhere(ctx, j, ofBroker, broker, broker)
+}
+
+func (s *Store) countedWhere(ctx context.Context, j *MoveJob, where string, more ...any) error {
+	args := append([]any{j.ID}, more...)
+	rows, err := s.rdb.QueryContext(ctx, `SELECT state, count(*), sum(bytes) FROM move_item WHERE job = ? AND (before <> after OR state = 'failed')`+where+` GROUP BY state`, args...)
 	if err != nil {
 		return err
 	}
@@ -184,7 +195,7 @@ func (s *Store) counted(ctx context.Context, j *MoveJob) error {
 		return err
 	}
 	// The elections alone, done or failed, apart.
-	er, err := s.rdb.QueryContext(ctx, `SELECT state, count(*) FROM move_item WHERE job = ? AND before = after GROUP BY state`, j.ID)
+	er, err := s.rdb.QueryContext(ctx, `SELECT state, count(*) FROM move_item WHERE job = ? AND before = after`+where+` GROUP BY state`, args...)
 	if err != nil {
 		return err
 	}
@@ -293,16 +304,23 @@ func (s *Store) ActiveMoveJob(ctx context.Context, cluster string) (*MoveJob, er
 // MoveItems lists the partitions of a job, of one state when given, the elections alone (see Election) included: it is what
 // the runner follows.
 func (s *Store) MoveItems(ctx context.Context, job int64, state string, limit, offset int) ([]MoveItem, error) {
-	return s.moveItems(ctx, job, state, "", limit, offset, true)
+	return s.moveItems(ctx, job, state, "", nil, limit, offset, true)
 }
 
 // MoveItemsFailing is MoveItems that keeps the partitions of one error (empty: all), without the elections alone: the moves
 // that the views show.
 func (s *Store) MoveItemsFailing(ctx context.Context, job int64, state, failure string, limit, offset int) ([]MoveItem, error) {
-	return s.moveItems(ctx, job, state, failure, limit, offset, false)
+	return s.moveItems(ctx, job, state, failure, nil, limit, offset, false)
 }
 
-func (s *Store) moveItems(ctx context.Context, job int64, state, failure string, limit, offset int, elections bool) ([]MoveItem, error) {
+// MoveItemsOfBroker is MoveItemsFailing that keeps the partitions which have the broker before or after.
+func (s *Store) MoveItemsOfBroker(ctx context.Context, job int64, state, failure string, broker int32, limit, offset int) ([]MoveItem, error) {
+	return s.moveItems(ctx, job, state, failure, &broker, limit, offset, false)
+}
+
+const ofBroker = ` AND (EXISTS (SELECT 1 FROM json_each(before) WHERE value = ?) OR EXISTS (SELECT 1 FROM json_each(after) WHERE value = ?))`
+
+func (s *Store) moveItems(ctx context.Context, job int64, state, failure string, broker *int32, limit, offset int, elections bool) ([]MoveItem, error) {
 	q := `SELECT topic, partition, before, after, bytes, state, error, reached FROM move_item WHERE job = ?`
 	if !elections {
 		// An election alone that failed is shown (and counted): it is a partition the job could not do.
@@ -316,6 +334,10 @@ func (s *Store) moveItems(ctx context.Context, job int64, state, failure string,
 	if failure != "" {
 		q += ` AND error = ?`
 		args = append(args, failure)
+	}
+	if broker != nil {
+		q += ofBroker
+		args = append(args, *broker, *broker)
 	}
 	rows, err := s.rdb.QueryContext(ctx, q+` ORDER BY topic, partition LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {

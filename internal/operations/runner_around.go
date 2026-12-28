@@ -84,9 +84,12 @@ func (r *Runner) aroundLocked(ctx context.Context, op store.Operation, now int64
 	return r.d.Around(ctx, op, now)
 }
 
-// ExpectedNow is the number of alerts that the operation in progress expected at the last pass of the alerts.
+// ExpectedNow is the number of alerts held back by the operation in progress, as of the last step: those that lasted.
 func (r *Runner) ExpectedNow() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.expected)
+	if r.st == nil {
+		return 0
+	}
+	return len(r.st.Held)
 }

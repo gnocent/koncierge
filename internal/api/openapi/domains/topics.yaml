@@ -34,6 +34,45 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/partitions/history:
+    get:
+      summary: Chronology of the partitions of a topic
+      description: "Leader, replicas and ISR over the period (the last 24 hours by default), by partition, in one call. Only the partitions that changed over the period, or with a state without a leader or with fewer in-sync replicas than replicas, are given: an empty list means that no change was seen. 5,000 states at most over the topic, the latest; `truncated` then says that the answer may be incomplete."
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: The states of each partition, dates in Unix milliseconds, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, truncated]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [partition, states]
+                      properties:
+                        partition: {type: integer}
+                        states:
+                          type: array
+                          items:
+                            $ref: "#/components/schemas/PartitionState"
+                  truncated: {type: boolean}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/topics/{name}/profile:
     get:
       summary: What a topic receives each day, in whole days of a zone
@@ -112,14 +151,26 @@ paths:
             type: string
         - name: q
           in: query
-          description: A part of the name, as in the list of the topics (and, as there, the nature is then `all` when none is asked).
+          description: A part of the name, of the family or of the team that owns the topic (and, as in the list of the topics, the nature is then `all` when none is asked).
           schema:
             type: string
+        - name: group
+          in: query
+          description: "Keeps the topics of this consumer group, as in the list of the topics (the nature is then `all` when none is asked)."
+          schema: {type: string}
+        - name: broker
+          in: query
+          description: "Ids of brokers, separated by commas (or repeated): keeps the topics with a replica on one of them, as in the list of the topics."
+          schema: {type: string}
         - name: tag
           in: query
           description: A tag of the catalogue.
           schema:
             type: string
+        - name: top
+          in: query
+          description: "Cut every list (`under`, `over`, `concentrated` and the three of `heaviest`) to its first `top` rows, and add `lists`, which sums up the whole lists of topics. The header counts stay those of the whole lists. Without it, nothing changes."
+          schema: {type: integer, minimum: 1, maximum: 10000}
       responses:
         "200":
           description: The view.
@@ -129,6 +180,22 @@ paths:
                 type: object
                 required: [live, header, under, over, concentrated, heaviest]
                 properties:
+                  lists:
+                    type: object
+                    description: "With `top`, live: what the whole lists `under`, `over` and `concentrated` hold. `families` is their topics by family, the most first; `cause` the reason (`kind`, and `group` for `consumers`) that more than half of the topics of the list share, absent when none does (and for `concentrated`, which gives no reason)."
+                    additionalProperties:
+                      type: object
+                      properties:
+                        families:
+                          type: array
+                          items: {type: object, properties: {family: {type: string}, topics: {type: integer}}}
+                        cause:
+                          type: object
+                          properties: {kind: {type: string}, group: {type: string}, topics: {type: integer}}
+                        shares:
+                          type: object
+                          description: "For `over` only: what all its topics weigh, as parts of one of the replicas of the cluster (`replicas`) and of its writes (`writes`), added up. Absent when no topic of the list has its shares."
+                          properties: {replicas: {type: number}, writes: {type: number}}
                   live:
                     type: boolean
                   header:
@@ -183,7 +250,7 @@ paths:
     get:
       summary: How the partitions of a topic share the load
       description: |
-        Eight axes: size, messages produced, bytes produced (estimated: the rate times the mean size of a message), messages read and lag (summed over the groups that read the topic, share groups left out), leaders by broker, replicas by broker and replicas by rack. The first five give the heaviest partition over the median; the last three give the busiest broker or rack over the fair share, the ceiling of the count over the number of holders, so that a small topic is not at fault because a broker holds one more. `level` is `orange` from x2 and `red` from x4; with a median of zero `note` says `one_carries_all` or `nothing_to_spread`, with fewer than two partitions measured `unmeasured`. Produced rates are means over 24 hours. Also the share of the partitions led by their preferred replica, the partitions that break the rule of the racks (`rack`, `host`, `lost`) and `concentrated`. Read from the collection, never from the cluster; at a past date (`at`) only the placement and the sizes of the capture are given, the rates, the reads and the lag are `unmeasured`.
+        Eight axes: size, messages produced, bytes produced (estimated: the rate times the mean size of a message), messages read and lag (summed over the groups that read the topic, share groups left out), leaders by broker, replicas by broker and replicas by rack. The first five give the heaviest partition over the median; the last three give the busiest broker or rack over the fair share, the ceiling of the count over the number of holders, so that a small topic is not at fault because a broker holds one more. `level` is `orange` from x2, as far as an uneven share goes: it is to watch, never to treat; with a median of zero `note` says `one_carries_all` or `nothing_to_spread`, with fewer than two partitions measured `unmeasured`. Produced rates are means over 24 hours. Also the share of the partitions led by their preferred replica, the partitions that break the rule of the racks (`rack`, `host`, `lost`) and `concentrated`. Read from the collection, never from the cluster; at a past date (`at`) only the placement and the sizes of the capture are given, the rates, the reads and the lag are `unmeasured`.
       tags: [topics]
       security:
         - session: []
@@ -232,9 +299,13 @@ paths:
                           type: number
                         top:
                           type: string
+                        outliers:
+                          type: array
+                          items: {type: string}
+                          description: "Ids that carry twice the reference or more, the heaviest first. A partition is named from 100 MB (`size`) or 1 message a second (`produced`, `read`) up; with a median of zero (`one_carries_all`) the `top` alone. Never on `lag` nor on racks, nor on a broker axis that counts two a broker or less (its `level` is then `ok`, its `skew` still given). Absent: none, or more than a third of the partitions."
                         level:
                           type: string
-                          enum: [ok, orange, red, none]
+                          enum: [ok, orange, none]
                         note:
                           type: string
                           enum: [unmeasured, one_carries_all, nothing_to_spread]
@@ -248,6 +319,10 @@ paths:
                         type: integer
                       away_count:
                         type: integer
+                        description: Partitions with a leader that is not their preferred replica, not counting those being reassigned (as `of`).
+                      waiting:
+                        type: integer
+                        description: Of `away_count`, the partitions whose preferred replica is not in the ISR, so that no election gives them the lead yet; absent when none.
                       away:
                         type: array
                         description: The partitions led away from their preferred replica, 200 at most.
@@ -271,6 +346,19 @@ paths:
                         why:
                           type: string
                           enum: [rack, host, lost]
+                  late:
+                    type: array
+                    description: "Live only, absent at a past date; `[]` when nobody is late. For each partition, the consumer group whose oldest message not read has waited the longest, among those late on the topic (share groups left out, a stopped one only when nobody reads the topic). A partition whose delay is not known or is under 60 seconds is not listed."
+                    items:
+                      type: object
+                      required: [partition, group, lag, behind_ms, level, others]
+                      properties:
+                        partition: {type: integer}
+                        group: {type: string}
+                        lag: {type: integer, format: int64, description: Messages of the partition not read by that group.}
+                        behind_ms: {type: integer, format: int64, description: "Age of its oldest message not read, in ms (estimated)."}
+                        level: {type: string, enum: [warn, bad], description: "`warn` from 60 seconds, `bad` from 300."}
+                        others: {type: integer, description: Other consumer groups late on the partition.}
                   concentrated:
                     type: boolean
                     description: At least as many partitions as the cluster has brokers, held by half of them or less, or led from one rack alone.
@@ -307,7 +395,7 @@ paths:
             default: 240
         - name: group
           in: query
-          description: A group to date on each partition. Unknown or without a commit on the topic, it dates nothing (`commit` is null).
+          description: A group to date on each partition. Unknown or without a commit on the topic, it dates nothing (`commit` is null). A share group has no commit, so the answer then names no group and gives no `commit`.
           schema:
             type: string
       responses:
@@ -328,7 +416,7 @@ paths:
                         type: integer
                         format: int64
                         description: Date of the first reading the axis holds, epoch milliseconds, a step after `from` at most when the data reach the start of the axis. Later, the data do not reach that far (the retention, or a cluster younger than the span). Absent when there is no reading.
-                      group: {type: string, description: The group asked for; absent without one, and at a date in the past.}
+                      group: {type: string, description: "The group asked for; absent without one, for a share group, and at a date in the past."}
                       items:
                         type: array
                         items:
@@ -356,7 +444,7 @@ paths:
   /api/v1/clusters/{id}/topics/{name}/groups:
     get:
       summary: The groups that read a topic
-      description: Every group with a position on the topic, or whose members hold its partitions, what is wrong first. `rate` is what the group reads of the topic in msg/s, `lag` its lag in messages, `delay` the lag over the rate in seconds (what the state rests on, not a time to catch up), `catchup` when the group catches up on the topic (schema CatchUp), `behind` the bounds of its true delay in ms (live only), `health` the state of the pair (ok, warn, bad), absent while the group has no position on the topic.
+      description: Every group with a position on the topic, or whose members hold its partitions, what is wrong first. `rate` is what the group reads of the topic in msg/s, `lag` its lag in messages, `delay` the age of its oldest unread message in seconds (what the state rests on, not a time to catch up; absent when it is not known), `catchup` when the group catches up on the topic (schema CatchUp), `behind` the bounds of that delay in ms (at a date in the past both are the age kept in the series), `health` the state of the pair (ok, warn, bad), absent while the group has no position on the topic.
       tags: [topics]
       security:
         - session: []
@@ -364,6 +452,10 @@ paths:
         - $ref: "#/components/parameters/ClusterID"
         - $ref: "#/components/parameters/TopicName"
         - $ref: "#/components/parameters/At"
+        - name: positions
+          in: query
+          description: "`1` adds what the screen of the readers draws: `partitions`, `produced` and, on each reader, `positions`, `undated` and `gap_ms`. At a date the positions come from the stored series, without `retention_left`. The readers then come in the order of the screen: those that lose messages, the late ones that read, the stopped ones, those not measured, those up to date; in each rank the oldest first."
+          schema: {type: boolean, default: false}
       responses:
         "200":
           description: The groups.
@@ -375,6 +467,14 @@ paths:
                   - type: object
                     required: [items]
                     properties:
+                      produced: {type: number, description: "With `positions`: what the topic is written at, msg/s, over the window of `rate`; absent when not measured."}
+                      spread_ms: {type: integer, format: int64, description: "With `positions`: age of the most late reader less that of the least late, share groups left out; a minimum when the most late age is a lower bound; absent under two dated readers, or when the least late age is only a lower bound."}
+                      undated_readers: {type: integer, description: "With `positions`: readers whose delay is not measured, share groups left out; they are not in `spread_ms`."}
+                      bands: {type: integer, description: "With `positions`, beyond 64 partitions: `positions` then holds `age_s` alone, the known ages from the oldest to the newest, folded into at most this many bands, each at its worst partition."}
+                      partitions:
+                        type: array
+                        description: "With `positions`: the partition ids, the order of every list of `positions`. Absent beyond 64 partitions, see `bands`."
+                        items: {type: integer}
                       items:
                         type: array
                         items:
@@ -400,6 +500,47 @@ paths:
                                 open: {type: boolean}
                             growing: {type: boolean}
                             lost: {type: boolean}
+                            retention_risk: {type: boolean, description: "The retention caught the group on the topic or is about to; absent otherwise."}
+                            positions:
+                              type: object
+                              description: "With `positions`, where the reader stands on each partition; absent for the reason `no_positions` says."
+                              properties:
+                                age_s: {type: array, items: {type: integer, format: int64, nullable: true}, description: "Age in seconds of the oldest message not read, at least 1; 0 when nothing waits; null when messages wait and nothing dates them (also an open age under 60 s), or without a position."}
+                                lag: {type: array, items: {type: integer, format: int64, nullable: true}, description: "Messages; null when not known."}
+                                lost: {type: array, items: {type: integer, format: int64, nullable: true}, description: "Messages of the lag that the retention deleted; null when the start of the log is not read. Absent when none is known to be lost."}
+                                open: {type: array, items: {type: integer}, description: "Partitions whose age is only a lower bound."}
+                                past_end: {type: array, items: {type: integer}, description: "Partitions committed past the end of the log; their lag is 0."}
+                            no_positions: {type: string, enum: [cut, lag_unread, none, not_kept, past_cut], description: "Why `positions` is missing: `not_kept`, at a date older than the positions are kept (retention.coarse); `past_cut`, at a date, only the most late readers are dated; `cut`, given for the first 48 readers only; `lag_unread`, the lag of a share group was not read (`lag_unreadable`); `none`, no position on the topic."}
+                            far:
+                              type: array
+                              description: "With `positions`: up to 8 partitions more than half as old as the worst one, the worst first; only when `gap_ms` is over 10 min, and absent when they are more than a third of the partitions."
+                              items:
+                                type: object
+                                properties:
+                                  partition: {type: integer}
+                                  age_ms: {type: integer, format: int64}
+                                  lag: {type: integer, format: int64}
+                            far_total: {type: integer, description: "How many partitions `far` picks from."}
+                            rate_unknown: {type: boolean, description: "`rate` is 0 for want of a measure (always so for a share group); absent otherwise."}
+                            lost_messages: {type: integer, format: int64, description: "With `positions`: messages of the lag that the retention deleted; absent when not known."}
+                            retention_left:
+                              type: object
+                              description: "With `positions`, live: the time left before the retention of the topic deletes what the reader has not read, a stopped one included; absent when nothing waits."
+                              properties:
+                                ms: {type: integer, format: int64, description: "At the earliest, unless `open`. Absent when `lost` or `reason`."}
+                                retention_ms: {type: integer, format: int64}
+                                topic: {type: string}
+                                open: {type: boolean, description: "The age is a lower bound: `ms` is a most."}
+                                lost: {type: boolean}
+                                bytes_too: {type: boolean, description: "The retention in bytes can delete before."}
+                                reason: {type: string, enum: [compacted, age_unknown, no_retention]}
+                                lost_from: {type: integer, format: int64, description: "With `lost`: when the first message was deleted unread, Unix ms, at the earliest (reckoned from the upper bound of the age of the oldest position less `retention.ms`, not observed). Absent when that age cannot say it: `retention.bytes` also set (the size may have deleted before), compacted topic, age only a lower bound or a partition undated, and at a date."}
+                            hosts: {type: integer, description: "With `positions`: machines the members run on."}
+                            team: {type: string, description: "With `positions`: the team that owns the group; absent without one."}
+                            other_topics: {type: integer, description: "With `positions`: the other topics the group reads."}
+                            type: {type: string, enum: [share], description: "With `positions`: `share` for a share group, absent otherwise."}
+                            undated: {type: integer, description: "With `positions`: partitions with messages waiting and no known age."}
+                            gap_ms: {type: integer, format: int64, description: "With `positions`: oldest known age less the newest; absent under two known ages, with an undated partition, or when the oldest is only a lower bound."}
         "401":
           $ref: "#/components/responses/Error"
         "404":
@@ -413,9 +554,17 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ClusterID"
         - $ref: "#/components/parameters/At"
+        - name: group
+          in: query
+          description: "Keeps the topics of this consumer group, those assigned to a member or with a position (at a date too). Without `nature`, the technical ones it reads are listed too (`nature` is then `all`). A group that is not known gives an empty list."
+          schema: {type: string}
+        - name: broker
+          in: query
+          description: "Ids of brokers, separated by commas (or repeated): keeps the topics with a replica on one of them. Anything else than an id is a 400."
+          schema: {type: string}
         - name: q
           in: query
-          description: Substring of the name.
+          description: Substring of the name, of the family or of the team that owns the topic, whatever the case.
           schema:
             type: string
         - name: internal
@@ -456,7 +605,7 @@ paths:
             enum: [ok, under_replicated, under_min_isr, offline]
         - name: readers
           in: query
-          description: "`any` keeps the topics read by a group, `none` those that no group reads."
+          description: "`any` keeps the topics read by a group, `none` those whose `no_reader` is true: they hold data and no group reads them, the internal topics left out. Where that is not known (positions not read yet, a consumer group that did not answer), `none` keeps no topic."
           schema:
             type: string
             enum: [any, none]
@@ -476,6 +625,23 @@ paths:
           schema:
             type: string
             enum: [24h, 7d, 15d]
+        - name: rows
+          in: query
+          description: "`short` gives the rows of a drawing of every topic: only `name`, `family`, `team`, `nature`, `critical`, `partitions`, `offline`, `under_replicated`, `under_min_isr`, `bytes`, `size_partial`, `rate`, `rate_partial`, `bytes_rate`, `read`, `purge_rate`, `state`, `lag`, `lag_unreadable`, `reader`, `live_readers`, `readers`, `no_reader`, `read_partial`, `erased_in_ms`, `erased`, `at_risk`, `retention_set_ms`, `retention_kept_ms` and `retention_by`, the four rates to 3 significant digits. A count of partitions at fault (`offline`, `under_replicated`, `under_min_isr`), `lag` and `readers` are left out when 0, `critical`, `erased` and `at_risk` when false. Neither the last writes nor the usual rates are read, so `sort=last_write` and `sort=messages` order nothing, and `activity` is ignored. The last reads are read only for `counts=true`, `read_idle` or `sort=last_read`. Filters, `summary`, `natures` and `hidden` are those of the whole rows. Any other value is a 400."
+          schema:
+            type: string
+            enum: [short]
+        - name: counts
+          in: query
+          description: "With `rows=short`, `true` adds `read_idles` (the whole rows always carry it)."
+          schema:
+            type: boolean
+            default: false
+        - name: state
+          in: query
+          description: "Keep the topics whose `state` is one of these codes, separated by commas (see the schema TopicState; any other value is a 400)."
+          schema:
+            type: string
         - name: split
           in: query
           description: "Live only: keep the topics `under` partitioned, `over` partitioned (the verdicts of `GET /clusters/{id}/partitioning`), `concentrated` (held by half of the brokers or fewer, or led from one rack) or breaking the rule of the racks (`rule`). At a past date nothing is judged, and none is kept."
@@ -484,10 +650,10 @@ paths:
             enum: [under, over, concentrated, rule]
         - name: sort
           in: query
-          description: "`last_read` and `messages` order on the date of the last read and on `messages_approx`; `fill`, `kept`, `mean_size` and `skew` order on the retention fill, the median real retention, the mean size and the skew alone, the topics without one coming last, ascending or descending."
+          description: "`age` orders on `reader.age_s`, the topics without one coming last, ascending or descending. `last_read` and `messages` order on the date of the last read and on `messages_approx`; `fill`, `kept`, `mean_size` and `skew` order on the retention fill, the median real retention, the mean size and the skew alone, the topics without one coming last, ascending or descending. `gap` orders on how far the rate of the last hour is from the usual one (`usual.rate`), as a share of the usual, up or down alike; a usual of 0 against a rate that is not comes first when descending; live only, the topics without a usual coming last."
           schema:
             type: string
-            enum: [name, partitions, bytes, bytes_rate, rate, read, readers, lag, problems, last_write, last_read, messages, fill, kept, mean_size, skew]
+            enum: [name, age, partitions, bytes, bytes_rate, rate, read, readers, lag, problems, last_write, last_read, messages, fill, kept, mean_size, skew, gap]
             default: name
         - name: desc
           in: query
@@ -498,13 +664,16 @@ paths:
         - $ref: "#/components/parameters/Offset"
       responses:
         "200":
-          description: One page of topics. Live, each row also carries `skew` (the heaviest partition over the median, on the messages produced when the busiest partition gets at least 1 msg/s, else on the size, `skew_on` saying which, `produced` or `size`; absent when none can be given), `split` (the verdict on the number of partitions, under, over, fine or unknown), `concentrated` and `rule_broken` (partitions that break the rule of the racks), all from the collection. Each row carries its `nature`, and `hidden` (when not empty) counts by nature the technical topics that the `nature` asked left out and that pass the other filters; `natures` counts by nature all the topics that pass the other filters, whichever `nature` is asked (what each block of the filter by nature would list). Live, each row also gives what the effective retention says (the `retention` of the detail), as `retention_by` (its verdict, one of size, time, size_soon, not_yet, unlimited, compacted or unknown), `retention_set_ms` (the retention.ms in force, the time that is set; absent when none or when the verdict is unknown), `retention_kept_ms` (the median real duration over the partitions that have one) and `retention_fill` (the highest fill of its partitions, 1 being `retention.bytes`), each absent when not known, and `near_max` set when the mean size of a message is at least half of `max.message.bytes` (`max_message_bytes` then gives it, so that the screen says how near it is); at a date in the past these are all absent. `rate` is what is produced into a topic (live, that of the last two readings of the offsets; `rate_over` is `flux` when the server has not two readings yet and it is that of the window of the flow, so that it holds on the readings that window has), `read` what its `readers`, the groups that read it, read of it, added up, both in msg/s; `read` is absent when no group reads it. `team` is the team that owns the topic, `tags` those of its entry in the catalogue; both are left out when empty. `family` is the family that the rules of the cluster give its name. Live only, from the series of the offsets, `last_write` is when an end offset of the topic last rose (Unix ms, to 15 s over the last 3 hours, to 5 minutes before), absent when unknown (an end missing from the last reading, or data that cover less than one reading); `last_write_open` set says the data show no write, `last_write` being then the start of the data and the write older; `never_written` set says every end is 0. `mean_size` is the mean size of a message in bytes (what a replica holds over the messages of the log, at the last reading) and `purge_rate` what retention purges in msg/s over 24 hours; both are absent when unknown and for a topic whose `cleanup.policy` contains `compact`. `bytes_rate` is `rate` times `mean_size`, in bytes/s, an estimate (Kafka measures bytes by broker and not by topic); it is absent when either is, and while the rate is not measured yet (the collector has fewer than two readings of the topic, so its `rate` is then a 0 that means nothing), and 0 for a topic that is not written to. `sort=last_write` and `sort=bytes_rate` order on that value alone, the topics without one coming last, ascending or descending. Live, `silent` set says the topic is usually written to and has gone silent, and is named by the problem `producer_silent` (a mean of `alerts.producer_silent.min_rate` messages per minute over 7 days of data, and no write for longer than its silence); absent otherwise, and whenever the problem is not judged (last write unknown or without a sure date, collection late, detector off). `lag` is the sum of the lags the groups gave on the topic; `lag_unreadable` set says that a group did not give its lag on it (a share group whose broker did not say), so `lag` is the sum of the others. Live, `usual` (schema TopicUsual) says what the topic usually produces at this hour of the day, from a reading of the last 7 days that the server keeps for half an hour and makes in the background; it is left out until the first reading is there, and for a topic that has no series. `critical` is set on a topic that an operator marked critical (`PUT /api/v1/clusters/{id}/topics/{name}/critical`), and left out otherwise; the marks are as they are now, whatever `at`. With `activity=true` and live, `activity` (`last_write`, `observed_since`) says what Koncierge has seen of the writes into the topic, kept without a limit; `last_write` is the date of the last rise of an end offset (Unix ms), exact even past the data of the series, and `last_write_open` is then not set when a date was kept for a write older than them; `observed_since` is when Koncierge began to watch the cluster, and a topic without `last_write` has none seen since that date, not necessarily never. Live, `newest` (`at`, `clock`, `read_at`, `pending`) is the latest date of the messages of the topic, from the largest timestamps that the collector reads in the background (never when a page opens), given only where `last_write` is open or unknown and the topic was written; it is a date of messages, not of a write, and a message dated in the future is not counted in it. `clock` is `message.timestamp.type` in force (CreateTime or LogAppendTime), absent when not read; `pending` says partitions were not read yet. `future` (`partitions`, `until`, `limit_ms`, `retention_ms`, `retention_bytes`, `clock`) names the partitions that hold a message dated beyond `alerts.future_timestamp.ahead` from its reading, with the limits in force (the broker's included, `message.timestamp.after.max.ms`, `retention.ms`, `retention.bytes`, -1 for none, absent when not read) and the clock of the topic; `until` (Unix ms, the latest such date plus `retention.ms`) is given only when the topic deletes by age, with a limit that was read and its data in the brokers' logs. `last_read` (Unix ms, live or at the date of the view) is when a group last moved its position on the topic, dated to 5 minutes from the series of the commits over 15 days; `last_read_open` says none is in the data (`last_read` is then their start, the read being older), `last_read_gone` that the group that read last no longer exists; the three are absent for a topic that no group reads and when the data cover too little (a share group has no position). Live, `messages_approx` is the ends minus the starts added up, as in the detail (absent when a partition lacks one). With `sort=last_write`, a row whose last write is open sorts on the older of it and `newest.at`, and a row without a last write on `newest.at`. Each row carries `level` (schema Level), the level of the topic judged on its own facts (live, the one of the last cycle of the alerts), `ok` for a topic that no problem colors, an exposure to a loss coloring nothing; the detail gives it in its `summary`.
+          description: One page of topics. Live, each row also carries `skew` (the heaviest partition over the median, on the messages produced when the busiest partition gets at least 1 msg/s, else on the size, `skew_on` saying which, `produced` or `size`; absent when none can be given), `split` (the verdict on the number of partitions, under, over, fine or unknown), `concentrated` and `rule_broken` (partitions that break the rule of the racks), all from the collection. Each row carries its `nature`, and `hidden` (when not empty) counts by nature the technical topics that the `nature` asked left out and that pass the other filters; `natures` counts by nature all the topics that pass the other filters, whichever `nature` is asked (what each block of the filter by nature would list). Live, each row also gives what the effective retention says (the `retention` of the detail), as `retention_by` (its verdict, one of size, time, size_soon, not_yet, unlimited, compacted or unknown), `retention_set_ms` (the retention.ms in force, the time that is set; absent when none or when the verdict is unknown), `retention_kept_ms` (the median real duration over the partitions that have one; the shortest one when the size erases a partition before the time set; when the time decides it is the time set, a floor, since Kafka deletes by whole segments) and `retention_fill` (the highest fill of its partitions, 1 being `retention.bytes`), each absent when not known, and `near_max` set when the mean size of a message is at least half of `max.message.bytes` (`max_message_bytes` then gives it, so that the screen says how near it is); at a date in the past these are all absent. `rate` (absent while it is not measured; `rate_partial` set says that a partition with a known end has no measured rate, so `rate` is a floor, and `summary.rate_partial` then says it too) is what is produced into a topic (live, over the last 6 minutes, the 24 last readings of the offsets, the same window as the flow and the groups; at a date, a slice of 5 minutes), `read` what its `readers`, the groups that read it, read of it, added up, both in msg/s; `read` is a measured 0 for a topic known to have no reader (no committed position, no assigned member) and is absent when that is not known or when the speed of none of its readers is measured, and `read_partial` set says that some is not, so `read`, when there, is a floor. `no_reader` (boolean) is true when the topic holds data that no consumer group reads (a commit or an assigned member counts as reading); it is false for an internal or an empty topic. It is absent when that is not known, never false by default. This is the case when the positions of the groups are not read yet, when a group did not answer, or when a share or streams group could not be described. `team` is the team that owns the topic, `tags` those of its entry in the catalogue; both are left out when empty. `family` is the family that the rules of the cluster give its name. Live only, from the series of the offsets, `last_write` is when an end offset of the topic last rose (Unix ms, to 15 s over the last 3 hours, to 5 minutes before), absent when unknown (an end missing from the last reading, or data that cover less than one reading); `last_write_open` set says the data show no write, `last_write` being then the start of the data and the write older; `never_written` set says every end is 0. `mean_size` is the mean size of a message in bytes (what a replica holds over the messages of the log, at the last reading) and `purge_rate` what retention purges in msg/s over 24 hours; both are absent when unknown and for a topic whose `cleanup.policy` contains `compact`. `bytes_rate` is `rate` times `mean_size`, in bytes/s, an estimate (Kafka measures bytes by broker and not by topic); it is absent when either is, and while the rate is not measured yet (the collector has fewer than two readings of the topic, so its `rate` is then absent too), and 0 for a topic that is not written to. `sort=rate`, `sort=read`, `sort=last_write` and `sort=bytes_rate` order on that value alone, the topics without one coming last, ascending or descending. Live, `silent` set says the topic is usually written to and has gone silent, and is named by the problem `producer_silent` (a mean of `alerts.producer_silent.min_rate` messages per minute over 7 days of data, and no write for longer than its silence); absent otherwise, and whenever the problem is not judged (last write unknown or without a sure date, collection late, detector off). `lag` is the sum of the lags the groups gave on the topic; `lag_unreadable` set says that a group did not give its lag on it (a share group whose broker did not say), so `lag` is the sum of the others. Live, `usual` (schema TopicUsual) says what the topic usually produces at this hour of the day, from a reading of the last 7 days that the server keeps for half an hour and makes in the background; it is left out until the first reading is there, and for a topic that has no series. `critical` is set on a topic that an operator marked critical (`PUT /api/v1/clusters/{id}/topics/{name}/critical`), and left out otherwise; the marks are as they are now, whatever `at`. With `activity=true` and live, `activity` (`last_write`, `observed_since`) says what Koncierge has seen of the writes into the topic, kept without a limit; `last_write` is the date of the last rise of an end offset (Unix ms), exact even past the data of the series, and `last_write_open` is then not set when a date was kept for a write older than them; `observed_since` is when Koncierge began to watch the cluster, and a topic without `last_write` has none seen since that date, not necessarily never. Live, `newest` (`at`, `clock`, `read_at`, `pending`) is the latest date of the messages of the topic, from the largest timestamps that the collector reads in the background (never when a page opens), given only where `last_write` is open or unknown and the topic was written; it is a date of messages, not of a write, and a message dated in the future is not counted in it. `clock` is `message.timestamp.type` in force (CreateTime or LogAppendTime), absent when not read; `pending` says partitions were not read yet. `future` (`partitions`, `until`, `limit_ms`, `retention_ms`, `retention_bytes`, `clock`) names the partitions that hold a message dated beyond `alerts.future_timestamp.ahead` from its reading, with the limits in force (the broker's included, `message.timestamp.after.max.ms`, `retention.ms`, `retention.bytes`, -1 for none, absent when not read) and the clock of the topic; `until` (Unix ms, the latest such date plus `retention.ms`) is given only when the topic deletes by age, with a limit that was read and its data in the brokers' logs. `last_read` (Unix ms, live or at the date of the view) is when a group last moved its position on the topic, dated to 5 minutes from the series of the commits over 15 days; `last_read_open` says none is in the data (`last_read` is then their start, the read being older), `last_read_gone` that the group that read last no longer exists; the three are absent for a topic that no group reads and when the data cover too little (a share group has no position). Live, `messages_approx` is the ends minus the starts added up, as in the detail (absent when a partition lacks one). With `sort=last_write`, a row whose last write is open sorts on the older of it and `newest.at`, and a row without a last write on `newest.at`. Each row carries `level` (schema Level), the level of the topic judged on its own facts (live, the one of the last cycle of the alerts), `ok` for a topic that no problem colors, an exposure to a loss coloring nothing; the detail gives it in its `summary`. Each row also carries `state` (schema TopicState, never absent), which counts what is read late where `level` does not. `reader` (schema TopicReader) is its worst reader, the living ones first, and `live_readers` how many of its readers are living (a group with members, or one that assigns its partitions itself and runs); both are absent for a topic with no known reader. `erased_in_ms` is the time, in ms, before the retention deletes a message that a group has not read, over the positions of the topic, and `erased` says that it already did; both are absent when nothing is waiting or when that is not known. `at_risk` is set when the retention caught a group of the topic or is about to, and left out otherwise. The detail gives all of these in its `summary`. The answer carries `summary` (schema TopicsSummary), which adds up every topic that the filters keep, whatever `state`, `limit` and `offset`. At a date in the past (`at`), `read_at` (Unix ms) is the date of the reading the list shows (its rates, lags and ages are those of the slice of 5 minutes that holds `at`, which is not the minute asked); absent live.
           content:
             application/json:
               schema:
                 allOf:
                   - $ref: "#/components/schemas/Dated"
                   - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      summary: {$ref: "#/components/schemas/TopicsSummary"}
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -514,7 +683,7 @@ paths:
   /api/v1/clusters/{id}/topics/{name}:
     get:
       summary: One topic with its partitions
-      description: Partitions with leader, replicas, ISR, offsets and sizes; the groups reading the topic. Live, each partition also carries `last_write`, `last_write_open` and `never_written` as the list of topics does, from its own series only (the last 3 hours), and, from the leader of the partition, `producers` and `open_txn_offset`. `producers` is the number of idempotent or transactional producers (Kafka tells no other) whose last write is within the last 15 minutes, absent when the leader did not answer (the other partitions of the topic stay); `open_txn_offset` is the offset where the oldest transaction still open on the partition began, whatever its age, absent when none is open. Both are live only and come from the cache of the flow (a minute). Its `summary` carries the `bytes_rate` of the list (the `rate` of the summary times the mean size of a message, live only, absent for a compacted topic or an unknown mean size; `compacted` says which), the `team` that owns it and, from the catalogue, its `description` and `tags`, each left out when empty; the catalogue is as it is now, whatever `at`. It carries `critical` and, with `activity=true` and live, `activity` as the list does. Live, each partition also carries `newest` (`at`, `offset`, `read_at`, `future`), its largest timestamp and the position of that message, absent when not read or when the partition has none; `future` is set when it is dated beyond `alerts.future_timestamp.ahead` from the reading. The summary carries `newest` and `future` as the list does, and the answer carries `tour` (`read`, `total`, `eta` in ms) while the first reading of the largest timestamps goes on, in partitions.
+      description: Partitions with leader, replicas, ISR, offsets and sizes; the groups reading the topic. Live, each partition also carries `last_write`, `last_write_open` and `never_written` as the list of topics does, from its own series only (the last 3 hours), and, from the leader of the partition, `producers` and `open_txn_offset`. `producers` is the number of idempotent or transactional producers (Kafka tells no other) whose last write is within the last 15 minutes, absent when the leader did not answer (the other partitions of the topic stay); `open_txn_offset` is the offset where the oldest transaction still open on the partition began, whatever its age, absent when none is open. Both are live only and come from the cache of the flow (a minute). Its `summary` carries the `mean_size` and `bytes_rate` of the list (the `rate` of the summary times the mean size of a message, live only, both absent for a compacted topic or an unknown mean size; `compacted` says which), the `team` that owns it and, from the catalogue, its `description` and `tags`, each left out when empty; the catalogue is as it is now, whatever `at`. It carries `critical` and, with `activity=true` and live, `activity` as the list does. Each partition carries `size`, its copies added up, and `size_one`, the size of one copy (the biggest), both absent when no replica gave a size. Live, each partition also carries `newest` (`at`, `offset`, `read_at`, `future`), its largest timestamp and the position of that message, absent when not read or when the partition has none; `future` is set when it is dated beyond `alerts.future_timestamp.ahead` from the reading. The summary carries `newest` and `future` as the list does, and the answer carries `tour` (`read`, `total`, `eta` in ms) while the first reading of the largest timestamps goes on, in partitions.
       tags: [topics]
       security:
         - session: []
@@ -720,6 +889,7 @@ components:
         no_proposal:
           type: string
           enum: [group_not_reading, enough, not_fewer]
+        largest_disk_share: {type: number, description: "Percent of the disk of a broker taken by the heaviest partition. Absent: no size or no disk known."}
     PartitioningProposal:
       type: object
       description: "`add` adds partitions, `new_topic` makes a new topic (compacted topic), `copy` copies to fewer partitions then switches over. The warnings are `compacted`, `copartitioned` (a Streams group reads this topic and another of the same number of partitions, named in `copartitioned`) and `max_partitions`."
@@ -808,7 +978,14 @@ components:
             offsets_at:
               type: integer
               description: When the offsets of the partitions were read, Unix ms; they are read apart from the topology, which `at` dates. Left out at a date in the past, where they come from the stored series.
-            summary: {type: object, properties: {level: {$ref: "#/components/schemas/Level"}}, description: "The topic as a list gives it, With `declared_by`, the name of the Connect cluster that declares the topic as one of its internal topics (absent for any other topic), with its `usual` (schema TopicUsual) live. Live, it also gives `messages_approx` (the ends minus the starts of the partitions added up: offsets, so more than the messages of a compacted topic), `policy` (cleanup.policy, delete by default) and the last write of the topic."}
+            state:
+              $ref: "#/components/schemas/ObjectState"
+            advice:
+              type: array
+              maxItems: 2
+              description: "What to do about the topic, the gravest first. `[]`: nothing to do. Absent: not judged (a past date, a topology or positions older than 5 minutes or not read, an `unmeasured` state), which never means nothing to do."
+              items: {$ref: "#/components/schemas/Advice"}
+            summary: {type: object, properties: {min_unreachable: {type: boolean, description: "True when min.insync.replicas of the topic is above its copies while the cluster runs Kafka 3.7 or later (metadata.version 3.7-IV0 or more), whose brokers bound the minimum to the copies: the setting cannot be held as it is, nothing is refused for it. Absent when not, and when no version was read (the minimum is then judged strictly)."}, level: {$ref: "#/components/schemas/Level"}, state: {$ref: "#/components/schemas/TopicState"}, reader: {$ref: "#/components/schemas/TopicReader"}, live_readers: {type: integer}, erased_in_ms: {type: integer, format: int64}, erased: {type: boolean}, at_risk: {type: boolean}}, description: "The topic as a list gives it, with the same `state`, `reader`, `live_readers`, `erased_in_ms`, `erased` and `at_risk`. With `declared_by`, the name of the Connect cluster that declares the topic as one of its internal topics (absent for any other topic), with its `usual` (schema TopicUsual) live. Live, it also gives `messages_approx` (the ends minus the starts of the partitions added up: offsets, so more than the messages of a compacted topic), `policy` (cleanup.policy, delete by default) and the last write of the topic."}
             undescribable:
               type: boolean
               description: "Present and true when Koncierge can no longer describe the topic: the right Describe was lost, or the topic was deleted (Kafka answers the same code for both). The topic is then known by its name only (`summary` holds its `name` and `err`, `partitions` and `groups` are empty); a cause is never concluded."
@@ -820,11 +997,125 @@ components:
               additionalProperties: {type: string}
             partitions:
               type: array
-              description: "Each partition carries `preferred` (the first replica) only when it has a leader that is another, and, live, `rule` (`rack`, `host` or `lost`) when it breaks the rule of the racks, as `rule_broken` of the distribution says. Each partition carries `elr` and `last_known_elr` (broker ids, Kafka 4.x, KIP-966) only when they were read: for the topics that have a partition offline or under their min ISR, live, when `eligible.leader.replicas.version` is finalized. `[]` is a list that was read and is empty; absent, it was not read (Kafka 3.9, a healthy topic, a past date)."
+              description: "Each partition carries `need`, the replicas in sync it needs to take writes with `acks=all`: the `min.insync.replicas` of its topic (1 when not read), bounded to the number of its replicas when the cluster runs Kafka 3.7 or later (`metadata.version` 3.7-IV0 or more; with no version read the minimum is not bounded). Under-min counts, states and the stop of a broker all judge against it. Each partition carries `preferred` (the first replica) only when it has a leader that is another and is not being reassigned (`preferred_waiting` is then true when the preferred replica is not in the ISR, so that no election helps yet), and, live, `rule` (`rack`, `host` or `lost`) when it breaks the rule of the racks, as `rule_broken` of the distribution says. Each partition carries `elr` and `last_known_elr` (broker ids, Kafka 4.x, KIP-966) only when they were read: for the topics that have a partition offline or under their min ISR, live, when `eligible.leader.replicas.version` is finalized. `[]` is a list that was read and is empty; absent, it was not read (Kafka 3.9, a healthy topic, a past date)."
               items: {type: object}
             groups:
               type: array
               items: {type: string}
+    ObjectState:
+      type: object
+      description: "The pill of a page: the worst of everything that is true of the object."
+      required: [level, code]
+      properties:
+        level: {type: string, enum: [ok, warn, bad, mute]}
+        code: {type: string, description: "The word of the pill. For a topic, a TopicState; unlike `summary.state`, a topic read late is `late` or `abandoned` even when it is under replicated."}
+        calm: {type: string, description: "What is written when there is nothing to do, only when judged and in the state `ok` or `empty`. For a topic, `usual` (written and read as usual) or `now` (nothing to do for now). `cpu_unknown`, of a broker: nothing to do from what is measured, its processor not being; `advice` is then empty."}
+        no_agent: {type: boolean, description: "With `cpu_unknown`: no agent is declared for the broker nor its machine; absent when one is and gives no value."}
+        n: {type: integer, description: The number of `calm`.}
+        times: {type: integer, description: "How many times its neighbours a broker, a machine or a rack receives, rounded down; absent under 2."}
+    Advice:
+      type: object
+      description: "One thing to do; only the parameters of its `code` are present. For a topic: `offline` (`partitions`, `brokers`, `safe`), `under_min_isr` (`partitions`, `brokers`), `extend_retention` (`group`, `age_ms`, `kept_ms`), `restart_reader` (`group`, `erased`, `unsure`, `since`), `repair_connector` (`group`, `connector`, `connect`, `since`), `add_members` (`group`, `members`, `need`, `capped`, `cap`, `by`, `pace`, `connector`), `look_members` (`group`, `pace`), `look_machine` (the members behind are on one machine: `group`, `host`, `share` of what is written to it that it reads, 0 to 1, absent when nothing is, `connector`, `connect`), `under_replicated` (`copies`, `brokers`), `watch` (`group` and `age_ms`, or `silent`), `reader_stopped` (`group`, `since`, `unsure`, `connector`, `connect`, and `n`, how many other readers are stopped too), `no_reader` (`compacted`, `bytes`, `team`), `rack_rule` (`partitions`), `heavy` (`partitions`, `share`), `leaders_away` (`partitions`). For a broker, a machine or a rack: `restart` (`host`, `brokers`, `all`), `network`, `late_copies` (`replicas`, `from`), `only_copy` (`topic`, `n` partitions, `topics`, `alone`, `wait`, `rack`), `read_only` (`n` partitions, `wait`, `rack`), `quorum`, `check_host` (`host`, `port`, `broker`, `since`, `out_of_isr`), `restart_group` and `repair_connector` (`group`, `since`, `unsure`), `cut_retention` (`topic`, `share`, `full_at`, `after`, `min_ms`, `broker`), `free_disk` (`broker`), `issue` (`kind`, `remedy`), `give_leaders` (`broker`, `topic`, `leaders`, `to`), `move` (`topic`, `partition`, `from`, `to`), `give_replicas` (`broker`, `from`, `replicas`), `leaders_away` (`n`)."
+      required: [code]
+      properties:
+        code: {type: string}
+        partitions: {type: array, items: {type: integer}, description: "The partitions of a topic, named; a broker or a place counts them in `n`."}
+        brokers: {type: array, items: {type: integer}}
+        safe: {type: boolean, description: "Of `offline`: these partitions can reopen without loss on one of `brokers`; absent, no replica is left to take over."}
+        group: {type: string}
+        connector: {type: string}
+        connect: {type: string, description: The Connect cluster of `connector`.}
+        age_ms: {type: integer, format: int64, description: "Age of the oldest unread message, ms; absent when not known."}
+        kept_ms: {type: integer, format: int64, description: "What the retention keeps, ms; absent when nothing is deleted by age."}
+        erased: {type: boolean, description: The retention deletes messages before they are read.}
+        unsure: {type: boolean, description: "It cannot be told that the group stopped: never advise to delete it."}
+        since: {type: integer, format: int64, description: "When its position last moved, Unix ms; absent when not known."}
+        members: {type: integer}
+        need: {type: integer, description: Members needed to read what is written.}
+        capped: {type: boolean, description: The members that can work are fewer than the members it takes.}
+        cap: {type: integer, description: "Members that can work, of `add_members` (see `by`); absent otherwise."}
+        by: {type: string, enum: [partitions, widest_topic, tasks], description: "What bounds `cap`, of `add_members`: the partitions read (one member each), the partitions of the widest topic (the `range` assignor cuts each topic on its own), or the tasks of a Streams application; absent otherwise."}
+        pace: {type: string, enum: [slower, same, faster], description: "What the group reads against what is written; absent when not measured."}
+        copies: {type: integer, description: Replicas out of the ISR.}
+        silent: {type: boolean, description: Nothing is written into the topic any more.}
+        compacted: {type: boolean}
+        bytes: {type: integer, format: int64, description: "Bytes of all the copies, from the last reading of the log directories (live only). 0 for an empty topic; absent only when no size was read."}
+        size_partial: {type: boolean, description: "Set when a replica gave no size (broker never read, failed log directory) or only one kept from before a silence: `bytes` is then a floor or not a fresh figure. Absent when whole."}
+        team: {type: string}
+        share: {type: number, description: "Share of the messages produced that `partitions` carry, 0 to 1."}
+        host: {type: string}
+        port: {type: integer}
+        broker: {type: integer}
+        all: {type: boolean}
+        out_of_isr: {type: integer, description: Replicas out of the ISR.}
+        replicas: {type: integer}
+        from: {type: integer, description: Broker.}
+        to: {description: "A broker id, or `rack` or `machine` (`give_leaders`)."}
+        topic: {type: string}
+        partition: {type: integer}
+        topics: {type: integer}
+        alone: {type: boolean}
+        wait: {type: integer, description: Broker to wait for.}
+        rack: {type: string}
+        leaders: {type: integer}
+        n: {type: integer}
+        full_at: {type: integer, format: int64, description: Unix ms.}
+        after: {type: string, description: Group to restart first.}
+        min_ms: {type: integer, format: int64, description: Shortest retention, ms.}
+        kind: {type: string}
+        remedy: {type: string}
+        quiet: {type: boolean, description: Nothing saturates.}
+    TopicState:
+      type: string
+      description: "The one state of a topic, the first true one in this order: `offline` (a partition without leader); `under_min_isr`; `under_replicated`; `late` (a consumer group that reads it has an oldest unread message of 5 minutes or more); `abandoned` (nobody reads it any more and a stopped group is that far behind, or the retention is about to catch it); `watch` (a reader 1 minute behind or whose lag grows, a stopped one under 5 minutes, or a topic gone silent); `unmeasured` (no known reader while they are not all known, a topic that cannot be described, or, at a date in the past, unread messages of unknown age); `no_reader`; `ok`. At a date in the past only the groups that had members then are judged, on the ages known then."
+      enum: [offline, under_min_isr, under_replicated, late, abandoned, watch, unmeasured, no_reader, ok]
+    TopicReader:
+      type: object
+      required: [group, lag]
+      properties:
+        group: {type: string}
+        age_s: {type: number, description: "Age of its oldest unread message, in whole seconds; 0 without lag, absent when not known."}
+        lag: {type: integer, format: int64, description: Messages not read.}
+        stopped: {type: boolean, description: Set when nobody reads in this group.}
+    TopicsSummary:
+      type: object
+      description: "What the topics that the filters keep add up to, `state`, `limit` and `offset` left aside. A figure that is not measured is absent, never 0."
+      required: [total, states, late, partitions, faulty_partitions, at_risk, groups]
+      properties:
+        total: {type: integer}
+        states: {type: object, additionalProperties: {type: integer}, description: "Number of topics by `state`; a state no topic has is left out."}
+        late: {type: integer, description: "Topics read late, those in a replication state included."}
+        bytes: {type: integer, format: int64, description: "Bytes on disk, replicas included. Absent at a date in the past."}
+        bytes_partial: {type: boolean, description: "A replica of some topic gave no size or only a kept one: `bytes`, when there, is a floor."}
+        rate: {type: number, description: "Produced, msg/s. Absent when no topic has a measured rate."}
+        bytes_rate: {type: number, description: "Produced, bytes/s, over the topics whose mean message size is known. Absent at a date in the past or when none is."}
+        bytes_rate_partial: {type: boolean, description: "A topic whose rate is not 0, or is not known, has no mean message size (it is compacted, or its size is not known): `bytes_rate`, when there, is a floor."}
+        read: {type: number, description: "Read by the consumer groups, msg/s. Absent when no reader is measured."}
+        rate_partial: {type: boolean, description: "What is produced into some topic is not measured: `rate`, when there, is a floor."}
+        hidden_rate: {type: number, description: "msg/s produced into the technical topics that the `nature` asked left out (those that pass the other filters); `rate` plus `hidden_rate` is the whole of the cluster. Absent when none is hidden or none is measured."}
+        hidden_bytes: {type: integer, description: "Bytes on disk, replicas included, of the technical topics that the `nature` asked left out; `bytes` plus `hidden_bytes` is the whole of the cluster. Absent when none is hidden, at a past date, or when none has a size."}
+        read_partial: {type: boolean, description: "What some reader reads is not measured: `read`, when there, is a floor."}
+        partitions: {type: integer}
+        faulty_partitions: {type: integer, description: Partitions offline, under-replicated or under their minimum ISR.}
+        at_risk: {type: integer, description: Topics where the retention caught a consumer group or is about to.}
+        groups: {type: integer, description: Distinct consumer groups that read them.}
+        cause: {$ref: "#/components/schemas/TopicsGroup", description: "The consumer group at fault on the most topics read late; absent when none is late."}
+        stopped: {$ref: "#/components/schemas/TopicsGroup", description: "The group with a position and nobody reading on the most topics; absent when none, and at a date in the past."}
+        split:
+          type: object
+          description: "Topics by verdict on their partitioning. Live only."
+          properties:
+            under: {type: integer}
+            over: {type: integer}
+            concentrated: {type: integer}
+            rule: {type: integer}
+            unknown: {type: integer}
+    TopicsGroup:
+      type: object
+      required: [group, topics]
+      properties:
+        group: {type: string}
+        topics: {type: integer}
     EffectiveRetention:
       type: object
       description: |
@@ -850,6 +1141,7 @@ components:
         shortest_ms: {type: integer, format: int64}
         median_ms: {type: integer, format: int64}
         longest_ms: {type: integer, format: int64}
+        early: {type: integer, description: "Partitions that retention.bytes erases before retention.ms: verdict `size` and `kept_ms` under `set_ms`. Absent: none, or no time set."}
         fill_max: {type: number, description: "The highest size over retention.bytes of the partitions (1 is the limit; up to one segment above is normal). Absent without a limit and with tiered storage (remote_storage)."}
         remote_storage: {type: boolean}
         proposal:
@@ -897,6 +1189,29 @@ components:
               value: {type: string}
               source: {type: string}
               sensitive: {type: boolean}
+              effect:
+                type: object
+                required: [ok, code]
+                description: |
+                  What the setting does on this topic, as the last collection measured it (also beside values dated
+                  `stale_at`). Only on `retention.bytes`, `retention.ms`, `min.insync.replicas` and
+                  `unclean.leader.election.enable`; absent: a key that is not judged, or a measure that is missing.
+                properties:
+                  ok: {type: boolean}
+                  level:
+                    type: string
+                    enum: [warn, bad]
+                    description: Absent when `ok`.
+                  code:
+                    type: string
+                    enum: [unlimited, size_first, not_reached, not_applied, forever, reader_at_end, kept, none_may_stop, one_copy, may_stop, never_stale, stale_leader]
+                  params:
+                    type: object
+                    description: |
+                      The figures of the code. size_first: `partitions` (count), `partition` when there is one, `kept_ms`
+                      (the shortest time kept, ms). not_reached: `fill` (0 to 1, the fullest partition). reader_at_end:
+                      `group`, `behind_ms` (age of what it has not read, ms; absent when not dated). kept: `kept`, `of`
+                      (partitions). none_may_stop: `replicas`. may_stop: `brokers` (that may stop).
               type:
                 type: string
                 description: The type Kafka gives the entry (STRING, INT, LONG, BOOLEAN, LIST, CLASS, DOUBLE, SHORT, PASSWORD); absent when it does not say.

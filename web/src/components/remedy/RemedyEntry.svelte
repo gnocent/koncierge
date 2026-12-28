@@ -26,8 +26,9 @@
   } = $props();
 
   const gestures = $derived(gestureList(entry));
-  // The page of the rights opens for a super administrator only: the sentence of the remedy stays for all, its link does not.
-  const to = $derived(entry.link && !entry.outside && (entry.link !== 'rights' || session.info?.super) ? linkHref(base, entry.link, issue) : '');
+  // The page of the rights opens for a super administrator only, and a link that prepares a gesture (`gesture=`) is for who may act: the
+  // sentence of the remedy stays for all, its link does not.
+  const to = $derived(entry.link && !entry.outside && (entry.link !== 'rights' || session.info?.super) && (canAct || !entry.link.includes('gesture=')) ? linkHref(base, entry.link, issue) : '');
 </script>
 
 <li data-testid="remedy-entry" data-code={entry.code}>

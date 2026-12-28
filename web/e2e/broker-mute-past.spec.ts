@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login, shownTime } from './helpers';
+import { problems } from './physique-helpers';
 
 // A broker that the collection set aside is told stale in the views of the dates of its silence, as it was in
 // the live view then (v12, step 5). The cluster `meta` (web/e2e/seed/meta.go) has broker 3 set aside by the
@@ -54,19 +55,24 @@ test('the map of a date during the silence hatches the tile and says since when;
   const t0 = await firstCapture(page);
   const since = t0 + 6 * STEP;
   await page.goto(`/c/meta?at=${t0 + 6 * STEP + 20_000}`);
-  const tile = page.getByTestId('map-broker-3');
+  const tile = page.getByTestId('board-broker-3');
   await expect(tile).toHaveAttribute('data-stale', 'true');
-  await expect(tile).toContainText(`périmé depuis ${hm(since)}`);
-  await expect(page.getByTestId('map-mute')).toBeVisible();
+  await expect(tile).toContainText(`lu à ${hm(t0 + 5 * STEP)}`);
+  // Whatever its size, a silent broker has its own frame, and says why in its bubble.
+  await expect(tile.locator('rect.frame')).toHaveClass(/\bstale\b/);
+  await tile.hover();
+  await expect(page.getByTestId('readout')).toContainText(`muet : ne répond plus, valeurs lues à ${hm(t0 + 5 * STEP)}`);
+  await problems(page, 'broker_mute');
   const issue = page.getByTestId('issue-broker_mute');
   await expect(issue).toHaveCount(1);
   await expect(issue).toContainText('Broker 3 muet');
-  await expect(issue.locator('.facts')).toContainText(`il ne répond plus depuis ${hms(since)}, ses valeurs datent de ${hms(t0 + 5 * STEP)}`);
+  await issue.click();
+  await expect(page.getByTestId('issues-panel')).toContainText(`il ne répond plus depuis ${hms(since)}, ses valeurs datent de ${hms(t0 + 5 * STEP)}`);
 
   await page.goto(`/c/meta?at=${t0 + 8 * STEP + 10_000}`);
-  await expect(page.getByTestId('map-broker-3')).toHaveAttribute('data-stale', 'false');
-  await expect(page.getByTestId('map-broker-3')).not.toContainText('périmé');
-  await expect(page.getByTestId('map-mute')).toHaveCount(0);
+  await expect(tile).toHaveAttribute('data-stale', 'false');
+  await expect(tile).not.toContainText('lu à');
+  await expect(tile.locator('rect.frame')).not.toHaveClass(/\bstale\b/);
   await expect(page.getByTestId('issue-broker_mute')).toHaveCount(0);
 });
 

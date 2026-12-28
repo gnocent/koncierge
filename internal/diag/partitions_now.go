@@ -23,6 +23,7 @@ func PartitionsNow(t *source.Topology, refs []source.PartitionRef) (out []Partit
 	first := true
 	for _, ref := range refs {
 		now := PartitionNow{Ref: ref}
+		var adding []int32
 		var tp *source.Topic
 		if t != nil {
 			tp = t.Topic(ref.Topic)
@@ -34,10 +35,12 @@ func PartitionsNow(t *source.Topology, refs []source.PartitionRef) (out []Partit
 					continue
 				}
 				now.Known, now.Replicas, now.ISR = true, p.Replicas, p.ISR
+				adding = p.Adding
 				now.Min = tp.MinISR
 				if now.Min == 0 {
 					now.Min = min(2, int32(len(p.Replicas)))
 				}
+				now.Min = p.Need(now.Min, t.MinBounded())
 				now.Under = int32(len(p.ISR)) < now.Min
 				break
 			}
@@ -48,7 +51,7 @@ func PartitionsNow(t *source.Topology, refs []source.PartitionRef) (out []Partit
 		}
 		var outside []int32
 		for _, id := range now.Replicas {
-			if !slices.Contains(now.ISR, id) {
+			if !slices.Contains(now.ISR, id) && !slices.Contains(adding, id) {
 				outside = append(outside, id)
 			}
 		}

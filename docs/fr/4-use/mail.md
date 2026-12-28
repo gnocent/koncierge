@@ -1,22 +1,27 @@
-# Courrier
+# Courriers
 
-Cette page répond à : où sont les courriers que je prépare, et lesquels sont partis ?
+Qu'est-ce qui est parti, et qu'est-ce qui n'est pas arrivé ?
 
-## Ce qu'elle montre
+## Ce que l'écran montre
 
-Deux onglets : **Brouillon** et **Envoyés**. Un courrier se construit à partir de photos prises sur les écrans : le bouton
-**Courrier : prendre une photo** de l'en-tête, ou **Photo** sur un problème, une alerte, un groupe, un topic ou un broker,
-ajoute au brouillon ce qui est à l'écran. Sans photo, la page indique « Aucun courrier en préparation » et propose des
-modèles : **Constat d'incident**, **Dossier pour un support** et **Courrier libre**.
+Deux onglets : **Envoyés** (à l'ouverture) et **Brouillon**.
 
-Dans le brouillon : un objet, votre texte, les photos dans l'ordre, et les destinataires (ceux des alertes ou une équipe). Le
-brouillon s'enregistre tout seul et s'efface après un délai. **Envoyés** liste ce qui est parti, avec l'issue de chaque envoi.
+**Envoyés** réunit les alertes envoyées et les courriers écrits à la main. En haut, le verdict (tout est parti, des envois pas
+arrivés, peut-être partis, ou gardés par le plafond, ce qui n'est pas une panne) et les chiffres. La vue est **Par
+destinataire** ou **Par genre**, en **Dessin** ou **Tableau**, sur **24 h**, **7 jours** ou **30 jours**. Les envois se lisent
+avec le rôle d'opérateur.
 
-## Ce que vous pouvez faire
+**Brouillon** se construit à partir de photos prises sur les écrans, avec **Courrier : prendre une photo** dans l'en-tête ou
+**Photo** au pied de la colonne de droite. Il dit qui le recevra et ce qu'il reste à vérifier avant l'envoi.
 
-Écrire, réordonner ou retirer des photos, copier ou exporter le courrier, et l'envoyer si un relais est réglé et que vous
-opérez les clusters nommés par les photos. Les destinataires et le relais viennent des réglages : voir
-[Courrier](../3-configure/mail.md).
+## Ce que tu peux faire
+
+- **Nouveau courrier**, écrire, réordonner ou retirer des photos.
+- Relire le courrier tel qu'il sera reçu, puis l'envoyer, si un relais est réglé et que tu opères les clusters nommés par les
+  photos.
+- Cliquer sur un envoi en échec pour voir où il s'est arrêté ; exporter les envois.
+
+Les destinataires et le relais viennent des réglages : voir [Courrier](../3-configure/mail.md).
 
 ## Voir aussi
 

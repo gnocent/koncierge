@@ -33,6 +33,8 @@ const (
 	// retentionAllMax bounds what all=1 gives: a partition is 3 series of 288 values, and a group of a thousand partitions would weigh megabytes;
 	// `total` says how many there are, the ones given are the most threatened.
 	retentionAllMax = 240
+	// retentionBareMax is the same without the series (series=0): a partition is then a line of figures.
+	retentionBareMax = 10_000
 	// retentionNamed is how many partitions already caught the summary names.
 	retentionNamed = 12
 	// retentionKept is how long the outlook of a group is kept for the problem retention_risk, seconds:
@@ -84,10 +86,10 @@ func registerRetention(s *api.Server, h *handlers) {
 type retentionPartition struct {
 	Topic     string `json:"topic"`
 	Partition int32  `json:"partition"`
-	// Start, End and Commit are the offsets at the end of each step of the window, -1 where none was read.
-	Start  []int64 `json:"start"`
-	End    []int64 `json:"end"`
-	Commit []int64 `json:"commit"`
+	// Start, End and Commit are the offsets at the end of each step of the window, -1 where none was read; left out with series=0.
+	Start  []int64 `json:"start,omitempty"`
+	End    []int64 `json:"end,omitempty"`
+	Commit []int64 `json:"commit,omitempty"`
 	// PurgeRate and ReadRate are the trends of the day of the start and of the position, in messages an hour; absent
 	// when nothing is projected (NoProjection). With Method age the start says nothing (it climbs by segments): PurgeRate
 	// is absent, WriteRate, the trend of the end, is given.
@@ -129,6 +131,10 @@ type retentionPartition struct {
 	NoProjection string `json:"no_projection,omitempty"`
 	HistoryMs    *int64 `json:"history_ms,omitempty"`
 
+	// trend is the slope of the lag of the partition over the window, by diag.PartitionTrend (the rule of the crossing); trended says
+	// that it could be read (an end and a position over two hours or more), so that "none" is not mistaken for "not measured".
+	trend   string
+	trended bool
 	// margin is the share of the log that stands between the position and the start, the sort of the
 	// partitions that are not threatened.
 	margin float64
@@ -170,6 +176,9 @@ type retentionSummary struct {
 	// Overrun names the partitions the retention has caught, the most messages lost first, at most retentionNamed of them, whatever the
 	// number of partitions given: the count above says how many there are.
 	Overrun []retentionRef `json:"overrun_parts,omitempty"`
+	// Rising counts the partitions whose lag rises over the 24 hours of the window, whatever the number of partitions given; absent
+	// when none could be measured (a view at a date, or less than two hours of series), 0 when measured and none rises.
+	Rising *int `json:"rising,omitempty"`
 }
 
 // retentionRef is a partition of a topic.
@@ -235,9 +244,23 @@ func (h *handlers) groupRetention(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	to := v.At / 1000
-	res, err := c.retentionOf(r.Context(), v.Topology, g.Name, to, !v.Live)
+	// partition keeps one partition of the topic, whatever its rank: its series alone are read.
+	var one []source.PartitionRef
+	if q := r.URL.Query(); q.Has("partition") {
+		id, err := strconv.ParseInt(q.Get("partition"), 10, 32)
+		if err != nil || q.Get("topic") == "" {
+			h.s.Fail(w, r, api.BadRequest("partition is an integer and comes with a topic"))
+			return
+		}
+		one = []source.PartitionRef{{Topic: q.Get("topic"), Partition: int32(id)}}
+	}
+	res, err := c.retentionOf(r.Context(), v.Topology, g.Name, to, !v.Live, one...)
 	if err != nil {
 		h.s.Fail(w, r, err)
+		return
+	}
+	if one != nil && len(res.Items) == 0 {
+		h.s.Fail(w, r, api.NotFound("unknown partition of the group"))
 		return
 	}
 	// topic keeps one topic: its partitions, its line of topics and its own summary (the crossing of a group and a topic).
@@ -247,12 +270,22 @@ func (h *handlers) groupRetention(w http.ResponseWriter, r *http.Request) {
 		res.Summary = summarizeRetention(res.Items)
 	}
 	items := res.Items
-	limit := retentionRows
+	limit, bare := retentionRows, r.URL.Query().Get("series") == "0"
 	if r.URL.Query().Get("all") == "1" {
 		limit = retentionAllMax
+		if bare {
+			limit = retentionBareMax
+		}
 	}
 	if len(items) > limit {
 		items = items[:limit]
+	}
+	if bare {
+		// The items are those of the memo: only their copy loses its series.
+		items = slices.Clone(items)
+		for i := range items {
+			items[i].Start, items[i].End, items[i].Commit = nil, nil, nil
+		}
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
 		At   int64 `json:"at"`
@@ -315,7 +348,9 @@ func (c *Cluster) commitDatesOf(group, topic string) map[int32]collector.Bracket
 // The series come from the store (the hours already written, read by prefix) and from the buffers (the hour in
 // progress): the buffers hold every partition of the cluster, so they are read by the keys wanted (the partitions of the
 // topics of the group, which the topology knows), not by a walk through all the keys.
-func (c *Cluster) retentionOf(ctx context.Context, topo *source.Topology, group string, to int64, past bool) (*retentionResult, error) {
+//
+// With one, only that partition is read and given.
+func (c *Cluster) retentionOf(ctx context.Context, topo *source.Topology, group string, to int64, past bool, one ...source.PartitionRef) (*retentionResult, error) {
 	from := to - retentionSpan
 	parts := map[string]map[int32]*retentionPart{}
 	prefix := group + "|"
@@ -332,7 +367,7 @@ func (c *Cluster) retentionOf(ctx context.Context, topo *source.Topology, group 
 				return
 			}
 			id, err := strconv.ParseInt(rest[i+1:], 10, 32)
-			if err != nil {
+			if err != nil || len(one) > 0 && (rest[:i] != one[0].Topic || int32(id) != one[0].Partition) {
 				return
 			}
 			byID := parts[rest[:i]]
@@ -354,7 +389,11 @@ func (c *Cluster) retentionOf(ctx context.Context, topo *source.Topology, group 
 			}
 		}
 	}
-	if err := c.coll.EachStoredBlockUnder(ctx, collector.KindCommit, prefix, collector.StepCoarse, from, to, take); err != nil {
+	under := prefix
+	if len(one) > 0 {
+		under = source.CommitKey(group, one[0].Topic, one[0].Partition) // also the prefix of others (1, 10): take drops them
+	}
+	if err := c.coll.EachStoredBlockUnder(ctx, collector.KindCommit, under, collector.StepCoarse, from, to, take); err != nil {
 		return nil, err
 	}
 	// The topics the group commits: those the store found, and those of its buffer (a group that has just begun),
@@ -363,7 +402,13 @@ func (c *Cluster) retentionOf(ctx context.Context, topo *source.Topology, group 
 	for name := range parts {
 		topics[name] = true
 	}
-	for _, name := range c.coll.BufferedCommitTopics(group, collector.StepCoarse) {
+	var buffered []string // one partition names its topic: no walk through the keys of the buffer
+	if len(one) > 0 {
+		buffered = []string{one[0].Topic}
+	} else {
+		buffered = c.coll.BufferedCommitTopics(group, collector.StepCoarse)
+	}
+	for _, name := range buffered {
 		if topo.Topic(name) != nil {
 			topics[name] = true
 		}
@@ -373,6 +418,9 @@ func (c *Cluster) retentionOf(ctx context.Context, topo *source.Topology, group 
 		for _, p := range topo.Topic(name).Partitions {
 			keys = append(keys, source.CommitKey(group, name, p.ID))
 		}
+	}
+	if len(one) > 0 {
+		keys = []string{under}
 	}
 	last, cur = "", nil
 	c.coll.EachBufferedBlock(collector.KindCommit, collector.StepCoarse, keys, take)
@@ -395,43 +443,37 @@ func (c *Cluster) retentionOf(ctx context.Context, topo *source.Topology, group 
 			sizes = replicaSizes(topo, wanted)
 		}
 	}
+	// The starts and the ends of all the partitions are read together: a read for each topic costs seconds on a group
+	// of thousands of them.
+	var read []string
+	of := map[string]*retentionPart{}
+	for _, name := range names {
+		for _, id := range slices.Sorted(maps.Keys(parts[name])) {
+			key := source.PartitionKey(name, id)
+			read = append(read, key)
+			of[key] = parts[name][id]
+		}
+	}
+	for _, kind := range []string{collector.KindStart, collector.KindEnd} {
+		take := func(key string, b series.Block) {
+			s := of[key].start
+			if kind == collector.KindEnd {
+				s = of[key].end
+			}
+			for i, v := range b.Vals {
+				if v != series.Missing {
+					s.add(b.Start+int64(i)*int64(b.Step), v, from, to)
+				}
+			}
+		}
+		if err := c.coll.EachStoredBlockOf(ctx, kind, read, collector.StepCoarse, from, to, take); err != nil {
+			return nil, err
+		}
+		c.coll.EachBufferedBlock(kind, collector.StepCoarse, read, take)
+	}
 	for _, name := range names {
 		tp := topo.Topic(name)
 		byID := parts[name]
-		ids := slices.Sorted(maps.Keys(byID))
-		for _, kind := range []string{collector.KindStart, collector.KindEnd} {
-			var last string
-			var cur *retentionPart
-			take := func(key string, b series.Block) {
-				if key != last || cur == nil {
-					last, cur = key, nil
-					if id, err := strconv.ParseInt(key[len(name)+1:], 10, 32); err == nil {
-						cur = byID[int32(id)]
-					}
-				}
-				if cur == nil {
-					return
-				}
-				s := cur.start
-				if kind == collector.KindEnd {
-					s = cur.end
-				}
-				for i, v := range b.Vals {
-					if v != series.Missing {
-						s.add(b.Start+int64(i)*int64(b.Step), v, from, to)
-					}
-				}
-			}
-			if err := c.coll.EachStoredBlockUnder(ctx, kind, name+"/", collector.StepCoarse, from, to, take); err != nil {
-				return nil, err
-			}
-			keys := make([]string, len(ids))
-			for i, id := range ids {
-				keys[i] = source.PartitionKey(name, id)
-			}
-			last, cur = "", nil
-			c.coll.EachBufferedBlock(kind, collector.StepCoarse, keys, take)
-		}
 		basis := retentionBasis{compacted: isCompacted(tp), retention: tp.RetentionMs, bySize: tp.RetentionBytes > 0 || tp.RetentionBytes == 0 && configInt(topo, tp, "retention.bytes", "", -1) > 0}
 		if n, err := strconv.ParseInt(tp.Config["retention.ms"], 10, 64); err == nil && basis.retention == 0 {
 			basis.retention = n // a source that does not resolve it (the simulator)
@@ -465,7 +507,14 @@ func (c *Cluster) retentionOf(ctx context.Context, topo *source.Topology, group 
 // summarizeRetention counts the zones of the partitions, the messages lost, and the nearest catch.
 func summarizeRetention(items []retentionPartition) retentionSummary {
 	var sum retentionSummary
+	rising, trended := 0, false
 	for _, p := range items {
+		if p.trended {
+			trended = true
+			if p.trend == diag.TrendRising {
+				rising++
+			}
+		}
 		switch p.Zone {
 		case "overrun":
 			sum.Zones.Overrun++
@@ -487,6 +536,9 @@ func summarizeRetention(items []retentionPartition) retentionSummary {
 			sum.Resumed++
 			sum.ResumedLost += p.Lost
 		}
+	}
+	if trended {
+		sum.Rising = &rising
 	}
 	return sum
 }
@@ -709,6 +761,16 @@ func analyzeRetention(p *retentionPartition, from int64, past bool, b *retention
 			break
 		}
 	}
+	// A group that has just stopped keeps the slope of the day: the line of the last hour, when it is lower,
+	// is the one that goes on. The trend of the lag and the projection both read it.
+	pc := tc.slope
+	if recent := trendOf(p.Commit[len(p.Commit)-retentionRecent:], from+int64(len(p.Commit)-retentionRecent)*retentionStep); recent.ok && recent.slope < pc {
+		pc = recent.slope
+	}
+	if !past && e0 != noReading && tc.ok && te.ok && min(tc.span, te.span) >= retentionHistory {
+		p.trended = true
+		p.trend, _ = diag.PartitionTrend(e0-c0, pc/3600, te.slope/3600, true, false, false)
+	}
 	switch {
 	case e0 == noReading:
 	case e0 <= s0:
@@ -726,12 +788,7 @@ func analyzeRetention(p *retentionPartition, from int64, past bool, b *retention
 	if p.NoProjection != "" {
 		return
 	}
-	ps, pc := ts.slope, tc.slope
-	// A group that has just stopped keeps the slope of the day: the line of the last hour, when it is lower,
-	// is the one that goes on.
-	if recent := trendOf(p.Commit[len(p.Commit)-retentionRecent:], from+int64(len(p.Commit)-retentionRecent)*retentionStep); recent.ok && recent.slope < pc {
-		pc = recent.slope
-	}
+	ps := ts.slope
 	p.Method, p.ReadRate = method, &pc
 	if method == methodAge {
 		p.WriteRate = &te.slope

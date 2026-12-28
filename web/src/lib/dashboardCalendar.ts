@@ -75,6 +75,18 @@ export function levelOf(v: number, min: number, max: number): number {
   return Math.min(LEVELS - 1, Math.max(0, Math.round(((v - min) / (max - min)) * (LEVELS - 1))));
 }
 
+/** The clock of the server ("UTC+2"), said when the reader has another one at the start of the window; undefined when they agree.
+ *  `readerMin` is the offset of the reader in minutes at a unix second. */
+export function serverClock(data: DashboardCalendar | undefined, readerMin: (s: number) => number): string | undefined {
+  if (!data?.days.length) return undefined;
+  const [y, m, d] = data.days[0].split('-').map(Number);
+  const min = Math.round((Date.UTC(y, m - 1, d) / 1000 - data.from) / 60);
+  if (min === readerMin(data.from)) return undefined;
+  const a = Math.abs(min);
+  const rest = a % 60 ? `:${String(a % 60).padStart(2, '0')}` : '';
+  return `UTC${min < 0 ? '−' : '+'}${Math.floor(a / 60)}${rest}`;
+}
+
 const stepFor = (steps: number[], pitch: number, need: number) => steps.find((s) => s * pitch >= need) ?? steps[steps.length - 1];
 
 export function layoutCalendar(data: DashboardCalendar | undefined, size: CalendarSize, opts: CalendarOptions = {}): CalendarLayout {

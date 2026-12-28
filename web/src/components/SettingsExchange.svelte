@@ -3,7 +3,14 @@
   // secret is in it; the whole document adds the bootstrap sections, and leaves out what the configuration file keeps for a secret
   // written inline. The import is tried first (a dry run): what it would change section by section, what it ignores (the bootstrap
   // keys, which only the file sets), what it refuses (all or nothing) and the first error of the validation; only then is it applied.
+  import { tick, type Snippet } from 'svelte';
   import Blocks from './Blocks.svelte';
+  import CurveIcon from './CurveIcon.svelte';
+  import ObjectDetail from './group/draw/ObjectDetail.svelte';
+  import { trialOf } from '../pages/settings/facts';
+  import { blockCenters } from '../pages/settings/measure';
+  import { panel } from '../pages/settings/panel.svelte';
+  import type { Picto } from '../lib/pictos';
   import SettingsApplied from './SettingsApplied.svelte';
   import SettingsDiff from './SettingsDiff.svelte';
   import SettingsLdap from './SettingsLdap.svelte';
@@ -17,7 +24,7 @@
 
   // The import stays open in the repair mode (the file alone is read, or no version held at the start): it is how the settings are repaired,
   // and what the server answers to it is shown as it is.
-  let { overview, onchange, onlost }: { overview: SettingsOverview; onchange: () => void; onlost: () => void } = $props();
+  let { overview, ordered, nav, onchange, onlost }: { overview: SettingsOverview; /** The sections in the order of the list at the left. */ ordered: SettingsOverview['sections']; nav: Snippet; onchange: () => void; onlost: () => void } = $props();
 
   // The largest document the server takes (1 MiB); a larger file is not read.
   const MAX = 1024 * 1024;
@@ -68,11 +75,42 @@
     done = null;
   }
 
-  async function pickFile(e: Event) {
+  // The field of the text opens on « paste » and when there is a text; the button of the file stands for the hidden input.
+  let typing = $state(false);
+  let picker = $state<HTMLInputElement>();
+  let field = $state<HTMLTextAreaElement>();
+  async function paste() {
+    typing = true;
+    await tick();
+    field?.focus();
+  }
+  /** A text pasted on the zone itself, outside the field. */
+  function pasted(e: ClipboardEvent) {
+    const v = e.clipboardData?.getData('text');
+    if (!v || e.target === field) return;
+    e.preventDefault();
+    reset();
+    edit(v);
+  }
+  function dropped(e: DragEvent) {
+    const f = e.dataTransfer?.files[0];
+    const v = e.dataTransfer?.getData('text');
+    if (!f && !v) return;
+    e.preventDefault();
+    if (f) void take(f);
+    else {
+      reset();
+      edit(v!);
+    }
+  }
+  function pickFile(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const f = input.files?.[0];
     input.value = '';
-    if (!f) return;
+    if (f) void take(f);
+  }
+
+  async function take(f: File) {
     reset();
     needsProof = false;
     if (f.size > MAX) {
@@ -152,55 +190,160 @@
     }
   }
 
+  // --- the drawing: the sections set, tied by a ribbon from their block to their line in the file -----------------
+  const PICTOS: Record<string, Picto> = { clusters: 'cluster', teams: 'team', alerts: 'bell', masking: 'lock', 'auth.ldap': 'people', assistant: 'brain', export: 'net-out' };
+  const sections = $derived(ordered.filter((s) => s.where === 'database'));
+  const set = $derived(sections.filter((s) => s.present));
+  const rest = $derived(sections.filter((s) => !s.present));
+  let root = $state<HTMLElement>();
+  let out = $state<HTMLElement>();
+  let sheet = $state<HTMLElement>();
+  let at = $state.raw<Record<string, number>>({});
+  let ends = $state.raw<{ x: number; y: Record<string, number> }>({ x: 0, y: {} });
+  function measure() {
+    if (!root || !out || !sheet) return;
+    at = blockCenters(root, out);
+    const box = out.getBoundingClientRect();
+    const y: Record<string, number> = {};
+    for (const li of sheet.querySelectorAll<HTMLElement>('[data-sheet]')) y[li.dataset.sheet!] = li.getBoundingClientRect().top + li.offsetHeight / 2 - box.top;
+    ends = { x: sheet.getBoundingClientRect().left - box.left, y };
+  }
+  $effect(() => {
+    if (!root || !out) return;
+    const seen = new ResizeObserver(measure);
+    seen.observe(root);
+    seen.observe(out);
+    return () => seen.disconnect();
+  });
+  $effect(() => {
+    void [scope, set];
+    const frame = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(frame);
+  });
+  const ribbons = $derived(set.filter((s) => at[s.key] !== undefined && ends.y[s.key] !== undefined).map((s) => `M0 ${at[s.key]}C${ends.x / 2} ${at[s.key]} ${ends.x / 2} ${ends.y[s.key]} ${ends.x} ${ends.y[s.key]}`));
+  const bracket = $derived(rest.map((s) => at[s.key]).filter((y) => y !== undefined));
+
+  // What the try says of each section; one that the document does not hold stays as it is here.
+  const tried = $derived(new Map((preview?.sections ?? []).map((s) => [s.key, s])));
+  const changing = $derived((preview?.sections ?? []).filter((s) => s.status !== 'unchanged'));
+  $effect(() => {
+    panel.trial = stale ? undefined : trialOf(preview);
+    return () => (panel.trial = undefined);
+  });
+  $effect(() => {
+    panel.side = side;
+    return () => (panel.side = undefined);
+  });
+
   const statusWord = (s: string) => t(`settings.import.status.${s}` as 'settings.import.status.added');
   /** Where an error of the document is: the section and the line in its text, or the line in the file. */
   const where = (p: SettingsProblem) => (p.section ? `${tk(`settings.name.${p.section}`)}${p.line ? `, ${t('settings.line', { n: p.line })}` : ''}` : p.line ? t('settings.import.fileLine', { n: p.line }) : '');
 </script>
 
-<div class="cols">
-  <section class="box" aria-label={t('settings.export.title')} data-testid="settings-export">
-    <h4>{t('settings.export.title')}</h4>
-    <Blocks
-      label={t('settings.export.scope')}
-      name="settings-scope"
-      value={scope}
-      choices={[
-        { value: 'settings', text: t('settings.export.settings') },
-        { value: 'full', text: t('settings.export.full') },
-      ]}
-      onchange={(v) => (scope = v)}
-    />
-    <p class="muted small">{scope === 'full' ? t('settings.export.fullNote') : t('settings.export.settingsNote', { n: overview.saved })}</p>
-    {#if scope === 'full' && kept.length}
-      <p class="muted small" data-testid="settings-export-left">{t('settings.export.left', { names: kept.map((s) => tk(`settings.name.${s.key}`)).join(', ') })}</p>
-    {/if}
-    <div class="row actions">
-      <a class="btn go" href={exportUrl(scope)} download data-testid="settings-export-link">{t('settings.export.download', { name: fileName })}</a>
-      <span class="muted small">{t('settings.export.audited')}</span>
+{#snippet side()}
+  <ObjectDetail
+    icon="note"
+    title={preview ? fileLabel.split(' · ')[0] || t('settingsPast.ex.pasted') : fileName}
+    rows={preview
+      ? [
+          ...changing.map((s) => ({ label: tk(`settings.name.${s.key}`), value: statusWord(s.status) })),
+          { label: t('settingsPast.ex.same'), value: tried.size - changing.length },
+          { label: t('settingsPast.ex.absent'), value: sections.filter((s) => !tried.has(s.key)).length },
+        ]
+      : [
+          { label: 'Version', value: overview.saved },
+          { label: t('settingsPast.ex.sections'), value: set.length },
+          { label: t('settingsPast.ex.secrets'), value: t('settingsPast.ex.none') },
+        ]}
+    links={[]}
+  >
+    {#snippet below()}
+      <p class="said">{t(preview ? 'settingsPast.ex.kept' : 'settingsPast.ex.full')}</p>
+      {#if !preview}
+        <p><a class="act" data-go href="/settings?view=versions">{t('settingsPast.ex.history')}</a></p>
+        <p><a class="act" data-go href={`/settings?view=versions&version=${overview.saved}`}>{t('settingsPast.ex.text')}</a></p>
+      {/if}
+    {/snippet}
+  </ObjectDetail>
+{/snippet}
+
+<div class="ex" bind:this={root}>
+  <div class="left">{@render nav()}</div>
+  <section class="out" bind:this={out} aria-label={t('settings.export.title')} data-testid="settings-export">
+    <svg class="ties" aria-hidden="true">
+      {#each ribbons as d (d)}<path class="ribbon" {d} />{/each}
+      {#if bracket.length}
+        <path class="rest" d="{bracket.map((y) => `M0 ${y}h40`).join('')}M40 {bracket[0]}V{bracket[bracket.length - 1]}" />
+        <text x="40" y={bracket[bracket.length - 1] + 20}>{tn('settingsPast.ex.default', bracket.length)}</text>
+      {/if}
+      {#if at.file !== undefined && scope !== 'full'}
+        <path class="rest dashed" d="M0 {at.file}h40" />
+        <text x="50" y={at.file + 4}>{t('settingsPast.ex.fileOnly')}</text>
+      {/if}
+    </svg>
+    <h3>{t('settings.export.title')}</h3>
+    <p class="muted short" title={scope === 'full' ? t('settings.export.fullNote') : t('settings.export.settingsNote', { n: overview.saved })}>{scope === 'full' ? t('settingsPast.ex.line.full') : tn('settingsPast.ex.line', set.length)}</p>
+    <div class="paper" bind:this={sheet}>
+      <b class="mono name">{fileName}</b>
+      <ul>
+        {#each set as s (s.key)}<li data-sheet={s.key}><CurveIcon name={PICTOS[s.key] ?? 'note'} size={18} testid="settings-sheet-picto" />{tk(`settings.name.${s.key}`)}</li>{/each}
+        {#if scope === 'full'}<li><CurveIcon name="note" size={18} testid="settings-sheet-picto" />{t('settingsFrame.nav.boot')}</li>{/if}
+      </ul>
+      <p class="safe"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.800" fill="none" stroke="currentColor" stroke-width="1.4" /><path d="m4.800 8.200 2.200 2.200 4.200-4.600" fill="none" stroke="currentColor" stroke-width="1.6" /></svg><span>{t('settingsPast.ex.noSecret')}</span></p>
+      <p class="muted">{t('settings.export.audited')}</p>
+    </div>
+    <div class="get">
+      <Blocks
+        bare
+        label={t('settings.export.scope')}
+        name="settings-scope"
+        value={scope}
+        choices={[
+          { value: 'settings', text: t('settingsPast.ex.these') },
+          { value: 'full', text: t('settings.export.full') },
+        ]}
+        onchange={(v) => (scope = v)}
+      />
+      <a class="btn go" href={exportUrl(scope)} download data-testid="settings-export-link" aria-label={t('settings.export.download', { name: fileName })} title={t('settings.export.download', { name: fileName })}>{t('settingsPast.ex.download')}</a>
+      {#if scope === 'full' && kept.length}
+        <p class="muted" data-testid="settings-export-left">{t('settings.export.left', { names: kept.map((s) => tk(`settings.name.${s.key}`)).join(', ') })}</p>
+      {/if}
     </div>
   </section>
 
-  <section class="box" aria-label={t('settings.import.title')} data-testid="settings-import">
-    <h4>{t('settings.import.title')}</h4>
-    <div class="drop">
-      <label class="fld">
-        <span><b>{t('settings.import.drop')}</b> {t('settings.import.dropHint')}</span>
-        <input type="file" accept=".yaml,.yml,text/yaml,text/plain" onchange={pickFile} data-testid="settings-import-file" aria-label={t('settings.import.file')} />
-      </label>
+  <section class="in" aria-label={t('settings.import.title')} data-testid="settings-import">
+    <h3>{t('settings.import.title')}</h3>
+    <!-- One zone for the file, whichever way it comes: dropped, pasted, chosen. -->
+    <div class="drop" role="group" aria-label={t('settings.import.drop')} ondragover={(e) => e.preventDefault()} ondrop={dropped} onpaste={pasted}>
+      <CurveIcon name="note" size={34} testid="settings-drop-picto" />
+      <b>{t('settings.import.drop')}</b>
+      <span class="muted">{t('settingsPast.ex.or')} <button type="button" class="link" onclick={paste}>{t('settingsPast.ex.paste')}</button>, {t('settingsPast.ex.max')}</span>
+      <button type="button" onclick={() => picker?.click()}>{t('settingsPast.ex.choose')}</button>
+      <input class="hidden" type="file" tabindex="-1" accept=".yaml,.yml,text/yaml,text/plain" bind:this={picker} onchange={pickFile} data-testid="settings-import-file" aria-label={t('settings.import.file')} />
       {#if fileLabel}<p class="small mono" data-testid="settings-import-name">{fileLabel}</p>{/if}
-      <textarea
-        data-testid="settings-import-text"
-        aria-label={t('settings.import.text')}
-        value={text}
-        oninput={(e) => edit(e.currentTarget.value)}
-        rows="8"
-        spellcheck="false"
-      ></textarea>
+      {#if typing || text}
+        <textarea
+          bind:this={field}
+          data-testid="settings-import-text"
+          aria-label={t('settings.import.text')}
+          value={text}
+          oninput={(e) => edit(e.currentTarget.value)}
+          rows="8"
+          spellcheck="false"
+        ></textarea>
+      {/if}
     </div>
     <div class="row actions">
       <button type="button" onclick={tryIt} disabled={busy || !text.trim()}>{t('settings.import.try')}</button>
-      <span class="muted small">{t('settings.import.tryNote')}</span>
     </div>
+
+    {#if !preview && !done}
+      <ol class="steps">
+        <li><b>{t('settingsPast.ex.step1')}</b><span class="muted">{t('settings.import.tryNote')}</span></li>
+        <li><b>{t('settingsPast.ex.step2')}</b><span class="muted">{t('settingsPast.ex.step2.how')}</span></li>
+        <li><b>{t('settingsPast.ex.step3', { n: overview.saved + 1 })}</b><span class="muted">{t('settingsPast.ex.step3.how')}</span></li>
+      </ol>
+    {/if}
 
     {#if done}
       {#if done.status === 'saved'}
@@ -255,22 +398,29 @@
           </ul>
         {/if}
 
-        {#if preview.sections.length}
-          <ul class="chg" data-testid="settings-import-sections">
-            {#each preview.sections as s (s.key)}
-              <li data-imported={s.key} data-status={s.status}>
-                <span class="chip">{tk(`settings.name.${s.key}`)}</span>
-                <b>{statusWord(s.status)}</b>
-                {#if s.status !== 'unchanged'}
-                  {t('settings.diff.lines', { added: s.added, removed: s.removed })}
-                  <span class="tg {s.apply === 'restart' ? 'cold' : 'hot'}">{t(s.apply === 'hot' ? 'settings.tag.hot' : s.apply === 'partial' ? 'settings.tag.partialMode' : 'settings.tag.cold')}</span>
-                {/if}
+        {#if preview.sections?.length}
+          <ul class="chg rows" data-testid="settings-import-sections">
+            {#each sections as x (x.key)}
+              {@const s = tried.get(x.key)}
+              <li data-imported={s?.key} data-status={s?.status} class:hit={!!s && s.status !== 'unchanged'} class:absent={!s}>
+                <CurveIcon name={PICTOS[x.key] ?? 'note'} size={18} testid="settings-tried-picto" />
+                <span>{tk(`settings.name.${x.key}`)}</span>
+                <span class="end">
+                  {#if !s}{t('settingsPast.ex.notInFile')}
+                  {:else}
+                    <b>{statusWord(s.status)}</b>
+                    {#if s.status !== 'unchanged'}
+                      {t('settings.diff.lines', { added: s.added, removed: s.removed })}
+                      <span class="tg {s.apply === 'restart' ? 'cold' : 'hot'}">{t(s.apply === 'hot' ? 'settings.tag.hot' : s.apply === 'partial' ? 'settings.tag.partialMode' : 'settings.tag.cold')}</span>
+                    {/if}
+                  {/if}
+                </span>
               </li>
             {/each}
           </ul>
         {/if}
 
-        {#if preview.ignored.length}
+        {#if preview.ignored?.length}
           <div class="bar warn" role="status" data-testid="settings-import-ignored">
             <span><b>{t('settings.import.ignored')}</b> <span class="mono">{preview.ignored.join(', ')}</span>. {t('settings.import.ignoredWhy')}</span>
           </div>
@@ -319,32 +469,223 @@
 </div>
 
 <style>
-  .cols {
+  .ex {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-    gap: var(--s3);
-    align-items: start;
+    flex: 1 0 auto;
+    grid-template-columns: 18rem minmax(0, 1.25fr) minmax(0, 1fr);
   }
-  .box {
-    display: grid;
+  .left,
+  .out,
+  .in {
+    padding: var(--s3);
+    min-width: 0;
+  }
+  .left,
+  .out {
+    border-right: 1px solid var(--border);
+  }
+  .out {
+    position: relative;
+    display: flex;
+    flex-direction: column;
     gap: var(--s2);
-    padding: var(--s2) var(--s3);
-    border: 1px solid var(--border);
+  }
+  .in {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+  }
+  h3 {
+    margin: 0;
+    font-size: var(--t3);
+  }
+  .ties {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .ribbon {
+    fill: none;
+    stroke: color-mix(in srgb, var(--mute) 45%, transparent);
+    stroke-width: 14;
+  }
+  .rest {
+    fill: none;
+    stroke: var(--mute);
+    stroke-width: 1.6;
+  }
+  .rest.dashed {
+    stroke-dasharray: 3 4;
+  }
+  .ties text {
+    fill: var(--muted);
+    font-size: var(--t1);
+  }
+  .paper,
+  .get {
+    align-self: flex-end;
+    width: min(100%, 17rem);
+  }
+  .paper {
+    position: relative;
+    display: grid;
+    gap: var(--s1);
+    padding: var(--s3);
+    margin-top: var(--s3);
+    border: 1.5px solid var(--mute);
     border-radius: var(--r1);
     background: var(--surface);
-    min-width: 0;
+    font-size: var(--t1);
+  }
+  .name {
+    font-size: var(--t1);
+    overflow-wrap: anywhere;
+  }
+  .paper ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .paper li {
+    display: flex;
+    gap: var(--s2);
+    align-items: center;
+    height: 1.9rem;
+    font-weight: 600;
+  }
+  .get {
+    display: grid;
+    gap: var(--s2);
+    font-size: var(--t1);
+  }
+  .get .btn {
+    text-align: center;
+  }
+  .said {
+    margin: 0;
+  }
+  .short {
+    margin: 0;
+  }
+  .paper::after {
+    content: '';
+    position: absolute;
+    top: -1.5px;
+    right: -1.5px;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-left: 1.5px solid var(--mute);
+    border-bottom: 1.5px solid var(--mute);
+    background: linear-gradient(to top right, var(--layer) 50%, var(--surface) 50%);
+  }
+  .safe {
+    display: flex;
+    gap: var(--s1);
+    align-items: center;
+  }
+  .safe svg {
+    flex: none;
+    color: var(--ok-ink);
+  }
+  .get :global(.choice .line) {
+    display: flex;
+    flex-wrap: nowrap;
+  }
+  .get :global(.choice .block) {
+    flex: 1;
+    white-space: nowrap;
+  }
+  .steps {
+    margin: var(--s2) 0 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+    display: grid;
+    gap: var(--s3);
+    font-size: var(--t1);
+  }
+  .steps li {
+    counter-increment: step;
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.6rem minmax(0, 1fr);
+    column-gap: var(--s2);
+  }
+  .steps li > * {
+    grid-column: 2;
+  }
+  .steps li::before {
+    content: counter(step);
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: start;
+    display: grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border: 1.3px solid var(--mute);
+    border-radius: 999px;
+    background: var(--layer);
+    font-weight: 600;
+  }
+  .steps li:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    left: 0.8rem;
+    top: 1.6rem;
+    bottom: calc(-1 * var(--s3));
+    border-left: 1.5px solid var(--mute);
+  }
+
+  .rows li {
+    padding: var(--s1) var(--s2);
+    border: 1px solid var(--border);
+    border-radius: var(--r1);
+  }
+  .rows li.hit {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .rows li.absent {
+    border-style: dashed;
+    color: var(--muted);
+  }
+  .end {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1);
+    margin-left: auto;
+  }
+  @media (max-width: 1360px) {
+    .ex {
+      grid-template-columns: 15rem minmax(0, 1.1fr) minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 820px) {
+    .ex {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .left,
+    .out {
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .paper,
+    .get {
+      align-self: stretch;
+      width: auto;
+    }
   }
   .stack {
     display: grid;
     gap: var(--s2);
     min-width: 0;
   }
-  h4,
   h5 {
     margin: 0;
-    font-size: var(--t2);
-  }
-  h5 {
     font-size: var(--t1);
   }
   p {
@@ -355,11 +696,13 @@
   }
   .drop {
     display: grid;
+    justify-items: center;
     gap: var(--s1);
-    padding: var(--s3);
+    padding: var(--s4) var(--s3);
     border: 2px dashed var(--border-strong);
     border-radius: var(--r1);
     font-size: var(--t1);
+    text-align: center;
     background: var(--layer);
     min-width: 0;
   }
@@ -371,8 +714,16 @@
     line-height: 1.5;
     resize: vertical;
   }
-  .drop input[type='file'] {
-    max-width: 100%;
+  .hidden {
+    display: none;
+  }
+  .link {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+    font-size: var(--t1);
+    text-decoration: underline;
   }
   .btn {
     display: inline-block;

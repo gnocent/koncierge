@@ -1,6 +1,7 @@
 <script lang="ts">
   // The card of one zone (overlay ?zones=1): the proposal of the register in grey, then the label of the user, which he edits and saves.
   import { api, ApiError, type ZoneLabel, type ZoneLabelBody } from '../lib/api';
+  import { dateTime } from '../lib/format';
   import { t, type Key } from '../lib/i18n';
   import { allZones, zoneLabel } from '../lib/zones';
   import type { Domain, Zone, ZoneDecision, ZoneState } from '../lib/zones/types';
@@ -70,7 +71,7 @@
     }
   }
 
-  const when = (at: string | number) => new Date(at).toLocaleString('fr-FR');
+  const when = (at: string | number) => dateTime(new Date(at).getTime());
   const stateName = (s: ZoneState) => t(`zones.state.${s}` as Key);
 </script>
 

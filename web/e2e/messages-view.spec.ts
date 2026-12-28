@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { baseURL } from './ports';
 import { act, login } from './helpers';
-import { filterBlock, openReading } from './messages-ask';
+import { chooseHow, choosePartitions, filterBlock, openPiece, openReading } from './messages-ask';
+import { piece } from './messages-say';
 import { screen } from './frame-helpers';
 import { crossingUrl } from './conso-helpers';
 
@@ -65,11 +66,11 @@ test('the tab Messages of the cluster opens on nothing read, with Read as its mo
   await screen(page, 'tab-messages');
   await expect(page).toHaveURL(/\/c\/atelier\/messages$/);
   await expect(page.getByTestId('tab-messages')).toHaveAttribute('aria-current', 'page');
-  const mode = page.getByTestId('messages-mode');
-  await expect(mode.getByRole('button', { name: 'Lire' })).toHaveAttribute('aria-pressed', 'true');
-  // The writing is the second block (produce-batch.spec.ts), not pressed.
-  await expect(mode.getByRole('button')).toHaveCount(2);
-  await expect(mode.getByRole('button', { name: 'Produire' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('messages-mode-read')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('messages-mode-read')).toHaveText('Lire');
+  // The writing is the second tab (produce-batch.spec.ts), not the one in view.
+  await expect(page.getByTestId('messages-mode-produce')).toHaveText('Produire');
+  await expect(page.getByTestId('messages-mode-produce')).not.toHaveAttribute('aria-current');
   await expect(page.getByTestId('messages-pick')).toBeVisible();
   await page.waitForTimeout(500);
   expect(reads).toEqual([]);
@@ -82,30 +83,31 @@ test('a topic is found by its name, chosen, read by partition, and remembered am
   await page.getByTestId('messages-topic-search').fill('click');
   const found = page.getByTestId('messages-topic-found');
   await expect(found.getByRole('option', { name: /clickstream/ })).toBeVisible();
-  await found.getByRole('option', { name: /clickstream/ }).click();
+  await found.getByTestId('messages-topic-clickstream').click();
   await expect(page).toHaveURL(/topic=clickstream/);
   // Nothing is read until a partition is picked, then the button.
-  await expect(page.getByTestId('messages-hint')).toContainText('Rien n’est lu');
+  await expect(page.getByTestId('messages-top')).toContainText('Rien n’est lu');
   await expect(page.getByTestId('messages-read')).toBeEnabled();
-  await expect(page.getByTestId('messages-partition-every')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('messages-partition-0').click();
+  await expect((await openPiece(page, 'partitions')).getByTestId('messages-parts-all')).toHaveAttribute('aria-pressed', 'true');
+  await choosePartitions(page, 0);
   await expect(page).toHaveURL(/partition=0/);
   await page.getByTestId('messages-read').click();
-  await expect(status(page)).toContainText(/\d+ messages, offsets 0 à \d+/);
-  // The block of the log is drawn here (strip and partition filter), without the readers of the page of a topic.
-  await expect(page.getByTestId('log')).toHaveCount(1);
-  await expect(page.getByTestId('log-groups')).toHaveCount(0);
+  await expect(status(page)).toContainText(/\d+ messages lus/);
+  // The partitions are said by the sentence, without the readers of the page of a topic.
+  await expect(piece(page, 'partitions')).toBeVisible();
+  await expect(page.getByTestId('messages-say-readers')).toHaveCount(0);
 
   // A visit later, the topic is one of the blocks, with no search.
   await page.goto('/c/atelier/messages');
   await expect(page.getByTestId('messages-topic').getByRole('button', { name: 'clickstream' })).toBeVisible();
   // Another topic leaves the position of the first.
   await page.getByTestId('messages-topic-search').fill('orders');
-  await page.getByTestId('messages-topic-found-orders').click();
+  await page.getByTestId('messages-topic-found').getByTestId('messages-topic-orders').click();
   await expect(page).toHaveURL(/topic=orders/);
   await expect(page).not.toHaveURL(/partition=/);
   // The topic chosen leaves one line, and the field brings the choice back.
-  await expect(page.getByTestId('messages-topic-chosen')).toHaveText('orders');
+  await expect(piece(page, 'topic')).toContainText('orders');
+  await openPiece(page, 'topic');
   await page.getByTestId('messages-topic-search').fill('zzz-no-such-topic');
   await expect(page.getByTestId('messages-topic-none')).toBeVisible();
 });
@@ -119,8 +121,10 @@ test('a reader sees the page and a clear word, never a message', async ({ browse
   });
   await login(page, 'lecteur');
   await page.goto('/c/atelier/messages?topic=orders&partition=0');
-  await expect(page.getByTestId('messages-denied')).toContainText('rôle opérateur');
-  await expect(page.getByTestId('messages-form')).toHaveCount(0);
+  await expect(page.getByTestId('messages-check-role')).toContainText('il faut opérateur');
+  await expect(page.getByTestId('messages-check-role')).toHaveAttribute('data-ok', 'false');
+  await expect(page.getByTestId('messages-read')).toBeDisabled();
+  await expect(page.locator('[data-testid^="message-row-"]')).toHaveCount(0);
   expect(reads).toEqual([]);
   await context.close();
 });
@@ -131,46 +135,53 @@ test('the cap is chosen by blocks, 100 by default, and « Lire » reads with it'
     if (r.url().includes('/api/') && r.url().includes('/messages?')) asked.push(r.url());
   });
   await page.goto(on('clickstream', 'partition=0&offset=0'));
-  const caps = page.getByTestId('messages-cap');
-  await expect(caps.getByRole('button')).toHaveCount(3);
-  await expect(page.getByTestId('messages-cap-100')).toHaveAttribute('aria-pressed', 'true');
-  await expect(caps).toContainText('8 Mio');
-  await expect(status(page)).toContainText('100 messages, offsets 0 à 99');
+  await expect(status(page)).toContainText('100 messages lus');
+  const caps = await openPiece(page, 'what');
+  await expect(caps.locator('[data-testid^="messages-count-"]')).toHaveCount(3);
+  await expect(page.getByTestId('messages-count-100')).toHaveAttribute('aria-pressed', 'true');
+  // The newest first: the reading of 100 from the offset 0 ends at 99.
+  await expect(page.getByTestId('message-row-0-99')).toBeVisible();
   expect(asked.at(-1)).toContain('limit=100');
 
   // Choosing a cap reads nothing: it is in the address, and what is shown is still the reading before it.
   const before = asked.length;
-  await page.getByTestId('messages-cap-500').click();
+  await page.getByTestId('messages-count-500').click();
   await expect(page).toHaveURL(/limit=500/);
-  await expect(page.getByTestId('messages-cap-500')).toHaveAttribute('aria-pressed', 'true');
-  await expect(status(page)).toContainText('100 messages, offsets 0 à 99');
+  await expect(page.getByTestId('messages-count-500')).toHaveAttribute('aria-pressed', 'true');
+  await expect(status(page)).toContainText('100 messages lus');
   expect(asked.length).toBe(before);
   await page.getByTestId('messages-read').click();
-  await expect(status(page)).toContainText('500 messages, offsets 0 à 499');
-  await page.getByTestId('messages-cap-1000').click();
+  await expect(status(page)).toContainText('500 messages lus');
+  await expect(page.getByTestId('message-row-0-499')).toBeVisible();
+  await openPiece(page, 'what');
+  await page.getByTestId('messages-count-1000').click();
   await page.getByTestId('messages-read').click();
-  await expect(status(page)).toContainText('1 000 messages, offsets 0 à 999');
+  await expect(status(page)).toContainText('1 000 messages lus');
+  await expect(page.getByTestId('message-row-0-999')).toBeVisible();
   expect(asked.at(-1)).toContain('limit=1000');
   // Back to the default: the address says nothing of it.
-  await page.getByTestId('messages-cap-100').click();
+  await openPiece(page, 'what');
+  await page.getByTestId('messages-count-100').click();
   await expect(page).not.toHaveURL(/limit=/);
   await page.getByTestId('messages-read').click();
-  await expect(status(page)).toContainText('100 messages, offsets 0 à 99');
+  await expect(status(page)).toContainText('100 messages lus');
+  await expect(page.getByTestId('message-row-0-99')).toBeVisible();
 });
 
 test('the search "contains" looks at the values of the decoded fields, never at their names', async ({ page }) => {
   await page.goto(on(SHOP));
-  await expect(status(page)).toContainText('6 messages, offsets 0 à 5');
+  await expect(status(page)).toContainText('6 messages lus');
   // A value of a field, in the nested object and in the array of an item: the messages that hold it.
   await filterBlock(page, 'decoded', 'jane3@');
   await page.getByTestId('messages-read').click();
   await expect(page).toHaveURL(/decoded=jane3%40/);
   await expect(status(page)).toContainText('1 trouvé sur 6 parcourus');
-  await expect(page.getByTestId('message-2')).toBeVisible();
+  await expect(page.getByTestId('message-row-0-2')).toBeVisible();
   // A name of a field is found by "La valeur contient" (the text as shown) and not by this search.
   await filterBlock(page, 'decoded', 'customer');
   await page.getByTestId('messages-read').click();
-  await expect(status(page)).toContainText('0 trouvé sur 6 parcourus');
+  await expect(page.getByTestId('messages-top')).toContainText('Rien trouvé');
+  await expect(page.getByTestId('messages-top')).toContainText('6 jugés');
   await filterBlock(page, 'decoded', '');
   await filterBlock(page, 'value', 'customer');
   await page.getByTestId('messages-read').click();
@@ -180,168 +191,165 @@ test('the search "contains" looks at the values of the decoded fields, never at 
   await filterBlock(page, 'decoded', 'PAID');
   await page.getByTestId('messages-read').click();
   await expect(status(page)).toContainText('3 trouvés sur 6 parcourus');
-  await expect(status(page)).toContainText('1 n’est pas du JSON');
+  await expect(page.getByTestId('messages-top')).toContainText('1 message jugé n’était pas du JSON');
 });
 
 test('a reading stopped by its 8 MiB says it, with what it kept, and goes on from where it stopped', async ({ page }) => {
+  const rows = page.locator('[data-testid^="message-row-"]');
+  const top = page.getByTestId('messages-top');
   await page.goto(on(BIG));
-  await expect(status(page)).toHaveAttribute('data-stopped', 'bytes');
   // Nine messages of 900,000 bytes fit (8.1 MB), the tenth would cross: the cap of 100 is far.
-  await expect(status(page)).toContainText('8 Mio atteints après 9 messages (offsets 0 à 8)');
-  await expect(status(page)).toContainText('un plafond plus haut n’y change rien');
-  await expect(page.locator('li.message')).toHaveCount(9);
+  await expect(top).toContainText('9 trouvés, lecture incomplète');
+  await expect(top).toContainText('8 Mio atteints');
+  await expect(page.getByTestId('messages-budget')).toContainText('un plafond plus haut n’y change rien');
+  await expect(rows).toHaveCount(9);
+  await expect(page.getByTestId('message-row-0-8')).toBeVisible();
+  await expect(page.getByTestId('message-row-0-0')).toBeVisible();
+  // One partition is read: nothing advises to narrow to it.
+  await expect(page.getByTestId('side-todo')).toContainText('Continuer, ou resserrer la lecture.');
   await page.getByTestId('messages-next').click();
   await expect(page).toHaveURL(/offset=9/);
-  await expect(page.locator('li.message')).toHaveCount(1);
-  await expect(page.getByTestId('messages-end')).toBeVisible();
+  await expect(rows).toHaveCount(1);
+  // The end of the log: nothing left to go on with.
+  await expect(top).not.toContainText('incomplète');
+  await expect(page.getByTestId('messages-next')).toHaveCount(0);
   // A higher cap does not change it.
-  await page.goto(on(BIG, 'partition=0&offset=0&limit=1000'));
-  await expect(status(page)).toHaveAttribute('data-stopped', 'bytes');
-  await expect(page.locator('li.message')).toHaveCount(9);
+  await openReading(page, on(BIG, 'partition=0&offset=0&limit=1000'));
+  await expect(top).toContainText('8 Mio atteints');
+  await expect(rows).toHaveCount(9);
 });
 
 const rows = (page: Page) => page.getByTestId('messages-table').locator('tbody tr');
 const heads = (page: Page) => page.getByTestId('messages-table').locator('thead tr').nth(1).locator('th').allTextContents().then((l) => l.map((x) => x.trim()));
 const cell = (page: Page, offset: number, col: string) => page.getByTestId(`trow-${offset}`).locator(`td[data-col="${col}"]`);
 
-test('the view is switched without reading again, and is in the address', async ({ page }) => {
+test('the columns are chosen without reading again, and an address of the former views shows the list', async ({ page }) => {
   const asked: string[] = [];
   page.on('request', (r) => {
     if (r.url().includes('/api/') && r.url().includes('/messages?')) asked.push(r.url());
   });
+  const lines = page.locator('[data-testid^="message-row-"]');
   await page.goto(on(SHOP));
-  await expect(status(page)).toContainText('6 messages, offsets 0 à 5');
-  const views = page.getByTestId('messages-view');
-  await expect(views.getByRole('button')).toHaveCount(3);
-  await expect(page.getByTestId('messages-view-json')).toHaveAttribute('aria-pressed', 'true');
+  await expect(status(page)).toContainText('6 messages lus');
+  await expect(lines).toHaveCount(6);
   const before = asked.length;
-  await page.getByTestId('messages-view-table').click();
-  await expect(page.getByTestId('messages-table')).toBeVisible();
-  await expect(rows(page)).toHaveCount(6);
-  await expect(page.locator('li.message')).toHaveCount(0);
-  await expect(page).toHaveURL(/view=table/);
-  await page.getByTestId('messages-view-json').click();
-  await expect(page.locator('li.message')).toHaveCount(6);
-  await expect(page).not.toHaveURL(/view=/);
+  await page.getByTestId('messages-columns').click();
+  await expect(page.getByTestId('messages-column-status')).toBeChecked();
+  await page.getByTestId('messages-column-status').uncheck();
+  await expect(page.getByTestId('message-row-0-0')).not.toContainText('PAID');
+  await page.getByTestId('messages-column-status').check();
+  await expect(page.getByTestId('message-row-0-0')).toContainText('PAID');
+  await expect(lines).toHaveCount(6);
   expect(asked.length).toBe(before);
-  // The address opens on the view.
+  // A link of the former table view opens on the list, and the address forgets the view.
   await page.goto(on(SHOP, 'partition=0&offset=0&view=table'));
-  await expect(rows(page)).toHaveCount(6);
+  await expect(lines).toHaveCount(6);
+  await expect(page).not.toHaveURL(/view=/);
 });
 
-test('the table draws the fields of the decoded values: groups, arrays, absent fields, text that is no JSON', async ({ page }) => {
-  await page.goto(on(SHOP, 'partition=0&offset=0&view=table'));
-  await expect(rows(page)).toHaveCount(6);
-  // The most frequent fields first, the fields of one object together: the country is lacking in one message.
-  expect(await heads(page)).toEqual(['Partition', 'Offset', 'Date', 'Clé', 'order_id', 'customer.id', 'customer.email', 'customer.country', 'amount', 'status', 'items']);
-  await expect(page.getByTestId('table-columns-count')).toHaveText('Colonnes 11 sur 11');
-  await expect(cell(page, 2, 'order_id')).toHaveText('o-3');
-  await expect(cell(page, 2, 'customer.country')).toHaveText('FR');
-  await expect(cell(page, 1, 'customer.country')).toHaveText('—');
-  await expect(cell(page, 2, 'items')).toHaveText('3 éléments');
-  await expect(cell(page, 0, 'items')).toHaveText('1 élément');
-  await expect(cell(page, 2, 'amount')).toHaveText('11.5');
-  await expect(page.getByTestId('trow-0')).toContainText('k-1');
-  // A value that is no JSON has no field: one cell says it.
-  await expect(page.getByTestId('trow-5').getByTestId('table-text')).toHaveText('not json at all');
-  await expect(page.getByTestId('trow-5')).toContainText('plain');
+test('the list draws the fields of the decoded values: arrays, absent fields, text that is no JSON', async ({ page }) => {
+  await page.goto(on(SHOP));
+  await expect(page.locator('[data-testid^="message-row-"]')).toHaveCount(6);
+  // Every field of the decoded values is offered as a column.
+  const columns = page.getByTestId('messages-columns');
+  await columns.click();
+  const fields = await page.locator('[data-testid^="messages-column-"]').evaluateAll((l) => l.map((e) => e.getAttribute('data-testid')!.slice('messages-column-'.length)));
+  expect([...fields].sort()).toEqual(['amount', 'customer.country', 'customer.email', 'customer.id', 'items', 'order_id', 'status']);
+  // The most frequent first: the field that one message lacks comes after those that all have.
+  expect(fields[0]).toBe('order_id');
+  expect(fields.at(-1)).toBe('customer.country');
+  // The width holds some of them: room is made for the field that one message lacks.
+  for (const name of ['customer.id', 'customer.email']) await page.getByTestId(`messages-column-${name}`).uncheck();
+  await page.getByTestId('messages-column-customer.country').check();
+  await columns.click();
+  const line = (offset: number) => page.getByTestId(`message-row-0-${offset}`);
+  for (const text of ['o-3', 'FR', '[3]', '11.5', 'k-3']) await expect(line(2)).toContainText(text);
+  await expect(line(0)).toContainText('[1]');
+  await expect(line(0)).toContainText('k-1');
+  await expect(line(1)).toContainText('absent');
+  // A value that is no JSON has no field: its text is in the column once chosen.
+  await expect(line(5)).toContainText('plain');
+  await line(5).click();
+  await expect(page.getByTestId('message-text')).toHaveText('not json at all');
 });
 
-test('a group folds into one column that counts its fields, and a column is hidden and shown again', async ({ page }) => {
-  await page.goto(on(SHOP, 'partition=0&offset=0&view=table'));
-  await expect(rows(page)).toHaveCount(6);
-  await page.getByTestId('table-fold-customer.').click();
-  expect(await heads(page)).toEqual(['Partition', 'Offset', 'Date', 'Clé', 'order_id', 'customer.*', 'amount', 'status', 'items']);
-  await expect(page.getByTestId('table-columns-count')).toHaveText('Colonnes 9 sur 11');
-  await expect(cell(page, 2, 'customer.')).toContainText('3 champs');
-  await expect(cell(page, 1, 'customer.')).toContainText('2 champs');
-  await page.getByTestId('table-unfold-customer.').click();
-  await expect(page.getByTestId('table-columns-count')).toHaveText('Colonnes 11 sur 11');
+const list = (page: Page) => page.getByTestId('messages-list');
+const lines = (page: Page) => page.locator('[data-testid^="message-row-"]');
+const line = (page: Page, offset: number) => page.getByTestId(`message-row-0-${offset}`);
 
-  // A column hidden is said below the table, and counted.
-  await page.getByTestId('table-toggle-status').click();
-  await expect(page.getByTestId('table-columns-count')).toHaveText('Colonnes 10 sur 11');
-  await expect(page.getByTestId('table-hidden')).toContainText('status');
-  expect(await heads(page)).not.toContain('status');
-  await page.getByTestId('table-show-all').click();
-  await expect(page.getByTestId('table-columns-count')).toHaveText('Colonnes 11 sur 11');
-  await expect(page.getByTestId('table-hidden')).toHaveCount(0);
-  // The same reading throughout: nothing was asked again, the line of the text is there still.
-  await expect(rows(page)).toHaveCount(6);
-});
-
-test('past 40 columns every group opens folded, and showing them all asks first', async ({ page }) => {
-  await page.goto(on(WIDE, 'partition=0&offset=0&view=table'));
-  await expect(rows(page)).toHaveCount(1);
-  expect(await heads(page)).toEqual(['Partition', 'Offset', 'Date', 'Clé', 'a.*', 'b.*']);
-  await expect(page.getByTestId('table-columns-count')).toHaveText('Colonnes 6 sur 54');
-  await expect(cell(page, 0, 'a.')).toContainText('25 champs');
-  await page.getByTestId('table-show-all').click();
-  await expect(page.getByTestId('table-show-all-ask')).toContainText('50 colonnes');
-  // Not now: the table stays as it was.
-  await page.getByRole('button', { name: 'Annuler' }).click();
-  await expect(page.getByTestId('table-columns-count')).toHaveText('Colonnes 6 sur 54');
-  await page.getByTestId('table-show-all').click();
-  await page.getByTestId('table-show-all-yes').click();
-  await expect(page.getByTestId('table-columns-count')).toHaveText('Colonnes 54 sur 54');
-  await expect(cell(page, 0, 'b.y25')).toHaveText('24');
-  // The table scrolls in its box, the page does not.
-  expect(await page.evaluate(() => { const m = document.querySelector('main')!; return m.scrollWidth <= m.clientWidth; })).toBe(true);
-});
+/** The list mounts only the lines that show: the two ends of a reading, newest first, are read at the two ends of its scroll. */
+async function ends(page: Page, oldest: number, newest: number) {
+  for (const [offset, top] of [[newest, 0], [oldest, 1e7]] as const) {
+    await expect(async () => {
+      await list(page).locator('.scroller').evaluate((e, y) => e.scrollTo({ top: y }), top);
+      await expect(line(page, offset)).toBeVisible({ timeout: 500 });
+    }).toPass();
+  }
+}
 
 test('a field that the masking hides is marked in the table, and its clear text is nowhere', async ({ page }) => {
-  await page.goto(on(MASKED, 'partition=0&offset=0&view=table'));
-  await expect(rows(page)).toHaveCount(1);
-  const email = cell(page, 0, 'customer.email');
-  await expect(email.getByTestId('masked-field')).toBeVisible();
-  await expect(email).not.toContainText('jane.doe@example.com');
-  await expect(page.getByTestId('messages-table')).not.toContainText('jane.doe');
-  await expect(cell(page, 0, 'customer.name')).toHaveText('Jane');
+  await openReading(page, on(MASKED));
+  await expect(lines(page)).toHaveCount(1);
+  await expect(line(page, 0).getByTestId('masked-field').first()).toBeVisible();
+  await expect(list(page)).not.toContainText('jane.doe');
+  await expect(line(page, 0)).toContainText('Jane');
+  const fields = page.getByTestId('message-detail').getByTestId('message-json');
+  await expect(fields.getByRole('listitem').filter({ hasText: 'customer.email' }).getByTestId('masked-field')).toBeVisible();
+  await expect(fields.getByRole('listitem').filter({ hasText: 'customer.name' })).toContainText('Jane');
+  await expect(page.locator('body')).not.toContainText('jane.doe@example.com');
 });
 
 test('bytes that nothing can decode are one word for all, and an empty reading says what it scanned and where the log starts', async ({ page }) => {
-  await page.goto(on(LOST, 'partition=0&offset=0&view=table'));
-  await expect(page.getByTestId('messages-undecoded-all')).toContainText('2 messages sur 2 ne sont pas décodables');
-  // The reason is said in French; the English sentence of the server is the bubble of the banner.
-  await expect(page.getByTestId('messages-undecoded-all')).toContainText('le message et son schéma ne vont pas ensemble');
-  await page.getByTestId('messages-undecoded-all').hover();
+  await openReading(page, on(LOST));
+  await expect(page.getByTestId('messages-top-verdict')).toContainText('2 messages lus');
+  await expect(page.getByTestId('messages-top-verdict')).toContainText('aucun n’est lisible');
+  // The reason is said in French on each line; the English sentence of the server is the bubble of the detail.
+  for (const offset of [0, 1]) await expect(line(page, offset)).toContainText('le message et son schéma ne vont pas ensemble');
+  await line(page, 0).click();
+  await page.getByTestId('message-undecoded').hover();
   await expect(page.getByRole('tooltip')).toContainText('is not in the Schema Registry');
-  await expect(page.getByTestId('trow-0').getByTestId('table-text')).toContainText('Non décodé');
   // No message matches: the scan is said, and so is the start of the log.
   await openReading(page, on(SHOP, 'partition=0&offset=0&decoded=zzz-nothing'));
-  await expect(page.getByTestId('messages-empty')).toContainText('Aucun message ne correspond. 6 parcourus.');
-  await expect(page.getByTestId('messages-log-start-empty')).toContainText('commence à l’offset 0');
-  await expect(page.getByTestId('messages-view')).toHaveCount(0);
+  await expect(page.getByTestId('messages-empty')).toBeVisible();
+  await expect(page.getByTestId('messages-top-verdict')).toContainText('Rien trouvé');
+  await expect(page.getByTestId('messages-top-verdict')).toContainText('6 jugés');
+  await expect(page.getByTestId('messages-log-start')).toContainText('commence à l’offset 0');
+  await expect(lines(page)).toHaveCount(0);
 });
 
-const raws = (page: Page) => page.getByTestId('messages-raw').locator('li.raw');
+// « Octets » at the foot of the column shows the bytes of the chosen message; `view=raw` in the address opens it.
+const octets = (page: Page) => page.getByTestId('message-detail').getByRole('button', { name: 'Octets', exact: true });
 
 test('RAW shows the bytes of the key, the value and the headers, and marks the header of the registry; the switch reads nothing', async ({ page }) => {
   const asked: string[] = [];
   page.on('request', (r) => {
     if (r.url().includes('/api/') && r.url().includes('/messages?')) asked.push(r.url());
   });
-  await page.goto(on(SHOP));
-  await expect(status(page)).toContainText('6 messages, offsets 0 à 5');
+  await openReading(page, on(SHOP, 'partition=0&offset=0&m=0-0'));
+  await expect(status(page)).toContainText('6 messages lus');
   const before = asked.length;
-  await page.getByTestId('messages-view-raw').click();
-  await expect(page).toHaveURL(/view=raw/);
-  await expect(raws(page)).toHaveCount(6);
+  await octets(page).click();
+  await expect(page.getByTestId('messages-raw')).toHaveCount(1);
   // `{"order_id"` as bytes and as text, then the key `k-1` and the header `trace-id=t-1`.
   const first = page.getByTestId('raw-0');
   await expect(first.getByTestId('raw-value')).toContainText('0000  7b 22 6f 72 64 65 72 5f  {"order_');
   await expect(first.getByTestId('raw-key')).toContainText('6b 2d 31 · k-1');
   await expect(first.getByTestId('raw-headers')).toContainText('trace-id = 74 2d 31 · t-1');
   await expect(first.getByTestId('raw-registry')).toHaveCount(0);
-  await expect(first).toContainText('Clé : 3 B · valeur : ');
+  await expect(first).toContainText('Clé : 3 o · valeur : ');
   expect(asked.length).toBe(before);
-  await page.getByTestId('messages-view-table').click();
-  await page.getByTestId('messages-view-raw').click();
-  await expect(raws(page)).toHaveCount(6);
+  await octets(page).click();
+  await expect(page.getByTestId('messages-raw')).toHaveCount(0);
+  await octets(page).click();
+  await expect(first.getByTestId('raw-key')).toContainText('6b 2d 31 · k-1');
+  // Another message chosen: its own bytes, still without a reading.
+  await page.getByTestId('message-row-0-1').click();
+  await octets(page).click();
+  await expect(page.getByTestId('raw-1').getByTestId('raw-key')).toContainText('6b 2d 32 · k-2');
   expect(asked.length).toBe(before);
 
   // A value that begins with the wire format of the registry: the magic byte and the identifier are named.
-  await page.goto(on(LOST, 'partition=0&offset=0&view=raw'));
+  await openReading(page, on(LOST, 'partition=0&offset=0&m=0-0&view=raw'));
   const lost = page.getByTestId('raw-0');
   await expect(lost.getByTestId('raw-value')).toContainText('0000  00 00 00 00 63 7a 65 62');
   await expect(lost.getByTestId('raw-registry')).toContainText('octet magique 0x00');
@@ -352,8 +360,8 @@ test('RAW shows the bytes of the key, the value and the headers, and marks the h
 });
 
 test('a long value is drawn by its first bytes, whole on a click, and says where the server cut it', async ({ page }) => {
-  await page.goto(on(BIG, 'partition=0&offset=0&view=raw'));
-  await expect(raws(page)).toHaveCount(9);
+  await openReading(page, on(BIG, 'partition=0&offset=0&m=0-0&view=raw'));
+  await expect(status(page)).toContainText('9 messages lus');
   const first = page.getByTestId('raw-0');
   // 128 bytes at first; the server keeps 64 KiB of the 900,000.
   await expect(first.getByTestId('raw-value')).toContainText('0070  ');
@@ -372,32 +380,30 @@ test('RAW is off, with its reason, where a masking rule aims at the topic: the s
   expect(body.raw_masked).toBe(true);
   expect(body.items.every((m: { raw?: unknown }) => m.raw === undefined)).toBe(true);
 
-  await page.goto(on(MASKED, 'partition=0&offset=0'));
-  await expect(page.getByTestId('trow-0')).toHaveCount(0);
-  await expect(page.locator('li.message')).toHaveCount(1);
-  await expect(page.getByTestId('messages-view-raw')).toBeDisabled();
-  await expect(page.getByTestId('messages-view-note')).toHaveCount(0);
-  await page.getByTestId('messages-view-raw').locator('..').hover();
+  await openReading(page, on(MASKED));
+  await expect(lines(page)).toHaveCount(1);
+  const bytesOf = page.getByTestId('message-detail').getByRole('button', { name: 'Octets', exact: true });
+  await expect(bytesOf).toBeDisabled();
+  await bytesOf.hover({ force: true });
   await expect(page.getByRole('tooltip')).toContainText('une règle de masquage vise ce topic');
-  // An address that asks for RAW gets the JSON, not the bytes.
-  await page.goto(on(MASKED, 'partition=0&offset=0&view=raw'));
-  await expect(page.locator('li.message')).toHaveCount(1);
-  await expect(page.getByTestId('messages-raw')).toHaveCount(0);
-  await expect(page.getByTestId('messages-view-raw')).toBeDisabled();
+  // An address that asks for RAW gets the masked message, not the bytes.
+  await openReading(page, on(MASKED, 'partition=0&offset=0&view=raw'));
+  await expect(lines(page)).toHaveCount(1);
+  await expect(bytesOf).toBeDisabled();
+  await expect(page.locator('[data-testid^="raw-download"], a[href*="/messages/raw"]')).toHaveCount(0);
 });
 
 test('an account exempted from the masking has the RAW of the same topic', async ({ browser }) => {
   const context = await browser.newContext({ baseURL, locale: 'fr-FR' });
   const page = await context.newPage();
   await login(page, 'dpo');
-  await page.goto(on(MASKED, 'partition=0&offset=0&view=raw'));
-  await expect(raws(page)).toHaveCount(1);
-  await expect(page.getByTestId('raw-0').getByTestId('raw-value')).toContainText('0000  7b 22 63 75 73 74 6f 6d  {"custom');
-  await expect(page.getByTestId('messages-view-raw')).toBeEnabled();
+  await openReading(page, on(MASKED));
+  await expect(lines(page)).toHaveCount(1);
+  await page.getByTestId('message-detail').getByRole('button', { name: 'Octets', exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('raw-download').click()]);
+  expect(readFileSync(await download.path(), 'utf8')).toContain('{"customer":{"email":"jane.doe@example.com"');
   await context.close();
 });
-
-const offsetsOf = (page: Page) => page.locator('li.message .offset').allTextContents().then((l) => l.map((x) => Number(x)));
 
 test('a reading around an offset takes the messages before, the offset and the messages after, and flags the offset', async ({ page }) => {
   const asked: string[] = [];
@@ -405,55 +411,60 @@ test('a reading around an offset takes the messages before, the offset and the m
     if (r.url().includes('/api/') && r.url().includes('/messages?')) asked.push(r.url());
   });
   await page.goto(on('clickstream', 'partition=0'));
-  await page.getByTestId('messages-around').fill('1000');
+  const how = await chooseHow(page, 'offset');
+  await how.getByTestId('messages-around').fill('1000');
+  await how.getByTestId('messages-around').press('Tab');
   await page.getByTestId('messages-read').click();
   // 10 before and 40 after are the defaults: the address keeps them to itself.
   await expect(page).toHaveURL(/around=1000/);
   await expect(page).not.toHaveURL(/before=|after=|offset=/);
-  await expect(status(page)).toContainText('51 messages, offsets 990 à 1 040');
-  await expect(status(page)).toHaveAttribute('data-stopped', 'until');
-  await expect(status(page)).toContainText('jusqu’à l’offset 1 040 inclus');
+  await expect(status(page)).toContainText('51 messages lus');
+  await ends(page, 990, 1040);
   // Only its own window is asked for: an offset or a date with it would be refused by the server.
   expect(asked.at(-1)).toContain('around=1000');
   expect(asked.at(-1)).not.toMatch(/[?&](offset|from|until)=/);
-  await expect(page.getByTestId('message-1000').getByTestId('message-next')).toHaveText('offset demandé');
+  // The window is whole: nothing to go on with, and no « Précédents » of a window.
   await expect(page.getByTestId('messages-next')).toHaveCount(0);
   await expect(page.getByTestId('messages-prev')).toHaveCount(0);
 
-  await page.getByTestId('messages-before').fill('5');
-  await page.getByTestId('messages-after').fill('3');
+  const again = await openPiece(page, 'what');
+  for (const [field, value] of [['before', '5'], ['after', '3']]) {
+    await again.getByTestId(`messages-${field}`).fill(value);
+    await again.getByTestId(`messages-${field}`).press('Tab');
+  }
   await page.getByTestId('messages-read').click();
   await expect(page).toHaveURL(/before=5&after=3/);
-  await expect(status(page)).toContainText('9 messages, offsets 995 à 1 003');
-  // The line of the offset is marked in the table too, and in RAW.
-  await page.getByTestId('messages-view-table').click();
-  await expect(page.getByTestId('trow-1000')).toHaveClass(/pivot/);
-  await page.getByTestId('messages-view-raw').click();
-  await expect(page.getByTestId('raw-1000')).toHaveClass(/pivot/);
+  await expect(status(page)).toContainText('9 messages lus');
+  await ends(page, 995, 1003);
+  // The offset asked is the chosen line, said at the head of the column.
+  await openReading(page, on('clickstream', 'partition=0&around=1000&before=5&after=3'));
+  await expect(line(page, 1000)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('message-partition')).toHaveText('offset 1 000');
   // The start of the log bounds the window: around 3 holds the 3 messages before it, not ten.
-  await page.goto(on('clickstream', 'partition=0&around=3'));
-  await expect(status(page)).toContainText('44 messages, offsets 0 à 43');
+  await openReading(page, on('clickstream', 'partition=0&around=3'));
+  await expect(status(page)).toContainText('44 messages lus');
+  await ends(page, 0, 43);
 });
 
 test('a window larger than the cap goes on to its end, not to the end of the log', async ({ page }) => {
-  await page.goto(on('clickstream', 'partition=0&around=500&before=120&after=100'));
-  await expect(status(page)).toContainText('100 messages, offsets 380 à 479');
-  await expect(status(page)).toHaveAttribute('data-stopped', 'limit');
-  await expect(status(page)).toContainText('la fenêtre se poursuit');
+  await openReading(page, on('clickstream', 'partition=0&around=500&before=120&after=100'));
+  await expect(status(page)).toContainText('100 messages lus');
+  await ends(page, 380, 479);
   await expect(page.getByTestId('messages-prev')).toHaveCount(0);
   await page.getByTestId('messages-next').click();
   await expect(page).toHaveURL(/offset=480&until_offset=601/);
-  await expect(status(page)).toContainText('100 messages, offsets 480 à 579');
+  await ends(page, 480, 579);
   await page.getByTestId('messages-next').click();
-  await expect(status(page)).toContainText('21 messages, offsets 580 à 600');
-  await expect(status(page)).toHaveAttribute('data-stopped', 'until');
+  await expect(status(page)).toContainText('21 messages lus');
+  await ends(page, 580, 600);
   await expect(page.getByTestId('messages-next')).toHaveCount(0);
   await expect(page.getByTestId('messages-prev')).toHaveCount(0);
 });
 
 test('the export of a reading around an offset is that window, with its own scope', async ({ page }) => {
-  await page.goto(on('clickstream', 'partition=0&around=1000'));
-  await expect(status(page)).toContainText('51 messages');
+  await openReading(page, on('clickstream', 'partition=0&around=1000'));
+  await expect(status(page)).toContainText('51 messages lus');
+  await page.getByTestId('messages-export').locator('summary').click();
   await page.getByTestId('export-button').click();
   await expect(page.getByTestId('export-scope')).toContainText('autour de l’offset 1 000 (−10 / +40)');
   await page.getByTestId('export-format-json').click();
@@ -465,27 +476,33 @@ test('the export of a reading around an offset is that window, with its own scop
 });
 
 test('the positions of a group lead to the messages around where it stands, and the page of a group to the partition where it is furthest behind', async ({ page }) => {
-  // The positions of a group on a topic: one link a partition that has a commit.
-  await page.goto(crossingUrl('banc', 'analytics', 'orders', 'partitions'));
-  const row = page.getByTestId('crossing-partition').first();
-  await expect(row).toBeVisible();
-  const [p, commit] = [await row.getAttribute('data-partition'), await row.getAttribute('data-commit')];
-  expect(commit, 'the stopped group has a position').toBeTruthy();
-  await page.getByTestId(`crossing-around-${p}`).click();
-  await expect(page).toHaveURL(new RegExp(`/c/banc/messages\\?.*topic=orders.*partition=${p}.*around=${commit}.*group=analytics`));
-  await expect(page.getByTestId('messages-around-from')).toContainText(`analytics est à l’offset ${Number(commit).toLocaleString('fr-FR')}`);
-  await expect(page.getByTestId(`message-${commit}`).getByTestId('message-next')).toHaveText('prochain message de analytics');
-  await expect(page.getByTestId('messages-around')).toHaveValue(commit!);
+  // The positions of a group on a topic are the lines of its lag: the chosen one says where to read its messages.
+  await page.goto(crossingUrl('banc', 'analytics', 'orders'));
+  await page.locator('[data-testid="group-lag-line"][data-topic="orders"]').first().click();
+  const sheet = page.getByTestId('group-part-sheet');
+  const p = await sheet.getAttribute('data-partition');
+  await sheet.getByRole('link', { name: 'Messages autour' }).click();
+  await expect(page).toHaveURL(new RegExp(`/c/banc/messages\\?.*topic=orders.*partition=${p}.*group=analytics.*around=\\d+`));
+  const commit = new URL(page.url()).searchParams.get('around')!;
+  await page.getByTestId('messages-read').click();
+  const next = page.getByTestId(`message-row-${p}-${commit}`).getByTestId('message-next');
+  await expect(next).toHaveText('suivant');
+  await next.hover();
+  await expect(page.getByRole('tooltip')).toContainText('prochain message de analytics');
+  const what = await openPiece(page, 'what');
+  await expect(what.getByTestId('messages-around')).toHaveValue(commit);
 
-  // The page of the group: its topic, and the partition where it is the most behind, read around its position.
+  // The page of the group: its column opens on a partition that is behind, read around its position.
   await page.goto('/c/banc/g/analytics?view=messages');
-  await page.getByTestId('group-around-orders').click();
+  await page.getByRole('link', { name: 'Messages autour' }).click();
   await expect(page).toHaveURL(/\/c\/banc\/messages\?.*topic=orders/);
   await expect(page).toHaveURL(/partition=\d+/);
   await expect(page).toHaveURL(/around=\d+/);
+  await expect(page).toHaveURL(/group=analytics/);
   await expect(page).not.toHaveURL(/[?&]offset=/);
+  await page.getByTestId('messages-read').click();
   await expect(page.getByTestId('messages-why')).toContainText('analytics');
-  await expect(page.getByTestId('message-next')).toHaveText('prochain message de analytics');
+  await expect(page.getByTestId('message-next')).toHaveText('suivant');
 });
 
 test('on a narrow screen the page does not scroll sideways, whatever the view', async ({ page }) => {
@@ -493,17 +510,14 @@ test('on a narrow screen the page does not scroll sideways, whatever the view', 
   // The screen is what is under the header of the application (which has its own narrow-screen behaviour): its box must hold all
   // of its content, the tables and the dumps scrolling inside theirs.
   const fits = () => page.evaluate(() => { const m = document.querySelector('main')!; return m.scrollWidth <= m.clientWidth; });
-  for (const [topic, view] of [
-    [SHOP, 'json'],
-    [SHOP, 'table'],
-    [WIDE, 'table'],
-    [BIG, 'raw'],
-    [SHOP, 'raw'],
+  for (const [topic, offset] of [
+    [SHOP, 0],
+    [WIDE, 0],
+    [BIG, 0],
   ] as const) {
-    await page.goto(on(topic, `partition=0&offset=0&view=${view}`));
-    await expect(status(page)).toBeVisible();
-    await expect(page.getByTestId('messages-view')).toBeVisible();
-    expect(await fits(), `${topic} ${view}`).toBe(true);
+    await openReading(page, on(topic));
+    await expect(lines(page).first()).toBeVisible();
+    expect(await fits(), `${topic} ${offset}`).toBe(true);
   }
   // The form itself, with the topics and the caps.
   await page.goto('/c/atelier/messages');

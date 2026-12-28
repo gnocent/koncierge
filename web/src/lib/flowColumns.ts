@@ -1,12 +1,15 @@
 // The flow of a dashboard block in two columns: the topics on the left, their consumer groups on the right, one ribbon per pair
 // (thickness = rate, colour = state). Plain functions, drawn by FlowChart (`columns="topics-groups"`).
-import type { Flow, FlowLink, FlowNode, FlowState } from './api';
+import type { Flow, FlowNode, FlowState } from './api';
 import { cut, labelWidth, spreadLabels } from './lineLabels.ts';
 
 export interface ColumnLink {
   source: string;
   target: string;
   rate: number;
+  /** `rate` in bytes/s, an estimate; a floor with `bytes_partial`. */
+  bytes_rate?: number;
+  bytes_partial?: boolean;
   lag: number;
   state: FlowState | '';
 }
@@ -17,30 +20,19 @@ export interface FlowColumns {
   links: ColumnLink[];
 }
 
-const RANK: Record<string, number> = { '': 0, ok: 1, warn: 2, bad: 3 };
-
-/** The topics, the groups and the topic → group ribbons of a flow. A read link that stands for several topics (`topics`) shares its rate between them; a topic nobody reads keeps its node. */
+/** The topics, the groups and the topic → group ribbons of a flow. Only the read links of a pair are drawn: the block is served the
+ * logical view, whose links start at a topic; a link that stands for several topics says nothing of each and is left out. A topic nobody
+ * reads keeps its node. */
 export function flowColumns(flow: Pick<Flow, 'topics' | 'groups' | 'links'>): FlowColumns {
   const byRate = (a: FlowNode, b: FlowNode) => b.rate - a.rate || a.name.localeCompare(b.name);
   const topics = [...(flow.topics ?? [])].sort(byRate);
   const groups = [...(flow.groups ?? [])].sort(byRate);
   const t = new Set(topics.map((n) => n.id));
   const g = new Set(groups.map((n) => n.id));
-  const pairs = new Map<string, ColumnLink>();
-  const add = (source: string, target: string, l: FlowLink, share: number) => {
-    const key = `${source}\u0000${target}`;
-    const p = pairs.get(key) ?? { source, target, rate: 0, lag: 0, state: '' as const };
-    p.rate += l.rate * share;
-    p.lag += l.lag * share;
-    if ((RANK[l.state] ?? 0) > (RANK[p.state] ?? 0)) p.state = l.state;
-    pairs.set(key, p);
-  };
-  for (const l of flow.links ?? []) {
-    if (l.kind !== 'read' || !g.has(l.target)) continue;
-    const from = t.has(l.source) ? [l.source] : (l.topics ?? []).filter((id) => t.has(id));
-    for (const id of from) add(id, l.target, l, 1 / from.length);
-  }
-  return { topics, groups, links: [...pairs.values()].sort((a, b) => b.rate - a.rate) };
+  const links = (flow.links ?? [])
+    .filter((l) => l.kind === 'read' && t.has(l.source) && g.has(l.target))
+    .map(({ source, target, rate, bytes_rate, bytes_partial, lag, state }): ColumnLink => ({ source, target, rate, ...(bytes_rate === undefined ? {} : { bytes_rate, bytes_partial }), lag, state }));
+  return { topics, groups, links: links.sort((a, b) => b.rate - a.rate) };
 }
 
 export interface ColumnNode {
@@ -68,11 +60,12 @@ const MIN_H = 6;
 export const MIN_RIBBON = 4;
 
 /** Places the nodes of each column over `height` px (rate-proportional bars) and draws each ribbon between the bars, from x1 to x2. */
-export function placeColumns(c: FlowColumns, height: number, x1: number, x2: number): ColumnPlace {
+export function placeColumns(c: FlowColumns, height: number, x1: number, x2: number, minH = MIN_H): ColumnPlace {
   // The gap and the minimum bar shrink when the column is full, so that the nodes never go past `height`.
   const fit = (n: number) => {
     const gap = n > 1 ? Math.min(GAP, (height * 0.3) / (n - 1)) : 0;
-    return { gap, min: n ? Math.max(1, Math.min(MIN_H, (height - (n - 1) * gap) / n)) : MIN_H };
+    // A taller minimum leaves a quarter of the column to the ribbons, or a low block would draw none.
+    return { gap, min: n ? Math.max(1, Math.min(minH, (height * (minH > MIN_H ? 0.75 : 1) - (n - 1) * gap) / n)) : minH };
   };
   const room = (n: number) => Math.max(0, height - (n - 1) * fit(n).gap - n * fit(n).min);
   // One scale for both sides, so that a ribbon has the same thickness at both ends. Every ribbon keeps MIN_RIBBON px at least, less when
@@ -108,9 +101,11 @@ export function placeColumns(c: FlowColumns, height: number, x1: number, x2: num
   const nodes = [...stack(c.topics, tSum, 'topic'), ...stack(c.groups, gSum, 'group')];
   const at = new Map(nodes.map((n) => [n.node.id, n]));
   const taken = new Map<string, number>();
+  const sums2 = new Map([...c.topics.map((n, i) => [n.id, tSum[i]] as const), ...c.groups.map((n, i) => [n.id, gSum[i]] as const)]);
   const take = (id: string, w: number) => {
     const n = at.get(id) as ColumnNode;
-    const y = n.y + (taken.get(id) ?? 0) + w / 2;
+    // A node given a whole line keeps its ribbons in the middle of it.
+    const y = n.y + (minH > MIN_H ? (n.h - (sums2.get(id) ?? 0)) / 2 : 0) + (taken.get(id) ?? 0) + w / 2;
     taken.set(id, (taken.get(id) ?? 0) + w);
     return y;
   };

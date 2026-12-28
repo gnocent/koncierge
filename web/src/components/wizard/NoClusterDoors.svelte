@@ -25,6 +25,8 @@
   }
 </script>
 
+<!-- The last box of the content takes the height left: this one does, not the card inside, which stays as tall as what it says. -->
+<div>
 {#if added}
   <ClusterAdded id={added.id} restart={added.restart} />
 {:else}
@@ -42,6 +44,7 @@
     {#if failure}<p class="bad" data-testid="doors-failure">{failure}</p>{/if}
   </div>
 {/if}
+</div>
 
 <style>
   .doors { max-width: 780px; margin: var(--s5) auto; text-align: center; }

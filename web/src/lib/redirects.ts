@@ -1,6 +1,6 @@
 // The redirections of the tree: an old address that leads to the screen where its content now lives. Pure TypeScript: the router applies the result.
-import { match } from './routes';
-import { conditionsMet, ecrans, hrefOf, type Ecran } from './tree';
+import { match } from './routes.ts';
+import { conditionsMet, ecrans, hrefOf, type Ecran } from './tree/index.ts';
 
 /** The address an address is redirected to, or null when it stays. The query keeps what the old address did not decide (the date, the window); the conditions of the rule are taken off. One step only, so a table that loops cannot loop. `lines` is the table, replaceable by a test. */
 export function redirected(path: string, search: string, lines: Ecran[] = ecrans): string | null {

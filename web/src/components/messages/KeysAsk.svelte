@@ -9,7 +9,7 @@
 
   // `current`: the partition the reading is on, offered as one block next to « all »; `only`: the partition chosen (null: all), which the
   // result may propose too (state k).
-  let { cluster, name, result = $bindable(null), current, only = $bindable(null) }: { cluster: string; name: string; result?: MessageKeys | null; current?: number; only?: number | null } = $props();
+  let { cluster, name, result = $bindable(null), current, only = $bindable(null), open = false }: { cluster: string; name: string; result?: MessageKeys | null; current?: number; only?: number | null; open?: boolean } = $props();
   const offered = $derived(only ?? current);
 
   const WINDOWS: { value: KeysWindow; ms: number }[] = [
@@ -96,7 +96,7 @@
   }
 </script>
 
-<details class="keys" data-testid="keys-ask">
+<details class="keys" {open} data-testid="keys-ask">
   <summary><CurveIcon name="balance" size={22} testid="keys-picto" /> <b>{t('msgkeys.title')}</b></summary>
   <div class="hd">
     <span class="muted small">{t('msgkeys.since')}</span>

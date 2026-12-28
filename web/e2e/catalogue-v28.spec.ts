@@ -2,7 +2,7 @@ import { test, type Browser, type BrowserContext, type Page } from '@playwright/
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scenario } from './helpers';
+import { noTour, scenario } from './helpers';
 import { baseURL } from './ports';
 import { claimer, followShortcuts, runChecks } from './catalogue-checks';
 import { HEIGHTS, THEMES, WIDTHS, screens, selected, type Constat, type Screen, type Who } from './catalogue-screens';
@@ -39,6 +39,7 @@ const states = new Map<Who, Promise<State | undefined>>();
  * the wrong password of `login-error` counts too: the limiter counts the attempts in flight, five free ones per address).
  */
 async function signIn(page: Page, who: Exclude<Who, 'anon'>) {
+  await noTour(page);
   for (let wait = 3_000; ; wait *= 2) {
     await page.goto('/');
     await page.getByLabel('Utilisateur').fill(who);

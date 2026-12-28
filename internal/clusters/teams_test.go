@@ -517,3 +517,62 @@ func TestTeamsSayNothingOfTheACLsTheyCannotRead(t *testing.T) {
 		}
 	}
 }
+
+func TestTeamsSayTheirPlaceAndTheirLag(t *testing.T) {
+	r := objectsRig(t)
+	r.run(12)
+	type team struct {
+		Bytes *int64   `json:"bytes"`
+		Rate  *float64 `json:"rate"`
+		Late  *int     `json:"late"`
+		First *struct {
+			Kind, Name string
+		} `json:"first"`
+	}
+	var out struct {
+		Items   []team         `json:"items"`
+		None    team           `json:"none"`
+		Summary map[string]any `json:"summary"`
+		Topics  []any          `json:"topics"`
+	}
+	if status := r.get("/api/v1/clusters/demo/teams", &out); status != 200 {
+		t.Fatalf("teams: %d", status)
+	}
+	sales := out.Items[0]
+	if sales.Bytes == nil || *sales.Bytes == 0 || sales.Rate == nil || sales.Late == nil || out.None.First == nil || out.Topics != nil {
+		t.Errorf("sales %+v, none %+v", sales, out.None)
+	}
+	s := out.Summary
+	if s["topics"] != 6.0 || s["groups"] != 4.0 || s["none_topics"] != 3.0 || s["no_channel"] != 2.0 || s["bytes"] == nil || s["rate"] == nil || s["principals"] == nil {
+		t.Errorf("summary: %v", s)
+	}
+}
+
+func TestTeamsWithTheirObjects(t *testing.T) {
+	r := objectsRig(t)
+	r.run(12)
+	var out struct {
+		Topics []json.RawMessage `json:"topics"`
+		Groups []struct {
+			Name  string `json:"name"`
+			Level string `json:"level"`
+			Reads []struct {
+				Topic string `json:"topic"`
+			} `json:"reads"`
+		} `json:"groups"`
+	}
+	if status := r.get("/api/v1/clusters/demo/teams?objects=true", &out); status != 200 {
+		t.Fatalf("teams: %d", status)
+	}
+	if len(out.Topics) != 6 || len(out.Groups) != 4 {
+		t.Fatalf("all of them: %d topics, %d groups", len(out.Topics), len(out.Groups))
+	}
+	for _, tp := range out.Topics {
+		if len(tp) > 140 {
+			t.Errorf("a topic weighs %d bytes: %s", len(tp), tp)
+		}
+	}
+	if g := out.Groups[0]; g.Level == "" || len(g.Reads) == 0 {
+		t.Errorf("a group: %+v", g)
+	}
+}

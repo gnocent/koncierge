@@ -4,6 +4,7 @@
   import type { GroupClients } from '../../lib/api';
   import { NO_CLIENT_ID, clientsFigures, namesBeyond } from '../../lib/groupClients';
   import { timeOfDay } from '../../lib/format';
+  import { endedAt, onward, when } from '../../lib/groupSay';
   import { goneAfter } from '../../lib/rebalances';
   import { t, tn } from '../../lib/i18n';
   import CurveIcon from '../CurveIcon.svelte';
@@ -33,8 +34,8 @@
         {#if namesBeyond(f.goneNames, f.goneTotal)}<li class="muted">{tn('group.clients.more', namesBeyond(f.goneNames, f.goneTotal))}</li>{/if}
       </ul>
     {/if}
-    {#if f.newFrom}<p class="muted small" data-testid="group-clients-since">{t('group.clients.since', { since: timeOfDay(f.since), ready: timeOfDay(f.newFrom) })}</p>{/if}
-    {#if f.goneFrom}<p class="muted small" data-testid="group-clients-goneFrom">{f.started ? t('group.clients.goneFrom.started', { started: timeOfDay(f.started), at: timeOfDay(f.goneFrom) }) : t('group.clients.goneFrom', { at: timeOfDay(f.goneFrom) })}</p>{/if}
+    {#if f.newFrom}<p class="muted small" data-testid="group-clients-since">{t('group.clients.since', { since: when(f.since / 1000, now / 1000), ready: onward(f.newFrom / 1000, now / 1000) })}</p>{/if}
+    {#if f.goneFrom}<p class="muted small" data-testid="group-clients-goneFrom">{f.started ? t('group.clients.goneFrom.started', { started: endedAt(f.started / 1000, now / 1000), at: onward(f.goneFrom / 1000, now / 1000) }) : t('group.clients.goneFrom', { at: onward(f.goneFrom / 1000, now / 1000) })}</p>{/if}
   </section>
 {/if}
 

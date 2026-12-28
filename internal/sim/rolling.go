@@ -49,6 +49,6 @@ func (c *Cluster) SetBrokerConfig(id int32, key, value string) error {
 	if b == nil {
 		return fmt.Errorf("sim: unknown broker %d", id)
 	}
-	b.config[key] = value
+	b.set(key, value)
 	return nil
 }

@@ -42,11 +42,11 @@ test('the journal filters by level, kind and object', async ({ page }) => {
   // The choices of the filters are in the drawer of the line « Filtrer » (v34 E2.9); a choice pressed again is put back.
   await openFilters(page);
   await page.getByTestId('events-level-warn').click();
-  await expect(page).toHaveURL(/level=warn/);
+  await expect(page).toHaveURL(/sev=warn/);
   await expect(line('broker_left')).toHaveCount(1);
   await expect(line('isr_expanded')).toHaveCount(0);
   await page.getByTestId('events-level-warn').click();
-  await expect(page).not.toHaveURL(/level=warn/);
+  await expect(page).not.toHaveURL(/sev=warn/);
 
   await page.getByTestId('events-kind-brokers').click();
   await expect(line('broker_left')).toHaveCount(1);
@@ -87,16 +87,19 @@ test('the chronology of a partition follows its leader and its ISR', async ({ pa
   expect(states.length).toBeGreaterThan(1);
 
   await page.goto(`/c/demo/t/${topic}?tab=history&partition=${partition}&at=${after(s)}&win=1h`);
+  // The old address opens the Historique with the partition chosen: its life is a click away, in the column.
+  await page.getByTestId('topic-past-chrono').click();
   await expect(page.getByTestId('chrono')).toBeVisible();
   await expect(page.getByTestId('chrono-state')).toHaveCount(states.length);
   const leaders = new Set(states.map((v) => v.leader).filter((id) => id >= 0));
   for (const id of leaders) await expect(page.getByTestId(`chrono-broker-${id}`).locator('[data-role="leader"]').first()).toBeAttached();
 
-  // The partition is in the path, and another one is chosen in the grid.
-  await expect(page.locator('nav.crumbs')).toContainText(`partition ${partition}`);
+  // The partition is named on its chronology, and another one is chosen among the lines.
+  await expect(page.getByTestId('chrono-partition')).toHaveText(`Partition ${partition}`);
   await page.getByTestId('chrono-other').click();
-  await page.getByTestId('chrono-grid-1').click();
-  await expect(page).toHaveURL(/partition=1/);
+  await page.locator('[data-testid="topic-past-part"][aria-label="partition 1"]').click();
+  await expect(page).toHaveURL(/lu=partition(%3A|:)1(&|$)/);
+  await expect(page.getByTestId('topic-past-detail')).toContainText('partition 1');
 });
 
 test('a partition leads to its history, and a line of the journal too', async ({ page }) => {
@@ -104,7 +107,12 @@ test('a partition leads to its history, and a line of the journal too', async ({
   // the history link of a partition is in its detail (the partition chosen in the grid, in the address), the table being folded
   await page.goto(`/c/demo/t/orders?tab=partitions&partition=2&at=${after(s)}`);
   await page.getByTestId('partition-history-2').click();
-  await expect(page).toHaveURL(/tab=activity&view=history&partition=2/);
+  await expect(page).toHaveURL(/tab=activity&view=curves&partition=2/);
+  // Back from its curves, the partition stays chosen in the Historique, and its life is drawn from there.
+  await page.getByTestId('topic-past-curves-back').click();
+  await expect(page).toHaveURL(/lu=partition(%3A|:)2(&|$)/);
+  await page.getByTestId('topic-past-chrono').click();
+  await expect(page.getByTestId('chrono-partition')).toHaveText('Partition 2');
   await expect(page.getByTestId('chrono')).toBeVisible();
 
   const moved = await (await page.request.get(`/api/v1/clusters/demo/events?from=${s.lost - 1}&to=${s.lost}&types=leader_changed&limit=1`)).json();
@@ -113,8 +121,12 @@ test('a partition leads to its history, and a line of the journal too', async ({
   await eventsList(page);
   const line = page.locator('[data-testid="events-line"][data-type="leader_changed"]').first();
   await expect(line).toBeVisible();
-  await line.getByRole('link', { name: `${topic}/${partition}` }).click();
-  await expect(page).toHaveURL(new RegExp(`/c/demo/t/${topic}\\?.*tab=activity&view=history&partition=${partition}`));
+  await expect(line).toContainText(`${topic}/${partition}`);
+  // The line chosen is told in the column, which leads to the object.
+  await line.locator('td').first().click();
+  await page.getByTestId('event-sheet-see').click();
+  await expect(page).toHaveURL(new RegExp(`/c/demo/t/${topic}\\?.*lu=partition(%3A|:)${partition}(&|$)`));
+  await expect(page.getByTestId('topic-past-detail')).toContainText(`partition ${partition}`);
 });
 
 test('the reader sees the journal, and the tabs keep the date', async ({ page }) => {
@@ -143,21 +155,23 @@ test('a line of the journal that notified says the rule', async ({ page }) => {
 
   await page.goto('/c/offsets/events?win=1h');
   await eventsList(page);
-  await expect(page.getByTestId('events-notified-head')).toBeVisible();
+  await expect(page.locator('th[data-head="notified"]')).toHaveText('Notifié');
   const line = page.locator('[data-testid="events-line"][data-type="broker_left"]');
   await expect(line).toHaveCount(1);
   const mark = line.getByTestId('events-notified');
   await expect(mark.getByTestId('events-bell')).toBeVisible();
-  await expect(mark).toContainText('machine-perdue');
+  await expect(mark.getByTestId('events-notified-rule')).toHaveAttribute('title', 'machine-perdue');
   // A line that did not notify has no mark, and the whole of the batch is not "n of m".
   await expect(mark).not.toContainText('sur');
   await expect(page.getByTestId('events-notified-rule')).toHaveCount(1);
 
-  // A cluster without rule reads as before: no column.
+  // A cluster without rule: no line has a bell nor a rule.
   await page.goto('/c/demo/events?win=1h');
   await eventsList(page);
   await expect(page.getByTestId('events')).toBeVisible();
-  await expect(page.getByTestId('events-notified-head')).toHaveCount(0);
+  await expect(page.getByTestId('events-line').first()).toBeVisible();
+  await expect(page.getByTestId('events-notified-rule')).toHaveCount(0);
+  await expect(page.getByTestId('events-bell')).toHaveCount(0);
 });
 
 // The channels are not set on the test server (alerts.spec.ts waits for the banner that says so): their words come from an answer of the
@@ -185,18 +199,18 @@ test('the column says the channels in clear, in both languages', async ({ page }
   const mark = page.locator('[data-testid="events-line"][data-type="broker_left"]').getByTestId('events-notified');
   const rules = mark.getByTestId('events-notified-rule');
   await expect(rules).toHaveCount(2);
-  await expect(rules.nth(0)).toContainText('machine-perdue');
+  await expect(rules.nth(0)).toHaveAttribute('title', 'machine-perdue');
   await expect(rules.nth(0)).toContainText('webhook, équipe paiements');
-  await expect(rules.nth(1)).toContainText('courrier');
+  await expect(rules.nth(1)).toHaveAttribute('title', 'courrier');
   await expect(rules.nth(1)).toContainText('mail, équipe paiements (mail)');
   await expect(rules.nth(1)).toContainText('3 sur');
 
   await prefs(page).lang('en');
-  await expect(page.getByTestId('events-notified-head')).toHaveText('Notified');
+  await expect(page.locator('th[data-head="notified"]')).toHaveText('Notified');
   await expect(rules.nth(0)).toContainText('webhook, team paiements');
   await expect(rules.nth(1)).toContainText('3 of');
   await prefs(page).lang('fr');
-  await expect(page.getByTestId('events-notified-head')).toHaveText('Notifié');
+  await expect(page.locator('th[data-head="notified"]')).toHaveText('Notifié');
 });
 
 // The ACLs that appeared or went (v17): the server of the test has no ACL changed outside Koncierge (the simulator has none), so the lines
@@ -227,6 +241,12 @@ test('an ACL changed outside Koncierge stands out, one made by Koncierge links i
   await page.goto('/c/atelier/events?win=1h&kind=acl');
   await eventsList(page);
   const sentence = (n: number) => page.getByTestId('events-line').nth(n).getByTestId('events-sentence');
+  // The object of a line is reached from the column, once the line is chosen.
+  const see = async (n: number) => {
+    await page.getByTestId('events-line').nth(n).locator('td').first().click();
+    await expect(page.getByTestId('event-sheet-severity')).toBeVisible();
+    return page.getByTestId('event-sheet-see');
+  };
 
   // By Koncierge: who, and the link to the entry of the audit trail; not flagged.
   await expect(sentence(0)).toContainText('ACL ajoutée : User:appli-a Allow Read sur Topic prod.paiements.ordres-v2');
@@ -234,7 +254,7 @@ test('an ACL changed outside Koncierge stands out, one made by Koncierge links i
   await expect(sentence(0).getByTestId('events-audit')).toHaveText('audit de alice');
   await expect(sentence(0).getByTestId('events-audit')).toHaveAttribute('href', /\/c\/atelier\/journal\?.*entry=42/);
   await expect(sentence(0)).not.toHaveClass(/flag/);
-  await expect(page.getByTestId('events-line').nth(0).getByRole('link', { name: 'prod.paiements.ordres-v2' })).toHaveAttribute('href', /\/c\/atelier\/t\/prod\.paiements\.ordres-v2/);
+  await expect(await see(0)).toHaveAttribute('href', /\/c\/atelier\/t\/prod\.paiements\.ordres-v2/);
 
   // Outside: said, and what the eye lands on.
   await expect(sentence(1)).toContainText('ACL retirée : User:batch-nuit Allow Write sur Topic prod.logistique.colis-v1');
@@ -243,11 +263,13 @@ test('an ACL changed outside Koncierge stands out, one made by Koncierge links i
 
   // A prefix, a denial, a host; the object is the group.
   await expect(sentence(2)).toContainText('ACL ajoutée : User:ext Deny Describe sur Group billing (préfixe) depuis 10.0.0.7');
-  await expect(page.getByTestId('events-line').nth(2).getByRole('link', { name: 'billing' })).toHaveAttribute('href', /\/c\/atelier\/g\/billing/);
+  await expect(page.getByTestId('events-line').nth(2)).toContainText('billing');
+  await expect(await see(2)).toHaveAttribute('href', /\/c\/atelier\/g\/billing/);
 
   // An ACL of the cluster: the object is the principal, and leads to what it may do.
   await expect(sentence(3)).toContainText('ACL ajoutée : User:ops Allow Alter sur Cluster kafka-cluster');
-  await expect(page.getByTestId('events-line').nth(3).getByRole('link', { name: 'User:ops' })).toHaveAttribute('href', /\/c\/atelier\/security\?.*tab=principal.*principal=User%3Aops/);
+  await expect(page.getByTestId('events-line').nth(3)).toContainText('User:ops');
+  await expect(await see(3)).toHaveAttribute('href', /\/c\/atelier\/security\?.*tab=principal.*principal=User%3Aops/);
 
   // The event of a burst that was bound.
   await expect(sentence(4)).toContainText('et 200 autres ACL ajoutées');

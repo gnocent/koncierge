@@ -17,7 +17,8 @@ const overview = async (page: Page) => (await call(page, 'GET', '/settings')).js
 const team = async (page: Page) => (await (await call(page, 'GET', '/settings/sections/teams')).json()).value as { name: string; topics?: string[] }[];
 
 const open = async (page: Page, query = '') => {
-  await page.goto(`/settings${query}`);
+  // The teams open on their drawing: `edit` asks for the form.
+  await page.goto(`/settings${query}${query === '?section=teams' ? '&edit=1' : ''}`);
   await expect(page.getByRole('heading', { name: 'Réglages' })).toBeVisible();
 };
 
@@ -49,22 +50,24 @@ test('the sections come in the order of the maquette, and the bootstrap block cl
   const listed: { key: string; where: string }[] = (await overview(page)).sections;
   const wanted = ['clusters', 'teams', 'masking', 'alerts', 'auth.ldap', 'assistant', 'export'].filter((k) => listed.some((s) => s.key === k && s.where === 'database'));
   const keys = await page.getByTestId('settings-sections').locator('[data-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-section')));
-  expect(keys).toEqual(wanted);
+  // Two groups: the sections set, then those still at their default.
+  const present = (k: string) => (listed.find((s) => s.key === k) as { present?: boolean }).present;
+  expect(keys).toEqual([...wanted.filter(present), ...wanted.filter((k) => !present(k))]);
   // The last block of the navigation is the bootstrap, after the sections.
   const blocks = page.getByTestId('settings-sections').locator('.blocks > *');
   await expect(blocks.last()).toHaveAttribute('data-testid', 'settings-nav-bootstrap');
-  await expect(blocks.last()).toContainText('Amorçage (fichier YAML)');
+  await expect(blocks.last()).toContainText('Amorçage');
   await expect(blocks.last()).toContainText('lecture seule');
 
   await page.getByTestId('settings-nav-bootstrap').click();
   await expect(page).toHaveURL(/section=bootstrap/);
   const boot = page.getByTestId('settings-bootstrap');
-  await expect(boot).toContainText('Se change dans le fichier, puis redémarrage.');
+  await expect(boot).toContainText('ne se change pas ici');
   const file = (await (await call(page, 'GET', '/settings/bootstrap')).json()).path as string;
-  await expect(page.getByTestId('settings-boot-file')).toHaveText(file);
+  await expect(page.getByTestId('settings-boot-file')).toHaveAttribute('title', file);
   // A secret says "défini" or "absent", never its value: the password of the bootstrap is set here, and nowhere on the page.
   await expect(boot.locator('[data-boot="auth.bootstrap_password"] [data-secret]')).toHaveAttribute('data-secret', 'set');
-  await expect(boot.locator('[data-boot="auth.bootstrap_password"]')).toContainText('défini');
+  await expect(boot.locator('[data-boot="auth.bootstrap_password"]')).toContainText('encore là');
   const password = process.env.KONCIERGE_BOOTSTRAP_PASSWORD ?? '';
   expect(password).not.toBe('');
   expect(await boot.innerText()).not.toContain(password);
@@ -103,7 +106,7 @@ test('the form of the teams shows the teams of the server, in their order', asyn
 
 test('a field in error blocks "Voir le diff"; what only the server can tell is said in line, and nothing is saved', async ({ page }) => {
   await login(page, 'supa');
-  await open(page, '?section=teams');
+  await open(page, '?section=teams&edit=1');
   const before = (await overview(page)).saved;
   const n = (await team(page)).length;
   await page.getByTestId('settings-add:').click();
@@ -128,7 +131,7 @@ test('a field in error blocks "Voir le diff"; what only the server can tell is s
   await expect(page.getByTestId(`settings-rule:[${n}]`).getByTestId('settings-field-error')).toContainText('déjà');
   await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
   // Discarding gives the saved teams back.
-  await page.getByRole('button', { name: 'Annuler les modifications' }).click();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
   await expect(page.getByTestId(`settings-rule:[${n}]`)).toHaveCount(0);
   expect((await overview(page)).saved).toBe(before);
 });
@@ -155,7 +158,7 @@ test('a team changed in the form is seen in the diff, saved as the next version,
   await expect(diff).toContainText('^e2e-form-');
   expect((await overview(page)).saved).toBe(before);
   // Back to the form keeps the draft.
-  await page.getByRole('button', { name: 'Retour au formulaire' }).click();
+  await page.getByRole('button', { name: 'Revenir au formulaire' }).click();
   await expect(page.getByTestId(`settings-field:[${n}].name`)).toHaveValue('e2e-form');
   await page.getByTestId('settings-form-diff').click();
 
@@ -240,6 +243,8 @@ test('a diff shown for a version is never saved over another: the form read agai
   await expect(conflict).toContainText('supa');
   await expect(page.getByTestId('settings-valid')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Enregistrer la version/ })).toHaveCount(0);
+  // The tab gives the drawing back: the form is one click further, with the draft as it was left.
+  await page.getByTestId('settings-team-edit').click();
   await expect(page.getByTestId(`settings-field:[${n}].name`)).toHaveValue('e2e-stale');
   // Asking for the diff again is a request on the version of the draft: the server refuses it, nothing is written.
   await page.getByTestId('settings-form-diff').click();
@@ -264,7 +269,7 @@ test('an item added to a list stays when its identifier is typed then erased (te
   await expect(page.getByTestId(`settings-rule:[${n}]`)).toBeVisible();
   await expect(name).toHaveValue('');
   await expect(page.getByTestId('settings-form-errors')).toBeVisible();
-  await page.getByRole('button', { name: 'Annuler les modifications' }).click();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
 
   // The clusters: « + Ajouter » no longer adds an empty item to the editor, it opens the assistant « Ajouter un cluster » (nothing is drafted).
   await open(page, '?section=clusters');

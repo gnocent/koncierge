@@ -90,6 +90,30 @@ func (m marks) behind(offset, read, done int64) (lo, hi int64, open bool) {
 	return max(read-m[i].first, 0), max(done-m[i-1].last, 0), false
 }
 
+// age estimates how long, at the reading of a commit, the message at offset has
+// been in the log, its date interpolated between the two marks around it. Older
+// than all that is remembered, it is at least the age of the first mark. 0 says
+// that nothing is late, or that no mark dates it: a late message is at least 1.
+func (m marks) age(offset, read int64) int64 {
+	n := len(m)
+	if n == 0 || offset >= m[n-1].end {
+		return 0
+	}
+	i := sort.Search(n, func(k int) bool { return m[k].end > offset })
+	if i == 0 {
+		return max(read-m[0].first, 0)
+	}
+	prev, next := m[i-1], m[i]
+	return max(read-InterpolatedDate(prev.last, prev.end, next.first, next.end, offset), 1)
+}
+
+// InterpolatedDate is when the message at offset was written, between a point that says the log ended at prevEnd at
+// prevT and the next that says it ended at nextEnd at nextT (the same unit for the dates): the one estimate of the age of a
+// message, of the marks of a collection and of the series of the ends alike.
+func InterpolatedDate(prevT, prevEnd, nextT, nextEnd, offset int64) int64 {
+	return int64(float64(prevT) + float64(offset-prevEnd)*float64(nextT-prevT)/float64(nextEnd-prevEnd))
+}
+
 // encodeEnds writes what is remembered of the ends in differences, a few bytes
 // each: all of it is written again at each write (marksInterval).
 func encodeEnds(ends map[string]*topicMarks) []byte {
@@ -176,9 +200,11 @@ func decodeEnds(b []byte) (map[string]*topicMarks, error) {
 }
 
 // worstBehind bounds the delay of the partition the furthest behind: it is
-// beyond the highest low bound and within the highest high one.
+// beyond the highest low bound and within the highest high one. est is the
+// oldest of the estimated ages.
 type worstBehind struct {
 	lo, hi int64
+	est    int64
 	open   bool
 	known  bool
 }
@@ -188,6 +214,8 @@ func (w *worstBehind) add(lo, hi int64, open bool) {
 	w.lo, w.hi = max(w.lo, lo), max(w.hi, hi)
 	w.open = w.open || open
 }
+
+func (w *worstBehind) addAge(est int64) { w.est = max(w.est, est) }
 
 // brokerRetention gives how long a broker keeps messages when a topic says nothing,
 // in ms, as Kafka resolves its three keys: log.retention.ms, else the minutes, else
@@ -266,10 +294,7 @@ func retExtras(topo *source.Topology) map[string]retExtra {
 // is sized by its replicas, as they are read at their own pace.
 func (c *Cluster) feedTopology(t *source.Topology) {
 	at := t.At / 1000
-	sizes := make(map[string]int64, len(t.Topics))
-	for i := range t.ReplicaSizes {
-		sizes[t.ReplicaSizes[i].Topic] += t.ReplicaSizes[i].Size
-	}
+	sizes := diag.TopicSizes(t)
 	replicas, leaders := map[int32]int64{}, map[int32]int64{}
 	for i := range t.Topics {
 		for j := range t.Topics[i].Partitions {
@@ -283,14 +308,21 @@ func (c *Cluster) feedTopology(t *source.Topology) {
 	disks := make(map[int32]int64, len(t.Brokers))
 	fullest := map[int32]float64{} // the share of the fullest log dir, as the problem disk_full reads it
 	complete := true
+	seenBroker := map[int32]bool{}
 	for i := range t.LogDirs {
-		switch d := &t.LogDirs[i]; {
-		case d.Err != "": // no reading, not an empty disk
+		d := &t.LogDirs[i]
+		if d.Err != "" { // no reading, not an empty disk
 			complete = false
-		case d.Total >= 0:
-			disks[d.Broker] += d.Total - d.Usable
-			if d.Total > 0 && d.Usable >= 0 {
-				fullest[d.Broker] = max(fullest[d.Broker], 1-float64(d.Usable)/float64(d.Total))
+		}
+		if seenBroker[d.Broker] {
+			continue
+		}
+		seenBroker[d.Broker] = true
+		// A broker with a directory missing has no point: the sum of the others would read as data gone.
+		if used, _, whole := t.DiskBytes(d.Broker); whole {
+			disks[d.Broker] = used
+			if u, total, ok := diag.FullestLogDir(t, d.Broker); ok {
+				fullest[d.Broker] = float64(u) / float64(total)
 			}
 		}
 	}
@@ -304,10 +336,10 @@ func (c *Cluster) feedTopology(t *source.Topology) {
 	c.forgetPartitions(t)
 	if complete { // a size short of a broker would read as messages gone
 		for _, topic := range slices.Sorted(maps.Keys(sizes)) {
-			if slices.Contains(t.SizeGaps, topic) { // a replica of a failed log directory of which no size is known
+			if sizes[topic].State == diag.SizeMissing { // a replica with no size: a point would read as messages gone
 				continue
 			}
-			c.aggTopicBytes.Add(topic, at, sizes[topic])
+			c.aggTopicBytes.Add(topic, at, sizes[topic].Bytes)
 		}
 	}
 	outOfISR := diag.OutOfISRBy(t)
@@ -369,16 +401,26 @@ func (c *Cluster) forgetPartitions(t *source.Topology) {
 }
 
 // Bracket bounds the date of a message, Unix ms: it was produced no earlier
-// than Since and no later than Until. Open says that nothing remembered is
-// older than the message, so Since is unknown and Until is all there is.
+// than Since and no later than Until, and At estimates when. Open says that
+// nothing remembered is older than the message, so Since is unknown and Until is
+// all there is.
 type Bracket struct {
 	Since int64
 	Until int64
+	At    int64
 	Open  bool
 }
 
+// sharePosition is the offset a share group stands at on a partition, its lag counted back from the
+// end: not ok when the lag is not read or the end is not known. An estimate, as acknowledgements come
+// out of order.
+func sharePosition(s *source.OffsetsSample, topic string, p int32, sp source.SharePartition) (int64, bool) {
+	end, ok := s.End[topic][p]
+	return end - sp.Lag, ok && sp.Unreadable == ""
+}
+
 // CommitDates dates the message each partition of the topic is about to hand to
-// the group, the one at its committed offset, as the last reading saw it: the
+// the group, the one at its committed offset (for a share group, see sharePosition), as the last reading saw it: the
 // same bracket as the delay of the group, as a date and not an age. A partition
 // the group does not commit, or whose end is not remembered, is not listed.
 // A group that has caught up is at the date of the reading.
@@ -394,15 +436,24 @@ func (c *Cluster) CommitDates(group, topic string) map[int32]Bracket {
 	if tm == nil {
 		return nil
 	}
+	positions := s.Commits[group][topic]
+	if sl, ok := s.Share[group]; ok {
+		positions = map[int32]int64{}
+		for p, sp := range sl.Topics[topic] {
+			if pos, ok := sharePosition(s, topic, p, sp); ok {
+				positions[p] = pos
+			}
+		}
+	}
 	out := map[int32]Bracket{}
-	for p, offset := range s.Commits[group][topic] {
+	for p, offset := range positions {
 		m := tm.parts[p]
 		if len(m) == 0 {
 			continue
 		}
 		lo, hi, open := m.behind(offset, read, done)
 		until := read - lo
-		out[p] = Bracket{Since: min(done-hi, until), Until: until, Open: open}
+		out[p] = Bracket{Since: min(done-hi, until), Until: until, At: read - m.age(offset, read), Open: open}
 	}
 	return out
 }
@@ -443,5 +494,5 @@ func (m marks) startBracket(offset, read, done int64) (Bracket, bool) {
 	}
 	lo, hi, open := m.behind(offset, read, done)
 	until := read - lo
-	return Bracket{Since: min(done-hi, until), Until: until, Open: open}, true
+	return Bracket{Since: min(done-hi, until), Until: until, At: read - m.age(offset, read), Open: open}, true
 }

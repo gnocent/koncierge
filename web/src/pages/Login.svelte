@@ -110,8 +110,14 @@
     gap: var(--s3);
     font-size: var(--t6);
     font-weight: 700;
+    line-height: 1.1;
     letter-spacing: -0.02em;
     color: var(--text);
+  }
+  /* The mark follows the name: a little taller than its capital, at every width. */
+  .brand :global(.mark) {
+    width: 1.12em;
+    height: 1.12em;
   }
   .login {
     max-width: 360px;

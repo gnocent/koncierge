@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"encoding/json"
 	"math"
 	"net/netip"
 	"sort"
@@ -70,6 +71,11 @@ type ConcentrationPart struct {
 	Lag        int64   `json:"lag"`      // messages
 	Produced   float64 `json:"produced"` // messages per second
 	Read       float64 `json:"read"`     // messages per second
+	// Behind is the estimated age (ms) of the oldest message not read, nil when it is not dated.
+	Behind *int64 `json:"behind,omitempty"`
+	// NoProduced and NoRead say that the speed was not measured: a value of an axis with no part measured leaves it out.
+	// Both false live, where the speeds are always served.
+	NoProduced, NoRead bool `json:"-"`
 }
 
 // ConcentrationValue is one value of an axis.
@@ -81,6 +87,73 @@ type ConcentrationValue struct {
 	Read       float64 `json:"read"`
 	Load       float64 `json:"load"`  // its share of the load
 	Share      float64 `json:"share"` // its share of the lag (mode lag) or of the rate read (mode read)
+	// Late and Beyond count the partitions whose oldest message not read has waited DelayWarn and DelayBad or more, Behind is the
+	// worst age (ms). A partition without an age counts in neither; all three are nil when none of the value has one.
+	Late   *int   `json:"late,omitempty"`
+	Beyond *int   `json:"beyond,omitempty"`
+	Behind *int64 `json:"behind,omitempty"`
+	// producedSeen and readSeen say that a part gave the speed; unmeasured parts alone leave the field out.
+	producedSeen, readSeen bool
+}
+
+// MarshalJSON leaves out produced and read when no partition of the value has them measured.
+func (v ConcentrationValue) MarshalJSON() ([]byte, error) {
+	out := struct {
+		Key        string   `json:"key"`
+		Partitions int      `json:"partitions"`
+		Lag        int64    `json:"lag"`
+		Produced   *float64 `json:"produced,omitempty"`
+		Read       *float64 `json:"read,omitempty"`
+		Load       float64  `json:"load"`
+		Share      float64  `json:"share"`
+		Late       *int     `json:"late,omitempty"`
+		Beyond     *int     `json:"beyond,omitempty"`
+		Behind     *int64   `json:"behind,omitempty"`
+	}{Key: v.Key, Partitions: v.Partitions, Lag: v.Lag, Load: v.Load, Share: v.Share, Late: v.Late, Beyond: v.Beyond, Behind: v.Behind}
+	if v.producedSeen {
+		out.Produced = &v.Produced
+	}
+	if v.readSeen {
+		out.Read = &v.Read
+	}
+	return json.Marshal(out)
+}
+
+// addAge counts the age (ms) of one partition of the value.
+func (v *ConcentrationValue) addAge(behind int64) {
+	if v.Behind == nil {
+		v.Late, v.Beyond, v.Behind = new(int), new(int), new(int64)
+	}
+	if behind >= DelayWarn*1000 {
+		*v.Late++
+	}
+	if behind >= DelayBad*1000 {
+		*v.Beyond++
+	}
+	*v.Behind = max(*v.Behind, behind)
+}
+
+// CrossRack counts, over the Known partitions whose rack of the member and rack of the leader are both known, those where they differ.
+type CrossRack struct {
+	Count int `json:"count"`
+	Known int `json:"known"`
+}
+
+func crossRack(parts []ConcentrationPart) *CrossRack {
+	var x CrossRack
+	for _, p := range parts {
+		if p.ClientRack == "" || p.BrokerRack == "" {
+			continue
+		}
+		x.Known++
+		if p.ClientRack != p.BrokerRack {
+			x.Count++
+		}
+	}
+	if x.Known == 0 {
+		return nil
+	}
+	return &x
 }
 
 // ConcentrationAxis is the shares of the values of one axis.
@@ -103,6 +176,7 @@ type Concentration struct {
 	ConclusionAxis  string              `json:"conclusion_axis,omitempty"`
 	ConclusionValue string              `json:"conclusion_value,omitempty"`
 	DefaultAxis     string              `json:"default_axis"`
+	CrossRack       *CrossRack          `json:"cross_rack,omitempty"` // nil when no partition has both racks known
 	// Sentence is the lead sentence of the radiography (see Say), set by Concentrate; nil when there is nothing to say.
 	Sentence *Sentence `json:"sentence,omitempty"`
 }
@@ -180,6 +254,7 @@ func concentrate(parts []ConcentrationPart, producedKnown bool) Concentration {
 		res.Base = ConcBaseProduced
 	}
 	n := float64(len(parts))
+	res.CrossRack = crossRack(parts)
 	for _, axis := range ConcentrationAxes {
 		idx := map[string]int{}
 		var vals []ConcentrationValue
@@ -196,6 +271,11 @@ func concentrate(parts []ConcentrationPart, producedKnown bool) Concentration {
 			v.Lag += p.Lag
 			v.Produced += p.Produced
 			v.Read += p.Read
+			v.producedSeen = v.producedSeen || !p.NoProduced
+			v.readSeen = v.readSeen || !p.NoRead
+			if p.Behind != nil {
+				v.addAge(*p.Behind)
+			}
 		}
 		a := ConcentrationAxis{Axis: axis, Common: len(vals) == 1}
 		for i := range vals {

@@ -15,11 +15,15 @@ import (
 // "share" for a share group, which has no commit to read a speed from, "error" when the series could not be read: the crossing is answered
 // all the same, without a trend).
 type trendWindow struct {
-	From   int64  `json:"from,omitempty"`
-	To     int64  `json:"to,omitempty"`
-	Read   int    `json:"read,omitempty"`
-	Of     int    `json:"of,omitempty"`
-	Absent string `json:"absent,omitempty"`
+	// Rising, Stable and Falling count the partitions read, by the trend each carries, so that a screen never counts them itself.
+	Rising  int    `json:"rising,omitempty"`
+	Stable  int    `json:"stable,omitempty"`
+	Falling int    `json:"falling,omitempty"`
+	From    int64  `json:"from,omitempty"`
+	To      int64  `json:"to,omitempty"`
+	Read    int    `json:"read,omitempty"`
+	Of      int    `json:"of,omitempty"`
+	Absent  string `json:"absent,omitempty"`
 }
 
 // crossingTrend gives each partition of a crossing its trend and its net speed, on the speeds averaged over the period [from, to] of the
@@ -64,7 +68,18 @@ func (h *handlers) crossingTrend(w http.ResponseWriter, r *http.Request, c *Clus
 		rd, pr, prOK := commonRates(ends[endKeys[k]], commits[commitKeys[k]], first, end)
 		po.Trend, po.NetRate = diag.PartitionTrend(*po.Lag, rd, pr, prOK, !prOK, stopped)
 	}
-	return &trendWindow{From: fromMs, To: toMs, Read: len(ids), Of: len(tp.Partitions)}, true
+	win = &trendWindow{From: fromMs, To: toMs, Read: len(ids), Of: len(tp.Partitions)}
+	for i := range positions {
+		switch positions[i].Trend {
+		case diag.TrendRising:
+			win.Rising++
+		case diag.TrendStable:
+			win.Stable++
+		case diag.TrendFalling:
+			win.Falling++
+		}
+	}
+	return win, true
 }
 
 // trendMaxSpan caps the period a trend is read over: the longest period of the screen (15 days). A longer one is cut to it, at its end.

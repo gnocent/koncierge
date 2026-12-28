@@ -1,10 +1,6 @@
-<script lang="ts" module>
-  let seq = 0;
-</script>
-
 <script lang="ts">
-  // The form `treemap`: the families of topics as frames, the topics as tiles whose surface is the measure and whose hue is the growth
-  // over the window of the block (the layout comes from lib/dashboardTreemap.ts). Drawn in SVG at the size measured for the body.
+  // The form `treemap`: the families of topics as frames, the topics as pale tiles whose surface is the measure, each saying its name, its
+  // value and its growth over the window of the block (the layout comes from lib/dashboardTreemap.ts).
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
   import { value as figure } from '../../lib/chart';
   import { chartUnit, VALUE_UNITS } from '../../lib/dashboardChart';
@@ -12,23 +8,23 @@
   import { objectPath } from '../../lib/dashboardPage';
   import { layoutTreemap, type TreemapHue, type TreemapTile } from '../../lib/dashboardTreemap';
   import { fitMiddle } from '../../lib/fitText';
+  import { inkOf, paintOf } from '../../lib/dashboardInk';
   import { locale } from '../../lib/format';
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
 
-  const uid = `tm${++seq}`;
   let w = $state(0);
   let h = $state(0);
   let box = $state<HTMLElement>();
-  let mono = $state("ui-monospace, monospace");
+  let face = $state("sans-serif");
   $effect(() => {
-    if (box) mono = getComputedStyle(box).getPropertyValue('--mono').trim() || mono;
+    if (box) face = getComputedStyle(box).getPropertyValue('--font').trim() || face;
   });
-  const NAME_PX = 12; // the smallest size of the charter
+  const NAME_PX = 13;
   const SMALL_PX = 12;
-  const nameFont = $derived(`${NAME_PX}px ${mono}`);
-  const smallFont = $derived(`${SMALL_PX}px ${mono}`);
+  const nameFont = $derived(`600 ${NAME_PX}px ${face}`);
+  const smallFont = $derived(`${SMALL_PX}px ${face}`);
 
   const layout = $derived(w > 0 && h > 0 ? layoutTreemap(data, w, h, block.w) : undefined);
   const cluster = $derived(block.clusters[0] ?? '');
@@ -42,9 +38,7 @@
     return n === 0 ? '0 %' : `${g < 0 ? '−' : '+'} ${n} %`;
   };
 
-  const BASE: Record<string, string> = { '0': 'var(--series-1)', '1': 'var(--accent-2)', '2': 'var(--warn)', '3': 'var(--bad)', unknown: 'var(--muted)' };
-  const HUES: TreemapHue[] = [0, 1, 2, 3, 'unknown'];
-  const fill = (hue: TreemapHue) => `url(#${uid}-g${hue})`;
+  const paint = $derived(paintOf(inkOf(block.measure)));
 
   const nameOf = (tile: TreemapTile) => (tile.kind === 'topic' ? tile.name : tile.kind === 'family' ? `${tile.name}.*` : t('dashboard.treemap.others', { n: tile.count }));
   function growthText(tile: TreemapTile): string {
@@ -55,56 +49,63 @@
     const head = `${nameOf(tile)} · ${t('dashboard.treemap.topics', { n: tile.count })}`;
     return `${head} · ${exact(tile.value)} · ${growthText(tile)}`;
   }
-  // What a tile writes: the name (cut in the middle), under it the value and the growth when they fit, the value alone otherwise.
-  function lines(tile: TreemapTile): { name?: string; sub?: string; subY: number } {
-    const avail = tile.w - 10;
-    if (tile.label === 'none' || avail <= 0) return { subY: 0 };
-    const fits = (s: string, font: string) => fitMiddle(s, avail, font) === s;
-    const val = brief(tile.value);
-    const full = tile.growth == null ? val : `${val} · ${percent(tile.growth)}`;
-    if (tile.label === 'both') {
-      const sub = fits(full, smallFont) ? full : fits(val, smallFont) ? val : undefined;
-      return { name: fitMiddle(nameOf(tile) + (tile.kind === 'family' ? ` · ${t('dashboard.treemap.topics', { n: tile.count })}` : ''), avail, nameFont), sub, subY: 28 };
-    }
-    return { sub: fits(val, smallFont) ? val : undefined, subY: Math.min(tile.h - 4, 13) };
-  }
-  // The width of a text in a font, by the canvas (the same measure as fitMiddle).
-  let ctx: CanvasRenderingContext2D | null | undefined;
-  function width(text: string, font: string): number {
-    ctx ??= typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-    if (!ctx) return text.length * 7;
-    ctx.font = font;
-    return ctx.measureText(text).width;
-  }
-  type Swatch = { hue: TreemapHue; label: string; x: number; labelled: boolean };
-  // The legend: the first variant whose text fits whole to the left of the swatches (long text and labelled swatches, short text and
-  // labelled swatches, short text and bare swatches); the short text cut in the middle is the last resort.
-  const legend = $derived.by(() => {
-    if (!layout) return { text: '', full: '', swatches: [] as Swatch[] };
-    const labels: [TreemapHue, string][] = [[0, t('dashboard.treemap.stable')], [1, '+ 4 %'], [2, '+ 15 %'], [3, '+ 100 %']];
-    const longText = `${t('dashboard.treemap.surface', { measure })} · ${t('dashboard.treemap.hue', { window: win })}`;
-    const shortText = t('dashboard.treemap.short', { measure, window: win });
-    const mention = layout.unmeasured > 0 ? ` · ${t('dashboard.treemap.unmeasured', { n: layout.unmeasured })}` : '';
-    const swatchesOf = (labelled: boolean) => {
-      let x = w - 4;
-      const out: Swatch[] = [];
-      for (const [hue, label] of [...labels].reverse()) {
-        x -= labelled ? 14 + Math.ceil(width(label, smallFont)) : 10;
-        out.unshift({ hue, label, x, labelled });
-        x -= labelled ? 8 : 4;
-      }
-      return { out, avail: x + (labelled ? 8 : 4) - 12 - 4 };
+  const arrow = (g: number) => `${g >= 0.005 ? '↗' : g <= -0.005 ? '↘' : '→'} ${percent(Math.abs(g)).replace(/^[+−] /, '')}`;
+  const grew = (g: number) => t('dashboard.treemap.grew', { growth: arrow(g), window: win });
+  // A name on `most` lines, broken after a dot, a dash or an underscore; what does not fit ends in « … ».
+  function broken(name: string, avail: number, most: number): string[] {
+    const fits = (x: string) => fitMiddle(x, avail, nameFont) === x;
+    const ended = (x: string) => {
+      let head = x;
+      while (head.length > 1 && !fits(`${head}…`)) head = head.slice(0, -1);
+      return `${head}…`;
     };
-    const variants: [string, boolean][] = [[longText, true], [shortText, true], [shortText, false]];
-    for (const [text, labelled] of variants) {
-      const { out, avail } = swatchesOf(labelled);
-      if (width(text + mention, smallFont) <= avail) return { text: text + mention, full: text + mention, swatches: out };
-      if (width(text, smallFont) <= avail) return { text, full: text + mention, swatches: out };
+    const parts: string[] = name.match(/[^.\-_ ]*[.\-_ ]?/g)?.filter(Boolean) ?? [name];
+    // The « * » of a family says nothing alone on its line.
+    if (parts.length > 1 && parts[parts.length - 1].length < 2) parts.splice(-2, 2, parts.slice(-2).join(''));
+    const out: string[] = [];
+    let k = 0;
+    while (k < parts.length && out.length < most) {
+      let line = parts[k++];
+      while (k < parts.length && fits(line + parts[k])) line += parts[k++];
+      const last = out.length === most - 1 && k < parts.length;
+      out.push(last || !fits(line) ? ended(last ? line + parts.slice(k).join('') : line) : line);
     }
-    const { out, avail } = swatchesOf(false);
-    return { text: fitMiddle(shortText, avail, smallFont), full: shortText + mention, swatches: out };
+    return out;
+  }
+  // What a tile writes: the name first; the value then the growth only under a name.
+  function lines(tile: TreemapTile): { name: string[]; value?: string; growth?: string } {
+    const avail = tile.w - 12;
+    const fits = (s: string) => fitMiddle(s, avail, smallFont) === s;
+    const most = Math.min(3, Math.floor((tile.h - 6) / 15));
+    const named = tile.w >= 48 && tile.h >= 30;
+    if (!named) return { name: [] };
+    const name = broken(nameOf(tile), avail, most);
+    const left = tile.h - 6 - 15 * name.length;
+    const val = brief(tile.value);
+    const value = left >= 15 && fits(val) ? val : undefined;
+    const growth = value && left >= 31 && tile.growth != null ? [grew(tile.growth), arrow(tile.growth)].find(fits) : undefined;
+    return { name, value, growth };
+  }
+  // The edge of a tile says a strong growth: amber from 15 % over the window, red from 100 %.
+  const edgeOf = (tile: TreemapTile) => (tile.hue === 3 ? 'var(--bad)' : tile.hue === 2 ? 'var(--warn)' : undefined);
+  // The tiles that have no name are counted, with what they hold together and what the server folded.
+  const unnamed = $derived.by(() => {
+    const list = (layout?.tiles ?? []).filter((x) => x.kind === 'others' || !lines(x).name.length);
+    const n = list.reduce((a, x) => a + x.count, 0);
+    return n ? tn('dashboard.treemap.unnamed', n, { value: brief(list.reduce((a, x) => a + x.value, 0)) }) : '';
   });
-  const hatched = (tile: TreemapTile) => tile.hue === 'unknown' || tile.kind === 'others';
+  const legend = $derived.by(() => {
+    if (!layout) return { text: '', full: '' };
+    const mention = layout.unmeasured > 0 ? t('dashboard.treemap.unmeasured', { n: layout.unmeasured }) : '';
+    const edges = t('dashboard.treemap.edges', { window: win });
+    const said = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+    const full = said(unnamed, edges, t('dashboard.treemap.surface', { measure }), t('dashboard.treemap.hue', { window: win }), mention);
+    // Whole sentences only, the most telling ones that hold; all of them are in the bubble.
+    const short = t('dashboard.treemap.short', { measure, window: win });
+    const shorter = [said(unnamed, edges, short, mention), said(unnamed, edges, mention), said(unnamed, short, mention), said(unnamed, mention)].filter(Boolean);
+    const room = w - 8;
+    return { full, text: [full, ...shorter].find((x) => fitMiddle(x, room, smallFont) === x) ?? fitMiddle(short, room, smallFont) };
+  });
 </script>
 
 <div class="fill" bind:this={box} bind:clientWidth={w} bind:clientHeight={h} data-testid="dashboard-treemap" data-block-form={block.form}>
@@ -112,33 +113,17 @@
     <p class="muted" data-testid="dashboard-empty-series">{t('dashboard.treemap.empty')}</p>
   {:else if layout}
     <svg width={w} height={h} viewBox="0 0 {w} {h}" role="group" aria-label={t('dashboard.treemap.surface', { measure })}>
-      <defs>
-        {#each HUES as hue}
-          <linearGradient id="{uid}-g{hue}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" style:stop-color="color-mix(in srgb, {BASE[String(hue)]} 82%, white)" />
-            <stop offset="1" style:stop-color={BASE[String(hue)]} />
-          </linearGradient>
-        {/each}
-        <linearGradient id="{uid}-frame" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" style="stop-color: var(--surface)" />
-          <stop offset="1" style="stop-color: color-mix(in srgb, var(--muted) 12%, var(--surface))" />
-        </linearGradient>
-        <pattern id="{uid}-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <line x1="0" y1="0" x2="0" y2="7" stroke="white" stroke-opacity="0.38" stroke-width="2.5" />
-        </pattern>
-      </defs>
       {#each layout.frames as f}
-        <rect class="frame" x={f.x} y={f.y} width={f.w} height={f.h} rx="3" fill="url(#{uid}-frame)" />
-        {#if f.titled}<text class="ftitle" x={f.x + 5} y={f.y + 12} font-size={SMALL_PX} font-family={mono}>{fitMiddle(f.name, f.w - 10, smallFont)}</text>{/if}
+        <rect class="frame" x={f.x + 0.5} y={f.y + 0.5} width={Math.max(0, f.w - 1)} height={Math.max(0, f.h - 1)} rx="5" />
+        {#if f.titled}<text class="ftitle" x={f.x + 6} y={f.y + 13} font-size={SMALL_PX}>{fitMiddle(f.name, f.w - 12, smallFont)}</text>{/if}
       {/each}
       {#each layout.tiles as tile}
         {@const l = lines(tile)}
         {#snippet body()}
-          <rect data-testid="treemap-tile" data-kind={tile.kind} data-hue={tile.hue} x={tile.x + 1} y={tile.y + 1} width={Math.max(0, tile.w - 2)} height={Math.max(0, tile.h - 2)} rx="2" fill={fill(tile.hue)} />
-          {#if hatched(tile)}<rect x={tile.x + 1} y={tile.y + 1} width={Math.max(0, tile.w - 2)} height={Math.max(0, tile.h - 2)} rx="2" fill="url(#{uid}-hatch)" pointer-events="none" />{/if}
-          <line class="rim" x1={tile.x + 3} y1={tile.y + 1.5} x2={tile.x + tile.w - 3} y2={tile.y + 1.5} />
-          {#if l.name}<text class="tname" x={tile.x + 5} y={tile.y + 14} font-size={NAME_PX} font-family={mono}>{l.name}</text>{/if}
-          {#if l.sub}<text class="tval" x={tile.x + 5} y={tile.y + l.subY + (l.name ? 0 : 0)} font-size={SMALL_PX} font-family={mono}>{l.sub}</text>{/if}
+          <rect class="tile" class:others={tile.kind === 'others'} data-testid="treemap-tile" data-kind={tile.kind} data-hue={tile.hue} x={tile.x + 1.5} y={tile.y + 1.5} width={Math.max(0, tile.w - 3)} height={Math.max(0, tile.h - 3)} rx="4" fill={paint.chip} style:stroke={edgeOf(tile) ?? paint.line} class:edged={!!edgeOf(tile)} />
+          {#each l.name as line, i}<text class="tname" x={tile.x + 7} y={tile.y + 15 + 15 * i} font-size={NAME_PX}>{line}</text>{/each}
+          {#if l.value}<text class="tval" x={tile.x + 7} y={tile.y + 15 + 15 * l.name.length} font-size={SMALL_PX}>{l.value}</text>{/if}
+          {#if l.growth}<text class="tval" class:high={(tile.growth ?? 0) >= 0.15} x={tile.x + 7} y={tile.y + 31 + 15 * l.name.length} font-size={SMALL_PX}>{l.growth}</text>{/if}
           <title>{tip(tile)}</title>
         {/snippet}
         {#if tile.kind === 'topic' && cluster}
@@ -149,11 +134,7 @@
       {/each}
       <g data-testid="treemap-legend">
         <title>{legend.full}</title>
-        <text class="leg" x="4" y={layout.legendY + 15} font-size={SMALL_PX} font-family={mono}>{legend.text}</text>
-        {#each legend.swatches as s}
-          <rect x={s.x} y={layout.legendY + 5} width="10" height="10" rx="2" fill={fill(s.hue)}>{#if !s.labelled}<title>{s.label}</title>{/if}</rect>
-          {#if s.labelled}<text class="leg" x={s.x + 14} y={layout.legendY + 14} font-size={SMALL_PX} font-family={mono}>{s.label}</text>{/if}
-        {/each}
+        <text class="leg" x="4" y={layout.legendY + 15} font-size={SMALL_PX}>{legend.text}</text>
       </g>
     </svg>
   {/if}
@@ -170,36 +151,43 @@
     display: block;
   }
   .frame {
+    fill: none;
     stroke: var(--border);
   }
   .ftitle,
   .leg {
     fill: var(--muted);
   }
+  .tile {
+    stroke-opacity: 0.55;
+    stroke-width: 1;
+  }
+  .edged {
+    stroke-opacity: 1;
+    stroke-width: 2;
+  }
+  .others {
+    stroke-dasharray: 4 3;
+  }
   .tname,
   .tval {
-    fill: white;
-    paint-order: stroke;
-    stroke: rgb(0 0 0 / 0.45);
-    stroke-width: 2.5px;
-    stroke-linejoin: round;
+    fill: var(--text);
     pointer-events: none;
   }
   .tname {
     font-weight: 600;
   }
-  .rim {
-    stroke: white;
-    stroke-opacity: 0.55;
-    stroke-width: 1;
-    pointer-events: none;
+  .high {
+    fill: var(--warn-ink);
+    font-weight: 600;
   }
   a:focus-visible {
     outline: none;
   }
-  a:focus-visible rect[data-testid='treemap-tile'] {
-    stroke: var(--text);
-    stroke-width: 2;
+  a:focus-visible .tile {
+    stroke: var(--accent);
+    stroke-opacity: 1;
+    stroke-width: 2.5;
   }
   a {
     cursor: pointer;

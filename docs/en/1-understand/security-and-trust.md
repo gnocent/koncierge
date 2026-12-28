@@ -62,7 +62,7 @@ on a processor alone ([trial](../4-use/assistant-local-model.md)). It sends topo
 contents, never passwords. It runs no action on a cluster: it prepares a plan that you confirm yourself. It writes only
 your [personal dashboard](../4-use/dashboard.md), each write of which can be undone, and the comment it adds to a
 confirmed alert. See [assistant](../4-use/assistant.md). Dictation sends the sound to your transcription server only
-([dictation](../4-use/voice-dictation.md)).
+([dictation](../4-use/voice-dictation.md)). The optional [voice of the server](../4-use/read-aloud.md) receives the sentences to read, one by one; Koncierge keeps the last sounds in memory, never the text.
 
 ## How it is verified
 

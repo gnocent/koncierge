@@ -2,14 +2,17 @@
   // The body of a block of the form thread at its default size: the production above the axis, the reading under it, the lag as a lens on the axis
   // (the layout is dashboardThread.ts), and on the left the figures. Ribbons are gradients with a line on the crest, never a flat fill.
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
+  import { minutesAt } from '../../lib/localDate';
   import { compactNumber } from '../../lib/dashboardFit';
   import { objectPath } from '../../lib/dashboardPage';
-  import { bandRect, columnAt, layoutThread, legendPlan, legendShort, readingAt } from '../../lib/dashboardThread';
-  import { locale, timeOfDay } from '../../lib/format';
-  import { hideTip, showTip } from '../../lib/tip';
+  import { bandRect, layoutThread, legendPlan, legendShort, readingAt } from '../../lib/dashboardThread';
+  import { locale, sinceSaid } from '../../lib/format';
+  import { fewest, reading, span, type ReadLine, type Reading } from '../../lib/readout';
+  import { onHide } from './onHide';
   import { fitEnd, fitMiddle } from '../../lib/fitText';
   import { t, tn } from '../../lib/i18n';
   import { rateWords } from '../../lib/flow';
+  import { inBytes } from '../../lib/volume';
   import { prefs } from '../../lib/prefs.svelte';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
@@ -17,15 +20,14 @@
   const uid = `th${Math.random().toString(36).slice(2, 8)}`;
   let w = $state(0);
   let h = $state(0);
-  let mono = $state('monospace');
+  let face = $state('sans-serif');
   let sans = $state('sans-serif');
   $effect(() => {
     sans = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'sans-serif';
-    mono = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'monospace';
+    face = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'sans-serif';
   });
 
-  const off = $derived(prefs.zone === 'utc' ? 0 : -new Date().getTimezoneOffset());
-  const model = $derived(data.thread ? layoutThread(data.thread, w, h, block.w, block.h, off) : undefined);
+  const model = $derived(data.thread ? layoutThread(data.thread, w, h, block.w, block.h, minutesAt) : undefined);
   const rate = (v: number | null) => (v === null ? '–' : rateWords(v));
   const lagText = (v: number | null) => (v === null ? '–' : t('dashboard.thread.msg', { n: compactNumber(v, locale()) }));
   // The lag as the left column says it: unknown when the server could not read it.
@@ -37,32 +39,28 @@
   const partialNote = $derived(!!model && (model.partial || model.bands.some((b) => b.partial)));
   const peak = $derived(model?.bands[0]?.lagPeak ?? null);
   const peakAt = $derived(model?.bands[0]?.lagPeakAt ?? null);
-  const peakText = $derived(peak === null ? '' : peakAt === null ? t('dashboard.thread.lagOf', { v: lagText(peak) }) : t('dashboard.thread.lagAt', { v: lagText(peak), time: timeOfDay(peakAt * 1000) }));
-  const TOPY = 16;
+  const peakText = $derived(peak === null ? '' : peakAt === null ? t('dashboard.thread.lagOf', { v: lagText(peak) }) : t('dashboard.thread.lagAt', { v: lagText(peak), when: sinceSaid(peakAt * 1000, Date.now(), (day, time) => t('dashboard.thread.dated', { day, time })) }));
+  const TOPY = 13;
   // What the pointer reads: the column under it (a cursor line), its time, the production and, per reader, the reading and the lag.
   const cluster = $derived(block.clusters[0] ?? '');
   const subject = $derived(block.selection.names?.[0] ?? '');
   const subjectPath = $derived(objectPath(cluster, block.object, subject));
   const readerPath = (name: string) => objectPath(cluster, 'group', model && model.topics > 0 ? subject : name);
   let col = $state<number | null>(null);
-  const tipText = (c: number) => {
+  function readAt(c: number): Reading | null {
     const r = model ? readingAt(model, c) : null;
-    if (!r) return '';
-    const lines = [timeOfDay(r.at * 1000), `${t('dashboard.thread.produced')} ${rate(r.produced)}`];
-    for (const x of r.readers) lines.push(`${x.name} · ${t('dashboard.thread.read')} ${rate(x.read)} · ${t('dashboard.thread.lag')} ${lagText(x.lag)}`);
-    return lines.join('\n');
-  };
-  function move(e: PointerEvent) {
-    if (!model) return;
-    const el = e.currentTarget as SVGElement;
-    const c = columnAt(e.clientX - el.getBoundingClientRect().left - model.plot.x, model.plot.w, model.win.cols);
-    col = c;
-    if (c === null) hideTip(el);
-    else showTip(el, tipText(c));
-  }
-  function leave(e: Event) {
-    col = null;
-    hideTip(e.currentTarget as Element);
+    col = r ? c : null;
+    if (!model || !r) return null;
+    const many = r.readers.length > 1;
+    // A group of several topics has no mean size for what they produce: the bytes of "produced" are for a topic, or a group of one.
+    const prodMean = block.object === 'topic' || model.topics === 1 ? data.thread?.mean_size : undefined;
+    const lines: ReadLine[] = [{ key: 'produced', colour: 'var(--series-1)', name: t('dashboard.thread.produced'), value: r.produced === null ? null : rateWords(r.produced), also: inBytes(r.produced, prodMean) }];
+    r.readers.forEach((x, i) => {
+      const who = many ? `${x.name} · ` : '';
+      lines.push({ key: `read${i}`, colour: 'var(--series-2)', name: `${who}${t('dashboard.thread.read')}`, value: x.read === null ? null : rateWords(x.read), also: inBytes(x.read, data.thread?.mean_size) });
+      lines.push({ colour: 'var(--bad)', name: `${who}${t('dashboard.thread.lag')}`, value: x.lag === null ? null : lagText(x.lag) });
+    });
+    return { when: span(r.at * 1000, model.win.step * 1000), ...fewest(lines, 7) };
   }
   const nameWidth = $derived(model ? model.plot.x - 8 : 0);
   // The left column is written to its measured height (the lines that fit, by priority) and to its width (a figure is cut, whole in the bubble;
@@ -84,7 +82,7 @@
   {#if !model || model.empty}
     <p class="muted" data-testid="thread-empty">{model?.lost ? lostText : model?.producedNa ? t('dashboard.thread.prodNa') : t('dashboard.thread.empty')}</p>
   {:else if w > 0 && h > 0}
-    <svg width={w} height={h} viewBox="0 0 {w} {h}" role="group" aria-label={t('dashboard.form.thread')} onpointermove={move} onpointerleave={leave}>
+    <svg width={w} height={h} viewBox="0 0 {w} {h}" role="group" aria-label={t('dashboard.form.thread')} use:reading={{ n: model.win.cols, x0: model.plot.x, x1: model.plot.x + model.plot.w, read: readAt }} use:onHide={() => (col = null)}>
       <defs>
         <linearGradient id="{uid}-p" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" style="stop-color: var(--series-1); stop-opacity: 0.55" />
@@ -95,9 +93,9 @@
           <stop offset="1" style="stop-color: var(--series-2); stop-opacity: 0.55" />
         </linearGradient>
         <linearGradient id="{uid}-l" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" style="stop-color: var(--warn); stop-opacity: 0.85" />
-          <stop offset="0.5" style="stop-color: var(--warn); stop-opacity: 0.45" />
-          <stop offset="1" style="stop-color: var(--warn); stop-opacity: 0.85" />
+          <stop offset="0" style="stop-color: var(--bad); stop-opacity: 0.85" />
+          <stop offset="0.5" style="stop-color: var(--bad); stop-opacity: 0.45" />
+          <stop offset="1" style="stop-color: var(--bad); stop-opacity: 0.85" />
         </linearGradient>
       </defs>
 
@@ -109,7 +107,7 @@
         <line class="axis" x1="0" x2={model.plot.w} y1={model.axisY} y2={model.axisY} />
         {#each model.produced.segments as s (s.from)}
           <path d={s.d} fill="url(#{uid}-p)" />
-          <path class="crest p" d={crest(s.d)} />
+          <path class="crest p" d={crest(s.d)} data-curve="produced" />
         {/each}
         {#each model.bands as b, i (i)}
           {#if model.mode === 'maxi'}
@@ -117,7 +115,7 @@
           {/if}
           {#each b.read.segments as s (s.from)}
             <path d={s.d} fill="url(#{uid}-r)" />
-            <path class="crest r" d={crest(s.d)} />
+            <path class="crest r" d={crest(s.d)} data-curve="read{i}" />
           {/each}
           {#if b.lag}
             <path d={b.lag} fill="url(#{uid}-l)" class="lens" />
@@ -153,7 +151,7 @@
           {#if model.mode === 'maxi'}
             {#each model.bands as b, i (i)}
               {@const n = plan.bands[i] ?? 0}
-              {#if n > 0}<a href={readerPath(b.reader.name)} data-testid="thread-reader-name" data-reader={b.reader.name}><text class="name link" x="0" y={b.axisY - 2} font-family={mono}>{model.topics > 0 ? topicsOf(model.topics) : fitMiddle(b.reader.name, nameWidth, `12px ${mono}`)}<title>{b.reader.name}</title></text></a>{/if}
+              {#if n > 0}<a href={readerPath(b.reader.name)} data-testid="thread-reader-name" data-reader={b.reader.name}><text class="name link" x="0" y={b.axisY - 2}>{model.topics > 0 ? topicsOf(model.topics) : fitMiddle(b.reader.name, nameWidth, `12px ${face}`)}<title>{b.reader.name}</title></text></a>{/if}
               {#if n > 1}<text class="val warn" x="0" y={b.axisY + 14}>{b.lagNow === null ? lagFig(null) : lagFig(b.lagNow)}<title>{b.lagNow === null ? lagValue(null) : t('dashboard.thread.lagOf', { v: lagText(b.lagNow) })}</title></text>{/if}
               {#if n > 2}<text class="val" x="0" y={b.axisY + 30}>{readFig(b.readNow)}<title>{t('dashboard.thread.reads', { v: rate(b.readNow) })}</title></text>{/if}
               {#if b.stopped}
@@ -172,7 +170,7 @@
             {@const n = plan.bands[0] ?? 0}
             {#if n > 0}<text class="lbl warn" x="0" y={model.axisY - 2}>{plainFig(t('dashboard.thread.lag'))}</text>{/if}
             {#if n > 1}<text class="val warn" x="0" y={model.axisY + 14}>{plainFig(lagValue(model.values.lag))}<title>{lagValue(model.values.lag)}</title></text>{/if}
-            {#if n > 2}<a href={readerPath(b.reader.name)} data-testid="thread-reader-name" data-reader={b.reader.name}><text class="name link" x="0" y={model.axisY + 30} font-family={mono}>{model.topics > 0 ? plainFig(topicsOf(model.topics)) : fitMiddle(b.reader.name, nameWidth, `12px ${mono}`)}<title>{model.topics > 0 ? subject : b.reader.name}</title></text></a>{/if}
+            {#if n > 2}<a href={readerPath(b.reader.name)} data-testid="thread-reader-name" data-reader={b.reader.name}><text class="name link" x="0" y={model.axisY + 30}>{model.topics > 0 ? plainFig(topicsOf(model.topics)) : fitMiddle(b.reader.name, nameWidth, `12px ${face}`)}<title>{model.topics > 0 ? subject : b.reader.name}</title></text></a>{/if}
             {#if b.stopped}
               {#if n > 3}<text class="val warn" x="0" y={model.axisY + 46}>{plainFig(t('dashboard.thread.stopped'))}</text>{/if}
               {#if b.rising && n > 4}<text class="val warn" x="0" y={model.axisY + 60}>{plainFig(t('dashboard.thread.rising'))}</text>{/if}
@@ -253,7 +251,7 @@
     outline: 2px solid var(--accent, currentColor);
   }
   .lens {
-    stroke: var(--warn);
+    stroke: var(--bad);
     stroke-width: 1px;
   }
   .lbl {
@@ -266,6 +264,6 @@
     fill: var(--muted);
   }
   .warn {
-    fill: var(--warn-ink, var(--warn));
+    fill: var(--bad-ink);
   }
 </style>

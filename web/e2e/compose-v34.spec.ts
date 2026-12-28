@@ -5,33 +5,41 @@ import { login } from './helpers';
 // ones of the main server, refused or cut by the page's routes; nothing here depends on the hour.
 const DRAFTS = '**/api/v1/messages/drafts';
 const SENT = '**/api/v1/messages/sent*';
+// The view of the sends reads the outgoing summary; the whole lines of the mails picked are read from `sent`.
+const OUT = '**/api/v1/messages/outgoing*';
+
+/** The real outgoing summary, completed by what the case needs. */
+const outgoing = (page: Page, over: Record<string, unknown>) =>
+  page.route(OUT, async (route) => route.fulfill({ json: { ...((await (await route.fetch()).json()) as object), ...over } }));
+const NOTHING = { channels: [], alerts: [], mails: [], total: { sent: 0, waiting: 0, failed: 0, unsure: 0 }, reserved: false, counted_since: 0 };
 
 test('the drafts that cannot be read are the state of the screen, in the worst level, and the message stays in place', async ({ page }) => {
   await login(page);
   await page.route(DRAFTS, (route) => (route.request().method() === 'GET' ? route.abort() : route.continue()));
-  await page.goto('/courriers');
+  await page.goto('/courriers?tab=draft');
   await expect(page.getByTestId('compose-unreadable')).toBeVisible();
   await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'bad');
   await expect(page.getByTestId('state-pill')).toContainText('Brouillons illisibles');
   await page.unroute(DRAFTS);
   await page.getByTestId('compose-retry').click();
   await expect(page.getByTestId('compose-unreadable')).toHaveCount(0);
-  await expect(page.getByTestId('state-pill')).toHaveCount(0);
+  // Read again: the pill says the draft in hand (if any), no longer the failure.
+  await expect(page.getByTestId('state-pill').filter({ hasText: 'Brouillons illisibles' })).toHaveCount(0);
 });
 
 test('a journal that cannot be read is the state of the screen, a journal refused to the account is told apart, and each message stays in place', async ({ page }) => {
   await login(page);
-  await page.route(SENT, (route) => route.abort());
+  await page.route(OUT, (route) => route.abort());
   await page.goto('/courriers?tab=sent');
   await expect(page.getByTestId('sent-failed')).toBeVisible();
   await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'bad');
   await expect(page.getByTestId('state-pill')).toContainText('Journal illisible');
-  await page.unroute(SENT);
-  await page.route(SENT, (route) => route.fulfill({ status: 403, json: { error: 'forbidden' } }));
+  await page.unroute(OUT);
+  await outgoing(page, { ...NOTHING, reserved: true });
   await page.getByTestId('sent-retry').click();
-  await expect(page.getByTestId('sent-reserved')).toBeVisible();
-  await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'mute');
-  await expect(page.getByTestId('state-pill')).toContainText('Journal réservé');
+  await expect(page.getByTestId('sent-reserved')).toContainText('Ces envois se lisent avec le rôle opérateur');
+  await expect(page.getByTestId('sent-failed')).toHaveCount(0);
+  await expect(page.getByTestId('state-pill')).toHaveCount(0);
 });
 
 // H4.4: the awkward states of Courriers. The readings are the real ones of the main server, replaced or completed by the page's routes
@@ -42,7 +50,7 @@ const csrf = async (page: Page) => ((await (await page.request.get('/api/v1/sess
 test('no draft is said in the frame, nothing is open and the page does not scroll sideways', async ({ page }) => {
   await login(page);
   await page.route(DRAFTS, (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { items: [] } }) : route.continue()));
-  await page.goto('/courriers');
+  await page.goto('/courriers?tab=draft');
   await expect(page.getByTestId('compose-empty')).toContainText('Aucun courrier en préparation');
   await expect(page.getByTestId('compose-work')).toHaveCount(0);
   await expect(page.getByTestId('compose-unreadable')).toHaveCount(0);
@@ -66,10 +74,10 @@ test('a draft that is not the person’s is said as an alert, and the current dr
 
 test('no send is said as such, with the choice of the period kept', async ({ page }) => {
   await login(page);
-  await page.route(SENT, (route) => route.fulfill({ json: { items: [] } }));
+  await outgoing(page, NOTHING);
   await page.goto('/courriers?tab=sent');
-  await expect(page.getByTestId('sent-empty')).toContainText('Aucun courrier envoyé sur cette période');
-  await expect(page.getByTestId('sent-frise')).toHaveCount(0);
+  await expect(page.getByTestId('sent-empty')).toContainText('Aucun courrier parti en 7 jours');
+  await expect(page.getByTestId('sent-mark')).toHaveCount(0);
   await expect(page.getByTestId('state-pill')).toHaveCount(0);
   for (const span of ['24 h', '7 jours', '30 jours']) await expect(page.getByRole('button', { name: span })).toBeVisible();
   expect(await noSideScroll(page)).toBe(true);
@@ -83,6 +91,9 @@ test('a long object of a send stays in the column on the right, wrapped', async 
     id: 1, author: 'admin', state: 'sent', at: Date.now() - 3_600_000, subject: long, text: 'texte', pieces: [],
     channels: ['team:payments:mail'], recipients: ['a@example.test'], clusters: [], about: [], audit: 0,
   };
+  const mail = { id: send.id, at: send.at, state: send.state, subject: long, template: 'free', channels: send.channels, draft: 0 };
+  const channel = { id: 'team:payments:mail', kind: 'mail', team: 'payments', addresses: 1, sent: 1, waiting: 0, held: 0, state: 'ok', days: [] };
+  await outgoing(page, { ...NOTHING, channels: [channel], mails: [mail], total: { sent: 1, waiting: 0, failed: 0, unsure: 0 } });
   await page.route(SENT, (route) => route.fulfill({ json: { items: [send] } }));
   await page.goto('/courriers?tab=sent');
   await page.getByTestId('sent-mark').first().click();

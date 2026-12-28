@@ -1,6 +1,7 @@
 <script lang="ts">
   // The overlay of the zones (?zones=1, v33.1): over the real screen, an outline and a badge for each zone of the register that a selector
   // finds, coloured by what becomes of it in the v34. It never takes the pointer outside the badges, the card and the panel.
+  import { PANEL, onEscape } from '../lib/keys';
   import { onMount, tick } from 'svelte';
   import { router } from '../lib/router.svelte';
   import { t, type Key } from '../lib/i18n';
@@ -116,10 +117,11 @@
         if (e instanceof ApiError && (e.status === 403 || e.status === 404)) readonly = true;
       },
     );
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') openKey = null;
-    };
-    addEventListener('keydown', esc);
+    const unheard = onEscape(PANEL, () => {
+      if (openKey === null) return false;
+      openKey = null;
+      return true;
+    });
     const obs = new MutationObserver((records) => {
       if (records.every((m) => root && (root === m.target || root.contains(m.target)))) return;
       throttled();
@@ -130,7 +132,7 @@
     soon();
     return () => {
       obs.disconnect();
-      removeEventListener('keydown', esc);
+      unheard();
       removeEventListener('scroll', soon, true);
       removeEventListener('resize', soon);
       if (frame) cancelAnimationFrame(frame);

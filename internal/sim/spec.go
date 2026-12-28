@@ -36,6 +36,8 @@ func (b Behaviour) valid() bool {
 // Spec describes a cluster. Its zero values give the reference architecture:
 // three racks of one machine of four brokers.
 type Spec struct {
+	// DirsByBroker puts the log directory of each broker on the mount its agent reports, /data/broker-N.
+	DirsByBroker      bool
 	Seed              int64
 	Racks             []string // default dc-a, dc-b, dc-c
 	MachinesPerRack   int      // default 1
@@ -164,6 +166,9 @@ type GroupSpec struct {
 	// Protocol is the assignor the group declares ("stream" for a Kafka Streams application);
 	// default roundrobin. A group without members, a Stopped one, declares none.
 	Protocol string
+	// Range deals the partitions as the range assignor of Kafka does, topic by topic from the first member, instead of in turn over
+	// all of them: over topics of one or two partitions, two members read everything and the others nothing (crowd.go).
+	Range bool
 	// Manual makes it a consumer that assigns its partitions itself (assign(), Flink, Spark): Kafka
 	// sees it Empty, with no member and no protocol type, whatever it does; the behaviour says only
 	// whether its commits move (Stopped: they do not). See manual.go.

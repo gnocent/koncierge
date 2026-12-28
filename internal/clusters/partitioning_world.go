@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"koncierge/internal/collector"
 	"koncierge/internal/diag"
 	"koncierge/internal/placement"
 	"koncierge/internal/source"
@@ -28,6 +29,8 @@ type partWorld struct {
 
 	once sync.Once
 	sums map[string]*topicSplit
+	// counted is told the summaries once they are made.
+	counted func(map[string]*topicSplit)
 }
 
 // topicSplit is what a list of the topics keeps of a topic's distribution and verdict.
@@ -72,6 +75,9 @@ func (w *partWorld) summaries() map[string]*topicSplit {
 				t.Skew, t.SkewOn = size.Skew, "size"
 			}
 			w.sums[tp.Name] = t
+		}
+		if w.counted != nil {
+			w.counted(w.sums)
 		}
 	})
 	return w.sums
@@ -151,6 +157,39 @@ func (c *Cluster) partitioningWorld(ctx context.Context, v *view) *partWorld {
 			}
 		}
 	}
+	w.produced = producedOf(topo, snap)
+	return w
+}
+
+// rated gives the world as it is with the rates of a later reading: what costs (sizes, replicas, placement, loads) is shared with
+// w, only what is read from the rates of the collection (the production of the topics, what the groups read) is made again. The
+// summaries are made again from it. w stays as it was.
+func (w *partWorld) rated(snap *collector.Snapshot) *partWorld {
+	n := &partWorld{c: w.c, declared: w.declared, topo: w.topo, loads: w.loads, streams: w.streams, disks: w.disks, replicas: w.replicas, writes: w.writes, broken: w.broken, counted: w.counted}
+	n.readers = make(map[string][]partReader, len(w.readers))
+	for topic, rds := range w.readers {
+		tp := w.topo.Topic(topic)
+		out := make([]partReader, len(rds))
+		for i, rd := range rds {
+			rd.Read = 0
+			if tp != nil {
+				for _, p := range tp.Partitions {
+					if r, ok := snap.ConsumeRate(rd.Name, topic, p.ID); ok {
+						rd.Read += r
+					}
+				}
+			}
+			out[i] = rd
+		}
+		n.readers[topic] = out
+	}
+	n.produced = producedOf(w.topo, snap)
+	return n
+}
+
+// producedOf gives the messages per second written into each topic that has a measured rate, from the rates of the collection.
+func producedOf(topo *source.Topology, snap *collector.Snapshot) map[string]float64 {
+	out := map[string]float64{}
 	for i := range topo.Topics {
 		tp := &topo.Topics[i]
 		sum, any := 0.0, false
@@ -160,10 +199,10 @@ func (c *Cluster) partitioningWorld(ctx context.Context, v *view) *partWorld {
 			}
 		}
 		if any {
-			w.produced[tp.Name] = sum
+			out[tp.Name] = sum
 		}
 	}
-	return w
+	return out
 }
 
 // diskTotals gives the total of the fullest directory of each broker, as placementOf takes it.

@@ -60,6 +60,8 @@ type AuditChangeReader func(ctx context.Context, req AuditChangeRequest) (AuditC
 // gesture that explains it.
 type AuditItem struct {
 	store.AuditEntry
+	// Habits is "computing" when off was asked and the usual hours are not ready: its absence says nothing of the entry.
+	Habits   string `json:"habits,omitempty"`
 	ChangeID string `json:"change_id,omitempty"`
 	Cursor   string `json:"cursor,omitempty"`
 	Gesture  int64  `json:"gesture,omitempty"`

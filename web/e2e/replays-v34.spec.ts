@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
-import { openMenu, view } from './frame-helpers';
+import { view, wholeInColumn } from './frame-helpers';
 import type { ReplayJob } from '../src/lib/api';
 
-// v34, lot E3a: the replays as a flow (source topics, replays, target topics) and the table, the two views of the switch.
-// The lists are posed (the screen reads them through the API), so that the cases awkward to make for real (a name too long for its node,
+// The replays of a cluster: the drawing of the one going on and of the past ones, and their tables (v34, brought to the screens of 0.59).
+// The lists are posed (the screen reads them through the API), so that the cases awkward to make for real (a name too long for its box,
 // a target on another cluster, an empty list) are the same each time.
 const LONG = 'reconciliation-bancaire.europe-ouest.quotidienne.v33.reprise-incident-2026-11-27';
 const job = (id: number, o: Partial<ReplayJob> = {}): ReplayJob => ({
@@ -40,130 +40,162 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-test('the flow is the view of the screen, the table is the other one, kept in the address', async ({ page }) => {
-  await pose(page, [job(2, { state: 'running', done_messages: 400 }), job(1)]);
+// The drawing of the replay shown (one going on, or the one asked for), the drawing of the past ones, and the table of each.
+const drawing = (page: Page) => page.getByTestId('replays-block-flow');
+const past = (page: Page) => page.getByTestId('replays-past');
+const dot = (page: Page, id: number) => page.locator(`[data-testid="replays-past-dot"][data-job="${id}"]`);
+
+// The partitions of the job shown are posed too, so that the drawing has a ribbon for each.
+const part = (partition: number, o: Record<string, number>) => ({ partition, from: 0, until: 100, next: 0, messages: 100, bytes: 0, done_messages: 0, done_bytes: 0, ...o });
+async function poseParts(page: Page, jobs: ReplayJob[], items: ReturnType<typeof part>[]) {
+  await page.route('**/api/v1/clusters/atelier/replays**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/replays')) return route.fulfill({ json: { items: jobs } });
+    const id = Number(path.split('/').pop());
+    return route.fulfill({ json: { job: jobs.find((j) => j.id === id) ?? jobs[0], items } });
+  });
+}
+
+test('the drawing is the view of the screen, the table is the other one, kept in the address', async ({ page }) => {
+  await poseParts(page, [job(2, { state: 'running', done_messages: 400 }), job(1)], [part(0, { next: 40, done_messages: 40 })]);
   await page.goto('/c/atelier/replays');
   await expect(page.getByTestId('replays-view-flow')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('replays-indicators')).toBeVisible();
+  await expect(drawing(page)).toBeVisible();
+  await expect(page.getByTestId('replay-items')).toHaveCount(0);
   await expect(page.getByTestId('replays-list')).toHaveCount(0);
-  // An unknown view is the flow too.
+  // An unknown view is the drawing too.
   await page.goto('/c/atelier/replays?as=nothing');
-  await expect(page.getByTestId('replays-indicators')).toBeVisible();
+  await expect(drawing(page)).toBeVisible();
 
   await view(page, 'replays-view-table');
   await expect(page).toHaveURL(/as=table/);
-  await expect(page.getByTestId('replays-list')).toBeVisible();
-  await expect(page.getByTestId('replays-flow')).toHaveCount(0);
+  await expect(page.getByTestId('replay-items')).toBeVisible();
+  await expect(drawing(page)).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('replays-view-table')).toHaveAttribute('aria-pressed', 'true');
+  // The past replays have their drawing and their table too.
+  await page.getByTestId('replays-by-past').click();
+  await expect(page.getByTestId('replays-list')).toBeVisible();
+  await expect(past(page)).toHaveCount(0);
 
   await view(page, 'replays-view-flow');
   await expect(page).not.toHaveURL(/as=/);
-  await expect(page.getByTestId('replays-indicators')).toBeVisible();
+  await expect(past(page)).toBeVisible();
+  await expect(page.getByTestId('replays-list')).toHaveCount(0);
 });
 
-test('the flow has a node for each topic and each replay, and two ribbons for each replay', async ({ page }) => {
-  await pose(page, [job(3, { state: 'paused', reason: 'operator', done_messages: 250, target: 'commandes', target_cluster: 'recette' }), job(2, { state: 'running', done_messages: 400 }), job(1)]);
-  await page.goto('/c/atelier/replays?as=flow');
-  const nodes = (kind: string) => page.locator(`[data-testid="replays-flow-node"][data-kind="${kind}"]`);
-  await expect(nodes('source')).toHaveCount(1);
-  await expect(nodes('job')).toHaveCount(3);
-  // One target on this cluster (two replays share it) and one on another cluster, told with its cluster.
-  await expect(nodes('target')).toHaveCount(2);
-  await expect(page.locator('[data-node="t:recette|commandes"]')).toContainText('recette/commandes');
-  await expect(page.getByTestId('replays-flow-link')).toHaveCount(6);
-  await expect(page.locator('[data-link="3:plan"]')).toHaveAttribute('data-messages', '1000');
-  await expect(page.locator('[data-link="3:made"]')).toHaveAttribute('data-messages', '250');
-  await expect(page.locator('[data-node="j:3"]')).toHaveAttribute('data-level', 'warn');
-  await expect(page.locator('[data-node="j:3"]')).toContainText('En pause');
+test('the drawing has each topic and each replay, the other cluster told, with what was planned and what was made', async ({ page }) => {
+  await poseParts(page, [job(3, { state: 'paused', reason: 'operator', done_messages: 250, target: 'commandes', target_cluster: 'recette' }), job(2), job(1, { target: 'commandes', target_cluster: 'recette' })], [part(0, { next: 25, done_messages: 25 })]);
+  await page.goto('/c/atelier/replays?job=3');
+  await expect(page.getByTestId('replay-draw-source')).toContainText('commandes');
+  await expect(page.getByTestId('replay-draw-target')).toContainText('sur recette');
+  await expect(drawing(page)).toContainText('250 sur 1 000 copiés');
+  await expect(page.getByTestId('replay-draw-row')).toHaveCount(1);
+  await expect(page.getByTestId('replay-state')).toHaveText('En pause');
+  // The past ones: one line by way (two here, one of them to another cluster), one dot by replay.
+  await page.getByTestId('replays-by-past').click();
+  await expect(page.getByTestId('replays-past-dot')).toHaveCount(2);
+  await expect(past(page)).toContainText('recette/commandes');
+  await expect(past(page)).toContainText('commandes.rejeu');
+  await expect(dot(page, 1)).toHaveAttribute('data-state', 'done');
 });
 
-test('a name too long for its node is cut in the middle, its end kept', async ({ page }) => {
+test('a name too long for its box is cut in the middle, its end kept', async ({ page }) => {
   await pose(page, [job(1, { source: LONG, target: `${LONG}.again`, state: 'running', done_messages: 10 })]);
-  await page.goto('/c/atelier/replays?as=flow');
-  const node = page.locator(`[data-node="s:${LONG}"]`);
-  await expect(node).toBeVisible();
-  const text = (await node.locator('.nom').textContent()) ?? '';
-  expect(text).toContain('…');
+  await page.goto('/c/atelier/replays');
+  const name = page.getByTestId('replay-draw-source').locator('text.b');
+  await expect(name).toContainText('…');
+  const text = (await name.textContent()) ?? '';
   expect(text.length).toBeLessThan(LONG.length);
   expect(text.endsWith(LONG.slice(-8))).toBe(true);
 });
 
-test('with no replay the switch is there all the same, and both views say it is empty', async ({ page }) => {
+test('with no replay the card says it is empty, in whatever view the address asks', async ({ page }) => {
   await pose(page, []);
-  await page.goto('/c/atelier/replays?as=table');
-  await expect(page.getByTestId('replays-empty')).toBeVisible();
-  await view(page, 'replays-view-flow');
-  await expect(page.getByTestId('replays-empty')).toBeVisible();
-  await expect(page.getByTestId('replays-flow')).toHaveCount(0);
+  for (const address of ['/c/atelier/replays?as=table', '/c/atelier/replays']) {
+    await page.goto(address);
+    await expect(page.getByTestId('replays-empty')).toBeVisible();
+    await expect(drawing(page)).toHaveCount(0);
+    await expect(past(page)).toHaveCount(0);
+    await expect(page.getByTestId('replays-list')).toHaveCount(0);
+  }
 });
 
-test('a click on a replay opens it, by the node or by a ribbon, and the keyboard does as much', async ({ page }) => {
-  await pose(page, [job(2, { state: 'running', done_messages: 400 }), job(1)]);
-  await page.goto('/c/atelier/replays?as=flow');
-  await page.locator('[data-node="j:1"]').click();
+test('a click on a past replay opens it, and the keyboard does as much', async ({ page }) => {
+  await pose(page, [job(2), job(1, { source: 'paiements' })]);
+  await page.goto('/c/atelier/replays');
+  await expect(page.getByTestId('replay-job')).toHaveCount(0);
+  await dot(page, 1).click();
   await expect(page).toHaveURL(/job=1/);
-  await expect(page).toHaveURL(/as=flow/);
-  await expect(page.locator('[data-node="j:1"]')).toHaveAttribute('aria-current', 'true');
-  await page.locator('[data-link="2:made"]').click();
-  await expect(page).toHaveURL(/job=2/);
-  await page.locator('[data-link="1:plan"]').focus();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/job=1/);
-  await page.locator('[data-node="j:2"]').focus();
+  await expect(page.getByTestId('replay-job')).toHaveAttribute('data-job', '1');
+  await expect(page.getByTestId('replays-view-flow')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('replays-by-past').click();
+  await dot(page, 2).focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/job=2/);
+  await expect(page.getByTestId('replay-job')).toHaveAttribute('data-job', '2');
 });
 
-test('a click on a topic picks it, in the page and not in the address, and fades what is not its own', async ({ page }) => {
+test('a click on a topic picks it, in the page and not in the address, with its own replays only', async ({ page }) => {
   await pose(page, [job(2, { source: 'paiements', target: 'paiements.rejeu' }), job(1, { target: 'commandes', target_cluster: 'recette' })]);
-  await page.goto('/c/atelier/replays?as=flow');
+  await page.goto('/c/atelier/replays?job=1');
+  await expect(page.getByTestId('replay-job')).toBeVisible();
   const url = page.url();
-  await page.locator('[data-node="t:recette|commandes"]').click();
-  await expect(page.locator('[data-node="t:recette|commandes"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-node="j:2"]')).toHaveClass(/faded/);
-  await expect(page.locator('[data-node="s:paiements"]')).toHaveClass(/faded/);
-  await expect(page.locator('[data-node="j:1"]')).not.toHaveClass(/faded/);
-  await expect(page.locator('[data-link="2:plan"]')).toHaveClass(/faded/);
+  await page.getByTestId('replay-draw-target').click();
+  await expect(page.getByTestId('replay-draw-target')).toHaveAttribute('aria-pressed', 'true');
+  const sheet = page.getByTestId('replay-topic-sheet');
+  await expect(sheet).toHaveAttribute('data-topic', 'target:commandes');
+  await expect(sheet.getByTestId('replay-topic-name')).toHaveText('recette/commandes');
+  await expect(sheet.getByTestId('replay-topic-job')).toHaveCount(1);
+  await expect(sheet.getByTestId('replay-topic-job')).toHaveAttribute('data-job', '1');
   expect(page.url()).toBe(url);
-  await page.locator('[data-node="t:recette|commandes"]').click();
-  await expect(page.locator('[data-node="j:2"]')).not.toHaveClass(/faded/);
+  // A second click no longer closes the sheet: Escape does.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId('replay-job')).toBeVisible();
 });
 
-test('a replay paused on an error is a bad one, its ribbons too, and the bubble says its state', async ({ page }) => {
-  // A second replay, so that the ribbons are not flat lines (a line with no height cannot be hovered).
-  await pose(page, [job(4, { state: 'paused', reason: 'error: broker unreachable', done_messages: 100 }), job(3, { source: 'paiements' })]);
-  await page.goto('/c/atelier/replays?as=flow');
-  await expect(page.locator('[data-node="j:4"]')).toHaveAttribute('data-level', 'bad');
-  await expect(page.locator('[data-link="4:made"] path.lien')).toHaveClass(/bad/);
-  await page.locator('[data-link="4:made"]').hover();
-  await expect(page.locator('.tip-bubble')).toContainText('En pause');
+test('a replay paused on an error is a bad one, its ribbons too, and the drawing says its state', async ({ page }) => {
+  await poseParts(page, [job(4, { state: 'paused', reason: 'error: broker unreachable', done_messages: 100 }), job(3, { source: 'paiements' })], [part(0, { next: 100, done_messages: 100 }), part(1, {})]);
+  await page.goto('/c/atelier/replays');
+  await expect(page.getByTestId('replay-state')).toHaveText('En pause');
+  await expect(drawing(page)).toContainText('En pause');
+  await expect(drawing(page)).toContainText('Après 3 échecs');
+  await expect(drawing(page).locator('rect.card.bad').first()).toBeVisible();
+  // The partition that was being read is in the colour of the fault, and its way to the target is cut.
+  await expect(drawing(page).locator('[data-partition="1"] rect.on.bad')).toHaveCount(1);
+  await expect(drawing(page).locator('[data-partition="1"] path.cut')).toHaveCount(1);
 });
 
-test('the line Filtrer keeps the replays chosen by state, author and target in both views, and says when none is left', async ({ page }) => {
+test('the line Filtrer keeps the past replays chosen by state, author and target in both views, and says when none is left', async ({ page }) => {
+  // One replay going on, so that the two axes are offered; the filters are those of the past ones.
   await pose(page, [
-    job(3, { state: 'paused', actor: 'marie', reason: 'operator' }),
+    job(4, { state: 'running', done_messages: 400 }),
+    job(3, { state: 'cancelled', actor: 'marie' }),
     job(2, { actor: 'admin', target: 'paiements.rejeu', source: 'paiements' }),
     job(1, { actor: 'marie', target: 'commandes', target_cluster: 'recette' }),
   ]);
-  await page.goto('/c/atelier/replays?as=table');
-  await expect(page.getByTestId('replays-list').locator('tbody tr')).toHaveCount(3);
+  const rows = page.getByTestId('replays-list').locator('tbody tr');
+  await page.goto('/c/atelier/replays?by=past&as=table');
+  await expect(rows).toHaveCount(3);
   await page.getByTestId('filter-drawer-open').click();
   await page.getByTestId('replays-by-marie').click();
-  await expect(page.getByTestId('replays-list').locator('tbody tr')).toHaveCount(2);
-  await page.getByTestId('replays-state-paused').click();
-  await expect(page.getByTestId('replays-list').locator('tbody tr')).toHaveCount(1);
-  await expect(page.getByTestId('replays-figure-paused')).toContainText('1');
+  await expect(rows).toHaveCount(2);
+  await page.getByTestId('replays-state-cancelled').click();
+  await expect(rows).toHaveCount(1);
+  // The count of the past replays is that of all of them, not of those the filters keep.
+  await expect(page.getByTestId('replays-by-past')).toContainText('3');
   await page.getByTestId('filter-drawer-close').click();
   await view(page, 'replays-view-flow');
-  await expect(page.locator('[data-node="j:3"]')).toHaveCount(1);
-  await expect(page.locator('[data-node="j:1"]')).toHaveCount(0);
+  await expect(dot(page, 3)).toHaveCount(1);
+  await expect(dot(page, 1)).toHaveCount(0);
   // Several choices of a group add up; a choice that matches nothing together with the others leaves none.
   await page.getByTestId('filter-drawer-open').click();
   await page.getByTestId('replays-to-paiements.rejeu').click();
   await page.getByTestId('filter-drawer-close').click();
   await expect(page.getByTestId('replays-none')).toBeVisible();
-  await expect(page.getByTestId('replays-flow')).toHaveCount(0);
+  await expect(past(page)).toHaveCount(0);
   await view(page, 'replays-view-table');
   await expect(page.getByTestId('replays-none')).toBeVisible();
   await expect(page.getByTestId('replays-list')).toHaveCount(0);
@@ -171,39 +203,33 @@ test('the line Filtrer keeps the replays chosen by state, author and target in b
   await expect(page.getByTestId('replays-none')).toHaveCount(0);
 });
 
-test('the progress view is opened by its icon, offers the first replays in blocks that pose job=, and draws a bar for each partition', async ({ page }) => {
-  const part = (partition: number, o: Record<string, number>) => ({ partition, from: 0, until: 100, next: 0, messages: 100, bytes: 0, done_messages: 0, done_bytes: 0, ...o });
+test('the drawing of the replay going on has a bar for each partition and says what was lost; the table is the other view’s, the others are opened on job=', async ({ page }) => {
   const items = [part(0, { next: 100, done_messages: 100 }), part(1, { next: 100, done_messages: 90, lost: 10 }), part(2, { next: 40, done_messages: 40 })];
-  const jobs = [job(2, { state: 'running', partitions: 3, done_messages: 230, messages: 300 }), job(1, { partitions: 3 })];
-  await page.route('**/api/v1/clusters/atelier/replays**', (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/replays')) return route.fulfill({ json: { items: jobs } });
-    const id = Number(path.split('/').pop());
-    return route.fulfill({ json: { job: jobs.find((j) => j.id === id) ?? jobs[0], items } });
-  });
-  await page.goto('/c/atelier/replays');
-  await view(page, 'replays-view-advance');
-  await expect(page).toHaveURL(/as=advance/);
-  await expect(page.getByTestId('replays-view-advance')).toHaveAttribute('aria-pressed', 'true');
+  await poseParts(page, [job(2, { state: 'running', partitions: 3, done_messages: 230, messages: 300, spec: { keep_partitions: true } }), job(1, { partitions: 3 })], items);
+  // The old address of the progress view opens the drawing.
+  await page.goto('/c/atelier/replays?as=advance');
+  await expect(page).not.toHaveURL(/as=/);
+  await expect(page.getByTestId('replays-view-flow')).toHaveAttribute('aria-pressed', 'true');
   // No job in the address: the running one is shown.
-  await expect(page.getByTestId('replays-advance')).toHaveAttribute('data-job', '2');
-  await expect(page.getByTestId('replay-advance-choice-2')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('replay-advance-bar')).toHaveCount(3);
+  await expect(page.getByTestId('replay-job')).toHaveAttribute('data-job', '2');
+  await expect(page.getByTestId('replays-by-now')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('replay-draw-row')).toHaveCount(3);
   // The partition that the server says lost offsets shows them; the table of the partitions is the other view's.
-  await expect(page.locator('[data-testid="replay-advance-row"][data-partition="1"]')).toHaveAttribute('data-lost', '10');
-  await expect(page.getByTestId('replay-advance-lost')).toHaveCount(1);
+  await expect(page.locator('[data-testid="replay-draw-row"][data-partition="1"]')).toContainText('−10');
+  await expect(drawing(page).getByText('✗')).toHaveCount(1);
   await expect(page.getByTestId('replay-items')).toHaveCount(0);
-  await page.getByTestId('replay-advance-choice-1').click();
-  await expect(page).toHaveURL(/job=1/);
-  await expect(page).toHaveURL(/as=advance/);
-  await expect(page.getByTestId('replays-advance')).toHaveAttribute('data-job', '1');
   await view(page, 'replays-view-table');
-  await expect(page.getByTestId('replay-items')).toBeVisible();
+  await expect(page.getByTestId('replay-item')).toHaveCount(3);
+  await view(page, 'replays-view-flow');
+  await page.getByTestId('replays-by-past').click();
+  await dot(page, 1).click();
+  await expect(page).toHaveURL(/job=1/);
+  await expect(page.getByTestId('replay-job')).toHaveAttribute('data-job', '1');
 });
 
-// The sheet of a replay is in the column on the right, opened by `job=` only; its gestures keep their guards.
-test('the sheet opens by job= only: with none no sheet is drawn', async ({ page }) => {
-  await pose(page, [job(2, { state: 'running', done_messages: 400 }), job(1)]);
+// The sheet of a replay is in the column on the right: the one of `job=`, or the one going on; its gestures keep their guards.
+test('the sheet is that of job=, or of the replay going on: with past replays only and no job= no sheet is drawn', async ({ page }) => {
+  await pose(page, [job(2), job(1)]);
   await page.goto('/c/atelier/replays?as=table');
   await expect(page.getByTestId('replays-list')).toBeVisible();
   await expect(page.getByTestId('replay-job')).toHaveCount(0);
@@ -211,6 +237,10 @@ test('the sheet opens by job= only: with none no sheet is drawn', async ({ page 
   await expect(page.getByTestId('replay-job')).toHaveAttribute('data-job', '1');
   await expect(page.getByTestId('replay-job')).toHaveCount(1);
   await expect(page.getByTestId('replay-state')).toHaveText('Terminé');
+  await page.unrouteAll();
+  await pose(page, [job(2, { state: 'running', done_messages: 400 }), job(1)]);
+  await page.goto('/c/atelier/replays');
+  await expect(page.getByTestId('replay-job')).toHaveAttribute('data-job', '2');
 });
 
 test('on a cluster open to actions the operator pauses a running replay and resumes a paused one, and cancels both', async ({ page }) => {
@@ -250,30 +280,29 @@ test('a reader sees the sheet and has no button at all', async ({ page }) => {
   }
 });
 
-// The sheet of a topic of the flow opens in the column on the right, on its pick; `job=` takes the column back with the sheet of the replay.
-test('the sheet of a topic lists its replays and has three shortcuts; the sheet of a replay has four', async ({ page }) => {
-  await pose(page, [job(2, { source: 'paiements', target: 'commandes.rejeu', state: 'running', done_messages: 400 }), job(1)]);
-  await page.goto('/c/atelier/replays?as=flow');
+// The sheet of a topic of the drawing takes the column, on its pick; a replay chosen in it takes the column back.
+test('the sheet of a topic lists its replays and has three shortcuts; the sheet of a replay has three', async ({ page }) => {
+  await pose(page, [job(3, { state: 'running', done_messages: 400 }), job(2, { source: 'paiements' }), job(1)]);
+  await page.goto('/c/atelier/replays');
+  await expect(page.getByTestId('replay-job')).toBeVisible();
   await expect(page.getByTestId('replay-topic-sheet')).toHaveCount(0);
-  await page.locator('[data-node="s:commandes"]').click();
+  await page.getByTestId('replay-draw-source').click();
   const sheet = page.getByTestId('replay-topic-sheet');
-  await expect(sheet).toHaveAttribute('data-topic', 's:commandes');
+  await expect(sheet).toHaveAttribute('data-topic', 'source:commandes');
   await expect(sheet.getByTestId('replay-topic-name')).toHaveText('commandes');
-  await expect(sheet.getByTestId('replay-topic-job')).toHaveCount(1);
-  await openMenu(sheet);
-  await expect(sheet.getByTestId('replay-topic-go-topic')).toHaveAttribute('href', '/c/atelier/t/commandes');
-  await expect(sheet.getByTestId('replay-topic-go-messages')).toHaveAttribute('href', '/c/atelier/t/commandes?tab=messages');
-  await expect(sheet.getByTestId('replay-topic-go-consumers')).toHaveAttribute('href', '/c/atelier/t/commandes?tab=consumers');
-  await sheet.getByTestId('replay-topic-job').click();
+  await expect(sheet.getByTestId('replay-topic-job')).toHaveCount(2);
+  await expect(page.getByTestId('replay-topic-go-topic')).toHaveAttribute('href', '/c/atelier/t/commandes');
+  await expect(page.getByTestId('replay-topic-go-messages')).toHaveAttribute('href', '/c/atelier/t/commandes?tab=messages');
+  await expect(page.getByTestId('replay-topic-go-consumers')).toHaveAttribute('href', '/c/atelier/org?tab=groups&topic=commandes');
+  await sheet.locator('[data-testid="replay-topic-job"][data-job="1"]').click();
   await expect(page).toHaveURL(/job=1/);
   await expect(page.getByTestId('replay-topic-sheet')).toHaveCount(0);
   const job1 = page.getByTestId('replay-job');
   await expect(job1).toHaveAttribute('data-job', '1');
-  await openMenu(job1);
-  await expect(job1.getByTestId('replay-go-advance')).toHaveAttribute('href', /as=advance/);
-  await expect(job1.getByTestId('replay-go-advance')).toHaveAttribute('href', /job=1/);
   await expect(job1.getByTestId('replay-go-source')).toHaveAttribute('href', /\/c\/atelier\/t\/commandes/);
-  await expect(job1.getByTestId('replay-go-target-messages')).toHaveAttribute('href', '/c/atelier/t/commandes.rejeu?tab=messages');
+  // The box of the topic written stands at the foot of the column, as on the other screens.
+  await expect(page.getByTestId('replay-go-target')).toHaveAttribute('href', '/c/atelier/t/commandes.rejeu');
+  await expect(page.getByTestId('replay-go-target-messages')).toHaveAttribute('href', '/c/atelier/t/commandes.rejeu?tab=messages');
   await expect(job1.getByTestId('replay-go-journal')).toHaveAttribute('href', '/c/atelier/journal');
 });
 
@@ -321,14 +350,14 @@ test.describe('the form opened by start=', () => {
     await page.goto(`/c/atelier/replays?start=${masked}`);
     await expect(page.getByTestId('replay-masking-note')).toContainText('le masque ne protège que la lecture dans Koncierge');
     await page.goto('/c/atelier/replays?start=orders');
-    await expect(page.getByTestId('replay-by')).toBeVisible();
+    await expect(page.getByTestId('replay-by-offsets')).toBeVisible();
     await expect(page.getByTestId('replay-masking-note')).toHaveCount(0);
   });
 
   test('with a replay open too, the form is in the content and the sheet keeps the column, and closing it removes start=', async ({ page }) => {
-    await pose(page, [job(1, { state: 'paused' })]);
+    await pose(page, [job(1)]);
     await page.goto('/c/atelier/replays?job=1&start=orders');
-    await expect(page.getByTestId('replay-by')).toBeVisible();
+    await expect(page.getByTestId('replay-by-offsets')).toBeVisible();
     // The form is in the content, the sheet keeps the column.
     await expect(page.getByTestId('side-panel').getByTestId('replay-job')).toBeVisible();
     await expect(page.getByTestId('side-panel').getByTestId('replay-start')).toHaveCount(0);
@@ -343,7 +372,7 @@ test.describe('the form opened by start=', () => {
     await login(page, 'lecteur');
     await page.goto('/c/atelier/replays?start=orders');
     await expect(page.getByTestId('replay-start-shut')).toContainText('le rôle d’opérateur est nécessaire');
-    await expect(page.getByTestId('replay-by')).toHaveCount(0);
+    await expect(page.getByTestId('replay-by-offsets')).toHaveCount(0);
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
   });
 });
@@ -403,7 +432,7 @@ test.describe('the entry and the form are closed as the page of a topic closes a
     await expect(page.getByTestId('replay-source')).toHaveCount(0);
     await page.goto('/c/demo/replays?start=orders');
     await expect(page.getByTestId('replay-start-shut')).toContainText('fermé aux actions');
-    await expect(page.getByTestId('replay-by')).toHaveCount(0);
+    await expect(page.getByTestId('replay-by-offsets')).toHaveCount(0);
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
   });
 
@@ -416,21 +445,21 @@ test.describe('the entry and the form are closed as the page of a topic closes a
     await expect(page.getByTestId('replay-source')).toHaveCount(0);
     await page.goto(`/c/atelier/replays?at=${PAST()}&start=orders`);
     await expect(page.getByTestId('replay-start-shut')).toContainText('revenez à Maintenant');
-    await expect(page.getByTestId('replay-by')).toHaveCount(0);
+    await expect(page.getByTestId('replay-by-offsets')).toHaveCount(0);
   });
 
   test('a silent source (the reading fails with an old one in hand): the button is shut, and a form already up keeps its input with the reason above it', async ({ page }) => {
     let broken = false;
     await page.route('**/api/v1/clusters/atelier/replays**', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'down' } }) : route.fulfill({ json: { items: [] } })));
     await page.goto('/c/atelier/replays?start=orders');
-    await expect(page.getByTestId('replay-by')).toBeVisible();
+    await expect(page.getByTestId('replay-by-offsets')).toBeVisible();
     await page.getByTestId('replay-key').fill('ma-saisie');
     broken = true;
     const b = page.getByTestId('replays-start');
     // The page reads again every 10 s: the wait is for the state, not a measure.
     await expect(b).toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
     await expect(page.getByTestId('replay-start-shut')).toContainText('ne répond plus');
-    await expect(page.getByTestId('replay-by')).toBeVisible();
+    await expect(page.getByTestId('replay-by-offsets')).toBeVisible();
     await expect(page.getByTestId('replay-key')).toHaveValue('ma-saisie');
   });
 
@@ -439,7 +468,7 @@ test.describe('the entry and the form are closed as the page of a topic closes a
     await page.route('**/api/v1/clusters/atelier/replays**', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'down' } }) : route.fulfill({ json: { items: [] } })));
     await page.goto('/c/atelier/replays');
     // The first reading must be in hand before the source falls silent (a silent source with no reading at all is the other case, tested below).
-    await expect(page.getByTestId('replays-indicators')).toBeVisible();
+    await expect(page.getByTestId('replays-empty')).toBeVisible();
     broken = true;
     await expect(page.getByTestId('replays-start')).toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
     // The button is shut: the address is posed as a link followed would pose it.
@@ -448,7 +477,7 @@ test.describe('the entry and the form are closed as the page of a topic closes a
       dispatchEvent(new PopStateEvent('popstate'));
     });
     await expect(page.getByTestId('replay-start-shut')).toContainText('ne répond plus');
-    await expect(page.getByTestId('replay-by')).toHaveCount(0);
+    await expect(page.getByTestId('replay-by-offsets')).toHaveCount(0);
   });
 
   test('a replay unknown after a known one: the sentence, no gesture anywhere, no command sent', async ({ page }) => {
@@ -474,6 +503,14 @@ test.describe('the entry and the form are closed as the page of a topic closes a
     await expect(b).toHaveAttribute('aria-disabled', 'true');
     await b.hover();
     await expect(page.locator('#tip-bubble')).toContainText('ne répond plus');
+  });
+
+  test('a cancellation asked is seen whole in the column, on a low window too', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await pose(page, [job(2, { state: 'running', done_messages: 400 })]);
+    await page.goto('/c/atelier/replays?job=2');
+    await page.getByTestId('replay-cancel').click();
+    await wholeInColumn(page.getByTestId('replay-cancel-ask'));
   });
 
   test('a cancellation asked, then a past date posed and removed: the confirmation is gone', async ({ page }) => {
@@ -528,7 +565,7 @@ test.describe('the entry and the form are closed as the page of a topic closes a
     await page.route('**/api/v1/clusters/atelier/topics/orders/masking', (route) => route.fulfill({ status: 500, json: { error: 'boom' } }));
     await page.goto('/c/atelier/replays?start=orders');
     await expect(page.getByTestId('replay-start-failed')).toBeVisible();
-    await expect(page.getByTestId('replay-by')).toHaveCount(0);
+    await expect(page.getByTestId('replay-by-offsets')).toHaveCount(0);
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
   });
 
@@ -537,7 +574,7 @@ test.describe('the entry and the form are closed as the page of a topic closes a
     await page.route('**/api/v1/clusters/atelier/topics/orders', (route) => route.fulfill({ status: 500, json: { error: 'boom' } }));
     await page.goto('/c/atelier/replays?start=orders');
     await expect(page.getByTestId('replay-start-failed')).toBeVisible();
-    await expect(page.getByTestId('replay-by')).toHaveCount(0);
+    await expect(page.getByTestId('replay-by-offsets')).toHaveCount(0);
   });
 });
 
@@ -596,14 +633,14 @@ test.describe('critères de l’écran', () => {
     await pose(page, [job(4, { state: 'paused', reason: 'error: broker unreachable', done_messages: 100 }), job(3, { source: 'paiements' })]);
     await page.goto('/c/atelier/replays');
     await expect(page.getByTestId('action-bar')).toBeVisible();
-    await expect(page.getByTestId('replays-flow')).toBeVisible();
+    await expect(page.getByTestId('replays-block-flow')).toBeVisible();
   };
 
   test('1440 x 900: the bar is wholly in the first screen and the flow starts in it', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page);
     const bar = (await page.getByTestId('action-bar').boundingBox())!;
-    const flow = (await page.getByTestId('replays-flow').boundingBox())!;
+    const flow = (await page.getByTestId('replays-block-flow').boundingBox())!;
     expect(bar.y + bar.height, 'bottom of the bar').toBeLessThanOrEqual(900);
     expect(flow.y, 'top of the flow').toBeLessThan(900);
   });
@@ -614,7 +651,7 @@ test.describe('critères de l’écran', () => {
     const n = await page
       .getByTestId('screen')
       .locator('button:visible, a:visible, input:visible, select:visible')
-      .evaluateAll((els) => els.filter((e) => !e.closest('[data-testid="replays-flow"]')).length);
+      .evaluateAll((els) => els.filter((e) => !e.closest('[data-testid="replays-block-flow"]')).length);
     expect(n, 'visible commands').toBeLessThanOrEqual(35);
     expect(n).toBeGreaterThan(0);
   });

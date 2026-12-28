@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -26,7 +27,9 @@ func composeTools() []*Tool {
 	}, {
 		Name: "message_sends",
 		Description: "The journal of the mail sent from Koncierge, the last first, with the same rights as the screen (the operators of every cluster a message names): for each its state " +
-			"(sent to the relay, failed, unknown), the clusters, the date, how many photos and recipients it had, and its link. It gives no subject, no text and no address. since: RFC 3339 with its offset or a duration before now such as -24h.",
+			"(sent to the relay, failed, unknown), the clusters, the date, its template, the draft it was made from (0 once gone), how many photos and recipients it had, and its link. " +
+			"channels: what left by each notification channel, alerts and mails together, its state, what waits and why it fails; relay: the reason two mail channels at least fail for; both over the last 7 days, or since since when given (31 days at most). " +
+			"It gives no subject, no text and no address. since: RFC 3339 with its offset or a duration before now such as -24h.",
 		Params: object(nil, map[string]any{
 			"since": prop("string", "Only the messages after this date, RFC 3339 with its offset or a duration before now such as -24h; every message kept when left out."),
 			"limit": prop("number", "How many at most (50 by default)."),
@@ -105,6 +108,8 @@ func composeSendsRun(x *exec, a args) (any, error) {
 			Pieces     []json.RawMessage `json:"pieces"`
 			Recipients []string          `json:"recipients"`
 			Clusters   []string          `json:"clusters"`
+			Draft      int64             `json:"draft"`
+			Template   string            `json:"template"`
 		} `json:"items"`
 	}
 	if err := x.get("/messages/sent", q, &list); err != nil {
@@ -113,13 +118,78 @@ func composeSendsRun(x *exec, a args) (any, error) {
 	items := make([]map[string]any, 0, len(list.Items))
 	for _, m := range list.Items {
 		it := map[string]any{"id": m.ID, "state": m.State, "at_ms": m.At, "at": x.date(m.At), "clusters": m.Clusters, "photos": len(m.Pieces), "recipients": len(m.Recipients),
+			"draft": m.Draft, "template": m.Template,
 			"link": x.link("/courriers", url.Values{"tab": {"sent"}, "id": {strconv.FormatInt(m.ID, 10)}})}
 		if m.Reason != "" {
 			it["reason"] = m.Reason
 		}
 		items = append(items, it)
 	}
-	return map[string]any{"items": items}, nil
+	// The text that waits to leave is not read here: the fields below have none, and no address.
+	var out struct {
+		Channels []struct {
+			ID        string `json:"id"`
+			Kind      string `json:"kind"`
+			Team      string `json:"team,omitempty"`
+			Addresses int    `json:"addresses,omitempty"`
+			Gone      bool   `json:"gone,omitempty"`
+			Sent      int    `json:"sent"`
+			Last      int64  `json:"last,omitempty"`
+			Waiting   int    `json:"waiting"`
+			Held      int    `json:"held"`
+			State     string `json:"state"`
+			// Passed as the API gives them: absent stays absent.
+			Alerts      json.RawMessage `json:"alerts,omitempty"`
+			Undelivered json.RawMessage `json:"undelivered,omitempty"`
+			Refused     int             `json:"refused"`
+			Unsure      int             `json:"unsure"`
+			LastTrial   json.RawMessage `json:"last_trial,omitempty"`
+			LastTitle   string          `json:"last_title,omitempty"`
+			Failing     *struct {
+				Since  int64  `json:"since"`
+				Reason string `json:"reason"`
+				Tries  int    `json:"tries,omitempty"`
+				Max    int    `json:"max"`
+				Next   int64  `json:"next,omitempty"`
+				Alert  *struct {
+					Cluster string `json:"cluster"`
+					ID      int64  `json:"id"`
+					Title   string `json:"title"`
+				} `json:"alert,omitempty"`
+			} `json:"failing,omitempty"`
+		} `json:"channels"`
+		Relay *struct {
+			Reason   string   `json:"reason"`
+			Since    int64    `json:"since"`
+			Channels []string `json:"channels"`
+		} `json:"relay,omitempty"`
+		Total struct {
+			AlertsWaiting int `json:"alerts_waiting"`
+		} `json:"total"`
+		CountedSince int64           `json:"counted_since"`
+		Rung         json.RawMessage `json:"rung"`
+		Scope        json.RawMessage `json:"scope"`
+	}
+	period := url.Values{}
+	if ms > 0 {
+		period.Set("from", strconv.FormatInt(max(ms, x.env.Now.Add(-31*24*time.Hour).UnixMilli()), 10))
+	}
+	if err := x.get("/messages/outgoing", period, &out); err != nil {
+		return nil, err
+	}
+	res := map[string]any{"items": items, "channels": out.Channels, "rung": out.Rung, "scope": out.Scope, "alerts_waiting": out.Total.AlertsWaiting}
+	// The sends are counted since then: when that falls inside the period, the counts are not those of the whole period.
+	start := ms
+	if start <= 0 {
+		start = x.env.Now.Add(-7 * 24 * time.Hour).UnixMilli()
+	}
+	if out.CountedSince > start {
+		res["counted_since"] = x.date(out.CountedSince)
+	}
+	if out.Relay != nil {
+		res["relay"] = out.Relay
+	}
+	return res, nil
 }
 
 func composeLinkRun(x *exec, a args) (any, error) {

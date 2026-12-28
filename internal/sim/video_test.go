@@ -380,3 +380,52 @@ func TestVideoEtaPredictorSlowMachine(t *testing.T) {
 		t.Errorf("total lag %d, more than the topic keeps", total)
 	}
 }
+
+// No consumer group of the demo commits past the end of a log, at any date of the scenario.
+func TestNoVideoGroupCommitsPastTheEnd(t *testing.T) {
+	for _, preset := range []string{VideoPar1, VideoAms1, VideoStaging, VideoAnalytics} {
+		r := newVideoRun(t, preset)
+		v := videoCtx{end: r.end}
+		for _, date := range []time.Time{videoStart, videoStart.Add(videoStep), videoStart.Add(3 * time.Hour),
+			v.at(9, 15, 0), v.at(7, 20, 0), v.at(2, 16, 0), r.end} {
+			r.to(date)
+			s, err := r.c.Offsets(context.Background(), nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			past := map[string]int{}
+			for group, topics := range s.Commits {
+				for topic, parts := range topics {
+					for p, off := range parts {
+						if off > s.End[topic][p] {
+							past[group+" "+topic]++
+						}
+					}
+				}
+			}
+			if len(past) > 0 {
+				t.Errorf("%s at %s: partitions committed past the end: %v", preset, date.Format(time.DateTime), past)
+				break
+			}
+		}
+	}
+}
+
+// The two machines of the order service declare one rack each: a machine that shows several is a case of its own, kept by other groups.
+func TestVideoOrderServiceDeclaresOneRackPerMachine(t *testing.T) {
+	r := newVideoRun(t, VideoPar1)
+	g := read(t, r.c).Group("order-service-consumer")
+	if g == nil || len(g.Members) != 4 {
+		t.Fatalf("group %+v", g)
+	}
+	racks := map[string]string{}
+	for _, m := range g.Members {
+		if was, ok := racks[m.ClientHost]; ok && was != m.Rack {
+			t.Errorf("machine %s declares the racks %s and %s", m.ClientHost, was, m.Rack)
+		}
+		racks[m.ClientHost] = m.Rack
+	}
+	if len(racks) != 2 {
+		t.Errorf("%d machines, want 2", len(racks))
+	}
+}

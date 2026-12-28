@@ -1,11 +1,19 @@
 // The state of a group in words: see groupState.ts for the names and what each one is.
-import { isKnownState } from './groupState';
+import { isKnownState, isRebalancing } from './groupState';
+import type { Niveau } from './frame.svelte';
 import { t, type Key } from './i18n';
 
 /** The word shown: Empty says « Vide », Unknown (and any name Koncierge does not know) « Inconnu », the others their name. */
 export function stateWord(s: string): string {
   if (s === 'Empty') return t('group.state.Empty');
   return isKnownState(s) && s !== 'Unknown' ? s : t('group.state.Unknown');
+}
+
+/** The tone of the pill of a state: that of the state itself (the lag has its own sentence and colour). Stable is well, a rebalance is to watch,
+ * the others (Empty, Dead, a state not known) are grey. */
+export function kafkaStateTone(state: string): Niveau {
+  if (state === 'Stable') return 'ok';
+  return isRebalancing(state) ? 'warn' : 'mute';
 }
 
 /**

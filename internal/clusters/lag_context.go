@@ -151,5 +151,5 @@ func (l *lagAlert) objects(kind string, names []string) []alertLagObject {
 
 // isLagKind says that a kind of problem is one of the lag, whose objects are groups.
 func isLagKind(kind string) bool {
-	return kind == diag.KindGrowingLag || kind == diag.KindStoppedWithLag || kind == diag.KindRetentionRisk
+	return kind == diag.KindGrowingLag || kind == diag.KindGroupLate || kind == diag.KindStoppedWithLag || kind == diag.KindRetentionRisk
 }

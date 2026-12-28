@@ -119,7 +119,7 @@
   let asTable = $state(false);
   const views = $derived([
     { id: 'frieze', titre: t('al.view.frieze'), picto: 'events' as const, testid: 'replay-view-frieze' },
-    { id: 'table', titre: t('rules.view.table'), picto: 'configuration' as const, testid: 'replay-view-table' },
+    { id: 'table', titre: t('rules.view.table'), picto: 'table' as const, testid: 'replay-view-table' },
   ]);
   const hasTable = $derived(events ? messages.length > 0 : touched.length > 0);
   const longest = $derived([...(rep?.episodes ?? [])].sort((a, b) => b.duration_ms - a.duration_ms)[0]);
@@ -176,6 +176,7 @@
       </span>
     {/if}
     {#if (rep.count ?? 0) > SENSITIVE_OVER}<p class="warn small" data-testid="replay-mention" data-kind="sensitive">{t('rules.sensitive', { n: SENSITIVE_OVER, window: tn('rules.days', days) })}</p>{/if}
+    {#if rep.fine_from}<p class="muted small" data-testid="replay-mention" data-kind="fine">{t('rules.fine', { date: dateTime(rep.fine_from) })}</p>{/if}
     {#if rep.coarse}<p class="muted small" data-testid="replay-mention" data-kind="coarse" title={t('rules.coarse.tip')}>{t('rules.rp.coarse')}</p>{/if}
     {#if days < FRIEZE_DAYS}<p class="warn small" data-testid="replay-mention" data-kind="short">{tn(events ? 'rules.rpe.short' : 'rules.short', days)}</p>{/if}
     {#if rep.capped}<p class="muted small" data-testid="replay-mention" data-kind="capped">{t('rules.capped', { n: 500 })}</p>{/if}

@@ -137,3 +137,16 @@ export async function sendBlob<T>(path: string, body: Blob | Uint8Array, content
   if (!res.ok) await fail(res);
   return (await res.json()) as T;
 }
+
+/** A POST of a JSON body whose answer is a sound (or any file): the blob, its type checked by the caller. */
+export async function sendForBlob(path: string, body: unknown, signal?: AbortSignal): Promise<Blob> {
+  const res = await fetch(`/api/v1${path}`, {
+    method: 'POST',
+    signal,
+    credentials: 'same-origin',
+    headers: { Accept: 'audio/*', 'Content-Type': 'application/json', 'X-Requested-With': 'koncierge', 'X-CSRF-Token': csrfToken },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) await fail(res);
+  return res.blob();
+}

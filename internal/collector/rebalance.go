@@ -31,6 +31,18 @@ type rebalanceWatch struct {
 	groups map[string]*groupWatch
 	// gone are the groups that left a whole list while empty, with the date (ms) they were first seen so, and when they left.
 	gone map[string]goneGroup
+	// from is the date (ms) of its first capture, and streamFrom the first one after the stream was not read or lost data:
+	// what the watch holds of the stream is whole from the later of them, of the captures from the first. Before, the journal
+	// is the only memory of the rebalances.
+	from, streamFrom int64
+}
+
+// markUncovered says that the stream did not cover the capture that ends at at (ms): what it held before is not the whole
+// of what happened, so the window is whole only from there.
+func (w *rebalanceWatch) markUncovered(at int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.streamFrom = max(w.streamFrom, at)
 }
 
 // goneGroup is what is kept of an empty group that Kafka forgot: Kafka deletes it when its positions are all expired.
@@ -70,6 +82,9 @@ func (w *rebalanceWatch) observe(topo *source.Topology) {
 	at := topo.At
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.from == 0 {
+		w.from = at
+	}
 	if w.groups == nil {
 		w.groups = map[string]*groupWatch{}
 	}
@@ -274,13 +289,14 @@ func (c *Cluster) rebalancing(s OffsetStream) map[string]diag.GroupRebalancing {
 	out := make(map[string]diag.GroupRebalancing, len(w.groups))
 	for name, gw := range w.groups {
 		gw.trim(now.UnixMilli())
-		r := diag.GroupRebalancing{State: gw.state, StateSince: gw.since, Lagging: maps.Clone(gw.lagging), Described: gw.described}
+		r := diag.GroupRebalancing{State: gw.state, StateSince: gw.since, Lagging: maps.Clone(gw.lagging), Described: gw.described, CoveredFrom: w.from}
 		switch {
 		case gw.consumer:
 			r.Source, r.Epochs = diag.RebalanceEpoch, slices.Clone(gw.epochs)
 		case live && streamTells(s, name):
 			gi, _ := s.Group(name)
 			r.Source, r.Events = diag.RebalanceStream, streamEvents(gi.Rebalances, now)
+			r.CoveredFrom = max(w.from, w.streamFrom)
 		default:
 			r.Source, r.Events = diag.RebalanceCaptures, slices.Clone(gw.passages)
 		}

@@ -42,6 +42,24 @@
     "redirige": []
   },
   {
+    "id": "assistant-cluster",
+    "titre": "wizard.title",
+    "route": "newCluster",
+    "quand": {},
+    "chemin": "/clusters/new",
+    "requete": {},
+    "parent": "parc",
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "settings",
+    "compteur": null,
+    "mcp": [],
+    "sans_mcp": "assistant de saisie d'un nouveau cluster, plein écran, ouvert depuis le parc",
+    "volets": [],
+    "redirige": []
+  },
+  {
     "id": "audit",
     "titre": "audit.title",
     "route": "audit",

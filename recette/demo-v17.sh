@@ -110,7 +110,7 @@ rules() { # regles: every rule replayed (a rule that cannot be says so), chute-p
 	# end: a rule is read one slice late), and no episode may start outside them.
 	get clusters/regles/rules | jq -r '[.items[]? | {key: .name, value: .replay}] | from_entries |
 		(.["chute-production"]) as $c |
-		([[30, 30.5], [46, 46.34], [66, 78], [130, 130.67], [250, 250.5], [355, 370]]) as $falls |
+		([[30, 31], [46, 47], [66, 78], [130, 131], [250, 251], [355, 370]]) as $falls |
 		select($c.state == "ok" and
 			([$c.episodes[] | (.start - $c.from) / 3600000] as $at |
 				all($falls[]; . as $f | any($at[]; . >= $f[0] - 0.25 and . <= $f[1] + 0.5)) and

@@ -19,7 +19,7 @@ export interface MessagePhoto {
   id: number;
   pos: number;
   kept: boolean;
-  kind: string;
+  kind: MessagePhotoKind;
   clusters: string[];
   object: string;
   at: number;
@@ -34,8 +34,11 @@ export interface MessagePhoto {
 }
 
 /** What a screen sends to add a photo (the server bounds, escapes and composes). */
+/** The kinds the server knows. `view` is a screen by its name and link alone; `screen` says its verdict and figures, in lines. */
+export type MessagePhotoKind = 'issue' | 'alert' | 'group' | 'topic' | 'broker' | 'curve' | 'view' | 'screen' | 'incident' | 'fleet' | 'events' | 'config';
+
 export interface MessagePhotoBody {
-  kind: string;
+  kind: MessagePhotoKind;
   clusters: string[];
   object?: string;
   at: number;
@@ -148,7 +151,80 @@ export interface MessageSent {
   refused?: { code: number; address: string };
 }
 
+/** `GET /messages/outgoing`: what went out, to whom, and what did not arrive; counted on what the caller reads only. Dates in ms. */
+export type ChannelState = 'failing' | 'given_up' | 'mail_failed' | 'unsure' | 'sending' | 'ok';
+
+export interface OutgoingChannel {
+  id: string;
+  kind: 'webhook' | 'mail';
+  team?: string;
+  addresses?: number;
+  /** Alerts and mails gone. */
+  sent: number;
+  last?: number;
+  /** Not arrived, queued. */
+  /** Absent, like `state` and `failing`: not measured, which is not zero nor "ok". */
+  waiting?: number;
+  /** Kept back by the hourly cap: no fault. */
+  held: number;
+  state?: ChannelState;
+  /** The day (ms of its start in the zone asked) and what left that day. */
+  days: [number, number][];
+  /** Removed from the settings. */
+  gone?: boolean;
+  /** Without `tries`, `next` and `text` once given up. */
+  failing?: { since: number; reason: string; tries?: number; max?: number; next?: number; text?: string; alert?: { cluster: string; id: number; title: string } };
+  /** The alerts of the period for this channel, counted before the list is cut. */
+  alerts?: { severe: number; warn: number; info: number };
+  /** Distinct alerts not arrived: what waits may still leave, what is given up will not; never add the two. */
+  undelivered?: { waiting: number; given_up: number };
+  /** Mails refused, and mails of which nobody knows if they left. */
+  refused?: number;
+  unsure?: number;
+  /** The last try of the channel; absent: none in 30 days. */
+  last_trial?: { at: number; ok: boolean; reason?: string; duration_ms: number };
+  /** The title of the last alert it sent in the period. */
+  last_title?: string;
+}
+
+export interface OutgoingAlert {
+  id: number;
+  cluster: string;
+  title: string;
+  severity: string;
+  channel: string;
+  first: number;
+  last: number;
+  sent: number;
+  /** The class of the cause (`al.reason.*`) when it has not arrived. */
+  error?: string;
+}
+
+/** A mail of the journal, without its text; `draft` is 0 when the draft is gone, `template` absent on the old lines. */
+export type OutgoingMail = Omit<MessageSent, 'text'> & { draft: number; template?: 'incident' | 'dossier' | 'free' | '' };
+
+export interface MessagesOutgoing {
+  channels: OutgoingChannel[];
+  /** 200 at most, the failing first; `partial` beyond. Absent: the alerts are not listed, only counted in the channels. */
+  alerts?: OutgoingAlert[];
+  partial?: boolean;
+  /** 200 at most; `mails_partial` beyond. */
+  mails: OutgoingMail[];
+  mails_partial?: boolean;
+  relay?: { reason: string; since: number; channels: string[] };
+  total?: { sent: number; waiting: number; failed: number; unsure: number; alerts_waiting?: number };
+  /** Reminders are counted from this date only: before it, not measured, which is not "nothing sent". */
+  counted_since?: number;
+  /** Distinct alerts of the period by gravity; `here` are those of the cluster asked, absent without one. */
+  rung?: Record<'severe' | 'warn' | 'info', { n: number; here?: number }>;
+  /** The clusters the caller operates; `all`: the whole fleet. */
+  scope?: { clusters: number; all: boolean };
+  reserved: boolean;
+}
+
 export const composeApi = {
+  messagesOutgoing: (from: number, to: number, tz: number, s?: AbortSignal, cluster?: string) => get<MessagesOutgoing>('/messages/outgoing', { from: String(from), to: String(to), tz: String(tz), cluster }, s),
+  messageSent: (id: number, s?: AbortSignal) => get<{ items: MessageSent[] }>('/messages/sent', { id: String(id) }, s),
   messageDrafts: (s?: AbortSignal) => get<{ items: MessageDraft[] }>('/messages/drafts', {}, s),
   messageDraft: (id: number, s?: AbortSignal) => get<MessageDraft>(`/messages/drafts/${id}`, {}, s),
   addMessageDraft: (b: MessageDraftBody) => send<MessageDraft>('POST', '/messages/drafts', b),

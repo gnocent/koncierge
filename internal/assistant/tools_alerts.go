@@ -1,9 +1,11 @@
 package assistant
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 )
 
@@ -15,13 +17,17 @@ func alertTools() []*Tool {
 			Description: "The alerts of a cluster, or of all those the person sees: each one an opening of a problem that lasted the minimal duration, with its status " +
 				"(not_seen, seen, taken, closed), who opened its detail and when, who took charge of it and their word, whether it closed by itself (resolved_alone: nobody took it), " +
 				"the channels that were told (the time of the first message, the reminders sent, the class of a failure) and the address that opens it. " +
-				"state open (the default) lists those going on, closed those that ended since the date, all both. " +
+				"state open (the default) lists those going on, closed those that ended in the period, all both, the most severe first. " +
+				"Each says its object, the root alert it follows (how: established, or time: only raised at the same moment; a coincidence, never proven), the silence that covers it and what it measures, the worst first. " +
+				"With a cluster, summary counts them as the screen does; in the past, it and every status are judged at until. " +
 				"Answers \"what is on fire\", \"who is on it\", \"what cleared since this morning\". Reading does not note a view, and taking charge of an alert is a click of a person.",
 			Params: object(nil, map[string]any{
-				"cluster": prop("string", "Id of the cluster (list_clusters); every cluster the person sees when left out."),
-				"state":   enum("Which alerts: going on (default), ended, or both.", "open", "closed", "all"),
-				"since":   prop("string", "For closed and all: the alerts that were going on after this date, RFC 3339 with its offset or a duration before now such as -24h; 24 hours before when left out."),
-				"limit":   argLimit,
+				"cluster":   prop("string", "Id of the cluster (list_clusters); every cluster the person sees when left out."),
+				"state":     enum("Which alerts: going on (default), ended, or both.", "open", "closed", "all"),
+				"since":     prop("string", "For closed and all: the alerts that were going on after this date, RFC 3339 with its offset or a duration before now such as -24h; 24 hours before until when left out."),
+				"until":     prop("string", "For closed and all: the end of the period, RFC 3339 with its offset or a duration before now; now when left out. The next of a cut history reads the rest."),
+				"judged_at": prop("string", "With the next of a cut history: its judged_at, so that the rest is judged where the first page was."),
+				"limit":     argLimit,
 			}),
 			run: alertList,
 		},
@@ -29,7 +35,7 @@ func alertTools() []*Tool {
 			Name: "alert_channels",
 			Description: "The channels that carry the notifications of the alerts, as the Alerts page shows them: where each goes (a host or the addresses, never a secret), its least severity " +
 				"(it receives the alerts of that severity or more; the requests of approval always arrive), its reminder interval while an alert is not taken, its type, its cap per hour and what the cap kept, the names of its headers (never a value), whether it fails now (since when, " +
-				"the class of the reason, how many alerts it did not receive) and the next reminder it will send. Also the public address of Koncierge that the links of the messages start from, " +
+				"the class of the reason, how many alerts it did not receive), the sends that failed of alerts since closed (failing_closed) and the next reminder it will send. Also the public address of Koncierge that the links of the messages start from, " +
 				"and the time a problem lasts before it is an alert. Each channel also has days: the 7 sliding days, the oldest first and today last, each with sent (the alerts sent that day, without the reminders) and failing (the day is covered by a failure going on). A cluster restricts the failures and the reminders to its alerts. Reading only: trying a channel sends a message outside, " +
 				"and is a click of a person on the page.",
 			Params: object(nil, map[string]any{
@@ -42,11 +48,15 @@ func alertTools() []*Tool {
 			Description: "What watches a cluster: the rules that the operators created (alerts.rules) with their condition, their severity, whether each is crossed now and what it would have done over the " +
 				"history kept (how many times, never computed in the request: \"pending\" says it is being made, ask again), and the problems that Koncierge recognises by itself (the shipped ones: " +
 				"retention_risk, group_stuck, disk_full...) with, for each, where it is cut by environment, whether it is followed on this cluster, its state now and how many alerts it opened in 15 days. " +
-				"With group, only what concerns that consumer group: the rules that would follow it, the shipped problems about groups and whether the consumer group is in them, and the silences that hold its alerts back. " +
+				"A state is crossed, past (over, not long enough: rings_at is when it would ring, absent when a silence or an operation holds it back), calm, covered (covered_by explains it), idle (nothing to watch), unmeasured or unknown; only calm means all is well. " +
+				"tells are the channels that an alert would reach now; the answer also dates the alerts of the last 7 days and says the objects and the figures. In a large answer, the details of what is quiet are left out (details_left_out). " +
+				"With group, only what concerns that consumer group: the rules that would follow it, the shipped problems about groups and whether the consumer group is in them, and the silences that hold its alerts back. A problem that names it says since when and in which alert (since, episode), absent when the start is not known. " +
+				"excluded means that alerts.exclude leaves a shipped problem out of every alert (not a cut by environment); state \"unknown\" means that no pass of the alerts has looked yet, not that all is calm. " +
 				"Answers \"is this consumer group watched\", \"which rules are on this cluster\", \"is group_emptied on\". Reading only: a rule is written by a super administrator on the Alerts screen, and no tool writes it.",
 			Params: object(nil, map[string]any{
 				"cluster": prop("string", "Id of the cluster (list_clusters)."),
 				"group":   prop("string", "A consumer group: what watches it on this cluster."),
+				"limits":  prop("boolean", "Instead, without cluster: the thresholds in force (disks, certificates, silent producers, partitioning, abandoned consumer groups), with what is past each on every cluster the person sees."),
 			}),
 			run: ruleList,
 		},
@@ -96,7 +106,9 @@ type replayView struct {
 	From    int64  `json:"from"`
 	To      int64  `json:"to"`
 	Coarse  bool   `json:"coarse"`
-	Capped  bool   `json:"capped"`
+	// FineFrom is the date from which a rule on a measure of the agents was played by the minute.
+	FineFrom int64 `json:"fine_from"`
+	Capped   bool  `json:"capped"`
 	// Metric is the added condition that keeps no series, for an unreplayable rule.
 	Metric string `json:"metric"`
 	// Alone is what the main condition alone would have done, for a rule that has added conditions.
@@ -150,14 +162,65 @@ func (r replayView) answer(x *exec) map[string]any {
 		if r.Alone != nil {
 			out["main_condition_alone_would_have_sounded"] = r.Alone.Count
 		}
+		if r.FineFrom > 0 {
+			out["played_by_the_minute_since"] = x.date(r.FineFrom)
+		}
 		if r.Coarse {
-			out["note"] = "the rule asks for less than the 5 minutes of a slice: it was played at 5 minutes"
+			out["note"] = "the rule asks for less than the 5 minutes of a slice: it was played at 5 minutes (before played_by_the_minute_since, when given)"
 		}
 		if r.Capped {
 			out["capped"] = "the rule is about more than 500 objects: only the 500 closest to the threshold were replayed"
 		}
 	}
 	return out
+}
+
+// ruleLimits is what /rules/limits says of the thresholds on every cluster.
+func ruleLimits(x *exec, a args) (any, error) {
+	if a.str("cluster") != "" || a.str("group") != "" {
+		return nil, fmt.Errorf("limits is about every cluster: leave cluster and group out")
+	}
+	var out map[string]any
+	if err := x.get("/rules/limits", nil, &out); err != nil {
+		return nil, err
+	}
+	out["link"] = x.link("/settings", url.Values{"section": {"alerts"}})
+	out["note"] = "values are in unit; only calm means that nothing is past; unknown says nothing. split_under and split_over come from the last list of the topics asked: unknown once it is older than 5 minutes, or when some topic has no verdict (unjudged) and none is past. The link is for super administrators."
+	boundLimits(out)
+	return out, nil
+}
+
+// boundLimits keeps the answer within its bound: the calm clusters go first, then those that nothing is known of.
+func boundLimits(out map[string]any) {
+	lines, _ := out["limits"].([]any)
+	for _, state := range []string{"calm", "unknown"} {
+		if b, err := json.Marshal(out); err != nil || len(b) <= MaxResult-512 {
+			return
+		}
+		for _, l := range lines {
+			line, ok := l.(map[string]any)
+			if !ok {
+				continue
+			}
+			clusters, _ := line["clusters"].([]any)
+			kept := []any{}
+			for _, c := range clusters {
+				if m, ok := c.(map[string]any); ok && m["state"] != state {
+					kept = append(kept, c)
+				}
+			}
+			line["clusters"], line[state+"_left_out"] = kept, len(clusters)-len(kept)
+		}
+	}
+	// Past on very many clusters: each threshold says how many.
+	if b, err := json.Marshal(out); err == nil && len(b) > MaxResult-512 {
+		for _, l := range lines {
+			if line, ok := l.(map[string]any); ok {
+				clusters, _ := line["clusters"].([]any)
+				line["clusters"], line["past_left_out"] = []any{}, len(clusters)
+			}
+		}
+	}
 }
 
 // ruleReplay asks for the replay of a rule that is written and not saved.
@@ -199,8 +262,110 @@ func ruleReplay(x *exec, a args) (any, error) {
 	return out, nil
 }
 
+// ruleEpisodes is how many of the latest alerts of a shipped problem the rules tool dates.
+const ruleEpisodes = 3
+
+// ruleNowView is the state of a threshold as the view of the rules gives it, without the spread.
+type ruleNowView struct {
+	State       string          `json:"state"`
+	Why         string          `json:"why"`
+	At          int64           `json:"at"`
+	Measured    int             `json:"measured"`
+	MeasuredAt  int64           `json:"measured_at"`
+	Objects     int             `json:"objects"`
+	Since       int64           `json:"since"`
+	SinceBefore bool            `json:"since_before"`
+	Began       int64           `json:"began"`
+	Waiting     int             `json:"waiting"`
+	RingsAt     int64           `json:"rings_at"`
+	Over        json.RawMessage `json:"over"`
+	Calm        json.RawMessage `json:"calm"`
+}
+
+func (s ruleNowView) add(x *exec, m map[string]any) {
+	m["state"] = s.State
+	for k, v := range map[string]string{"why": s.Why, "read_at": x.date(s.At), "measured_at": x.date(s.MeasuredAt), "since": x.date(s.Since), "began": x.date(s.Began), "rings_at": x.date(s.RingsAt)} {
+		if v != "" {
+			m[k] = v
+		}
+	}
+	if s.At > 0 {
+		m["measured"] = s.Measured
+	}
+	if s.Waiting > 0 {
+		m["waiting"] = s.Waiting
+	}
+	if s.SinceBefore {
+		m["since_before"] = true
+	}
+	putRaw(m, "over", s.Over)
+	putRaw(m, "calm", s.Calm)
+}
+
+// putRaw passes on a part of an answer as it came, when it came.
+func putRaw(m map[string]any, key string, v json.RawMessage) {
+	if len(v) > 0 && string(v) != "null" {
+		m[key] = v
+	}
+}
+
+// fitRules keeps the answer about a whole cluster within its bound: the details go first from what is quiet,
+// then from all, and at last the entries at the end of the lists, the quiet ones.
+func fitRules(out map[string]any, rules, thresholds, shipped []map[string]any) {
+	fits := func() bool {
+		b, err := json.Marshal(out)
+		return err != nil || len(b) <= MaxResult-512
+	}
+	quiet := func(m map[string]any) bool { return m["state"] != "crossed" && m["state"] != "past" }
+	details := []string{"tells", "over", "calm", "items", "latest_episodes", "worst", "limit", "read_at", "measured_at"}
+	all := slices.Concat(rules, thresholds, shipped)
+	for _, everywhere := range []bool{false, true} {
+		if fits() {
+			return
+		}
+		for _, m := range all {
+			if !everywhere && !quiet(m) {
+				continue
+			}
+			for _, k := range details {
+				delete(m, k)
+			}
+			if rep, ok := m["replay"].(map[string]any); ok {
+				delete(rep, "latest_episodes")
+				delete(rep, "episodes")
+			}
+		}
+		if everywhere {
+			out["details_left_out"] = "objects, channels, dates and episodes are left out to fit the answer"
+		} else {
+			out["details_left_out"] = "objects, channels, dates and episodes of what is neither crossed nor past are left out to fit the answer"
+		}
+	}
+	for _, l := range []struct {
+		key  string
+		list []map[string]any
+	}{{"rules", rules}, {"shipped", shipped}} {
+		if fits() {
+			return
+		}
+		slices.SortStableFunc(l.list, func(a, b map[string]any) int {
+			switch {
+			case quiet(a) == quiet(b):
+				return 0
+			case quiet(a):
+				return 1
+			}
+			return -1
+		})
+		fit(out, l.key, l.list)
+	}
+}
+
 // ruleList reads what watches a cluster, or a group of it.
 func ruleList(x *exec, a args) (any, error) {
+	if a.flag("limits") {
+		return ruleLimits(x, a)
+	}
 	id, err := x.cluster(a)
 	if err != nil {
 		return nil, err
@@ -212,29 +377,35 @@ func ruleList(x *exec, a args) (any, error) {
 	}
 	var list struct {
 		Items []struct {
-			Name     string    `json:"name"`
-			Kind     string    `json:"kind"`
-			Metric   string    `json:"metric"`
-			Op       string    `json:"op"`
-			Value    float64   `json:"value"`
-			Unit     string    `json:"unit"`
-			For      int64     `json:"for"`
-			Severity string    `json:"severity"`
-			Match    string    `json:"match"`
-			Except   string    `json:"except"`
-			Vs       string    `json:"vs"`
-			And      []ruleAnd `json:"and"`
-			StateNow *struct {
-				State   string `json:"state"`
-				Objects int    `json:"objects"`
-			} `json:"state_now"`
-			Replay *replayView `json:"replay"`
-			Types  []string    `json:"types"`
-			OffIn  []string    `json:"off_in"`
-			Floor  float64     `json:"floor"`
+			Name     string       `json:"name"`
+			Kind     string       `json:"kind"`
+			Metric   string       `json:"metric"`
+			Op       string       `json:"op"`
+			Value    float64      `json:"value"`
+			Unit     string       `json:"unit"`
+			For      int64        `json:"for"`
+			Severity string       `json:"severity"`
+			Match    string       `json:"match"`
+			Except   string       `json:"except"`
+			Vs       string       `json:"vs"`
+			And      []ruleAnd    `json:"and"`
+			StateNow *ruleNowView `json:"state_now"`
+			Active   *bool        `json:"active"`
+			Tells    []string     `json:"tells"`
+			Replay   *replayView  `json:"replay"`
+			Types    []string     `json:"types"`
+			OffIn    []string     `json:"off_in"`
+			Floor    float64      `json:"floor"`
 		} `json:"items"`
 		Environment string `json:"environment"`
-		Shipped     []struct {
+		MinDuration int64  `json:"min_duration_ms"`
+		SilentSince int64  `json:"silent_since"`
+		Channels    []struct {
+			Channel     string `json:"channel"`
+			MinSeverity string `json:"min_severity"`
+			Failing     bool   `json:"failing"`
+		} `json:"channels"`
+		Shipped []struct {
 			Kind         string   `json:"kind"`
 			Name         string   `json:"name"`
 			Metric       string   `json:"metric"`
@@ -254,6 +425,23 @@ func ruleList(x *exec, a args) (any, error) {
 			State        string   `json:"state"`
 			Objects      int      `json:"objects"`
 			Days         []int    `json:"days"`
+
+			Why       string          `json:"why"`
+			CoveredBy string          `json:"covered_by"`
+			Watched   int             `json:"watched"`
+			Since     int64           `json:"since"`
+			RingsAt   int64           `json:"rings_at"`
+			Severity  string          `json:"severity"`
+			Limit     json.RawMessage `json:"limit"`
+			Worst     json.RawMessage `json:"worst"`
+			Items     json.RawMessage `json:"items"`
+			Episodes  []struct {
+				Start int64 `json:"start"`
+				End   int64 `json:"end"`
+			} `json:"episodes"`
+			EpisodesTruncated bool         `json:"episodes_truncated"`
+			Tells             []string     `json:"tells"`
+			StateNow          *ruleNowView `json:"state_now"`
 		} `json:"shipped"`
 		Coverage *struct {
 			Rules []struct {
@@ -261,9 +449,13 @@ func ruleList(x *exec, a args) (any, error) {
 				Crossed bool   `json:"crossed"`
 			} `json:"rules"`
 			Shipped []struct {
-				Kind    string `json:"kind"`
-				Active  bool   `json:"active"`
-				Crossed bool   `json:"crossed"`
+				Kind     string `json:"kind"`
+				Active   bool   `json:"active"`
+				Excluded bool   `json:"excluded"`
+				Crossed  bool   `json:"crossed"`
+				State    string `json:"state"`
+				Since    int64  `json:"since"`
+				Episode  int64  `json:"episode"`
 			} `json:"shipped"`
 			Silences []struct {
 				Until  int64  `json:"until"`
@@ -279,6 +471,12 @@ func ruleList(x *exec, a args) (any, error) {
 	rules := []map[string]any{}
 	for _, it := range list.Items {
 		m := map[string]any{"name": it.Name, "severity": it.Severity}
+		if it.Active != nil && !*it.Active {
+			m["followed_here"] = false
+		}
+		if it.Tells != nil {
+			m["tells"] = it.Tells
+		}
 		if it.Kind == "event" {
 			m["on_events"] = it.Types
 			if it.Match != "" {
@@ -319,8 +517,8 @@ func ruleList(x *exec, a args) (any, error) {
 			m["except"] = it.Except
 		}
 		if it.StateNow != nil {
-			m["state"] = it.StateNow.State
 			m["objects_in"] = it.StateNow.Objects
+			it.StateNow.add(x, m)
 		}
 		if it.Replay != nil {
 			m["replay"] = it.Replay.answer(x)
@@ -341,6 +539,13 @@ func ruleList(x *exec, a args) (any, error) {
 			if len(s.OffIn) > 0 {
 				t["cut_in"] = s.OffIn
 			}
+			if s.StateNow != nil {
+				s.StateNow.add(x, t)
+			}
+			if s.Tells != nil {
+				t["tells"] = s.Tells
+			}
+			putRaw(t, "worst", s.Worst)
 			thresholds = append(thresholds, t)
 			continue
 		}
@@ -348,7 +553,7 @@ func ruleList(x *exec, a args) (any, error) {
 		for _, n := range s.Days {
 			opened += n
 		}
-		m := map[string]any{"kind": s.Kind, "family": s.Family, "followed_here": s.Active, "state": s.State, "opened_in_15_days": opened}
+		m := map[string]any{"kind": s.Kind, "family": s.Family, "followed_here": s.Active, "excluded": s.Excluded, "state": s.State, "opened_in_15_days": opened}
 		if s.Objects > 0 {
 			m["objects"] = s.Objects
 		}
@@ -361,14 +566,52 @@ func ruleList(x *exec, a args) (any, error) {
 		if !s.Cuttable {
 			m["cannot_be_cut"] = true
 		}
+		for k, v := range map[string]string{"why": s.Why, "covered_by": s.CoveredBy, "severity": s.Severity, "since": x.date(s.Since), "rings_at": x.date(s.RingsAt)} {
+			if v != "" {
+				m[k] = v
+			}
+		}
+		if s.Watched > 0 {
+			m["watched"] = s.Watched
+		}
+		putRaw(m, "limit", s.Limit)
+		putRaw(m, "worst", s.Worst)
+		putRaw(m, "items", s.Items)
+		if s.Tells != nil {
+			m["tells"] = s.Tells
+		}
+		if n := len(s.Episodes); n > 0 {
+			latest := []map[string]any{}
+			for _, e := range s.Episodes[:min(n, ruleEpisodes)] {
+				span := map[string]any{"start": x.date(e.Start)}
+				if e.End > 0 {
+					span["end"] = x.date(e.End)
+				}
+				latest = append(latest, span)
+			}
+			m["open_in_7_days"], m["latest_episodes"] = n, latest
+		}
+		if s.EpisodesTruncated {
+			m["episodes_truncated"] = true
+		}
 		shipped = append(shipped, m)
 	}
 	out := map[string]any{"cluster": id, "environment": list.Environment, "rules": rules,
 		"link": x.link("/alerts", url.Values{"view": {"rules"}, "cluster": {id}})}
+	if list.MinDuration > 0 {
+		out["problem_lasts_before_alert"] = (time.Duration(list.MinDuration) * time.Millisecond).String()
+	}
+	if list.SilentSince > 0 {
+		out["silent_since"] = x.date(list.SilentSince)
+	}
+	if list.Channels != nil {
+		out["channels"] = list.Channels
+	}
 	if group == "" {
 		out["shipped"] = shipped
 		out["shipped_thresholds"] = thresholds
 		out["note"] = "shipped: the problems that Koncierge recognises by itself; cut_in lists the environments where one opens no alert (it stays on the home screen). shipped_thresholds: the three thresholds that Koncierge brings (value and duration are set in alerts.shipped); measured_on_brokers says how many brokers give what they are worked out from. Rules are written by a super administrator in the settings."
+		fitRules(out, rules, thresholds, shipped)
 		return out, nil
 	}
 	cov := list.Coverage
@@ -381,7 +624,14 @@ func ruleList(x *exec, a args) (any, error) {
 	}
 	kinds := []map[string]any{}
 	for _, s := range cov.Shipped {
-		kinds = append(kinds, map[string]any{"kind": s.Kind, "followed_here": s.Active, "names_the_group_now": s.Crossed})
+		m := map[string]any{"kind": s.Kind, "followed_here": s.Active, "excluded": s.Excluded, "state": s.State, "names_the_group_now": s.Crossed}
+		if s.Since > 0 {
+			m["since"] = x.date(s.Since)
+		}
+		if s.Episode > 0 {
+			m["episode"] = fmt.Sprintf("a-%d", s.Episode)
+		}
+		kinds = append(kinds, m)
 	}
 	silences := []map[string]any{}
 	for _, s := range cov.Silences {
@@ -412,8 +662,9 @@ func alertChannels(x *exec, a args) (any, error) {
 		Items []struct {
 			Episode *alertEpisode `json:"episode"`
 		} `json:"items"`
-		MinDurationMs   int64  `json:"min_duration_ms"`
-		PublicURL       string `json:"public_url"`
+		MinDurationMs   int64           `json:"min_duration_ms"`
+		Delay           json.RawMessage `json:"delay"`
+		PublicURL       string          `json:"public_url"`
 		ChannelSettings []struct {
 			Channel     string `json:"channel"`
 			Kind        string `json:"kind"`
@@ -435,6 +686,11 @@ func alertChannels(x *exec, a args) (any, error) {
 				Reason     string `json:"reason"`
 				NotReached int    `json:"not_reached"`
 			} `json:"failing"`
+			FailingClosed *struct {
+				N      int    `json:"n"`
+				Since  int64  `json:"since"`
+				Reason string `json:"reason"`
+			} `json:"failing_closed"`
 			Days []channelDay `json:"days"`
 		} `json:"channel_settings"`
 	}
@@ -453,49 +709,77 @@ func alertChannels(x *exec, a args) (any, error) {
 			}
 		}
 	}
-	type failing struct {
-		Since      string `json:"since"`
-		Reason     string `json:"reason"`
-		NotReached int    `json:"alerts_not_received"`
-	}
-	type capped struct {
-		Alerts int    `json:"alerts"`
-		Until  string `json:"until"`
-	}
-	type channel struct {
-		Channel       string       `json:"channel"`
-		Kind          string       `json:"kind"`
-		Team          string       `json:"team,omitempty"`
-		Destination   string       `json:"destination"`
-		MinSeverity   string       `json:"min_severity"`
-		ReminderEvery string       `json:"reminder_every"`
-		NextReminder  string       `json:"next_reminder,omitempty"`
-		Type          string       `json:"type,omitempty"`
-		MaxPerHour    int          `json:"max_per_hour"`
-		HeaderNames   []string     `json:"header_names,omitempty"`
-		Capped        *capped      `json:"capped,omitempty"`
-		Failing       *failing     `json:"failing,omitempty"`
-		Days          []channelDay `json:"days"`
-	}
-	res := make([]channel, 0, len(list.ChannelSettings))
+	res := make([]alertChannel, 0, len(list.ChannelSettings))
 	for _, c := range list.ChannelSettings {
-		o := channel{Channel: c.Channel, Kind: c.Kind, Team: c.Team, Destination: c.Destination, MinSeverity: c.MinSeverity,
+		o := alertChannel{Channel: c.Channel, Kind: c.Kind, Team: c.Team, Destination: c.Destination, MinSeverity: c.MinSeverity,
 			ReminderEvery: "none", NextReminder: x.date(next[c.Channel]), Type: c.Type, MaxPerHour: c.MaxPerHour, HeaderNames: c.HeaderNames, Days: c.Days}
 		if c.Capped != nil {
-			o.Capped = &capped{c.Capped.N, x.date(c.Capped.Until)}
+			o.Capped = &channelCapped{c.Capped.N, x.date(c.Capped.Until)}
 		}
 		if c.ReminderMs > 0 {
 			o.ReminderEvery = (time.Duration(c.ReminderMs) * time.Millisecond).String()
 		}
 		if c.Failing != nil {
-			o.Failing = &failing{x.date(c.Failing.Since), c.Failing.Reason, c.Failing.NotReached}
+			o.Failing = &channelFailing{x.date(c.Failing.Since), c.Failing.Reason, c.Failing.NotReached}
+		}
+		if f := c.FailingClosed; f != nil {
+			o.FailingClosed = &channelClosedFailure{f.N, x.date(f.Since), f.Reason}
 		}
 		res = append(res, o)
 	}
-	return map[string]any{"now": x.date(x.env.Now.UnixMilli()), "public_url": list.PublicURL, "min_duration": (time.Duration(list.MinDurationMs) * time.Millisecond).String(),
-		"channels": res,
-		"note": "min_severity: info (all), warn or severe; it holds back the alerts and the rules of events, never a request of approval. reminder_every: one message per channel and cluster " +
-			"that lists the alerts nobody took, until they are taken; none sends no reminder. public_url empty: the messages carry no link."}, nil
+	ans := map[string]any{"now": x.date(x.env.Now.UnixMilli()), "public_url": list.PublicURL, "min_duration": (time.Duration(list.MinDurationMs) * time.Millisecond).String(),
+		"note": "failing: counts the alerts of the cluster asked for only (message_sends counts those of every cluster operated). delay: the worst a notification takes, hold, watch and send added; rule, when there, names the rule whose duration is that hold. A channel with max_per_hour: what passes it waits for the end of the hour, severe alerts apart, which delay does not count. failing_closed: the alerts closed in the last 24 hours whose last send on the channel failed. min_severity: info (all), warn or severe; it holds back the alerts and the rules of events, never a request of approval. reminder_every: one message per channel and cluster " +
+			"that lists the alerts nobody took, until they are taken; none sends no reminder. public_url empty: the messages carry no link.", "channels": res}
+	if list.Delay != nil {
+		ans["delay"] = list.Delay
+	}
+	if b, err := json.Marshal(ans); err == nil && len(b) > MaxResult-256 {
+		// Those that lose messages go first: they are the last to be cut.
+		slices.SortStableFunc(res, func(a, b alertChannel) int { return cmp.Compare(a.trouble(), b.trouble()) })
+		return fit(ans, "channels", res), nil
+	}
+	return ans, nil
+}
+
+type channelFailing struct {
+	Since      string `json:"since"`
+	Reason     string `json:"reason"`
+	NotReached int    `json:"alerts_not_received"`
+}
+
+type channelClosedFailure struct {
+	Alerts int    `json:"alerts"`
+	Since  string `json:"since"`
+	Reason string `json:"reason"`
+}
+
+type channelCapped struct {
+	Alerts int    `json:"alerts"`
+	Until  string `json:"until"`
+}
+
+type alertChannel struct {
+	FailingClosed *channelClosedFailure `json:"failing_closed,omitempty"`
+	Channel       string                `json:"channel"`
+	Kind          string                `json:"kind"`
+	Team          string                `json:"team,omitempty"`
+	Destination   string                `json:"destination"`
+	MinSeverity   string                `json:"min_severity"`
+	ReminderEvery string                `json:"reminder_every"`
+	NextReminder  string                `json:"next_reminder,omitempty"`
+	Type          string                `json:"type,omitempty"`
+	MaxPerHour    int                   `json:"max_per_hour"`
+	HeaderNames   []string              `json:"header_names,omitempty"`
+	Capped        *channelCapped        `json:"capped,omitempty"`
+	Failing       *channelFailing       `json:"failing,omitempty"`
+	Days          []channelDay          `json:"days"`
+}
+
+func (c alertChannel) trouble() int {
+	if c.Failing != nil || c.FailingClosed != nil || c.Capped != nil {
+		return 0
+	}
+	return 1
 }
 
 // channelDay is one day of the sends of a channel as the API gives it (the field names are the API's).
@@ -529,17 +813,21 @@ type alertEpisode struct {
 	Notified      int64            `json:"notified"`
 	Closed        int64            `json:"closed"`
 	ClosedBy      string           `json:"closed_by"`
+	Gone          int64            `json:"-"` // the list of the open alerts
 	Status        string           `json:"status"`
 	ResolvedAlone bool             `json:"resolved_alone"`
+	AtWorst       bool             `json:"at_worst"`
 	Taken         *struct {
 		By   string `json:"by"`
 		At   int64  `json:"at"`
 		Note string `json:"note"`
 	} `json:"taken"`
-	Seen []struct {
-		User string `json:"user"`
-		At   int64  `json:"at"`
-	} `json:"seen"`
+	Seen       []alertSeen      `json:"seen"`
+	Object     *alertObjectIn   `json:"object"`
+	Follows    *alertFollowsIn  `json:"follows"`
+	Silence    map[string]any   `json:"-"` // the list of the open alerts
+	Silences   []map[string]any `json:"silences"`
+	Measures   []map[string]any `json:"measures"`
 	Deliveries []struct {
 		Channel   string `json:"channel"`
 		First     int64  `json:"first"`
@@ -549,6 +837,11 @@ type alertEpisode struct {
 		NextReminder int64 `json:"next_reminder"`
 		NextTry      int64 `json:"next_try"`
 	} `json:"deliveries"`
+}
+
+type alertSeen struct {
+	User string `json:"user"`
+	At   int64  `json:"at"`
 }
 
 type alertLinkIn struct {
@@ -622,24 +915,32 @@ func alertList(x *exec, a args) (any, error) {
 	}
 	cluster := a.str("cluster")
 	var episodes []alertEpisode
-	var from, to int64
+	var from, to, judged, next int64
+	var truncated bool
+	var summary map[string]any
 	if state == "open" {
 		q := url.Values{}
 		if cluster != "" {
 			q.Set("cluster", cluster)
 		}
 		var list struct {
-			Items []struct {
-				Kind    string        `json:"kind"`
-				Subject string        `json:"subject"`
-				Items   []string      `json:"items"`
-				Total   int           `json:"total"`
-				Episode *alertEpisode `json:"episode"`
+			Summary map[string]any `json:"summary"`
+			Items   []struct {
+				Kind     string           `json:"kind"`
+				Subject  string           `json:"subject"`
+				Items    []string         `json:"items"`
+				Total    int              `json:"total"`
+				Episode  *alertEpisode    `json:"episode"`
+				Object   *alertObjectIn   `json:"object"`
+				Follows  *alertFollowsIn  `json:"follows"`
+				Silence  map[string]any   `json:"silence"`
+				Measures []map[string]any `json:"measures"`
 				// Lag: what the live problem says of each group of an alert of the lag.
 				Lag      []alertLagIn     `json:"lag"`
 				Link     *alertLinkIn     `json:"link"`
 				Linked   []alertLinkedIn  `json:"linked"`
 				RootInfo *alertRootInfoIn `json:"root_info"`
+				Gone     int64            `json:"gone"`
 			} `json:"items"`
 		}
 		if err := x.get("/alerts", q, &list); err != nil {
@@ -651,33 +952,54 @@ func alertList(x *exec, a args) (any, error) {
 			}
 			e := *it.Episode
 			e.Items, e.Total, e.Lag, e.Link, e.Linked, e.RootInfo = it.Items, it.Total, it.Lag, it.Link, it.Linked, it.RootInfo
+			e.Object, e.Follows, e.Silence, e.Measures, e.Gone = it.Object, it.Follows, it.Silence, it.Measures, it.Gone
 			episodes = append(episodes, e)
 		}
+		summary = list.Summary
 	} else {
 		to = x.env.Now.UnixMilli()
-		from = to - 24*3600*1000
+		if ms, err := x.when(a, "until"); err != nil {
+			return nil, err
+		} else if ms > 0 {
+			to = ms
+		}
+		judged = to
+		if ms, err := x.when(a, "judged_at"); err != nil {
+			return nil, err
+		} else if ms > 0 {
+			judged = ms
+		}
+		from = judged - 24*3600*1000
 		if ms, err := x.when(a, "since"); err != nil {
 			return nil, err
 		} else if ms > 0 {
 			from = ms
 		}
 		q := url.Values{"from": {fmt.Sprint(from)}, "to": {fmt.Sprint(to)}}
+		if judged != to {
+			q.Set("judged_at", fmt.Sprint(judged))
+		}
 		if cluster != "" {
 			q.Set("cluster", cluster)
 		}
 		var page struct {
 			Episodes  []alertEpisode `json:"episodes"`
 			Truncated bool           `json:"truncated"`
+			Next      int64          `json:"next"`
+			Summary   map[string]any `json:"summary"`
 		}
 		if err := x.get("/alerts/history", q, &page); err != nil {
 			return nil, err
 		}
+		summary, truncated, next = page.Summary, page.Truncated, page.Next
 		for _, e := range page.Episodes {
+			e.judgeAt(judged)
 			if state == "all" || e.Closed != 0 {
 				episodes = append(episodes, e)
 			}
 		}
 	}
+	slices.SortStableFunc(episodes, func(a, b alertEpisode) int { return cmp.Compare(severityOrder(a.Severity), severityOrder(b.Severity)) })
 	matched := len(episodes)
 	limit := a.limit(20, 50)
 	if len(episodes) > limit {
@@ -714,12 +1036,19 @@ func alertList(x *exec, a args) (any, error) {
 		ObjectsTotal  int              `json:"objects_total"`
 		Opened        string           `json:"opened"`
 		Closed        string           `json:"closed,omitempty"`
+		Gone          string           `json:"gone,omitempty"`
 		Status        string           `json:"status"`
 		ResolvedAlone bool             `json:"resolved_alone,omitempty"`
+		AtWorst       bool             `json:"at_worst,omitempty"`
 		ClosedBy      string           `json:"closed_by,omitempty"`
 		Taken         *taken           `json:"taken,omitempty"`
 		Seen          []seen           `json:"seen,omitempty"`
 		Channels      []channel        `json:"channels,omitempty"`
+		Object        *alertObjectIn   `json:"object,omitempty"`
+		Follows       map[string]any   `json:"follows,omitempty"`
+		Silence       map[string]any   `json:"silence,omitempty"`
+		Silences      []map[string]any `json:"silences,omitempty"`
+		Measures      []map[string]any `json:"measures,omitempty"`
 		LinkedTo      *linkedTo        `json:"linked_to,omitempty"`
 		LinkedAlerts  []linkedAlert    `json:"linked_alerts,omitempty"`
 		RootWindow    *rootWindow      `json:"root_window,omitempty"`
@@ -728,8 +1057,19 @@ func alertList(x *exec, a args) (any, error) {
 	res := make([]out, 0, len(episodes))
 	for _, e := range episodes {
 		o := out{ID: e.Ref, Cluster: e.Cluster, Kind: e.Kind, Severity: e.Severity, Subject: e.Subject, Opened: x.date(e.Opened), Closed: x.date(e.Closed),
-			Status: e.Status, ResolvedAlone: e.ResolvedAlone, ClosedBy: e.ClosedBy, ObjectsTotal: e.Total,
+			Status: e.Status, ResolvedAlone: e.ResolvedAlone, AtWorst: e.AtWorst, ClosedBy: e.ClosedBy, ObjectsTotal: e.Total,
 			Link: x.link("/c/"+esc(e.Cluster)+"/alerts", url.Values{"a": {fmt.Sprint(e.ID)}})}
+		o.Gone = x.date(e.Gone)
+		o.Object, o.Silence = e.Object, x.alertDates(e.Silence)
+		if e.Follows != nil {
+			o.Follows = map[string]any{"root": fmt.Sprintf("a-%d", e.Follows.Episode), "how": e.Follows.How}
+		}
+		for _, s := range e.Silences {
+			o.Silences = append(o.Silences, x.alertDates(s))
+		}
+		for _, m := range e.Measures {
+			o.Measures = append(o.Measures, x.alertDates(m))
+		}
 		if e.Taken != nil {
 			o.Taken = &taken{e.Taken.By, x.date(e.Taken.At), e.Taken.Note}
 		}
@@ -780,14 +1120,104 @@ func alertList(x *exec, a args) (any, error) {
 		}
 		res = append(res, o)
 	}
-	ans := map[string]any{"state": state, "now": x.date(x.env.Now.UnixMilli()), "matched": matched, "items": res,
-		"note": "status: not_seen (nobody opened the detail), seen (someone did), taken (someone took charge: the reminders stop), closed. resolved_alone: it ended because its problem went away and nobody took it. closed_by rule_cut: its rule was cut or taken out while it rang (\"rule cut\"): nothing was sent, not even its end, and it was not resolved by itself. " +
+	ans := map[string]any{"state": state, "now": x.date(x.env.Now.UnixMilli()), "matched": matched,
+		"note": "follows: the root alert it follows, a coincidence and not a proof (established: Koncierge linked them; time: opened in the window of a root). summary.causes and summary.cause: the roots that the most alerts follow, the same way. status: not_seen (nobody opened the detail), seen (someone did), taken (someone took charge: the reminders stop), closed. resolved_alone: it ended because its problem went away and nobody took it. closed_by rule_cut: its rule was cut or taken out while it rang (\"rule cut\"): nothing was sent, not even its end, and it was not resolved by itself. " +
+			"at_worst: severity and objects_total are the worst of the whole episode, which went on after the date judged, and measures are left out. " +
+			"gone: its problem is no longer there since that date and it is closing; matched counts it, summary.open does not. " +
 			"linked_to: the root alert that this one coincides with (it does not say that the root causes it) and how many of its objects touch the root; start_not_sent_to: the channels that did not receive its start because the root's covers it. growth_not_sent_to: the channels that had its start, where only its growth is held; root_ended_at: when the root closed. linked_alerts, on a root: the alerts that coincide with it; root_window: the brokers the root concerns, the interval (from, to) in which an alert that opens or grows is linked to it, and the channels where its start was queued. These are coincidences, never causes. " +
 			"A reminder repeats the alerts that nobody took until someone does. objects lists five at most (objects_total counts them)."}
 	if state != "open" {
 		ans["from"], ans["to"] = x.date(from), x.date(to)
+		if judged != to {
+			ans["judged_at"] = x.date(judged)
+		}
 	}
-	return ans, nil
+	if summary != nil {
+		ans["summary"] = x.alertSummary(summary)
+	}
+	if truncated {
+		// To the millisecond: a date cut to the second would skip the openings of that second.
+		ans["truncated"] = "more episodes than the history gives at once: matched and the counts of summary (but open and open_severe) are at least"
+		ans["next"] = time.UnixMilli(next).In(x.env.Loc).Format(time.RFC3339Nano)
+		// To give back with next: the rest is judged where this page was.
+		ans["judged_at"] = time.UnixMilli(judged).In(x.env.Loc).Format(time.RFC3339Nano)
+	}
+	return fit(ans, "items", res), nil
+}
+
+type alertObjectIn struct {
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+	N    int    `json:"n"`
+}
+
+type alertFollowsIn struct {
+	Episode int64  `json:"episode"`
+	How     string `json:"how"`
+}
+
+// alertCauses bounds the roots that a summary names.
+const alertCauses = 10
+
+func severityOrder(s string) int {
+	switch s {
+	case "severe":
+		return 0
+	case "warn":
+		return 1
+	}
+	return 2
+}
+
+// alertDates writes the dates of a silence or of a figure in the time zone of the person.
+func (x *exec) alertDates(m map[string]any) map[string]any {
+	for _, k := range []string{"from", "until", "at", "end"} {
+		if ms, ok := m[k].(float64); ok {
+			m[k] = x.date(int64(ms))
+		}
+	}
+	// A certificate measures the date it ends.
+	if ms, ok := m["value"].(float64); ok && m["unit"] == "ms" {
+		m["value"] = x.date(int64(ms))
+		delete(m, "unit")
+	}
+	return m
+}
+
+// alertSummary is the summary of the screen with its dates and its roots named as the items name them.
+func (x *exec) alertSummary(s map[string]any) map[string]any {
+	root := func(v any) {
+		if c, ok := v.(map[string]any); ok {
+			if id, ok := c["episode"].(float64); ok {
+				c["episode"] = fmt.Sprintf("a-%d", int64(id))
+			}
+			x.alertDates(c)
+		}
+	}
+	root(s["cause"])
+	if causes, ok := s["causes"].([]any); ok {
+		for _, c := range causes {
+			root(c)
+		}
+		if len(causes) > alertCauses {
+			s["causes"], s["causes_total"] = causes[:alertCauses], len(causes)
+		}
+	}
+	if f, ok := s["frozen"].(map[string]any); ok {
+		x.alertDates(f)
+	}
+	return s
+}
+
+// judgeAt leaves out what happened to an episode after to (ms): the API judges its status there.
+func (e *alertEpisode) judgeAt(to int64) {
+	if e.Closed > to {
+		e.Closed, e.ClosedBy = 0, ""
+	}
+	if e.Taken != nil && e.Taken.At > to {
+		e.Taken = nil
+	}
+	e.Seen = slices.DeleteFunc(e.Seen, func(s alertSeen) bool { return s.At > to })
 }
 
 // alertLagIn is what the list of the alerts says of a group of an alert of the lag (clusters/lag_context.go).

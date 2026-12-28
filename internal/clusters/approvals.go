@@ -31,7 +31,14 @@ import (
 const maxApprovalReason = 200
 
 func registerApprovals(s *api.Server, h *handlers) {
-	s.Handle("GET /api/v1/clusters/{id}/approvals", api.Operator, h.approvals)
+	memo := &checkMemo{}
+	s.Handle("GET /api/v1/clusters/{id}/approvals", api.Operator, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("check") == "1" {
+			h.approvalChecks(w, r, memo)
+			return
+		}
+		h.approvals(w, r)
+	})
 	s.Handle("GET /api/v1/clusters/{id}/approvals/{approval}", api.Operator, h.approval)
 	s.Handle("POST /api/v1/clusters/{id}/approvals/{approval}/withdraw", api.Operator, h.approvalWithdraw)
 	s.Handle("POST /api/v1/clusters/{id}/approvals/{approval}/approve", api.Operator, s.WhenMaskingHolds(h.approvalApprove))
@@ -46,6 +53,12 @@ type approvalOut struct {
 	// Away is the brokers a removal of leaders (placement.leaders with away) takes them from: the request is not given back, but its
 	// name is not the election of the preferred leaders.
 	Away []int32 `json:"away,omitempty"`
+	// Cannot says why the caller does not decide a request that waits: own (they made it), or target_role (they do
+	// not operate CannotCluster, which it writes to).
+	Cannot        string `json:"cannot,omitempty"`
+	CannotCluster string `json:"cannot_cluster,omitempty"`
+	// Summary is drawn from the preview kept with the request (see approvalFacts).
+	Summary []approvalFact `json:"summary,omitempty"`
 }
 
 // withAway adds the brokers of a removal of leaders to the details of an entry about its request, so that the journal names it as such.
@@ -68,7 +81,17 @@ func awayOfRequest(kind string, request []byte) []int32 {
 }
 
 func (h *handlers) asOut(r *http.Request, a store.Approval) approvalOut {
-	return approvalOut{Approval: a, CanDecide: a.State == store.ApprovalPending && a.Author != h.s.User(r).Name && h.operatesTarget(r, a), Away: awayOfRequest(a.Kind, a.Request)}
+	out := approvalOut{Approval: a, Away: awayOfRequest(a.Kind, a.Request), Summary: approvalFacts(a)}
+	switch {
+	case a.State != store.ApprovalPending:
+	case a.Author == h.s.User(r).Name:
+		out.Cannot = "own"
+	case !h.operatesTarget(r, a):
+		out.Cannot, out.CannotCluster = "target_role", requestTarget(a)
+	default:
+		out.CanDecide = true
+	}
+	return out
 }
 
 // requestTarget is the cluster that a request writes to when it is not the one it is listed under (a
@@ -212,8 +235,40 @@ func hideValues(ns []note) []note {
 		if out[i].safe != "" {
 			out[i].Detail, out[i].safe = out[i].safe, ""
 		}
+		if out[i].safeFields != nil {
+			out[i].Fields, out[i].safeFields = out[i].safeFields, nil
+		}
 	}
 	return out
+}
+
+// statsDays is the window of the figures of the decisions.
+const statsDays = 7
+
+// approvalStats is what became of the requests decided over statsDays: MedianMs is the median time from the asking to the
+// decision, said only from medianFrom decisions: under it a median is one or two requests.
+type approvalStats struct {
+	Days     int    `json:"days"`
+	Decided  int    `json:"decided"`
+	MedianMs *int64 `json:"median_ms,omitempty"`
+	Failed   int    `json:"failed"`
+}
+
+// medianFrom is the number of decisions from which their median time is told.
+const medianFrom = 5
+
+// statsOf is nil when nothing was decided over the window.
+func (h *handlers) statsOf(ctx context.Context, cluster string) (*approvalStats, error) {
+	since := h.reg.clk.Now().AddDate(0, 0, -statsDays).UnixMilli()
+	decided, failed, median, err := h.s.Store().ApprovalStats(ctx, cluster, since)
+	if err != nil || decided == 0 {
+		return nil, err
+	}
+	out := &approvalStats{Days: statsDays, Decided: decided, Failed: failed}
+	if decided >= medianFrom {
+		out.MedianMs = &median
+	}
+	return out, nil
 }
 
 // approvalStates are the values of the state filter of the list, all included.
@@ -260,15 +315,21 @@ func (h *handlers) approvals(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
+	stats, err := h.statsOf(r.Context(), c.Cfg.ID)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
 	items := make([]approvalOut, len(list))
 	for i, a := range list {
-		a.Preview = nil // the detail carries it
 		items[i] = h.asOut(r, a)
+		items[i].Preview = nil // the detail carries it
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
 		Items  []approvalOut  `json:"items"`
 		Counts map[string]int `json:"counts"`
-	}{items, counts})
+		Stats  *approvalStats `json:"stats,omitempty"`
+	}{items, counts, stats})
 }
 
 // previewNow is the preview of a pending request computed again: the plan of the action
@@ -285,6 +346,8 @@ type previewNow struct {
 type previewError struct {
 	Code  string `json:"code"`
 	Error string `json:"error"`
+	// status is the HTTP status of the refusal, 0 for a failure that is none (see checkOf).
+	status int
 }
 
 // approvalDetail is a request with its preview of now, for the operator who may decide.
@@ -295,9 +358,9 @@ type approvalDetail struct {
 	// CanApprove says that the request waits, that the caller may decide it and that the
 	// preview of now computes and is not blocked.
 	CanApprove bool `json:"can_approve"`
-	// PlanMoved says, for a request to produce that waits, whether its gesture changed since it was asked (see producePlanMoved): the
-	// server compares the two plans, for every reader alike, and the screen says what it is told. Absent for the other requests, and when
-	// there is nothing to compare.
+	// PlanMoved says, for a request that waits, whether its plan is no more the one that was asked (see planMoved, and
+	// producePlanMoved for a request to produce): the server compares the two, for every reader alike, and the screen
+	// says what it is told. Absent when there is nothing to compare.
 	PlanMoved *bool `json:"plan_moved,omitempty"`
 	// TargetCluster is the cluster that a replay onto another cluster writes to. Both clusters
 	// of such a request are told in RequiredBy.
@@ -376,6 +439,8 @@ func (h *handlers) approval(w http.ResponseWriter, r *http.Request) {
 		d.CanApprove = d.CanDecide && d.PreviewNow.Error == nil && len(d.PreviewNow.Blockers) == 0
 		if a.Kind == actProduce {
 			d.PlanMoved = producePlanMoved(d.Preview, d.PreviewNow)
+		} else {
+			d.PlanMoved = planMoved(a.Kind, d.Preview, d.PreviewNow)
 		}
 		h.showContent(r, a, d.PreviewNow)
 	}
@@ -417,7 +482,7 @@ func (h *handlers) recompute(ctx context.Context, c *Cluster, a store.Approval, 
 	if err != nil {
 		var he *api.HTTPError
 		if errors.As(err, &he) {
-			return &previewNow{Error: &previewError{Code: he.Code, Error: he.Msg}}
+			return &previewNow{Error: &previewError{Code: he.Code, Error: he.Msg, status: he.Status}}
 		}
 		return &previewNow{Error: &previewError{Code: "internal", Error: err.Error()}}
 	}
@@ -634,7 +699,7 @@ func (h *handlers) approvalApprove(w http.ResponseWriter, r *http.Request) {
 		h.tellApproval(r.Context(), a, state, me, "")
 	}
 	if runErr != nil {
-		h.s.Fail(w, r, api.Error(http.StatusBadGateway, "action_failed", runErr.Error()))
+		h.s.Fail(w, r, api.Error(http.StatusBadGateway, runFailureCode(runErr), runErr.Error()))
 		return
 	}
 	a, err = st.Approval(r.Context(), c.Cfg.ID, a.ID)

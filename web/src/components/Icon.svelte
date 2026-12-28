@@ -23,6 +23,7 @@
     schema: '<path d="M6.5 3.5h7.5l4.5 4.5v11.5a1.5 1.5 0 0 1-1.5 1.5h-10.5a1.5 1.5 0 0 1-1.5-1.5v-14.5a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M14 3.5V8h4.5M9 12.5h6M9 16h6"/>',
     shield:'<path d="M12 3 4.5 6v6c0 4.5 3.2 8 7.5 9 4.3-1 7.5-4.5 7.5-9V6L12 3z"/><path d="M9 12l2.2 2.2L15 10.2"/>',
     crown: '<path d="M4 18h16M4.5 15 3 7l5 3.5L12 5l4 5.5L21 7l-1.5 8z"/>',
+    balance: '<path d="M12 4v16M7.5 20h9M5 7h14M5 7l-2.8 6.2a2.9 2.9 0 0 0 5.6 0L5 7zM19 7l-2.8 6.2a2.9 2.9 0 0 0 5.6 0L19 7z"/>',
     zoomout: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20.5 20.5M7.5 10.5h6"/>',
     plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
     check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.7 2.7L16 9.5"/>',
@@ -41,6 +42,7 @@
     replay: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>',
     undo: '<path d="M8 4.5 3.5 9 8 13.5"/><path d="M3.5 9H14a5.5 5.5 0 0 1 0 11h-3"/>',
     move: '<path d="M3 12h16M14.5 7.5 19 12l-4.5 4.5"/>',
+    transfer: '<path d="M3 7.5h15M14.25 3.75 18 7.5l-3.75 3.75M21 16.5H6M9.75 12.75 6 16.5l3.75 3.75"/>',
     lock: '<rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     send: '<path d="M3.5 12 20.5 4l-5 16-3.5-6.5L3.5 12z"/><path d="M12 13.5 20.5 4"/>',
     // An arrow that comes in against a wall, and one that goes out of it.

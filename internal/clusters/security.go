@@ -113,12 +113,15 @@ func (o *readOnce[T]) get(ctx context.Context, now func() time.Time, read func(c
 		return f.res
 	case <-ctx.Done():
 	}
-	// The caller stops waiting: what it gets is the last value kept, with the word that the reading goes on.
+	// The caller stops waiting: what it gets is the last value kept, with the word that the reading goes on. A refusal that was
+	// kept is no value: it is given as it came.
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.last != nil {
 		r := *o.last
-		r.err, r.pending, r.kept = pendingError(), true, true
+		if r.err == nil {
+			r.err, r.pending, r.kept = pendingError(), true, true
+		}
 		return r
 	}
 	return reading[T]{at: now(), err: pendingError(), pending: true}
@@ -293,6 +296,7 @@ func registerSecurity(s *api.Server, h *handlers) {
 	s.Handle("GET /api/v1/clusters/{id}/security", api.Reader, h.security)
 	s.Handle("GET /api/v1/clusters/{id}/security/acls", api.Reader, h.securityACLs)
 	s.Handle("GET /api/v1/clusters/{id}/security/flow", api.Reader, h.securityFlow)
+	s.Handle("GET /api/v1/clusters/{id}/security/rights", api.Reader, h.securityRights)
 	s.Handle("GET /api/v1/clusters/{id}/security/access", api.Reader, h.securityAccess)
 	s.Handle("GET /api/v1/clusters/{id}/security/users", api.Reader, h.securityUsers)
 	s.Handle("GET /api/v1/clusters/{id}/security/quotas", api.Reader, h.securityQuotas)
@@ -307,7 +311,9 @@ type aclSection struct {
 	readState
 	Count  int                           `json:"count"`
 	ByType map[security.ResourceType]int `json:"by_type"`
-	Denies int                           `json:"denies"`
+	// ByOperation counts the ACLs by operation, as ByType does by type of resource.
+	ByOperation map[security.Operation]int `json:"by_operation"`
+	Denies      int                        `json:"denies"`
 	// Tracking says whether the changes of the ACLs are followed (the journal tells those made outside Koncierge).
 	Tracking aclTracking `json:"tracking"`
 }
@@ -350,13 +356,14 @@ func (h *handlers) security(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	acls, users, quotas := c.readACLs(ctx), c.readUsers(ctx), c.readQuotas(ctx)
 	out := securityOut{
-		ACLs:   aclSection{readState: stateOf(acls.err, acls.at), ByType: map[security.ResourceType]int{}, Tracking: c.aclTrackingOf()},
+		ACLs:   aclSection{readState: stateOf(acls.err, acls.at), ByType: map[security.ResourceType]int{}, ByOperation: map[security.Operation]int{}, Tracking: c.aclTrackingOf()},
 		Users:  countSection{readState: stateOf(users.err, users.at), Count: len(users.val)},
 		Quotas: countSection{readState: stateOf(quotas.err, quotas.at), Count: len(quotas.val)},
 	}
 	if acls.usable() {
 		out.ACLs.Count = acls.val.Len()
 		out.ACLs.ByType, out.ACLs.Denies = acls.val.Counts()
+		out.ACLs.ByOperation = acls.val.OperationCounts()
 	}
 	out.Settings, out.Authorizer = settingsOf(c.coll.Latest().Topology)
 	api.WriteJSON(w, http.StatusOK, out)
@@ -365,10 +372,19 @@ func (h *handlers) security(w http.ResponseWriter, r *http.Request) {
 // aclFilter reads the filters of the list of ACLs: principal and name are
 // text, found anywhere in the principal or the name; with match=resource, name
 // is a resource and the list keeps the ACLs that cover it, by its name, by the
-// wildcard or by a prefix.
+// wildcard or by a prefix. account is a principal to the letter, q is found in
+// the principal or the name, everyone=1 keeps those of User:*, and
+// exact=<literal|prefixed>:<name> those of that resource alone.
 func aclFilter(r *http.Request) (security.Filter, error) {
 	q := r.URL.Query()
-	f := security.Filter{Principal: q.Get("principal"), Name: q.Get("name")}
+	everyone, err := choiceParam(r, "everyone", "1")
+	f := security.Filter{Principal: q.Get("principal"), Name: q.Get("name"), Account: q.Get("account"), Text: q.Get("q"), Everyone: everyone == "1"}
+	if err != nil {
+		return f, err
+	}
+	if f.Exact, err = rowParam(r, "exact"); err != nil {
+		return f, err
+	}
 	switch q.Get("match") {
 	case "", "text":
 	case "resource":
@@ -505,6 +521,7 @@ type accessOut struct {
 const (
 	touchesNoACLs       = "acls_unreadable"
 	touchesNoCollection = "no_collection"
+	touchesNotAsked     = "not_asked"
 )
 
 // touchesOut is what the patterns of a principal reach among the objects used
@@ -565,7 +582,10 @@ func (h *handlers) securityAccess(w http.ResponseWriter, r *http.Request) {
 			}
 			out.Principal = &principalOut{pr, h.reg.teamsNow().Principal(principal)}
 			now := c.clk.Now()
-			if tab, err := c.touchTable(ctx, now); err != nil || tab.Last == 0 {
+			// The activity of 24 h is by far the slowest part: touches=0 does without it.
+			if r.URL.Query().Get("touches") == "0" {
+				out.TouchesAbsent = touchesNotAsked
+			} else if tab, err := c.touchTable(ctx, now); err != nil || tab.Last == 0 {
 				out.TouchesAbsent = touchesNoCollection
 			} else {
 				out.Touches = &touchesOut{
@@ -580,10 +600,22 @@ func (h *handlers) securityAccess(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
+// isSuper says whether a principal is known to be in super.users.
+func isSuper(s security.Settings, principal string) bool {
+	su := s.SuperUser(principal)
+	return su != nil && *su
+}
+
 // userOut is a SCRAM account with the team of its principal (User:name).
 type userOut struct {
 	security.SCRAMUser
 	Team string `json:"team,omitempty"`
+	// SuperUser is absent when the brokers hide super.users.
+	SuperUser *bool `json:"super_user,omitempty"`
+	// AccountReview is absent when the ACLs are not read.
+	*security.AccountReview
+	// Weak are the mechanisms at the least number of iterations.
+	Weak []string `json:"weak"`
 	// ACLCount is the number of ACLs that name the principal (those on User:* are not counted: wildcard_acls says them); left
 	// out when the ACLs could not be read.
 	ACLCount *int `json:"acl_count,omitempty"`
@@ -596,9 +628,18 @@ type userOut struct {
 type usersOut struct {
 	readState
 	api.Page[userOut]
+	// ACLs says how the reading of the ACLs ended, which the counts, the review and the families rest on; TopologyAt dates the
+	// topics it was compared with.
+	ACLs       *readState `json:"acls,omitempty"`
+	TopologyAt int64      `json:"topology_at,omitempty"`
 	// WildcardACLs is, with no_acl=1, the number of ACLs on User:* (everyone): the accounts
 	// kept are named by no ACL, but these ACLs apply to them too, which the page says by this count.
 	WildcardACLs *int `json:"wildcard_acls,omitempty"`
+	// Summary counts every account, whatever the filters.
+	Summary *security.UsersSummary `json:"summary,omitempty"`
+	// Families are absent when the ACLs are not read.
+	Families     []security.Family `json:"families,omitzero"`
+	FamiliesMore int               `json:"families_more,omitempty"`
 }
 
 func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
@@ -613,11 +654,20 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	team, byTeam := teamParam(r)
+	// account is a name to the letter; the effective quotas, computed for the page served, are spared by quotas=0 unless it names one.
+	account := r.URL.Query().Get("account")
+	spared, err := choiceParam(r, "quotas", "0")
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	withQuotas := spared == "" || account != ""
 	ctx, cancel := context.WithTimeout(r.Context(), readBudget)
 	defer cancel()
 	users := c.readUsers(ctx)
 	out := usersOut{readState: stateOf(users.err, users.at), Page: api.Page[userOut]{Items: []userOut{}}}
-	// Without ACL: the accounts that no ACL names. The ACLs on User:* (everyone) do not name
+	settings, _ := settingsOf(c.coll.Latest().Topology)
+	// Without ACL: the accounts that no ACL names, the known super users aside. The ACLs on User:* (everyone) do not name
 	// them and do not empty the list, since nearly every cluster has a narrow one; their
 	// number is given, as they apply to these accounts too. Without the ACLs there is
 	// nothing to tell the accounts by, and the list says why, as the ACLs do, rather than
@@ -627,6 +677,7 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 		acls := c.readACLs(ctx)
 		if !acls.usable() {
 			out.readState = stateOf(acls.err, acls.at)
+			out.ACLs = &out.readState
 			api.WriteJSON(w, http.StatusOK, out)
 			return
 		}
@@ -642,7 +693,7 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 		for _, u := range users.val {
 			principal := security.Principal(u.Name)
 			owner := h.reg.teamsNow().Principal(principal)
-			if (q == "" || strings.Contains(strings.ToLower(u.Name), q)) && only.keep(u) && (!byTeam || owner == team) && (!only.noACL || !named[principal]) {
+			if (account == "" || u.Name == account) && (q == "" || strings.Contains(strings.ToLower(u.Name), q)) && only.keep(u) && (!byTeam || owner == team) && (!only.noACL || !named[principal] && !isSuper(settings, principal)) {
 				kept = append(kept, userOut{SCRAMUser: u, Team: owner})
 			}
 		}
@@ -652,14 +703,43 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The ACL count and the quotas of the page served only: not of every account of a large cluster.
-		acls, quotas := c.readACLs(ctx), c.readQuotas(ctx)
+		acls := c.readACLs(ctx)
+		aclState := stateOf(acls.err, acls.at)
+		out.ACLs = &aclState
+		var quotas reading[[]security.Quota]
+		if withQuotas {
+			quotas = c.readQuotas(ctx)
+		}
+		var reviews *security.Reviews
+		seesGone := false
+		if acls.usable() {
+			t := c.coll.Latest().Topology
+			all := c.seesAllTopics(acls.val, settings)
+			current := topicsCurrent(c.coll.Health(), t, acls.at, c.Cfg.Collect.TopologyInterval)
+			query := security.TopicRightsQuery{Topology: t != nil, Settings: settings, AllTopics: all != nil && *all && current}
+			if t != nil {
+				out.TopologyAt = t.At
+				query.Topics, query.Internal = splitTopics(t)
+			}
+			found := acls.val.ReviewAccounts(security.AccountRightsQuery{TopicRightsQuery: query, Users: users.val, UsersRead: true})
+			reviews, seesGone = &found, query.Topology && query.AllTopics
+			out.Families, out.FamiliesMore = found.Families, found.FamiliesMore
+		}
+		summary := security.SummarizeUsers(users.val, settings, reviews, seesGone)
+		out.Summary = &summary
 		for i := range page.Items {
 			u := &page.Items[i]
+			u.Weak = security.WeakMechanisms(u.SCRAMUser)
+			if reviews != nil {
+				review := reviews.Accounts[security.Principal(u.Name)]
+				u.AccountReview = &review
+			}
+			u.SuperUser = settings.SuperUser(security.Principal(u.Name))
 			if acls.usable() {
 				n := acls.val.CountOf(security.Principal(u.Name))
 				u.ACLCount = &n
 			}
-			if quotas.usable() {
+			if withQuotas && quotas.usable() {
 				u.Quotas = security.EffectiveQuotas(quotas.val, u.Name, nil)
 			}
 		}
@@ -671,12 +751,15 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 // quotaOut is a quota and whom it applies to, computed on the whole list of the cluster, not on the page.
 type quotaOut struct {
 	security.Quota
-	Applies security.QuotaScope `json:"applies"`
+	Applies security.QuotaScope            `json:"applies"`
+	Limits  map[string]security.QuotaLimit `json:"limits"`
 }
 
 type quotasOut struct {
 	readState
 	api.Page[quotaOut]
+	// Summary is over every quota, absent when they are not read.
+	Summary *security.QuotaSummary `json:"summary,omitempty"`
 }
 
 func (h *handlers) securityQuotas(w http.ResponseWriter, r *http.Request) {
@@ -699,12 +782,16 @@ func (h *handlers) securityQuotas(w http.ResponseWriter, r *http.Request) {
 	if quotas.usable() {
 		// The scopes are computed before the filter and the page: an exception may be on another page.
 		scopes := security.QuotaScopes(quotas.val)
+		limits := security.QuotaLimits(quotas.val, scopes)
+		users := c.readUsers(ctx)
+		summary := security.SummarizeQuotas(quotas.val, scopes, users.val, users.usable())
+		out.Summary = &summary
 		kept := make([]quotaOut, 0, len(quotas.val))
 		for i, quota := range quotas.val {
 			if (len(types) == 0 || slices.ContainsFunc(quota.Entity, func(e security.QuotaEntity) bool { return slices.Contains(types, e.Type) })) &&
 				(q == "" || slices.ContainsFunc(quota.Entity, func(e security.QuotaEntity) bool { return strings.Contains(strings.ToLower(e.Name), q) })) &&
 				(!byTeam || h.quotaTeam(quota) == team) {
-				kept = append(kept, quotaOut{Quota: quota, Applies: scopes[i]})
+				kept = append(kept, quotaOut{Quota: quota, Applies: scopes[i], Limits: limits[i]})
 			}
 		}
 		page, err := api.Paginate(r, kept)

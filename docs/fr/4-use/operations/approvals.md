@@ -1,28 +1,24 @@
 # Approbations
 
-Cette page répond à : quelles actions attendent un second opérateur, et qu'a-t-on décidé ?
+Cette page répond à : que va changer cette demande, et puis-je l'accepter ?
 
 ## Ce que l'écran montre
 
-Sur un cluster configuré pour cela, certaines familles d'actions ne sont pas exécutées par celui qui les lance : elles
-deviennent une demande. Le compteur du menu montre les demandes en attente que tu peux trancher. Vues : **Échéances**,
-**Par genre et par demandeur**, **Table**. Filtres : genre, demandeur, nature, destructive.
+Sur un cluster configuré pour cela, certaines familles d'actions ne sont pas exécutées par celui qui les lance : elles
+deviennent une demande. Le compteur du menu montre les demandes que tu peux trancher. En haut, ce qui attend ta décision ;
+les demandes sont rangées **Par échéance**, **Par genre** ou **Par demandeur**, ou en **Tableau**, et se retrouvent aussi par
+état : en attente, en cours, exécutées, échouées, refusées, retirées, expirées (24 h sans décision).
 
-États : En attente, En cours, Exécutées, Échouées, Refusées, Retirées, Expirées (24 h sans décision).
-
-## Comment lire
-
-Une demande montre deux aperçus : celui fait au moment de la demande, et celui recalculé maintenant sur une lecture fraîche.
-Un bandeau dit quand ils diffèrent. Ce qu'on approuve, c'est l'aperçu d'à présent : si le cluster a bougé, Koncierge refuse
-et le dit. Le plan d'une demande reste retrouvé par son empreinte pendant 24 h, même après d'autres aperçus.
+La demande choisie montre l'aperçu recalculé sur une lecture fraîche, et dit quand il a changé depuis la demande. On approuve
+l'aperçu d'à présent : si le cluster a encore bougé, Koncierge refuse et le dit.
 
 ## Ce que tu peux faire
 
-- **Approuver et exécuter** (l'action s'exécute sous ton nom ; une action destructive te demande de retaper le nom) ou
-  **Refuser** avec un motif que l'auteur lit. Tu ne peux pas approuver ta propre demande.
+- **Approuver et exécuter** (une action destructive te demande de retaper le nom) ou **Refuser** avec un motif que l'auteur
+  lit. Tu ne peux pas approuver ta propre demande.
 - **Retirer ma demande**.
 
-Rien ne notifie une demande : l'approbateur la voit ici. Sans mode d'authentification, personne ne peut approuver.
+Rien ne notifie une demande : l'approbateur la voit ici. Sans mode d'authentification, personne ne peut approuver.
 
 ## Voir aussi
 

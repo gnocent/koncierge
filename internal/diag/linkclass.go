@@ -24,6 +24,7 @@ var linkClasses = map[string]LinkClass{
 	KindRackLost: LinkRoot, KindMachineLost: LinkRoot, KindBrokerLost: LinkRoot, KindBrokerFenced: LinkRoot,
 
 	KindAgentSilent: LinkHeld, KindHostAgentSilent: LinkHeld, KindGroupStuck: LinkHeld, KindGrowingLag: LinkHeld,
+	KindGroupLate:      LinkHeld,
 	KindStoppedWithLag: LinkHeld, KindRebalancing: LinkHeld, KindGroupEmptied: LinkHeld, KindGroupNoPosition: LinkHeld,
 	KindProducerSilent: LinkHeld, KindConnectorFailed: LinkHeld, KindRuleCrossed: LinkHeld,
 

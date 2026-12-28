@@ -1,5 +1,7 @@
 // The page of the alerts: what is worked out from what the API serves, with nothing to draw. Pure, so that it is tested
 // outside the browser.
+import { objectOf, type AlertObject } from './alertKinds.ts';
+import { namedOf } from '../pages/alerts/channels/top.ts';
 import { ApiError, type AlertEpisode, type AlertLinked, type EpisodeStatus, type FollowedAlert } from './api';
 
 /** The episodes of the alerts linked to a root that nobody has taken: what the button and the count of the card both go by. */
@@ -61,9 +63,10 @@ export function matchesFilter(a: FollowedAlert, f: AlertFilter): boolean {
   return hasEpisode(a) && statusOf(a) === f;
 }
 
+export { objectOf, type AlertObject };
+
 /** The groups of the filter line: the parameter of the address of each is its id, and one option at a time (as for the topics). */
 export type AlertSev = 'severe' | 'watch';
-export type AlertObject = 'topic' | 'group' | 'broker';
 export interface AlertFilters {
   status: AlertFilter;
   sev?: AlertSev;
@@ -71,13 +74,6 @@ export interface AlertFilters {
 }
 export const ALERT_SEVS: AlertSev[] = ['severe', 'watch'];
 export const ALERT_OBJECTS: AlertObject[] = ['topic', 'group', 'broker'];
-
-const OF_BROKER = new Set(['rack_lost', 'machine_lost', 'broker_lost', 'broker_mute', 'disk_full', 'disk_imbalance', 'log_dir_offline', 'leaders_not_preferred']);
-const OF_GROUP = new Set(['stopped_with_lag', 'growing_lag', 'retention_risk', 'group_no_position']);
-const OF_TOPIC = new Set(['partitions_offline', 'under_min_isr', 'replicas_out_of_isr', 'reassignment', 'exposed_broker', 'exposed_machine', 'exposed_rack', 'no_reader', 'move_paused', 'replay_paused']);
-
-/** What an alert is about, by its type; an alert about the cluster itself (the collection, the storage) is about none of the three. */
-export const objectOf = (kind: string): AlertObject | undefined => (OF_BROKER.has(kind) ? 'broker' : OF_GROUP.has(kind) ? 'group' : OF_TOPIC.has(kind) ? 'topic' : undefined);
 
 /** Whether an alert goes through the three filters at once (the list is read whole, the filtering is local). */
 export function matchesFilters(a: FollowedAlert, f: AlertFilters): boolean {
@@ -198,12 +194,8 @@ export function courseOf(ep: AlertEpisode): Step[] {
   return out.sort((a, b) => a.at - b.at);
 }
 
-/** A channel as the page names it: webhook, mail, or the one of a team. */
-export function channelLabel(ch: string): string {
-  if (ch === 'webhook' || ch === 'mail') return t(`al.ch.${ch}` as Key);
-  const m = /^team:(.+):(webhook|mail)$/.exec(ch);
-  return m ? t('al.ch.team', { team: m[1], kind: t(`al.ch.${m[2]}` as Key) }) : ch;
-}
+/** A channel by the name the screen of the channels gives it: never its identifier. */
+export const channelLabel = (ch: string): string => namedOf(ch, { t });
 
 /** The visits of a person to the page of the alerts of a cluster: this one, and the one before it. */
 export interface Visits {
@@ -258,52 +250,10 @@ export function periodRange(id: PeriodId, now: number, previous: number, utc: bo
   }
 }
 
-/** The episodes of the history grouped by object (the first object, else the subject, else the kind), the worst severity and the latest first. */
-export function groupByObject(eps: AlertEpisode[]): { key: string; label: string; episodes: AlertEpisode[] }[] {
-  const rank: Record<string, number> = { severe: 0, warn: 1, info: 2 };
-  const groups = new Map<string, AlertEpisode[]>();
-  for (const e of eps) {
-    const key = e.subject || e.items?.[0] || e.kind;
-    groups.set(key, [...(groups.get(key) ?? []), e]);
-  }
-  return [...groups.entries()]
-    .map(([key, episodes]) => ({ key, label: key, episodes: episodes.sort((a, b) => a.opened - b.opened) }))
-    .sort((a, b) => Math.min(...a.episodes.map((e) => rank[e.severity] ?? 3)) - Math.min(...b.episodes.map((e) => rank[e.severity] ?? 3)) || b.episodes[b.episodes.length - 1].opened - a.episodes[a.episodes.length - 1].opened);
-}
-
 /** How an episode ended, for the table and the export: `cut` is a rule that was cut or removed while it rang (no message went out at the end). */
 export type Outcome = 'open' | 'taken' | 'alone' | 'cut';
 
 export const outcomeOf = (e: AlertEpisode): Outcome => (e.closed === 0 ? 'open' : e.closed_by === 'rule_cut' ? 'cut' : e.taken ? 'taken' : 'alone');
-
-/** The columns of the table of the history, and the one it is sorted on. */
-export type HistoryColumn = 'kind' | 'object' | 'opened' | 'outcome' | 'seen';
-
-const OUTCOME_RANK: Record<Outcome, number> = { open: 0, taken: 1, alone: 2, cut: 3 };
-
-/** The episodes sorted on a column, the latest first by default; `dir` -1 reverses. */
-export function sortHistory(eps: AlertEpisode[], col: HistoryColumn, dir: 1 | -1): AlertEpisode[] {
-  const key = (e: AlertEpisode): string | number => {
-    switch (col) {
-      case 'kind':
-        return e.kind;
-      case 'object':
-        return e.subject || e.items?.[0] || '';
-      case 'outcome':
-        return OUTCOME_RANK[outcomeOf(e)];
-      case 'seen':
-        return e.seen.length;
-      default:
-        return e.opened;
-    }
-  };
-  return [...eps].sort((a, b) => {
-    const x = key(a);
-    const y = key(b);
-    const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
-    return dir * (c || a.id - b.id);
-  });
-}
 
 /** The lines of the export of the history: one for each episode, with the columns `id, cluster, kind, severity, subject, objects, opened, closed, outcome, seen_by, taken_by, note, link`. */
 export function historyRows(eps: AlertEpisode[], publicUrl: string, origin: string) {
@@ -372,3 +322,6 @@ export function alertError(e: unknown): string {
 
 /** The same error with its sentence in the language of the screen, and its code and status kept (a poll reads them). */
 export const alertFailure = (e: unknown): Error => (e instanceof ApiError ? new ApiError(e.status, e.code, alertError(e), e.body) : new Error(alertError(e)));
+
+/** What was read, if it was read for this cluster. */
+export const ofCluster = <T>(held: { cluster: string; value: T } | null, cluster: string): T | null => (held?.cluster === cluster ? held.value : null);

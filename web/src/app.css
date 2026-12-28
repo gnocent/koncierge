@@ -68,7 +68,7 @@
   --role-out-2: #f0a030;
   --on-out: #ffffff;
   --role-moving: #3b6fd4;
-  --disk: #8793a6;
+  --disk: #7f8db0;
   --role-out-pattern: repeating-linear-gradient(135deg, var(--role-out) 0 3px, var(--role-out-2) 3px 5px);
   /* Series of a chart that compares them, in this order: no green, amber nor
      red, which stay the states. Checked with the validator of the dataviz
@@ -85,6 +85,20 @@
   /* The violet of what is to come, as a text and a fill on the glass: the series colour in light, a lighter one in dark (4.5:1). */
   --up-ink: var(--series-7);
   --series-8: #dd84e2;
+  /* The racks of a drawing, in the order of their names (then slate): none is a colour that already says a state, and they stay apart to a
+     colour-blind eye. A rack is always named, never known by its colour alone. */
+  --rack-1: #1d9db1;
+  --rack-2: #956716;
+  --rack-3: #9c2b7b;
+  --rack-n: #5d6a86;
+  /* The three streams of the mark. */
+  --mark-1: #4655d4;
+  --mark-2: #4fc0d1;
+  --mark-3: #e07fbd;
+  /* The place taken on a disk and the state an application keeps, in every drawing. */
+  --kept: #6f7de8;
+  /* What a person did, on a timeline or a drawing. */
+  --gesture: #7c6fd6;
   /* The pictograms before the title of a curve (lib/pictos.ts): their colours are their own, between
      sky blue and magenta and never a colour of a state; only the outline and the paper follow the theme. */
   --pic-line: #2a3358;
@@ -123,8 +137,8 @@
   --t3: 15px;
   --t4: 18px;
   --t5: 24px;
-  /* the display size: the name of the product on the login screen, nothing else */
-  --t6: 44px;
+  /* the display size: the name of the product on the login screen, nothing else; smaller on a phone */
+  --t6: clamp(44px, 14vw, 68px);
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -185,7 +199,7 @@
   --role-out-2: #8f5200;
   --on-out: #1d1403;
   --role-moving: #7da2f2;
-  --disk: #76839a;
+  --disk: #7a89ad;
   --series-1: #3a61c4;
   --series-2: #a975e0;
   --series-3: #a13b85;
@@ -195,6 +209,15 @@
   --series-7: #7f4bb1;
   --up-ink: #b58be0;
   --series-8: #c26cc7;
+  --rack-1: #2fa9be;
+  --rack-2: #a9742a;
+  --rack-3: #c4539b;
+  --rack-n: #8b97b3;
+  --mark-1: #8291ff;
+  --mark-2: #7fd3df;
+  --mark-3: #eba3d0;
+  --kept: #8f9bf2;
+  --gesture: #a29af0;
   --pic-line: #c3cdf0;
   --pic-paper: #d5ddf5;
   --panel: #121823;
@@ -252,6 +275,11 @@ a:hover {
 :focus-visible {
   outline: 2px solid var(--accent-ring);
   outline-offset: 2px;
+}
+
+/* A browser outlines in black what is clicked in a drawing: only the keyboard needs a ring. */
+svg :focus:not(:focus-visible) {
+  outline: none;
 }
 
 h1 {
@@ -359,6 +387,7 @@ button[aria-pressed='true'] {
 
 select,
 textarea,
+input:not([type]),
 input[type='text'],
 input[type='search'],
 input[type='password'],
@@ -504,7 +533,7 @@ table.data th.num {
   display: inline-block;
   padding: 0.05rem 0.5rem;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: var(--t1);
   font-weight: 500;
   background: var(--layer);
   border: 1px solid var(--border);
@@ -601,15 +630,16 @@ table.data th.num {
   flex: none;
   color: inherit;
 }
-/* Doubled classes: the pictogram's own rules (.picto .k, .w, .a) weigh three classes. */
-.act.act .picto svg *,
-.act.act .picto svg .k,
-.act.act .picto svg .w,
-.act.act .picto svg .a {
+/* Doubled classes: the pictogram's own rules (.picto .k, .w, .a) weigh three classes. In the foot of the column of the right the buttons
+   are bare: there the pictogram keeps its colours. */
+.act.act:not(:where(.droite .pied *)) .picto svg *,
+.act.act:not(:where(.droite .pied *)) .picto svg .k,
+.act.act:not(:where(.droite .pied *)) .picto svg .w,
+.act.act:not(:where(.droite .pied *)) .picto svg .a {
   fill: none;
   stroke: currentColor;
 }
-.act.act .picto svg .i {
+.act.act:not(:where(.droite .pied *)) .picto svg .i {
   fill: currentColor;
 }
 
@@ -683,6 +713,109 @@ table.data th.num {
   from {
     opacity: 0;
   }
+}
+
+/* What a curve says under the pointer (`lib/readout`): a white bubble, a rule and a ring per curve, which never take the pointer. */
+.readout {
+  display: none;
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 8px 12px 9px;
+  border-radius: var(--r2);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-3);
+  color: var(--text);
+  font: 13px/18px var(--font);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.readout-when,
+.readout-more {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.readout-lines {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: 7px;
+  row-gap: 3px;
+  margin-top: 4px;
+}
+.readout-lines.two {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+}
+.readout-line {
+  display: contents;
+}
+.readout-line > * {
+  align-self: center;
+}
+.readout-line i {
+  width: 8px;
+  height: 8px;
+  border: 2px solid;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.readout-line i.none {
+  border-style: dotted;
+}
+.readout-line .n {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.readout-line .v {
+  text-align: right;
+  margin-left: 9px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.readout-line .u {
+  color: var(--muted);
+  margin-left: -3px;
+}
+.readout-line .v.whole,
+.readout-line .v.none {
+  grid-column: 3 / 5;
+}
+.readout-line .v.none {
+  color: var(--muted);
+  font-weight: 400;
+}
+.readout-line.on .n,
+.readout-line.on .v {
+  font-weight: 700;
+}
+.readout-line .v.also {
+  font-weight: 400;
+}
+.readout-more {
+  margin-top: 4px;
+  padding-left: 15px;
+  white-space: normal;
+}
+.readout-dot,
+.readout-rule {
+  position: fixed;
+  z-index: 999;
+  pointer-events: none;
+}
+.readout-dot {
+  width: 9px;
+  height: 9px;
+  margin: -5.5px 0 0 -5.5px;
+  border: 2px solid;
+  border-radius: 50%;
+  background: var(--panel);
+}
+.readout-rule {
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--accent);
 }
 
 .tip-bubble {
@@ -909,7 +1042,7 @@ table.data th.num {
   }
 }
 
-:root:has(footer.foot) {
+:root[data-page-foot] {
   --foot-h: 48px;
 }
 body {
@@ -928,9 +1061,31 @@ body {
 header.ln1 .picker .cn:not(.ph) {
   min-width: 0;
 }
+/* The star of the dashboard is always there: at 1280 px its room comes from the gaps, not from the search. */
+@media (max-width: 1300px) {
+  :root header.ln1 {
+    gap: var(--s1);
+  }
+}
 @media (max-width: 700px) {
   :root header.ln1 {
     gap: var(--s1);
     padding: 0 var(--s2);
   }
+}
+
+/* A box that scrolls, with `use:scrollFade`: it melts at an edge only while something is left past it, clear of the rule that follows. */
+.fades[data-over],
+.fades[data-under] {
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-over, 0px), #000 calc(100% - var(--fade-under, 0px)), transparent);
+}
+.fades[data-over] {
+  --fade-over: var(--s5);
+}
+/* A few pixels still scroll, without a bar (lib/scrollFade.ts). */
+.fades[data-slight] {
+  scrollbar-width: none;
+}
+.fades[data-under] {
+  --fade-under: var(--left, var(--s5));
 }

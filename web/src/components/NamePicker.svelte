@@ -17,6 +17,8 @@
     free = false,
     marked,
     markWord,
+    unknown,
+    unknownWord,
   }: {
     names: string[];
     picked: string[];
@@ -29,6 +31,9 @@
     /** Names to point out, in the colour of a state, with what it means. */
     marked?: Set<string>;
     markWord?: string;
+    /** Names whose mark could not be read: said in grey. */
+    unknown?: Set<string>;
+    unknownWord?: string;
   } = $props();
 
   // The blocks drawn; past this many names, a filter.
@@ -84,7 +89,8 @@
     {/if}
     {#each found.slice(0, SHOWN) as n (n)}
       {@const mark = !!marked?.has(n)}
-      <button type="button" class="name" class:marked={mark} aria-pressed={on.has(n)} title={mark ? markWord : undefined} onclick={() => flip(n)} data-testid={`${name}-${n}`} data-marked={mark || undefined}>{n}{#if mark}<span class="tag">{markWord}</span>{/if}</button>
+      {@const unread = !!unknown?.has(n)}
+      <button type="button" class="name" class:marked={mark} aria-pressed={on.has(n)} title={mark ? markWord : unread ? unknownWord : undefined} onclick={() => flip(n)} data-testid={`${name}-${n}`} data-marked={mark || undefined}>{n}{#if mark}<span class="tag">{markWord}</span>{:else if unread}<span class="tag unread">{unknownWord}</span>{/if}</button>
     {:else}
       {#if !fresh}<p class="muted nothing">{t('names.nothing')}</p>{/if}
     {/each}
@@ -162,6 +168,9 @@
     font-size: 0.66rem;
     font-weight: 600;
     color: var(--warn-ink);
+  }
+  .tag.unread {
+    color: var(--muted);
   }
   .name[aria-pressed='true'] .tag {
     color: inherit;

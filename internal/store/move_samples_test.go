@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"koncierge/internal/clock"
 )
@@ -307,5 +309,168 @@ func TestLastHeldShareIsOfAComparableJob(t *testing.T) {
 	}
 	if _, ok, _ := st.LastHeldShare(ctx, "c", "placement.drain", 0); ok {
 		t.Errorf("a plan with no size")
+	}
+}
+
+// The brokers of a job are written with its reading, only when they change, and purged with it. A base of before the table
+// opens and keeps its readings.
+func TestMoveBrokerSamples(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := OpenDB(filepath.Join(dir, "meta.db"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, db, metaSchema[:len(metaSchema)-1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO move_sample(job, at_ms, copied, running, receivers, muted, rate) VALUES (99, 5, 7, 1, 1, 0, 9)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	st, err := Open(ctx, dir, clock.NewManual(t0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if got, err := st.MoveSamples(ctx, 99, 0); err != nil || len(got) != 1 || got[0].Copied != 7 {
+		t.Fatalf("the reading of before: %+v %v", got, err)
+	}
+
+	id := sampleJob(t, st, "c")
+	add := func(at int64, b ...MoveBrokerSample) {
+		t.Helper()
+		if err := st.AddMoveSample(ctx, id, MoveSample{At: at, Running: true, Rate: 1}, b...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(10, MoveBrokerSample{Broker: 1, Copied: 100}, MoveBrokerSample{Broker: 2, Copied: 50})
+	add(20, MoveBrokerSample{Broker: 1, Copied: 100}, MoveBrokerSample{Broker: 2, Copied: 60}) // 1 did not move
+	add(30, MoveBrokerSample{Broker: 1, Copied: 100, Muted: true}, MoveBrokerSample{Broker: 2, Copied: 60})
+	add(30, MoveBrokerSample{Broker: 2, Copied: 999}) // the same date: dropped whole
+	got, err := st.MoveBrokerSamples(ctx, id)
+	want := []MoveBrokerSample{{10, 1, 100, false, false}, {10, 2, 50, false, false}, {20, 2, 60, false, false}, {30, 1, 100, true, false}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("rows: %+v %v", got, err)
+	}
+	st.SetMoveState(ctx, id, MoveCancelled, "")
+	if _, err := st.PruneFinished(ctx, t0.UnixMilli()+1); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.MoveBrokerSamples(ctx, id); err != nil || len(got) != 0 {
+		t.Errorf("left after the purge: %+v %v", got, err)
+	}
+}
+
+// Compacted at its end or on the way, a job keeps at each date kept the value each broker had then.
+func TestCompactKeepsTheLastValueOfABroker(t *testing.T) {
+	ctx := context.Background()
+	st, _ := open(t)
+	write := func(cluster string, n int) (int64, int64) {
+		id := sampleJob(t, st, cluster)
+		for i := range n {
+			// Broker 1 copies until the reading 10, broker 2 all along.
+			err := st.AddMoveSample(ctx, id, MoveSample{At: int64(1+i) * 30_000, Running: true, Rate: 1},
+				MoveBrokerSample{Broker: 1, Copied: int64(min(i, 10))}, MoveBrokerSample{Broker: 2, Copied: int64(i)})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id, int64(n - 1)
+	}
+	check := func(id, last int64) {
+		t.Helper()
+		samples, err := st.MoveSamples(ctx, id, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := st.MoveBrokerSamples(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := map[int32]int64{}
+		for _, m := range samples {
+			for ; len(rows) > 0 && rows[0].At <= m.At; rows = rows[1:] {
+				if rows[0].At != m.At {
+					t.Fatalf("a row at %d, a date that is gone", rows[0].At)
+				}
+				now[rows[0].Broker] = rows[0].Copied
+			}
+			i := m.At/30_000 - 1
+			if now[1] != min(i, 10) || now[2] != i {
+				t.Fatalf("at the reading %d: %v", i, now)
+			}
+		}
+		if now[2] != last || len(rows) != 0 {
+			t.Errorf("the last values: %v, %d rows left", now, len(rows))
+		}
+	}
+	id, last := write("a", 100)
+	if err := st.CompactMoveSamples(ctx, id, 7); err != nil {
+		t.Fatal(err)
+	}
+	check(id, last)
+	// On the way: over 600 readings, those older than an hour are reduced to 300, the last hour is left whole.
+	id, last = write("b", 601)
+	check(id, last)
+	got, _ := st.MoveSamples(ctx, id, 0)
+	if len(got) != 300+121 || got[len(got)-121].At != (601-120)*30_000 {
+		t.Errorf("thinned to %d readings", len(got))
+	}
+}
+
+func TestMoveSamplesSince(t *testing.T) {
+	ctx := context.Background()
+	st, _ := open(t)
+	id := sampleJob(t, st, "c")
+	const hour = 3_600_000
+	for i, m := range []MoveSample{{At: 1000, Running: true}, {At: 2000, Running: true}, {At: 2000 + hour, Running: true},
+		{At: 3000 + hour, Running: true}, {At: 3 * hour}} {
+		brokers := []MoveBrokerSample{{Broker: 1, Copied: 5}, {Broker: 2, Copied: int64(i)}}
+		if err := st.AddMoveSample(ctx, id, m, brokers...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The hour before the last running reading, the pause after it included.
+	samples, rows, err := st.MoveSamplesSince(ctx, id, time.Hour)
+	if err != nil || len(samples) != 3 || samples[0].At != 2000+hour {
+		t.Fatalf("readings: %+v %v", samples, err)
+	}
+	want := []MoveBrokerSample{{2000 + hour, 1, 5, false, false}, {2000 + hour, 2, 2, false, false}, {3000 + hour, 2, 3, false, false}, {3 * hour, 2, 4, false, false}}
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows: %+v", rows)
+	}
+	if samples, rows, err := st.MoveSamplesSince(ctx, 12345, time.Hour); err != nil || len(samples)+len(rows) != 0 {
+		t.Errorf("a job without readings: %v %v %v", samples, rows, err)
+	}
+}
+
+// A silence that falls between two dates kept is not lost: its dates stay, with what its broker had then.
+func TestCompactKeepsASilence(t *testing.T) {
+	ctx := context.Background()
+	st, _ := open(t)
+	id := sampleJob(t, st, "c")
+	for i := range 100 {
+		muted := 0
+		if i == 41 || i == 42 {
+			muted = 1
+		}
+		err := st.AddMoveSample(ctx, id, MoveSample{At: int64(1+i) * 30_000, Running: true, Muted: muted, Rate: 1},
+			MoveBrokerSample{Broker: 1, Copied: int64(i), Muted: muted > 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.CompactMoveSamples(ctx, id, 10); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.MoveBrokerSamples(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []MoveBrokerSample{{41 * 30_000, 1, 40, false, false}, {42 * 30_000, 1, 41, true, false}, {43 * 30_000, 1, 42, true, false}, {44 * 30_000, 1, 43, false, false}} {
+		if !slices.Contains(rows, want) {
+			t.Errorf("%+v is gone: %+v", want, rows)
+		}
 	}
 }

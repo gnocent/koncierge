@@ -114,7 +114,7 @@
   });
 </script>
 
-<ActionPanel {cluster} title={t('action.title.replay', { topic })} help={t('action.help.replay')} {request} label={t('action.confirm.replay')} {onclose}>
+<ActionPanel {cluster} title={t('action.title.replay', { topic })} help={t('action.help.replay')} {request} label={t('action.confirm.replay')} long {onclose}>
   {#if others.length}
     <Blocks label={t('replay.cluster')} choices={clusterChoices} value={into} onchange={pickCluster} name="replay-cluster" />
   {/if}

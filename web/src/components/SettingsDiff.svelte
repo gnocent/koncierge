@@ -82,17 +82,16 @@
     font-weight: 700;
     text-align: center;
   }
+  /* A change is a choice, not a fault: the accent for what comes, grey for what goes. */
   .dl.add {
-    background: color-mix(in srgb, var(--ok) 15%, transparent);
+    background: var(--accent-soft);
   }
   .dl.add .g {
-    color: var(--ok-ink);
+    color: var(--accent);
   }
   .dl.del {
-    background: color-mix(in srgb, var(--bad) 12%, transparent);
-  }
-  .dl.del .g {
-    color: var(--bad-ink);
+    background: var(--layer);
+    color: var(--muted);
   }
   .dl.sec {
     background: var(--layer);

@@ -20,7 +20,11 @@ func (r *Registry) RightsTargets() []selfwatch.RightsTarget {
 }
 
 func (c *Cluster) rightsTarget() selfwatch.RightsTarget {
-	t := selfwatch.RightsTarget{ID: c.Cfg.ID, Actions: c.Cfg.Actions.Enabled, SchemaTopic: c.schemaHistoryTopic(), SchemaDenied: c.schemaTopicDenied()}
+	t := selfwatch.RightsTarget{ID: c.Cfg.ID, Actions: c.Cfg.Actions.Enabled, SchemaTopic: c.schemaHistoryTopic(), SchemaDenied: c.schemaTopicDenied(), Account: c.principal()}
+	if t.Account != "" && c.coll != nil {
+		account := t.Account
+		t.SuperUser = func() *bool { return superUserOf(c.coll.Latest().Topology, account) }
+	}
 	// "Recheck now" also tells the source to ask again, at its next cycle, for the objects that a broker refused (once an hour otherwise).
 	if rc, ok := c.src.(source.Rechecker); ok {
 		t.Recheck = rc.RecheckRefused
@@ -42,6 +46,15 @@ func (c *Cluster) rightsTarget() selfwatch.RightsTarget {
 		return rd, nil
 	}
 	return t
+}
+
+// superUserOf says whether the account is in the super.users of the brokers: nil when they do not say, or when the account is not known.
+func superUserOf(topo *source.Topology, account string) *bool {
+	if account == "" {
+		return nil
+	}
+	settings, _ := settingsOf(topo)
+	return settings.SuperUser(account)
 }
 
 // describedGroups gives the names of the groups that the collection describes: a sample is drawn among them, by name, and the broker is asked

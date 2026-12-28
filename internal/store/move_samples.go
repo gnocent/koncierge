@@ -1,8 +1,19 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
+	"slices"
 	"sort"
+	"time"
+)
+
+// A job that lasts is thinned on the way: over thinAbove readings, those more than an hour older than the last one are
+// reduced to thinOlder.
+const (
+	thinAbove = 600
+	thinOlder = 300
 )
 
 // MoveSample is one reading of a job of moves, written for each new reading of the sizes of the replicas.
@@ -13,14 +24,164 @@ type MoveSample struct {
 	Receivers int   `json:"receivers"`       // brokers receiving a replica of a partition in progress
 	Muted     int   `json:"muted,omitempty"` // of them, set aside by the collection: their sizes are kept from before, not read
 	Rate      int64 `json:"rate"`            // throttle of the job then, bytes per second and per broker; 0: copies nothing
+	// Idle says that the stretch ending here says nothing of the speed: set on the readings of one broker, never stored.
+	Idle bool `json:"-"`
 }
 
-// AddMoveSample writes a reading of a job. A second reading at the same date (the key is the job and the date) is dropped: the
-// sizes are the same.
-func (s *Store) AddMoveSample(ctx context.Context, job int64, m MoveSample) error {
-	_, err := s.Meta.ExecContext(ctx, `INSERT OR IGNORE INTO move_sample(job, at_ms, copied, running, receivers, muted, rate) VALUES (?,?,?,?,?,?,?)`,
+// MoveBrokerSample is what one broker that receives had copied at a reading of its job.
+type MoveBrokerSample struct {
+	At     int64 `json:"at"` // ms: the At of the reading of the job
+	Broker int32 `json:"broker"`
+	Copied int64 `json:"copied"`          // bytes copied to this broker so far
+	Muted  bool  `json:"muted,omitempty"` // set aside by the collection: its sizes are kept from before, not read
+	Idle   bool  `json:"idle,omitempty"`  // no partition in progress: waiting for its turn, or done
+}
+
+// AddMoveSample writes a reading of a job and, in the same transaction and at the same date, the brokers whose bytes or
+// silence changed since their last row (their At is not read). A second reading at the same date (the key is the job and
+// the date) is dropped whole: the sizes are the same.
+func (s *Store) AddMoveSample(ctx context.Context, job int64, m MoveSample, brokers ...MoveBrokerSample) error {
+	tx, err := s.Meta.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO move_sample(job, at_ms, copied, running, receivers, muted, rate) VALUES (?,?,?,?,?,?,?)`,
 		job, m.At, m.Copied, m.Running, m.Receivers, m.Muted, m.Rate)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if len(brokers) > 0 {
+		// With max(), SQLite takes the other columns from the row that holds it.
+		last, err := queryBrokerSamples(ctx, tx, `SELECT max(at_ms), broker, copied, muted FROM move_sample_broker WHERE job = ? GROUP BY broker`, job)
+		if err != nil {
+			return err
+		}
+		was := map[int32]MoveBrokerSample{}
+		for _, b := range last {
+			was[b.Broker] = b
+		}
+		for _, b := range brokers {
+			if w, ok := was[b.Broker]; ok && w.Copied == b.Copied && w.Muted == b.Muted && w.Idle == b.Idle {
+				continue
+			}
+			b.At = m.At
+			if err := addBrokerSample(ctx, tx, job, b); err != nil {
+				return err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.thinMoveSamples(ctx, job, m.At)
+}
+
+func (s *Store) thinMoveSamples(ctx context.Context, job, now int64) error {
+	var n int
+	if err := s.rdb.QueryRowContext(ctx, `SELECT count(*) FROM move_sample WHERE job = ?`, job).Scan(&n); err != nil || n <= thinAbove {
+		return err
+	}
+	all, err := s.moveSamples(ctx, job)
+	if err != nil {
+		return err
+	}
+	old := sort.Search(len(all), func(i int) bool { return all[i].At >= now-time.Hour.Milliseconds() })
+	if old <= thinOlder {
+		return nil
+	}
+	return s.rewriteMoveSamples(ctx, job, slices.Concat(ReduceSamples(all[:old], thinOlder), all[old:]))
+}
+
+// MoveSamplesSince gives the readings of a job from span before its last running one (all of them when none found it
+// running), with the rows of its brokers. A broker that did not change in that time has its last earlier value at the
+// first date given.
+func (s *Store) MoveSamplesSince(ctx context.Context, job int64, span time.Duration) ([]MoveSample, []MoveBrokerSample, error) {
+	all, err := s.querySamples(ctx, `SELECT at_ms, copied, running, receivers, muted, rate FROM move_sample WHERE job = ?1
+		AND at_ms >= coalesce((SELECT max(at_ms) FROM move_sample WHERE job = ?1 AND running = 1), 0) - ?2 ORDER BY at_ms`,
+		job, span.Milliseconds())
+	if err != nil || len(all) == 0 {
+		return all, nil, err
+	}
+	first := all[0].At
+	carried, err := queryBrokerSamples(ctx, s.rdb, `SELECT max(at_ms), broker, copied, muted FROM move_sample_broker
+		WHERE job = ? AND at_ms < ? GROUP BY broker ORDER BY broker`, job, first)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := queryBrokerSamples(ctx, s.rdb, `SELECT at_ms, broker, copied, muted FROM move_sample_broker
+		WHERE job = ? AND at_ms >= ? ORDER BY at_ms, broker`, job, first)
+	if err != nil {
+		return nil, nil, err
+	}
+	atFirst := map[int32]bool{}
+	for _, b := range rows {
+		if b.At == first {
+			atFirst[b.Broker] = true
+		}
+	}
+	for _, b := range carried {
+		if !atFirst[b.Broker] {
+			b.At = first
+			rows = append(rows, b)
+		}
+	}
+	slices.SortFunc(rows, func(a, b MoveBrokerSample) int {
+		return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.Broker, b.Broker))
+	})
+	return all, rows, nil
+}
+
+func addBrokerSample(ctx context.Context, tx *sql.Tx, job int64, b MoveBrokerSample) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO move_sample_broker(job, at_ms, broker, copied, muted) VALUES (?,?,?,?,?)`,
+		job, b.At, b.Broker, b.Copied, marksOf(b))
 	return err
+}
+
+// The column muted of a row holds its marks, one bit each.
+const (
+	markMuted = 1 << iota
+	markIdle
+)
+
+func marksOf(b MoveBrokerSample) (marks int) {
+	if b.Muted {
+		marks |= markMuted
+	}
+	if b.Idle {
+		marks |= markIdle
+	}
+	return marks
+}
+
+// queryBrokerSamples reads rows of (at_ms, broker, copied, muted), in the transaction or out of it.
+func queryBrokerSamples(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, query string, args ...any) ([]MoveBrokerSample, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MoveBrokerSample
+	for rows.Next() {
+		var b MoveBrokerSample
+		var marks int
+		if err := rows.Scan(&b.At, &b.Broker, &b.Copied, &marks); err != nil {
+			return nil, err
+		}
+		b.Muted, b.Idle = marks&markMuted != 0, marks&markIdle != 0
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// MoveBrokerSamples gives the rows of the brokers of a job, by date then broker.
+func (s *Store) MoveBrokerSamples(ctx context.Context, job int64) ([]MoveBrokerSample, error) {
+	return queryBrokerSamples(ctx, s.rdb, `SELECT at_ms, broker, copied, muted FROM move_sample_broker WHERE job = ? ORDER BY at_ms, broker`, job)
 }
 
 // DoneBytes gives the bytes of the partitions of a job that are done.
@@ -30,7 +191,11 @@ func (s *Store) DoneBytes(ctx context.Context, job int64) (n int64, err error) {
 }
 
 func (s *Store) moveSamples(ctx context.Context, job int64) ([]MoveSample, error) {
-	rows, err := s.rdb.QueryContext(ctx, `SELECT at_ms, copied, running, receivers, muted, rate FROM move_sample WHERE job = ? ORDER BY at_ms`, job)
+	return s.querySamples(ctx, `SELECT at_ms, copied, running, receivers, muted, rate FROM move_sample WHERE job = ? ORDER BY at_ms`, job)
+}
+
+func (s *Store) querySamples(ctx context.Context, query string, args ...any) ([]MoveSample, error) {
+	rows, err := s.rdb.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -61,37 +226,63 @@ func (s *Store) CompactMoveSamples(ctx context.Context, job int64, n int) error 
 	if err != nil || len(all) <= n {
 		return err
 	}
-	keep := ReduceSamples(all, n)
+	return s.rewriteMoveSamples(ctx, job, ReduceSamples(all, n))
+}
+
+// rewriteMoveSamples leaves keep, dates of the job in order, as its only readings. Each date kept takes the value the
+// brokers had then, so that the rows of the dates that go lose nothing of where each broker was.
+func (s *Store) rewriteMoveSamples(ctx context.Context, job int64, keep []MoveSample) error {
+	rows, err := s.MoveBrokerSamples(ctx, job)
+	if err != nil {
+		return err
+	}
 	tx, err := s.Meta.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM move_sample WHERE job = ?`, job); err != nil {
-		return err
+	for _, q := range []string{`DELETE FROM move_sample WHERE job = ?`, `DELETE FROM move_sample_broker WHERE job = ?`} {
+		if _, err := tx.ExecContext(ctx, q, job); err != nil {
+			return err
+		}
 	}
 	st, err := tx.PrepareContext(ctx, `INSERT INTO move_sample(job, at_ms, copied, running, receivers, muted, rate) VALUES (?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	now, written := map[int32]MoveBrokerSample{}, map[int32]MoveBrokerSample{}
 	for _, m := range keep {
 		if _, err := st.ExecContext(ctx, job, m.At, m.Copied, m.Running, m.Receivers, m.Muted, m.Rate); err != nil {
 			return err
+		}
+		for ; len(rows) > 0 && rows[0].At <= m.At; rows = rows[1:] {
+			now[rows[0].Broker] = rows[0]
+		}
+		for id, b := range now {
+			if w, ok := written[id]; ok && w.Copied == b.Copied && w.Muted == b.Muted && w.Idle == b.Idle {
+				continue
+			}
+			written[id] = b
+			b.At = m.At
+			if err := addBrokerSample(ctx, tx, job, b); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
 }
 
 // ReduceSamples keeps n readings at most out of those given by date: the first, the last, both sides of every switch between
-// running and paused, then the others evenly spread. Fewer than n are given back whole.
+// running and paused and of every silence of a receiver (or the catch-up after it would pass for speed), then the others evenly
+// spread. Fewer than n are given back whole.
 func ReduceSamples(all []MoveSample, n int) []MoveSample {
 	if n <= 0 || len(all) <= n {
 		return all
 	}
 	must := map[int]bool{0: true, len(all) - 1: true}
 	for i := 1; i < len(all); i++ {
-		if all[i].Running != all[i-1].Running {
+		if all[i].Running != all[i-1].Running || all[i].Muted != all[i-1].Muted {
 			must[i-1], must[i] = true, true
 		}
 	}

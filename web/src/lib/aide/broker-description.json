@@ -1,0 +1,88 @@
+{
+  "id": "broker-description",
+  "ecran": "broker",
+  "quand": {
+    "absent": "tab"
+  },
+  "essai": "/c/demo/b/1",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Ce que porte ce broker, en une ligne.",
+        "regarder": "S’il y a une case orange ou rouge, commencez par elle."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "What this broker carries, in one line.",
+        "regarder": "If a box is orange or red, start with it."
+      }
+    },
+    {
+      "ancre": "entre",
+      "fr": {
+        "titre": "Ce qui entre",
+        "quoi": "Les producteurs, puis ce qu’il recopie des autres racks.",
+        "regarder": "L’épaisseur du ruban : les octets qui passent."
+      },
+      "en": {
+        "titre": "What comes in",
+        "quoi": "The producers, then what it copies from the other racks.",
+        "regarder": "The width of the ribbon: the bytes that go through."
+      }
+    },
+    {
+      "ancre": "porte",
+      "fr": {
+        "titre": "Ce qu’il porte",
+        "quoi": "Ses topics ou familles ; chaque partition : pleine, il la mène, vide, il la copie.",
+        "regarder": "Une case orange : cette partition est trop écrite."
+      },
+      "en": {
+        "titre": "What it carries",
+        "quoi": "Its topics or families, and their partitions: filled, it leads it; empty, it copies it.",
+        "regarder": "An orange box: this partition is written too much."
+      }
+    },
+    {
+      "ancre": "sort",
+      "fr": {
+        "titre": "Ce qui sort",
+        "quoi": "Les consumer groups qui lisent chez lui, puis les copies vers les autres racks.",
+        "regarder": "Un cadre rouge : ce consumer group est en retard."
+      },
+      "en": {
+        "titre": "What goes out",
+        "quoi": "The consumer groups that read from it, then the copies to the other racks.",
+        "regarder": "A red frame: this consumer group is late."
+      }
+    },
+    {
+      "ancre": "disque",
+      "fr": {
+        "titre": "Son disque",
+        "quoi": "La place prise, sur la place totale.",
+        "regarder": "Les traits orange et rouge : à surveiller, puis à traiter tout de suite."
+      },
+      "en": {
+        "titre": "Its disk",
+        "quoi": "The space taken, out of the whole.",
+        "regarder": "The orange and red marks: to watch, then to handle at once."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Le topic, le consumer group ou le disque cliqué.",
+        "regarder": "« Que faire ? » : un déplacement à préparer, s’il en faut un."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The topic, the consumer group or the disk you click.",
+        "regarder": "“What to do?”: a move to prepare, if one is needed."
+      }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -62,8 +63,11 @@ type allPage struct {
 	Stats        *readStatsOut `json:"stats,omitempty"`
 	// Last is what a reading of the last N offsets went over (see lastInfo); left out otherwise.
 	Last             *lastInfo          `json:"last,omitempty"`
+	ReadBy           *readByOut         `json:"read_by,omitempty"`
 	PartitionsRead   int                `json:"partitions_read"`
 	PartitionsFailed []partitionFailure `json:"partitions_failed"`
+	// Incomplete names the partitions that neither gave a message to judge nor had an empty window, and did not fail.
+	Incomplete []int32 `json:"incomplete,omitempty"`
 	// Cursor is where to go on, to give back as cursor; absent when the reading is over (end or
 	// until) and no partition failed.
 	Cursor string `json:"cursor,omitempty"`
@@ -89,11 +93,13 @@ func errCursor(why string) error {
 // the partitions that moved go on; the others start from the date. It is signed (see cursorKey), so
 // that a caller cannot make it say another window than the one the audit trail records.
 type allCursor struct {
-	Cluster string          `json:"c"`
-	Topic   string          `json:"t"`
-	From    int64           `json:"f"`
-	Until   int64           `json:"u,omitempty"`
-	Next    map[int32]int64 `json:"n,omitempty"`
+	Cluster string `json:"c"`
+	Topic   string `json:"t"`
+	From    int64  `json:"f"`
+	Until   int64  `json:"u,omitempty"`
+	// Parts is the subset of partitions read, "5,8-15" (see partitionList); empty for every partition.
+	Parts string          `json:"p,omitempty"`
+	Next  map[int32]int64 `json:"n,omitempty"`
 }
 
 func signCursor(payload []byte) []byte {
@@ -591,10 +597,15 @@ func (h *handlers) readAll(ctx context.Context, c *Cluster, reads []partRead, sp
 				heldBytes += it.read
 			}
 		}
-		chunk := min(sp.limit, max(1, (4*sp.limit-held)/len(need)))
+		chunk := roundChunk(sp.limit, held, len(need))
 		ceiling := max(1, (2*maxReadBytes-heldBytes)/len(need))
 		h.readRound(ctx, c, reads, need, sp, chunk, ceiling)
 	}
+}
+
+// roundChunk is how many messages a round reads of each of n partitions, when held are already held.
+func roundChunk(limit, held, n int) int {
+	return min(limit, max(1, (4*limit-held)/n))
 }
 
 // startReads gives the state of each partition before the first round: where it starts, and the ones
@@ -674,7 +685,7 @@ func rangesOf(items []messageOut) (ranges []readRange, total int) {
 // 502). Offsets mean nothing across partitions: offset, until_offset and around are a 400.
 // The partitions are read by readPage, so the masking, the RAW view and the filters are those of the
 // reading of one. One entry of the audit trail, as for one partition, with the offsets read.
-func (h *handlers) messagesAll(w http.ResponseWriter, r *http.Request, c *Cluster, topic string) {
+func (h *handlers) messagesAll(w http.ResponseWriter, r *http.Request, c *Cluster, topic string, subset []partitionRange) {
 	q := r.URL.Query()
 	if q.Has("bare") {
 		h.s.Fail(w, r, api.BadRequest("bare needs a partition: the reading without the contents is the one of the jump over a message of a partition"))
@@ -766,13 +777,32 @@ func (h *handlers) messagesAll(w http.ResponseWriter, r *http.Request, c *Cluste
 		h.s.Fail(w, r, api.NotFound("unknown topic"))
 		return
 	}
+	if len(tp.Partitions) == 0 && tp.Err != "" {
+		// No partition is known: an empty page would say that the window was read to its end.
+		h.s.Fail(w, r, api.Error(http.StatusBadGateway, "cluster_unreachable", "the topic could not be described: "+tp.Err))
+		return
+	}
 	ids := make([]int32, len(tp.Partitions))
 	for i := range tp.Partitions {
 		ids[i] = tp.Partitions[i].ID
 	}
 	slices.Sort(ids)
+	parts := ""
+	if subset != nil {
+		var ok bool
+		if ids, ok = idsInRanges(subset, ids); !ok {
+			h.s.Fail(w, r, api.NotFound("unknown partition"))
+			return
+		}
+		parts = partitionList(ids)
+	}
+	if q.Get("cursor") != "" && cur.Parts != parts {
+		h.s.Fail(w, r, errCursor("was given for other partitions: partition is that of the first page"))
+		return
+	}
+	cur.Parts = parts
 	if hasLast && len(ids) > maxLastPartitions {
-		h.s.Fail(w, r, api.Error(http.StatusBadRequest, "too_many_partitions", "the last offsets are read on "+strconv.Itoa(maxLastPartitions)+" partitions at most, this topic has "+strconv.Itoa(len(ids))+": choose a partition"))
+		h.s.Fail(w, r, api.Error(http.StatusBadRequest, "too_many_partitions", "the last offsets are read on "+strconv.Itoa(maxLastPartitions)+" partitions at most, "+strconv.Itoa(len(ids))+" were asked: choose fewer"))
 		return
 	}
 
@@ -793,7 +823,7 @@ func (h *handlers) messagesAll(w http.ResponseWriter, r *http.Request, c *Cluste
 	}
 	if err != nil {
 		if stoppedByAuthor(ctx) { // stopped before it began: nothing found
-			api.WriteJSON(w, http.StatusOK, allPage{Items: []messageOut{}, Stopped: "stopped", PartitionsFailed: []partitionFailure{}})
+			api.WriteJSON(w, http.StatusOK, allPage{Items: []messageOut{}, Stopped: "stopped", PartitionsFailed: []partitionFailure{}, Incomplete: ids})
 			return
 		}
 		if r.Context().Err() == nil {
@@ -848,15 +878,20 @@ func (h *handlers) messagesAll(w http.ResponseWriter, r *http.Request, c *Cluste
 	scanned, scannedBytes, notJSON := 0, 0, 0
 	stats := newReadStats(mv)
 	stats.internal = offsetstream.InternalTopic(topic)
+	read := 0
+	var incomplete []int32
 	for _, p := range reads {
 		stats.merge(p.stats)
 		scanned, scannedBytes, notJSON = scanned+p.scanned, scannedBytes+p.scannedBytes, notJSON+p.notJSON
 		if p.failure != nil {
 			failed = append(failed, partitionFailure{p.id, p.failure.Error()})
+		} else if p.finished() || p.scanned > 0 {
+			read++
+		} else {
+			incomplete = append(incomplete, p.id)
 		}
 	}
-	read := len(reads) - len(failed)
-	if len(ids) > 0 && read == 0 {
+	if len(ids) > 0 && len(failed) == len(ids) {
 		// Nothing could be read, the cluster included: the answer of a reading of one partition.
 		h.s.Fail(w, r, api.Error(http.StatusBadGateway, "cluster_unreachable", failed[0].Error))
 		return
@@ -866,14 +901,14 @@ func (h *handlers) messagesAll(w http.ResponseWriter, r *http.Request, c *Cluste
 		// The newest N: the window holds N offsets, or one per partition when there are more partitions than N.
 		items = items[max(0, len(items)-last):]
 		for _, p := range reads {
-			if p.stopped == "time" || p.stopped == stopUnread {
+			if p.stopped == "time" || p.stopped == "stopped" || p.stopped == stopUnread {
 				info.Unread++
 			}
 		}
 	}
 
 	details := h.readDetails(q, cur.From, nil, want, mv)
-	details["partitions"], details["cursor"] = "all", q.Get("cursor") != ""
+	details["partitions"], details["cursor"] = cmp.Or(parts, "all"), q.Get("cursor") != ""
 	if hasLast {
 		details["last"], details["last_offsets"] = last, info.Offsets
 	}
@@ -894,10 +929,11 @@ func (h *handlers) messagesAll(w http.ResponseWriter, r *http.Request, c *Cluste
 	structure := structureOf(items)
 	h.remember(r, c, topic, gone, structure, len(items))
 	page := allPage{Items: items, Structure: structure, Scanned: scanned, ScannedBytes: scannedBytes, Stopped: stopped, NotJSON: nj, RawMasked: !rawShown(mv),
-		Columns: cols, ColumnsCut: cut, PartitionsRead: read, PartitionsFailed: failed}
+		Columns: cols, ColumnsCut: cut, PartitionsRead: read, PartitionsFailed: failed, Incomplete: incomplete}
 	page.Last = info
 	page.ReadAt, page.Stats = h.s.Now().UnixMilli(), stats.out()
 	page.ScannedFirst, page.ScannedLast = stats.dates()
+	page.ReadBy = readBy(r, c, topic, items)
 	if !hasLast && (len(failed) > 0 || (stopped != "end" && stopped != "until")) {
 		// A partition that goes on from where the date puts it needs no place in the cursor: the cursor
 		// stays small for a topic of a thousand partitions.
@@ -907,7 +943,7 @@ func (h *handlers) messagesAll(w http.ResponseWriter, r *http.Request, c *Cluste
 				delete(next, id)
 			}
 		}
-		page.Cursor = allCursor{Cluster: cur.Cluster, Topic: cur.Topic, From: cur.From, Until: cur.Until, Next: next}.encode()
+		page.Cursor = allCursor{Cluster: cur.Cluster, Topic: cur.Topic, From: cur.From, Until: cur.Until, Parts: cur.Parts, Next: next}.encode()
 	}
 	api.WriteJSON(w, http.StatusOK, page)
 }

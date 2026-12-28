@@ -1,13 +1,15 @@
 // The photo of a group or of a topic, as its screen shows it (figure 1 of the mock-up): the facts in a few lines, the worst partitions as bars,
 // the date of the reading and a link to the screen. Pure: the words and the way a figure is written are given, so that a test runs it alone.
 // Never a message of Kafka, never a member's name (the lines hold counts, the bars hold partitions).
-import type { BrokerDetail, ChronicleKind, GroupDetail, MessagePhotoBar, MessagePhotoBody, TopicDetail } from './api';
+import type { BrokerDetail, ChronicleKind, ConnectTotals, GroupDetail, MessagePhotoBar, MessagePhotoBody, TopicDetail } from './api';
 
 /** The words: `n`, when given, picks the singular or the plural of the key (the screen's language decides). */
 export type Say = (key: string, vars?: Record<string, string | number>, n?: number) => string;
 export type Figure = (n: number) => string;
 
 const BARS = 8;
+/** The server refuses a photo with more lines. */
+const LINES = 20;
 const enc = encodeURIComponent;
 const cut = (s: string, max: number): string => (Array.from(s).length <= max ? s : `${Array.from(s).slice(0, max - 1).join('')}…`);
 /** The link always carries the date of the reading: opened later, the screen shows the object as it was then, not as it is. */
@@ -58,6 +60,23 @@ export interface CurveTake {
 
 const ROUTE: Partial<Record<ChronicleKind, string>> = { group: '/g/', topic: '/t/', broker: '/b/' };
 
+/** The photo of the list of the connectors: what its figures say, counted over every connector whatever the filters. */
+export function connectPhoto(totals: ConnectTotals, cluster: string, at: number, t: Say, fig: Figure): MessagePhotoBody {
+  const lines = [
+    t('photoObj.connect', { connectors: t('photoObj.connectors', {}, totals.connectors), failed: fig(totals.failed?.n ?? 0) }),
+    t('photoObj.connectTasks', { running: fig(totals.tasks_running), total: fig(totals.tasks) }),
+  ];
+  // A lag that no sink gave is not written as 0.
+  if (totals.lag !== undefined) lines.push(t('photoObj.lag', { lag: fig(totals.lag) }));
+  return { kind: 'screen', clusters: [cluster], object: 'connect', at, title: 'Connect', lines, link: link(cluster, '/connect', { at }) };
+}
+
+/** The photo of the schemas of a cluster, or of one subject: the lines its screen says, each already in words. */
+export function schemaPhoto(cluster: string, at: number, title: string, lines: string[], subject?: string): MessagePhotoBody {
+  const of = subject ? `subject=${enc(subject)}&` : '';
+  return { kind: 'screen', clusters: [cluster], object: cut(subject ?? 'schemas', 300), at, title: cut(title, 200), lines, link: `/c/${enc(cluster)}/schemas?${of}at=${at}` };
+}
+
 /** The photo of a curve at the point the person marked: the image as the page draws it, and the screen of the object dated at that point. */
 export function curvePhoto(c: CurveTake, cluster: string, kind: ChronicleKind, name: string, at: number, sub = ''): MessagePhotoBody {
   // `sub` is the topic of a curve of a group on a topic (the crossing): the object, the title and the link name it.
@@ -83,4 +102,12 @@ export async function pngBase64(png: Blob): Promise<string> {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
+}
+
+/** The photo of a screen headed by a verdict and figures: what they say, in lines; a figure that is not known is left out. */
+export function screenPhoto(cluster: string, rest: string, object: string, at: number, verdict: { nom: string; texte: string }, figures: { valeur: string; libelle: string; indisponible?: boolean }[]): MessagePhotoBody {
+  const lines = [`${verdict.nom} · ${verdict.texte}`, ...figures.filter((f) => !f.indisponible).map((f) => `${f.valeur} ${f.libelle}`)]
+    .slice(0, LINES)
+    .map((l) => cut(l, 300));
+  return { kind: 'screen', clusters: [cluster], object: cut(object, 300), at, title: cut(object, 200), lines, link: link(cluster, rest, { at }) };
 }

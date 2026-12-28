@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The group Connexion of a cluster: who it is (identifier, name, environment, Kafka client, principal), the brokers to start from, the transport (TLS and
-  // the files of its certificates) and the SASL. The PKCS12 stores are not drawn: they stay in the text and are counted as advanced settings.
+  // Two parts of the form of a cluster: who it is (identifier, name, environment, Kafka client, principal); and how it is reached: the brokers to
+  // start from, the transport (TLS and the files of its certificates) and the SASL. The PKCS12 stores are not drawn: they stay in the text and are counted as advanced settings.
   import FormField from '../form/FormField.svelte';
   import FormList from '../form/FormList.svelte';
   import FormSecret from '../form/FormSecret.svelte';
@@ -10,14 +10,14 @@
   import { CLUSTER_ENVIRONMENTS } from '../../lib/api/home';
   import type { SettingsForm } from '../../lib/settingsForm.svelte';
 
-  let { form, at }: { form: SettingsForm; at: string } = $props();
+  let { form, at, part }: { form: SettingsForm; at: string; part: 'identity' | 'connection' } = $props();
 
   const tlsOn = $derived(form.get(`${at}.tls.enabled`) === true);
   const tlsHeld = $derived(['ca_file', 'cert_file', 'key_file'].some((k) => form.get(`${at}.tls.${k}`) !== undefined));
   const mechanism = $derived(form.get(`${at}.sasl.mechanism`));
 </script>
 
-<h5>{t('settings.form.clusters.identity')}</h5>
+{#if part === 'identity'}
 <div class="two">
   <FormField {form} path="{at}.id" label={t('settings.form.clusters.id')} yamlKey="id" hint={t('settings.form.clusters.idHint')} mono maxlength={63} />
   <FormField {form} path="{at}.name" label={t('settings.form.clusters.name')} yamlKey="name" hint={t('settings.form.clusters.nameHint')} />
@@ -33,6 +33,7 @@
   fallback=""
   choices={[{ value: '', text: t('home.environment.none') }, ...CLUSTER_ENVIRONMENTS.map((e) => ({ value: e, text: t(`home.environment.${e}`) }))]}
 />
+{:else}
 <div class="brokers">
   <FormList {form} path="{at}.bootstrap" label={t('settings.form.clusters.bootstrap')} yamlKey="bootstrap" hint={t('settings.form.clusters.bootstrapHint')} addLabel={t('settings.form.clusters.addBroker')} placeholder="kafka-1.example:9093" />
 </div>
@@ -72,6 +73,7 @@
     <FormField {form} path="{at}.sasl.username" label={t('settings.form.clusters.user')} yamlKey="sasl.username" />
     <FormSecret {form} path="{at}.sasl.password_file" label={t('settings.form.clusters.passwordFile')} yamlKey="sasl.password_file" />
   </div>
+{/if}
 {/if}
 
 <style>

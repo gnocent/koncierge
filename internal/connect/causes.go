@@ -31,10 +31,18 @@ type causePattern struct {
 	code     string
 	re       *regexp.Regexp
 	gestures []string
+	// unless keeps a line away from the pattern, when it is about something else.
+	unless *regexp.Regexp
 }
 
 func pattern(code, re string, gestures ...string) causePattern {
-	return causePattern{code, regexp.MustCompile(`(?i)` + re), gestures}
+	return causePattern{code: code, re: regexp.MustCompile(`(?i)` + re), gestures: gestures}
+}
+
+// except keeps the lines that match re away from p.
+func except(p causePattern, re string) causePattern {
+	p.unless = regexp.MustCompile(`(?i)` + re)
+	return p
 }
 
 // causes is the table, from the most specific pattern to the most general: a line takes the first that it matches. It is written in
@@ -54,6 +62,8 @@ var causes = []causePattern{
 		GestureOpenACLs, GestureRestartTask),
 	pattern("invalid_config", `ConfigException|missing required configuration|invalid value .* for configuration|couldn't find or create file`,
 		GestureEditConfig),
+	except(pattern("target_missing", `bucket does not exist|NoSuchBucket|index_not_found|(table|relation|collection|database) .*does not exist`,
+		GestureEditConfig, GestureRestartTask), `\bcolumn\b`),
 	pattern("timeout", `TimeoutException|timed? ?out|timeout expired`,
 		GestureRestartTask),
 	pattern("target_unreachable", `connection refused|UnknownHostException|NoRouteToHost|network is unreachable|connection reset|unable to connect|SocketException|no route to host|could not connect`,
@@ -107,7 +117,7 @@ func Classify(trace string) []Cause {
 	seen := map[string]bool{}
 	for i := len(frames) - 1; i >= 0; i-- {
 		for _, p := range causes {
-			if !p.re.MatchString(frames[i].text) {
+			if !p.re.MatchString(frames[i].text) || p.unless != nil && p.unless.MatchString(frames[i].text) {
 				continue
 			}
 			if !seen[p.code] {
@@ -118,4 +128,48 @@ func Classify(trace string) []Cause {
 		}
 	}
 	return out
+}
+
+// wordsMax bounds the words of a trace, in characters.
+const wordsMax = 300
+
+// exceptionHead is a class of exception at the head of a line.
+var exceptionHead = regexp.MustCompile(`^[\w.$]+(Exception|Error)(:\s*|$)`)
+
+// Words is what the deepest "Caused by" of a trace says in its own words: without the classes that head it, nor what the
+// client of a service adds after "(Service", secrets masked. A cause that is a class alone leaves the word to the line
+// above it. Empty when the trace says nothing but classes.
+func Words(trace string) string {
+	lines := strings.Split(strings.TrimSpace(trace), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if i > 0 {
+			cause, ok := strings.CutPrefix(line, "Caused by: ")
+			if !ok {
+				continue
+			}
+			line = cause
+		}
+		if words := wordsOf(line); words != "" {
+			return words
+		}
+	}
+	return ""
+}
+
+// wordsOf is what one line says.
+func wordsOf(line string) string {
+	for {
+		head := exceptionHead.FindString(line)
+		if head == "" {
+			break
+		}
+		line = line[len(head):]
+	}
+	line, _, _ = strings.Cut(line, " (Service")
+	line = scrub(strings.TrimSpace(line), nil)
+	if r := []rune(line); len(r) > wordsMax {
+		line = string(r[:wordsMax-1]) + "…"
+	}
+	return line
 }

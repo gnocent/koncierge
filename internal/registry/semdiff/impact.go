@@ -1,6 +1,7 @@
 package semdiff
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -15,6 +16,10 @@ const (
 	WhySize      = "size_differs"          // a fixed that does not have the same size
 	WhyBranch    = "union_branch_unreadable"
 )
+
+// WhyLogical, after the prefix "read:": the logical type is another one, so the values written are misread. The registry
+// does not refuse it.
+const WhyLogical = "logical_type_differs"
 
 // promotions: what a reader of the second type accepts from a writer of the first (and the same type, always).
 var promotions = map[string][]string{
@@ -42,6 +47,11 @@ func judge(older, newer *avroSchema) *Verdict {
 	for _, p := range fwd.problems {
 		v.Breaks = append(v.Breaks, Problem{Path: p.Path, Why: "forward:" + p.Why})
 	}
+	for _, p := range append(back.risks, fwd.risks...) {
+		if p.Why = "read:" + p.Why; !slices.Contains(v.Risks, p) {
+			v.Risks = append(v.Risks, p)
+		}
+	}
 	v.Partial = len(older.unresolved)+len(newer.unresolved) > 0
 	return v
 }
@@ -49,6 +59,7 @@ func judge(older, newer *avroSchema) *Verdict {
 type resolver struct {
 	reader, writer *avroSchema
 	problems       []Problem
+	risks          []Problem
 	seen           map[string]bool
 }
 
@@ -69,12 +80,17 @@ func (r *resolver) resolve(path string, rt any, rns string, wt any, wns string, 
 	}
 	rd, rin := r.reader.deref(rt, rns)
 	wd, win := r.writer.deref(wt, wns)
+	if a, b := logical(rd), logical(wd); !isList(rd) && !isList(wd) && a != b && (a != "" && b != "" || strings.HasPrefix(a+b, "decimal")) {
+		at := cmp.Or(path, "(schema)")
+		r.risks = append(r.risks, Problem{Path: at, Why: WhyLogical})
+	}
+	rdef, wdef := rd, wd // a branch is matched against the whole definition, which says its logical type
 	rd, wd = simple(rd), simple(wd)
 
 	// a union written: every branch must be readable; a union read: the branch of the writer's type must be there
 	if wl, ok := wd.([]any); ok {
 		for _, b := range wl {
-			if !r.accepts(rd, rin, b, win, depth) {
+			if !r.accepts(path, rdef, rin, b, win, depth) {
 				r.fail(path, WhyBranch)
 			}
 		}
@@ -82,7 +98,7 @@ func (r *resolver) resolve(path string, rt any, rns string, wt any, wns string, 
 	}
 	if rl, ok := rd.([]any); ok {
 		for _, b := range rl {
-			if r.accepts(b, rin, wd, win, depth) {
+			if r.accepts(path, b, rin, wdef, win, depth) {
 				return
 			}
 		}
@@ -127,11 +143,29 @@ func simple(v any) any {
 	return v
 }
 
-// accepts is resolve without the report.
-func (r *resolver) accepts(rt any, rns string, wt any, wns string, depth int) bool {
+// logical is the logical type of a definition, with the size of a decimal; "" when it declares none.
+func logical(def any) string {
+	m, _ := def.(map[string]any)
+	t, _ := m["logicalType"].(string)
+	if t == "decimal" {
+		scale := jsonText(m["scale"])
+		if m["scale"] == nil {
+			scale = "0"
+		}
+		t += " " + jsonText(m["precision"]) + "," + scale
+	}
+	return t
+}
+
+// accepts is resolve without the report; the risks of a branch that is read are kept.
+func (r *resolver) accepts(path string, rt any, rns string, wt any, wns string, depth int) bool {
 	sub := &resolver{reader: r.reader, writer: r.writer, seen: r.seen}
-	sub.resolve("", rt, rns, wt, wns, depth+1)
-	return len(sub.problems) == 0
+	sub.resolve(path, rt, rns, wt, wns, depth+1)
+	if len(sub.problems) > 0 {
+		return false
+	}
+	r.risks = append(r.risks, sub.risks...)
+	return true
 }
 
 func (r *resolver) resolveNamed(path string, rm map[string]any, rns string, wm map[string]any, wns string, depth int) {
@@ -201,21 +235,18 @@ func (r *resolver) resolveNamed(path string, rm map[string]any, rns string, wm m
 	}
 }
 
-// sameName: the full names are the same, or the reader knows the writer's name as an alias.
+// sameName: the unqualified names are the same, or an alias of the reader has that of the writer.
 func (r *resolver) sameName(rm, wm map[string]any) bool {
-	rn, wn := r.reader.nameOf(rm), r.writer.nameOf(wm)
-	if rn == wn {
+	wn := shortName(r.writer.nameOf(wm))
+	if shortName(r.reader.nameOf(rm)) == wn {
 		return true
 	}
-	if al, ok := rm["aliases"].([]any); ok {
-		for _, a := range al {
-			if s, ok := a.(string); ok && (s == wn || strings.HasSuffix(wn, "."+s)) {
-				return true
-			}
-		}
-	}
-	return false
+	al, _ := rm["aliases"].([]any)
+	return slices.ContainsFunc(al, func(a any) bool { s, ok := a.(string); return ok && shortName(s) == wn })
 }
+
+// shortName is a name without its namespace.
+func shortName(name string) string { return name[strings.LastIndex(name, ".")+1:] }
 
 func contains(list []string, s string) bool {
 	for _, x := range list {

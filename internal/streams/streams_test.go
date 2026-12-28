@@ -311,3 +311,18 @@ func TestAbandonedTopicsDoNotAddToTheLag(t *testing.T) {
 		t.Fatalf("lag %d", a.Lag)
 	}
 }
+
+// A topic without a position of the group has no lag: it is said unknown, not told as 0.
+func TestALagWithoutPositionIsNotZero(t *testing.T) {
+	const repart = "app-KSTREAM-AGGREGATE-0000000004-repartition"
+	in := Input{
+		Topics:    topics(4, "in", "other", repart),
+		Groups:    []Group{{Name: "app", State: "Stable", ProtocolType: "consumer", Protocol: "stream", Members: 1, Reads: []string{"in", "other"}}},
+		LagsKnown: true,
+		Lags:      []Lag{{"app", "in", 0}},
+	}
+	a := find(t, Deduce(in), "app")
+	if len(a.Sources) != 2 || !a.Sources[0].LagKnown || a.Sources[1].LagKnown || len(a.Repartitions) != 1 || a.Repartitions[0].LagKnown {
+		t.Fatalf("sources %+v, repartitions %+v", a.Sources, a.Repartitions)
+	}
+}

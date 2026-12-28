@@ -24,7 +24,7 @@ interface Rule {
 const rules = async (page: Page) => ((await (await call(page, 'GET', '/settings/sections/masking')).json()).value?.rules ?? []) as Rule[];
 
 const open = async (page: Page, query = '') => {
-  await page.goto(`/settings?section=masking${query}`);
+  await page.goto(`/settings?section=masking&edit=1${query}`);
   await expect(page.getByRole('heading', { name: 'Réglages' })).toBeVisible();
   await expect(page.getByTestId('settings-form')).toBeVisible();
 };
@@ -105,7 +105,7 @@ test('a rule added in the form is seen in the diff, confirmed as a weakening, sa
   await expect(save).toBeDisabled();
   expect((await overview(page)).saved).toBe(before);
   // Back to the form keeps the draft.
-  await page.getByRole('button', { name: 'Retour au formulaire' }).click();
+  await page.getByRole('button', { name: 'Revenir au formulaire' }).click();
   await expect(page.getByTestId(`settings-field:rules[${n}].name`)).toHaveValue('e2e-form-rule');
   await page.getByTestId('settings-form-diff').click();
 
@@ -193,7 +193,7 @@ test('a rule that cannot be is stopped: the browser says what is obvious, the se
   await expect(errors).toHaveCount(0);
   await expect(page.getByTestId('settings-form-diff')).toBeEnabled();
   // Discarding gives the saved rules back.
-  await page.getByRole('button', { name: 'Annuler les modifications' }).click();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
   await expect(page.getByTestId(`settings-rule:rules[${n}]`)).toHaveCount(0);
   expect((await overview(page)).saved).toBe(before);
 });
@@ -217,7 +217,7 @@ test('with no rule, the list says that nothing is masked and offers to add one; 
   await expect(page.getByTestId('settings-rules-empty')).toHaveCount(0);
   await expect(page.locator('fieldset.exempt')).not.toHaveAttribute('disabled', '');
   // Nothing was saved: the draft goes.
-  await page.getByRole('button', { name: 'Annuler les modifications' }).click();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
   await expect(page.getByTestId('settings-rules-empty')).toHaveCount(0);
   expect((await rules(page)).length).toBe(n);
 });

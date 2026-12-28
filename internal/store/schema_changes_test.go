@@ -295,15 +295,39 @@ func TestSchemaLastChanges(t *testing.T) {
 	// the global level is not a subject
 	up(SchemaChange{Subject: "", Kind: SchemaLevel, Value: "FULL", Source: SchemaSourceTopic, AtMs: 9000})
 
+	// what was found when the following started is no change: the version there before stays the only fact
+	up(schemaVersion("started", 1, SchemaSourceBefore, 0, 0))
+	up(SchemaChange{Subject: "started", Kind: SchemaLevel, Value: "FULL", Source: SchemaSourceStart, AtMs: 6000})
+	// a level set after a version: the change is the level, the version keeps its date
+	up(schemaVersion("levelled", 1, SchemaSourceTopic, 1500, 0))
+	up(SchemaChange{Subject: "levelled", Kind: SchemaLevel, Value: "NONE", Source: SchemaSourceTopic, AtMs: 7000})
+	// an old version deleted while a newer one already was: the change touches the old one
+	for v := 1; v <= 3; v++ {
+		up(schemaVersion("pruned", v, SchemaSourceTopic, int64(100*v), 0))
+	}
+	up(SchemaChange{Subject: "pruned", Kind: SchemaSoftDeleted, Version: 3, Source: SchemaSourceTopic, AtMs: 3000})
+	up(SchemaChange{Subject: "pruned", Kind: SchemaSoftDeleted, Version: 1, Source: SchemaSourceTopic, AtMs: 4000})
+	// versions deleted at once: the latest of them is the one named
+	for v := 1; v <= 2; v++ {
+		up(schemaVersion("swept", v, SchemaSourceTopic, int64(100*v), 0))
+	}
+	for v := 2; v >= 1; v-- {
+		up(SchemaChange{Subject: "swept", Kind: SchemaSoftDeleted, Version: v, Source: SchemaSourceTopic, AtMs: 5000})
+	}
+
 	got, err := e.h.SchemaLastChanges(e.ctx, 2000)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]SchemaLastChange{
-		"old":    {LastMs: 5000, Unsigned: true, Versions: 1},
-		"before": {LastMs: 0, Unsigned: true, Versions: 0},
-		"mixed":  {LastMs: 3000, Unsigned: false, Versions: 1},
-		"seen":   {LastMs: 4000, Unsigned: true, Versions: 1},
+		"old":      {Kind: SchemaRegistered, Version: 1, VersionMs: 5000, LastMs: 5000, Unsigned: true, Versions: 1},
+		"before":   {Kind: SchemaRegistered, Version: 1, Unsigned: true},
+		"mixed":    {Kind: SchemaRegistered, Version: 2, VersionMs: 3000, LastMs: 3000, Versions: 1},
+		"seen":     {Kind: SchemaRegistered, Version: 2, VersionMs: 4000, LastMs: 4000, Unsigned: true, Versions: 1},
+		"started":  {Kind: SchemaRegistered, Version: 1, Unsigned: true},
+		"levelled": {Kind: SchemaLevel, VersionMs: 1500, LastMs: 7000, Unsigned: true},
+		"pruned":   {Kind: SchemaSoftDeleted, Version: 1, VersionMs: 200, LastMs: 4000, Unsigned: true},
+		"swept":    {Kind: SchemaSoftDeleted, Version: 2, VersionMs: 200, LastMs: 5000, Unsigned: true},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%+v", got)

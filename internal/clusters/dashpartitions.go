@@ -124,6 +124,7 @@ func (h *handlers) partitionsTime(ctx context.Context, c *Cluster, b dashboard.B
 		read -= heldFor
 	}
 	end := frozenEnd(now, kstep, false, h.reg.clk.Now())
+	curve := h.curveCutter(ctx, c, kind, int32(kstep), false)
 	cells := make(map[int][]*float64, len(ids))
 	for i := 0; i < len(ids); i += partitionsMax {
 		part := ids[i:min(i+partitionsMax, len(ids))]
@@ -143,13 +144,11 @@ func (h *handlers) partitionsTime(ctx context.Context, c *Cluster, b dashboard.B
 					pts = hold(pts, from, frozenEnd(now, int64(collector.StepAgg), false, h.reg.clk.Now()), holdTime(kstep, now, end))
 				}
 			}
-			cs := curveOf(pts, counter, lowKinds[kind], len(pts))
-			if scale := curveScale(kind); scale != 1 {
-				for k := range cs {
-					cs[k].V /= scale
-				}
+			points, covers, err := curve(key, pts)
+			if err != nil {
+				return nil, err
 			}
-			cells[part[j]] = gridCells(cs, from, now, dashHeatCols, counter, lowKinds[kind])
+			cells[part[j]] = gridCellsOver(points, covers, from, now, dashHeatCols, foldOf(kind, key))
 		}
 	}
 	packed := (len(ids) + partitionsMax - 1) / partitionsMax

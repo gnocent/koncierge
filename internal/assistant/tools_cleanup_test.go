@@ -12,7 +12,7 @@ import (
 func TestCleanupCandidatesTool(t *testing.T) {
 	b := newBench(t, "clusters:\n  - id: atelier\n    sim: cleanup\n")
 	Register(b.srv, b.cat, config.Assistant{MCP: true})
-	b.collect(4)
+	b.collect(12)
 	// A topic is never written only once it has been known for the whole delay: the clock moves on, and a new reading follows.
 	b.clk.Advance(2 * 24 * time.Hour)
 	b.collect(2)
@@ -28,5 +28,23 @@ func TestCleanupCandidatesTool(t *testing.T) {
 	}
 	if _, err := b.cat.Run(t.Context(), b.env(operator), "cleanup_candidates", []byte(`{"cluster":"atelier","idle_days":0}`)); err == nil {
 		t.Error("idle_days 0 accepted")
+	}
+}
+
+// The held objects are listed with what stops them, 20 at most, and their total tells the rest.
+func TestCleanupCandidatesToolBoundsTheHeld(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: dense\n    sim: dense\n")
+	Register(b.srv, b.cat, config.Assistant{MCP: true})
+	b.collect(4)
+	b.clk.Advance(2 * 24 * time.Hour)
+	b.collect(2)
+	out := b.run("cleanup_candidates", `{"cluster":"dense","idle_days":1}`)
+	held, _ := out["held"].([]any)
+	if total, _ := out["held_total"].(float64); len(held) != 20 || total <= 20 {
+		t.Fatalf("held: %d listed of %v", len(held), out["held_total"])
+	}
+	first, _ := held[0].(map[string]any)
+	if gates, _ := first["gates"].(map[string]any); len(gates) == 0 {
+		t.Errorf("a held object without its gates: %v", first)
 	}
 }

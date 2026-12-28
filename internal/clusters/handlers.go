@@ -2,6 +2,8 @@ package clusters
 
 import (
 	"cmp"
+	"context"
+	"koncierge/internal/diag"
 	"maps"
 	"net/http"
 	"slices"
@@ -93,6 +95,9 @@ type view struct {
 	Topology *source.Topology
 	Capture  *store.Capture
 	Snapshot collector.Snapshot
+	// the report of the Kafka Streams pass that the request reads, see streamsRead
+	streamsRep    *streamsReport
+	streamsPinned bool
 }
 
 // stale gives the brokers that the collection had set aside at the date of the view: those of
@@ -122,10 +127,12 @@ func Register(s *api.Server, reg *Registry) {
 	s.Handle("GET /api/v1/clusters/{id}/partitioning", api.Reader, h.partitioning)
 	s.Handle("GET /api/v1/clusters/{id}/topics/{name}", api.Reader, h.topic)
 	s.Handle("GET /api/v1/clusters/{id}/topics/{name}/partitions/{partition}/history", api.Reader, h.partitionHistory)
+	s.Handle("GET /api/v1/clusters/{id}/topics/{name}/partitions/history", api.Reader, h.partitionsHistory)
 	s.Handle("GET /api/v1/clusters/{id}/topics/{name}/timeline", api.Reader, h.topicTimeline)
 	s.Handle("GET /api/v1/clusters/{id}/topics/{name}/distribution", api.Reader, h.distribution)
 	s.Handle("GET /api/v1/clusters/{id}/groups", api.Reader, h.groups)
 	s.Handle("GET /api/v1/clusters/{id}/consumers/topology", api.Reader, h.consumersTopology)
+	s.Handle("GET /api/v1/clusters/{id}/consumers/board", api.Reader, h.groupsBoard)
 	s.Handle("GET /api/v1/clusters/{id}/groups/{name}", api.Reader, h.group)
 	s.Handle("GET /api/v1/clusters/{id}/groups/{name}/topics/{topic}", api.Reader, h.crossing)
 	s.Handle("GET /api/v1/clusters/{id}/series", api.Reader, h.series)
@@ -136,6 +143,8 @@ func Register(s *api.Server, reg *Registry) {
 	registerCleanup(s, h)
 	registerBrokerInside(s, h)
 	registerBrokerImpact(s, h)
+	registerBrokerReplicas(s, h)
+	registerBrokerFlow(s, h)
 	registerBrokerRuns(s, h)
 	registerRemedies(s, h)
 	registerFleet(s, h)
@@ -188,6 +197,8 @@ type handlers struct {
 	reg *Registry
 	// runs are the readings of messages in progress that their authors named (see messages_running.go).
 	runs runs
+	// noteWords keeps the words of the notes, a fact of each whoever asks (notes_board.go).
+	noteWords noteWordsMemo
 }
 
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
@@ -302,7 +313,7 @@ func (h *handlers) brokers(w http.ResponseWriter, r *http.Request) {
 	}
 	out := brokersOut{At: v.At, Live: v.Live, Layout: layoutWith(v.Topology, c.Cfg.Hosts, v.stale()), Quorum: v.Topology.Quorum, LogDirs: v.Topology.LogDirs}
 	if v.Live {
-		out.Volume = c.brokerVolumes(r.Context(), v.Topology, v.Snapshot.Offsets)
+		out.Volume = c.brokerVolumes(r.Context(), v.Topology, v.Snapshot.Offsets, &v.Snapshot)
 		if p := c.usualForList(v); p != nil {
 			for i := range out.Volume {
 				out.Volume[i].Usual = p.broker(out.Volume[i].ID)
@@ -325,14 +336,18 @@ type brokersOut struct {
 
 // summaryOut is the cluster summary.
 type summaryOut struct {
-	At         int64            `json:"at"`
-	Live       bool             `json:"live"`
-	ClusterID  string           `json:"cluster_id"`
-	Counts     source.Counts    `json:"counts"`
-	Capture    *store.Capture   `json:"capture,omitempty"`
-	Collection collector.Health `json:"collection"`
-	Errors     []string         `json:"errors,omitempty"`
-	Quorum     *source.Quorum   `json:"quorum,omitempty"`
+	At        int64         `json:"at"`
+	Live      bool          `json:"live"`
+	ClusterID string        `json:"cluster_id"`
+	Counts    source.Counts `json:"counts"`
+	// Technical counts, among counts.topics, the topics of Kafka, Kafka Streams, Connect and the registry (diag.Technical).
+	Technical int `json:"technical"`
+	// GroupsStopped counts, among counts.groups, those that nobody reads (diag.KnownStopped); left out when none is.
+	GroupsStopped int              `json:"groups_stopped,omitempty"`
+	Capture       *store.Capture   `json:"capture,omitempty"`
+	Collection    collector.Health `json:"collection"`
+	Errors        []string         `json:"errors,omitempty"`
+	Quorum        *source.Quorum   `json:"quorum,omitempty"`
 	// Features are the finalized features of the cluster by name; null when they could not be
 	// read (and for a reading of the past: they are not kept in the history), never an empty
 	// list made up.
@@ -374,7 +389,8 @@ func (h *handlers) summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.WriteJSON(w, http.StatusOK, summaryOut{
-		At: v.At, Live: v.Live, ClusterID: v.Topology.ClusterID, Counts: v.Topology.Counts(), Capture: v.Capture,
+		GroupsStopped: c.stoppedGroups(v),
+		At:            v.At, Live: v.Live, ClusterID: v.Topology.ClusterID, Counts: v.Topology.Counts(), Technical: diag.TechnicalIn(v.Topology.Topics, c.declaredTopics()), Capture: v.Capture,
 		Collection: c.coll.Health(), Errors: v.Topology.Errors, Quorum: v.Topology.Quorum, Features: featuresOut(v.Topology.Features),
 	})
 }
@@ -447,7 +463,26 @@ func (h *handlers) eventGroups(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, next, err := c.hist.EventGroups(r.Context(), from, to, eventFilter(r), eventGroupsPage)
+	f, levels := eventFilter(r), api.ListParam(r, "sev")
+	if slices.ContainsFunc(levels, func(l string) bool { return !slices.Contains(lanesLevels, l) }) {
+		h.s.Fail(w, r, api.BadRequest("sev is severe, warn, info or expected"))
+		return
+	}
+	severities := f.Severities
+	if len(levels) > 0 && len(severities) > 0 {
+		h.s.Fail(w, r, api.BadRequest("sev and severities are not given together"))
+		return
+	}
+	// The last second of the window is read whole (EventGroups), so are its levels.
+	shift, partial, err := h.shiftOf(r.Context(), c, from, to+999, f)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	if len(levels) > 0 {
+		f.Severities, f.Moved = shift.Filter(levels)
+	}
+	items, next, err := c.hist.EventGroups(r.Context(), from, to, f, eventGroupsPage)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
@@ -457,10 +492,29 @@ func (h *handlers) eventGroups(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
+	levelGroups(rows, shift, severities, levels)
 	api.WriteJSON(w, http.StatusOK, struct {
-		Items []eventGroupOut `json:"items"`
-		Next  int64           `json:"next,omitempty"`
-	}{rows, next})
+		Items   []eventGroupOut `json:"items"`
+		Next    int64           `json:"next,omitempty"`
+		Partial bool            `json:"partial,omitempty"`
+	}{rows, next, partial})
+}
+
+// shiftOf works out the levels of the events of [from, to] under f, from the alerts and the operations of the cluster.
+func (h *handlers) shiftOf(ctx context.Context, c *Cluster, from, to int64, f store.EventFilter) (Shift, bool, error) {
+	if h.s.Store() == nil {
+		return nil, false, nil
+	}
+	episodes, err := h.s.Store().EpisodesBetween(ctx, []string{c.Cfg.ID}, from, to+raisedWithin)
+	if err != nil {
+		return nil, false, err
+	}
+	expected, err := h.expecting(ctx, c, from, to)
+	if err != nil {
+		return nil, false, err
+	}
+	shift, partial, err := Levels(ctx, c.hist, LevelsInput{From: from, To: to, Filter: f, Episodes: episodes, Hosts: c.Cfg.Hosts, Expected: expected})
+	return shift, partial || len(episodes) >= store.EpisodesBetweenMost, err
 }
 
 // partitionHistory is the chronology of a partition: its leader, its replicas
@@ -508,7 +562,24 @@ func (h *handlers) events(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	items, next, err := c.hist.SearchEvents(r.Context(), from, to, eventFilter(r), limit, before)
+	f, levels := eventFilter(r), api.ListParam(r, "sev")
+	if slices.ContainsFunc(levels, func(l string) bool { return !slices.Contains(lanesLevels, l) }) {
+		h.s.Fail(w, r, api.BadRequest("sev is severe, warn, info or expected"))
+		return
+	}
+	if len(levels) > 0 {
+		if len(f.Severities) > 0 {
+			h.s.Fail(w, r, api.BadRequest("sev and severities are not given together"))
+			return
+		}
+		shift, _, err := h.shiftOf(r.Context(), c, from, to, f)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		f.Severities, f.Moved = shift.Filter(levels)
+	}
+	items, next, err := c.hist.SearchEvents(r.Context(), from, to, f, limit, before)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return

@@ -1,28 +1,27 @@
 # Teams
 
-This page answers: what does each team own on this cluster, and what belongs to nobody?
+This page answers: whose are the topics and consumer groups, and what belongs to nobody?
 
 ## What it shows
 
-The teams declared in the settings. A team owns topics, groups and principals by patterns on their names; the first team
-that matches owns the object. Views:
+Teams own topics, consumer groups and accounts through patterns on their names; the first team that matches owns the object.
+At the top, what nobody owns, the teams without an alert channel and what is late. Two axes:
 
-- **Flow of the teams**: who writes what, and who reads it.
-- **Portfolios**: what each team owns, side by side.
-- **Objects**: whose an object is, and what belongs to nobody.
+- **By team**: what each writes, holds and reads from the others, and what belongs to nobody.
+- **By object**: the topics and consumer groups, with their team and the rule that gives them to it.
 
-## How to read it
-
-Arrows compare with the day before the date read; with no capture that day, there are none. A team with no channel tells
-nobody when an alert touches its objects, and neither does an object with no team. Teams give no right: they say who
-owns, and nothing more.
+A team with no channel is told of nothing when an alert touches its objects, and neither is an object with no team. Teams give
+no right: they say who owns. At a past date, teams and accounts are those of today. With no team at all, the screen says how
+many objects belong to nobody and offers to create one.
 
 ## What you can do
 
-- Follow a team to its topics, groups and principals; the lists of topics, groups and Security filter by team.
-- Edit a topic description and tags (the catalogue) if you operate the cluster.
+- Search a team or an object, then choose it to have it described on the right.
+- **Give a team…** to an object without an owner (super administrator): a rule is proposed and its effect on every cluster is
+  shown before it is saved.
+- Edit the description and tags of a topic if you operate the cluster.
 
-Teams are declared in the settings, not on this screen.
+Teams are created in the settings.
 
 ## See also
 

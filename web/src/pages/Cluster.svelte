@@ -21,31 +21,32 @@
   import { Player } from '../lib/player.svelte';
   import { Poll } from '../lib/poll.svelte';
   import { eachBroker, formatSim, parseSim, Reading } from '../lib/reading.svelte';
-  import { enc, router } from '../lib/router.svelte';
+  import { enc, href, router } from '../lib/router.svelte';
+  import { crossingAddress } from '../lib/crossingAddress';
   import { keep, link } from '../lib/links';
   import Alerts from './Alerts.svelte';
-  import Compare from './Compare.svelte';
+  import Compare from './compare/Compare.svelte';
   import Events from './Events.svelte';
-  import Flow from './Flow.svelte';
+  import Flow from './flow/FlowPage.svelte';
   import Group from './Group.svelte';
   import Journal from './Journal.svelte';
-  import Moves from './Moves.svelte';
+  import Moves from './moves/Moves.svelte';
   import OperationStrip from '../components/operations/OperationStrip.svelte';
   import VersionsStrip from '../components/versions/VersionsStrip.svelte';
   import Operations from './Operations.svelte';
-  import Versions from './Versions.svelte';
-  import Spread from './Spread.svelte';
+  import Versions from './versions/Versions.svelte';
+  import Spread from './spread/Spread.svelte';
   import Approvals from './Approvals.svelte';
   import Menage from './Menage.svelte';
-  import Checks from './Checks.svelte';
+  import Checks from './checks/Board.svelte';
   import Replays from './Replays.svelte';
   import Messages from './Messages.svelte';
-  import Teams from './Teams.svelte';
-  import Notes from './Notes.svelte';
+  import Teams from './teams/Board.svelte';
+  import Notes from './notes/Board.svelte';
   import Racks from './Racks.svelte';
-  import Topics from './Topics.svelte';
-  import Groups from './Groups.svelte';
-  import Families from './Families.svelte';
+  import Topics from './topics/Board.svelte';
+  import Groups from './groups/Board.svelte';
+  import FamiliesBoard from './families/Board.svelte';
   import Connect from './Connect.svelte';
   import Schemas from './Schemas.svelte';
   import DashboardPage from '../components/dashboard/DashboardPage.svelte';
@@ -191,6 +192,12 @@
     frameCounts.alertCount = alertCount;
     return () => (frameCounts.alertCount = 0);
   });
+  // A former address of a group read on one topic: the page of the group answers it, filtered; no entry of the history.
+  $effect(() => {
+    if (view !== 'group' || group === undefined || topic === undefined) return;
+    const to = href(`/c/${enc(cluster)}/g/${enc(group)}`, crossingAddress(topic, router.query));
+    untrack(() => router.go(to, true));
+  });
   const alertPoll = new Poll();
   $effect(() => {
     const c = cluster;
@@ -199,7 +206,7 @@
       alertPoll.start(
         async (signal) => {
           const r = await api.alerts(c, signal);
-          if (!signal.aborted) alertCount = (r.items ?? []).filter((a) => !a.gone).length;
+          if (!signal.aborted) alertCount = r.summary?.open ?? (r.items ?? []).filter((a) => !a.gone).length;
         },
         true,
         60_000,
@@ -218,7 +225,7 @@
 
   // The home and the zooms (`Racks`) have their own Escape; this one is the broker's.
   function keydown(e: KeyboardEvent) {
-    if (view === 'broker' && e.key === 'Escape' && !menuOuvert() && simParam) leaveSim();
+    if (view === 'broker' && e.key === 'Escape' && !e.defaultPrevented && !menuOuvert() && simParam) leaveSim();
   }
 
   // --- zoom ----------------------------------------------------------------------------
@@ -260,9 +267,10 @@
       const q = router.query;
       const same = { level: q.get('level') ?? undefined, view: q.get('view') ?? undefined, members: q.get('members') ?? undefined, lag: q.get('lag') ?? undefined, q: q.get('q') ?? undefined };
       out.push({ label: t('tab.flow'), href: keep(`${base}/flow`, same) });
+      const inside = { ...same, broker: q.get('broker') ?? undefined };
       if (flowTopic || flowGroup) {
-        if (flowFamily) out.push({ label: flowFamily, type: kind('family'), href: keep(`${base}/flow`, { family: flowFamily, ...same }) });
-        if (flowGroupFamily) out.push({ label: flowGroupFamily, type: kind('groupFamily'), href: keep(`${base}/flow`, { group_family: flowGroupFamily, ...same }) });
+        if (flowFamily) out.push({ label: flowFamily, type: kind('family'), href: keep(`${base}/flow`, { family: flowFamily, ...inside }) });
+        if (flowGroupFamily) out.push({ label: flowGroupFamily, type: kind('groupFamily'), href: keep(`${base}/flow`, { group_family: flowGroupFamily, ...inside }) });
       }
       return out;
     }
@@ -284,7 +292,9 @@
     if (view === 'topic' || view === 'group') {
       // Reached from a broker, the way back goes through it.
       const via = view === 'topic' ? router.query.get('broker') : null;
-      if (via) out.push({ label: via, type: kind('broker'), href: keep(`${base}/b/${via}`) });
+      // On the partitions the broker is a filter: the way up shows them all again.
+      if (via && topicTab === 'partitions' && partition === undefined) out.push({ label: topic ?? '', type: kind('topic'), href: keep(`${base}/t/${enc(topic ?? '')}`, { tab: topicTab, view: topicView || undefined }) });
+      else if (via) out.push({ label: via, type: kind('broker'), href: keep(`${base}/b/${via}`) });
       else out.push({ label: t(view === 'topic' ? 'org.topics' : 'org.groups'), href: keep(`${base}/org`, { tab: view === 'topic' ? 'topics' : 'groups' }), lvl: true });
       // Up from a partition, the same tab for the whole topic.
       if (partition !== undefined) out.push({ label: topic ?? '', type: kind('topic'), href: keep(`${base}/t/${enc(topic ?? '')}`, { broker: via ?? undefined, tab: topicTab, view: topicView || undefined }) });
@@ -293,10 +303,14 @@
       return out;
     }
     if (place.rack && route !== 'rack') out.push({ label: place.rack, type: kind('rack'), href: link(`${base}/rack/${enc(place.rack)}`) });
-    if (place.host && route === 'broker') out.push({ label: place.host, type: kind('host'), href: link(`${base}/m/${enc(place.host)}`) });
+    if (place.host && route === 'broker') out.push({ label: place.host, href: link(`${base}/m/${enc(place.host)}`) });
     return out;
   });
-  const trail = $derived(fullTrail.filter((l) => !l.lvl));
+  // A rack, or a machine without one, leads back to the map by the same button as the other zooms.
+  const trail = $derived.by(() => {
+    const own = fullTrail.filter((l) => !l.lvl);
+    return own.length || (view !== 'rack' && view !== 'machine') ? own : [{ label: t('phys.title.racks'), href: keep(base) }];
+  });
   const current = $derived.by((): { label: string; type?: string; objet?: boolean; partie?: boolean } => {
     switch (view) {
       case 'broker':
@@ -359,9 +373,12 @@
     player.start(Math.max(from, first.to), to, toLive);
   }
 
+  // A period of its own on the history of the alerts gives way to a choice made at the foot.
+  const ownPeriod = () => (view === 'alerts' ? { since: null, from: null, to: null } : {});
+
   function changeDate(d: number | undefined) {
     player.stop();
-    router.set({ at: d ?? null });
+    router.set({ at: d ?? null, ...ownPeriod() });
   }
 
   // A replay asked by the address, between two dates chosen freely.
@@ -385,14 +402,14 @@
   {at}
   {cluster}
   win={router.query.get('win')}
-  onwin={(w) => router.set({ win: w })}
+  onwin={(w) => router.set({ win: w, ...ownPeriod() })}
   onchange={changeDate}
   load={(from, to, buckets, signal) => api.timeline(cluster, from, to, buckets, signal)}
   play={player}
   onplay={play}
   onstop={() => player.stop()}
   foldable
-  off={view === 'journal' || view === 'compare' || view === 'alerts' || view === 'moves' || view === 'replays' || view === 'messages' || view === 'approvals' || view === 'cleanup' || view === 'checks' || view === 'security' || view === 'schemas' ? t(`band.off.${view}` as Key) : undefined}
+  off={(view === 'journal' && (router.query.get('as') === 'table' || !!router.query.get('plan'))) || view === 'compare' || (view === 'alerts' && router.query.get('view') !== 'history') || view === 'moves' || view === 'replays' || view === 'messages' || view === 'approvals' || view === 'cleanup' || view === 'checks' || view === 'security' || view === 'schemas' ? t(`band.off.${view}` as Key) : undefined}
 />
 {/snippet}
 <Foot>{@render timeBand()}</Foot>
@@ -402,7 +419,7 @@
 {#if clusters.loaded && !info}
   {#snippet unknownTitle()}<h1>{cluster}</h1>{/snippet}
   <Screen id="" titre={unknownTitle}>
-    <div class="banner warn">{t('cluster.unknown', { id: cluster })}</div>
+    <div class="banner warn" data-testid="cluster-unknown">{t('cluster.unknown', { id: cluster })} <a href="/">{t('absent.list')}</a></div>
   </Screen>
 {:else}
   {#snippet banners()}
@@ -424,7 +441,7 @@
     </div>
   {/if}
 
-  {#if sim && onMap && read}
+  {#if sim && onMap && read && view !== 'cluster'}
     <SimBanner {sim} exposure={read.exposure} failed={read.exposureFailed} onexit={leaveSim} />
   {/if}
   {#if onMap && read && read.poll.status === 'failed' && read.map}
@@ -433,7 +450,7 @@
   {/snippet}
   {#snippet pages()}
   {#if view === 'journal'}
-    <Journal {cluster} screenId={screen?.id ?? ''} {fil} {banners} />
+    <Journal {cluster} {base} {at} {keep} {register} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'events'}
     <Events {cluster} {base} {at} {keep} {register} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'compare'}
@@ -487,16 +504,12 @@
   {:else if view === 'org' && router.query.get('tab') === 'notes'}
     <Notes {cluster} {base} {at} {keep} {register} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'org'}
-    <Families {cluster} {base} {at} {keep} {register} {fil} {banners} />
+    <FamiliesBoard {cluster} {base} {at} {keep} {register} {fil} {banners} />
   {:else if view === 'topic' && topic !== undefined}
     {#key topic}
       <Topic {cluster} {base} name={topic} {at} {keep} {register} screenId={screen?.id ?? ''} {fil} {banners} />
     {/key}
-  {:else if view === 'group' && group !== undefined && topic !== undefined}
-    {#key `${group}/${topic}`}
-      <Group {cluster} {base} name={group} {topic} {at} {keep} {register} screenId={screen?.id ?? ''} {fil} {banners} />
-    {/key}
-  {:else if view === 'group' && group !== undefined}
+  {:else if view === 'group' && group !== undefined && topic === undefined}
     {#key group}
       <Group {cluster} {base} name={group} {at} {keep} {register} screenId={screen?.id ?? ''} {fil} {banners} />
     {/key}

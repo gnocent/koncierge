@@ -60,6 +60,15 @@ const advanceSame = 1000
 // no advance: the record of the write is dated by the broker, whose clock may differ a little.
 const writeGrace = 10 * time.Second
 
+// The list of the rebalances of a group holds those of its last rebalancesSpan, its last
+// rebalancesAlways even when older, and MaxRebalances at most. A list of MaxRebalances whose oldest
+// is within the hour has been cut: the hour saw at least that many.
+const (
+	MaxRebalances    = 200
+	rebalancesSpan   = time.Hour
+	rebalancesAlways = 20
+)
+
 // What bounds the memory of the stream. What goes over a limit is not followed and
 // is counted in Status.Dropped. Variables, for the tests.
 var (
@@ -69,8 +78,8 @@ var (
 	// partition), all groups together (47 MB measured). The commits themselves are
 	// counted whatever this limit.
 	maxPartitions = 1_000_000
-	// maxRebalances is the length of the list of the last rebalances of a group.
-	maxRebalances = 20
+	// maxRebalances is the ceiling of the list of the rebalances of a group, see KeptRebalances.
+	maxRebalances = MaxRebalances
 	// maxRewinds is the number of rewound partitions kept for the caller to take, all groups together:
 	// the oldest go first. A reset of a hundred thousand partitions is taken whole only if the caller
 	// comes back before the next.

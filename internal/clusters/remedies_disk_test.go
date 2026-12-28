@@ -27,7 +27,7 @@ func TestRemedDiskShortensTheRetentionOfTheBiggestTopicBackUnderTheTarget(t *tes
 		warn int
 		days int64
 	}{{0, 8}, {80, 7}} {
-		in := diag.Input{Topology: diskTopo(900), DiskWarn: c.warn}
+		in := diag.Input{Topology: diskTopo(900), DiskWarn: c.warn, Lags: []diag.GroupLag{}}
 		for _, kind := range []string{diag.KindDiskFull, diag.KindDiskSaturation} {
 			r := remedyOf(t, ClassProblem, kind, in, diag.Item{Name: "1"})
 			e := remedEntry(r, kind+".retention")
@@ -50,7 +50,7 @@ func TestRemedDiskBiggestTopicNotEnoughGoesDownToOneDay(t *testing.T) {
 	topo := diskTopo(900)
 	topo.LogDirs[0].Usable = 0 // the excess (200) is above what "big" holds (150)
 	topo.ReplicaSizes[1].Size = 150
-	g := remedEntry(remedyOf(t, ClassProblem, diag.KindDiskFull, diag.Input{Topology: topo}, diag.Item{Name: "1"}), "disk_full.retention").Gestures[0]
+	g := remedEntry(remedyOf(t, ClassProblem, diag.KindDiskFull, diag.Input{Topology: topo, Lags: []diag.GroupLag{}}, diag.Item{Name: "1"}), "disk_full.retention").Gestures[0]
 	if *g.Body.Config["retention.ms"] != fmt.Sprint(oneDayMs) || g.Params["enough"] != false {
 		t.Errorf("%+v %v", g.Body, g.Params)
 	}
@@ -60,17 +60,47 @@ func TestRemedDiskTieredStorageShortensTheLocalRetention(t *testing.T) {
 	topo := diskTopo(900)
 	topo.Topics[0].RemoteStorage = true
 	topo.Topics[0].Config = map[string]string{"local.retention.ms": "-2"}
-	e := remedEntry(remedyOf(t, ClassProblem, diag.KindDiskFull, diag.Input{Topology: topo}, diag.Item{Name: "1"}), "disk_full.retention")
+	e := remedEntry(remedyOf(t, ClassProblem, diag.KindDiskFull, diag.Input{Topology: topo, Lags: []diag.GroupLag{}}, diag.Item{Name: "1"}), "disk_full.retention")
 	cfg := e.Gestures[0].Body.Config
 	if cfg["local.retention.ms"] == nil || cfg["retention.ms"] != nil || *cfg["local.retention.ms"] == "-2" {
 		t.Errorf("%v", cfg)
 	}
 }
 
+// What the biggest topic keeps for its readers: the slowest one is covered, a stopped one is started first, and an
+// unknown delay proposes no duration there.
+func TestRemedDiskNeverErasesWhatAReaderHasNotRead(t *testing.T) {
+	gesture := func(lag diag.GroupLag, members []source.Member) *Prepared {
+		topo := diskTopo(900)
+		topo.Topics[2].RetentionMs = oneDayMs // only "big" can be shortened
+		if members != nil {
+			topo.Groups = []source.Group{{Name: lag.Group, Members: members}}
+		}
+		e := remedEntry(remedyOf(t, ClassProblem, diag.KindDiskFull, diag.Input{Topology: topo, Lags: []diag.GroupLag{lag}, Offsets: &source.OffsetsSample{}}, diag.Item{Name: "1"}), "disk_full.retention")
+		if e == nil {
+			return nil
+		}
+		return &e.Gestures[0]
+	}
+	reading := []source.Member{{Assigned: map[string][]int32{"big": {0}}}}
+	behind := &diag.Behind{Lo: 6 * oneDayMs, Hi: 6 * oneDayMs, Est: 6 * oneDayMs}
+	if g := gesture(diag.GroupLag{Group: "g", Topic: "big", Lag: 5, Behind: behind}, reading); g == nil || *g.Body.Config["retention.ms"] != fmt.Sprint(9*oneDayMs) {
+		t.Errorf("6 days behind: %+v", g)
+	}
+	for name, g := range map[string]*Prepared{
+		"a stopped reader": gesture(diag.GroupLag{Group: "g", Topic: "big", Lag: 5, Behind: behind}, nil),
+		"an unknown delay": gesture(diag.GroupLag{Group: "g", Topic: "big", Lag: 5}, reading),
+	} {
+		if g != nil {
+			t.Errorf("%s: %+v", name, g.Body)
+		}
+	}
+}
+
 func TestRemedDiskSizesNotReadAndNoRoom(t *testing.T) {
 	topo := diskTopo(900)
 	topo.ReplicaSizes = nil
-	r := remedyOf(t, ClassProblem, diag.KindDiskFull, diag.Input{Topology: topo}, diag.Item{Name: "1"})
+	r := remedyOf(t, ClassProblem, diag.KindDiskFull, diag.Input{Topology: topo, Lags: []diag.GroupLag{}}, diag.Item{Name: "1"})
 	if g := remedEntry(r, "disk_full.retention").Gestures[0]; g.Reason != reasonSizes || g.Body != nil {
 		t.Errorf("%+v", g)
 	}

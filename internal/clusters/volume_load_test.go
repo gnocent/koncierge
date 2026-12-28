@@ -84,7 +84,7 @@ func TestLoadBrokersVolume(t *testing.T) {
 	var took []time.Duration
 	for range 6 {
 		start := time.Now()
-		out := c.brokerVolumes(r.ctx, topo, off)
+		out := c.brokerVolumes(r.ctx, topo, off, &snap)
 		took = append(took, time.Since(start))
 		if len(out) == 0 || out[0].BytesIn == nil {
 			t.Fatalf("no volume: %+v", out)

@@ -207,7 +207,7 @@ func TestASilenceHoldsAnEventBackForGood(t *testing.T) {
 	if !r.notify("other", topicsGone, ev) {
 		t.Errorf("the silence of a cluster holds the events of another")
 	}
-	if err := r.st.DeleteSilence(r.ctx, id); err != nil {
+	if err := r.st.LiftSilence(r.ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	r.clk.Advance(2 * time.Hour)

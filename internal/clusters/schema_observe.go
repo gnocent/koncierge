@@ -135,7 +135,11 @@ func (c *Cluster) summarizeVersion(ctx context.Context, subject string, version 
 	if err != nil {
 		return nil
 	}
-	res, err := semdiff.DiffRefs(schemaTypeOf(s.Type), p.Schema, s.Schema, c.refTexts(ctx, p.References), c.refTexts(ctx, s.References))
+	oldRefs, newRefs := c.refTexts(ctx, p.References), c.refTexts(ctx, s.References)
+	if missedRefs(p.References, oldRefs) || missedRefs(s.References, newRefs) {
+		return nil // counted without what it imports, the summary would be false
+	}
+	res, err := semdiff.DiffRefs(schemaTypeOf(s.Type), p.Schema, s.Schema, oldRefs, newRefs)
 	if err != nil {
 		return nil
 	}

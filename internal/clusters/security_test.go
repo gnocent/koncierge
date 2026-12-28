@@ -18,11 +18,12 @@ import (
 // The shapes of the answers, as the tests read them.
 type securityBody struct {
 	ACLs struct {
-		State  string         `json:"state"`
-		Count  int            `json:"count"`
-		ByType map[string]int `json:"by_type"`
-		Denies int            `json:"denies"`
-		At     int64          `json:"at"`
+		State       string         `json:"state"`
+		Count       int            `json:"count"`
+		ByType      map[string]int `json:"by_type"`
+		ByOperation map[string]int `json:"by_operation"`
+		Denies      int            `json:"denies"`
+		At          int64          `json:"at"`
 	} `json:"acls"`
 	Users struct {
 		State string `json:"state"`
@@ -78,6 +79,13 @@ func TestTheSecurityOfACluster(t *testing.T) {
 	}
 	if s.ACLs.State != "ok" || s.ACLs.Count < 20 || s.ACLs.Denies == 0 || s.ACLs.ByType["topic"] == 0 || s.ACLs.ByType["group"] == 0 || s.ACLs.ByType["cluster"] == 0 || s.ACLs.ByType["transactional_id"] == 0 {
 		t.Errorf("ACLs: %+v", s.ACLs)
+	}
+	total := 0
+	for _, n := range s.ACLs.ByOperation {
+		total += n
+	}
+	if total != s.ACLs.Count || s.ACLs.ByOperation["Read"] == 0 {
+		t.Errorf("the operations count %d of %d ACLs: %v", total, s.ACLs.Count, s.ACLs.ByOperation)
 	}
 	if s.Users.State != "ok" || s.Users.Count < 5 || s.Quotas.State != "ok" || s.Quotas.Count < 5 {
 		t.Errorf("accounts %+v, quotas %+v", s.Users, s.Quotas)
@@ -618,5 +626,40 @@ func TestTheScopeOfAQuotaCountsTheExceptionsOfAnotherPage(t *testing.T) {
 	got := page.Items[0].Applies
 	if got.Level != security.LevelUserDefault || !got.Default || len(got.Except) != 2 || got.Nobody {
 		t.Errorf("scope: %+v", got)
+	}
+}
+
+// Each quota comes with what its limits come to, and the list with its figures, over every quota whatever the page.
+func TestQuotasServeTheirLimits(t *testing.T) {
+	r := rigWith(t, securitySim)
+	ent := func(name string) []security.QuotaEntity {
+		return []security.QuotaEntity{{Type: security.QuotaUser, Name: name}}
+	}
+	client := []security.QuotaEntity{{Type: security.QuotaClientID, Name: "web"}}
+	r.c.src = quotasOf{Source: r.c.src, quotas: []security.Quota{
+		{Entity: ent("alice"), Values: map[string]float64{"producer_byte_rate": 10}},
+		{Entity: ent(""), Values: map[string]float64{"consumer_byte_rate": 20}},
+		{Entity: client, Values: map[string]float64{"consumer_byte_rate": 30}},
+	}}
+	var page struct {
+		Items []struct {
+			Entity []security.QuotaEntity         `json:"entity"`
+			Limits map[string]security.QuotaLimit `json:"limits"`
+		} `json:"items"`
+		Summary *security.QuotaSummary `json:"summary"`
+	}
+	if status := r.get("/api/v1/clusters/demo/security/quotas?limit=1&q=alice", &page); status != 200 || len(page.Items) != 1 {
+		t.Fatalf("quotas: %d %+v", status, page)
+	}
+	l := page.Items[0].Limits["consumer_byte_rate"]
+	if l.Value != nil || l.Fallback == nil || l.Fallback.Value != 20 || l.Fallback.Level != security.LevelUserDefault {
+		t.Errorf("alice, consumer: %+v", l)
+	}
+	s := page.Summary
+	if s == nil || s.Quotas != 3 || s.Limits != 3 || s.Masked != 1 || s.Own != 1 || s.Lowest == nil || s.Lowest.Value != 10 {
+		t.Fatalf("summary: %+v", s)
+	}
+	if s.AtDefault == nil || !s.AtDefault.Limited || s.AtDefault.Count == 0 || len(s.AtDefault.Names) == 0 {
+		t.Errorf("at default: %+v", s.AtDefault)
 	}
 }

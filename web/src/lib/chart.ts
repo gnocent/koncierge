@@ -17,6 +17,8 @@ export interface ChartPoint {
 export interface ChartItem {
   label: string;
   value: number;
+  /** The value misses members of the object it folds: it is a floor. */
+  partial?: { measured: number; of: number };
   link?: string;
   /** The objects a bar groups (the ids of the brokers of a rack). */
   members?: string[];
@@ -26,12 +28,16 @@ export interface ChartItem {
   full?: string;
   /** The short series of the object (a bar of a dashboard block), epoch milliseconds: the card draws it under the bar. */
   points?: ChartPoint[];
+  /** The mean size of a message, bytes: for the bytes beside a rate of messages in the bubble of its short series; absent when not known. */
+  mean?: number;
   /** Its part of the sum of the bars, 0 to 1; present only when every bar is shown and the sum means something. */
   share?: number;
 }
 
 /** One curve of a compared curve (see Chart.series). */
 export interface ChartSeries {
+  /** The mean size of a message, bytes: for the bytes beside a rate of messages in the bubble; absent when not known. */
+  mean?: number;
   /** What tells the series from the others (object, topic, cluster, measure); empty when only the shift differs. */
   label?: string;
   /** The whole name when `label` is shortened (see ChartItem.full). */

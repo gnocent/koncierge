@@ -9,7 +9,7 @@
 
   let { d }: { d: MessageDraft } = $props();
   const pieces = $derived(d.pieces ?? []);
-  const KINDS = ['issue', 'alert', 'group', 'topic', 'broker', 'curve', 'fleet', 'view', 'incident', 'events', 'config', 'bars'];
+  const KINDS = ['issue', 'alert', 'group', 'topic', 'broker', 'curve', 'fleet', 'view', 'screen', 'incident', 'events', 'config', 'bars'];
   const kind = (k: string) => (KINDS.includes(k) ? t(`compose.kind.${k}` as never) : k);
 
   /** While the send panel is open, the photos are the ones that were read: nothing moves. */

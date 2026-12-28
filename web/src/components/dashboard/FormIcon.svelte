@@ -20,6 +20,7 @@
     <linearGradient id="{uid}-a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color: var(--series-6)" /><stop offset="1" style="stop-color: var(--series-1)" /></linearGradient>
     <linearGradient id="{uid}-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color: var(--series-2)" /><stop offset="1" style="stop-color: var(--series-5)" /></linearGradient>
     <linearGradient id="{uid}-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--warn)" /><stop offset="1" style="stop-color: var(--bad)" /></linearGradient>
+    <linearGradient id="{uid}-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: color-mix(in srgb, var(--ok) 60%, white)" /><stop offset="1" style="stop-color: var(--ok)" /></linearGradient>
     <linearGradient id="{uid}-v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: color-mix(in srgb, var(--series-4) 55%, transparent)" /><stop offset="1" style="stop-color: color-mix(in srgb, var(--series-4) 0%, transparent)" /></linearGradient>
   </defs>
   {#if form === 'indicator'}
@@ -36,6 +37,15 @@
   {:else if form === 'heat'}
     {#each heat as v, i (i)}
       <rect x={3 + (i % 4) * 11} y={3 + Math.floor(i / 4) * 9} width="9" height="7" rx="1.5" fill="url(#{uid}-{v > 0.7 ? 'w' : v > 0.45 ? 'b' : 'a'})" opacity={0.4 + v * 0.6} />
+    {/each}
+  {:else if form === 'peaks'}
+    {#each [[0, 'a'], [1, 'b'], [2, 'w']] as [r, ink] (r)}
+      {@const y = 3 + Number(r) * 9.5}
+      {#each [0, 1, 2, 3, 4, 5] as c (c)}
+        {@const high = c === 1 + Number(r) * 2}
+        {@const h = high ? 8 : Math.abs(c - 1 - Number(r) * 2) === 1 ? 5 : 3}
+        <rect x={3 + c * 7.2} y={y + 8 - h} width="5.6" height={h} rx="1.2" fill={high ? `url(#${uid}-${ink})` : 'var(--border-strong)'} />
+      {/each}
     {/each}
   {:else if form === 'multiples'}
     {#each [0, 1, 2, 3] as i (i)}
@@ -164,6 +174,31 @@
       <path d="M3 {y + 11} 3 {y + 7} 12 {y + 5} 20 {y + 8} 30 {y + 2} 38 {y + 6} 45 {y + 4} 45 {y + 11}Z" fill="url(#{uid}-{r ? 'b' : 'a'})" opacity="0.4" />
       <path d="M3 {y + 11} 3 {y + 9} 12 {y + 8} 20 {y + 9.5} 30 {y + 5} 38 {y + 8} 45 {y + 7} 45 {y + 11}Z" fill="url(#{uid}-{r ? 'b' : 'a'})" opacity="0.7" />
       <path d="M22 {y + 11} 26 {y + 8} 30 {y + 8} 34 {y + 11}Z" fill="url(#{uid}-w)" />
+    {/each}
+  {:else if form === 'cumulative'}
+    <path d="M3 29C14 24 22 10 45 4V17C32 19 24 24 3 29Z" fill="url(#{uid}-w)" opacity="0.45" />
+    <path d="M3 29C14 24 22 10 45 4" fill="none" stroke="url(#{uid}-a)" stroke-width="2" stroke-linecap="round" />
+    <path d="M3 29C24 24 32 19 45 17" fill="none" stroke="url(#{uid}-b)" stroke-width="2" stroke-linecap="round" />
+    <path d="M34 8.5V18" stroke="var(--border-strong)" stroke-width="1.2" />
+  {:else if form === 'candles'}
+    {#each [[7, 16, 19, 27, 30], [16, 9, 12, 20, 24], [25, 3, 5, 13, 16], [34, 4, 7, 16, 21], [43, 12, 15, 22, 27]] as c, i (i)}
+      <path d="M{c[0]} {c[1]}V{c[4]}" stroke={i < 3 ? 'var(--bad)' : 'var(--ok)'} stroke-width="1.4" stroke-linecap="round" />
+      <rect x={c[0] - 2.6} y={c[2]} width="5.2" height={c[3] - c[2]} rx="1" fill="url(#{uid}-{i < 3 ? 'w' : 'g'})" />
+    {/each}
+  {:else if form === 'ridges'}
+    {#each [[12, 9], [18, 8], [24, 6], [30, 10]] as r, i (i)}
+      <path d="M2 {r[0]}C10 {r[0]} 12 {r[0] - 3} 18 {r[0] - 5}S28 {r[0] - r[1]} 34 {r[0] - r[1] + 1}S42 {r[0]} 46 {r[0]}Z" fill="url(#{uid}-{i < 2 ? 'a' : i === 2 ? 'b' : 'w'})" opacity="0.8" />
+    {/each}
+  {:else if form === 'parallel'}
+    <path d="M5 3V29M17.5 3V29M30 3V29M42.5 3V29" stroke="var(--border-strong)" stroke-width="1.4" stroke-linecap="round" />
+    <path d="M5 24C11 24 11 20 17.5 20S24 23 30 23 36 18 42.5 18" fill="none" stroke="url(#{uid}-a)" stroke-width="1.8" />
+    <path d="M5 19C11 19 11 25 17.5 25S24 18 30 18 36 24 42.5 24" fill="none" stroke="url(#{uid}-b)" stroke-width="1.8" />
+    <path d="M5 6C11 6 11 12 17.5 12S24 5 30 5 36 8 42.5 8" fill="none" stroke="url(#{uid}-w)" stroke-width="2.4" />
+  {:else if form === 'marimekko'}
+    {#each [[2, 20, 10, 7, 9], [23.5, 12, 6, 13, 7], [37, 9, 9, 9, 8]] as c, i (i)}
+      <rect x={c[0]} y="2" width={c[1]} height={c[2]} rx="1.2" fill="url(#{uid}-a)" opacity="0.95" />
+      <rect x={c[0]} y={3.2 + c[2]} width={c[1]} height={c[3]} rx="1.2" fill="url(#{uid}-b)" opacity="0.85" />
+      <rect x={c[0]} y={4.4 + c[2] + c[3]} width={c[1]} height={c[4]} rx="1.2" fill="url(#{uid}-w)" opacity="0.8" />
     {/each}
   {:else}
     <rect x="3" y="3" width="42" height="26" rx="4" fill="none" stroke="var(--border-strong)" stroke-dasharray="3 2" />

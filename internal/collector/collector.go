@@ -22,6 +22,7 @@ import (
 	"koncierge/internal/brokermetrics"
 	"koncierge/internal/clock"
 	"koncierge/internal/config"
+	"koncierge/internal/diag"
 	"koncierge/internal/hostmetrics"
 	"koncierge/internal/kafkaclient"
 	"koncierge/internal/metalog"
@@ -160,6 +161,17 @@ type Snapshot struct {
 	// the copy of one that arrives. Kept in memory only, replaced each time the sizes are read again.
 	SizesBefore   []source.ReplicaSize
 	SizesBeforeAt int64
+	// SizesSteady lists the brokers whose sizes were read at both readings: not those silent at one (their sizes are kept from
+	// before, or taken back since) or absent from it. The movement of their copies over the two readings says a speed.
+	SizesSteady []int32
+	// paces is the speed of each partition at this reading, over the last lagWindow readings; nil for a snapshot that no
+	// collector made, which then gives the speed between its two samples.
+	paces *paceBook
+}
+
+// SteadySizesBefore is SizesBefore without the brokers that are not steady: what a speed and an end are said from.
+func (s Snapshot) SteadySizesBefore() []source.ReplicaSize {
+	return slices.DeleteFunc(slices.Clone(s.SizesBefore), func(r source.ReplicaSize) bool { return !slices.Contains(s.SizesSteady, r.Broker) })
 }
 
 // Lag returns end - commit for one partition of one group, when both are
@@ -195,6 +207,9 @@ func (s *Snapshot) BeyondEnd(group, topic string, partition int32) (int64, bool)
 // Rate returns the production rate of a partition in messages per second,
 // from the last two samples.
 func (s *Snapshot) Rate(topic string, partition int32) (float64, bool) {
+	if s != nil && s.paces != nil {
+		return s.paces.topic(topic).at(partition)
+	}
 	if s == nil || s.Offsets == nil || s.Previous == nil || s.Offsets.At <= s.Previous.At {
 		return 0, false
 	}
@@ -211,6 +226,9 @@ func (s *Snapshot) Rate(topic string, partition int32) (float64, bool) {
 
 // ConsumeRate returns the commit rate of a group on a partition.
 func (s *Snapshot) ConsumeRate(group, topic string, partition int32) (float64, bool) {
+	if s != nil && s.paces != nil {
+		return s.paces.pair(group, topic).at(partition)
+	}
 	if s == nil || s.Offsets == nil || s.Previous == nil || s.Offsets.At <= s.Previous.At {
 		return 0, false
 	}
@@ -223,6 +241,56 @@ func (s *Snapshot) ConsumeRate(group, topic string, partition int32) (float64, b
 		return 0, false
 	}
 	return float64(b-a) * 1000 / float64(s.Offsets.At-s.Previous.At), true
+}
+
+// SpeedsOfMany gives Rate and ConsumeRate for who asks partition after partition: the maps of a topic, and of a group
+// on it, are looked up once for as long as they are asked, which counts over a whole cluster. One goroutine only.
+func (s *Snapshot) SpeedsOfMany() (rate func(topic string, partition int32) (float64, bool), consume func(group, topic string, partition int32) (float64, bool)) {
+	if s != nil && s.paces != nil {
+		var topic, group, read string
+		var ts, ps *paceSet
+		return func(t string, p int32) (float64, bool) {
+				if ts == nil || t != topic {
+					topic, ts = t, s.paces.topic(t)
+				}
+				return ts.at(p)
+			}, func(g, t string, p int32) (float64, bool) {
+				if ps == nil || g != group || t != read {
+					group, read, ps = g, t, s.paces.pair(g, t)
+				}
+				return ps.at(p)
+			}
+	}
+	if s == nil || s.Offsets == nil || s.Previous == nil || s.Offsets.At <= s.Previous.At {
+		return s.Rate, s.ConsumeRate
+	}
+	ms := float64(s.Offsets.At - s.Previous.At)
+	between := func(before, after map[int32]int64, partition int32) (float64, bool) {
+		a, ok := before[partition]
+		if !ok {
+			return 0, false
+		}
+		b, ok := after[partition]
+		if !ok || b < a {
+			return 0, false
+		}
+		return float64(b-a) * 1000 / ms, true
+	}
+	var topic, group, read string
+	var ends, commits [2]map[int32]int64
+	rate = func(t string, p int32) (float64, bool) {
+		if t != topic || ends[1] == nil {
+			topic, ends = t, [2]map[int32]int64{s.Previous.End[t], s.Offsets.End[t]}
+		}
+		return between(ends[0], ends[1], p)
+	}
+	consume = func(g, t string, p int32) (float64, bool) {
+		if g != group || t != read || commits[1] == nil {
+			group, read, commits = g, t, [2]map[int32]int64{s.Previous.Commits[g][t], s.Offsets.Commits[g][t]}
+		}
+		return between(commits[0], commits[1], p)
+	}
+	return rate, consume
 }
 
 // Cluster collects one cluster.
@@ -241,9 +309,13 @@ type Cluster struct {
 
 	// featuresRead says that the finalized features were read once (features.go).
 	featuresRead atomic.Bool
+	// offsetsWait is the wait in force of the loop of the offsets, ms (readEvery); 0 before its first cycle.
+	offsetsWait atomic.Int64
 	// rel and relStore are the versions of the brokers (releases.go).
 	rel      releaseState
 	relStore ReleaseStore
+	// defaults is what each release says of the settings of a broker (broker_defaults.go).
+	defaults defaultsState
 	// firstRead is Options.FirstRead.
 	firstRead func()
 
@@ -263,7 +335,10 @@ type Cluster struct {
 
 	mu                           sync.RWMutex
 	latest                       Snapshot
-	mute                         muteTrack // guarded by mu, like latest
+	paceMarks                    []paceMark // the last readings, one a step of the fine series, guarded by mu (pacebook.go)
+	paceWindow                   []counter  // the dates of the readings that the windows of the live tracks hold (push), guarded by mu
+	paceHeld                     int64      // the slot that the series had reached when the clock went back, guarded by mu
+	mute                         muteTrack  // guarded by mu, like latest
 	health                       Health
 	ingestFailure, seriesFailure storeFault // what makes up health.StoreError
 	// gen counts the transitions of the state of the cluster change (raised at the entry and at the exit, with the
@@ -305,6 +380,7 @@ type Cluster struct {
 	routes                                                    map[string]*route       // where the partitions are led, by topic
 	sizes                                                     []source.ReplicaSize    // the sizes of the last reading of the log directories (c.mu), see rememberSizes
 	sizesAt                                                   int64
+	sizesRead                                                 []int32                // the brokers read then
 	est                                                       map[int32]*brokerEst   // the counters of broker_est, by broker
 	aggTopicEst                                               *series.Buffer         // topic_est (newseries.go)
 	topicEst                                                  map[string]float64     // the bytes produced into each topic since the start of the run, for topic_est (bufMu)
@@ -534,7 +610,7 @@ func (c *Cluster) Run(ctx context.Context) {
 	}()
 	go func() {
 		defer wg.Done()
-		c.loop(ctx, c.cfg.Collect.OffsetsInterval, c.capped(&c.replayCap.offsets, c.CollectOffsets), nil)
+		c.loop(ctx, c.cfg.Collect.OffsetsInterval, c.capped(&c.replayCap.offsets, c.CollectOffsets), func(wait time.Duration) { c.offsetsWait.Store(wait.Milliseconds()) })
 	}()
 	go func() {
 		defer wg.Done()
@@ -631,9 +707,13 @@ func (c *Cluster) loop(ctx context.Context, every time.Duration, f func(context.
 
 // cycle runs f once and gives the wait that follows it; planned, when given, hears it.
 func (c *Cluster) cycle(ctx context.Context, every time.Duration, f func(context.Context), planned func(wait time.Duration)) time.Duration {
-	start := c.clk.Now()
+	start, replayed := c.clk.Now(), c.replaying()
 	c.guard(ctx, f)
-	wait := c.pace(every, c.clk.Now().Sub(start))
+	took := c.clk.Now().Sub(start)
+	if replayed {
+		took = 0 // timed on the clock of the replay, even when the cycle ends in the present: it says nothing of the cluster
+	}
+	wait := c.pace(every, took)
 	if planned != nil {
 		planned(wait)
 	}
@@ -653,11 +733,17 @@ func (c *Cluster) every(ctx context.Context, f func(context.Context)) {
 	}
 }
 
+// replaying says that the clock replays the past (sim_replay): it runs thousands of times faster than the machine, and
+// a cycle of a few milliseconds lasts minutes on it.
+func (c *Cluster) replaying() bool {
+	r, ok := c.clk.(interface{ CaughtUp() bool })
+	return ok && !r.CaughtUp()
+}
+
 // pace gives the wait before the next cycle of a loop of period every.
 func (c *Cluster) pace(every, took time.Duration) time.Duration {
-	// A clock that replays the past (sim_replay) runs thousands of times faster than the machine: a cycle of a few
-	// milliseconds lasts minutes on it, and slowing down on that would leave slices of the replay with no reading.
-	if r, ok := c.clk.(interface{ CaughtUp() bool }); ok && !r.CaughtUp() {
+	// Slowing down on the durations of a replay would leave slices of it with no reading.
+	if c.replaying() {
 		return every
 	}
 	wait := max(every, took*paceFactor)
@@ -834,6 +920,7 @@ func (c *Cluster) CollectTopology(ctx context.Context) {
 	c.observeClients(topo)
 	exact, taken := c.exactFor(topo)
 	topo.Stale = c.staleWith(topo)
+	topo.OldestLine = c.oldestLine(topo)
 	_, evs, ingestErr := c.hist.IngestWith(ctx, topo, status, dur, exact)
 	if ingestErr != nil {
 		if !errors.Is(ingestErr, store.ErrSuspended) {
@@ -852,6 +939,7 @@ func (c *Cluster) CollectTopology(ctx context.Context) {
 	c.rebal.observe(topo)
 	c.coordLost.observe(topo, c.clk.Now().UnixMilli())
 	incomplete := c.followReading(ctx, cycle, gen, topo)
+	c.readDefaults(kafkaclient.InCycleOf(ctx, cycle), topo)
 	c.storeHealth(&c.ingestFailure, ingestErr)
 	c.mu.Lock()
 	c.health.ReadingIncomplete = incomplete
@@ -904,11 +992,20 @@ func (c *Cluster) CollectOffsets(ctx context.Context) {
 	c.mu.Lock()
 	before := c.latest.Offsets
 	c.latest.Previous, c.latest.Offsets = c.latest.Offsets, s
+	hot := c.latest.paces != nil && c.latest.paces.asked.Load()
+	book := c.newPaceBook(s)
+	c.latest.paces = book
 	c.noteMute(s.At, false)
 	c.health.LastOffsetsAt, c.health.LastOffsetsOK, c.health.OffsetsError, c.health.OffsetsDuration = s.At, true, "", dur.Milliseconds()
 	c.health.OffsetsErrors = offsetErrors(s)
 	c.mu.Unlock()
-	c.feed(s, topo.GroupsIncomplete)
+	func() {
+		defer book.open() // whatever feed does, a request for a speed is not left waiting
+		c.feed(s, topo.GroupsIncomplete)
+	}()
+	if hot {
+		go book.warm()
+	}
 	c.followNoPosition(topo, s)
 	c.rewindSample(before, s)
 	c.beyondSample(before, s, topo.GroupsIncomplete)
@@ -1028,9 +1125,24 @@ func (c *Cluster) pruneDue(ctx context.Context) {
 // minute, aggregates once per 5 minutes. groupsIncomplete says that a group
 // absent from the sample may still exist.
 func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
+	c.mu.Lock()
+	book, prev := c.latest.paces, c.latest.Previous
+	c.mu.Unlock()
+	if prev == nil {
+		prev = &source.OffsetsSample{}
+	}
 	c.bufMu.Lock()
 	defer c.bufMu.Unlock()
 	t := s.At / 1000
+	// last is the measure of a partition before this one: that of the reading before, else the last that the series keep. They keep none
+	// from when the clock went back until it has caught up.
+	last := func(was map[int32]int64, p int32, buf *series.Buffer, key string) (int64, bool) {
+		if v, ok := was[p]; ok {
+			return v, true
+		}
+		at, v, ok := buf.Last(key)
+		return v, ok && at <= t
+	}
 	coarse := t/int64(StepCoarse) != c.lastCoarseSlot
 	if len(s.End) > 0 {
 		c.aggCaptureAt.Add(CaptureKey, t, t)
@@ -1046,13 +1158,22 @@ func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
 		if tm == nil {
 			tm = &topicMarks{parts: make(map[int32]marks, len(parts))}
 			c.ends[topic] = tm
+			if tr := c.topics[topic]; tr != nil {
+				tr.ends = tr.ends[:0] // another topic of the same name: its count does not go on from the one before
+			}
 		}
 		tm.seen = s.At
 		rt := c.routes[topic]
 		var produced float64
 		for p, v := range parts {
 			key := source.PartitionKey(topic, p)
-			if _, before, ok := c.fineEnd.Last(key); ok && v > before && rt != nil {
+			if tm.missed[p] { // it had no leader until now: its millions are not a burst of traffic
+				delete(tm.missed, p)
+				if v > 0 {
+					tm.skip, tm.quietTo = tm.skip+v, t/int64(StepAgg)+quietSlices
+				}
+			}
+			if before, ok := last(prev.End[topic], p, c.fineEnd, key); ok && v > before && rt != nil {
 				produced += c.estimate(rt, p, v-before, false)
 			}
 			c.fineEnd.Add(key, t, v)
@@ -1083,8 +1204,20 @@ func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
 				sum += last
 			}
 		}
-		c.trackTopic(topic, sum, s.At)
-		c.aggTopicEnd.Add(topic, t, sum)
+		if rt != nil && len(tm.parts) < len(rt.leader) {
+			for p := range int32(len(rt.leader)) {
+				if _, ok := tm.parts[p]; !ok && !tm.missed[p] {
+					if tm.missed == nil {
+						tm.missed = map[int32]bool{}
+					}
+					tm.missed[p] = true
+				}
+			}
+		}
+		c.trackTopic(topic, sum-tm.skip, s.At)
+		if t/int64(StepAgg) >= tm.quietTo {
+			c.aggTopicEnd.Add(topic, t, sum)
+		}
 	}
 	for group, topics := range s.Commits {
 		var groupLag, groupParts int64
@@ -1094,15 +1227,17 @@ func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
 		for topic, parts := range topics {
 			groupParts += int64(len(parts))
 			rt := c.routes[topic]
-			var lagSum, commitSum int64
+			var lagSum, lagTop, commitSum, readSum int64
 			var w worstBehind
-			lost, endsUnknown := false, false
+			var lost lostCount
+			endsUnknown := false
 			tm := c.ends[topic]
 			for p, v := range parts {
 				key := source.CommitKey(group, topic, p)
-				_, before, seen := c.fineCommit.Last(key)
+				before, seen := last(prev.Commits[group][topic], p, c.fineCommit, key)
 				moved = moved || seen && v != before
 				if seen && v > before { // a fall counts for nothing
+					readSum += v - before
 					if manual {
 						c.noteAdvance(commitRef{group, topic, p}, t)
 					}
@@ -1121,6 +1256,7 @@ func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
 				}
 				if ok && end > v {
 					lagSum += end - v
+					lagTop = max(lagTop, end-v)
 				}
 				if !ok {
 					endsUnknown = true
@@ -1129,24 +1265,36 @@ func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
 					if m := tm.parts[p]; len(m) > 0 {
 						lo, hi, open := m.behind(v, s.At, done)
 						w.add(lo, hi, open)
+						w.addAge(m.age(v, s.At))
 					}
 				}
-				if start, ok := s.Start[topic][p]; ok && v < start {
-					lost = true
+				switch start, read := s.Start[topic][p]; {
+				case !read:
+					lost.unknown = true
+				case v < start:
+					lost.some = true
+					if ok {
+						lost.messages += diag.LostBefore(start, v, end)
+					} else {
+						lost.unknown = true
+					}
 				}
 			}
-			c.trackLag(group, topic, lagSum, commitSum, s.At, began, w, lost, endsUnknown)
+			c.trackLag(group, topic, lagSum, lagTop, commitSum, readSum, s.At, began, w, lost, endsUnknown)
+			book.keepReads(group, topic, c.lags[group+"|"+topic])
 			groupLag += lagSum
 			if w.known {
 				late.add(w.lo, w.hi, w.open)
+				late.addAge(w.est)
 			}
 			// Every sample: a slice keeps its last value, so that two slices
 			// are 5 minutes apart even when the collection started inside one.
+			// A delay keeps the highest of the slice, so that a peak is not lost.
 			gk := group + "|" + topic
 			c.aggGroupLag.Add(gk, t, lagSum)
 			c.aggGroupCommit.Add(gk, t, commitSum)
 			if w.known {
-				c.aggGroupPairBehind.Add(gk, t, max(w.lo, w.hi)/1000)
+				c.aggGroupPairBehind.AddHighest(gk, t, behindSeconds(w.est))
 			}
 		}
 		if moved {
@@ -1155,15 +1303,24 @@ func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
 		c.aggGroupTotal.Add(group, t, groupLag)
 		c.aggGroupParts.Add(group, t, groupParts)
 		if late.known {
-			c.aggGroupBehind.Add(group, t, max(late.lo, late.hi)/1000)
+			c.aggGroupBehind.AddHighest(group, t, behindSeconds(late.est))
 		}
 	}
 	c.feedShare(s, t)
-	c.writeEstimates(t)
+	c.writeEstimates(t, s.Mute)
 	c.dropTracks(s, groupsIncomplete)
 	if coarse {
 		c.lastCoarseSlot = t / int64(StepCoarse)
 	}
+}
+
+// behindSeconds is what the series of a delay keep of an estimated age in ms: whole seconds, and at least 1 for a late
+// message, as 0 says up to date.
+func behindSeconds(est int64) int64 {
+	if est > 0 {
+		return max(est/1000, 1)
+	}
+	return 0
 }
 
 // flush persists the finished blocks and the blocks in progress that
@@ -1201,6 +1358,10 @@ func (c *Cluster) flushPart(ctx context.Context, onlyFailed bool) {
 		}, c.aggKinds()...)
 	}
 	c.bufMu.Lock()
+	// The blocks kept for the speeds of the partitions are let go once the window of a reading is out of their slice.
+	forget := c.clk.Now().Add(-2 * lagWindow * time.Duration(StepFine) * time.Second).Unix()
+	c.fineEnd.Forget(forget)
+	c.fineCommit.Forget(forget)
 	for _, b := range sources {
 		closed := b.buf.Finished()
 		b.buf.Hold(closed) // readable until the write is over: it is neither finished nor stored in between
@@ -1237,6 +1398,10 @@ func (c *Cluster) flushPart(ctx context.Context, onlyFailed bool) {
 		if err == nil {
 			c.bufMu.Lock()
 			c.releaseHeld(b.buf, b.held)
+			if b.buf == c.fineEnd || b.buf == c.fineCommit {
+				// The window of the speeds of the partitions still runs over the slice that has just closed.
+				b.buf.Keep(b.held)
+			}
 			c.bufMu.Unlock()
 		} else {
 			// A suspended history is not a failure: the buffers are kept as they are and nothing is said.
@@ -1579,6 +1744,35 @@ func (c *Cluster) EachStoredBlockUnder(ctx context.Context, kind, prefix string,
 		f(sb.Key, b)
 		return nil
 	})
+}
+
+// storedBatch is how many keys EachStoredBlockOf reads at once: the encoded slices of a batch are all it holds.
+const storedBatch = 500
+
+// EachStoredBlockOf is EachStoredBlockUnder for keys that are named, read together: key after key in the order given,
+// the blocks of each in time order.
+func (c *Cluster) EachStoredBlockOf(ctx context.Context, kind string, keys []string, step int32, from, to int64, f func(key string, b series.Block)) error {
+	span := spanOf(step)
+	var vals []int64
+	for lo := 0; lo < len(keys); lo += storedBatch {
+		batch := keys[lo:min(lo+storedBatch, len(keys))]
+		stored, err := c.hist.SeriesSlicesOf(ctx, kind, batch, step, series.SpanStart(from, span), to)
+		if err != nil {
+			return err
+		}
+		for _, key := range batch {
+			for _, sb := range stored[key] {
+				b, err := series.DecodeInto(sb.Data, vals)
+				vals = b.Vals
+				if err != nil {
+					c.log.Warn("corrupt series block", "kind", kind, "key", key, "start", sb.Start, "err", err)
+					continue
+				}
+				f(key, b)
+			}
+		}
+	}
+	return nil
 }
 
 // EachBufferedBlock calls f with the blocks in memory of each of the keys named: those of the

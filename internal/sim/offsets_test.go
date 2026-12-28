@@ -53,6 +53,30 @@ func TestAChangeOfMembersIsARebalanceOfTheStream(t *testing.T) {
 	}
 }
 
+// The simulated list of a group keeps the rebalances of an hour, as the real stream does.
+func TestTheRebalancesOfAnHourAreAllCounted(t *testing.T) {
+	c, clk, s := offsetsRig(t)
+	// a member leaves and comes back every 2 minutes: 2 rebalances each time
+	if err := c.SetRebalanceLoop("billing", 2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Hour + time.Minute)
+	gi, ok := s.Group("billing")
+	if !ok {
+		t.Fatal("no group")
+	}
+	cut := clk.Now().Add(-time.Hour)
+	n := 0
+	for _, r := range gi.Rebalances {
+		if !r.At.Before(cut) {
+			n++
+		}
+	}
+	if n < 55 {
+		t.Errorf("%d rebalances of the last hour in the list of %d, want about 60", n, len(gi.Rebalances))
+	}
+}
+
 // A group that stops leaves and a group that starts again joins; the stopped one commits no more.
 func TestAGroupThatStopsAndStartsRebalances(t *testing.T) {
 	c, clk, s := offsetsRig(t)

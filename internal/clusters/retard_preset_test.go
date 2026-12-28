@@ -6,11 +6,12 @@ import (
 	"koncierge/internal/diag"
 )
 
-// retardRig reads the preset retard for a while: the speeds are measured on its window.
+// retardRig reads the preset retard for six minutes: the speeds are measured on its window, and a delay is bad
+// from five minutes on, which only a longer history can tell.
 func retardRig(t *testing.T) (*rig, map[string]groupOut) {
 	t.Helper()
 	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: retard\n    connect: [{name: main, sim: true}]\n")
-	r.run(12)
+	r.run(24)
 	var l struct {
 		Items []groupOut `json:"items"`
 	}

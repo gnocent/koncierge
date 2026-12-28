@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { prefs } from './frame-helpers';
-import { brokerView } from './physique-helpers';
+import { problems } from './physique-helpers';
 
 // The cluster `agents` reads the simulated agents of the metrics of its brokers and of its
 // machines (see serve.sh): the agent of broker 3 and the node_exporter of kafka-c are
@@ -85,12 +85,14 @@ test('an agent that does not answer is said plainly, with its reason, and is a p
   await expect(page.getByTestId('agent-error')).toContainText('connection refused');
 
   await page.goto('/c/agents');
+  await problems(page, 'agent_silent');
   const issue = page.getByTestId('issue-agent_silent');
   await expect(issue).toBeVisible();
   await expect(issue).toContainText('L’agent de métriques de 1 broker est muet');
-  await expect(issue).toContainText('broker 3');
   await issue.click();
-  await expect(page.getByTestId('issues-panel').getByRole('link', { name: 'Broker 3' })).toBeVisible();
+  const panel = page.getByTestId('issues-panel');
+  await expect(panel).toContainText('Broker 3');
+  await expect(panel.getByRole('link', { name: 'Broker 3' })).toHaveAttribute('href', /\/c\/agents\/b\/3/);
 });
 
 test('a metric that the agent does not export is named', async ({ page }) => {
@@ -111,11 +113,13 @@ test('the saturated threads of a broker are a severe problem', async ({ page }) 
     .poll(async () => ((await (await page.request.get('/api/v1/clusters/agents/issues')).json()).items as { kind: string }[]).some((i) => i.kind === 'request_threads_saturated'), { timeout: 30_000 })
     .toBe(true);
   await page.goto('/c/agents');
+  await problems(page, 'request_threads_saturated');
   const issue = page.getByTestId('issue-request_threads_saturated');
   await expect(issue).toBeVisible();
   await expect(issue).toHaveClass(/severe/);
   await expect(issue).toContainText('Les threads de requêtes de 1 broker sont saturés');
-  await expect(issue).toContainText('broker 4');
+  await issue.click();
+  await expect(page.getByTestId('issues-panel')).toContainText('Broker 4');
   await page.goto('/c/agents/b/4?tab=health&win=1h&view=sat');
   const idle = await drawn(page, 'request_handler_idle');
   await expect(idle.getByTestId('curve-value')).toContainText(/^[0-9] ?%|< 1 %/);
@@ -125,9 +129,10 @@ test('a machine shows its CPU, memory, file systems, disks and network, and its 
   await ready(page);
   // The map of the machine is its first pane; its health (the metrics) is the second, `pane=health`.
   await page.goto('/c/agents/m/kafka-b?win=1h');
-  await expect(page.getByTestId('map-machine-kafka-b')).toBeVisible();
+  await expect(page.getByTestId('board-machine-kafka-b')).toBeVisible();
   await expect(page.getByTestId('agent-metrics')).toHaveCount(0);
   await page.getByTestId('machine-pane-health').click();
+  await page.getByTestId('machine-health-curves').click();
   const section = page.getByTestId('agent-metrics');
   await expect(section.getByRole('heading', { name: 'Métriques de la machine' })).toBeVisible();
   await expect(page.getByTestId('agent-source')).toHaveText('node_exporter');
@@ -141,21 +146,21 @@ test('a machine shows its CPU, memory, file systems, disks and network, and its 
   await drawn(page, 'disk_written_bytes@nvme0n1', 'host_metric');
   await drawn(page, 'net_receive_bytes@eth0', 'host_metric');
 
-  // The file system that is nearly full is a problem of the cluster.
+  // The file system that is nearly full is the disk of broker 5, which says its size: the problem of the broker tells it,
+  // not the machine a second time.
   await page.goto('/c/agents');
-  const issue = page.getByTestId('issue-host_disk_full');
-  await expect(issue).toBeVisible();
-  await expect(issue).toContainText('kafka-b /data/broker-5 : 92 %');
-  await issue.click();
-  await expect(page.getByTestId('issues-panel').getByRole('link', { name: 'kafka-b /data/broker-5' })).toHaveAttribute('href', /\/c\/agents\/m\/kafka-b/);
+  await problems(page, 'disk_full');
+  await expect(page.getByTestId('issue-disk_full')).toBeVisible();
+  await expect(page.getByTestId('issue-host_disk_full')).toHaveCount(0);
 });
 
 test('a machine whose node_exporter is silent says so', async ({ page }) => {
   await ready(page);
-  await page.goto('/c/agents/m/kafka-c?win=1h&pane=health');
+  await page.goto('/c/agents/m/kafka-c?win=1h&pane=health&view=curves');
   await expect(page.getByTestId('agent-state')).toHaveAttribute('data-state', 'silent');
   await expect(page.getByTestId('agent-error')).toContainText('connection refused');
   await page.goto('/c/agents');
+  await problems(page, 'host_agent_silent');
   const issue = page.getByTestId('issue-host_agent_silent');
   await expect(issue).toBeVisible();
   await expect(issue).toContainText('Le node_exporter de 1 machine est muet');
@@ -164,9 +169,10 @@ test('a machine whose node_exporter is silent says so', async ({ page }) => {
 test('the problems are in English too', async ({ page }) => {
   await ready(page);
   await page.goto('/c/agents');
-  await prefs(page).lang('en');
+  // The account keeps the language: the next page reads it from there.
+  await prefs(page).lang('en', { saved: true });
+  await problems(page, 'agent_silent');
   await expect(page.getByTestId('issue-agent_silent')).toContainText('The metrics agent of 1 broker is silent');
-  await expect(page.getByTestId('issue-host_disk_full')).toContainText('1 machine file system nearly full');
   await page.goto('/c/agents/b/1?tab=health&view=sat&win=1h');
   await expect(page.getByTestId('agent-metrics').getByRole('heading', { name: 'Internal metrics' })).toBeVisible();
   await drawn(page, 'bytes_in');
@@ -178,12 +184,14 @@ test('the problems are in English too', async ({ page }) => {
 });
 
 test('a cluster without agents shows no section of metrics', async ({ page }) => {
-  await page.goto('/c/banc/b/1?tab=health');
+  await page.goto('/c/banc/b/1?tab=health&view=curves');
   await expect(page.getByTestId('broker-curves')).toBeVisible();
-  await brokerView(page, 'sat');
   await expect(page.getByTestId('agent-metrics')).toHaveCount(0);
   await page.goto('/c/banc/m/kafka-a');
-  await expect(page.getByTestId('map-machine-kafka-a')).toBeVisible();
+  await expect(page.getByTestId('board-machine-kafka-a')).toBeVisible();
+  await expect(page.getByTestId('agent-metrics')).toHaveCount(0);
+  await page.goto('/c/banc/m/kafka-a?pane=health&view=curves');
+  await expect(page.getByTestId('machine-health-none')).toBeVisible();
   await expect(page.getByTestId('agent-metrics')).toHaveCount(0);
   const r = await page.request.get('/api/v1/clusters/banc/brokers/1/metrics');
   expect(r.status()).toBe(404);

@@ -314,18 +314,35 @@ func (c *Client) get(ctx context.Context, path string, out any, secrets ...strin
 	return c.do(ctx, http.MethodGet, path, nil, out, secrets...)
 }
 
+// Right after a change, the workers are about to share the connectors out again: until they do, a fraction of a second later, a
+// read is answered 500 with rebalanceSoon. It is asked again, rebalanceTries times at most.
+const (
+	rebalanceSoon  = "a rebalance is expected"
+	rebalanceTries = 6
+	rebalancePause = 300 * time.Millisecond
+)
+
 // do sends a request to the first address that answers. It is for the reads, which asked twice
 // do no harm; what changes Connect goes through write, which is not sent again.
 func (c *Client) do(ctx context.Context, method, path string, body []byte, out any, secrets ...string) error {
-	status, data, err := c.rest.Do(ctx, method, path, body)
-	var down *restclient.Down
-	switch {
-	case errors.As(err, &down):
-		return &Error{Message: hideIn(down.Message, secrets)}
-	case err != nil:
-		return err
+	for try := 1; ; try++ {
+		status, data, err := c.rest.Do(ctx, method, path, body)
+		var down *restclient.Down
+		switch {
+		case errors.As(err, &down):
+			return &Error{Message: hideIn(down.Message, secrets)}
+		case err != nil:
+			return err
+		}
+		if status >= 400 && try < rebalanceTries && bytes.Contains(data, []byte(rebalanceSoon)) {
+			select {
+			case <-time.After(rebalancePause):
+				continue
+			case <-ctx.Done():
+			}
+		}
+		return answer(status, data, out, secrets...)
 	}
-	return answer(status, data, out, secrets...)
 }
 
 // answer decodes a successful answer into out, or turns the error of Connect

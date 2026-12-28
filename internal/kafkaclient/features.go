@@ -17,6 +17,10 @@ import (
 // group.version, share.version, streams.version, transaction.version, kraft.version).
 const MetadataVersionFeature = "metadata.version"
 
+// MetadataVersion37 is the level of metadata.version of 3.7-IV0 (metadataVersions): a cluster that has it runs Kafka 3.7 or
+// later, whose brokers bound the minimum in sync replicas of a partition to its copies.
+const MetadataVersion37 int16 = 15
+
 // MetadataVersion40 is the level of metadata.version of 4.0-IV0 (metadataVersions): a cluster that has it runs Kafka 4.0
 // or later, which has no ZooKeeper mode, so it is KRaft.
 const MetadataVersion40 int16 = 22

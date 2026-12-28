@@ -88,6 +88,13 @@ func parseAuditFilters(r *http.Request) (auditParams, error) {
 	return p, nil
 }
 
+// ParseAuditFilters reads the filters of the journal for a route of another package: the query they make, the show asked for
+// and whether the author is unknown.
+func ParseAuditFilters(r *http.Request) (store.AuditQuery, string, bool, error) {
+	p, err := parseAuditFilters(r)
+	return p.Query, p.Show, p.Unknown, err
+}
+
 // auditTime reads a date in epoch milliseconds (empty: none).
 func auditTime(v, name string) (int64, error) {
 	if v == "" {

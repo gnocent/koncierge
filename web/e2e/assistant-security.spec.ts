@@ -47,11 +47,14 @@ test.describe('assistant and security', () => {
     await page.getByTestId('assistant-input').fill('Prépare un droit de lecture pour e2e-assistant sur orders');
     await page.getByTestId('assistant-input').press('Enter');
     const plan = page.getByTestId('assistant-assistant').last();
-    await expect(plan).toContainText('Le plan est prêt');
-    await expect(plan.locator('.step')).toHaveText(['plan_acl']);
 
     // The one link opens the Security screen, whose form is filled and previewed; the plan leaves the address.
     await expect(page).toHaveURL(/\/c\/atelier\/security$/);
+    await expect(page.getByTestId('action-preview')).toBeVisible();
+    // The preview folds the assistant; opened again, it holds the answer and its tool.
+    await page.getByTestId('side-assistant-title').click();
+    await expect(plan).toContainText('Le plan est prêt');
+    await expect(plan.locator('.step')).toHaveText(['plan_acl']);
     await expect(page.getByTestId('acl-who')).toHaveValue('User:e2e-assistant');
     await expect(page.getByTestId('acl-new-consumer')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('acl-topic')).toHaveValue('orders');

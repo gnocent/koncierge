@@ -5,13 +5,14 @@
   // shows the nearest disk alone, in big. The layout is dashboardSaturation.ts.
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
   type Obj = DashboardBlockData['objects'][number];
-  import { layoutSaturation, type SaturationRow } from '../../lib/dashboardSaturation';
+  import { layoutSaturation, unlistedCalm, type SaturationRow } from '../../lib/dashboardSaturation';
   import { fitEnd, fitMiddle } from '../../lib/fitText';
-  import { dateTime, locale, tz } from '../../lib/format';
+  import { dateTime, locale, tz, pct as percent } from '../../lib/format';
   import { t, tn } from '../../lib/i18n';
   import { pictos } from '../../lib/pictos';
   import { objectPath } from '../../lib/dashboardPage';
-  import { hideTip, showTip } from '../../lib/tip';
+  import { hideTip, showTip, tip as bubble } from '../../lib/tip';
+  import { fewest, reading, span as dated, type ReadLine, type Reading } from '../../lib/readout';
   import { fillTone } from '../../lib/saturation';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
@@ -19,9 +20,9 @@
   const uid = `sa${Math.random().toString(36).slice(2, 8)}`;
   let w = $state(0);
   let h = $state(0);
-  let mono = $state('monospace');
+  let face = $state('sans-serif');
   $effect(() => {
-    mono = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'monospace';
+    face = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'sans-serif';
   });
 
   // The limit watched: the disk (as ever), the retention of a group, the file descriptors of a broker, the memory of a machine.
@@ -38,14 +39,27 @@
     const st = o.status;
     return st === 'lost' ? 0 : st === 'stable' ? 3 : st === 'insufficient_history' ? 2 : 1;
   };
-  const objs = $derived(limit === 'disk' ? data.objects : data.objects.map((o, i) => ({ o, i })).sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).map((x) => x.o));
+  const ranked = $derived(limit === 'disk' ? data.objects : data.objects.map((o, i) => ({ o, i })).sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).map((x) => x.o));
+  // What is far from its limit and does not move takes no row: one line says how many, and under what.
+  const isFar = (o: Obj) => !retention && o.status === 'stable' && typeof o.share === 'number' && o.share < 0.5;
+  const far = $derived(ranked.filter(isFar));
+  const objs = $derived(ranked.filter((o) => !isFar(o)));
+  const farLine = $derived.by(() => {
+    if (!far.length) return '';
+    const top = Math.max(...far.map((o) => o.share ?? 0)) * 100;
+    const line = tn(`dashboard.saturation.far.${object}`, far.length, { max: percent(Math.max(1, Math.ceil(top))) });
+    return limit === 'disk' ? line : `${t(`dashboard.saturation.limit.${limit}`)} : ${line}`;
+  });
+  const farSaid = $derived([farLine, ...far.map((o) => `${o.name} · ${pct(o.share ?? null)}`)].join('\n'));
+  const highest = $derived(far.reduce<Obj | undefined>((a, b) => (!a || (b.share ?? 0) > (a.share ?? 0) ? b : a), undefined));
+  const farH = $derived(far.length ? 18 : 0);
   const cluster = $derived(block.clusters[0] ?? '');
   // One reading of the clock per answer, not one per derivation.
   const now = $derived.by(() => {
     void data;
     return Date.now();
   });
-  const layout = $derived(layoutSaturation({ objects: objs, saturation: data.saturation, object: layoutObject, size: { w, h: Math.max(0, h - headH), cols: block.w, rows: block.h }, now, tone: fillTone }));
+  const layout = $derived(layoutSaturation({ objects: objs, saturation: data.saturation && { ...data.saturation, calm: unlistedCalm(data.saturation, data.objects) }, object: layoutObject, size: { w, h: Math.max(0, h - headH - farH), cols: block.w, rows: block.h }, now, tone: fillTone }));
 
   type Row = SaturationRow & { kind: 'full' | 'short' | 'lost' | 'stable'; topic?: string };
   const rows: Row[] = $derived(
@@ -60,7 +74,7 @@
   const tones = ['severe', 'warn', 'plain'] as const;
   const key = (tone: SaturationRow['tone']) => tone ?? 'plain';
   const toneClass = (tone: SaturationRow['tone']) => (tone === 'severe' ? 'bad' : tone === 'warn' ? 'warn' : '');
-  const pct = (share: number | null) => (share === null ? '–' : `${Math.round(share * 100)} %`);
+  const pct = (share: number | null) => (share === null ? '–' : percent(share * 100));
 
   /** A retention delay: under 2 days in hours and minutes ("10 h 30"), else in days. */
   function span(days: number): string {
@@ -119,6 +133,26 @@
     const text = [long, short, one].find(fits) ?? fitMiddle(one, room, font);
     return { text, full: long };
   }
+  // Under the pointer, each disk at that time of the chart: measured over the 7 days past, on the trend (≈) over the days to come.
+  const SLOT = 6 * 3_600_000;
+  const SLOTS = (14 * 24 * 3_600_000) / SLOT;
+  function readAt(i: number, aimed?: string): Reading | null {
+    const t0 = now - (SLOTS / 2) * SLOT;
+    const at = t0 + (i + 0.5) * SLOT;
+    const lines = rows.flatMap((r, k): ReadLine[] => {
+      const points = objs[k]?.points ?? [];
+      let v: number | null = null;
+      if (at <= now) v = points.find((p) => Math.abs(p.t * 1000 - at) <= SLOT / 2)?.v ?? null;
+      else {
+        const level = r.share ?? points.at(-1)?.v ?? null;
+        if (r.fullAt === null || level === null) return [];
+        v = Math.min(1, level + ((1 - level) * (at - now)) / Math.max(1, r.fullAt - now));
+      }
+      return [{ key: r.key, colour: inkOf(r.tone), name: titleOf(r), value: v === null ? null : `${at > now ? '≈ ' : ''}${pct(v)}`, rank: v ?? undefined, on: r.key === aimed }];
+    });
+    // Past the last measure and without a trend, there is nothing to say.
+    return lines.length ? { when: dated(t0 + i * SLOT, SLOT), ...fewest(lines) } : null;
+  }
   const sideW = (p: { w: number; sideX: number; x: number }) => Math.max(0, p.x + p.w - p.sideX);
   const nameW = (p: { x: number; trackX: number }) => Math.max(0, p.trackX - p.x - 36); // between the pictogram and the tank
   // The retention of a group draws no tank: its name and its topic run up to the column of the delay.
@@ -134,6 +168,18 @@
     </div>
   {:else if layout.state === 'none'}
     <p class="muted" data-testid="dashboard-saturation-none">{t(limit === 'disk' ? 'dashboard.saturation.none' : 'dashboard.saturation.noneAny')}</p>
+  {:else if layout.state === 'empty' && far.length}
+    <div class="far" data-testid="dashboard-saturation-far" use:bubble={farSaid}>
+      <p>{farLine}</p>
+      {#if highest}
+        <!-- The highest of them, against the two marks of the health of a broker. -->
+        <a href={objectPath(cluster, object, highest.name)}>
+          <span>{object === 'broker' ? t('dashboard.saturation.broker', { id: highest.name }) : highest.name}</span>
+          <span class="bar"><i style:width="{(highest.share ?? 0) * 100}%"></i><b class="warn"></b><b class="bad"></b></span>
+          <span>{pct(highest.share ?? null)}</span>
+        </a>
+      {/if}
+    </div>
   {:else if layout.state === 'empty'}
     <p class="muted" data-testid="dashboard-saturation-empty">{t(limit === 'disk' ? 'dashboard.saturation.empty' : 'dashboard.saturation.emptyAny')} {t(limit === 'disk' ? 'dashboard.saturation.calm' : 'dashboard.saturation.calmAny', { n: layout.followed })}</p>
   {:else if w > 0 && h > 0}
@@ -196,7 +242,7 @@
             <text class="sub" x={m.textX} y={m.y.label}>{t(retention ? 'dashboard.saturation.retention.label' : 'dashboard.saturation.fullIn')}</text>
             <text class="big {toneClass(r.tone)}" x={m.textX} y={m.y.value}>{fitMiddle(figure(r), Math.max(0, w - m.textX), '600 24px sans-serif')}</text>
           {/if}
-          <text class="name f2" x={m.textX} y={m.y.name} font-family={mono}>{fitEnd(retention && r.topic ? `${titleOf(r)} → ${r.topic}` : titleOf(r), Math.max(0, w - m.textX), `600 13px ${mono}`)}</text>
+          <text class="name f2" x={m.textX} y={m.y.name}>{fitEnd(retention && r.topic ? `${titleOf(r)} → ${r.topic}` : titleOf(r), Math.max(0, w - m.textX), `600 13px ${face}`)}</text>
           {#if m.showDate && r.fullAt !== null}
             <text class="sub" x={m.textX} y={m.y.date}>{fitMiddle(date(r.fullAt), Math.max(0, w - m.textX), '12px sans-serif')}</text>
           {/if}
@@ -212,22 +258,22 @@
         {#each rows as r, i (r.key)}
           {@const p = layout.places[i]}
           {@const cy = p.y + p.h / 2}
-          {@const th = p.tankH}
+          {@const th = Math.min(16, p.tankH)}
           {@const sub = subOf(r)}
           <a href={objectPath(cluster, object, r.name)} data-testid="dashboard-saturation-row" data-tone={key(r.tone)} data-object={r.name} data-kind={r.kind} class:calm={r.kind === 'stable'} aria-label={said(r)} onpointerenter={(e) => showTip(e.currentTarget, said(r))} onpointerleave={(e) => hideTip(e.currentTarget)} onfocus={(e) => showTip(e.currentTarget, said(r))} onblur={(e) => hideTip(e.currentTarget)}>
             <rect class="hit" x={p.x} y={p.y} width={p.w} height={p.h} />
             <svg class="picto" x={p.x + 2} y={cy - 11} width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
               {@html pictos[picto]}
             </svg>
-            <text class="name {p.fs > 12 ? 'f2' : ''}" x={p.x + 30} y={sub ? cy - 3 : cy + 4} font-family={mono}>{fitEnd(titleOf(r), nameRoom(p), `600 ${p.fs}px ${mono}`)}</text>
+            <text class="name {p.fs > 12 ? 'f2' : ''}" x={p.x + 30} y={sub ? cy - 3 : cy + 4}>{fitEnd(titleOf(r), nameRoom(p), `600 ${p.fs}px ${face}`)}</text>
             {#if sub}
-              <text class="sub {p.fs > 12 ? 'f2' : ''}" x={p.x + 30} y={cy + 13} font-family={mono}>{fitEnd(sub, nameRoom(p), `${p.fs}px ${mono}`)}</text>
+              <text class="sub {p.fs > 12 ? 'f2' : ''}" x={p.x + 30} y={cy + 13}>{fitEnd(sub, nameRoom(p), `${p.fs}px ${face}`)}</text>
             {/if}
             {#if p.trackW > 0 && !retention}
               {@const lvl = Math.min(p.fillW, p.trackW)}
-              <rect x={p.trackX} y={cy - th / 2} width={p.trackW} height={th} rx="9" fill="url(#{uid}-track)" style="stroke: var(--border-strong)" />
+              <rect x={p.trackX} y={cy - th / 2} width={p.trackW} height={th} rx="8" fill="url(#{uid}-track)" style="stroke: var(--border-strong)" />
               {#if lvl > 0}
-                <rect x={p.trackX + 2} y={cy - th / 2 + 2} width={Math.max(0, lvl - 4)} height={th - 4} rx="7" fill="url(#{uid}-f-{key(r.tone)})" />
+                <rect x={p.trackX + 2} y={cy - th / 2 + 2} width={Math.max(0, lvl - 4)} height={th - 4} rx="6" fill="url(#{uid}-f-{key(r.tone)})" />
                 <line x1={p.trackX + 8} x2={p.trackX + Math.max(8, lvl - 6)} y1={cy - th / 2 + 4.7} y2={cy - th / 2 + 4.7} stroke="white" stroke-opacity="0.55" stroke-width="1.4" stroke-linecap="round" />
               {/if}
               {#if r.share === null}
@@ -239,6 +285,8 @@
                 <line class="dot" x1={p.trackX + lvl + 3} x2={p.trackX + p.trackW - 6} y1={cy} y2={cy} />
                 <path class="dot" d="M{p.trackX + p.trackW - 11},{cy - 4} L{p.trackX + p.trackW - 5},{cy} L{p.trackX + p.trackW - 11},{cy + 4}" />
               {/if}
+              <line class="mark warn" x1={p.trackX + p.trackW * 0.85} x2={p.trackX + p.trackW * 0.85} y1={cy - th / 2 - 3} y2={cy + th / 2 + 3} />
+              <line class="mark bad" x1={p.trackX + p.trackW * 0.95} x2={p.trackX + p.trackW * 0.95} y1={cy - th / 2 - 3} y2={cy + th / 2 + 3} />
               {#if !r.insufficient}
                 <line class="wall {toneClass(r.tone)}" x1={p.trackX + p.trackW + 2} x2={p.trackX + p.trackW + 2} y1={cy - th / 2 - 4} y2={cy + th / 2 + 4} />
               {/if}
@@ -265,7 +313,8 @@
         {/each}
         {#if layout.chart && limit === 'disk'}
           {@const c = layout.chart}
-          <g class="traj" data-testid="dashboard-saturation-trajectory" aria-hidden="true">
+          <g class="traj" data-testid="dashboard-saturation-trajectory" aria-hidden="true" use:reading={{ n: SLOTS, x0: c.box.x, x1: c.box.x + c.box.w, top: c.box.y, bottom: c.box.y + c.box.h, read: readAt }}>
+            <rect x={c.box.x} y={c.box.y} width={c.box.w} height={c.box.h} fill="transparent" />
             {#each c.ticks as tk}
               <line class={tk.v === 1 ? 'wall bad' : 'gl'} x1={c.box.x} x2={c.box.x + c.box.w} y1={tk.y} y2={tk.y} />
               <text class="sub tick" x={c.box.x - 6} y={tk.y + 4} text-anchor="end">{Math.round(tk.v * 100)} %</text>
@@ -277,7 +326,7 @@
             {#each rows as r, i (r.key)}
               {@const cv = c.curves[i]}
               {@const tj = cv.tr}
-              {#if tj.measured}<path class="measured" d={tj.measured} stroke="url(#{uid}-c-{key(r.tone)})" />{/if}
+              {#if tj.measured}<path class="measured" data-curve={r.key} d={tj.measured} stroke="url(#{uid}-c-{key(r.tone)})" />{/if}
               {#if tj.projection}
                 <line class="dot" style="stroke: {inkOf(r.tone)}" x1={tj.projection.x1} y1={tj.projection.y1} x2={tj.projection.x2} y2={tj.projection.y2} />
                 {#if tj.projection.exits}
@@ -300,6 +349,9 @@
         {/if}
       {/if}
       </g>
+      {#if far.length}
+        <text class="sub" x="2" y={h - 4} data-testid="dashboard-saturation-far" role="img" aria-label={farSaid} use:bubble={farSaid}>{fitMiddle(farLine, Math.max(0, w - 4), `12px ${face}`)}</text>
+      {/if}
     </svg>
   {/if}
 </div>
@@ -355,6 +407,55 @@
   }
   path.dot {
     stroke-dasharray: none;
+  }
+  .mark {
+    stroke-width: 1.4;
+  }
+  .mark.warn {
+    stroke: var(--warn);
+  }
+  .mark.bad {
+    stroke: var(--bad);
+  }
+  .far {
+    display: grid;
+    gap: var(--s2);
+    font-size: var(--t2);
+    color: var(--muted);
+  }
+  .far a {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: var(--s2);
+    color: var(--text);
+  }
+  .bar {
+    position: relative;
+    height: 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r2);
+  }
+  .bar i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    min-width: 3px;
+    border-radius: var(--r2);
+    background: var(--series-1);
+  }
+  .bar b {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 1.4px;
+  }
+  .bar b.warn {
+    left: 85%;
+    background: var(--warn);
+  }
+  .bar b.bad {
+    left: 95%;
+    background: var(--bad);
   }
   .wall {
     stroke: var(--muted);

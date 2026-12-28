@@ -141,45 +141,52 @@ func TestReadTools(t *testing.T) {
 	// Every tool answers, valid JSON within its bound, and its schema is
 	// valid JSON.
 	samples := map[string]string{
-		"list_clusters":       `{}`,
-		"cluster_status":      `{}`,
-		"next_actions":        `{}`,
-		"list_brokers":        `{"cluster":"demo"}`,
-		"broker_detail":       `{"broker":1}`,
-		"broker_inside":       `{"broker":1}`,
-		"broker_impact":       `{"broker":1}`,
-		"list_topics":         `{}`,
-		"topics_partitioning": `{}`,
-		"topics_growth":       `{"of":"topics"}`,
-		"lag_grid":            `{"group":"clickstream-agg","topic":"clickstream"}`,
-		"topic_detail":        `{"topic":"clickstream"}`,
-		"message_reading":     `{"topic":"clickstream","mode":"last","last":50}`,
-		"list_groups":         `{}`,
-		"group_detail":        `{"group":"clickstream-agg"}`,
-		"consumer_topology":   `{"side":"brokers"}`,
-		"streams_apps":        `{}`,
-		"streams_app":         `{"app":"orders-enricher"}`,
-		"activity":            `{"of":"groups","from":"-30m"}`,
-		"history":             `{"measure":"group_lag","object":"clickstream-agg","from":"-1h"}`,
-		"events":              `{}`,
-		"alerts":              `{}`,
-		"alert_channels":      `{}`,
-		"rules":               `{}`,
-		"rule_trial":          `{"metric":"group.lag_seconds","op":">","value":600,"for":"10m"}`,
-		"remedies":            `{"problem_kind":"disk_full"}`,
-		"search":              `{"q":"click"}`,
-		"moves":               `{}`,
-		"flow":                `{"level":"topics","trouble":true}`,
-		"broker_metrics":      `{"broker":1}`, // a cluster with no agents says so
-		"diagnose_group":      `{"group":"clickstream-agg"}`,
-		"diagnose_topic":      `{"topic":"clickstream"}`,
-		"families":            `{}`,
-		"message_drafts":      `{}`, "message_sends": `{}`, "message_prepare": `{"template":"incident","cluster":"atelier","object":"billing"}`,
+		"list_clusters":        `{}`,
+		"cluster_status":       `{}`,
+		"next_actions":         `{}`,
+		"list_brokers":         `{"cluster":"demo"}`,
+		"broker_detail":        `{"broker":1}`,
+		"broker_inside":        `{"broker":1}`,
+		"broker_replicas":      `{"broker":1}`,
+		"through":              `{"scope":"broker","name":"1"}`,
+		"broker_impact":        `{"broker":1}`,
+		"broker_configuration": `{"broker":1}`,
+		"list_topics":          `{}`,
+		"topics_partitioning":  `{}`,
+		"topics_growth":        `{"of":"topics"}`,
+		"lag_grid":             `{"group":"clickstream-agg","topic":"clickstream"}`,
+		"topic_detail":         `{"topic":"clickstream"}`,
+		"message_reading":      `{"topic":"clickstream","mode":"last","last":50}`,
+		"list_groups":          `{}`,
+		"groups_board":         `{"by":"host"}`,
+		"group_detail":         `{"group":"clickstream-agg"}`,
+		"consumer_topology":    `{"side":"brokers"}`,
+		"streams_apps":         `{}`,
+		"streams_app":          `{"app":"orders-enricher"}`,
+		"activity":             `{"of":"groups","from":"-30m"}`,
+		"history":              `{"measure":"group_lag","object":"clickstream-agg","from":"-1h"}`,
+		"events":               `{}`,
+		"alerts":               `{}`,
+		"alert_channels":       `{}`,
+		"rules":                `{}`,
+		"rule_trial":           `{"metric":"group.lag_seconds","op":">","value":600,"for":"10m"}`,
+		"remedies":             `{"problem_kind":"disk_full"}`,
+		"search":               `{"q":"click"}`,
+		"moves":                `{}`,
+		"changes_between":      `{"from":"-30s"}`,
+		"flow":                 `{"level":"topics","trouble":true}`,
+		"broker_metrics":       `{"broker":1}`, // a cluster with no agents says so
+		"diagnose_group":       `{"group":"clickstream-agg"}`,
+		"diagnose_topic":       `{"topic":"clickstream"}`,
+		"families":             `{}`,
+		"message_drafts":       `{}`, "message_sends": `{}`, "message_prepare": `{"template":"incident","cluster":"atelier","object":"billing"}`,
 		"compare":            `{"series":[{"measure":"group_lag","object":"clickstream-agg"},{"measure":"group_lag","object":"clickstream-agg","shift":"1h"}],"from":"-30m"}`,
 		"group_families":     `{}`,
 		"what_if_lost":       `{"scope":"broker","name":"1"}`,
+		"rack_exchanges":     `{"unit":"msgs"}`,
 		"guide":              `{"query":"growing_lag"}`,
 		"open_screen":        `{"screen":"topic","topic":"clickstream"}`,
+		"explain_screen":     `{"screen":"flow","view":"path"}`,
 		"access":             `{"resource":"topic:clickstream"}`,
 		"acls":               `{"principal":"ops"}`,
 		"quotas":             `{}`,
@@ -372,12 +379,15 @@ func TestToolsBounded(t *testing.T) {
 		{"group_families", `{"cluster":"wide","limit":50}`},
 		{"list_topics", `{"cluster":"wide","limit":50,"reader_names":true,"max_replication":3}`},
 		{"list_groups", `{"cluster":"wide","limit":50,"growing":true}`},
-		{"broker_detail", `{"cluster":"wide","broker":1}`},
+		{"broker_detail", `{"cluster":"wide","broker":1,"changes":true}`},
 		{"list_topics", `{"cluster":"wide","limit":50}`},
 		{"list_topics", `{"cluster":"atelier","limit":50,"sort":"partitions"}`},
 		{"list_groups", `{"cluster":"wide","limit":50}`},
 		{"activity", `{"cluster":"wide","of":"topics","limit":50}`},
-		{"broker_detail", `{"cluster":"atelier","broker":1}`},
+		{"broker_detail", `{"cluster":"atelier","broker":1,"changes":true,"from":"-72h"}`},
+		{"broker_replicas", `{"cluster":"wide","broker":1}`},
+		{"broker_configuration", `{"cluster":"wide","broker":1}`},
+		{"broker_replicas", `{"cluster":"wide","broker":1,"as":"time","cmp":"hour"}`},
 		{"list_brokers", `{"cluster":"wide"}`},
 		{"cluster_status", `{"cluster":"wide"}`},
 		{"list_clusters", `{}`},
@@ -436,8 +446,8 @@ func TestLagGrid(t *testing.T) {
 	if int(rest["count"].(float64)) != 7 || len(cells(rest)) != 24 {
 		t.Errorf("the 7 other partitions fold in one row: %v", rest)
 	}
-	if !strings.HasSuffix(g["link"].(string), "/c/demo/g/clickstream-agg/t/clickstream") || g["thresholds"] == nil {
-		t.Errorf("link and thresholds: %v", g)
+	if !strings.HasSuffix(g["link"].(string), "/c/demo/g/clickstream-agg/t/clickstream") || g["thresholds"] != nil {
+		t.Errorf("a link and no thresholds: %v", g)
 	}
 	// The folded row is at least as late as the latest partition it holds, column by column.
 	first, last := rows[0].(map[string]any), rows[4].(map[string]any)
@@ -449,6 +459,17 @@ func TestLagGrid(t *testing.T) {
 	fullRows := full["rows"].([]any)
 	if len(fullRows) != 12 || full["rest"] != nil {
 		t.Fatalf("12 rows and no rest expected: %d, %v", len(fullRows), full["rest"])
+	}
+	for i, c := range rest["behind"].([]any) {
+		var want any
+		for _, r := range fullRows[5:] {
+			if v, ok := r.(map[string]any)["behind"].([]any)[i].(float64); ok && (want == nil || v > want.(float64)) {
+				want = v
+			}
+		}
+		if c != want {
+			t.Errorf("column %d: the folded row is %v behind, the worst of its rows is %v", i, c, want)
+		}
 	}
 	for i, c := range cells(rest) {
 		var want *float64
@@ -465,6 +486,18 @@ func TestLagGrid(t *testing.T) {
 			t.Errorf("column %d: the folded row has %v, the maximum of its rows is %v", i, c, *want)
 		}
 	}
+	// now of the folded row is the greatest of the rows it holds.
+	var wantNow float64
+	for _, r := range fullRows[5:] {
+		v, ok := r.(map[string]any)["now"].(float64)
+		if !ok {
+			t.Fatalf("a row without now: %v", r)
+		}
+		wantNow = max(wantNow, v)
+	}
+	if rest["now"] != wantNow {
+		t.Errorf("now of the folded row: %v, want %v", rest["now"], wantNow)
+	}
 	// Past the bounds: the rows are those of the topic (12), the columns 24 at most.
 	all := b.run("lag_grid", `{"group":"clickstream-agg","topic":"clickstream","hours":500,"limit":500}`)
 	if n := len(all["rows"].([]any)); n != 12 || all["rest"] != nil {
@@ -475,5 +508,83 @@ func TestLagGrid(t *testing.T) {
 	}
 	if _, err := b.cat.Run(t.Context(), b.env(operator), "lag_grid", []byte(`{"group":"clickstream-agg"}`)); err == nil {
 		t.Error("a topic is required")
+	}
+}
+
+// lag_grid sums by member, machine or topic, gives what was lost on request, and asks for a topic or an axis.
+func TestLagGridByAndLost(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	b.collect(140)
+	one := b.run("lag_grid", `{"group":"clickstream-agg","topic":"clickstream","limit":48,"lost":true}`)
+	first := one["rows"].([]any)[0].(map[string]any)
+	if len(first["produced"].([]any)) != 24 || len(first["read"].([]any)) != 24 || first["lost"] == nil || one["read"].(float64) != 12 {
+		t.Errorf("speeds and lost by partition: %v", one)
+	}
+	g := b.run("lag_grid", `{"group":"clickstream-agg","by":"member","lost":true}`)
+	rows := g["rows"].([]any)
+	row := rows[0].(map[string]any)
+	if g["by"] != "member" || g["topic"] != nil || row["key"] == "" || row["client_id"] == nil || row["host"] == nil || len(row["lag"].([]any)) != 24 || row["lost"] == nil {
+		t.Fatalf("by member: %v", g)
+	}
+	if !strings.HasSuffix(g["link"].(string), "/c/demo/g/clickstream-agg") {
+		t.Errorf("link without a topic: %v", g["link"])
+	}
+	// The mean size of the messages goes with a row; that of rows folded here is not one of theirs, and is left out.
+	if row["read_size"] != 512.0 || row["produced_size"] != 512.0 {
+		t.Errorf("sizes of the messages: %v read, %v produced, want 512", row["read_size"], row["produced_size"])
+	}
+	size := 512.0
+	sum := lagSums{ReadSize: &size, ReadSizePartial: true, ProducedSize: &size, ProducedSizePartial: true}
+	if sum.fold(&lagSums{}, 24); sum.ReadSize != nil || sum.ReadSizePartial || sum.ProducedSize != nil || sum.ProducedSizePartial {
+		t.Errorf("a size of folded rows: %+v", sum)
+	}
+	if with := b.run("lag_grid", `{"group":"clickstream-agg","topic":"clickstream","by":"topic"}`); !strings.HasSuffix(with["link"].(string), "/t/clickstream") || with["rows"].([]any)[0].(map[string]any)["lost"] != nil {
+		t.Errorf("by topic, without lost: %v", with)
+	}
+	// Past the limit, the rows fold in one, summed.
+	folded := b.run("lag_grid", `{"group":"billing","by":"member","limit":1}`)
+	all := b.run("lag_grid", `{"group":"billing","by":"member","limit":48}`)
+	if n := len(all["rows"].([]any)); n != 2 {
+		t.Fatalf("billing has 2 members: %d rows", n)
+	}
+	rest := folded["rest"].(map[string]any)
+	second := all["rows"].([]any)[1].(map[string]any)
+	if rest["count"].(float64) != 1 || rest["partitions"] != second["partitions"] || rest["now"] != second["now"] {
+		t.Errorf("rest %v, want %v", rest, second)
+	}
+	// q filters what by sums, and only with by.
+	one0 := b.run("lag_grid", `{"group":"clickstream-agg","by":"topic","q":"p0"}`)
+	if one0["partitions"].(float64) != 1 {
+		t.Errorf("q of one partition: %v", one0)
+	}
+	if _, err := b.cat.Run(t.Context(), b.env(operator), "lag_grid", []byte(`{"group":"clickstream-agg","topic":"clickstream","q":"p0"}`)); err == nil || !strings.Contains(err.Error(), "q comes with by") {
+		t.Errorf("q without by: %v", err)
+	}
+	_, err := b.cat.Run(t.Context(), b.env(operator), "lag_grid", []byte(`{"group":"clickstream-agg"}`))
+	if err == nil || !strings.Contains(err.Error(), "topic or by") {
+		t.Errorf("neither topic nor by: %v", err)
+	}
+}
+
+// lag_grid by family gives how many topics each row adds up, the folded row too.
+func TestLagGridByFamily(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: wide\n    sim: wide\n    families:\n      rules:\n        - match: '[02468]$'\n          name: even\n        - match: '[13579]$'\n          name: odd\n")
+	b.collect(4)
+	number := func(m any, key string) float64 {
+		n, _ := m.(map[string]any)[key].(float64)
+		return n
+	}
+	all := b.run("lag_grid", `{"group":"ingest","by":"family","limit":48}`)
+	rows := all["rows"].([]any)
+	if all["by"] != "family" || len(rows) != 2 || all["rest"] != nil || number(rows[0], "topics") < 2 || number(rows[1], "topics") < 2 {
+		t.Fatalf("two families of several topics: %v", all)
+	}
+	folded := b.run("lag_grid", `{"group":"ingest","by":"family","limit":1}`)
+	if rest := folded["rest"]; number(rest, "topics") != number(rows[1], "topics") || number(rest, "count") != 1 {
+		t.Errorf("the folded row counts its topics: %v, want those of %v", rest, rows[1])
+	}
+	one := b.run("lag_grid", `{"group":"ingest","by":"topic","limit":1}`)
+	if number(one["rows"].([]any)[0], "topics") != 0 || number(one["rest"], "topics") != 0 {
+		t.Errorf("topics is of by family only: %v", one)
 	}
 }

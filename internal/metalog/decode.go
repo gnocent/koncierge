@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
@@ -286,6 +288,12 @@ func decodeRecords(rb *kmsg.RecordBatch, counts *Counts, fn func(Change)) {
 // decodeValue reads the frame of a record (version 1, type, version) and, for
 // the seven types, its fields into c. It returns false when there is nothing to
 // report, after counting what has to be counted.
+// secretName says whether a setting holds a secret, by its name: the log does not say which are sensitive.
+func secretName(key string) bool {
+	return slices.ContainsFunc([]string{"password", "jaas.config", "secret", "keystore.key", "certificate.chain"},
+		func(part string) bool { return strings.Contains(key, part) })
+}
+
 func decodeValue(v []byte, c *Change, counts *Counts) bool {
 	r := reader{b: v}
 	if frame := r.uvar(); r.bad || frame != 1 {
@@ -330,6 +338,9 @@ func decodeValue(v []byte, c *Change, counts *Counts) bool {
 		c.ResourceName = r.str()
 		c.ConfigKey = r.str()
 		c.ConfigValue = r.nullableStr()
+		if c.ConfigValue != nil && secretName(c.ConfigKey) {
+			c.ConfigValue = new(string)
+		}
 	case TypeUnregisterBroker:
 		c.BrokerID = r.i32()
 		if !r.bad {

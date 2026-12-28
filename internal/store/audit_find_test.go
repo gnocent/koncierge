@@ -60,9 +60,9 @@ func TestAuditFindFilters(t *testing.T) {
 	}{
 		{"all", AuditQuery{}, []int64{10, 9, 8, 7, 6, 5, 4, 3, 2, 1}},
 		{"scope", AuditQuery{Scope: atelier}, []int64{10, 6, 5, 3, 2, 1}},
-		{"gestures", AuditQuery{Nature: NatureGesture}, []int64{10, 9, 8, 6, 5, 1}},
+		{"gestures", AuditQuery{Nature: NatureGesture}, []int64{10, 9, 6, 5, 1}},
 		{"reads", AuditQuery{Nature: NatureRead}, []int64{7, 3, 2}},
-		{"denied", AuditQuery{Nature: NatureDenied}, []int64{4}},
+		{"denied", AuditQuery{Nature: NatureDenied}, []int64{8, 4}},
 		{"family topics", AuditQuery{Families: []string{FamilyTopics}}, []int64{4, 1}},
 		{"two families", AuditQuery{Families: []string{FamilyTopics, FamilyGroups}}, []int64{10, 4, 1}},
 		{"actor", AuditQuery{Actor: "alice"}, []int64{10, 9, 4, 3, 1}},

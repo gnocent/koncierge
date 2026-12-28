@@ -90,9 +90,11 @@ type Kafka struct {
 	changedAt     map[string]time.Time // when Koncierge last changed a topic
 	brokerCfgAt   time.Time
 	brokerCfg     map[int32]map[string]string
-	brokerReadAt  map[int32]int64 // when each broker's configuration was really read (ms)
-	topicResets   int             // RefreshConfigs that took topicCfgAt back
-	brokerResets  int             // the same for brokerCfgAt
+	brokerReadAt  map[int32]int64          // when each broker's configuration was really read (ms)
+	brokerAll     map[int32][]ConfigEntry  // every setting of each broker, of the same reading as brokerCfg
+	brokerErr     map[int32]*ConfigFailure // the brokers whose last reading of the configuration failed
+	topicResets   int                      // RefreshConfigs that took topicCfgAt back
+	brokerResets  int                      // the same for brokerCfgAt
 	logDirsAt     time.Time
 	logDirs       []LogDir
 	replicaSizes  []ReplicaSize
@@ -143,6 +145,19 @@ func NewKafka(cl *kafkaclient.Client, o KafkaOptions) *Kafka {
 	return k
 }
 
+// TopicKnower is a source that can be told the topics known before it read any.
+type TopicKnower interface{ KnowTopics(names []string) }
+
+// KnowTopics stands for the last reading of a source that has read nothing: a topic that the account cannot describe
+// any more since is then asked by name, and said out of reach rather than gone.
+func (k *Kafka) KnowTopics(names []string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.listed == nil {
+		k.listed = slices.Clone(names)
+	}
+}
+
 // resetCaches puts every cache, and everything a reading remembers of the one before, in the state of a source that
 // has read nothing: what the constructor gives and Forget gives back. The caller holds mu, or owns k alone.
 func (k *Kafka) resetCaches() {
@@ -151,6 +166,8 @@ func (k *Kafka) resetCaches() {
 	k.topicCfgAt, k.topicCfg = time.Time{}, map[string]topicConfig{}
 	k.askAgain, k.asked, k.changedAt = nil, nil, map[string]time.Time{}
 	k.brokerCfgAt, k.brokerCfg, k.brokerReadAt = time.Time{}, map[int32]map[string]string{}, map[int32]int64{}
+	k.brokerAll = map[int32][]ConfigEntry{}
+	k.brokerErr = map[int32]*ConfigFailure{}
 	k.topicResets, k.brokerResets = 0, 0
 	k.logDirsAt, k.logDirs, k.replicaSizes, k.logDirsKept, k.logDirsErrors = time.Time{}, nil, nil, nil, nil
 	k.moves, k.movesAt = nil, 0
@@ -426,8 +443,38 @@ func (k *Kafka) topology(ctx context.Context) (*Topology, error) {
 		} else {
 			k.brokerCfg = make(map[int32]map[string]string, len(bcfgs))
 			k.brokerReadAt = make(map[int32]int64, len(bcfgs))
+			k.brokerAll = make(map[int32][]ConfigEntry, len(bcfgs))
 			if k.brokerResets == brokerResets {
 				k.brokerCfgAt = now
+			}
+		}
+		failed := maps.Clone(bcerrs)
+		if bErr != nil {
+			if failed == nil {
+				failed = map[string]error{}
+			}
+			for _, b := range t.Brokers {
+				name := strconv.Itoa(int(b.ID))
+				if _, ok := failed[name]; !ok {
+					failed[name] = bErr
+				}
+			}
+		} else {
+			k.brokerErr = map[int32]*ConfigFailure{}
+		}
+		for name, err := range failed {
+			if _, ok := bcfgs[name]; ok {
+				continue
+			}
+			if id, convErr := strconv.Atoi(name); convErr == nil {
+				reason := ConfigUnreachable
+				if errors.Is(err, kerr.ClusterAuthorizationFailed) {
+					reason = ConfigDenied
+				}
+				if k.brokerErr == nil {
+					k.brokerErr = map[int32]*ConfigFailure{}
+				}
+				k.brokerErr[int32(id)] = &ConfigFailure{Reason: reason, At: read}
 			}
 		}
 		for name, kv := range bcfgs {
@@ -437,12 +484,16 @@ func (k *Kafka) topology(ctx context.Context) (*Topology, error) {
 			}
 			k.brokerCfg[int32(id)] = selectKeys(kv, brokerConfigKeys)
 			k.brokerReadAt[int32(id)] = read
+			k.brokerAll[int32(id)] = keptChains(configEntries(kv))
+			delete(k.brokerErr, int32(id))
 		}
 		t.Errors = append(t.Errors, configReadErrors(bcerrs, t.Brokers)...)
 	}
 	for i := range t.Brokers {
 		t.Brokers[i].Config = k.brokerCfg[t.Brokers[i].ID]
 		t.Brokers[i].ConfigAt = k.brokerReadAt[t.Brokers[i].ID]
+		t.Brokers[i].Settings = k.brokerAll[t.Brokers[i].ID]
+		t.Brokers[i].ConfigErr = k.brokerErr[t.Brokers[i].ID]
 	}
 	// A topic whose configuration is refused still has a minimum: the cluster's.
 	for i := range t.Topics {
@@ -1208,7 +1259,7 @@ func (k *Kafka) BrokerConfig(ctx context.Context, id int32) ([]ConfigEntry, erro
 func configEntries(kv map[string]kafkaclient.ConfigValue) []ConfigEntry {
 	out := make([]ConfigEntry, 0, len(kv))
 	for key, v := range kv {
-		e := ConfigEntry{Key: key, Source: v.Source, Sensitive: v.Sensitive, Type: v.Type}
+		e := ConfigEntry{Key: key, Source: v.Source, Sensitive: v.Sensitive, ReadOnly: v.ReadOnly, Type: v.Type}
 		if !v.Sensitive {
 			e.Value = v.Value
 		}
@@ -1219,6 +1270,24 @@ func configEntries(kv map[string]kafkaclient.ConfigValue) []ConfigEntry {
 	}
 	SortConfig(out)
 	return out
+}
+
+// keptChains keeps of the periodic reading only the chains that say something: two origins or more. That of a secret
+// holds no value, whatever Kafka says.
+func keptChains(entries []ConfigEntry) []ConfigEntry {
+	for i := range entries {
+		e := &entries[i]
+		if len(e.Synonyms) < 2 {
+			e.Synonyms = nil
+			continue
+		}
+		if Kind(e.Key, e.Sensitive) == KindSecret {
+			for j := range e.Synonyms {
+				e.Synonyms[j].Value = ""
+			}
+		}
+	}
+	return entries
 }
 
 // forget drops what is cached of a topic, so that the next reading shows it.

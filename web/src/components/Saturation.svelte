@@ -13,6 +13,8 @@
   import { dateTime } from '../lib/format';
   import CurveIcon from './CurveIcon.svelte';
   import Info from './Info.svelte';
+  import { fullSoon } from '../lib/fullDay';
+  import { fullDaysLeft, fullPace } from '../lib/diskFull';
 
   let {
     cluster,
@@ -51,7 +53,7 @@
   });
 
   const mine = $derived((answer?.items ?? []).filter((i) => i.scope === scope && i.name === name));
-  const fills = $derived(mine.filter((i): i is SaturationItem & { days_left: number } => i.status === 'full_in' && i.days_left !== undefined));
+  const fills = $derived(mine.filter((i) => i.status === 'full_in' && i.full_on !== undefined).map((i) => ({ ...i, days_left: fullDaysLeft(i, answer?.at ?? Date.now()) ?? 0 })));
   const tooShort = $derived(mine.some((i) => i.status === 'insufficient_history'));
   const tone = (i: { days_left: number }) => fillTone(i.days_left, answer?.days ?? 0) ?? 'calm';
   const target = $derived(Math.round(clusters.diskTarget(cluster) * 100));
@@ -68,10 +70,11 @@
 {#if fills.length || tooShort}
   <div class="sat" data-testid="saturation" data-scope={scope}>
     {#each fills as i (i.item ?? '')}
-      <p class="line {tone(i)}" data-testid="saturation-line" data-tone={tone(i)} title={i.full_at ? dateTime(i.full_at) : undefined}>
+      {@const pace = fullPace(i)}
+      <p class="line {tone(i)}" data-testid="saturation-line" data-tone={tone(i)} title={fullSoon(i.full_on) ? dateTime(i.full_on!) : undefined}>
         <CurveIcon name="disk" size={18} testid="saturation-icon" />
         <strong>{words(i)}</strong>
-        {#if i.per_day}<span class="muted small">{t('sat.perDay', { n: ratio(i.per_day) })}</span>{/if}
+        {#if pace}<span class="muted small">{t('sat.perDay', { n: ratio(pace) })}</span>{/if}
       </p>
     {/each}
     {#if tooShort}

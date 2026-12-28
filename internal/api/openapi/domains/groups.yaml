@@ -10,11 +10,22 @@ paths:
         - $ref: "#/components/parameters/At"
         - name: q
           in: query
+          description: Keep the groups whose name, or the name of a topic they read, holds this text, whatever the case.
           schema:
             type: string
+        - name: brief
+          in: query
+          description: "`true` cuts `topics` of each row to its first 5 and counts them in `topics_total`; the sort and the page count every topic."
+          schema:
+            type: boolean
+            default: false
         - name: family
           in: query
           description: Keep one family of groups.
+          schema: {type: string}
+        - name: topic_family
+          in: query
+          description: "Keeps the groups that read at least one topic of this family of topics (not `family`, which is that of the name of the group)."
           schema: {type: string}
         - name: topic
           in: query
@@ -76,7 +87,7 @@ paths:
             type: array
             items:
               type: string
-              enum: [retention, stuck, stopped, hot_partition, slow, healthy, idle, unknown]
+              enum: [retention, stuck, stopped, hot_partition, slow, unsettled, healthy, idle, unknown]
           style: form
           explode: true
         - name: host
@@ -114,10 +125,10 @@ paths:
         - $ref: "#/components/parameters/MinLag"
         - name: sort
           in: query
-          description: "`verdict` sorts from the worst verdict (`retention`) to the best, in the order of schema Verdict, then by name; `type` sorts by type, then by name; `catchup` sorts the groups that do not catch up first, then the longest to catch up to the shortest, then those that keep pace, then those up to date, the groups with no figure (stopped, not measured, no position) last whatever the direction; `priority` puts first the groups to deal with (`class` `act`), then those that drain (`easing`), then the others; in a class the groups marked critical, then those that rise before those that stay, then the largest lag first (a group that drains: the longest to empty first); `trend` puts the lag that rises fastest first (`net_rate`, the groups with none last); `retention` puts first the groups whose retention already deleted messages they had not read, then the nearest end (`retention_left`), the groups with no figure last; `reprocess` sorts on the window of reprocessing (`reprocess.messages`), the groups with none last whatever the direction; `desc` reverses it."
+          description: "`verdict` sorts from the worst verdict (`retention`) to the best, in the order of schema Verdict, then by name; `type` sorts by type, then by name; `catchup` sorts the groups that do not catch up first, then the longest to catch up to the shortest, then those that keep pace, then those up to date, the groups with no figure (stopped, not measured, no position) last whatever the direction; `priority` puts first the groups to deal with (`class` `act`), then those that drain (`easing`), then the others; in a class the groups marked critical, then those that rise before those that stay, then the largest lag first (a group that drains: the longest to empty first); `trend` puts the lag that rises fastest first (`net_rate`, the groups with none last); `retention` puts first the groups whose retention already deleted messages they had not read, then the nearest end (`retention_left`), the groups with no figure last; `reprocess` sorts on the window of reprocessing (`reprocess.messages`), the groups with none last whatever the direction; `behind` sorts on the delay of `behind`, the age of the oldest unread message, then by name, the groups with none last whatever the direction; `desc` reverses it."
           schema:
             type: string
-            enum: [name, members, partitions, topics, rate, lag, state, verdict, type, catchup, priority, trend, retention, reprocess]
+            enum: [name, members, partitions, topics, rate, lag, behind, state, verdict, type, catchup, priority, trend, retention, reprocess]
             default: name
         - name: desc
           in: query
@@ -139,6 +150,7 @@ paths:
                     properties:
                       now: {type: integer, format: int64, description: "Live: the clock of the server, ms. The age of a reading is counted from it, never from the clock of the browser."}
                       offsets_at: {type: integer, format: int64, description: "Live: when the offsets that the lags, the speeds and the slopes stand on were read, ms. Left out until a reading is there (`offsets_pending`)."}
+                      read_at: {type: integer, format: int64, description: "At a date in the past: when the reading that the list shows was taken, ms (the slice of 5 minutes of the lags and ages, not the minute asked). Absent live."}
                       offsets_pending: {type: boolean, description: "Live: no reading of the offsets is there yet. No group is then said to be unreadable: its lag is not known yet."}
                       refused: {type: integer, description: "Live: how many groups of the cluster, whatever the filters, have their commits refused by the broker at the last reading of the offsets (`commits_refused`)."}
                       items:
@@ -162,7 +174,7 @@ paths:
                             additionalProperties: {type: integer}
                           verdict:
                             type: object
-                            description: Groups by verdict, all eight present (0 when none).
+                            description: Groups by verdict, all nine present (0 when none).
                             additionalProperties: {type: integer}
                           class:
                             type: object
@@ -176,13 +188,14 @@ paths:
                             type: object
                             description: "Groups by state, the other filters on and its own off: the five of the classic protocol always (0 when none), Assigning, Reconciling, NotReady and Unknown when a group is in one."
                             additionalProperties: {type: integer}
+                          late: {type: integer, description: "Groups whose oldest unread message has waited 60 s or more, with every filter on: the late ones of the board (GET /api/v1/clusters/{id}/consumers/board)."}
                           trend:
                             type: object
                             description: "Groups by `rising`, `stable`, `falling` and `up_to_date`, the four present (0 when none), the other filters on and its own off; `unmeasured` counts the groups that have no slope (no position, or a speed not measured yet) so that the keys add up to the groups listed."
                             additionalProperties: {type: integer}
                           balance:
                             type: object
-                            description: "Groups by how evenly the load is shared between the members: `balanced`, `unbalanced`, `idle` (a member has no partition), `no_member`, `unmeasured` (the rates are not known: at a date, or before two readings) and `not_applicable` (share, manual), the six present (0 when none), the other filters on and its own off."
+                            description: "Groups by how evenly the load is shared between the members: `balanced`, `unbalanced`, `idle` (a member has no partition), `no_member`, `unmeasured` (the rates are not known: in the list at a date, or before two readings) and `not_applicable` (share, manual), the six present (0 when none), the other filters on and its own off."
                             additionalProperties: {type: integer}
         "400":
           $ref: "#/components/responses/Error"
@@ -194,13 +207,17 @@ paths:
     get:
       summary: Where the consumers run and who coordinates their groups
       description: |
-        The topology of the consumers, for the groups that the filters of the list of groups keep (the same filters: `state`, `health`, `type`, `trend`, `nature`, `coordination`, `activity`, `verdict`, `min_lag`, `q`, `family`, `topic`, `team`, `critical`, `host`, `net`, `coordinator`, `broker`, `balance`). Everything is read from the collection, never from the cluster. `side=machines` (default) groups the members by address (a machine is an address of a client: Kafka gives no name) and the addresses by subnet, as the racks of the clients; `side=brokers` gives each broker the groups it coordinates, the partitions of `__consumer_offsets` it leads (where the validations of those groups arrive), the groups that read through it, and, live with the stream of `__consumer_offsets` read, the validations per second that reach it.
+        The topology of the consumers, for the groups that the filters of the list of groups keep (the same filters: `state`, `health`, `type`, `trend`, `nature`, `coordination`, `activity`, `verdict`, `min_lag`, `q`, `family`, `topic_family`, `topic`, `team`, `critical`, `host`, `net`, `coordinator`, `broker`, `balance`). Everything is read from the collection, never from the cluster. `side=machines` (default) groups the members by address (a machine is an address of a client: Kafka gives no name) and the addresses by subnet, as the racks of the clients; `side=brokers` gives each broker the groups it coordinates, the partitions of `__consumer_offsets` it leads (where the validations of those groups arrive), the groups that read through it, and, live with the stream of `__consumer_offsets` read, the validations per second that reach it.
         At a date (`at`) there is no validation and the leader comes from the last rebalance event before it.
       tags: [groups]
       security:
         - session: []
       parameters:
         - $ref: "#/components/parameters/ClusterID"
+        - name: topic_family
+          in: query
+          description: "Keeps the groups that read at least one topic of this family of topics, as in the list of groups."
+          schema: {type: string}
         - $ref: "#/components/parameters/At"
         - name: side
           in: query
@@ -240,7 +257,8 @@ paths:
                         hosts: {type: integer}
                         members: {type: integer}
                         groups: {type: integer}
-                        classes: {type: object, additionalProperties: {type: integer}}
+                        classes: {type: object, additionalProperties: {type: integer}, description: "Groups of each class of lag with a late partition on one of the addresses of the subnet, each group once. At a date, every group of the class that runs there."}
+                        late: {type: boolean, description: "True when a machine of the subnet holds a partition whose oldest unread message has waited 60 s or more (share groups left out), false when none does (nothing waits there). Absent at a date, when the delays are not known."}
                   hosts:
                     type: array
                     description: "Machines side: the machines, ordered by `tsort`, at most `limit`."
@@ -254,13 +272,15 @@ paths:
                         topics: {type: integer}
                         lag: {type: integer, format: int64}
                         lag_known: {type: boolean}
-                        delay_hi_ms: {type: integer, format: int64}
-                        read_rate: {type: number}
-                        rate_known: {type: boolean}
+                        delay_hi_ms: {type: integer, format: int64, description: "ms, estimated age of the oldest unread message on the partitions the members of the machine hold, the worst. Absent when nothing waits, when none is dated, and at a date."}
+                        late: {type: boolean, description: "True when a partition the members of the machine hold has its oldest unread message waiting for 60 s or more (share groups left out), false when none does (nothing waits there); the same rule as the late machines of the board of the groups, whatever the number of machines. Absent at a date, when the delays are not known."}
+                        read_rate: {type: number, description: "msg/s the members of the machine read (commit) of the partitions they hold, over the last two readings; 0 at a date. Not to trust when `rate_known` is false."}
+                        produced_rate: {type: number, description: "msg/s written to the partitions the members of the machine hold; 0 at a date. Not to trust when `rate_known` is false."}
+                        rate_known: {type: boolean, description: "False when the speed read or written of one of those partitions is not known, always at a date; `read_rate` and `produced_rate` are then partial."}
                         leaders: {type: integer}
                         idle_members: {type: integer}
                         states: {type: object, additionalProperties: {type: integer}}
-                        classes: {type: object, additionalProperties: {type: integer}}
+                        classes: {type: object, additionalProperties: {type: integer}, description: "Groups of each class of lag with a late partition held from this address (60 s behind or more; any partition that waits when the group itself is under 60 s, or when the partition is not dated). At a date, every group of the class that runs here."}
                         client_roots:
                           type: array
                           description: The three most frequent roots of the client.id of its members (a Kafka Streams thread suffix, a UUID and a final number removed).
@@ -357,6 +377,237 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/consumers/board:
+    get:
+      summary: All the consumer groups, the late first
+      description: |
+        The rows of the list of groups, reduced and all of them (no page, no `sort`), for the groups that the filters of the list keep (the same filters: `state`, `health`, `type`, `trend`, `nature`, `coordination`, `activity`, `verdict`, `min_lag`, `q`, `family`, `topic_family`, `topic`, `team`, `critical`, `host`, `net`, `coordinator`, `broker`, `balance`). `summary` and `axes` are of the groups of the object that the filters name (`broker`, `topic`, `topic_family`, `host`, `net`, `coordinator`, `family`, `team`), of the whole cluster without one; the other filters do not change them. A group is late when the oldest message it has not read (`behind.age`) has waited 60 s or more. Order: the late groups, the oldest first; then those whose `level` is `warn` or `bad`; then the others; the most read first in these two, by name when equal. Everything is read from the collection, never from the cluster.
+        With `cols`, the answer gives `cells` in place of `rows`, `summary` and `axes`: the same groups in the same order, each as what was measured of it over the window `from`-`to`, cut into `cols` equal columns.
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: topic_family
+          in: query
+          description: "Keeps the groups that read at least one topic of this family of topics, as in the list of groups."
+          schema: {type: string}
+        - $ref: "#/components/parameters/At"
+        - name: cols
+          in: query
+          description: Answers the rows over a window, in so many columns.
+          schema: {type: integer, minimum: 1, maximum: 1000}
+        - name: from
+          in: query
+          description: With `cols`, the start of the window, ms or RFC 3339; 24 h before `to` by default.
+          schema: {type: string}
+        - name: to
+          in: query
+          description: With `cols`, the end of the window, ms or RFC 3339; now by default.
+          schema: {type: string}
+        - name: by
+          in: query
+          description: "`host`, `subnet`, `broker` or `topic` adds `values`, `more` and `rest`, the late values of this axis for the groups that the filters keep. `size` with `cols` adds `read` to the cells, when the filters keep 48 groups at most."
+          schema: {type: string, enum: [host, subnet, broker, topic, size]}
+      responses:
+        "200":
+          description: "The rows and the summary, or with `cols` the cells."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [counts, total]
+                    properties:
+                      read_at: {type: integer, format: int64, description: "At a date in the past: when the reading that the board shows was taken, ms (the slice of 5 minutes of the lags and ages, not the minute asked). Absent live."}
+                      now: {type: integer, format: int64, description: "Live: the clock of the server, ms."}
+                      offsets_at: {type: integer, format: int64, description: "Live: when the offsets were read, ms. Left out until a reading is there (`offsets_pending`)."}
+                      offsets_pending: {type: boolean, description: "Live: no reading of the offsets is there yet."}
+                      refused: {type: integer, description: "Live: how many groups of the cluster have their commits refused."}
+                      counts: {type: object, description: "The counts of the list of groups (GET /api/v1/clusters/{id}/groups)."}
+                      total: {type: integer, description: How many rows the filters keep.}
+                      from: {type: integer, format: int64, description: "With `cols`: the start of the window, Unix seconds."}
+                      step: {type: number, description: "With `cols`: the seconds of a column."}
+                      cols: {type: integer, description: "With `cols`: how many columns."}
+                      cells:
+                        type: array
+                        description: "With `cols` only."
+                        items:
+                          type: object
+                          required: [name, behind]
+                          properties:
+                            name: {type: string}
+                            behind:
+                              type: array
+                              description: "The age of the oldest unread message, seconds, the worst of each column; null where not measured."
+                              items: {type: number, nullable: true}
+                            lag:
+                              type: array
+                              description: "Messages not read, the peak of each column; null where not measured. The first 16 groups only."
+                              items: {type: number, nullable: true}
+                            read:
+                              type: array
+                              description: "msg/s read, the mean of each column; null where not measured. With `by=size` and 48 groups at most."
+                              items: {type: number, nullable: true}
+                      summary:
+                        type: object
+                        description: The whole cluster, whatever the filters.
+                        required: [total, late, retention, no_member, restless]
+                        properties:
+                          total: {type: integer, description: Consumer groups.}
+                          late: {type: integer, description: Late groups.}
+                          undated: {type: integer, description: "Groups that are not late for lack of a figure: their commits are refused, or nothing dates what waits for them (offsets not read yet, lag or age unknown). While it is above 0, `late` at 0 does not say that every group is up to date. Absent: not known, never 0."}
+                          retention: {type: integer, description: "Groups whose verdict is `retention`, those whose commits are refused left out."}
+                          level: {type: string, enum: [ok, mute, warn, bad], description: The worst level of the late groups; left out when none is late.}
+                          lag: {type: integer, format: int64, description: "Messages not read, over all the groups; left out, not 0, when no lag is known."}
+                          most:
+                            type: object
+                            description: The group with the most messages not read; left out when nothing waits.
+                            properties:
+                              name: {type: string}
+                              lag: {type: integer, format: int64}
+                          read: {type: number, description: "msg/s read by all the groups whose speed is known; left out when none is."}
+                          produced: {type: number, description: "msg/s produced for them: the sum of `produced` of the groups, a topic read by two groups counted twice; left out when none is measured."}
+                          read_bytes: {type: number, description: "`read` in bytes per second, an estimate: each rate times the mean size of the messages of its topic. Live only; left out when no size is known."}
+                          read_bytes_partial: {type: boolean, description: "Some of these messages have no known size (a compacted topic): `read_bytes` is a floor."}
+                          produced_bytes: {type: number, description: "`produced` in bytes per second, as `read_bytes`."}
+                          produced_bytes_partial: {type: boolean, description: "As `read_bytes_partial`."}
+                          no_member:
+                            type: object
+                            description: "The groups without member; those that assign their partitions themselves and those whose members are not known (`members` left out) are not counted."
+                            required: [count]
+                            properties:
+                              count: {type: integer}
+                              name: {type: string, description: The first of them in the order of the rows.}
+                              waiting: {type: boolean, description: One of them has messages not read.}
+                          restless: {type: integer, description: "Groups with members whose rebalances are over the threshold (`rebalances.over`), late or not."}
+                          restless_late: {type: integer, description: "How many of the `restless` groups are late as well; left out when none."}
+                          late_easing: {type: integer, description: "How many of the late groups drain (`class` easing: their lag falls); left out when none does."}
+                          oldest:
+                            type: object
+                            description: The late group whose oldest unread message has waited longest; left out when none is late.
+                            properties:
+                              name: {type: string}
+                              age: {type: integer, format: int64, description: ms.}
+                              open: {type: boolean, description: "The age is a floor: the oldest message is older than what was kept."}
+                          trouble: {type: integer, description: "Groups whose verdict is `retention`, `stuck`, `stopped`, `hot_partition`, `slow` or `unsettled`."}
+                          active: {type: integer, description: "Groups whose position advances; left out, not 0, when the activity of none is known."}
+                          stopped: {type: integer, description: "Groups whose verdict is `stopped`."}
+                      axes:
+                        type: object
+                        description: "On how many values of each axis the late partitions sit: machines (`host`), subnets (/24, /64 for IPv6), brokers (the leaders) and topics. A partition is late when its oldest unread message has waited 60 s or more. A share group counts on `topic` alone. A partition that no member holds has no machine, one without leader no broker."
+                        properties:
+                          host: {type: object, properties: {late: {type: integer}, total: {type: integer}, by_topic: {type: boolean, description: "At a date the age is kept by topic only: `late` counts the values that carry a partition of a late pair group-topic."}}}
+                          subnet: {type: object, properties: {late: {type: integer}, total: {type: integer}, by_topic: {type: boolean}}}
+                          broker: {type: object, properties: {late: {type: integer}, total: {type: integer}, by_topic: {type: boolean}}}
+                          topic: {type: object, properties: {late: {type: integer}, total: {type: integer}}}
+                      values:
+                        type: array
+                        description: "With `by`: the values of the axis where a kept group is late, 60 at most, in the order of their first late group in the rows, then the most lag. `lag`, `read` and `produced` add up the groups listed, each on all its partitions of the value; `partitions` and `late` count distinct partitions. At a date, on `host`, `subnet` and `broker`, a value carries a partition of a late pair group-topic and `late`, `lag`, `produced` and `read` are left out; on `topic`, `late` is left out. A share group is on `topic` alone. A group whose members are not known is not on `host` nor `subnet` for the partitions without a holder. `read` is the pace of the last 6 minutes, 0 for a group that nobody reads; `produced` counts only the partitions or pairs whose `read` is known."
+                        items:
+                          type: object
+                          required: [value, partitions, groups]
+                          properties:
+                            value: {type: string, description: "The machine, subnet, broker identifier or topic. Empty: the partitions that no member holds, or with `manual` those of the groups that assign theirs themselves."}
+                            manual: {type: boolean}
+                            partitions: {type: integer}
+                            late: {type: integer, description: "Late partitions; left out when unknown."}
+                            lag: {type: integer, format: int64, description: "Messages not read; left out when unknown."}
+                            produced: {type: number, description: "msg/s; left out when unknown."}
+                            read: {type: number, description: "msg/s; left out when unknown."}
+                            groups:
+                              type: array
+                              description: The groups late on this value, in the order of the rows.
+                              items:
+                                type: object
+                                required: [name, of, late_of]
+                                properties:
+                                  name: {type: string}
+                                  late: {type: integer, description: "Late partitions; left out when unknown."}
+                                  lag: {type: integer, format: int64, description: "Messages not read; left out when unknown."}
+                                  produced: {type: number, description: "msg/s; left out when unknown."}
+                                  read: {type: number, description: "msg/s; left out when unknown."}
+                                  of: {type: integer, description: "How many values of the axis the group has, the empty one left out."}
+                                  late_of: {type: integer, description: How many of them are late.}
+                      more: {type: integer, description: "With `by`: how many late values are left out of `values`."}
+                      rest:
+                        type: object
+                        description: "With `by`: the values of the kept groups where none is late."
+                        required: [count]
+                        properties:
+                          count: {type: integer}
+                          names: {type: array, description: Three at most., items: {type: string}}
+                      rows:
+                        type: array
+                        items:
+                          type: object
+                          description: "A GroupRow reduced: the fields of the same name say the same."
+                          required: [name, state, topics, coordinator]
+                          properties:
+                            name: {type: string}
+                            family: {type: string}
+                            team: {type: string}
+                            nature: {type: string, enum: [connect, streams]}
+                            type: {type: string, enum: [classic, consumer, share, streams]}
+                            coordination: {type: string, enum: [manual]}
+                            state: {type: string}
+                            critical: {type: boolean}
+                            level:
+                              $ref: "#/components/schemas/Level"
+                            verdict: {type: string, description: "The name of the verdict (schema Verdict), without its proofs."}
+                            members: {type: integer, description: "Left out, not 0, when unknown: the broker did not describe the group, or at a date a group of the consumer type shows none."}
+                            undescribed: {type: boolean, description: "The broker did not describe the group: its members are unknown."}
+                            topics: {type: integer, description: How many topics it reads.}
+                            partitions: {type: integer}
+                            coordinator: {type: integer}
+                            coordinator_unreachable: {type: boolean}
+                            class: {type: string, enum: [act, easing]}
+                            trend: {type: string, enum: [rising, stable, falling], description: "The slope of the lag, as in the list of groups; left out when the group is up to date or a speed is not measured. A group of class `act` may be `stable` or stopped: only `rising` says that its lag grows."}
+                            drains_at: {type: integer, format: int64, description: "Live, a draining group (`class` easing) whose catch-up has a time: when it will have read what waits, Unix ms, counted from the last reading of the offsets at its present speed; left out otherwise (a group that does not drain, a past date)."}
+                            last_advance: {type: integer, format: int64, description: "ms."}
+                            commits_refused: {type: boolean}
+                            lag: {type: integer, format: int64, description: "Messages; left out, not 0, when unknown."}
+                            lag_unreadable: {type: string}
+                            retention_left:
+                              $ref: "#/components/schemas/RetentionLeft"
+                            behind:
+                              type: object
+                              description: "As `behind` of GroupRow, ms; left out when the age is unknown."
+                              properties:
+                                lo: {type: integer, format: int64}
+                                hi: {type: integer, format: int64}
+                                open: {type: boolean}
+                                age: {type: integer, format: int64}
+                            lost: {type: integer, format: int64, description: "Messages deleted before they were read; left out when unknown and at a date."}
+                            produced: {type: number, description: "msg/s written to the topics whose speed of reading it has and whose speed of writing is measured; left out, not 0, when none is, and when the commits of the group are refused."}
+                            read: {type: number, description: "msg/s it reads (`rate` of GroupRow); left out, not 0, when unknown: commits refused, members not known, or at a date a group that assigns its partitions itself."}
+                            restless: {type: boolean, description: "It has members and its rebalances are over the threshold, late or not."}
+                            late_hosts:
+                              type: array
+                              description: "Up to 3 machines that hold late partitions of a late group, the oldest unread message first. Live only. Past 5,000 positions of a group, the speeds of the others are those of its last two readings, not of the last minutes."
+                              items:
+                                type: object
+                                required: [host]
+                                properties:
+                                  host: {type: string}
+                                  read: {type: number, description: "msg/s it reads of the partitions of the group that it holds, over the last minutes; left out when unknown."}
+                                  produced: {type: number, description: "msg/s written to these partitions; left out when unknown."}
+                            topics_by_lag:
+                              type: array
+                              description: Up to 5 of its topics, the most behind first; a late group only.
+                              items:
+                                type: object
+                                required: [topic, lag]
+                                properties:
+                                  topic: {type: string}
+                                  lag: {type: integer, format: int64}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/groups/{name}:
     get:
       summary: One group with its members and positions
@@ -404,7 +655,7 @@ paths:
   /api/v1/clusters/{id}/groups/{name}/lag-grid:
     get:
       summary: The lag of the partitions a group reads, hour by hour over 72 hours, or over a period
-      description: "The grid of a heatmap. With `from`, `to` and `cols` (together) the grid is those `cols` columns of the window, the first at `from`, each (`to` less `from`) / `cols` seconds, and `from`, `step` and `hours` of the answer say so; the series are kept 72 h, the columns before them have no measure. With `rates=1` each row also has `produced` and `read`, the speed (msg/s) at which the partition was written and read, the mean of each column, and the answer has `read_rate`, what the group read of the whole topic over the period. Without them, one column a hour over 72 hours, the last one being the hour in progress (a slot of 3600 s aligned on the Unix epoch, `from` the start of the first); the view ends at `at`, else now. A cell is the greatest lag of the partition in the hour, end offset less commit read at the same instant in the series of a minute that the collection keeps 72 h (never under 0, a position past the end is a lag of 0), `null` where the hour has no measure, which is not a lag of 0. `rows` are the 48 partitions that were most late over the 72 hours (their greatest cell, then the sum of their hours, then their number), `rest` folds the others in one row, the greatest of each hour. A partition on which the group has no commit is in neither: `measured` counts the others. At most 2,000 partitions of a topic are read (about a second for 1,000): past that, the ones read are those that lag most now, or the lowest numbers at a past date, and `complete` is false: `rest` then says nothing of the partitions not read. `thresholds` are the lag, in messages, from which a partition is to watch or bad: the delays of the group (60 s and 300 s) at the speed of a fair share of what it read of the topic in the last hour; null when it read nothing."
+      description: "The grid of a heatmap. With `from`, `to` and `cols` (together) the grid is those `cols` columns of the window, the first at `from`, each (`to` less `from`) / `cols` seconds, and `from`, `step` and `hours` of the answer say so; the series are kept 72 h, the columns before them have no measure. With `rates=1` each row also has `produced` and `read`, the speed (msg/s) at which the partition was written and read, the mean of each column, and the answer has `read_rate`, what the group read of the whole topic over the period. Without them, one column a hour over 72 hours, the last one being the hour in progress (a slot of 3600 s aligned on the Unix epoch, `from` the start of the first); the view ends at `at`, else now. A cell is the greatest lag of the partition in the hour, end offset less commit read at the same instant in the series of a minute that the collection keeps 72 h (never under 0, a position past the end is a lag of 0), `null` where the hour has no measure, which is not a lag of 0. `rows` are the 48 partitions that were most late over the 72 hours (their greatest cell, then the sum of their hours, then their number), `rest` folds the others in one row, the greatest of each hour. A partition on which the group has no commit is in neither: `measured` counts the others. At most 2,000 partitions of a topic are read (about a second for 1,000): past that, the ones read are those that lag most now, or the lowest numbers at a past date, and `complete` is false: `rest` then says nothing of the partitions not read. Each row also has `now`, the lag of its last measure, and `behind`, the age in seconds of the position of the group in each column; `rest` has the worst of each over the folded partitions. A partition is to watch from 60 s of `behind` and bad from 300 s. With `by` (`member`, `host`, `topic` or `family`) the rows are sums over what holds the partitions instead of partitions: `topic` is then optional (without it, all the topics of the group), `rows` are keyed by member, machine, topic or family of topics (the families of the cluster, those of its rules else the first segments of the name), and each row has `key`, `partitions`, `late`, `now`, `open` and, column by column, `lag`, `behind`, `produced` and `read` (`rates` is ignored and there is no `read_rate`). The partitions are those that each holds now (at `at`), over the whole window, not those it held at the time of a column. With `by=all` one reading gives the three axes of the page of a consumer group, without `rows`, `total` (all the partitions summed, with the fields of a row), `hosts` and `members` (the `rows` and `rest` of `by=host` and `by=member`), `lines` and `topics`; it reads up to 5,000 partitions instead of 2,000. With any `by`, `q` filters the partitions before that ceiling. A share group has no commit, and with `by=all` its grid is made of the series by topic: `total` and `lines` (one a topic, folded past `lines` as for any group; `lines.by` is `topic`, `line` and `lost` do not apply) carry `lag`, `behind` (the estimated age in seconds of its oldest message), `produced` and `read` (the messages acknowledged: what is produced less the growth of the lag, never under 0), null in a column with no measure; `late` and `open` are left out (not counted by partition), `hosts` and `members` have no row (several members read the same partition), `partitions` counts the partitions of the topics kept, `read` and `complete` say they are all there, and `q` keeps the whole topics that have a partition it keeps, whoever holds it. The partitions of the group are those a member is assigned and those it has a position on; those that no member holds are in the row of empty `key` (never folded). `lag`, `now`, `produced` and `read` are sums over the partitions measured in the column (a partition not measured adds nothing, so the sum may be partial; `measured` and `read` say how many there are), `behind` is the worst of them, never a sum nor a mean; all are null where none is measured. At most 200 rows, those with the greatest `lag` first, the others folded in `rest`. Past 2,000 partitions the ones read are those with the greatest lag, `complete` is false, and `read` of `partitions` says how many; the unread ones are counted in the `partitions` of their row and in nothing else. With `lost=1`, rows (and `rest`) also have `lost`, column by column: the messages of the lag that the retention had deleted before they were read, a level measured in the column (the greatest of its points; end, position and start of the log read at the same instant), not a count of those deleted during it. 0 when nothing was lost, null in a column where the start of the log is not measured, and `lost` left out when no column of the row has it. Without `by`, the `lost` of `rest` is the greatest of the folded partitions; with `by` it is a sum, as `lag`."
       tags: [groups]
       security:
         - session: []
@@ -413,8 +664,23 @@ paths:
         - $ref: "#/components/parameters/GroupName"
         - name: topic
           in: query
-          required: true
-          description: A topic of the group.
+          description: A topic of the group. Required without `by`.
+          schema: {type: string}
+        - name: by
+          in: query
+          description: Sums the rows by member, machine (`host`), topic or family of topics.
+          schema: {type: string, enum: [member, host, topic, family, all]}
+        - name: lines
+          in: query
+          description: "With `by=all` only, how many lines `lines.rows` has at most."
+          schema: {type: integer, minimum: 10, maximum: 200, default: 40}
+        - name: line
+          in: query
+          description: "With `by=all` only. `partition`: the lines are partitions whatever the number of topics, keyed `<topic>/<partition>`, those with a late partition first (the most messages now first), then the most produced; `lines` at most, the others left out, none folded."
+          schema: {type: string, enum: [partition]}
+        - name: q
+          in: query
+          description: "With `by` only, the filter of the page of a consumer group, the spaces around it dropped. In order, the exact name of a topic it reads keeps this topic; the exact name of a family of one of its topics keeps the topics of the family; the exact name of a machine that holds partitions, then of a member holding some (client.id followed by « · » and the last four characters of the member id), keeps those it holds; `p5` or `5` keeps this partition of every topic; else it keeps the partitions whose topic, machine of the member holding it, client.id followed by « · » and the last four characters of the member id, or instance id hold it, whatever the case. Nothing kept is an empty answer, with `partitions` at 0."
           schema: {type: string}
         - $ref: "#/components/parameters/At"
         - name: from
@@ -429,6 +695,10 @@ paths:
           in: query
           description: Columns of the window, 1 to 1,000; with `from` and `to`.
           schema: {type: integer, minimum: 1, maximum: 1000}
+        - name: lost
+          in: query
+          description: "`1` adds `lost`, what the retention deleted before it was read, to the rows."
+          schema: {type: string, enum: ["1"]}
         - name: rates
           in: query
           description: "`1` adds the speeds written and read to each row, and `read_rate`; `read` only `read_rate` (a grid that converts its lag to time needs no more)."
@@ -442,33 +712,80 @@ paths:
                 allOf:
                   - $ref: "#/components/schemas/Dated"
                   - type: object
-                    required: [group, topic, from, step, hours, partitions, read, measured, complete, rows]
+                    required: [group, from, step, hours, partitions, read, measured, complete]
                     properties:
                       group: {type: string}
-                      topic: {type: string}
+                      topic: {type: string, description: Left out with `by` and no `topic`.}
+                      by: {type: string, enum: [member, host, topic, family, all], description: Present with `by`.}
+                      topics: {type: integer, description: "With `by=all`, how many distinct topics the partitions kept have."}
+                      total:
+                        type: object
+                        description: "With `by=all`, the sum of all the partitions kept, with the fields of a row with `by`, without `key`."
+                      hosts:
+                        type: object
+                        description: "With `by=all`, the `rows` (keyed by machine) and `rest` of `by=host`."
+                        properties:
+                          rows: {type: array, items: {type: object}}
+                          rest: {type: object, description: Left out when no row is folded.}
+                      members:
+                        type: object
+                        description: "With `by=all`, the `rows` (keyed by member) and `rest` of `by=member`."
+                        properties:
+                          rows: {type: array, items: {type: object}}
+                          rest: {type: object, description: Left out when no row is folded.}
+                      lines:
+                        type: object
+                        description: "With `by=all`, lines at the grain that holds. Those with a late partition come first, the greatest sum of `now` first, then the others, the most produced over the window first, then by name or number."
+                        properties:
+                          by: {type: string, enum: [partition, topic, family], description: "`partition` when a single topic is kept; else `topic` when 8 at most are, or all of one family; else `family`."}
+                          rows:
+                            type: array
+                            description: "At most `lines`. Past it the first 8 keep their own and the next ones fold by neighbours of the same size (the last may be shorter); the rows add up to `total`."
+                            items:
+                              type: object
+                              description: "The fields of a row with `by` (`partitions`, `late`, `lag`, `behind`, `produced`, `read`, `lost`, `now`, `open`) and those below."
+                              properties:
+                                key: {type: string, description: "The partition number, the topic or the family; the first one of a folded line."}
+                                last: {type: string, description: "The last one of a folded line; left out otherwise."}
+                                count: {type: integer, description: "How many partitions, topics or families a folded line adds up; left out otherwise."}
+                                topics: {type: integer, description: "How many topics a line of families adds up; left out with the other grains."}
                       from: {type: integer, format: int64, description: Unix second, the start of the first hour.}
                       step: {type: integer, description: Seconds of an hour column, 3600.}
                       hours: {type: integer, description: Columns, 72.}
-                      partitions: {type: integer, description: Partitions of the topic.}
+                      partitions: {type: integer, description: "Partitions of the topic; with `by`, those the group holds or has a position on."}
                       read: {type: integer, description: Those whose series were read.}
                       measured: {type: integer, description: Those with a lag in some hour.}
                       complete: {type: boolean, description: All the partitions were read; only then does `rest` say that no other partition goes above it.}
-                      thresholds:
-                        type: object
-                        nullable: true
-                        properties:
-                          warn: {type: integer, format: int64}
-                          bad: {type: integer, format: int64}
                       rows:
                         type: array
                         items:
                           type: object
                           properties:
+                            key: {type: string, description: "With `by`: the member id, the machine, the topic or the family; empty for the partitions that no member holds (`member` and `host`)."}
+                            topics: {type: integer, description: "With `by=family`, how many distinct topics of those the group holds or has a position on the row adds up; left out with the other axes."}
+                            client_id: {type: string, description: With `by=member`; left out for the partitions that no member holds.}
+                            host: {type: string, description: With `by=member`, the machine of the member; left out for the partitions that no member holds.}
+                            partitions: {type: integer, description: With `by`, how many partitions the row has.}
+                            late: {type: integer, description: "With `by`: how many of them are late now, their position 60 s old or more at the last measure (15 minutes at most before the end of the window). A partition not measured is not counted."}
+                            lag:
+                              type: array
+                              description: With `by`, messages not read, the sum of the greatest of each partition in the column.
+                              items: {type: integer, format: int64, nullable: true}
+                            lost:
+                              type: array
+                              description: "With `lost=1`, messages of the lag deleted by the retention, column by column."
+                              items: {type: integer, format: int64, nullable: true}
                             partition: {type: integer}
                             max: {type: integer, format: int64, description: Its greatest cell.}
                             cells:
                               type: array
                               items: {type: integer, format: int64, nullable: true}
+                            now: {type: integer, format: int64, nullable: true, description: "Lag in messages at the last measure of the partition, not the greatest of the column in progress; null when that measure is more than 15 minutes before the end of the window."}
+                            behind:
+                              type: array
+                              description: "Seconds, column by column. How long the message at the position of the group had been waiting, the worst of the points of the column, dated by when the end of the log passed the position (interpolated between two points of a minute); 0 when the position is at the end, null when the column is not collected."
+                              items: {type: integer, format: int64, nullable: true}
+                            open: {type: boolean, description: "An age of `behind` is only a lower bound, the end having passed the position before the oldest point kept; left out otherwise."}
                             produced:
                               type: array
                               description: With `rates`, msg/s written, the mean of each column.
@@ -477,12 +794,27 @@ paths:
                               type: array
                               description: With `rates`, msg/s read by the group, the mean of each column.
                               items: {type: number, nullable: true}
+                            read_size: {type: number, description: "With `by`, live only: the mean size of the messages of `read` over the window, bytes, each partition by the mean size of its topic. A figure of `read` times it is that figure in bytes/s, an estimate. Left out when no size is known."}
+                            read_size_partial: {type: boolean, description: "Some messages of `read` are of a topic whose mean size is not known (compacted): the bytes that `read_size` makes are a floor. Left out otherwise."}
+                            produced_size: {type: number, description: "The same as `read_size`, for `produced`."}
+                            produced_size_partial: {type: boolean, description: "The same as `read_size_partial`, for `produced`."}
                       read_rate: {type: number, description: "With `rates`: msg/s the group read of the whole topic over the period; left out when none."}
                       rest:
                         type: object
-                        description: The partitions that are not in `rows`, folded; left out when there is none.
+                        description: "The partitions that are not in `rows`, folded; left out when there is none. With `by`, the rows past 200 folded, with the fields of a row except `key`."
                         properties:
-                          count: {type: integer}
+                          count: {type: integer, description: "Partitions folded; with `by`, rows folded (members, machines, topics or families)."}
+                          topics: {type: integer, description: "With `by=family`, how many distinct topics the folded families add up; left out with the other axes."}
+                          behind:
+                            type: array
+                            description: "Seconds, the worst `behind` of the folded partitions in each column; null where none has one."
+                            items: {type: integer, format: int64, nullable: true}
+                          open: {type: boolean, description: One of the folded partitions has `open`; left out otherwise.}
+                          lost:
+                            type: array
+                            description: "With `lost=1`, the `lost` of the folded partitions; see the description of the route."
+                            items: {type: integer, format: int64, nullable: true}
+                          now: {type: integer, format: int64, nullable: true, description: "The greatest `now` of the folded partitions, in messages; null when none has one."}
                           cells:
                             type: array
                             items: {type: integer, format: int64, nullable: true}
@@ -604,14 +936,24 @@ paths:
         - $ref: "#/components/parameters/At"
         - name: all
           in: query
-          description: "`1` gives the most threatened partitions up to 240, not the 12 first; `total` counts them all."
+          description: "`1` gives the most threatened partitions up to 240 (10,000 with `series=0`), not the 12 first; `total` counts them all."
           schema:
             type: string
             enum: ["1"]
+        - name: series
+          in: query
+          description: "`0` leaves out the series (`start`, `end`, `commit`): the figures of each partition alone."
+          schema:
+            type: string
+            enum: ["0"]
         - name: topic
           in: query
           description: "Keeps one topic of the group: its partitions, its line of `topics` and a `summary` and a `total` that count only them (the crossing of a group and a topic)."
           schema: {type: string}
+        - name: partition
+          in: query
+          description: "Keeps one partition of `topic` (required with it), whether or not it is among the 240 given: `total`, `topics` and `summary` count it alone, and only its series are read. 400 without `topic` or when not an integer, 404 when the group has no position series on it."
+          schema: {type: integer, format: int32}
       responses:
         "200":
           description: The corridor.
@@ -633,7 +975,7 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [topic, partition, start, end, commit]
+                      required: [topic, partition]
                       properties:
                         topic: {type: string}
                         partition: {type: integer, format: int32}
@@ -679,6 +1021,7 @@ paths:
                       lost: {type: integer, format: int64, description: "The messages lost on the partitions overrun; absent when none."}
                       resumed: {type: integer, description: "The partitions that were overrun in the window and no longer are (the group started again); absent when none."}
                       resumed_lost: {type: integer, format: int64, description: "The messages lost on those partitions."}
+                      rising: {type: integer, description: "How many partitions of the group (all of them, not only those given) have a lag that rises over the 24 hours of the window, by the rule of the group's trend (read under 95 % of what is produced). 0 when measured and none rises; absent when no partition could be measured (a view at a date, or less than two hours of series): not 0."}
                       overrun_parts:
                         type: array
                         description: "The partitions the retention has caught, the most messages lost first, 12 at most, whatever the number of partitions given; absent when none."
@@ -757,8 +1100,10 @@ paths:
                             commit: {type: integer, format: int64, description: Absent without a committed offset.}
                             end: {type: integer, format: int64}
                             lag: {type: integer, format: int64}
-                            rate: {type: number, description: What the group reads of the partition in msg/s, live only.}
-                            retention_left_ms: {type: integer, format: int64, description: "Live only. The retention by time less the age of the message the position is about to read, ms, never under 0; left out when nothing waits, when the topic has no retention by time or when the age is not known yet."}
+                            rate: {type: number, description: "What the group reads of the partition in msg/s. On the page of a group at a date, the mean over the 15 minutes before it, left out when not measured; live only elsewhere."}
+                            behind: {type: integer, format: int64, nullable: true, description: "Estimated age (ms) of the message the position is about to read, 0 when nothing waits; `null` when it is not dated (unknown, not up to date). On the page of a group at a date it is computed from the stored series as by the lag grid."}
+                            behind_open: {type: boolean, description: "The age `behind` is a lower bound (the message is older than anything remembered of the ends, and the list has no older age): the screen says \"more than\". Left out otherwise."}
+                            retention_left_ms: {type: integer, format: int64, description: "Live only. The retention by time less the estimated age of the message the position is about to read, ms, never under 0; left out when nothing waits, when the topic has no retention by time or when the age is not known yet."}
                             retention_left_open: {type: boolean, description: "The message is older than anything remembered: its age is a lower bound and `retention_left_ms` a most."}
                             retention_bytes_too: {type: boolean, description: "The topic also has a retention in bytes, which can delete before: `retention_left_ms` is by time alone."}
                             member: {type: string}
@@ -773,13 +1118,16 @@ paths:
                           to: {type: integer, format: int64}
                           read: {type: integer, description: How many partitions of the topic the trend was read for (at most 2000, those that lag most).}
                           of: {type: integer, description: How many partitions the topic has.}
+                          rising: {type: integer, description: "Among the partitions read of this topic, those whose lag rises over the period (their `trend`); absent when none. This counts one topic, not the whole consumer group."}
+                          stable: {type: integer, description: "Among the partitions read of this topic, those whose lag is stable over the period; absent when none."}
+                          falling: {type: integer, description: "Among the partitions read of this topic, those whose lag falls over the period; absent when none."}
                           absent: {type: string, enum: [past, share], description: "No trend: `past`, a view at a date; `share`, a share group."}
                       verdict:
                         type: object
                         description: "Live only, read from what the collection holds and never from the cluster: which partition of the topic the group does not move on, or what was checked and set aside. Correlation, not cause."
                         required: [kind, blocked, ruled_out]
                         properties:
-                          kind: {type: string, enum: [blocked, hot, none, unknown], description: "`blocked`: a partition lags and has not advanced for longer than the window of the advances of the group (the oldest is designated); `hot`: none stands still but one holds more than half of the lag; `none`: the advances are known and no partition is in cause; `unknown`: no verdict, `reason` says why (it never says that no partition is in cause)."}
+                          kind: {type: string, enum: [blocked, hot, few, none, unknown], description: "`blocked`: a partition lags and has not advanced for longer than the window of the advances of the group (the oldest is designated); `hot`: none stands still but one holds more than half of the lag; `few`, none of the two but at most half of the partitions hold 90 % of a lag of 1000 messages or more (`partitions`, `share`); `none`, the advances are known and no partition is in cause; `unknown`: no verdict, `reason` says why (it never says that no partition is in cause)."}
                           reason: {type: string, enum: [stopped, no_activity], description: "With `unknown`: `stopped` (the group has no member and no commit that moves: every partition stands still with it; the oldest one that lags and stands still is still designated in `partition`, for the jump) or `no_activity` (the advances of its positions are not known: fewer than two seen)."}
                           partition: {type: integer, format: int32, description: The partition designated (blocked, hot).}
                           lag: {type: integer, format: int64, description: Its lag.}
@@ -793,6 +1141,10 @@ paths:
                               min: {type: integer, format: int64}
                               max: {type: integer, format: int64}
                           blocked: {type: integer, description: How many partitions of the topic stand still.}
+                          partitions: {type: array, items: {type: integer, format: int32}, description: "With `few`, the numbers of the partitions that hold the lag, in order. Left out for the other kinds."}
+                          share: {type: number, description: "With `few`, the part of the lag of the topic that `partitions` hold, between 0 and 1. Left out for the other kinds."}
+                          host: {type: string, description: "With `few`, the address of the client that reads all of `partitions`. Left out when they are read from several addresses or one is held by no member."}
+                          member: {type: string, description: "With `few`, the member that holds all of `partitions`. Left out when they are held by several members or one is held by none."}
                           ruled_out:
                             type: array
                             description: "What was checked and does not hold. A hypothesis that could not be checked (an activity not known yet) is not listed."
@@ -984,14 +1336,14 @@ components:
               description: "Live only, group of the consumer protocol (KIP-848): the members that are behind, by member id, with the date (ms) of the first capture that saw them so without a break (since Koncierge started watching). A member is behind when its `member_epoch` is under `assignment_epoch` (`epoch` when that is left out); a member that has left (negative epoch) never is. Left out when no member is, in a view at a date, and for the other groups."
             positions:
               type: array
-              description: "One page of the positions of the group, by topic then partition. A share group has no commit (no `commit`, no `rate`): each of its partitions carries `start_offset` (where the broker holds the start of its share, approximate: it stays behind what was acknowledged, never a base for a lag; left out when the broker has none), `end`, `lag` (the messages not acknowledged, left out when the broker did not give it) and `members`, the number of its members that hold the partition (several share one; 0 when none does). Live, with the stream of `__consumer_offsets`, each carries `last_advance` (ms), when a commit last moved the position forward, left out for a partition that the stream saw no advance of since it began to watch, and without the stream. Live, a position whose commit stands past the end of the log, confirmed by two successive readings, carries `beyond_end`, the offsets past the end (its `lag` is 0); the field is left out otherwise. Each also carries `leader`, the broker that leads its partition, left out when none is online. Live, a position with messages waiting on a topic that has a retention by time carries `retention_left_ms`: the retention less the age of the message it is about to read (never under 0), left out when the age is not known yet, when nothing waits, or when the topic keeps its messages for ever or by compaction. `retention_left_open` (true) says that the message is older than anything remembered: its age is a lower bound, so `retention_left_ms` is a most; `retention_bytes_too` (true) says that the topic also has a retention in bytes, which can delete before: the figure is by time alone. Live, each also carries `produced`, the rate at which its partition is written (msg/s, measured); left out in a view at a date."
+              description: "One page of the positions of the group, by topic then partition. A share group has no commit (no `commit`, no `rate`): each of its partitions carries `start_offset` (where the broker holds the start of its share, approximate: it stays behind what was acknowledged, never a base for a lag; left out when the broker has none), `end`, `lag` (the messages not acknowledged, left out when the broker did not give it) and `members`, the number of its members that hold the partition (several share one; 0 when none does). Live, it also carries `behind` and `retention_left_ms`, dated at the message its `lag` counts back from `end`: an estimate, as acknowledgements come out of order. Live, with the stream of `__consumer_offsets`, each carries `last_advance` (ms), when a commit last moved the position forward, left out for a partition that the stream saw no advance of since it began to watch, and without the stream. Live, a position whose commit stands past the end of the log, confirmed by two successive readings, carries `beyond_end`, the offsets past the end (its `lag` is 0); the field is left out otherwise. Each also carries `leader`, the broker that leads its partition, left out when none is online. Live, a position with messages waiting on a topic that has a retention by time carries `retention_left_ms`: the retention less the estimated age of the message it is about to read (never under 0), left out when the age is not known yet, when nothing waits, or when the topic keeps its messages for ever or by compaction. `retention_left_open` (true) says that the message is older than anything remembered: its age is a lower bound, so `retention_left_ms` is a most; `retention_bytes_too` (true) says that the topic also has a retention in bytes, which can delete before: the figure is by time alone. Each carries `behind`, the estimated age (ms) of the message it is about to read, 0 when nothing waits, `null` or left out when it is not dated (unknown, not up to date). In a view at a date `behind` and `rate` are read from the stored series (`behind` as by the lag grid, `rate` as a mean over the 15 minutes before the date), and only for the 2,000 positions the most behind; past them, and where not measured, they are left out. Live, the `rate` of a group that has members, or that assigns its partitions itself, is its pace in msg/s over the last 6 minutes of the stored commits, that of the last two readings where it cannot be told so. Live, each also carries `produced`, the rate at which its partition is written (msg/s, measured); in a view at a date it is the mean over the 15 minutes before that date, left out when not measured. Live, each position with a `lag` also carries `lost`, the messages of that lag that the retention deleted before they were read; left out when the start of the log was not read: unknown, not 0."
               items: {type: object}
             positions_total:
               type: integer
               description: All the positions of the group, whatever the page and `q`.
             axes:
               type: object
-              description: "Where the lag of the group sits, worked out once on all its positions (never the page served); left out for a share group. `mode`: `lag` (a lag worth locating) or `read` (the lag is the noise of the commits, under 60 s of the flow, or under 1,000 messages a partition when no rate is known: the axes then compare the partitions to the throughput read). `base` of the load: `produced` (live, the rate written) or `partitions` (the share of the partitions, at a date). `axes` lists the seven axes (`member` by client_id, `host`, `client_rack`, `subnet`, `broker`, `broker_rack`, `topic`), the ones with a single value (`common`) first, then by excess; each has its `values` (key, partitions, lag, produced, read, load, share), its `excess`, `top` and `gap`. `conclusion`: `one_value`, `unbalanced`, `all_on_one` or `spread`, with `conclusion_axis` and `conclusion_value`; `default_axis` is the axis the map groups by."
+              description: "Where the lag of the group sits, worked out once on all its positions (never the page served); left out for a share group. `mode`: `lag` (a lag worth locating) or `read` (the lag is the noise of the commits, under 60 s of the flow, or under 1,000 messages a partition when no rate is known: the axes then compare the partitions to the throughput read). `base` of the load: `produced` (the rate written) or `partitions` (the share of the partitions, when the lag is noise or the rate written is not known). `axes` lists the seven axes (`member` by client_id, `host`, `client_rack`, `subnet`, `broker`, `broker_rack`, `topic`), the ones with a single value (`common`) first, then by excess; each has its `values` (key, partitions, lag, produced, read, load, share; in a view at a date `produced` and `read` are left out when no partition of the value has that speed measured, unknown and not 0), its `excess`, `top` and `gap`. Each value also carries `late` and `beyond`, its partitions whose oldest message not read has waited 60 s and 300 s or more, and `behind`, the worst of those ages (ms, the `behind` of the positions): a partition whose age is not dated counts in neither, and the three are left out (not 0) when no partition of the value has an age. `cross_rack`: over the `known` partitions whose rack of the member that reads them and rack of the leader are both known, `count` are those where they differ; left out when none is known. `conclusion`: `one_value`, `unbalanced`, `all_on_one` or `spread`, with `conclusion_axis` and `conclusion_value`; `default_axis` is the axis the map groups by."
               required: [axes, conclusion, default_axis]
               properties:
                 mode: {type: string, enum: [lag, read]}
@@ -1000,9 +1352,27 @@ components:
                 conclusion_axis: {type: string}
                 conclusion_value: {type: string, description: "A partition with no member has the key empty on the axes of the member, the machine, the rack and the subnet, and one with no leader the key `-1` on the axis of the broker."}
                 default_axis: {type: string}
+                cross_rack:
+                  type: object
+                  description: Partitions read from another rack than that of their leader. Left out when no partition has both racks known.
+                  required: [count, known]
+                  properties:
+                    count: {type: integer}
+                    known: {type: integer}
                 axes:
                   type: array
                   items: {type: object}
+            members_need:
+              type: object
+              description: "Live only: how many members the group needs to read what is written, on top of 5 %, from the rate read and the rate written to its topics over the same window (the pace of the collection, the 24 last readings). Left out when a rate is not measured, nothing is read, or the group has no member."
+              required: [members, need, cap, by, percent]
+              properties:
+                members: {type: integer, description: "Members now."}
+                need: {type: integer, description: "Members needed: one more than now at least, `cap` at most."}
+                cap: {type: integer, description: "How many members can work. `need` stops there when `capped`."}
+                by: {type: string, enum: [partitions, widest_topic, tasks], description: "What bounds `cap`: the partitions of every topic read; the partitions of the widest topic (`range` cuts each topic on its own from the first member); the tasks of a Kafka Streams application (the partitions of its sub-topologies)."}
+                capped: {type: boolean, description: "`cap` is below what the rates ask: more members would stay idle. Left out otherwise."}
+                percent: {type: integer, description: "What the group reads of what is written, in percent, on the same window."}
             streams_app:
               type: boolean
               description: "`true` when the group is a Kafka Streams application, by the same deduction as `/clusters/{id}/streams` in the same view: its topology is then at `/clusters/{id}/streams/{app}` under the name of the group. Left out for a group that is not one, which that route answers 404 for."
@@ -1055,11 +1425,15 @@ components:
                       partitions: {type: integer}
                       rate: {type: number}
                       x: {type: number, description: Its rate over the fair share.}
+                      read: {type: number, nullable: true, description: "What it reads of its partitions, msg/s, `null` when the speed of one of them is not measured (at a date, the mean over the 15 minutes before it): unknown, not 0."}
+                      lag: {type: integer, format: int64, nullable: true, description: "Messages behind on its partitions, `null` when the lag of one of them is not read: unknown, not 0."}
+                      behind_ms: {type: integer, format: int64, nullable: true, description: "Estimated age (ms) of the oldest message it has not read, over its partitions, 0 when nothing waits. `null` when one of them is not dated: unknown, not 0."}
                 fair_rate: {type: number}
                 worst_x: {type: number}
                 best_x: {type: number, description: The busiest member's rate over the fair share for the best split in whole partitions (greedy).}
                 best_approx: {type: boolean, description: The rates of the partitions differ, so `best_x` is a bound that can be reached, not the exact optimum.}
                 idle: {type: integer, description: Members with no partition while the group reads some.}
+                behind: {type: integer, nullable: true, description: "Number of members with at least one partition whose oldest unread message has waited 1 minute or more, live. It does not change `state`. `null` without a member, and when a member not seen late has a partition that is not dated: unknown, not 0."}
                 cause: {type: string, enum: [partitions, assignment], description: "`partitions`: the split in whole partitions does not allow better; `assignment`: a better split exists."}
                 even:
                   type: object
@@ -1136,13 +1510,16 @@ components:
               description: The topics the group has positions on, by name, whatever the page and `q`. A share group in a view at a date (no positions kept) has one line per topic of its series, with the `lag` they hold and `partitions` at 0 (not kept); `summary.lag` is their sum, left out when the series hold none.
               items:
                 type: object
-                required: [topic, partitions, lag]
+                required: [topic, family, partitions, lag]
                 properties:
                   topic: {type: string}
+                  family: {type: string, description: "The family of the topic, as the rules of the cluster name it, else the first segments of its name."}
                   partitions: {type: integer, description: Positions of the group on the topic.}
                   lag: {type: integer, format: int64, description: Sum of the lags of those positions.}
                   lag_unreadable: {type: boolean, description: "A share group only: the lag of one partition at least of the topic was not read, so `lag` is that of the others."}
-                  rate: {type: number, description: What the group reads of the topic in msg/s, live only.}
+                  rate: {type: number, description: "What the group reads of the topic in msg/s. At a date, the sum of the positions measured, left out when none is."}
+                  mean_size: {type: integer, format: int64, description: "Mean size of a message of the topic, bytes, as the list of topics gives it: a rate of its partitions times it is that rate in bytes/s, an estimate. Live only; left out when not known (a compacted topic)."}
+                  behind: {type: integer, format: int64, description: "A share group with no reading of its partitions (a view at a date) only: estimated age (ms) of its oldest message on the topic, 0 when nothing waits; left out when not kept."}
             readings:
               type: array
               description: The topics the group has positions on, what is wrong first.
@@ -1151,7 +1528,7 @@ components:
     GroupTopic:
       type: object
       required: [topic, rate, lag]
-      description: One topic that a group reads, judged like a pair of the flow. A topic of a share group whose lag was not read has no `health` and carries `lag_unreadable` (its `lag` is then 0 for want of a reading). `rate` is what the group reads of it in msg/s, `delay` the lag over the rate in seconds (what the state rests on, not a time to catch up), `catchup` when the group catches up on the topic (schema CatchUp), `behind` the bounds of its true delay on its worst partition in ms (live only).
+      description: One topic that a group reads, judged like a pair of the flow. A topic of a share group whose lag was not read has no `health` and carries `lag_unreadable` (its `lag` is then 0 for want of a reading). `rate` is what the group reads of it in msg/s, `delay` the age of its oldest unread message in seconds (what the state rests on, not a time to catch up; absent when it is not known), `catchup` when the group catches up on the topic (schema CatchUp), `behind` the bounds of that delay on its worst partition in ms (at a date in the past both are the age kept in the series).
       properties:
         topic: {type: string}
         health: {type: string, enum: [ok, warn, bad]}
@@ -1167,6 +1544,7 @@ components:
             lo: {type: integer, format: int64}
             hi: {type: integer, format: int64, description: "The delay is at most this. Left out when `open`: the bound is then not known, the delay being beyond `lo` with no known end."}
             open: {type: boolean}
+            age: {type: integer, format: int64, description: "The value to show, ms: the estimated age of the oldest message not read, else the most the delay is known to reach."}
         growing: {type: boolean}
         lost: {type: boolean}
         retention_risk:
@@ -1206,18 +1584,21 @@ components:
       allOf:
         - $ref: "#/components/schemas/Coordination"
         - type: object
-          required: [name, state, members, topics]
+          required: [name, state, topics]
           properties:
             name: {type: string}
             state: {type: string, description: "The state of the group in Kafka: Stable, PreparingRebalance, CompletingRebalance, Empty, Dead, Assigning or Reconciling."}
             type: {type: string, enum: [classic, consumer, share, streams]}
             protocol_type: {type: string}
             protocol: {type: string}
-            members: {type: integer}
+            stops: {type: boolean, description: "`true` when every rebalance of the group stops all its members (assignor `range`, `roundrobin` or `sticky`; `default` for Connect); left out otherwise, then a rebalance moves some partitions and the group is not said to stop."}
+            members: {type: integer, description: "Left out, not 0, when not known: the broker did not describe the group (`undescribed`), or, in a list at a date, a group of the consumer type shows none."}
+            undescribed: {type: boolean, description: "The broker did not describe the group; left out otherwise."}
             topics:
               type: array
               nullable: true
               items: {type: string}
+            topics_total: {type: integer, description: "With `brief=true` only: how many topics the group reads, `topics` being cut to the first 5."}
             coordinator: {type: integer, description: "The broker that answers for the group; 0 is an identifier like another."}
             coordinator_unreachable: {type: boolean, description: "The coordinator is no broker of the reading, or the collection set it aside: what is shown of the group is the last it gave."}
             coordinator_rack: {type: string, description: "The rack of the coordinator, when the reading knows the broker and it declares one."}
@@ -1234,7 +1615,7 @@ components:
             leader_here: {type: boolean, description: "With the filter host or net: the leader of the group (classic protocol) is one of them."}
             balance:
               type: object
-              description: "How evenly the load (the messages written per second to the partitions) is shared between the members. `unmeasured` at a date and before two readings of the ends of the logs: never balanced by default."
+              description: "How evenly the load (the messages written per second to the partitions) is shared between the members. `unmeasured` when the rate written to a partition is not known (in the list at a date, before two readings, or at a date without a measure): never balanced by default."
               required: [state]
               properties:
                 state: {type: string, enum: [balanced, unbalanced, idle, no_member, unmeasured, not_applicable]}
@@ -1243,9 +1624,14 @@ components:
             lag: {type: integer, format: int64, description: "Messages behind, over the topics it reads; known live and at a date. For a share group it is the lag the broker counts (the messages not acknowledged, not the end minus the start), live. Left out, not 0, when it was not read (`lag_unreadable`)."}
             lag_max: {type: integer, format: int64, description: The most behind of its partitions; live only.}
             lag_unreadable: {type: string, description: "A share group only: why its lag was not read (request not supported by the broker, right missing on the group, a partition without state), in the words of the broker. `lag` and `lag_max` are then left out. Absent when the lag was read."}
+            read_bytes: {type: number, description: "Estimate of what it reads in bytes per second, topic by topic the speed of reading times the mean size of a message of the topic. Live only; left out, not 0, when no topic with a measured speed has a mean size."}
+            lag_bytes: {type: number, description: "Estimate of the bytes it has not read, topic by topic the lag times the mean size of a message of the topic. Live only; left out, not 0, when no topic has a mean size (a compacted topic has none)."}
+            bytes_partial: {type: boolean, description: "A topic that has a lag or a speed is not counted in `read_bytes` or `lag_bytes` (no mean size, or speed or lag not read), so they are floors. Absent otherwise."}
             partitions: {type: integer, description: Those of the topics it reads.}
             rate: {type: number, description: What it reads of them in msg/s.}
             health: {type: string, enum: [ok, warn, bad], description: Its worst position.}
+            produced: {type: number, description: "msg/s written to the topics it reads whose speed of reading and of writing are measured. A list only; left out, not 0, when none is."}
+            rate_unknown: {type: boolean, description: "No topic of the group has a measured speed of reading, its commits are refused, its members are not known, or at a date it assigns its partitions itself: `rate` is then unknown, not 0. Absent otherwise. A list only."}
             level:
               $ref: "#/components/schemas/Level"
             topics_by_lag:
@@ -1277,8 +1663,17 @@ components:
               description: "`act`: to deal with, its health is `warn` or `bad` and its lag rises or stays (`trend`); `easing`: its health is `warn` or `bad` and its lag falls. Left out for a healthy group whatever its lag does, a group up to date, one that is not judged, or one whose speed is not measured. List and page."
             retention_left:
               $ref: "#/components/schemas/RetentionLeft"
+            behind:
+              type: object
+              description: "Page of a group and list: how long the oldest message not read has been waiting, on the worst of its topics, in ms. Left out when no partition is dated, and in the list at a date when the age was not kept; absent is unknown, not up to date (which is `age` 0). On the page of a share group at a date, the oldest of its topics, as the series of the date keep it. On the page of a group at a date it is the worst `behind` of the positions, `open` when some partitions were not read."
+              properties:
+                lo: {type: integer, format: int64, description: "The delay is at least this, ms."}
+                hi: {type: integer, format: int64, description: "The delay is at most this, ms. Left out when `open`."}
+                open: {type: boolean, description: "A message is older than anything remembered: the upper bound is not known."}
+                age: {type: integer, format: int64, description: "The value to show, ms: the estimated age, else the most the delay is known to reach."}
             lag_context:
               $ref: "#/components/schemas/LagContext"
+            lost: {type: integer, format: int64, description: "Page of a group, and list live: the messages of `lag` that the retention deleted before the group read them (`lag` keeps them, as Kafka counts them), summed over its topics (on the page of a group, live or at a date). Absent when the start or the end of one of the logs needed was not read: unknown, not 0."}
             commits_refused: {type: boolean, description: "Live, list: the broker refused the commits of the group at the last reading of the offsets (a right missing, a coordinator out of reach). Its `lag` is then left out, not 0, and so are the slope, the catch-up and the deadline."}
             activity:
               type: object
@@ -1291,13 +1686,17 @@ components:
     CatchUp:
       type: object
       required: [state]
-      description: "When what a group (a node, a link or a family of the flow, a pair of group and topic) catches up, in one formula everywhere: the lag over what it reads less what is produced into the topic, for the longest of its topics, when it reads at least 5 % faster than the topic is written (`read` above 1.05 times `produced`). Within 5 % either way (`read` from 0.95 to 1.05 times `produced`) it keeps pace (`keeping_pace`): its lag is stable, there is no time to tell; it does not catch up (`never`) when it reads under 0.95 times what is produced, its lag rises. The speeds are those of the flow: what the group reads and what is produced, over the window of the reading (a sliding window of the last readings live, a slice of 5 minutes at a date). The `delay` of the same objects, the lag over the speed of reading, stays what the state of health rests on and is no catch-up. `state`: `eta` (`eta_ms` is the time), `never` (lagging, and reading under what is produced by more than 5 %: the lag rises), `keeping_pace` (lagging, reading within 5 % of what is produced: stable, no time and no hypothesis), `up_to_date` (nothing waits), `stopped` (it lags and nothing reads it: no member, no commit, or a speed of 0), `unknown` (a speed, of reading or of production, is not measured yet). A share group has none."
+      description: "When what a group (a node, a link or a family of the flow, a pair of group and topic) catches up, in one formula everywhere: the lag over what it reads less what is produced into the topic, for the longest of its topics, when it reads at least 5 % faster than the topic is written (`read` above 1.05 times `produced`). Within 5 % either way (`read` from 0.95 to 1.05 times `produced`) it keeps pace (`keeping_pace`): its lag is stable, there is no time to tell; it does not catch up (`never`) when it reads under 0.95 times what is produced, its lag rises. The speeds are those of the flow: what the group reads and what is produced, over the window of the reading (a sliding window of the last readings live, a slice of 5 minutes at a date). The `delay` of the same objects, the age of the oldest unread message, stays what the state of health rests on and is no catch-up. `state`: `eta` (`eta_ms` is the time), `never` (lagging, and reading under what is produced by more than 5 %: the lag rises), `keeping_pace` (lagging, reading within 5 % of what is produced: stable, no time and no hypothesis), `up_to_date` (nothing waits), `stopped` (it lags and nothing reads it: no member, no commit, or a speed of 0), `unknown` (a speed, of reading or of production, is not measured yet). A share group has none."
       properties:
         state: {type: string, enum: [eta, never, keeping_pace, up_to_date, stopped, unknown]}
         eta_ms: {type: integer, format: int64, description: "The time to read what waits, in ms; with `eta` only."}
         topic: {type: string, description: "The topic the figure and its base are of: the longest to catch up (`eta`), or the one that lags most and does not catch up (`never`, `stopped`) or keeps pace (`keeping_pace`). Left out for a node or a link that gathers several groups."}
-        read: {type: number, description: "The base: what the group reads of `topic`, in msg/s, one decimal; left out when no speed is known."}
-        produced: {type: number, description: "The base: what is produced into `topic`, in msg/s, one decimal."}
+        read: {type: number, description: "msg/s, one decimal, over the window of the reading. For a group, what it reads of all its topics, added up over the positions whose two speeds are measured (`partial` says some are not); for a node, a link or a pair, the base. Left out when no speed is known."}
+        produced: {type: number, description: "msg/s, one decimal, over the same window. For a group, what is produced into the topics it reads, over the same positions as `read`; for a node, a link or a pair, the base."}
+        topic_read: {type: number, description: "A group that reads several topics only: what it reads of `topic`, the topic that decides the state, in msg/s, one decimal. Absent for a group of one topic, whose `read` is that."}
+        topic_produced: {type: number, description: "A group that reads several topics only: what is produced into `topic`, in msg/s. Absent for a group of one topic."}
+        topic_net_rate: {type: number, description: "A group that reads several topics only: production less reading of `topic`, in msg/s, positive when its lag rises. Absent for a group of one topic."}
+        partial: {type: boolean, description: "True when `read`, `produced`, `net_rate`, `net_pct` and `trend` of a group leave out a position whose production or reading speed is not measured; absent otherwise."}
         hypothesis:
           type: object
           description: "A group (a list row or a page) that does not catch up (`never`), and whose usual speed of reading is known (4 days of reading at least), gives what it would take at that speed. Never given with an exact time."
@@ -1308,8 +1707,8 @@ components:
             produced: {type: number, description: "What is produced into all the topics the group reads, added up, msg/s: the perimeter of `read_p95`, the whole group. It is not the `produced` of the base of the figure, which is of one topic when `topics` is above 1."}
             topics: {type: integer, description: "How many topics `produced` adds up: those the group reads whose production is known."}
             days: {type: integer, description: "The days of reading the usual speed rests on."}
-        trend: {type: string, enum: [rising, stable, falling], description: "The slope of the lag, read in the same formula (no second measure): `falling` when it reads more than 105 % of what is produced (`eta`), `stable` within 5 % (`keeping_pace`; also stopped with no production), `rising` under 95 % (`never`; also stopped with a production that is measured and not nil). Left out when the group is up to date or a speed is not measured (stopped with a production not measured). Of a group, the base is that of the figure; of a node, a link or a family, the one that rises."}
-        net_pct: {type: number, description: "The net speed of the lag as a share of what is produced into the base topic, in %, one decimal: (production - reading) over production. Positive: the lag rises (+28: it grows by 28 % of the production); negative: it falls (-30: it reads 130 % of the production). Left out when nothing is produced."}
+        trend: {type: string, enum: [rising, stable, falling], description: "The slope of the lag, read in the same formula (no second measure): `falling` when it reads more than 105 % of what is produced (`eta`), `stable` within 5 % (`keeping_pace`; also stopped with no production), `rising` under 95 % (`never`; also stopped with a production that is measured and not nil). Left out when the group is up to date or a speed is not measured (stopped with a production not measured). Of a group, the base is that of the figure; of a node, a link or a family, the one that rises. For a group, the slope of the sum of its topics (`read` against `produced`), so the state `never` can come with `falling` when another topic gains more than the one that rises (the group is then still to deal with); within 5 % a lag that the collector sees grow, with more produced than read, is `rising` (and its state `never`)."}
+        net_pct: {type: number, description: "The net speed of the lag as a share of what is produced into what the group reads (the base topic for a node, a link or a pair), in %, one decimal: (production - reading) over production. Positive: the lag rises (+28: it grows by 28 % of the production); negative: it falls (-30: it reads 130 % of the production). Left out when nothing is produced."}
         net_rate: {type: number, description: "The same in msg/s, production less reading, one decimal; the same sign. Given when `net_pct` is, and when nothing is produced (then negative: what it reads)."}
         since: {type: integer, format: int64, description: "When the rise began, Unix ms: that of the base pair of a group, the oldest of the pairs that rise for a node, a link or a family. With `trend` `rising` only, left out when it is not known."}
     LagContext:
@@ -1331,7 +1730,8 @@ components:
         open: {type: boolean, description: "The age of the oldest message not read has no known end (a partition whose delay is open): `ms` is a most."}
         lost: {type: boolean, description: "The position stands before the start of the log: the retention deleted messages the group had not read."}
         reason: {type: string, enum: [compacted, age_unknown, no_retention], description: "Without a figure: a topic cleaned by compaction, an age not known yet (`topic` is the one whose age is not known: the bound is unknown, however near the others are), a topic that keeps its messages for ever."}
-        bytes_too: {type: boolean, description: "The topic also has a retention in bytes (`retention.bytes` above 0), which can delete before the one by time: `ms` is by time alone."}
+        bytes_too: {type: boolean, description: "The topic also has a retention in bytes (`retention.bytes` above 0), which can delete before the one by time: on the list `ms` is by time alone, so a most."}
+        basis: {type: string, enum: [time, size], description: "What decides `ms`: `time` (retention by time less the age of the oldest message not read) or `size` (the purge by retention.bytes, projected from the last 24 h of the corridor, nearer than the one by time; only on the page of a group, which reads the projection, kept five minutes; `topic` is then that of the nearest catch and `retention_ms` is left out). Left out without `ms`."}
     GroupUsual:
       type: object
       description: What a group usually does at this hour, live only.
@@ -1354,10 +1754,13 @@ components:
         rebalances:
           type: object
           description: |
-            How a group rebalanced over the last hour, live only; left out when it is not known (a view at a date, a group the collection does not follow). The problem `group_rebalancing` stands when `count` is at least 5, or `longest_ms` is over 5 minutes; for the source `epoch` (a group of the consumer protocol, KIP-848), when `count` is at least 10, or `longest_ms` is over 5 minutes.
-          required: [count, longest_ms, source]
+            How a group rebalanced over the last hour; at a date in the past it is read from the journal and given only for a group that rebalanced in that hour; left out when it is not known (a group the collection does not follow, a past hour without a rebalance). The problem `group_rebalancing` stands when `restarts` is at least 5, or `longest_ms` is over 5 minutes, in both protocols.
+          required: [count, restarts, longest_ms, source]
           properties:
+            restarts: {type: integer, description: "Restarts of a member in the last hour, the number `threshold` is read on and the same in both protocols. When the stream names the members, the members that left (a start from an empty group counts 1); otherwise (captures, journal, epoch) half of `count`, rounded down, as a restart is two rebalances or two rises of the epoch. A minimum when `at_least`."}
             count: {type: integer, description: "Rebalances of the last hour. For the source `epoch` it is a number of changes of assignment, not of rebalances: the gap of the group epoch over the hour, the sum of its rises from one reading to the next (the first reading ever and an epoch that falls, a group made again, count 0), and one restart of a member makes 2."}
+            at_least: {type: boolean, description: "`count` is a minimum: the list of the rebalances the stream keeps was cut at its 200 within the hour, or part of the hour was not seen and the journal could not tell it whole (Koncierge started or lost the stream within the hour, a date in the past), or the source is `captures`, which miss the rebalances between two captures. After a start or a loss of the stream, the rebalances before that moment are counted from the journal (the same `counted` rule). Left out when `count` is whole."}
+            threshold: {type: integer, description: "The `restarts` from which the problem `group_rebalancing` stands (5 whatever the source); the same number the server judges with. Left out when the group is not judged."}
             longest_ms: {type: integer, format: int64, description: "The longest, ms, a lower bound that counts a stay in PreparingRebalance still going on; 0 when none was seen lasting (the captures see a rebalance only if it lasts through one). For the source `epoch`, the stay in progress in Assigning or Reconciling."}
             last: {type: integer, format: int64, description: "The date of the latest, ms (for the source `epoch`, of the reading that saw the epoch rise last); left out when there is none."}
             top_member: {type: string, description: "The member that came or went the most often: the instance id of a static member, the member id otherwise (a dynamic member that restarts changes it). `stream` only; left out when it named none."}
@@ -1365,22 +1768,22 @@ components:
             over: {type: boolean, description: "The group is in the problem group_rebalancing; left out otherwise."}
             source:
               type: string
-              enum: [stream, captures, epoch]
-              description: "`stream` reads each rebalance of `__consumer_offsets`, exactly (at most the last 20 of the hour); `captures` only the passages in PreparingRebalance that a capture saw, so a short rebalance between two captures is missed; `epoch` the epoch of a group of the consumer protocol (KIP-848), which the stream does not tell, so `top_member` is never given."
+              enum: [stream, captures, epoch, journal]
+              description: "`journal` the rebalances the journal counts, for a date in the past (nothing is held in memory for it), `top_member` never given; `stream` reads each rebalance of `__consumer_offsets`, exactly (at most the last 200 of the hour, see `at_least`); `captures` only the passages in PreparingRebalance that a capture saw, so a short rebalance between two captures is missed; `epoch` the epoch of a group of the consumer protocol (KIP-848), which the stream does not tell, so `top_member` is never given."
     Verdict:
       type: object
       required: [name, proofs]
       description: |
-        The one word that says what is wrong with a group, or not, with what decided it. A group has one, the worst that applies, in this order: `retention` (the retention has caught its reading, or is about to: the group is in `retention_risk`), `stuck` (members present and partitions they hold that lag and do not move: `group_stuck`), `stopped` (nobody reads and messages wait: `stopped_with_lag`, or a manual group judged inactive), `hot_partition` (one partition holds more than half of the lag of a group of at least 3 partitions), `slow` (it reads and its lag grows: `growing_lag`), `healthy` (up to date, or catching up), `idle` (no member, nothing to read), `unknown` (what the members and the commits say does not tell: a judgement not made yet, positions not read, a manual group seen on the captures alone). A share group (it has no commit and no position per member, only the lag the broker counts) is `healthy` (members, and no lag or a lag that does not grow), `stopped` (no member, messages wait: `stopped_with_lag`, and its topics are not without a reader), `slow` (its lag grows with members connected: proof `lag_not_falling`), `idle` (no member, nothing waits) or `unknown` (its lag was not read, with the cause in the proof `lag_unreadable`, or it is not known at all (not sampled yet, no series at the date of the view: `positions_unknown`)); it is never `stuck`, `hot_partition` nor `retention`. A group past the end of the log (`beyond_end`) is never `healthy`: it has the verdict that applies otherwise, or `unknown`. The proofs of the verdict come first, then those of the lesser verdicts that also apply. In a view at a date the commits are not kept: nothing says a group is `stuck` or `hot_partition` there.
+        The one word that says what is wrong with a group, or not, with what decided it. A group has one, the worst that applies, in this order: `retention` (the retention has caught its reading, or is about to: the group is in `retention_risk`), `stuck` (members present and partitions they hold that lag and do not move: `group_stuck`), `stopped` (nobody reads and messages wait: `stopped_with_lag`, or a manual group judged inactive), `hot_partition` (one partition holds more than half of the lag of a group of at least 3 partitions), `slow` (it reads, and its lag grows, `growing_lag`, or the oldest message it has not read has waited a minute or more while the lag holds or shrinks, proof `oldest_unread`), `unsettled` (it would be `healthy`, but it rebalances too often or too long, proof `rebalancing_often`, or a member has not converged for a minute or more, proof `member_lagging`; a group that is late keeps its verdict of lag), `healthy` (up to date, or no unread message known to have waited a minute), `idle` (no member, nothing to read), `unknown` (what the members and the commits say does not tell: a judgement not made yet, positions not read, a manual group seen on the captures alone). A share group (it has no commit and no position per member, only the lag the broker counts and the estimated age of its oldest message) is `retention` (the retention has caught it or is about to, members or none), `healthy` (members, and no lag, or a lag that does not grow and no message known to have waited a minute), `stopped` (no member, messages wait: `stopped_with_lag`, and its topics are not without a reader), `slow` (with members connected, its lag grows, proof `lag_not_falling`, or its oldest message has waited a minute or more, proof `oldest_unread`), `idle` (no member, nothing waits) or `unknown` (its lag was not read, with the cause in the proof `lag_unreadable`, or it is not known at all (not sampled yet, no series at the date of the view: `positions_unknown`)); it is never `stuck` nor `hot_partition`. A group past the end of the log (`beyond_end`) is never `healthy`: it has the verdict that applies otherwise, or `unknown`. The proofs of the verdict come first, then those of the lesser verdicts that also apply. In a view at a date the commits are not kept: nothing says a group is `stuck` or `hot_partition` there.
       properties:
-        name: {type: string, enum: [retention, stuck, stopped, hot_partition, slow, healthy, idle, unknown]}
+        name: {type: string, enum: [retention, stuck, stopped, hot_partition, slow, unsettled, healthy, idle, unknown]}
         proofs:
           type: array
           items:
             type: object
             required: [code, text]
             description: |
-              What decided it: a `code` and its `values`, for the interface to write the sentence in its language, and a `text` in English. Codes and values (dates in ms since the epoch, delays in ms, speeds in msg/s): `retention_lost` (topics, topic, lag), `retention_close` (topics, topic, age_ms, retention_ms, remaining_ms, lag), `retention_deadline` (topic, partition, at, remaining_ms: on the page of a group, instead of `retention_close`, when the retention corridor projects a catch), `retention_near` (topics, topic, age_ms, retention_ms, lag: on the page of a group that reads, instead of `retention_close`, when the corridor projects none), `frozen_partitions` (stalled, of, unit `partitions` or `topics`, since, lag), `members_present` (members), `no_member` (lag, last_advance), `manual_inactive` (lag, last_advance, source), `hot_partition` (topic, partition, lag, total, share in percent, partitions, and, when a member holds the partition, member, client_id, host and rack), `lag_growing` (topic, topics, lag, since, read and produced when known), `up_to_date`, `catching_up` (lag, eta_ms when it can be told), `keeping_pace` (lag, topic, read, produced: it reads within 5 % of what is produced, its lag is stable), `no_position`, `no_member_no_lag`, `position_unread` (members are connected and the group has committed no position on a topic that is written to), `not_judged` (lag), `no_advance_seen` (lag, members), `indiscernible` (lag, last_advance, source), `not_described` (lag), `positions_unknown`, `beyond_end` (partitions), `rebalancing` (lag, state), and for a share group `lag_unreadable` (cause, in the words of the broker) and `lag_not_falling` (lag, members).
+              What decided it: a `code` and its `values`, for the interface to write the sentence in its language, and a `text` in English. Codes and values (dates in ms since the epoch, delays in ms, speeds in msg/s): `retention_lost` (topics, topic, lag), `retention_close` (topics, topic, age_ms, retention_ms, remaining_ms, lag), `retention_deadline` (topic, partition, at, remaining_ms: on the page of a group, instead of `retention_close`, when the retention corridor projects a catch), `retention_near` (topics, topic, age_ms, retention_ms, lag: on the page of a group that reads, instead of `retention_close`, when the corridor projects none), `frozen_partitions` (stalled, of, unit `partitions` or `topics`, since, lag), `members_present` (members), `no_member` (lag, last_advance), `manual_inactive` (lag, last_advance, source), `hot_partition` (topic, partition, lag, total, share in percent, partitions, and, when a member holds the partition, member, client_id, host and rack), `lag_growing` (topic, topics, lag, since, read and produced when known), `oldest_unread` (topic of the oldest unread message, topics as the number that reach a minute, lag, age_ms, open only when true and the age is a minimum, then when known eta_ms if the lag shrinks, steady only when true and the lag is stable, read and produced), `up_to_date`, `catching_up` (lag, eta_ms when it can be told), `keeping_pace` (lag, topic, read, produced: it reads within 5 % of what is produced, its lag is stable), `no_position`, `no_member_no_lag`, `position_unread` (members are connected and the group has committed no position on a topic that is written to), `not_judged` (lag), `no_advance_seen` (lag, members), `indiscernible` (lag, last_advance, source), `not_described` (lag), `positions_unknown`, `beyond_end` (partitions), `rebalancing` (lag, state), `rebalancing_often` (count, longest_ms), `member_lagging` (members, since, unread as the number of partitions that no member holds), and for a share group `lag_unreadable` (cause, in the words of the broker) and `lag_not_falling` (lag, members), beside the `retention_*` and `oldest_unread` above.
             properties:
               code: {type: string}
               values: {type: object, additionalProperties: true}

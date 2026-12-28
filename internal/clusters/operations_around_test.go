@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -99,11 +100,11 @@ func TestOperationAroundJobOfAnotherCluster(t *testing.T) {
 	}
 }
 
-// With 51 jobs in the period, the list holds 50 and says that older ones may be missing.
+// With one job more than are read in the period, the list holds those read and says that older ones may be missing.
 func TestOperationListJobsMore(t *testing.T) {
 	r := rigWith(t, openCluster)
 	r.ready()
-	for i := 0; i < jobsListed+1; i++ {
+	for i := 0; i < store.NearJobsMost+1; i++ {
 		id, err := r.server.Store().CreateMoveJob(context.Background(), store.MoveJob{Cluster: "demo", Created: int64(10_000 + i)}, nil)
 		if err == nil {
 			err = r.server.Store().SetMoveState(context.Background(), id, store.MoveDone, "")
@@ -116,16 +117,56 @@ func TestOperationListJobsMore(t *testing.T) {
 		Jobs     []store.MoveJob `json:"jobs"`
 		JobsMore bool            `json:"jobs_more"`
 	}
-	if st := r.get("/api/v1/clusters/demo/operations?outside=0&from=1", &m); st != 200 || len(m.Jobs) != jobsListed || !m.JobsMore {
-		t.Fatalf("51 jobs: %d, %d listed, more %v", st, len(m.Jobs), m.JobsMore)
+	if st := r.get("/api/v1/clusters/demo/operations?outside=0&from=1", &m); st != 200 || len(m.Jobs) != store.NearJobsMost || !m.JobsMore {
+		t.Fatalf("one job too many: %d, %d listed, more %v", st, len(m.Jobs), m.JobsMore)
 	}
-	// a window older than the 50 last jobs: no band, but the notice
+	// a period before every job: nothing listed, nothing missing
 	var old struct {
 		Jobs     []store.MoveJob `json:"jobs"`
 		JobsMore bool            `json:"jobs_more"`
 	}
-	if st := r.get("/api/v1/clusters/demo/operations?outside=0&from=1&to=5000", &old); st != 200 || len(old.Jobs) != 0 || !old.JobsMore {
-		t.Fatalf("window older than the 50 last: %d, %d listed, more %v", st, len(old.Jobs), old.JobsMore)
+	if st := r.get("/api/v1/clusters/demo/operations?outside=0&from=1&to=5000", &old); st != 200 || old.Jobs == nil || len(old.Jobs) != 0 || old.JobsMore {
+		t.Fatalf("empty period: %d, %d listed, more %v", st, len(old.Jobs), old.JobsMore)
+	}
+}
+
+// The jobs listed are those alive in the period, with their counts, whatever their number since; to absent is no end.
+func TestOperationListJobsOfThePeriod(t *testing.T) {
+	r := rigWith(t, openCluster)
+	r.ready()
+	ctx, st := context.Background(), r.server.Store()
+	now := r.clk.Now().UnixMilli()
+	item := []store.MoveItem{{Topic: "t", Partition: 0, Before: []int32{1}, After: []int32{2}}}
+	ended, err := st.CreateMoveJob(ctx, store.MoveJob{Cluster: "demo"}, item)
+	if err == nil {
+		err = st.SetMoveState(ctx, ended, store.MoveDone, "")
+	}
+	r.clk.Advance(time.Hour)
+	running, err2 := st.CreateMoveJob(ctx, store.MoveJob{Cluster: "demo"}, item)
+	if err != nil || err2 != nil {
+		t.Fatal(err, err2)
+	}
+	list := func(query string) (ids []int64, counts int) {
+		var m struct {
+			Jobs []store.MoveJob `json:"jobs"`
+		}
+		if code := r.get("/api/v1/clusters/demo/operations?outside=0&"+query, &m); code != 200 {
+			t.Fatal(code)
+		}
+		for _, j := range m.Jobs {
+			ids, counts = append(ids, j.ID), counts+j.Counts[store.ItemPending]
+		}
+		return ids, counts
+	}
+	at := strconv.FormatInt
+	if ids, n := list("from=" + at(now-1000, 10)); !slices.Equal(ids, []int64{running, ended}) || n != 2 {
+		t.Fatalf("no end: %v %d", ids, n)
+	}
+	if ids, _ := list("from=" + at(now+60_000, 10)); !slices.Equal(ids, []int64{running}) {
+		t.Fatalf("after the first ended: %v", ids)
+	}
+	if ids, _ := list("from=1&to=" + at(now+60_000, 10)); !slices.Equal(ids, []int64{ended}) {
+		t.Fatalf("before the second: %v", ids)
 	}
 }
 
@@ -133,7 +174,7 @@ func TestOperationListJobsMore(t *testing.T) {
 func TestOperationListOutsideMissing(t *testing.T) {
 	ctx := context.Background()
 	hist := &fakeHistory{err: errors.New("unreadable")}
-	bars, missing, err := outsideBarsRead(ctx, []ChangeSource{{ID: "demo", History: hist}}, nil, func(string) time.Duration { return time.Minute }, 0, 0)
+	bars, _, missing, err := outsideBarsRead(ctx, []ChangeSource{{ID: "demo", History: hist}}, nil, func(string) time.Duration { return time.Minute }, 0, 0)
 	if err != nil || !missing || len(bars) != 0 {
 		t.Fatalf("unreadable: bars %v, missing %v, err %v", bars, missing, err)
 	}

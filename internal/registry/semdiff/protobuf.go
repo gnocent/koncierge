@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,11 +24,22 @@ import (
 type protoField struct {
 	name string
 	typ  string
+	kind string
+	of   string // the enumeration it holds, if any
+	def  string // as JSON text (proto2)
+	msg  string // the message it holds, if any
+	// what the wire or the generated code depends on beside the type
+	required bool
+	oneof    string
 }
 
 type protoFile struct {
+	order    []string                      // message paths, as declared
 	messages map[string]map[int]protoField // message path -> number -> field
 	enums    map[string][]string           // enum path -> value names
+	numbers  map[string]map[string]int     // enum path -> value name -> number
+	// imported marks the messages of another file that a field reaches: compared, never listed nor counted
+	imported map[string]bool
 }
 
 const protoMain = "schema.proto"
@@ -89,17 +102,63 @@ func flattenProto(text string, refs Refs) (*protoFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	pf := &protoFile{messages: map[string]map[int]protoField{}, enums: map[string][]string{}}
-	var walkMsgs func(msgs protoreflect.MessageDescriptors)
-	var walkEnums func(enums protoreflect.EnumDescriptors)
-	walkEnums = func(enums protoreflect.EnumDescriptors) {
-		for i := 0; i < enums.Len(); i++ {
-			e := enums.Get(i)
-			var names []string
-			for j := 0; j < e.Values().Len(); j++ {
-				names = append(names, string(e.Values().Get(j).Name()))
+	pf := &protoFile{messages: map[string]map[int]protoField{}, enums: map[string][]string{}, numbers: map[string]map[string]int{}, imported: map[string]bool{}}
+	addEnum := func(e protoreflect.EnumDescriptor) {
+		name := relative(file, e.FullName())
+		if _, ok := pf.enums[name]; ok {
+			return
+		}
+		var names []string
+		numbers := map[string]int{}
+		for j := 0; j < e.Values().Len(); j++ {
+			v := e.Values().Get(j)
+			names = append(names, string(v.Name()))
+			numbers[string(v.Name())] = int(v.Number())
+		}
+		pf.enums[name], pf.numbers[name] = names, numbers
+	}
+	var addMsg func(m protoreflect.MessageDescriptor)
+	addMsg = func(m protoreflect.MessageDescriptor) {
+		fields := map[int]protoField{}
+		pf.messages[relative(file, m.FullName())] = fields
+		for j := 0; j < m.Fields().Len(); j++ {
+			fd := m.Fields().Get(j)
+			f := protoField{name: string(fd.Name()), typ: typeName(file, fd), kind: kindOfProto(fd), required: fd.Cardinality() == protoreflect.Required}
+			if o := fd.ContainingOneof(); o != nil && !o.IsSynthetic() {
+				f.oneof = string(o.Name())
 			}
-			pf.enums[relative(file, e.FullName())] = names
+			held := fd
+			if fd.IsMap() {
+				held = fd.MapValue()
+			}
+			switch held.Kind() {
+			case protoreflect.EnumKind:
+				f.of = relative(file, held.Enum().FullName())
+				if held.Enum().ParentFile().Path() != protoMain {
+					addEnum(held.Enum())
+				}
+			case protoreflect.MessageKind, protoreflect.GroupKind:
+				sub := held.Message()
+				f.msg = relative(file, sub.FullName())
+				if _, ok := pf.messages[f.msg]; !ok && sub.ParentFile().Path() != protoMain {
+					pf.imported[f.msg] = true
+					addMsg(sub)
+				}
+			}
+			if fd.HasDefault() {
+				if e := fd.DefaultEnumValue(); e != nil {
+					f.def = jsonText(string(e.Name()))
+				} else {
+					f.def = jsonText(fd.Default().Interface())
+				}
+			}
+			fields[int(fd.Number())] = f
+		}
+	}
+	var walkMsgs func(msgs protoreflect.MessageDescriptors)
+	walkEnums := func(enums protoreflect.EnumDescriptors) {
+		for i := 0; i < enums.Len(); i++ {
+			addEnum(enums.Get(i))
 		}
 	}
 	walkMsgs = func(msgs protoreflect.MessageDescriptors) {
@@ -108,12 +167,8 @@ func flattenProto(text string, refs Refs) (*protoFile, error) {
 			if m.IsMapEntry() {
 				continue
 			}
-			fields := map[int]protoField{}
-			for j := 0; j < m.Fields().Len(); j++ {
-				fd := m.Fields().Get(j)
-				fields[int(fd.Number())] = protoField{name: string(fd.Name()), typ: typeName(file, fd)}
-			}
-			pf.messages[relative(file, m.FullName())] = fields
+			pf.order = append(pf.order, relative(file, m.FullName()))
+			addMsg(m)
 			walkMsgs(m.Messages())
 			walkEnums(m.Enums())
 		}
@@ -123,12 +178,79 @@ func flattenProto(text string, refs Refs) (*protoFile, error) {
 	return pf, nil
 }
 
-func (p *protoFile) count() int {
-	n := 0
-	for _, f := range p.messages {
-		n += len(f)
+func kindOfProto(fd protoreflect.FieldDescriptor) string {
+	switch {
+	case fd.IsMap():
+		return "map"
+	case fd.IsList():
+		return "array"
+	case fd.Kind() == protoreflect.MessageKind || fd.Kind() == protoreflect.GroupKind:
+		return "record"
 	}
-	return n
+	return fd.Kind().String()
+}
+
+// fields lists the fields by message, as declared, then by number.
+func (p *protoFile) fields() []Field {
+	out := []Field{}
+	for _, msg := range p.order {
+		for _, num := range slices.Sorted(maps.Keys(p.messages[msg])) {
+			f := p.messages[msg][num]
+			out = append(out, Field{Path: msg + "." + f.name, Type: f.typ, Kind: f.kind, Default: f.def})
+		}
+	}
+	return out
+}
+
+// onFields says the change of an enumeration, or of an imported message, on the lines that hold it: neither has a line
+// of its own.
+func (p *protoFile) onFields(changes []Change) []Change {
+	// at are the paths under which the fields of each message are read
+	at := map[string][]string{}
+	var reach func(msg, path string, seen map[string]bool)
+	reach = func(msg, path string, seen map[string]bool) {
+		if !p.imported[msg] || seen[msg] {
+			return
+		}
+		seen[msg] = true
+		at[msg] = append(at[msg], path)
+		for _, num := range slices.Sorted(maps.Keys(p.messages[msg])) {
+			f := p.messages[msg][num]
+			reach(f.msg, path+"."+f.name, seen)
+		}
+	}
+	for _, msg := range p.order {
+		at[msg] = []string{msg}
+		for _, num := range slices.Sorted(maps.Keys(p.messages[msg])) {
+			f := p.messages[msg][num]
+			reach(f.msg, msg+"."+f.name, map[string]bool{})
+		}
+	}
+	var out []Change
+	put := func(c Change, path string) {
+		c.Path = path
+		out = append(out, c)
+	}
+	for _, c := range changes {
+		if _, ok := p.enums[c.Path]; ok {
+			for _, msg := range slices.Sorted(maps.Keys(at)) {
+				for _, f := range p.messages[msg] {
+					for _, path := range at[msg] {
+						if f.of == c.Path {
+							put(c, path+"."+f.name)
+						}
+					}
+				}
+			}
+		} else if msg := parentPath(c.Path); p.imported[msg] {
+			for _, path := range at[msg] {
+				put(c, path+strings.TrimPrefix(c.Path, msg))
+			}
+		} else {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func diffProtobuf(older, newer string, oldRefs, newRefs Refs) (*Result, error) {
@@ -142,10 +264,25 @@ func diffProtobuf(older, newer string, oldRefs, newRefs Refs) (*Result, error) {
 	}
 	var changes []Change
 	for msg, of := range o.messages {
-		nf := n.messages[msg] // a message that is gone: every field is removed
+		nf, has := n.messages[msg] // a message that is gone: every field is removed
+		if !has && o.imported[msg] {
+			continue // no longer reached: the field that held it says so
+		}
 		for num, f := range of {
 			path := msg + "." + f.name
 			g, ok := nf[num]
+			if ok {
+				at := msg + "." + g.name
+				switch {
+				case g.required && !f.required:
+					changes = append(changes, Change{Path: at, Kind: RequiredAdded})
+				case !g.required && f.required:
+					changes = append(changes, Change{Path: at, Kind: RequiredLifted})
+				}
+				if g.oneof != f.oneof {
+					changes = append(changes, Change{Path: at, Kind: ConstraintsChanged, New: "oneof"})
+				}
+			}
 			switch {
 			case !ok:
 				changes = append(changes, Change{Path: path, Kind: FieldRemoved, Old: f.typ})
@@ -159,7 +296,10 @@ func diffProtobuf(older, newer string, oldRefs, newRefs Refs) (*Result, error) {
 		}
 	}
 	for msg, nf := range n.messages {
-		of := o.messages[msg]
+		of, had := o.messages[msg]
+		if !had && n.imported[msg] {
+			continue
+		}
 		for num, g := range nf {
 			if _, ok := of[num]; !ok {
 				changes = append(changes, Change{Path: msg + "." + g.name, Kind: FieldAdded, New: g.typ})
@@ -177,6 +317,15 @@ func diffProtobuf(older, newer string, oldRefs, newRefs Refs) (*Result, error) {
 		if gone := minus(ov, nv); len(gone) > 0 {
 			changes = append(changes, Change{Path: name, Kind: SymbolsRemoved, Old: strings.Join(gone, ", ")})
 		}
+		var moved []string
+		for _, v := range ov {
+			if num, kept := n.numbers[name][v]; kept && num != o.numbers[name][v] {
+				moved = append(moved, fmt.Sprintf("%s = %d -> %d", v, o.numbers[name][v], num))
+			}
+		}
+		if len(moved) > 0 {
+			changes = append(changes, Change{Path: name, Kind: ConstraintsChanged, New: "number " + strings.Join(moved, ", ")})
+		}
 	}
 	sort.SliceStable(changes, func(i, j int) bool {
 		if changes[i].Path != changes[j].Path {
@@ -187,5 +336,11 @@ func diffProtobuf(older, newer string, oldRefs, newRefs Refs) (*Result, error) {
 	if changes == nil {
 		changes = []Change{}
 	}
-	return &Result{Format: "PROTOBUF", Changes: changes, FieldsOld: o.count(), FieldsNew: n.count(), Summary: summarize(changes, n.count())}, nil
+	r := &Result{Format: "PROTOBUF", Changes: changes}
+	r.Fields, r.General = Sequence(o.fields(), n.fields(), n.onFields(changes), nil)
+	r.count()
+	if slices.ContainsFunc(changes, func(c Change) bool { return c.Kind == ConstraintsChanged }) {
+		r.General = append(r.General, "read:"+WhyConstraints)
+	}
+	return r, nil
 }

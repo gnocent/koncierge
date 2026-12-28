@@ -1,6 +1,10 @@
 package selfwatch
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 const now = int64(1_000_000_000)
 
@@ -241,5 +245,31 @@ func TestTheAgentsAreListedOneByOne(t *testing.T) {
 	}))
 	if len(c.Agents) != 2 || c.Agents[1].Name != "2" || c.Agents[1].State != AgentSilent {
 		t.Errorf("%+v", c)
+	}
+}
+
+func TestCellsCarryTheirLimits(t *testing.T) {
+	h := Evaluate(now, ClusterInput{ID: "a", Sources: []SourceInput{
+		src(SrcMetadata, func(s *SourceInput) { s.EveryMs, s.PacedMs = 60_000, 120_000 }),
+		src(SrcRegistry, func(s *SourceInput) { s.EveryMs = 0 })}})
+	if c := h.Cells[0]; c.WarnAfterMs != 360_000 || c.BadAfterMs != 1_200_000 {
+		t.Errorf("%+v", c)
+	}
+	if b, _ := json.Marshal(h.Cells[1]); strings.Contains(string(b), "after_ms") {
+		t.Errorf("a source without rhythm has no limit: %s", b)
+	}
+}
+
+// The volume filling up is told before a source in orange, after anything in red.
+func TestJudgePutsTheVolumeBeforeASourceInOrange(t *testing.T) {
+	late := Evaluate(now, ClusterInput{ID: "b", Name: "B", Sources: []SourceInput{
+		src(SrcAgents, func(s *SourceInput) { s.OKAtMs, s.AtMs = now-900_000, now-900_000 })}})
+	if v := Judge([]ClusterHealth{late}, LevelWarn); v.Level != LevelWarn || v.Code != "resources" {
+		t.Errorf("%+v", v)
+	}
+	lost := Evaluate(now, ClusterInput{ID: "c", Name: "C", Sources: []SourceInput{
+		src(SrcOffsets, func(s *SourceInput) { s.OKAtMs, s.AtMs = now-900_000, now-900_000 })}})
+	if v := Judge([]ClusterHealth{lost}, LevelWarn); v.Level != LevelBad || v.Cluster != "c" {
+		t.Errorf("%+v", v)
 	}
 }

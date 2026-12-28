@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -71,6 +72,29 @@ func TestHistoryDepositsACurve(t *testing.T) {
 	// Outside the panel (MCP, comments on the alerts) nothing is deposited and the answer holds no id.
 	if out := b.run("history", `{"measure":"group_lag","object":"clickstream-agg","from":"-35m"}`); out["chart_id"] != nil {
 		t.Errorf("chart_id without a receiver: %v", out["chart_id"])
+	}
+}
+
+// The commits of a group are a count per 30 s, the mean of each 5 minutes: the group billing commits to the 6 partitions of
+// orders every 5 s, 36 commits in 30 s.
+func TestHistoryOfTheCommits(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n    collect: {consumer_offsets: true}\n")
+	ctx := context.Background()
+	for range 24 { // 12 minutes of slices of 30 s
+		for _, c := range b.reg.List() {
+			c.Collector().CollectTopology(ctx)
+			c.Collector().CollectOffsets(ctx)
+			c.Collector().CollectCommits(ctx)
+		}
+		b.clk.Advance(30 * time.Second)
+	}
+	ans, bin, err := b.runCharts(operator, "history", `{"measure":"group_commits","object":"billing","from":"-30m"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, _ := ans["last"].(map[string]any)
+	if ans["unit"] != "commits per 30 s" || last["value"] != 36.0 || len(bin.all()) != 1 || bin.all()[0].Unit != "commits/30 s" {
+		t.Errorf("the commits of billing: %v %+v", ans, bin.all())
 	}
 }
 

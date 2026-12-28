@@ -1,6 +1,10 @@
 package diag
 
-import "slices"
+import (
+	"slices"
+
+	"koncierge/internal/source"
+)
 
 // KindLeadersNotPreferred is the problem of the partitions that a broker leads that is not their preferred replica (the
 // first of their replicas) while the preferred one is alive and in the ISR: low, and the leaders could be elected back.
@@ -13,22 +17,47 @@ const KindLeadersNotPreferred = "leaders_not_preferred"
 // that is in its ISR. The objects are the brokers that should lead and do not, with the partitions they lack; Counts
 // gives all the partitions, and the share of the cluster is these over its partitions (the counters of the cluster).
 func PreferredIssue(in Input) (Issue, bool) {
+	is, _, ok := preferredAway(in, nil)
+	return is, ok
+}
+
+// PreferredIssueOf is PreferredIssue for the partitions (source.PartitionKey) that keep says count: the brokers and the items
+// are those of these partitions only.
+func PreferredIssueOf(in Input, keep func(key string) bool) (Issue, bool) {
+	is, _, ok := preferredAway(in, keep)
+	return is, ok
+}
+
+// PreferredAway names the partitions (source.PartitionKey) whose leader is not their preferred replica, which PreferredIssue counts.
+func PreferredAway(in Input) []string {
+	_, keys, _ := preferredAway(in, nil)
+	return keys
+}
+
+func preferredAway(in Input, keep func(key string) bool) (Issue, []string, bool) {
 	if in.Topology == nil {
-		return Issue{}, false
+		return Issue{}, nil, false
 	}
+	var keys []string
 	lacking := map[string]int{}
 	var brokers []int32
 	n := 0
 	for i := range in.Topology.Topics {
 		for _, p := range in.Topology.Topics[i].Partitions {
-			if len(p.Replicas) < 2 || p.Leader < 0 || len(p.Adding) > 0 || len(p.Removing) > 0 {
+			if p.Away() != source.AwayFixable {
 				continue
 			}
+			// A preferred replica that the cluster no longer lists cannot take the lead, whatever a stale ISR says.
 			want := p.Replicas[0]
-			if p.Leader == want || !slices.Contains(p.ISR, want) || in.Topology.Broker(want) == nil {
+			if in.Topology.Broker(want) == nil {
+				continue
+			}
+			key := source.PartitionKey(in.Topology.Topics[i].Name, p.ID)
+			if keep != nil && !keep(key) {
 				continue
 			}
 			n++
+			keys = append(keys, key)
 			lacking[strconvID(want)]++
 			if !slices.Contains(brokers, want) {
 				brokers = append(brokers, want)
@@ -36,9 +65,9 @@ func PreferredIssue(in Input) (Issue, bool) {
 		}
 	}
 	if n == 0 {
-		return Issue{}, false
+		return Issue{}, nil, false
 	}
 	slices.Sort(brokers)
 	items, total := topItems(lacking)
-	return Issue{ID: KindLeadersNotPreferred, Kind: KindLeadersNotPreferred, Severity: Info, Focus: Focus{Brokers: brokers}, Counts: Counts{Partitions: n}, Items: items, Total: total}, true
+	return Issue{ID: KindLeadersNotPreferred, Kind: KindLeadersNotPreferred, Severity: Info, Focus: Focus{Brokers: brokers}, Counts: Counts{Partitions: n}, Items: items, Total: total}, keys, true
 }

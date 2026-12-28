@@ -11,3 +11,9 @@ retention.spec.ts
 repartition-c3.spec.ts
 operations-v31.spec.ts
 topologie-suite-v32.spec.ts
+# These read the verdict of Koncierge on itself, which counts the day the volume of its data is full: the volume of the tests
+# is in memory (26 GB), and what a server has written after an hour of the whole suite would fill it within the 30 days that
+# colour it (18 days, measured on 28/12).
+koncierge-health.spec.ts
+koncierge-health-wide.spec.ts
+koncierge-server-down.spec.ts

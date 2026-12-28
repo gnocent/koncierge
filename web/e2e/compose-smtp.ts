@@ -16,8 +16,10 @@ export interface ReceivedMail {
 
 export interface MailReceiver {
   port: number;
-  /** The mails taken, in order. */
+  /** The mails a person sent, in order. */
   received: ReceivedMail[];
+  /** Those of the alerts, which leave when their time comes and go through the same relay: never counted with the others. */
+  alerts: ReceivedMail[];
   /** The relay answers this code to RCPT for this address (550 by default); the connection goes on, the data never starts. */
   refuse: (address: string, code?: number) => void;
   /** The line is cut after the final point, with no answer, for the next mails. */
@@ -31,6 +33,9 @@ const bare = (s: string): string => (/<([^>]*)>/.exec(s)?.[1] ?? s.split(':').sl
 
 export async function startMailReceiver(port: number = smtpPort): Promise<MailReceiver> {
   const received: ReceivedMail[] = [];
+  const alerts: ReceivedMail[] = [];
+  // « Subject: [warn] atelier: exposed_broker (legacy-events) »: what an alert writes, and nobody.
+  const ofAlert = (data: string[]) => data.some((d) => /^Subject: \[[a-z]+\] \S+: [a-z]+_[a-z_]+/.test(d));
   const refused = new Map<string, number>();
   let cut = false;
   const sockets = new Set<net.Socket>();
@@ -47,7 +52,7 @@ export async function startMailReceiver(port: number = smtpPort): Promise<MailRe
     const line = (l: string) => {
       if (data) {
         if (l === '.') {
-          received.push({ from, to, data: data.map((d) => `${d}\r\n`).join('') });
+          (ofAlert(data) ? alerts : received).push({ from, to, data: data.map((d) => `${d}\r\n`).join('') });
           data = null;
           if (cut) return sock.destroy();
           return say('250 2.0.0 ok queued');
@@ -108,10 +113,12 @@ export async function startMailReceiver(port: number = smtpPort): Promise<MailRe
   return {
     port,
     received,
+    alerts,
     refuse: (address, code = 550) => void refused.set(address.toLowerCase(), code),
     cutAfterData: (on) => void (cut = on),
     reset: () => {
       received.length = 0;
+      alerts.length = 0;
       refused.clear();
       cut = false;
     },

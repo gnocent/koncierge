@@ -3,37 +3,35 @@
   // of the states being the health's, with the base of the comparison in its tooltip. In a head there is room for a sentence
   // beside it (the usual value, or why there is none); in a list or a node only the pill, and nothing when there is nothing
   // to say (inside the threshold, under the floor, no usual known).
-  import { rateWords } from '../lib/flow';
-  import { bytesPerSecond } from '../lib/volume';
-  import { num } from '../lib/format';
-  import { t, tn } from '../lib/i18n';
+  import { t } from '../lib/i18n';
   import { tip } from '../lib/tip';
   import type { UsualFigure } from '../lib/api';
-  import { deviation, pctSign } from '../lib/usual';
-  import { usualHeadWords } from '../lib/usualWords';
+  import { FAR, deviation } from '../lib/usual';
+  import { usualHeadWords, usualPillWords, usualSpan, usualWords } from '../lib/usualWords';
 
   let { figure, unit, head = false }: { figure: UsualFigure | undefined; unit: 'rate' | 'lag' | 'bytes'; head?: boolean } = $props();
 
-  // Past +900 % a percentage is hard to read: the pill says how many times the usual instead («× 260»), `data-pct` keeping the percentage.
-  const TIMES_FROM = 900;
-  const pctWords = (pct: number) => (pct > TIMES_FROM ? `× ${num(Math.round(1 + pct / 100))}` : `${pctSign(pct)}${num(Math.abs(pct))} %`);
   const dev = $derived(deviation(figure));
-  const words = (n: number) => (unit === 'rate' ? rateWords(n) : unit === 'bytes' ? bytesPerSecond(n) : tn('unit.messages', Math.round(n)));
+  // Past +900 % the pill changes its words (usualPillWords), `data-pct` keeping the percentage.
+  const pill = $derived(dev?.state === 'pct' ? usualPillWords(dev.pct, dev.value, unit) : '');
+  const words = (n: number) => usualWords(n, unit);
   // What the tooltip says: the usual, then what is compared with it, which is the mean of the last hour and not the figure
   // shown beside the pill (the last reading, the window of the flow).
   const base = $derived.by(() => {
-    if (dev?.state === 'pct')
-      return `${t('usual.tip.pct', { pct: pctWords(dev.pct), usual: words(dev.value) })}\n${t('usual.tip.now', { now: words(dev.now) })}`;
-    if (dev?.state === 'zero') return `${t(`usual.tip.zero.${unit}`)}\n${t('usual.tip.now', { now: words(dev.now) })}`;
+    if (dev?.state === 'pct') {
+      const lead = unit === 'lag' && dev.pct > FAR ? 'usual.tip.far.lag' : unit === 'lag' ? 'usual.tip.pct.lag' : 'usual.tip.pct';
+      return `${t(lead, { pct: pill, usual: words(dev.value), span: usualSpan(dev.weekly) })}\n${t('usual.tip.now', { now: words(dev.now) })}`;
+    }
+    if (dev?.state === 'zero') return `${t(`usual.tip.zero.${unit}`, { span: usualSpan(dev.weekly) })}\n${t('usual.tip.now', { now: words(dev.now) })}`;
     return '';
   });
 </script>
 
 {#if dev?.state === 'pct'}
   {#if head}
-    <span class="hd"><span class="dev" data-testid="usual-dev" data-state="pct" data-pct={dev.pct} use:tip={base}>{pctWords(dev.pct)}</span><small data-testid="usual-words">{usualHeadWords(figure, unit)}</small></span>
+    <span class="hd"><span class="dev" data-testid="usual-dev" data-state="pct" data-pct={dev.pct} use:tip={base}>{pill}</span><small data-testid="usual-words">{usualHeadWords(figure, unit)}</small></span>
   {:else}
-    <span class="dev" data-testid="usual-dev" data-state="pct" data-pct={dev.pct} use:tip={base}>{pctWords(dev.pct)}</span>
+    <span class="dev" data-testid="usual-dev" data-state="pct" data-pct={dev.pct} use:tip={base}>{pill}</span>
   {/if}
 {:else if dev?.state === 'zero'}
   {#if head}

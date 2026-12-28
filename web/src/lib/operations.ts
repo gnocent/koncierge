@@ -21,6 +21,8 @@ export function headingOf(op: Operation): string {
 
 /** The line under the title: when, by whom, how it ended. */
 export function lineOf(op: Operation): string {
+  // Called off before it began: it has no span, only the day it was called off and the hours it was planned for.
+  if (op.state === 'ended' && op.ended_by === 'cancelled') return t('operation.line.cancelled', { at: dateTime(op.ended || op.end), start: dateTime(op.start), end: dateTime(op.end), author: op.author });
   const vars = { start: dateTime(op.started || op.start), end: dateTime(op.ended || op.end), author: op.author };
   const base = t(`operation.line.${op.state === 'ended' ? 'ended' : op.state === 'active' ? 'active' : 'programmed'}` as Key, vars);
   if (op.state !== 'ended' || !op.ended_by) return base;
@@ -34,6 +36,15 @@ export const unitStateLabel = (s: UnitState) => t(`operation.unitState.${s}` as 
 export const doneUnits = (op: Operation) => (op.units?.checked ?? 0) + (op.units?.worse ?? 0) + (op.units?.marked ?? 0);
 export const totalUnits = (op: Operation) => Object.values(op.units ?? {}).reduce((n, v) => n + (v ?? 0), 0);
 
+/** The colour of an advice: a unit that can go with a reserve, or units that could not be judged, are neither go nor blocked. */
+export function adviceLevel(a: OperationAdvice): 'ok' | 'warn' | 'bad' {
+  if (a.kind === 'go') return a.candidates?.some((c) => c.quorum_unplaced && a.go?.includes(c.unit)) ? 'warn' : 'ok';
+  if (a.kind === 'blocked') return unjudged(a) ? 'warn' : 'bad';
+  return a.kind === 'done' ? 'ok' : a.kind === 'over' ? 'bad' : 'warn';
+}
+const unjudged = (a: OperationAdvice) => !!a.candidates?.length && a.candidates.every((c) => c.unknown);
+const withReserve = (words: string, reserve: boolean | undefined) => (reserve ? `${words} ${t('operation.advice.reserve')}` : words);
+
 /** The sentence of an advice. `first` : nothing was followed yet, the sentence is « tu peux commencer ». */
 export function adviceText(a: OperationAdvice, first: boolean, units: string): string {
   switch (a.kind) {
@@ -44,7 +55,9 @@ export function adviceText(a: OperationAdvice, first: boolean, units: string): s
     case 'wait_leaders':
       return t('operation.advice.wait_leaders', { units });
     case 'go':
-      return t(first ? 'operation.advice.go.first' : 'operation.advice.go', { units: (a.go ?? []).join(', ') });
+      return withReserve(t(first ? 'operation.advice.go.first' : 'operation.advice.go', { units: (a.go ?? []).join(', ') }), adviceLevel(a) === 'warn');
+    case 'blocked':
+      return t(unjudged(a) ? 'operation.advice.unjudged' : 'operation.advice.blocked');
     default:
       return t(`operation.advice.${a.kind}` as Key);
   }
@@ -76,7 +89,7 @@ export function declaredAdvice(o: FleetOperation): string {
     case 'over':
       return t('operation.strip.over');
     case 'go':
-      return t((o.done ?? 0) === 0 ? 'operation.advice.go.first' : 'operation.advice.go', { units });
+      return withReserve(t((o.done ?? 0) === 0 ? 'operation.advice.go.first' : 'operation.advice.go', { units }), o.advice_reserve);
     default:
       return t(`operation.advice.${o.advice}` as Key);
   }

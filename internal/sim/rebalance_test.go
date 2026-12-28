@@ -166,3 +166,41 @@ func TestTheMembersOfAConsumerGroupCatchUpWithTheEpochAfterARebalance(t *testing
 		}
 	}
 }
+
+// A classic group commits nothing while it rebalances, then catches up; a past date reads the same later.
+func TestAClassicGroupDoesNotCommitWhileItRebalances(t *testing.T) {
+	c, clk, _ := stormCluster(t)
+	const group, topic = "stock-reservations", "stock.reservations"
+	committed := func() int64 {
+		t.Helper()
+		s, err := c.Offsets(t.Context(), []string{topic}, []string{group})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Commits[group][topic][0]
+	}
+	// The member leaves at 2 min and is back 48 s later, each rebalance 48 s long: still from 1m12 to 2m48.
+	clk.Advance(80 * time.Second)
+	held := committed()
+	for _, d := range []time.Duration{20 * time.Second, 30 * time.Second, 30 * time.Second} { // 1m40, 2m10, 2m40
+		clk.Advance(d)
+		if got := committed(); got != held {
+			t.Errorf("committed %d while rebalancing, was %d", got, held)
+		}
+	}
+	clk.Advance(20 * time.Second) // 3m00, before the next rebalance
+	s, err := c.Offsets(t.Context(), []string{topic}, []string{group})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, end := s.Commits[group][topic][0], s.End[topic][0]; got <= held || end-got > 20 {
+		t.Errorf("after the rebalance: committed %d (held %d), end %d", got, held, end)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	g := c.byGroup[group]
+	p := &c.byName[topic].parts[0]
+	if got := g.commitAt(topic, p, g.anchors[topic][0], c.groupRate(g), agentStart.Add(100*time.Second)); got != held {
+		t.Errorf("1m40 read later: %d, want %d", got, held)
+	}
+}

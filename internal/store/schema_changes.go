@@ -305,35 +305,67 @@ func (h *History) SchemaChanges(ctx context.Context, subject string) ([]SchemaCh
 	return h.schemaChanges(ctx, `WHERE subject = ? AND life = (SELECT COALESCE(MAX(life), 0) FROM schema_change WHERE subject = ?) ORDER BY CASE WHEN at_ms = 0 THEN 0 ELSE 1 END, at_ms, id`, subject, subject)
 }
 
-// SchemaLastChange is what the last life of a subject says of its latest change: LastMs its date (0: unknown), Unsigned
+// SchemaLastChange is what the last life of a subject says of its latest change: LastMs its date (0: unknown), Kind what
+// it was, Version the version it touched (0 for a level or a mode), VersionMs the date of its latest registered version (0: unknown, as before the following), Unsigned
 // that it has no author (observed, not a gesture of Koncierge), Versions how many versions were registered from sinceMs
 // on (a version of unknown date is never counted).
 type SchemaLastChange struct {
-	LastMs   int64
-	Unsigned bool
-	Versions int
+	Kind      string
+	Version   int
+	VersionMs int64
+	LastMs    int64
+	Unsigned  bool
+	Versions  int
 }
 
 // SchemaLastChanges gives, for every subject that has a change in its last life, its SchemaLastChange, in one query. The
-// global level and mode (subject "") are not a subject.
+// global level and mode (subject "") are not a subject. The state found when the following started is not a change.
 func (h *History) SchemaLastChanges(ctx context.Context, sinceMs int64) (map[string]SchemaLastChange, error) {
 	out := map[string]SchemaLastChange{}
-	err := queryRows(ctx, h.marks, `SELECT c.subject, c.kind, c.at_ms, c.actor FROM schema_change c
-		WHERE c.subject <> '' AND c.life = (SELECT MAX(life) FROM schema_change WHERE subject = c.subject)
-		ORDER BY c.subject, CASE WHEN c.at_ms = 0 THEN 0 ELSE 1 END, c.at_ms, c.id`, nil, func(r *sql.Rows) error {
+	live := map[string]map[int]int64{} // by subject, when each version that is not deleted was registered
+	err := queryRows(ctx, h.marks, `SELECT c.subject, c.kind, c.version, c.at_ms, c.actor FROM schema_change c
+		WHERE c.subject <> '' AND c.source <> ? AND c.life = (SELECT MAX(life) FROM schema_change WHERE subject = c.subject)
+		ORDER BY c.subject, CASE WHEN c.at_ms = 0 THEN 0 ELSE 1 END, c.at_ms, c.id`, []any{SchemaSourceStart}, func(r *sql.Rows) error {
 		var subject, kind, actor string
+		var version int
 		var at int64
-		if err := r.Scan(&subject, &kind, &at, &actor); err != nil {
+		if err := r.Scan(&subject, &kind, &version, &at, &actor); err != nil {
 			return err
 		}
 		l := out[subject]
-		l.LastMs, l.Unsigned = at, actor == "" // the rows come oldest first: the last one read is the latest change
+		touched := version
+		if kind == l.Kind && at == l.LastMs {
+			touched = max(version, l.Version) // several versions at once: the latest of them
+		}
+		l.Kind, l.Version, l.LastMs, l.Unsigned = kind, touched, at, actor == "" // the rows come oldest first: the last one read is the latest change
+		switch kind {
+		case SchemaRegistered:
+			if live[subject] == nil {
+				live[subject] = map[int]int64{}
+			}
+			live[subject][version] = at
+			l.VersionMs = at // kept for a subject that has no live version left
+		case SchemaSoftDeleted, SchemaHardDeleted:
+			delete(live[subject], version)
+		}
 		if kind == SchemaRegistered && at > 0 && at >= sinceMs {
 			l.Versions++
 		}
 		out[subject] = l
 		return nil
 	})
+	for subject, versions := range live {
+		if len(versions) == 0 {
+			continue
+		}
+		last := 0
+		for v := range versions {
+			last = max(last, v)
+		}
+		l := out[subject]
+		l.VersionMs = versions[last]
+		out[subject] = l
+	}
 	return out, err
 }
 

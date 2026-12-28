@@ -18,9 +18,11 @@ type rebalanceState struct {
 	// took is how long a rebalance lasts; 0 is rebalanceTook.
 	took time.Duration
 	// every is the period of the loop: a member leaves, then comes back, each a rebalance; 0 is no loop.
-	// next is the date of the next step of the loop, and away says that the member has left.
+	// next is the date of the next step of the loop, and away says that the member has left; from is the
+	// date the loop started at, before which it had no step.
 	every time.Duration
 	next  time.Time
+	from  time.Time
 	away  bool
 	// consumer is a group of the consumer protocol, whose epoch rises at each rebalance.
 	consumer bool
@@ -49,7 +51,7 @@ func newRebalanceState(gs GroupSpec, now time.Time) (rebalanceState, error) {
 		r.converging, r.epoch, r.arrives = true, convergenceEpoch, now.Add(convergenceArrival)
 	}
 	if r.every > 0 {
-		r.next = now.Add(r.every)
+		r.next, r.from = now.Add(r.every), now
 	}
 	return r, nil
 }
@@ -60,6 +62,40 @@ func (r *rebalanceState) duration() time.Duration {
 		return r.took
 	}
 	return rebalanceTook
+}
+
+// gap is the time between the step of the loop where the member leaves and the one where it comes back.
+func (r *rebalanceState) gap() time.Duration {
+	return min(r.duration(), r.every/2)
+}
+
+// pausedAt says whether the loop has the group rebalancing at t, and since when: the start of the
+// rebalances that follow each other up to t. A rebalance is dated by its end, the step of the loop. The
+// answer depends on t and on the schedule of the loop only, so that a past date reads the same later.
+func (r *rebalanceState) pausedAt(t time.Time) (time.Time, bool) {
+	if r.every <= 0 {
+		return time.Time{}, false
+	}
+	leave := r.next
+	if r.away {
+		leave = leave.Add(-r.gap())
+	}
+	start := t
+	for again := true; again; {
+		again = false
+		for _, step := range []time.Time{leave, leave.Add(r.gap())} {
+			// The first step of this series at or after start.
+			n := start.Sub(step) / r.every
+			if step.Add(n * r.every).Before(start) {
+				n++
+			}
+			end := step.Add(n * r.every)
+			if begin := end.Add(-r.duration()); end.After(r.from) && begin.Before(start) {
+				start, again = begin, true
+			}
+		}
+	}
+	return start, start.Before(t)
 }
 
 // describe gives the group, as a reading of the groups shows it, its protocol: a group of the consumer
@@ -106,7 +142,7 @@ func (c *Cluster) playRebalances(now time.Time) {
 		}
 		if g.behaviour == Stopped || g.manual {
 			// Nobody is there to come and go; the loop starts again with the group.
-			r.next, r.away = now.Add(r.every), false
+			r.next, r.from, r.away = now.Add(r.every), now, false
 			continue
 		}
 		for !r.next.After(now) {
@@ -122,7 +158,7 @@ func (c *Cluster) loopStep(g *group, at time.Time) {
 	r := &g.rebal
 	ids := g.memberIDs
 	without := slices.Clone(ids[:len(ids)-1])
-	gap := min(r.duration(), r.every/2)
+	gap := r.gap()
 	if r.away {
 		r.away = false
 		r.next = at.Add(r.every - gap)
@@ -168,7 +204,7 @@ func (c *Cluster) SetRebalanceLoop(name string, every time.Duration) error {
 	if r.away && r.every > 0 {
 		c.loopStep(g, now)
 	}
-	r.every, r.next = every, now.Add(every)
+	r.every, r.next, r.from = every, now.Add(every), now
 	return nil
 }
 

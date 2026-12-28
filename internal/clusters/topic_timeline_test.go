@@ -392,3 +392,18 @@ func TestTheAxisOfTimeFallsOnTheColumnsAsked(t *testing.T) {
 		}
 	}
 }
+
+// A share group has no commit: the axis names no group and dates nothing for it.
+func TestTheAxisOfTimeDoesNotDateAShareGroup(t *testing.T) {
+	r := newRig(t)
+	r.shareGroup(&shareFake{state: "Stable", members: 1, lags: map[int32]int64{0: 10, 1: 0, 2: 0, 3: 0}})
+	var out timelineOut
+	if status := r.get("/api/v1/clusters/demo/topics/audit-log/timeline?range=1h&group=share-g", &out); status != 200 || out.Group != "" {
+		t.Fatalf("%d, group %q", status, out.Group)
+	}
+	for _, it := range out.Items {
+		if it.Commit != nil {
+			t.Errorf("partition %d: %s", it.Partition, it.Commit)
+		}
+	}
+}

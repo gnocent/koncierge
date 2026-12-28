@@ -6,6 +6,8 @@ import { hourTicks, lens, niceScale, resample, ribbon, type Cells, type Ribbon, 
 const LEFT_DEFAULT = 132; // the column of the figures, at the default size
 const LEFT_MAXI = 196;
 const TOP = 4;
+/** A block of two rows writes the peak of the lag above its drawing, never over a crest. */
+const HEAD_MINI = 16;
 const FOOT = 18; // the room of the hour ticks under the plot
 const SIDE = 6;
 const NARROW = 500; // under this width the column of the figures is a quarter of the block, not 30 %
@@ -121,7 +123,7 @@ export interface ThreadModel {
 const none: Ribbon = { segments: [], gaps: [] };
 
 /** The model of a thread in `width` × `height` pixels and `cols` × `rows` cells; `offsetMin` is the UTC offset for the hour ticks. */
-export function layoutThread(thread: DashboardThread, width: number, height: number, cols: number, rows: number, offsetMin = 0): ThreadModel {
+export function layoutThread(thread: DashboardThread, width: number, height: number, cols: number, rows: number, offsetMin: number | ((t: number) => number) = 0): ThreadModel {
   const mode = threadMode(cols, rows);
   const topics = thread.topics ?? 0;
   // A group lists no readers: it says how many topics it reads, and its reading is drawn as one band.
@@ -134,7 +136,8 @@ export function layoutThread(thread: DashboardThread, width: number, height: num
 
   const W = Math.max(0, isFinite(width) ? width : 0), H = Math.max(0, isFinite(height) ? height : 0);
   const left = mode === 'mini' ? 0 : Math.min(mode === 'maxi' ? LEFT_MAXI : LEFT_DEFAULT, Math.round(W * (W < NARROW ? 0.24 : 0.3)));
-  const plot = { x: left, y: TOP, w: Math.max(0, W - left - SIDE), h: Math.max(0, H - TOP - FOOT) };
+  const top = TOP + (mode === 'mini' && shown.length > 0 ? HEAD_MINI : 0);
+  const plot = { x: left, y: top, w: Math.max(0, W - left - SIDE), h: Math.max(0, H - top - FOOT) };
   const multi = mode === 'maxi' && shown.length > 0;
   const half = multi ? plot.h * PROD_SHARE : plot.h / 2;
   const axisY = plot.y + half;

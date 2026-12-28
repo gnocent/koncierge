@@ -5,7 +5,7 @@
 //   node scripts/testids-check.mjs --self-test  the extraction and the verdict, on cases held in strings
 // An identifier built from a template is kept as its fixed prefix followed by `*`. Patterns read, in web/src:
 //   data-testid="…" and data-testid={…}; testid="…" and testid={…} (property of a component);
-//   testid: '…' (entry of a brick, in .svelte or .ts); "testid": "…" (lib/tree/*.json).
+//   testid: '…' and xTestid: '…' (entry of a brick, in .svelte or .ts); "testid": "…" (lib/tree/*.json).
 // Plain Node, no dependency.
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -33,7 +33,7 @@ function fixed(text) {
 
 export function extract(source) {
   const ids = new Set();
-  const patterns = [/data-testid=/g, /(?<![-\w])testid=/g, /(?<=[a-z])Testid=/g, /(?<![-\w"])testid:\s*/g, /"testid":\s*/g];
+  const patterns = [/data-testid=/g, /(?<![-\w])testid=/g, /(?<=[a-z])Testid=/g, /(?<=[a-z])Testid:\s*/g, /(?<![-\w"])testid:\s*/g, /"testid":\s*/g];
   for (const re of patterns) {
     for (const m of source.matchAll(re)) {
       const id = fixed(source.slice(m.index + m[0].length, m.index + m[0].length + 200));

@@ -27,7 +27,7 @@
     {:else if e.job}
       <span>{t('audit.change.byKoncierge')}</span>
       <a href={href(`/c/${enc(where.cluster)}/moves`, { job: e.job })} data-testid="audit-change-job">{t('journal.job', { id: e.job })} ↗</a>
-      <span class="way muted">{t('audit.change.jobWay')}</span>
+      <span class="way muted">{t(replicas ? 'audit.change.jobWay' : 'audit.change.jobSettingWay')}</span>
     {:else if kafka}
       <span data-testid="audit-change-kafka">{t('audit.change.byKafka')}</span>
       <span class="way muted">{t('audit.change.byKafkaWay')}</span>

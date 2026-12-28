@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"koncierge/internal/diag"
 	"koncierge/internal/series"
 	"koncierge/internal/sim"
+	"koncierge/internal/source"
 )
 
 type orgOut struct {
@@ -29,11 +31,17 @@ type orgOut struct {
 		RateRef *float64   `json:"rate_ref"`
 		Usual   any        `json:"usual"`
 		State   string     `json:"state"`
+		Now     *float64   `json:"now"`
+
+		Behind    []*float64 `json:"behind"`
+		BehindNow *float64   `json:"behind_now"`
 	} `json:"rows"`
 	Rest *struct {
 		Count   int        `json:"count"`
 		Cells   []*float64 `json:"cells"`
 		RateRef *float64   `json:"rate_ref"`
+		Now     *float64   `json:"now"`
+		Behind  []*float64 `json:"behind"`
 	} `json:"rest"`
 }
 
@@ -104,6 +112,20 @@ func TestOrgHeatAddsUpTheTopicsOfAFamilyAndFoldsTheOthersPast48(t *testing.T) {
 	if measured < 6 {
 		t.Errorf("the row of the others has %d columns with a measure", measured)
 	}
+	// The folded row says the greatest "now" of those it folds: the rows drawn are the other 48.
+	drawn := map[string]bool{}
+	for _, row := range topics.Rows {
+		drawn[row.Name] = true
+	}
+	greatest := 0.0
+	for name, f := range listFigures(t, r, "topics") {
+		if !drawn[name] && f.Rate != nil {
+			greatest = max(greatest, *f.Rate)
+		}
+	}
+	if topics.Rest.Now == nil || math.Abs(*topics.Rest.Now-greatest) > 1e-9 {
+		t.Errorf("rest now %v, want %v", deref(topics.Rest.Now), greatest)
+	}
 	// A family is the sum of its topics, column by column.
 	fams, status := orgGrid(t, r, "of=families&by=produced&q=duo.x")
 	if status != 200 || len(fams.Rows) != 1 || fams.Rows[0].Name != "duo.x" || fams.Rows[0].Topics != 2 {
@@ -168,6 +190,70 @@ func TestOrgHeatTheSizeIsAValueAndTheLagCarriesTheRateOfTheRow(t *testing.T) {
 	if status != 200 || len(read.Rows) == 0 || read.Rows[0].RateRef != nil {
 		t.Fatalf("%d %+v", status, read)
 	}
+}
+
+// The delay alone, and the lag without the rate that the commits give.
+func TestOrgHeatTheDelayAndTheLagWithoutItsRate(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 40)
+	lag, status := orgGrid(t, r, "of=topics&by=lag")
+	if status != 200 || len(lag.Rows) == 0 {
+		t.Fatalf("%d %+v", status, lag)
+	}
+	plain, status := orgGrid(t, r, "of=topics&by=lag&rate_ref=false")
+	if status != 200 || len(plain.Rows) != len(lag.Rows) {
+		t.Fatalf("%d %+v", status, plain)
+	}
+	behind := map[string][]*float64{}
+	for i, row := range plain.Rows {
+		if row.RateRef != nil {
+			t.Errorf("%s: a rate_ref with rate_ref=false", row.Name)
+		}
+		if fmt.Sprint(row.Name, derefs(row.Cells), derefs(row.Behind)) != fmt.Sprint(lag.Rows[i].Name, derefs(lag.Rows[i].Cells), derefs(lag.Rows[i].Behind)) {
+			t.Errorf("%s: cells or behind differ without the rate", row.Name)
+		}
+		behind[row.Name] = row.Behind
+	}
+	got, status := orgGrid(t, r, "of=topics&by=behind")
+	if status != 200 || got.Unit != "s" || len(got.Rows) == 0 {
+		t.Fatalf("%d %+v", status, got)
+	}
+	for _, row := range got.Rows {
+		if row.RateRef != nil || fmt.Sprint(derefs(row.Cells)) != fmt.Sprint(derefs(behind[row.Name])) {
+			t.Errorf("%s: %v, the lag says %v", row.Name, derefs(row.Cells), derefs(behind[row.Name]))
+		}
+	}
+	for query, want := range map[string]int{"of=families&by=behind": 200, "of=groups&by=behind": 400, "of=topics&by=lag&rate_ref=no": 400} {
+		if _, status := orgGrid(t, r, query); status != want {
+			t.Errorf("%s: %d", query, status)
+		}
+	}
+}
+
+// The curve of a topic is coloured by the age that its tile says: a group that stopped long ago does not make it late while another one reads.
+func TestTheDelayOfATopicLeavesOutTheStoppedGroupsBesideAReader(t *testing.T) {
+	in := diag.Input{
+		Topology: &source.Topology{Groups: []source.Group{{Name: "reads", Members: []source.Member{{}}}, {Name: "stopped"}}},
+		Lags: []diag.GroupLag{
+			{Group: "reads", Topic: "a"}, {Group: "stopped", Topic: "a", Lag: 9},
+			{Group: "stopped", Topic: "b", Lag: 9}, // nobody else reads it: its delay is that of the topic
+			{Group: "gone", Topic: "a", Lag: 9},    // not in the topology any more: nobody reads in it either
+		},
+	}
+	if got := besideReaders(in); fmt.Sprint(got) != "map[gone|a:true stopped|a:true]" {
+		t.Errorf("left out: %v", got)
+	}
+}
+
+func derefs(cells []*float64) []float64 {
+	out := make([]float64, len(cells))
+	for i, c := range cells {
+		out[i] = -1
+		if c != nil {
+			out[i] = *c
+		}
+	}
+	return out
 }
 
 func TestOrgHeatBytesAreEstimatedAndOfTheBytesOfTheMessages(t *testing.T) {
@@ -304,6 +390,17 @@ func TestOrgHeatTheFoldedRowOfALagHasItsOwnRate(t *testing.T) {
 	}
 	if g.Rest.RateRef == nil || *g.Rest.RateRef <= 0 {
 		t.Errorf("the others have no rate: %+v", g.Rest)
+	}
+	for _, by := range []string{"lag", "growth"} {
+		g, status = orgGrid(t, r, "of=topics&q=fam&rows=56&by="+by)
+		if status != 200 || len(g.Rows) != 56 || g.Rest == nil || g.Rest.Count != 4 {
+			t.Errorf("%s, rows=56: %d: %d rows, rest %+v", by, status, len(g.Rows), g.Rest)
+		}
+	}
+	for _, rows := range []string{"0", "201"} {
+		if _, status := orgGrid(t, r, "of=topics&by=lag&rows="+rows); status != 400 {
+			t.Errorf("rows=%s: %d", rows, status)
+		}
 	}
 }
 
@@ -450,5 +547,204 @@ func TestOrgHeatGrowthIsSignedInBytesAndRefusesTheGroups(t *testing.T) {
 	topics, _ := orgGrid(t, r, "of=topics&by=growth")
 	if topics.Rest == nil || topics.Total <= 48 {
 		t.Fatalf("%d topics, rest %+v: the fold is expected", topics.Total, topics.Rest)
+	}
+}
+
+// listFigure is what a list says of a topic or of a group now.
+type listFigure struct {
+	Name       string   `json:"name"`
+	Rate       *float64 `json:"rate"`
+	Read       *float64 `json:"read"`
+	Lag        *float64 `json:"lag"`
+	Bytes      *float64 `json:"bytes"`
+	Partitions *float64 `json:"partitions"`
+}
+
+func listFigures(t *testing.T, r *rig, of string) map[string]listFigure {
+	t.Helper()
+	var out struct {
+		Items []listFigure `json:"items"`
+	}
+	if status := r.get("/api/v1/clusters/demo/"+of+"?limit=200", &out); status != 200 || len(out.Items) == 0 {
+		t.Fatalf("%s: %d", of, status)
+	}
+	byName := map[string]listFigure{}
+	for _, f := range out.Items {
+		byName[f.Name] = f
+	}
+	return byName
+}
+
+// The "now" of a row is the figure of the list of the same reading, measure by measure; a growth has none.
+func TestOrgHeatNowIsTheFigureOfTheList(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 40)
+	topics, groups := listFigures(t, r, "topics"), listFigures(t, r, "groups")
+	// A list leaves out a lag of 0 and a size of 0 (omitempty).
+	orZeroOf := func(v *float64) float64 {
+		if v == nil {
+			return 0
+		}
+		return *v
+	}
+	for _, tc := range []struct {
+		of, by string
+		list   map[string]listFigure
+		figure func(listFigure) float64
+	}{
+		{"topics", "produced", topics, func(f listFigure) float64 { return orZeroOf(f.Rate) }},
+		{"topics", "read", topics, func(f listFigure) float64 { return orZeroOf(f.Read) }},
+		{"topics", "lag", topics, func(f listFigure) float64 { return orZeroOf(f.Lag) }},
+		{"topics", "size", topics, func(f listFigure) float64 { return orZeroOf(f.Bytes) }},
+		{"groups", "read", groups, func(f listFigure) float64 { return orZeroOf(f.Rate) }},
+		{"groups", "lag", groups, func(f listFigure) float64 { return orZeroOf(f.Lag) }},
+		{"groups", "size", groups, func(f listFigure) float64 { return orZeroOf(f.Partitions) }},
+	} {
+		g, status := orgGrid(t, r, "of="+tc.of+"&by="+tc.by)
+		if status != 200 || len(g.Rows) == 0 {
+			t.Fatalf("%s %s: %d", tc.of, tc.by, status)
+		}
+		for _, row := range g.Rows {
+			if want := tc.figure(tc.list[row.Name]); row.Now == nil || math.Abs(*row.Now-want) > 1e-9 {
+				t.Errorf("%s %s %s: now %v, the list says %v", tc.of, tc.by, row.Name, deref(row.Now), want)
+			}
+		}
+	}
+	// A family adds up its topics.
+	fams, _ := orgGrid(t, r, "of=families&by=produced")
+	parts, _ := orgGrid(t, r, "of=topics&by=produced")
+	sum, total := 0.0, 0.0
+	for _, row := range fams.Rows {
+		sum += orZeroOf(row.Now)
+	}
+	for _, row := range parts.Rows {
+		total += orZeroOf(row.Now)
+	}
+	if len(fams.Rows) == 0 || sum <= 0 || math.Abs(sum-total) > 1e-9 {
+		t.Errorf("families add up to %v, topics to %v", sum, total)
+	}
+	growth, _ := orgGrid(t, r, "of=topics&by=growth")
+	for _, row := range growth.Rows {
+		if row.Now != nil {
+			t.Errorf("a growth has no now: %s %v", row.Name, *row.Now)
+		}
+	}
+}
+
+// At a date, "now" is the last point before it, and nothing when that one is older than 15 minutes.
+func TestOrgHeatNowAtADate(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 40)
+	at := t0.Add(30 * time.Minute)
+	for _, by := range []string{"produced", "read", "lag", "size"} {
+		var g orgOut
+		path := fmt.Sprintf("/api/v1/clusters/demo/org-heat?of=topics&by=%s&cols=6&at=%d&from=%d&to=%d", by, at.UnixMilli(), t0.UnixMilli(), at.UnixMilli())
+		if status := r.get(path, &g); status != 200 || len(g.Rows) == 0 {
+			t.Fatalf("%s: %d", by, status)
+		}
+		for _, row := range g.Rows {
+			if row.Now == nil {
+				t.Errorf("%s %s: no now at a date", by, row.Name)
+			} else if by == "produced" && row.Name == "clickstream" && math.Abs(*row.Now-60) > 6 {
+				t.Errorf("clickstream produces 60 msg/s, not %v", *row.Now)
+			}
+		}
+	}
+}
+
+// A reading older than 15 minutes says nothing about now, at the present and at a date.
+func TestOrgHeatNowSilent(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 20)
+	r.clk.Advance(2 * time.Hour)
+	to := r.clk.Now().UnixMilli()
+	for _, tail := range []string{"by=produced", "by=size", fmt.Sprintf("by=produced&at=%d", to)} {
+		var g orgOut
+		path := fmt.Sprintf("/api/v1/clusters/demo/org-heat?of=topics&cols=6&from=%d&to=%d&%s", t0.UnixMilli(), to, tail)
+		if status := r.get(path, &g); status != 200 || len(g.Rows) == 0 {
+			t.Fatalf("%s: %d", tail, status)
+		}
+		for _, row := range g.Rows {
+			if row.Now != nil {
+				t.Errorf("%s %s: now %v", tail, row.Name, *row.Now)
+			}
+		}
+	}
+}
+
+// The lag of a row also says how long ago its oldest unread message was written: in each column the worst of its pairs.
+func TestOrgHeatLagSaysTheAgeOfTheOldestUnreadInEachColumn(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 30)
+	// Two ages in one group: orders is unread since the collection began, clickstream since the group was made.
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "two-ages", Topics: []string{"orders", "clickstream"}, Behaviour: sim.Stopped}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sim.SetGroupBehaviour("two-ages", sim.Stopped); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4 * 10)
+	// The window begins 40 minutes before the collection: its first four columns have no point.
+	from, to := t0.Add(-40*time.Minute).UnixMilli(), t0.Add(40*time.Minute).UnixMilli()
+	window := fmt.Sprintf("cols=8&from=%d&to=%d", from, to)
+	var pairs struct {
+		Rows []struct {
+			Key   string     `json:"key"`
+			Cells []*float64 `json:"cells"`
+		} `json:"rows"`
+	}
+	if st := r.get("/api/v1/clusters/demo/grid?kind=group_pair_behind&key=analytics|orders&key=two-ages|orders&key=two-ages|clickstream&"+window, &pairs); st != 200 || len(pairs.Rows) != 3 {
+		t.Fatalf("pairs: %d %+v", st, pairs)
+	}
+	analytics, orders, clicks := pairs.Rows[0].Cells, pairs.Rows[1].Cells, pairs.Rows[2].Cells
+
+	var g orgOut
+	if st := r.get("/api/v1/clusters/demo/org-heat?of=groups&by=lag&"+window, &g); st != 200 {
+		t.Fatalf("lag: %d", st)
+	}
+	rows := map[string]int{}
+	for i, row := range g.Rows {
+		rows[row.Name] = i
+		if len(row.Behind) != 8 || row.Behind[0] != nil || row.Behind[3] != nil {
+			t.Fatalf("%s: behind %v", row.Name, row.Behind)
+		}
+	}
+	one, two, ok := g.Rows[rows["analytics"]], g.Rows[rows["two-ages"]], g.Rows[rows["payments-svc"]]
+	// analytics is stopped since the start: its oldest unread message is 40 minutes old, less the time between two samples.
+	if one.BehindNow == nil || math.Abs(*one.BehindNow-2400) > 30 || deref(one.Behind[7]) != deref(analytics[7]) || analytics[7] == nil || *analytics[7] < 2000 {
+		t.Errorf("analytics: now %v, cells %v, pair %v", deref(one.BehindNow), deref(one.Behind[7]), deref(analytics[7]))
+	}
+	if orders[7] == nil || clicks[7] == nil || *orders[7] <= *clicks[7]+600 {
+		t.Fatalf("the two ages: orders %v, clickstream %v", deref(orders[7]), deref(clicks[7]))
+	}
+	if deref(two.Behind[7]) != *orders[7] || two.BehindNow == nil || math.Abs(*two.BehindNow-2400) > 30 {
+		t.Errorf("two-ages: %v now %v, the worst is %v", deref(two.Behind[7]), deref(two.BehindNow), *orders[7])
+	}
+	if ok.Behind[7] == nil || *ok.Behind[7] != 0 || ok.BehindNow == nil || *ok.BehindNow != 0 {
+		t.Errorf("a group up to date: %v now %v", deref(ok.Behind[7]), deref(ok.BehindNow))
+	}
+
+	// At a date, the age is the last point before it; a topic takes the worst of the groups that read it.
+	var past orgOut
+	if st := r.get(fmt.Sprintf("/api/v1/clusters/demo/org-heat?of=topics&by=lag&q=orders&at=%d&%s", to, window), &past); st != 200 || len(past.Rows) != 1 {
+		t.Fatalf("at a date: %d %+v", st, past)
+	}
+	if now := past.Rows[0].BehindNow; now == nil || *now < 2000 {
+		t.Errorf("orders at a date: %v", deref(now))
+	}
+	var other orgOut
+	if st := r.get("/api/v1/clusters/demo/org-heat?of=topics&by=read&"+window, &other); st != 200 || other.Rows[0].Behind != nil || other.Rows[0].BehindNow != nil {
+		t.Errorf("read says no age: %+v", other.Rows)
+	}
+}
+
+// The folded row takes the worst age of its rows, column by column.
+func TestOrgHeatTheFoldedRowOfALagTakesTheWorstAge(t *testing.T) {
+	a, b := newOrgCells(3), newOrgCells(3)
+	a.worst([]float64{10, 0, 0}, []bool{true, true, false})
+	b.worst([]float64{4, 7, 0}, []bool{true, true, false})
+	a.worst(b.sum, b.has)
+	if got := a.out(); *got[0] != 10 || *got[1] != 7 || got[2] != nil {
+		t.Errorf("worst: %v %v %v", deref(got[0]), deref(got[1]), got[2])
 	}
 }

@@ -12,8 +12,13 @@ const C={ok:'#2e9468',bad:'#d43b3b',idle:'#8b95b5',accent:'#4655d4',ink:'#131a2b
 let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 const pose=(e,p,f)=>{const q=1-eo(clamp(p));e.style.transform=`translate(${f.x*q}px,${f.y*q}px) rotate(${(f.r||0)*q}deg)`;e.style.opacity=clamp(p*1.6);};
 const inner={};
-// the read that never catches up, else the read with the largest lag
-const worstLink=ls=>{const r=ls.filter(l=>l.kind==='read'),n=r.filter(l=>l.catchup==='never');return (n.length?n:r).sort((a,b)=>(b.lag||0)-(a.lag||0))[0];};
+// the scenes are staged, one after the other (moteur.js); else the page scrolls, and each film plays by itself
+inner.anime=!(matchMedia('(prefers-reduced-motion: reduce)').matches||ETROIT||/statique/.test(location.search));
+// One screen of the product, as written by outils/ecrans.cjs: its classes and ids are its own. Returns its group; part() finds the
+// pieces the product names (data-k), at() gives the middle of a piece in the units of the drawing.
+const ecran=(svg,nom)=>{const E=ECRANS[nom],s=document.createElement('style');s.textContent=E.css;document.head.appendChild(s);
+  svg.setAttribute('viewBox',`0 0 ${E.w} ${E.h}`);svg.setAttribute('preserveAspectRatio','xMidYMin');const g=el('g',{class:'ecran'},svg);g.innerHTML=E.corps;return g;};
+const part=(g,k)=>$$(`[data-k${k}]`,g), at=e=>{const b=e.getBBox();return {x:b.x+b.width/2,y:b.y+b.height/2,w:b.width,h:b.height,g:b.x};};
 // typewriter: pose(p) shows the first p x total characters of the text under root, in document order; the text to come stays
 // in place, invisible, so the layout never jumps. debut(e): the p at which the first character of element e is written;
 // tete(): the span holding the last written character (where a cursor sits)

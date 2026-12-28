@@ -467,6 +467,11 @@ clusters:
     sim: small
     schema_registry: {sim: true, sim_history: true}
     actions: {enabled: true}
+  # v59 (schemas-059.spec.ts): the topics of the video and twenty subjects named after them, four changed in the last week.
+  - id: schemas59
+    name: Schemas59
+    sim: video-prod-par1
+    schema_registry: {sim: true, sim_history: true, sim_subjects: 20}
   # The v31 (lot C3a, repartition-c3.spec.ts and purge-c3.spec.ts): the preset split31 (a topic for each verdict on the number of
   # partitions, a heavy partition, a concentrated topic, a refused group), with a day of the ends of its partitions written in its
   # history before the server starts (web/e2e/seed). Open to actions, no approval. At the end of the list, with no environment.
@@ -626,6 +631,14 @@ clusters:
     sim_replay: 360h
     sim_speed: 200000
     retention: {aggregates: 480h, topology: 480h}
+  # The preset cleanup-acl: cleanup, plus a topic deleted on the second day whose ACLs stay. Its deletions are asked to
+  # a second operator: `auteur` and `approbateur`.
+  - id: menage-accord
+    name: Menage accord
+    sim: cleanup-acl
+    sim_replay: 960h
+    sim_speed: 200000
+    actions: {enabled: true, security: true, approval: [destructive, security]}
 EOF
 
 # Three days of readings of two disks that fill (broker 5 and the file system /data/broker-5 of
@@ -653,8 +666,8 @@ export KONCIERGE_PASSWORD="$KONCIERGE_BOOTSTRAP_PASSWORD"
 "$bin" user add supa -role reader -config "$work/koncierge.yaml" || true
 "$bin" user add supb -role reader -config "$work/koncierge.yaml" || true
 # The two operators of `approvals`: the author of a request and the one who decides it.
-"$bin" user add auteur -role none -cluster approvals=operator,gestes-accord=operator -config "$work/koncierge.yaml" || true
-"$bin" user add approbateur -role none -cluster approvals=operator,gestes-accord=operator -config "$work/koncierge.yaml" || true
+"$bin" user add auteur -role none -cluster approvals=operator,gestes-accord=operator,menage-accord=operator -config "$work/koncierge.yaml" || true
+"$bin" user add approbateur -role none -cluster approvals=operator,gestes-accord=operator,menage-accord=operator -config "$work/koncierge.yaml" || true
 # The accounts of the replays between clusters: operator of the source and of the target, operator of the source only.
 "$bin" user add croise -role none -cluster atelier=operator,relais=operator -config "$work/koncierge.yaml" || true
 "$bin" user add solo -role none -cluster atelier=operator -config "$work/koncierge.yaml" || true

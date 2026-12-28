@@ -1,27 +1,46 @@
 # Connect
 
-The connectors of the declared Kafka Connect clusters.
+The connectors of the declared Kafka Connect clusters: which ones are not running, and why.
 
 ## What it shows
 
-The connectors as **Tiles**, **By worker** or a **Table**, with tiles for the states (Failed, Paused, Running, Other states)
-and the Connect clusters that answer. A connector opens in four panes: **Summary** (tasks, failures, probable causes, lag of
-its group), **Flow** (a drawing and a table, with the positions), **Configuration** (secrets masked, never read back in the
-clear) and **Activity** (its history over the period). A sink is linked to its group
-and topics. The failures of the last 7 days are counted.
+A verdict and the figures (running tasks, unread messages, workers), then the connectors as a **Drawing** (where the data comes
+from, the connector and its tasks, where it goes, seven days of failures) or a **Table**. "Failed, by" **Connector** or
+**Worker** changes the axis.
 
-A connector or task that fails, a Connect that does not answer, a sink that fills its dead letter queue, tasks left unassigned
-and a worker that serves nothing are problems.
+A connector opens on four tabs:
+
+- **Activity** (the first one): its failures **Over the period**, task by task, with the actions and the unread messages of its
+  consumer group; or their **Recurrence** over 13 weeks.
+- **Summary**: the tasks, the likely causes of a failure, the lag.
+- **Flow**: who feeds it and who waits for its data (see below).
+- **Configuration**: the settings, secrets masked.
+
+These are problems: a failed connector or task, a Connect that does not answer, a sink filling its dead letter queue, tasks
+without an assignment, a worker that serves nothing.
+
+### The flow of a connector
+
+The **Drawing** goes from left to right. For a sink: who writes, the topics with what each reader has read, the other consumer
+groups, then the external system. For a source: where it reads from, the connector, the topics it writes, who reads them. The
+thickness of the ribbons is the rate; blue for what is produced, violet for what is read, red for a lag, red stripes for what is
+produced and not read, grey hatching for what is not known.
+
+Pick a topic or a reader: the right column gives its figures (unread, oldest, the date from which messages are lost) and leads to
+its page; Escape goes back to what was told at first. The **Table** has one line per topic and per reader.
+
+Estimated: what goes on outside Kafka (from what is written to it or read from it), the size of the unread messages (from the
+mean size of a message) and the date of loss (from the retention; a size limit may bring it forward).
 
 ## What you can do
 
-When the cluster is open to actions, each with a preview of what changes in the configuration (added, changed, removed keys):
-**Create a connector**, **Restart N failures…** and **Bulk gestures…** from the list; on a connector **Restart**, **Pause**
-(then Resume), **Stop**, **Edit**, **Positions**, **Copy the configuration** and **Delete**; a task has its own Restart.
+When the cluster is open to actions, each with a preview: **Create a connector**, **Restart N failures…** and **Bulk
+gestures…** from the list; on a connector **Restart**, **Pause** (then **Resume**), **Stop**, **Change**, **Positions** and
+**Delete**. A task has its own restart, and the configuration can be copied.
 
 ## Shortcuts
 
-A connector opens its topics and its group; their pages name their connectors in turn.
+A connector opens its page, its consumer group and its topics; their pages name their connectors in turn.
 
 ## See also
 

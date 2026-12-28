@@ -97,7 +97,7 @@ func TestEstimateOtherModes(t *testing.T) {
 	in := costIn(modeDate)
 	in.FromMS, in.UntilMS = 0, 60_000 // a minute at 40 a second
 	e := estimateRead(in)
-	if e.Messages == nil || *e.Messages != 100 { // not filtered: the page of 100
+	if e.Messages == nil || *e.Messages != 400 { // not filtered: the first round, a page of each of the 4 partitions
 		t.Errorf("dates: %+v", e)
 	}
 	in.Filtered = true

@@ -22,6 +22,8 @@ type Point struct {
 	// Added are the values of the conditions added to the rule at that slice, in the order of Rule.And; nil for one that
 	// has no measure in it.
 	Added []*float64
+	// Hold is how many slices the point stands for, from its own: a point of 5 minutes in a replay by the minute. 0 is 1.
+	Hold int64
 }
 
 // Episode is a stretch of time during which a rule had at least one object in its problem: it
@@ -91,16 +93,37 @@ type cursor struct {
 	next   int
 }
 
+// at is the point that stands for the slice, nil when none does; the slices are asked in order.
+func (c *cursor) at(slot, step int64) *Point {
+	for c.next < len(c.points) && c.points[c.next].At/step <= slot {
+		c.next++
+	}
+	if c.next == 0 {
+		return nil
+	}
+	if p := &c.points[c.next-1]; slot-p.At/step < max(p.Hold, 1) {
+		return p
+	}
+	return nil
+}
+
 // Replay plays a rule on what the objects measured, a slice of 5 minutes at a time, from the first
 // slice that has a point to the last, on a tracker of its own: what the rule would have said had it
 // been followed during those days. Each slice calls Tracker.Step, with the objects that have a point
 // in it; a slice that has none for an object is a value that was not measured, which is no crossing
-// and which the tracker treats as it does live (an object that is in leaves after the duration of
-// the rule, with the last value it had). A rule is relative when it says so (Vs): a point without a
+// and which the tracker treats as it does live: an object that is in stays in, not measured, while it has later
+// points, and leaves, after the duration of the rule and with the last value it had, once past its last point (it
+// is gone: nothing says otherwise of a series that stopped). A rule is relative when it says so (Vs): a point without a
 // reference then crosses nothing.
 func Replay(r *Rule, objects map[string][]Point) Replayed {
-	step := ReplayStep.Milliseconds()
-	out := Replayed{Coarse: r.For < ReplayStep}
+	return ReplayAt(r, objects, ReplayStep)
+}
+
+// ReplayAt is Replay at another pace: a slice of `pace`, which is how often the points were measured. A rule is
+// stepped once for each slice, so that it sees what it would have seen live, one measure of that length at a time.
+func ReplayAt(r *Rule, objects map[string][]Point, pace time.Duration) Replayed {
+	step := pace.Milliseconds()
+	out := Replayed{Coarse: r.For < pace}
 	var curs []*cursor
 	var first, last int64
 	byDate := func(a, b Point) int { return cmp.Compare(a.At, b.At) }
@@ -126,9 +149,15 @@ func Replay(r *Rule, objects map[string][]Point) Replayed {
 	}
 	out.From, out.To = first*step, last*step
 	slices.SortFunc(curs, func(a, b *cursor) int { return cmp.Compare(a.object, b.object) })
+	// ends is the first slice after the last point of each object, held: past it the object is gone.
+	ends := make(map[string]int64, len(curs))
+	for _, c := range curs {
+		p := c.points[len(c.points)-1]
+		ends[c.object] = p.At/step + max(p.Hold, 1)
+	}
 
 	var (
-		tr      Tracker
+		tr      = Tracker{replay: true}
 		open    bool
 		start   int64
 		dwell   map[string]int
@@ -164,13 +193,7 @@ func Replay(r *Rule, objects map[string][]Point) Replayed {
 		at := slot * step
 		readout = readout[:0]
 		for _, c := range curs {
-			var got *Point
-			for c.next < len(c.points) && c.points[c.next].At/step <= slot {
-				if c.points[c.next].At/step == slot {
-					got = &c.points[c.next]
-				}
-				c.next++
-			}
+			got := c.at(slot, step)
 			if got == nil {
 				continue
 			}
@@ -181,7 +204,7 @@ func Replay(r *Rule, objects map[string][]Point) Replayed {
 			}
 			readout = append(readout, rd)
 		}
-		hits := tr.Step(r, at, readout)
+		hits := tr.StepExisting(r, at, readout, func(obj string) bool { return slot >= ends[obj] })
 		switch {
 		case len(hits) > 0 && !open:
 			open, start = true, at

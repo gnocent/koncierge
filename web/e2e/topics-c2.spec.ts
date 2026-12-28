@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { openFilters } from './donnees-helpers';
+import { showColumns } from './frame-helpers';
 
 // The lot C2 of v30: the configuration and the retention of a topic, the topics of the technical kinds hidden. `topics30` is the preset
 // topics30 (e2e/serve.sh): one topic for each verdict of the effective retention, one of 96 partitions, an empty one, the technical topics
@@ -12,59 +13,42 @@ test.beforeEach(async ({ page }) => {
 
 test.describe('configuration', () => {
   test('each value is read without a calculator, beside its raw value, its origin and the default of Kafka', async ({ page }) => {
-    await page.goto('/c/topics30/t/paiements.transactions?tab=config&view=list');
+    await page.goto('/c/topics30/t/paiements.transactions?tab=config&form=table');
     await expect(page.getByTestId('config-list')).toBeVisible();
-    const bytes = page.getByTestId('config-entry-retention.bytes');
-    await expect(bytes).toContainText('53687091200');
-    await expect(page.getByTestId('config-readable-retention.bytes')).toHaveText('50 GiB par partition');
-    await expect(bytes).toContainText('posé sur le topic');
+    await expect(page.getByTestId('config-readable-retention.bytes')).toContainText('50 Gio');
+    await expect(page.getByTestId('config-origin-retention.bytes')).toHaveText('ce topic');
     await expect(page.getByTestId('config-readable-retention.ms')).toHaveText('7 j');
-    await expect(page.getByTestId('config-readable-segment.bytes')).toHaveText('1 GiB');
-    // Set to the value that Kafka applies anyway (7 days): no « ≠ défaut ». Set to a limit where Kafka has none: the mark.
-    await expect(page.getByTestId('config-differs-retention.ms')).toHaveCount(0);
-    await expect(page.getByTestId('config-differs-retention.bytes')).toBeVisible();
-    // The default of Kafka, in its form to read, and the heading of the columns.
+    await expect(page.getByTestId('config-readable-segment.bytes')).toHaveText('1 Gio');
     await expect(page.getByTestId('config-default-retention.bytes')).toHaveText('sans limite');
-    for (const col of ['Réglage', 'Valeur brute', 'Lisible', 'Origine', 'Défaut de Kafka']) {
+    for (const col of ['Réglage', 'Valeur', 'Défaut', 'Vient de', 'Ce que ça fait']) {
       await expect(page.getByTestId('config-list')).toContainText(col);
     }
   });
 
-  test('a setting is explained in a bubble, and one that the catalogue does not know is read all the same', async ({ page }) => {
-    await page.goto('/c/topics30/t/paiements.transactions?tab=config&view=list');
-    await page.getByTestId('config-entry-retention.bytes').locator('.key').hover();
-    await expect(page.locator('.tip-bubble')).toContainText('par partition, pas pour tout le topic');
-    await expect(page.locator('.tip-bubble')).toContainText('Exemple');
+  test('a setting is explained beside, and one that the catalogue does not know is read all the same', async ({ page }) => {
+    await page.goto('/c/topics30/t/paiements.transactions?tab=config&lu=setting:retention.bytes');
+    const name = page.getByTestId('object-detail').locator('h4 > span');
+    await expect(name).toHaveAttribute('aria-description', /par partition, pas pour tout le topic/);
+    await expect(name).toHaveAttribute('aria-description', /Exemple/);
   });
 
-  test('a long raw value is cut, the readable form says it in a few words', async ({ page }) => {
-    await page.goto('/c/topics30/t/' + encodeURIComponent('entreprise.domaine-paiements.flux-temps-reel.transactions-interbancaires.reglements-differes.environnement-production.region-europe-ouest.version-2026-11-majeure.partition-logiques') + '?tab=config&view=list');
-    const raw = page.getByTestId('config-entry-leader.replication.throttled.replicas');
-    await expect(raw).toBeVisible();
-    const box = await raw.boundingBox();
-    expect(box!.height).toBeLessThan(40); // one line: the value is cut with an ellipsis, not wrapped
+  test('a long raw value is said in a few words', async ({ page }) => {
+    await page.goto('/c/topics30/t/' + encodeURIComponent('entreprise.domaine-paiements.flux-temps-reel.transactions-interbancaires.reglements-differes.environnement-production.region-europe-ouest.version-2026-11-majeure.partition-logiques') + '?tab=config&form=table');
     await expect(page.getByTestId('config-readable-leader.replication.throttled.replicas')).toHaveText('14 réplicas freinées');
   });
 });
 
 test.describe('origine et états', () => {
-  test('a line unfolds on the description and on the chain that Kafka applies, from the override to the default', async ({ page }) => {
-    await page.goto('/c/topics30/t/paiements.transactions?tab=config&view=list');
-    await expect(page.getByTestId('config-list')).toBeVisible();
-    await expect(page.getByTestId('config-origin-retention.bytes')).toHaveCount(0);
-    await page.getByTestId('config-unfold-retention.bytes').click();
-    const origin = page.getByTestId('config-origin-retention.bytes');
-    await expect(origin).toContainText('Taille gardée par partition');
+  test('the chosen setting says its description and the chain that Kafka applies, from the override to the default', async ({ page }) => {
+    await page.goto('/c/topics30/t/paiements.transactions?tab=config&lu=setting:retention.bytes');
+    await expect(page.getByTestId('object-detail').locator('h4 > span')).toHaveAttribute('aria-description', /Taille gardée par partition/);
     await expect(page.getByTestId('config-chain-retention.bytes-1')).toContainText('posé sur le topic');
     await expect(page.getByTestId('config-chain-retention.bytes-1')).toContainText('retention.bytes = 53687091200');
-    await expect(page.getByTestId('config-chain-retention.bytes-1')).toContainText('50 GiB par partition');
+    await expect(page.getByTestId('config-chain-retention.bytes-1')).toContainText('50 Gio par partition');
     await expect(page.getByTestId('config-chain-retention.bytes-1')).toContainText('en vigueur');
     await expect(page.getByTestId('config-chain-retention.bytes-2')).toContainText('log.retention.bytes = -1');
     await expect(page.getByTestId('config-chain-retention.bytes-2')).toContainText('sans limite');
     await expect(page.getByTestId('config-without-retention.bytes')).toContainText('Sans cette surcharge, la valeur serait sans limite');
-    // A second click folds it again.
-    await page.getByTestId('config-unfold-retention.bytes').click();
-    await expect(origin).toHaveCount(0);
   });
 
   test('a cluster that does not answer shows what the collection knows, dated, and the origin waits for it', async ({ page }) => {
@@ -73,38 +57,27 @@ test.describe('origine et états', () => {
       const kept = real.items.filter((e: { key: string }) => ['retention.bytes', 'retention.ms', 'segment.bytes'].includes(e.key)).map((e: { key: string; value: string; source: string; readable: unknown }) => ({ key: e.key, value: e.value, readable: e.readable, source: e.key === 'segment.bytes' ? '' : e.source }));
       await route.fulfill({ json: { items: kept, stale_at: Date.now() - 12 * 60_000, reason: 'unreachable' } });
     });
-    await page.goto('/c/topics30/t/paiements.transactions?tab=config&view=list');
-    await expect(page.getByTestId('config-stale')).toContainText('Cluster injoignable');
-    await expect(page.getByTestId('config-stale')).toContainText('dernière collecte');
-    await expect(page.getByTestId('config-readable-retention.bytes')).toHaveText('50 GiB par partition');
+    await page.goto('/c/topics30/t/paiements.transactions?tab=config&form=table&lu=setting:retention.ms');
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText(/injoignable/i);
+    await expect(page.getByTestId('config-readable-retention.bytes')).toContainText('50 Gio');
     await expect(page.getByTestId('config-readable-retention.ms')).toHaveText('7 j');
-    await page.getByTestId('config-rest').click();
-    await expect(page.getByTestId('config-entry-segment.bytes')).toContainText('en vigueur à');
     // The pens are gone, and the origin is not invented.
     await expect(page.getByTestId('config-pen-retention.bytes')).toHaveCount(0);
-    await page.getByTestId('config-unfold-retention.ms').click();
     await expect(page.getByTestId('config-origin-later-retention.ms')).toContainText('reviendra avec le cluster');
-    await expect(page.getByTestId('config-denied')).toHaveCount(0);
+    await expect(page.getByTestId('config-refused')).toHaveCount(0);
   });
 
-  test('a refusal of DescribeConfigs names the right that is missing, and what the collection knows stays', async ({ page }) => {
+  test('a refusal of DescribeConfigs names the right that is missing', async ({ page }) => {
     await page.route('**/api/v1/clusters/topics30/topics/paiements.transactions/config', (route) =>
       route.fulfill({ json: { items: [{ key: 'retention.ms', value: '604800000', source: 'DYNAMIC_TOPIC_CONFIG', readable: { kind: 'duration', value: 604800000 } }], stale_at: Date.now() - 60_000, reason: 'denied', right: 'DescribeConfigs' } }),
     );
-    await page.goto('/c/topics30/t/paiements.transactions?tab=config&view=list');
-    const banner = page.getByTestId('config-denied');
-    await expect(banner).toContainText('Kafka refuse au compte de Koncierge de lire la configuration de ce topic');
-    await expect(banner).toContainText('DescribeConfigs');
-    await expect(page.getByTestId('config-denied-rights')).toHaveCount(0);
+    await page.goto('/c/topics30/t/paiements.transactions?tab=config&form=table');
+    await expect(page.getByTestId('config-refused')).toContainText('DescribeConfigs');
+    // The values the collection kept stay on screen, with their date.
     await expect(page.getByTestId('config-readable-retention.ms')).toHaveText('7 j');
-    await expect(page.getByTestId('config-stale')).toHaveCount(0);
-  });
-
-  test('the page of a broker says the same when its configuration is refused', async ({ page }) => {
-    await page.route('**/api/v1/clusters/topics30/brokers/1/config', (route) => route.fulfill({ json: { items: [], reason: 'unreachable' } }));
-    await page.goto('/c/topics30/b/1?tab=config&view=all');
-    await expect(page.getByTestId('config-stale')).toContainText('Cluster injoignable');
-    await expect(page.getByTestId('config-stale')).toContainText('aucun réglage');
+    await expect(page.getByTestId('config-refused')).toContainText('ce que la collecte connaît');
+    await page.getByTestId('config-form-drawing').click();
+    await expect(page.getByTestId('config-box-retention.ms')).toBeVisible();
   });
 });
 
@@ -144,7 +117,7 @@ test.describe('éditeur', () => {
   });
 
   test('the value typed reads below the field, and what it replaces; the preview repeats both lines in clear', async ({ page }) => {
-    await page.goto('/c/topics30/t/paiements.transactions?tab=config&view=list');
+    await page.goto('/c/topics30/t/paiements.transactions?tab=config&form=table&lu=setting:retention.ms');
     await page.getByTestId('config-pen-retention.ms').click();
     await page.getByTestId('config-add').click();
     await page.getByTestId('config-key-1').fill('retention.bytes');
@@ -163,7 +136,7 @@ test.describe('éditeur', () => {
     await page.getByTestId('action-preview-button').click();
     await expect(page.getByTestId('plan-config-retention.ms')).toContainText('604800000 · 7 j');
     await expect(page.getByTestId('plan-config-after-retention.ms')).toContainText('86400000 · 1 j');
-    await expect(page.getByTestId('plan-config-retention.bytes')).toContainText('53687091200 · 50 GiB par partition');
+    await expect(page.getByTestId('plan-config-retention.bytes')).toContainText('53687091200 · 50 Gio par partition');
     await expect(page.getByTestId('plan-config-after-retention.bytes')).toContainText('-1 · sans limite');
     await expect(page.getByTestId('plan-config-after-retention.bytes')).toContainText('défaut de Kafka');
     await expect(page.getByTestId('action-warning-retention_shorter')).toBeVisible();
@@ -171,76 +144,66 @@ test.describe('éditeur', () => {
 
   test('the editor is unavailable, with its reason, when the cluster does not answer', async ({ page }) => {
     await page.route('**/api/v1/clusters/topics30/topics/paiements.transactions/config', (route) => route.fulfill({ json: { items: [], reason: 'unreachable' } }));
-    await page.goto('/c/topics30/t/paiements.transactions?tab=config&view=list');
+    await page.goto('/c/topics30/t/paiements.transactions?tab=config');
     await expect(page.getByTestId('config-edit')).toBeDisabled();
-    await expect(page.getByTestId('config-blocked')).toHaveText('Indisponible : le cluster ne répond pas.');
+    await page.getByTestId('config-edit').hover();
+    await expect(page.locator('.tip-bubble')).toContainText('Indisponible : le cluster ne répond pas.');
   });
 });
 
-// The block of the effective retention, on the tab of the configuration. The series of the starts and of the ends of the preset
-// replay in 30 s: until they are long enough a verdict is `unknown`, so each case waits for its verdict by reading the page again.
+// What is really kept, on the tab of the configuration. The series of the starts and of the ends of the preset replay in 30 s:
+// until they are long enough nothing is measured, so each case waits for its verdict by reading the page again.
 async function retention(page: Page, topic: string, verdict: string) {
   await expect(async () => {
     await page.goto(`/c/topics30/t/${encodeURIComponent(topic)}?tab=config`);
-    await expect(page.getByTestId('retention-effective')).toHaveAttribute('data-verdict', verdict, { timeout: 4000 });
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText(verdict, { timeout: 4000 });
   }).toPass({ timeout: 120_000 });
 }
 
-// The same, then the Résumé of the topic, where the head figures are.
+// The same, then what is kept, chosen on the Activity of the topic.
 async function retentionSummary(page: Page, topic: string, verdict: string) {
   await retention(page, topic, verdict);
-  await page.goto(`/c/topics30/t/${encodeURIComponent(topic)}`);
+  await page.goto(`/c/topics30/t/${encodeURIComponent(topic)}?lu=kept`);
 }
 
 test.describe('rétention', () => {
-  test('the size decides: the sentence says how long a message really stays against the time set', async ({ page }) => {
-    await retention(page, 'paiements.transactions', 'size');
-    const say = page.getByTestId('retention-say');
-    await expect(say).toContainText('La taille décide sur');
-    await expect(say).toContainText('au lieu des 7 j réglés');
-    await expect(page.getByTestId('retention-time')).toContainText('réels · 7 j réglés');
-    await expect(page.getByTestId('retention-size')).toContainText('50 GiB réglés');
-    await expect(page.getByTestId('retention-calc')).toContainText('50 GiB ÷');
-    await expect(page.getByTestId('retention-tally')).toContainText('limite de taille atteinte');
-    // The block comes before the configuration, and a bubble explains the two limits.
-    await page.getByTestId('retention-effective').locator('.info').hover();
-    await expect(page.locator('.tip-bubble')).toContainText('retention.bytes vaut par partition');
+  test('the size decides: the verdict says it against the time set, and how many partitions', async ({ page }) => {
+    await retention(page, 'paiements.transactions', 'La place efface avant 7 j');
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText('sur 12');
+    await expect(page.getByTestId('topic-settings-size')).toContainText('50 Gio');
+    await expect(page.getByTestId('side-todo')).toContainText('Relever retention.bytes si les 7 j comptent');
   });
 
   test('the time decides when the start of the log moves and the size has no limit', async ({ page }) => {
-    await retention(page, 'commandes.validees', 'time');
-    await expect(page.getByTestId('retention-say')).toContainText('Le temps décide');
-    await expect(page.getByTestId('retention-say')).toContainText('la taille n’a pas de limite');
-    await expect(page.getByTestId('retention-size')).toContainText('pas de limite de taille (−1)');
-    await expect(page.getByTestId('retention-time')).toContainText('7 j réels · 7 j réglés');
+    await retention(page, 'commandes.validees', 'Gardés 7 j, comme réglé');
+    await expect(page.getByTestId('topic-settings-size')).toContainText('sans limite');
+    await expect(page.getByTestId('side-todo')).toContainText('Rien à faire');
   });
 
   test('nothing is deleted yet in a topic younger than its retention', async ({ page }) => {
-    await retention(page, 'fraude.alertes.v2', 'not_yet');
-    await expect(page.getByTestId('retention-say')).toContainText('Rien n’est encore supprimé');
-    await expect(page.getByTestId('retention-time')).toContainText('rien de supprimé · 7 j réglés');
+    await retention(page, 'fraude.alertes.v2', 'Rien n’est encore supprimé');
+    await expect(page.getByTestId('topic-settings-kept')).toContainText('rien');
+    await expect(page.getByTestId('config-box-retention.ms')).toContainText('Rien n’est encore supprimé');
   });
 
   test('the size is going to decide: the time the limit comes in is said', async ({ page }) => {
-    await retention(page, 'cartes.evenements', 'size_soon');
-    await expect(page.getByTestId('retention-say')).toContainText('La taille va décider');
-    await expect(page.getByTestId('retention-say')).toContainText('au lieu des 3 j réglés');
+    await retention(page, 'cartes.evenements', 'La place va effacer avant 3 j');
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText('limite atteinte dans ≈');
+    await expect(page.getByTestId('config-box-retention.bytes')).toContainText('La limite approche');
   });
 
   test('no limit at all, and a compacted topic, are said', async ({ page }) => {
-    await retention(page, 'journal.applicatif', 'unlimited');
-    await expect(page.getByTestId('retention-say')).toContainText('le topic grandit sans fin');
-    await retention(page, 'audit-log', 'compacted');
-    await expect(page.getByTestId('retention-say')).toContainText('Topic compacté');
+    await retention(page, 'journal.applicatif', 'Rien n’est effacé');
+    await retention(page, 'audit-log', 'Compacté');
   });
 
   test('a topic without a message says it, with what is set', async ({ page }) => {
-    await page.goto('/c/topics30/t/vide.sans-message?tab=config');
-    await expect(page.getByTestId('retention-say')).toContainText('Aucun message gardé');
-    await expect(page.getByTestId('retention-say')).toContainText('Réglé : 7 j, 50 GiB par partition');
+    await retention(page, 'vide.sans-message', 'Aucun message gardé');
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText('Réglé à 7 j, 50 Gio par partition');
+    await expect(page.getByTestId('topic-settings-kept')).toContainText('aucun');
   });
 
-  test('when the measures are lacking, the verdict is not guessed and the reason is said', async ({ page }) => {
+  test('when the measures are lacking, the verdict is not guessed', async ({ page }) => {
     await page.route('**/api/v1/clusters/topics30/topics/commandes.validees', async (route) => {
       const real = await (await route.fetch()).json();
       const r = real.retention;
@@ -248,12 +211,11 @@ test.describe('rétention', () => {
       await route.fulfill({ json: { ...real, retention: { ...r, verdict: 'unknown', counts: {}, unknown: { no_history: partitions.length }, partitions, shortest_ms: undefined, median_ms: undefined, longest_ms: undefined } } });
     });
     await page.goto('/c/topics30/t/commandes.validees?tab=config');
-    await expect(page.getByTestId('retention-say')).toContainText('Impossible de dire laquelle des deux limites décide');
-    await expect(page.getByTestId('retention-say')).toContainText('deux relevés du début du log');
-    await expect(page.getByTestId('retention-time')).toHaveCount(0);
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText('n’est pas mesuré');
+    await expect(page.getByTestId('side-todo')).toContainText('Rien à faire');
   });
 
-  test('a size limit reached with no write measured is an unknown with its reason, and the limit is said', async ({ page }) => {
+  test('a size limit reached with no write measured is said, without a duration', async ({ page }) => {
     await page.route('**/api/v1/clusters/topics30/topics/commandes.validees', async (route) => {
       const real = await (await route.fetch()).json();
       const r = real.retention;
@@ -261,9 +223,8 @@ test.describe('rétention', () => {
       await route.fulfill({ json: { ...real, retention: { ...r, verdict: 'unknown', counts: {}, unknown: { no_rate: partitions.length }, partitions, shortest_ms: undefined, median_ms: undefined, longest_ms: undefined, fill_max: 1.02 } } });
     });
     await page.goto('/c/topics30/t/commandes.validees?tab=config');
-    await expect(page.getByTestId('retention-effective')).toHaveAttribute('data-verdict', 'unknown');
-    await expect(page.getByTestId('retention-say')).toContainText('la limite est atteinte');
-    await expect(page.getByTestId('retention-say')).toContainText('aucune écriture n’a été mesurée');
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText('La limite de place est atteinte');
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText('aucune écriture mesurée');
   });
 
   test('a configuration that was not read gives no verdict, and says why', async ({ page }) => {
@@ -274,46 +235,40 @@ test.describe('rétention', () => {
       await route.fulfill({ json: { ...real, retention: { ...r, verdict: 'unknown', set_ms: -1, set_bytes: -1, counts: {}, unknown: { no_config: partitions.length }, partitions, shortest_ms: undefined, median_ms: undefined, longest_ms: undefined, fill_max: undefined } } });
     });
     await page.goto('/c/topics30/t/commandes.validees?tab=config');
-    await expect(page.getByTestId('retention-say')).toContainText('la configuration du topic n’a pas été lue');
-    await expect(page.getByTestId('retention-say')).not.toContainText('sans limite');
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText('Configuration pas lue');
+    await expect(page.getByTestId('topic-settings-time')).toContainText('pas lue');
+    await expect(page.getByTestId('topic-settings-size')).toContainText('pas lue');
+    await expect(page.getByTestId('topic-settings-size')).not.toContainText('sans limite');
   });
 
-  test('at a past date the block says that it is live only', async ({ page }) => {
+  test('at a past date nothing is said of what is kept, and nothing is advised', async ({ page }) => {
     await page.goto(`/c/topics30/t/paiements.transactions?tab=config&at=${Date.now() - 300_000}`);
-    await expect(page.getByTestId('retention-live-only')).toHaveText('En direct seulement : revenir au direct pour la voir.');
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText('n’est pas connu à cette date');
+    await expect(page.getByTestId('topic-settings-advice')).toHaveCount(0);
   });
 });
 
-test.describe('rétention, partitions et proposition', () => {
-  test('a bar for each partition up to 48, each leading to the curves of its partition', async ({ page }) => {
-    await retention(page, 'paiements.transactions', 'size');
-    await expect(page.getByTestId('retention-bars')).toBeVisible();
-    await expect(page.locator('[data-testid^="retention-bar-"]')).toHaveCount(12);
-    await expect(page.getByTestId('retention-band')).toHaveCount(0);
-    const bar = page.getByTestId('retention-bar-3');
-    await expect(bar).toHaveAttribute('href', /tab=activity&view=curves&partition=3/);
-    await bar.hover();
-    await expect(page.locator('.tip-bubble')).toContainText('Partition 3 :');
-    await bar.click();
-    await expect(page).toHaveURL(/tab=activity&view=curves&partition=3/);
+test.describe('rétention, ce qui est gardé face à ce qui est réglé', () => {
+  test('a row for each partition: what it keeps, and what it takes against the limit', async ({ page }) => {
+    await retention(page, 'paiements.transactions', 'La place efface avant 7 j');
+    await expect(page.locator('[data-testid^="topic-kept-"]:not([data-testid="topic-kept-reader"])')).toHaveCount(12);
+    await page.getByTestId('topic-kept-3').hover();
+    await expect(page.locator('.tip-bubble')).toContainText('p3 garde');
+    await expect(page.locator('.tip-bubble')).toContainText('sur 50 Gio');
   });
 
-  test('beyond 48 partitions the bars give way to a band, and the fullest are named', async ({ page }) => {
-    await retention(page, 'clics.web.bruts', 'size');
-    await expect(page.getByTestId('retention-band')).toBeVisible();
-    await expect(page.locator('[data-testid^="retention-bar-"]')).toHaveCount(0);
-    await expect(page.getByTestId('retention-size')).toContainText('médiane');
-    await expect(page.locator('[data-testid^="retention-fullest-"]')).toHaveCount(5);
-    await expect(page.getByTestId('retention-fullest')).toContainText('chacune mène');
-    await expect(page.getByTestId('retention-say')).toContainText('sur 96');
+  test('past thirty partitions, their silhouette says the fill and names the fullest', async ({ page }) => {
+    await retention(page, 'clics.web.bruts', 'La place efface avant');
+    await expect(page.getByTestId('topic-settings-top-verdict')).toContainText('sur 96');
+    await page.getByTestId('topic-kept-shape').hover();
+    await expect(page.locator('.tip-bubble')).toContainText('médiane');
+    await expect(page.locator('.tip-bubble')).toContainText('Les plus pleines : p');
   });
+});
 
+test.describe('rétention, proposition', () => {
   test('the proposal opens the editor with the limit that would keep the time set, and changes nothing', async ({ page }) => {
-    await retention(page, 'paiements.transactions', 'size');
-    const proposal = page.getByTestId('retention-proposal');
-    await expect(proposal).toContainText('Pour garder vraiment 7 j');
-    await expect(proposal).toContainText('par partition');
-    await expect(proposal).toContainText('de plus sur disque');
+    await retention(page, 'paiements.transactions', 'La place efface avant 7 j');
     await page.getByTestId('retention-propose').click();
     const value = page.getByTestId('config-value-0');
     await expect(value).toBeVisible();
@@ -321,51 +276,50 @@ test.describe('rétention, partitions et proposition', () => {
     await expect(page.getByTestId('config-key-0')).toHaveValue('retention.bytes');
     // The preview is the ordinary one: nothing runs before the click.
     await page.getByTestId('action-preview-button').click();
-    await expect(page.getByTestId('plan-config-retention.bytes')).toContainText('53687091200 · 50 GiB par partition');
+    await expect(page.getByTestId('plan-config-retention.bytes')).toContainText('53687091200 · 50 Gio par partition');
   });
 });
 
 test.describe('proposition bloquée', () => {
-  test('the proposal is not prepared while the settings cannot be changed, and says why', async ({ page }) => {
+  test('the proposal is not offered while the settings cannot be changed, and says why', async ({ page }) => {
     await page.route('**/api/v1/clusters/topics30/topics/paiements.transactions/config', (route) => route.fulfill({ json: { items: [], reason: 'unreachable' } }));
-    await retention(page, 'paiements.transactions', 'size');
-    await expect(page.getByTestId('retention-propose')).toBeDisabled();
+    await retention(page, 'paiements.transactions', 'La place efface avant 7 j');
     await expect(page.getByTestId('retention-propose-blocked')).toHaveText('Indisponible : le cluster ne répond pas.');
+    await expect(page.getByTestId('retention-propose')).toHaveCount(0);
     await expect(page.getByTestId('config-edit')).toBeDisabled();
   });
 });
 
 test.describe('en-tête', () => {
-  test('the header gains the messages kept, the size of a copy and on disk, the real retention against the set one, the last message', async ({ page }) => {
-    await retentionSummary(page, 'paiements.transactions', 'size');
-    await expect(page.getByTestId('topic-kept')).toContainText('≈');
-    await expect(page.getByTestId('topic-kept')).toHaveAttribute('title', /Messages gardés/);
-    await expect(page.getByTestId('topic-go-size')).toHaveAttribute('title', /Taille, une copie/);
-    await expect(page.getByTestId('topic-go-size')).toHaveAttribute('title', /sur disque/);
-    await expect(page.getByTestId('topic-copy-size')).toContainText('une copie');
-    const head = page.getByTestId('topic-retention');
-    await expect(head).toContainText('réels');
-    await expect(head).toHaveAttribute('title', /Rétention : suppression · 7 j, 50 GiB par partition réglés/);
-    // No raw value of the policy (« delete ») in the header.
-    await expect(head).not.toContainText('delete');
-    await expect(page.getByTestId('topic-last-message')).toContainText('il y a');
-    await page.getByTestId('topic-kept').locator('.info').hover();
-    await expect(page.locator('.tip-bubble')).toContainText('Approximatif');
+  test('the messages kept, the size of a copy and on disk, the retention set, the last message', async ({ page }) => {
+    await retentionSummary(page, 'paiements.transactions', 'La place efface avant 7 j');
+    const detail = page.getByTestId('topic-live-detail');
+    await expect(detail).toContainText(/Messages\s*≈/);
+    await expect(detail).toContainText(/Par copie\s*[\d,.\s]+[KMGT]io/);
+    await expect(detail).toContainText(/Dernier message\s*il y a/);
+    // No raw value of the policy (« delete ») on screen.
+    await expect(detail).not.toContainText('delete');
+    await page.goto('/c/topics30/t/paiements.transactions?tab=description');
+    await expect(page.getByTestId('topic-about-size')).toContainText(/[KMGT]io.*copies comprises/);
+    const retention = page.getByTestId('topic-about-retention');
+    await expect(retention).toContainText('7 j');
+    await expect(retention).toContainText('50 Gio');
   });
 
   test('a compacted topic says compaction, and one without limit says so', async ({ page }) => {
-    await retentionSummary(page, 'audit-log', 'compacted');
-    await expect(page.getByTestId('topic-retention')).toContainText('compacté');
-    await expect(page.getByTestId('topic-retention')).toHaveAttribute('title', /dernière valeur de chaque clé gardée/);
-    await retentionSummary(page, 'journal.applicatif', 'unlimited');
-    await expect(page.getByTestId('topic-retention')).toContainText('sans limite');
-    await expect(page.getByTestId('topic-retention')).toHaveAttribute('title', /ni temps ni taille/);
+    await retentionSummary(page, 'audit-log', 'Compacté');
+    await expect(page.getByTestId('topic-live-detail')).toContainText('compacté');
+    await page.goto('/c/topics30/t/audit-log?tab=description');
+    await expect(page.getByTestId('topic-about-retention')).toContainText(/compacté/i);
+    await retention(page, 'journal.applicatif', 'Rien n’est effacé');
+    await page.goto('/c/topics30/t/journal.applicatif?tab=description');
+    await expect(page.getByTestId('topic-about-retention')).toContainText(/toujours|sans limite/i);
   });
 
-  test('at a past date the four figures say that they are live only', async ({ page }) => {
-    await page.goto(`/c/topics30/t/paiements.transactions?at=${Date.now() - 300_000}`);
-    await expect(page.getByTestId('topic-head-live')).toContainText('en direct seulement');
-    await expect(page.getByTestId('topic-retention')).toHaveCount(0);
+  test('at a past date what is kept is not given', async ({ page }) => {
+    await page.goto(`/c/topics30/t/paiements.transactions?lu=kept&at=${Date.now() - 300_000}`);
+    await expect(page.getByTestId('topic-live-kept')).toContainText('—');
+    await expect(page.getByTestId('topic-live-detail')).toContainText(/Messages\s*[–—]/);
   });
 });
 
@@ -373,17 +327,21 @@ test.describe('liste', () => {
   const table = '/c/topics30/org?tab=topics&as=table';
   const row = (page: Page, name: string) => page.getByTestId('org-topics').locator('tbody tr').filter({ has: page.getByText(name, { exact: true }) });
 
-  test('Rétention and Remplissage come after Purgé; the retention says how long and what decides, the fill is a bar and a percent', async ({ page }) => {
+  test('Rétention is shown and Remplissage is ticked after it; the retention says how long and what decides, the fill is a bar and a percent', async ({ page }) => {
     await expect(async () => {
       await page.goto(`${table}&q=paiements.transactions`);
       await expect(row(page, 'paiements.transactions').getByTestId('org-retention')).toHaveAttribute('data-verdict', 'size', { timeout: 4000 });
     }).toPass({ timeout: 120_000 });
+    await showColumns(page, 'org-topics', 'fill');
+    await expect(page.getByTestId('org-topics').locator('th', { hasText: 'Remplissage' })).toBeVisible();
     const heads = (await page.getByTestId('org-topics').locator('th').allInnerTexts()).map((h) => h.trim());
     const at = (label: string) => heads.findIndex((h) => h.startsWith(label));
-    expect([at('Rétention'), at('Remplissage')]).toEqual([at('Purgé') + 1, at('Purgé') + 2]);
+    expect(at('Rétention')).toBeGreaterThan(at('Lecteurs'));
+    expect(at('Remplissage')).toBeGreaterThan(at('Rétention'));
     const line = row(page, 'paiements.transactions');
-    // The time set, then what a message really stays and what decides: « 7 j réglés → ≈ 2 j 12 h · taille ».
-    await expect(line.getByTestId('org-retention')).toHaveText(/^7 j réglés → ≈ .+ · taille$/);
+    // What a message really stays and what decides: « ≈ 2 j 12 h · taille »; the time set is in the bubble.
+    await expect(line.getByTestId('org-retention')).toHaveText(/^≈ .+ · taille$/);
+    await expect(line.getByTestId('org-retention')).toHaveAttribute('title', /^7 j réglés → ≈ .+ · taille$/);
     await expect(line.getByTestId('org-fill')).toHaveText(/^\d+ %$/);
     // No limit of size, no fill: a dash.
     await page.goto(`${table}&q=journal.applicatif`);
@@ -394,12 +352,14 @@ test.describe('liste', () => {
   test('the fill sorts, the fullest first, as does the mean size, which is marked when it nears max.message.bytes', async ({ page }) => {
     await expect(async () => {
       await page.goto(`${table}&sort=fill&dir=desc`);
+      await showColumns(page, 'org-topics', 'fill');
       await expect(page.getByTestId('org-fill').first()).toBeVisible({ timeout: 4000 });
     }).toPass({ timeout: 120_000 });
     const fills = (await page.getByTestId('org-fill').allInnerTexts()).map((x) => Number(x.replace(/\D/g, '')));
     expect(fills.length).toBeGreaterThan(2);
     expect([...fills].sort((a, b) => b - a)).toEqual(fills);
     await page.goto(`${table}&sort=mean_size&dir=desc&q=documents.scannes`);
+    await showColumns(page, 'org-topics', 'mean_size');
     // The figure is said: « 92 % de la limite », and the bubble gives the limit it is a part of.
     await expect(row(page, 'documents.scannes').getByTestId('org-near-max')).toHaveText(/^\d+ % de la limite$/);
     await page.goto(`${table}&sort=mean_size&dir=desc`);
@@ -415,20 +375,21 @@ test.describe('liste', () => {
     await expect(page.getByTestId('org-topics').locator('tbody tr').nth(2)).toBeVisible();
   });
 
-  test('the block of a topic gives its retention and its fill in its bubble', async ({ page }) => {
+  test('the block of a topic, chosen, gives the time it really keeps beside', async ({ page }) => {
+    // The fill is in the Tableau only (the case above).
     await expect(async () => {
       await page.goto('/c/topics30/org?tab=topics&q=paiements.transactions');
-      await page.getByTestId('org-topic-paiements.transactions').hover();
-      await expect(page.locator('#tip-bubble')).toContainText('Rétention :', { timeout: 3000 });
+      await page.getByTestId('org-topic-paiements.transactions').click();
+      await expect(page.getByTestId('object-detail')).toContainText(/Rétention\s*≈ \d/, { timeout: 3000 });
     }).toPass({ timeout: 120_000 });
-    await expect(page.locator('#tip-bubble')).toContainText('Remplissage :');
-    await expect(page.locator('#tip-bubble')).toContainText(/Rétention : 7 j réglés → ≈ .+ réels \(taille\)/);
-    await expect(page.locator('#tip-bubble')).toContainText(/Remplissage : \d+ % au plus/);
   });
 
   test('at a past date the two columns stay and say that they are live only', async ({ page }) => {
     await page.goto(`${table}&at=${Date.now() - 300_000}`);
     await expect(page.getByTestId('org-live-only').first()).toHaveText('en direct seulement');
+    await showColumns(page, 'org-topics', 'fill');
+    await expect(page.getByTestId('org-live-only')).not.toHaveCount(0);
+    await expect(page.getByTestId('org-topics').locator('th', { hasText: 'Remplissage' })).toBeVisible();
     const heads = (await page.getByTestId('org-topics').locator('th').allInnerTexts()).map((h) => h.trim());
     expect(heads.some((h) => h.startsWith('Rétention'))).toBe(true);
     expect(heads.some((h) => h.startsWith('Remplissage'))).toBe(true);
@@ -474,6 +435,7 @@ test.describe('nature', () => {
 
   test('« Afficher tout » shows them all', async ({ page }) => {
     await page.goto(list);
+    await openFilters(page);
     await page.getByTestId('nature-show-all').click();
     await expect(page).toHaveURL(/nature=all/);
     await openFilters(page);
@@ -487,6 +449,7 @@ test.describe('nature', () => {
       route.fulfill({ json: { items: [], total: 0, limit: 25, offset: 0, hidden: { kafka: 1, streams: 18, connect: 6, other: 2 }, natures: { user: 412, kafka: 2, streams: 18, connect: 6, other: 2 } } }),
     );
     await page.goto(list);
+    await openFilters(page);
     const line = page.getByTestId('nature-hidden');
     await expect(line).toContainText('28 topics techniques masqués');
     await expect(line).toContainText('(Kafka 2, Streams 18, Connect 6, autres 2)');
@@ -495,6 +458,7 @@ test.describe('nature', () => {
 
   test('a search by name finds the technical topics too, with their badge, and counts them', async ({ page }) => {
     await page.goto(`${list}&q=offsets`);
+    await openFilters(page);
     await expect(page.getByTestId('nature-search-count')).toHaveText(/^\d+ résultats?, dont \d+ techniques?$/);
     await expect(page.getByTestId('nature-search-note')).toContainText('trouve aussi les topics techniques');
     const row = page.getByTestId('org-topics').locator('tbody tr').filter({ has: page.getByText('connect-offsets', { exact: true }) });
@@ -543,7 +507,7 @@ test.describe('nature', () => {
     expect(asked('topics').some((x) => x.nature === 'streams')).toBe(true);
   });
 
-  test('the blocks view has the same blocks and the same line, and the Temporel view leaves the nature out of the address', async ({ page }) => {
+  test('the blocks view has the same blocks and the same line, and the Temporel view keeps the nature and follows it', async ({ page }) => {
     await page.goto('/c/topics30/org?tab=topics');
     await expect(page.getByTestId('org-blocks')).toBeVisible();
     await openFilters(page);
@@ -554,7 +518,9 @@ test.describe('nature', () => {
     await openFilters(page);
     await expect(page.getByTestId('org-nature-streams')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('org-as-time').click();
-    await expect(page).not.toHaveURL(/nature=/);
+    await expect(page).toHaveURL(/as=time/);
+    await expect(page).toHaveURL(/nature=streams/);
+    await expect(page.getByTestId('org-time').getByRole('button', { name: /changelog|repartition/ })).toHaveCount(2);
   });
 });
 
@@ -563,16 +529,18 @@ test.describe('états gênants', () => {
     await page.locator('header details.user summary').click();
     await page.getByRole('button', { name: 'Se déconnecter' }).click();
     await login(page, 'lecteur');
-    await retention(page, 'paiements.transactions', 'size');
+    await retention(page, 'paiements.transactions', 'La place efface avant 7 j');
     await expect(page.getByTestId('config-reader-only')).toContainText('Lecture seule');
     await expect(page.getByTestId('config-reader-only')).toContainText('rôle opérateur');
-    // Since the v34 the pane opens on the bars of gap: the list of the settings, with their readable values, is one click away.
-    await page.getByTestId('config-gaps-more').click();
-    await expect(page.getByTestId('config-readable-retention.bytes')).toHaveText('50 GiB par partition');
-    await expect(page.getByTestId('config-edit')).toHaveCount(0);
+    // The list of the settings, with their readable values, is the other view.
+    await page.getByTestId('config-form-table').click();
+    await expect(page.getByTestId('config-readable-retention.bytes')).toHaveText('50 Gio');
+    // The unit of the limit, per partition, is said by the chain of the setting chosen beside.
+    await page.getByTestId('config-readable-retention.bytes').click();
+    await expect(page.getByTestId('config-chain-retention.bytes-1')).toContainText('50 Gio par partition');
+    await expect(page.getByTestId('config-edit')).toBeDisabled();
     await expect(page.locator('[data-testid^="config-pen-"]')).toHaveCount(0);
     await expect(page.getByTestId('retention-propose')).toHaveCount(0);
-    await expect(page.getByTestId('retention-proposal')).toBeVisible();
   });
 
   test('a list without any topic of an application says how many technical ones are hidden, and offers them', async ({ page }) => {
@@ -580,6 +548,7 @@ test.describe('états gênants', () => {
       route.fulfill({ json: { items: [], total: 0, limit: 25, offset: 0, hidden: { kafka: 3, connect: 6, streams: 26, other: 2 }, natures: { kafka: 3, connect: 6, streams: 26, other: 2 } } }),
     );
     await page.goto('/c/topics30/org?tab=topics&as=table');
+    await openFilters(page);
     const line = page.getByTestId('nature-hidden');
     await expect(line).toContainText('Aucun topic d’application sur ce cluster.');
     await expect(line).toContainText('37 topics techniques sont masqués');

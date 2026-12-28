@@ -12,7 +12,7 @@
   import { markTitle } from '../../lib/markTitle';
   import { fitMiddle } from '../../lib/fitText';
   import { dateTime, duration, shortDate, shortTime, tz } from '../../lib/format';
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
   import { isGap, MARK_COLOURS } from '../../lib/marks';
   import { pictos, type Picto } from '../../lib/pictos';
 
@@ -67,6 +67,16 @@
   const hide = (e: Event) => hideTip(e.currentTarget as Element);
   const FONT = (k: string) => `${k} 12px ${sans}`;
 
+  // What happened last on a lane, in a few words with its time: the late consumer groups counted, else the fact still going on, else the latest.
+  const when = (ms: number) => (windowOf(events.from, events.to) === '24h' ? shortTime(ms) : shortDate(ms));
+  function fact(items: ChronicleItem[]): string {
+    const at = when(Math.max(...items.map((it) => it.ts_lo || it.ts)));
+    const late = new Set(items.filter((it) => it.object.kind === 'group' && /lag/.test(it.type ?? '')).map((it) => it.object.name));
+    if (late.size > 1) return `${tn('dashboard.events.late', late.size)}, ${at}`;
+    const worst = [...items].sort((a, b) => Number(b.ongoing ?? false) - Number(a.ongoing ?? false) || b.ts - a.ts)[0];
+    return `${say(worst)}, ${at}`;
+  }
+
   // The labels of a lane: bars first, then the diamonds and the piles, in the order of the date.
   interface Shape extends LabelShape {
     text: string;
@@ -86,12 +96,20 @@
       const text = `${p.items.length} · ${say(p.items[0])}`;
       out.push({ x0: p.x - 13, x1: p.x + 13, w: width(text, FONT('')), bar: false, text, y: l.y + l.h / 2, tone: p.genre });
     });
+    // The last one on the lane says what happened; on a small block it is the only one written.
+    const last = out.reduce((m, sh, k) => (m < 0 || sh.x1 > out[m].x1 ? k : m), -1);
+    const items = [...l.segments.map((s) => [s.item]), ...l.instants.map((i) => [i.item]), ...l.piles.map((p) => p.items)];
+    if (last >= 0 && lay.x0 > 40) {
+      out[last].text = fact(items[last]);
+      out[last].w = width(out[last].text, FONT(''));
+    }
+    if (lay.mode === 'mini') out.forEach((sh, k) => (sh.w = k === last && lay.x0 > 40 ? sh.w : 0));
     return out;
   }
   const laneLabels = $derived(
     lay.lanes.map((l) => {
       const shapes = shapesOf(l);
-      const rooms = lay.mode === 'mini' ? shapes.map(() => ({ side: 'none' as const, room: 0 })) : placeLabelsRoom(shapes, lay.x0, lay.x1);
+      const rooms = placeLabelsRoom(shapes, lay.x0, lay.x1);
       const spots = shapes.map((sh, k) => {
         const side = rooms[k].side;
         const room = Math.min(rooms[k].room, sh.w);
@@ -105,6 +123,9 @@
   );
   const TICK_HALF = 20; // half a graduation text: the first one may reach left of the scale
   const tickLabel = (at: number, kind: 'hour' | 'day') => (kind === 'hour' ? shortTime(at) : shortDate(at));
+  const ago = $derived(t(`dashboard.events.ago.${windowOf(events.from, events.to)}`));
+  // The first graduation written stands clear of the words at the start of the axis.
+  const clear = (x: number, text: string) => x - width(text, FONT('600')) / 2 > lay.x0 + width(ago, FONT('')) + 10;
   const diamond = (x: number, y: number) => `M${x},${y - DIAMOND - 1}l${DIAMOND},${DIAMOND + 1}-${DIAMOND},${DIAMOND + 1}-${DIAMOND},-${DIAMOND + 1}z`;
 </script>
 
@@ -130,18 +151,17 @@
         </pattern>
       </defs>
 
-      {#if lay.mode !== 'mini'}<text class="tick" x={lay.x1} y={lay.axisY} text-anchor="end" data-testid="dashboard-events-now">{t('dashboard.events.now')}</text>{/if}
-      {#each lay.ticks as k (k.at)}
-        <line class="gl" x1={k.x} x2={k.x} y1="3" y2={lay.mode === 'mini' ? lay.axisY : lay.axisY - 14} />
-        {#if lay.mode !== 'mini'}<text class="tick" x={k.x} y={lay.axisY} text-anchor="middle">{tickLabel(k.at, k.kind)}</text>{/if}
-      {/each}
+      {#if lay.timed}
+        <text class="tick" x={lay.x1} y={lay.axisY} text-anchor="end" data-testid="dashboard-events-now">{t('dashboard.events.now')}</text>
+        <text class="tick" x={lay.x0} y={lay.axisY}>{ago}</text>
+      {/if}
 
       {#each lay.lanes as l, i (l.key)}
         {@const lb = laneLabels[i]}
         <g data-testid="events-lane" data-lane={l.key}>
           <rect class="row" x="0.5" y={l.y} width={Math.max(0, w - 1)} height={l.h} rx="9" fill="url(#{uid}-lane)" />
           <svg class="pic" x="8" y={l.y + l.h / 2 - Math.min(10, l.h / 2)} width={Math.min(20, l.h)} height={Math.min(20, l.h)} viewBox="0 0 24 24" fill="none" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">{@html pictos[PICTOS[l.key]]}</svg>
-          {#if lay.mode !== 'mini' && lay.x0 > 40}
+          {#if lay.x0 > 40}
             <text class="lname" x="34" y={l.y + l.h / 2 + 4}>{fitMiddle(t(`dashboard.events.lane.${l.key}`), lay.x0 - 34 - 6, FONT('600'))}</text>
           {/if}
           <line class="base" x1={lay.x0} x2={lay.x1} y1={l.y + l.h / 2} y2={l.y + l.h / 2} />
@@ -186,6 +206,13 @@
         </g>
       {/each}
 
+      <!-- Over the lanes, under which the graduations would not be seen. Midnight carries its date and a plain line. -->
+      {#each lay.ticks as k (k.at)}
+        {@const midnight = k.kind === 'hour' && shortTime(k.at) === '00:00'}
+        <line class="gl" class:midnight x1={k.x} x2={k.x} y1="3" y2={lay.timed ? lay.axisY - 14 : lay.axisY} />
+        {@const said = midnight ? shortDate(k.at) : tickLabel(k.at, k.kind)}
+        {#if lay.timed && clear(k.x, said)}<text class="tick" class:midnight x={k.x} y={lay.axisY} text-anchor="middle">{said}</text>{/if}
+      {/each}
       {#if lay.empty}
         <text class="empty" x={(lay.x0 + lay.x1) / 2} y={h / 2} text-anchor="middle" data-testid="dashboard-events-empty">{fitMiddle(t('dashboard.events.empty', { window: t(`dashboard.events.window.${windowOf(events.from, events.to)}`) }), lay.x1 - lay.x0, FONT(''))}</text>
       {/if}
@@ -234,6 +261,16 @@
   .gl {
     stroke: var(--border);
     stroke-dasharray: 2 4;
+    pointer-events: none;
+  }
+  .gl.midnight {
+    stroke: var(--muted);
+    stroke-dasharray: none;
+    stroke-opacity: 0.5;
+  }
+  .tick.midnight {
+    fill: var(--text);
+    font-weight: 600;
   }
   .base {
     stroke: var(--border);

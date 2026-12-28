@@ -21,6 +21,7 @@ export * from './api/zones';
 export * from './api/cleanup';
 export * from './api/checks';
 export * from './api/dashboard';
+export * from './api/brokerFlow';
 import { commonApi } from './api/common';
 import { homeApi } from './api/home';
 import { topicsApi } from './api/topics';
@@ -41,6 +42,7 @@ import { zonesApi } from './api/zones';
 import { cleanupApi } from './api/cleanup';
 import { checksApi } from './api/checks';
 import { dashboardApi } from './api/dashboard';
+import { brokerFlowApi } from './api/brokerFlow';
 
 /** Every call of the API, by name; each domain keeps its own in web/src/lib/api/<domain>.ts. */
 export const api = {
@@ -65,4 +67,5 @@ export const api = {
   ...cleanupApi,
   ...checksApi,
   ...dashboardApi,
+  ...brokerFlowApi,
 };

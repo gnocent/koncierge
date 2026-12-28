@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"koncierge/internal/registry/semdiff"
 )
 
 // The difference of two versions names what changed; Avro is judged by level, Protobuf is not; one version alone has nothing to compare.
@@ -15,6 +17,13 @@ func TestTheDifferenceOfTwoVersions(t *testing.T) {
 	}
 	if len(d.Changes) != 1 || d.Changes[0].Path != "channel" || d.Changes[0].Kind != "field_added" || !d.Judged || d.Verdict == nil {
 		t.Errorf("changes: %+v verdict %+v", d.Changes, d.Verdict)
+	}
+	if d.Order != orderAny || len(d.Fields) == 0 {
+		t.Errorf("order %q, fields %+v", d.Order, d.Fields)
+	}
+	var v versionOut
+	if status := r.get("/api/v1/clusters/demo/schemas/payments-value/versions/latest", &v); status != 200 || len(v.Fields) == 0 {
+		t.Errorf("fields of a version: %d %+v", status, v.Fields)
 	}
 	// without from and to: the last version and the one before it
 	var last diffOut
@@ -48,12 +57,30 @@ func TestTheDifferenceWithoutTheRegistryAndWithoutTheTexts(t *testing.T) {
 			next.ServeHTTP(w, req)
 		})
 	}, "")
-	down = true // after the collection read the registry
+	down = true                  // after the collection read the registry
+	r.c.schemaTx = schemaTexts{} // the pass read the texts to count the shapes
 	status, body := r.rawGet("/api/v1/clusters/demo/schemas/orders-value/diff?from=1&to=2")
 	if status != 502 || !strings.Contains(string(body), "schema_registry") {
 		t.Errorf("diff: %d %s", status, body)
 	}
 	if status := r.get("/api/v1/clusters/demo/schemas", nil); status != 200 {
 		t.Errorf("the list: %d", status)
+	}
+}
+
+func TestOrderOfVerdict(t *testing.T) {
+	for _, c := range []struct {
+		v    *semdiff.Verdict
+		want string
+	}{
+		{nil, ""},
+		{&semdiff.Verdict{Backward: true, Forward: true}, orderAny},
+		{&semdiff.Verdict{Backward: true}, orderConsumersFirst},
+		{&semdiff.Verdict{Forward: true}, orderProducersFirst},
+		{&semdiff.Verdict{}, orderNone},
+	} {
+		if got := orderOfVerdict(c.v); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.v, got, c.want)
+		}
 	}
 }

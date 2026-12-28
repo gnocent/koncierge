@@ -16,7 +16,7 @@ const W = {
 // [catalogue, key, level]
 const keys: [string, string, keyof typeof W.fr][] = [
   ['donnees', 'donnees.flow.link.state.bad', 'bad'], ['donnees', 'donnees.flow.state.bad', 'bad'],
-  ['donnees', 'donnees.flow.state.ok', 'ok'], ['donnees', 'donnees.family.none', 'mute'], ['donnees', 'donnees.map.faulty', 'bad'],
+  ['donnees', 'donnees.flow.state.ok', 'ok'], ['donnees', 'donnees.map.faulty', 'bad'],
   ['flow', 'filter.status.ok', 'ok'], ['flow', 'filter.health.ok', 'ok'], ['flow', 'filter.status.warn', 'warn'],
   ['flow', 'filter.status.bad', 'bad'], ['flow', 'flow.list.bad', 'bad'], ['flow', 'flow.list.mute', 'mute'],
   ['flow', 'flow.show.trouble', 'bad'], ['home', 'health.unknown', 'mute'], ['home', 'fleet.state.warn.short', 'warn'],

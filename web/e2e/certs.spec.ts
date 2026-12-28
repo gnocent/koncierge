@@ -1,5 +1,15 @@
 import { test, expect } from '@playwright/test';
 import { issue, login } from './helpers';
+import type { Page } from '@playwright/test';
+
+// The problems of the map: the column shows a broker first, and leads to them.
+async function problems(page: Page) {
+  const panel = page.getByTestId('issues-panel');
+  const elsewhere = page.getByTestId('board-elsewhere');
+  await expect(panel.or(elsewhere)).toBeVisible();
+  if (await elsewhere.isVisible()) await elsewhere.click();
+  await expect(panel).toBeVisible();
+}
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -10,13 +20,15 @@ test.beforeEach(async ({ page }) => {
 // host name, and a certificate of the Schema Registry that ended 2 days ago.
 test('the card of the certificates puts the client certificate near its end first, groups the eight brokers and says what has expired', async ({ page }) => {
   await page.goto('/c/kafka4');
+  await problems(page);
   const card = issue(page, 'cert_expiring');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('Certificats : 1 expiré, 12 expirent sous 30 jours, le plus proche dans 6 jours');
-  // Two are severe (the client certificate and the registry that has ended), eleven only warn.
-  await expect(card).toContainText('à traiter : 2');
-  await expect(card).toContainText('à surveiller : 11');
   await card.click();
+  // Two are severe (the client certificate and the registry that has ended), eleven only warn.
+  const panel = page.getByTestId('issues-panel');
+  await expect(panel).toContainText('à traiter : 2');
+  await expect(panel).toContainText('à surveiller : 11');
 
   const lines = page.getByTestId('issue-cert');
   await expect(lines).toHaveCount(6);
@@ -40,6 +52,7 @@ test('the card of the certificates puts the client certificate near its end firs
 
 test('a long host name has its whole name in its tooltip', async ({ page }) => {
   await page.goto('/c/kafka4');
+  await problems(page);
   await issue(page, 'cert_expiring').click();
   const label = page.getByTestId('issue-cert-label').filter({ hasText: 'kafka-dc3-12.paiements-prod' });
   await expect(label).toHaveCount(1);
@@ -49,7 +62,7 @@ test('a long host name has its whole name in its tooltip', async ({ page }) => {
 
 test('a cluster without simulated certificates has no such card', async ({ page }) => {
   await page.goto('/c/banc');
-  await expect(page.getByTestId('issues-panel')).toBeVisible();
+  await problems(page);
   await expect(issue(page, 'cert_expiring')).toHaveCount(0);
   const issues = await (await page.request.get('/api/v1/clusters/banc/issues')).json();
   expect((issues.items ?? []).filter((i: { kind: string }) => i.kind === 'cert_expiring')).toHaveLength(0);

@@ -110,7 +110,7 @@ func TestDashboardAuditLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	var actor, details string
-	if err := st.Meta.QueryRowContext(ctx, `SELECT actor, coalesce(details, '') FROM audit WHERE action = 'dashboard.save' AND target = 'prod'`).Scan(&actor, &details); err != nil {
+	if err := st.Meta.QueryRowContext(ctx, `SELECT actor, coalesce(details, '') FROM audit WHERE action = 'dashboard.save' AND target = 'prod/'`).Scan(&actor, &details); err != nil {
 		t.Fatal(err)
 	}
 	var d map[string]any

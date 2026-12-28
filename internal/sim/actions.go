@@ -68,6 +68,7 @@ func (c *Cluster) down(list []*broker, err error) error {
 	c.sync()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.rethrottle()
 	now := c.now()
 	stopped := make([]bool, len(c.rackOf))
 	for _, b := range list {
@@ -111,6 +112,7 @@ func (c *Cluster) up(list []*broker, err error) error {
 	c.sync()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.rethrottle()
 	now := c.now()
 	started := make([]bool, len(c.rackOf))
 	for _, b := range list {
@@ -187,6 +189,7 @@ func (c *Cluster) Reassign(name string, partition int32, replicas []int32) error
 	c.sync()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.rethrottle()
 	return c.reassign(name, partition, replicas)
 }
 
@@ -235,6 +238,34 @@ func (c *Cluster) reassign(name string, partition int32, replicas []int32) error
 	p.move = &move{target: target, from: from}
 	if p.moveDone() {
 		p.finishMove()
+	}
+	return nil
+}
+
+// ShrinkISR takes broker out of the ISR of up to partitions of those it follows, as a follower too slow to keep up does
+// without stopping: it is back lasting later.
+func (c *Cluster) ShrinkISR(broker int32, partitions int, lasting time.Duration) error {
+	c.sync()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if b := c.byID[broker]; b == nil || !b.up {
+		return fmt.Errorf("sim: broker %d is not available", broker)
+	}
+	now := c.now()
+	for _, tp := range c.topics {
+		for i := range tp.parts {
+			p := &tp.parts[i]
+			if partitions <= 0 {
+				return nil
+			}
+			if p.leader == broker || !slices.Contains(p.isr, broker) {
+				continue
+			}
+			p.isr = slices.DeleteFunc(p.isr, func(id int32) bool { return id == broker })
+			missed := int64(p.rate*lasting.Seconds()) * tp.msgBytes
+			p.catch = append(p.catch, catchup{broker: broker, from: now, at: now, until: now.Add(lasting), total: missed})
+			partitions--
+		}
 	}
 	return nil
 }
@@ -288,7 +319,7 @@ func (c *Cluster) SetGroupSlowHost(name string, host int, factor float64) error 
 	for r := host; r < max(1, g.members); r += hosts {
 		ranks = append(ranks, r)
 	}
-	parts := c.partitionsOfRanks(ranks, max(1, g.members), g.topics, g.idle)
+	parts := c.partitionsOfRanks(ranks, max(1, g.members), g.ranged, g.topics, g.idle)
 	g.slow = map[tpart]slowPart{}
 	sum := c.groupRate(g)
 	for _, tp := range parts {
@@ -350,6 +381,7 @@ func (c *Cluster) DeleteTopic(name string) error {
 	c.sync()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.rethrottle()
 	if c.byName[name] == nil {
 		return fmt.Errorf("sim: unknown topic %q", name)
 	}
@@ -411,6 +443,25 @@ func (c *Cluster) Mute(id int32) error {
 		slices.Sort(c.mute)
 	}
 	return nil
+}
+
+// Unmute makes a broker that Mute silenced answer again.
+func (c *Cluster) Unmute(id int32) error {
+	if _, err := c.findBroker(id); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.mute = slices.DeleteFunc(c.mute, func(x int32) bool { return x == id })
+	return nil
+}
+
+// Cut makes the cluster answer no reading from now on, as one that the network no longer reaches. For the preset
+// coupe.
+func (c *Cluster) Cut() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cut = true
 }
 
 // ChangeID makes the cluster answer with another Kafka cluster id from now on, as an address that comes to

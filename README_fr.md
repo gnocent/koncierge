@@ -14,15 +14,16 @@
 
 <p align="center">Un seul binaire, à la fois collecteur, base historique, outil de supervision et de gestion de vos clusters Kafka.<br>Il alimente aussi votre observabilité et s'intègre à vos outils, même sans son interface.</p>
 
-<p align="center"><img src="docs/assets/home-fr.png" alt="Le parc des clusters : la santé de quatre clusters d'un coup d'œil, et les points d'attention"></p>
+<p align="center"><img src="docs/assets/home-fr.png" alt="Le parc des clusters : la santé de chaque cluster d'un coup d'œil, et les points d'attention"></p>
 
-<p align="center"><img src="docs/assets/flux-fr.gif" width="720" alt="Le flux des messages animé au débit réel"></p>
+<p align="center"><img src="docs/assets/flux-fr.gif" alt="Un retard suivi jusqu'à sa cause : tous les flux du cluster, un topic isolé d'un clic, ses partitions par rack, puis les consumers qui ne suivent pas"><br><i>Un retard suivi jusqu'à sa cause en trois clics : tous les flux, un topic, ses partitions, les consumers qui ne suivent pas.</i></p>
 
 ## Pourquoi Koncierge
 
 - **Vivant.** Flux animés, infrastructure dessinée, treemaps et heatmaps ; chaque vue rejoue jusqu'à 15 jours.
 - **Le savoir-faire Kafka intégré.** Les problèmes repérés sans règle à écrire, avec leurs preuves et l'action prête à lancer.
 - **Un assistant IA.** Vos questions en langage courant, au clavier ou à la voix ; il répond avec les chiffres et construit vos tableaux.
+- **Il s'explique.** Un bouton éclaire chaque écran principal zone par zone et dit quoi regarder, à voix haute si vous voulez.
 - **Autonome et ouvert.** Sa propre collecte et sa propre base, sans observabilité préalable ; export OTLP, Elasticsearch et Prometheus, API REST, MCP, webhooks, LDAP et OpenID Connect.
 - **Simple à installer.** Un seul binaire, rien d'autre à déployer ; il tourne aussi sur un réseau fermé (air-gapped).
 
@@ -30,11 +31,13 @@
 
 <p align="center"><img src="docs/assets/physical-fr.png" alt="La vue physique d'un cluster : racks, brokers, disques et leurs risques"><br><i>Un cluster tel qu'il est : racks, machines, brokers et disques, les risques d'abord.</i></p>
 
-<p align="center"><img src="docs/assets/topic-fil-fr.png" alt="La première vue d'un topic : débits produit et lu dans le temps, le retard entre les deux, ses consumer groups, ses partitions et sa taille"><br><i>Un seul dessin dans le temps pour chaque objet : ce qu'un topic reçoit, ce que ses consumer groups lisent, et le retard entre les deux.</i></p>
+<p align="center"><img src="docs/assets/topic-fr.png" alt="La description d'un topic : ses producteurs, ses partitions rack par rack et broker par broker, les consumer groups qui le lisent et leur retard"><br><i>Un topic en un dessin : qui écrit, où est posée chaque partition, qui lit et avec quel retard.</i></p>
 
-<p align="center"><img src="docs/assets/dashboard-menu-fr.gif" width="760" alt="Le menu d'ajout du tableau : un objet, une mesure, le dessin en aperçu, puis le bloc posé"><br><i>Un tableau à vous : vingt-deux dessins, ajoutés depuis un menu ou demandés à l'assistant.</i></p>
+<p align="center"><img src="docs/assets/explain-fr.gif" width="760" alt="Le bouton « Expliquer » : l'écran s'assombrit, une zone s'éclaire à la fois, une bulle dit ce que c'est et quoi regarder"><br><i>Vous découvrez Kafka, ou l'écran ? Il s'explique, une zone à la fois. <a href="https://github.com/gnocent/koncierge/releases/download/v0.60.0/koncierge-visite-fr.mp4">La visite guidée en vidéo</a>, deux minutes, avec une voix de synthèse.</i></p>
 
-<p align="center"><img src="docs/assets/assistant-fr.gif" width="760" alt="L'assistant répond avec les chiffres du cluster et un graphique, puis construit un tableau entier"><br><i>L'assistant : une question, une réponse chiffrée, ou un tableau entier.</i></p>
+<p align="center"><img src="docs/assets/dashboard-menu-fr.gif" width="760" alt="Le menu d'ajout du tableau : un objet, une mesure, le dessin en aperçu, puis le bloc posé"><br><i>Un tableau à vous : vingt-huit dessins, ajoutés depuis un menu ou demandés à l'assistant.</i></p>
+
+<p align="center"><img src="docs/assets/assistant-fr.gif" width="760" alt="L'assistant répond avec les chiffres du cluster et un graphique, puis ajoute les blocs demandés au tableau"><br><i>L'assistant : une question, une réponse chiffrée, ou des blocs ajoutés à votre tableau.</i></p>
 
 <p align="center"><img src="docs/assets/wizard-fr.png" width="760" alt="L'assistant d'ajout d'un cluster : chaque broker testé, rack par rack"><br><i>Ajouter un cluster pas à pas : chaque broker testé, rack par rack.</i></p>
 
@@ -67,7 +70,7 @@ Labo Docker, démo complète, déploiement : [Installer](docs/fr/2-install/READM
 
 ## État
 
-Version 0.58.1, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
+Version 0.60, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
 ([limites](docs/fr/1-understand/limits.md)). Vos retours : [discussions](https://github.com/gnocent/koncierge/discussions) et [issues](https://github.com/gnocent/koncierge/issues).
 
 ## Avertissement

@@ -225,8 +225,8 @@ func TestWithoutADurationTheObjectIsInAtOnceAndOutAtOnce(t *testing.T) {
 }
 
 // A value that is not there is not a crossing. It does not bring an object in; it does not
-// take one out before the duration either: it counts as a value on the right side, from the
-// first reading that lacks it, so that an object gone for good leaves after the duration.
+// take one out either: an object that is in and has no value is not measured, which is no return under the threshold
+// (it leaves only once a value is back under, or when it is gone, see TestAnObjectThatIsGoneLeavesAfterTheDuration).
 func TestAMissingValueIsNeverACrossing(t *testing.T) {
 	r, tr := rule(t, "<", 0.3, 5*time.Minute), &Tracker{}
 	tr.Step(r, t0, read("1", 0.1))
@@ -250,10 +250,80 @@ func TestAMissingValueIsNeverACrossing(t *testing.T) {
 	if hits := tr.Step(r, t0+900*sec, read("1", 0.05)); names(hits) != "1" || hits[0].Value != 0.05 {
 		t.Fatalf("%+v", hits)
 	}
-	// A gap as long as the duration takes it out.
+	// A gap as long as the duration does not: it stays in, not measured, with the last value and its date.
 	tr.Step(r, t0+1000*sec, nil)
-	if hits := tr.Step(r, t0+1300*sec, nil); len(hits) != 0 {
-		t.Fatalf("%s", names(hits))
+	hits = tr.Step(r, t0+1300*sec, nil)
+	if names(hits) != "1" || !hits[0].Unmeasured || hits[0].MeasuredAt != t0+900*sec || hits[0].Value != 0.05 {
+		t.Fatalf("%+v", hits)
+	}
+	// A value back under, then held for the duration, takes it out.
+	tr.Step(r, t0+1400*sec, read("1", 0.9))
+	if hits := tr.Step(r, t0+1700*sec, read("1", 0.9)); len(hits) != 0 {
+		t.Fatalf("%+v", hits)
+	}
+}
+
+// One reading over the threshold, then silence, lifts nothing: the duration is counted between two measures, and a single one
+// is not a duration.
+func TestASingleCrossingFollowedBySilenceRaisesNothing(t *testing.T) {
+	r, tr := rule(t, "<", 0.3, 5*time.Minute), &Tracker{}
+	tr.Step(r, t0, read("1", 0.1))
+	for _, at := range []int64{100, 300, 600, 900} {
+		if hits := tr.Step(r, t0+at*sec, nil); len(hits) != 0 {
+			t.Fatalf("at +%ds: %+v", at, hits)
+		}
+	}
+}
+
+// A rule of the lag of a consumer group whose positions are no longer read stays open: the group exists, it is not measured.
+func TestALagRuleWhosePositionsAreNoLongerReadStaysOpen(t *testing.T) {
+	r, err := Compile(Spec{Name: "slow", Metric: GroupLagMessages, Op: ">", Value: f(10), For: 5 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &Tracker{}
+	tr.Step(r, t0, read("g", 50.0))
+	tr.Step(r, t0+300*sec, read("g", 50.0))
+	notGone := func(string) bool { return false }
+	for _, at := range []int64{400, 900, 3600} {
+		hits := tr.StepExisting(r, t0+at*sec, nil, notGone)
+		if names(hits) != "g" || !hits[0].Unmeasured || hits[0].Value != 50 {
+			t.Fatalf("at +%ds: %+v", at, hits)
+		}
+	}
+}
+
+// An object that no longer exists (a broker removed, a topic deleted) is not kept by the silence: it leaves after the
+// duration, with the last value it had.
+func TestAnObjectThatIsGoneLeavesAfterTheDuration(t *testing.T) {
+	r, tr := rule(t, "<", 0.3, 5*time.Minute), &Tracker{}
+	gone := func(o string) bool { return o == "1" }
+	tr.Step(r, t0, read("1", 0.1))
+	tr.Step(r, t0+300*sec, read("1", 0.1))
+	if hits := tr.StepExisting(r, t0+400*sec, nil, gone); names(hits) != "1" || hits[0].Unmeasured {
+		t.Fatalf("%+v", hits)
+	}
+	if hits := tr.StepExisting(r, t0+699*sec, nil, gone); names(hits) != "1" {
+		t.Fatalf("%+v", hits)
+	}
+	if hits := tr.StepExisting(r, t0+700*sec, nil, gone); len(hits) != 0 {
+		t.Fatalf("%+v", hits)
+	}
+}
+
+// The duration of a rule is counted between measures: the same measure, read again by later steps, does not make a
+// single crossing last.
+func TestOneMeasureReadAgainDoesNotLastLongerThanItIs(t *testing.T) {
+	r, tr := rule(t, "<", 0.3, 5*time.Minute), &Tracker{}
+	for _, at := range []int64{0, 100, 200, 400, 600} {
+		rd := []Reading{{Object: "1", Value: 0.1, At: t0}}
+		if hits := tr.Step(r, t0+at*sec, rd); len(hits) != 0 {
+			t.Fatalf("%d s: %+v", at, hits)
+		}
+	}
+	// Measured again five minutes after the first: now it holds for the duration.
+	if hits := tr.Step(r, t0+700*sec, []Reading{{Object: "1", Value: 0.1, At: t0 + 300*sec}}); names(hits) != "1" {
+		t.Fatalf("%+v", hits)
 	}
 }
 
@@ -329,18 +399,19 @@ func TestEveryMetricIsInTheReadmes(t *testing.T) {
 
 // A tracker that starts again knows nothing of the objects that were in the problem before: those
 // the alert still names are seeded as in. They go on as in, whatever the first reading says, and
-// leave only after the duration under the threshold, or without a value, observed from now.
+// leave only after the duration under the threshold observed from now, or when they are gone: without a value they stay,
+// not measured.
 func TestASeededObjectLeavesOnlyAfterTheDurationObserved(t *testing.T) {
 	r, tr := rule(t, "<", 0.3, 5*time.Minute), &Tracker{}
 	tr.Seed(r, []string{"1", "2", "3"})
-	// 1 is still under, 2 is back above, 3 has no value: 2 and 3 keep the seeded threshold.
+	// 1 is still under, 2 is back above, 3 has no value: 2 and 3 keep the seeded threshold. 3 is not measured.
 	if hits := tr.Step(r, t0, read("1", 0.1, "2", 0.9)); names(hits) != "1,2,3" {
 		t.Fatalf("first reading: %+v", hits)
 	}
 	if hits := tr.Step(r, t0+299*sec, read("1", 0.1, "2", 0.9)); names(hits) != "1,2,3" {
 		t.Fatalf("299 s: %+v", hits)
 	}
-	if hits := tr.Step(r, t0+300*sec, read("1", 0.1, "2", 0.9)); names(hits) != "1" {
+	if hits := tr.Step(r, t0+300*sec, read("1", 0.1, "2", 0.9)); names(hits) != "1,3" || !hits[1].Unmeasured || !hits[1].Unread {
 		t.Fatalf("300 s: %+v", hits)
 	}
 }

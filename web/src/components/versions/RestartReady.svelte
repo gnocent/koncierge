@@ -101,7 +101,7 @@
   // A reading that fails after a first one says nothing more: the last answer is not kept.
   const verdict = $derived<ReadyVerdict | null>(failed ? 'unknown' : (now?.ready.verdict ?? null));
   const unknownNow = $derived(verdict === 'unknown');
-  const COUNTED = ['hopeless', 'offline', 'under_min', 'out_of_isr', 'reassigning', 'already', 'acks_all_refused'] as const;
+  const COUNTED = ['hopeless', 'offline', 'under_min', 'out_of_isr', 'reassigning', 'already', 'acks_all_refused', 'at_mercy'] as const;
   /** What justifies the verdict: a number with its label, or a fact without a number. */
   const facts = $derived(
     (now?.ready.reasons ?? []).map((code) => {
@@ -110,6 +110,10 @@
       return { code, n, text: said || t('ready.r.unknown'), technical: said ? '' : code };
     }),
   );
+  // One copy left in sync is said before the refused writes: it is neither ready nor safe.
+  const mercy = $derived(verdict === 'yes_but' ? ((c as Record<string, number | undefined>).at_mercy ?? 0) : 0);
+  // The partitions hold, controllers run nobody knows where: a yes on one condition, which is said.
+  const blind = $derived(verdict === 'yes_but' && !mercy && !(c.acks_all_refused ?? 0) && !!now?.ready.reasons?.includes('quorum_unplaced'));
   const leading = $derived((c.leaders ?? 0) > 0 && verdict !== 'no' && verdict !== 'unknown');
   // The removal of the leaders is offered for this answer only: another scope, another verdict or a page at a date close the form.
   const offeredAway = $derived(leading && verdict !== 'wait' && canAway);
@@ -121,7 +125,7 @@
       onaway?.(null);
     });
   });
-  const sub = $derived(verdict === 'yes' ? t(quorumSubKey(now?.ready.quorum) as Key) : verdict === 'yes_but' ? t('ready.sub.yes_but') : verdict === 'wait' ? t('ready.sub.wait') : verdict === 'no' ? ((c.hopeless ?? 0) > 0 ? t('ready.sub.no') : t('ready.sub.no_quorum')) : t('ready.sub.unknown'));
+  const sub = $derived(verdict === 'yes' ? t(quorumSubKey(now?.ready.quorum) as Key) : mercy ? t('ready.sub.mercy') : blind ? t('ready.sub.blind') : verdict === 'yes_but' ? t('ready.sub.yes_but') : verdict === 'wait' ? t('ready.sub.wait') : verdict === 'no' ? ((c.hopeless ?? 0) > 0 ? t('ready.sub.no') : t('ready.sub.no_quorum')) : t('ready.sub.unknown'));
 </script>
 
 <section class="ready" bind:this={root} tabindex="-1" aria-label={t('ready.title')} data-testid="restart-ready" data-verdict={verdict ?? ''} data-scope={scope}>
@@ -140,9 +144,9 @@
     </div>
   {:else if now && verdict}
     <div class="verdict {verdict}" role="status">
-      <span class="word" data-testid="restart-ready-verdict">{t(`ready.word.${verdict}` as Key)}</span>
+      <span class="word" data-testid="restart-ready-verdict">{mercy ? t('ready.word.mercy') : blind ? t('ready.word.blind') : t(`ready.word.${verdict}` as Key)}</span>
       <div>
-        <p class="line"><b>{verdict === 'yes_but' ? tn('ready.line.yes_but' as PluralKey, c.acks_all_refused ?? 0, { topics: tn('ready.n.topics' as PluralKey, c.acks_all_topics ?? 0) }) : t(`ready.line.${verdict}` as Key, { unit: unitName })}</b></p>
+        <p class="line"><b>{mercy ? tn('ready.line.mercy' as PluralKey, mercy) : blind ? t('ready.line.blind', { unit: unitName }) : verdict === 'yes_but' ? tn('ready.line.yes_but' as PluralKey, c.acks_all_refused ?? 0, { topics: tn('ready.n.topics' as PluralKey, c.acks_all_topics ?? 0) }) : t(`ready.line.${verdict}` as Key, { unit: unitName })}</b></p>
         <p class="sub">{sub}</p>
         {#if leading}
           <p class="sub" data-testid="restart-ready-leaders">{tn('ready.leaders' as PluralKey, now.brokers.length, { parts: tn('ready.n.partitions' as PluralKey, c.leaders ?? 0), groups: tn('ready.n.groups' as PluralKey, c.group_coordinators ?? 0), txn: tn('ready.n.txn' as PluralKey, c.txn_coordinators ?? 0) })}</p>

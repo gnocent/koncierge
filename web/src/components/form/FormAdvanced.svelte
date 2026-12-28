@@ -20,6 +20,9 @@
   .adv {
     font-size: var(--t1);
     color: var(--muted);
+    padding: var(--s1) var(--s2);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r1);
   }
   summary {
     cursor: pointer;

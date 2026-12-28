@@ -6,12 +6,11 @@ L'assistant est facultatif et éteint par défaut. C'est un bloc de l'interface 
 
 ## Où il se trouve
 
-L'assistant est le dernier bloc de la colonne de droite, sous l'aperçu, le détail et « Que faire ? ». Un clic sur son
-titre le déplie ; la page reste lisible à côté. Replié, son titre dit où il en est : la question en cours, ou le nombre
-d'échanges. Replier le bloc n'arrête pas la réponse.
+L'assistant est le bloc **Assistant** (✦) de la colonne de droite, sous « Que faire ? » et l'objet choisi. Un clic sur son
+titre le déplie ; la page reste lisible à côté, et choisir un objet le replie. Replié, son titre dit où il en est : la
+question en cours, ou le nombre d'échanges. Replier le bloc n'arrête pas la réponse.
 
-Sur un écran où la colonne n'a rien d'autre à dire, elle reste repliée en rail : le bouton « Assistant » de l'en-tête
-l'ouvre, et la colonne revient au rail quand le bloc est replié.
+Le bouton **Assistant** de l'en-tête l'ouvre aussi.
 
 Chaque question forme un échange, avec les réponses qui la suivent. Le dernier échange est ouvert, les précédents sont
 repliés sous leur question et se rouvrent d'un clic. Une question restée sans réponse (erreur du modèle, réponse
@@ -46,6 +45,7 @@ du modèle ; le contenu des messages, jamais. Chaque appel d'outil va au [Journ
 ## Ce qu'il peut proposer
 
 - Ouvrir un écran, filtré, avec un lien que vous suivez.
+- Expliquer un écran zone par zone (`explain_screen`, puis `open_screen` avec `steps`) : les zones s’éclairent l’une après l’autre, avec ce qu’il faut regarder et les chiffres du moment.
 - Préparer un plan (une ACL, une réassignation, un reset...) : le lien ouvre le panneau habituel, formulaire déjà rempli.
 - Commenter une alerte confirmée en trois à cinq phrases, signées du nom du modèle.
 - Composer votre tableau personnel : il n'écrit que ce tableau, et chaque écriture s'annule. Voir [Mon tableau](dashboard.md).
@@ -66,6 +66,7 @@ outils sont servis en MCP, listés dans les [outils MCP](../reference/mcp-tools.
 
 - [L'assistant avec un modèle local](assistant-local-model.md) : le brancher, et ce qu'un essai sur processeur seul a donné
 - [Dictée vocale](voice-dictation.md) : parler à l'assistant, par un serveur local de transcription
+- [Lecture à voix haute](read-aloud.md) : les explications et les réponses, avec la voix du navigateur ou du serveur
 - [Outils MCP](../reference/mcp-tools.md)
 - [Alertes](operations/alerts.md)
 - [Notes](organization/notes.md)

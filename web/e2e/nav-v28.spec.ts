@@ -17,28 +17,24 @@ test('outside a cluster there is no band for the menu', async ({ page }) => {
 
 test('the list of the clusters says a cut identifier whole in a bubble', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  // The block of the cluster is the one of the full view (`?as=full`): the default view is the Control tiles.
-  await page.goto('/?as=full');
-  await expect(page.locator('.fleet-block').first()).toBeVisible();
-  const ids = page.locator('.fleet-block .id');
-  const cut = await ids.evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent ?? ''));
-  // controllers-down, manualnoflux…: the clusters of the run with a long identifier.
+  await page.goto('/');
+  // The fleet is a drawing: a name cut to its room carries the whole one in its bubble (the `title` of the link, the bubble of the browser in a drawing).
+  const links = page.locator('[data-testid^="fleet-enter-"]');
+  await expect(links.first()).toBeVisible();
+  const { items: clusters } = (await (await page.request.get('/api/v1/clusters')).json()) as { items: { id: string; name: string }[] };
+  const drawn = await links.evaluateAll((els) => els.map((e) => ({ id: e.getAttribute('data-testid')!.slice('fleet-enter-'.length), shown: e.querySelector('text')?.textContent ?? '', bubble: e.querySelector('title')?.textContent ?? '' })));
+  const cut = drawn.filter((d) => d.shown.includes('…'));
+  // controllers-down2 and others: the clusters of the run with a long name.
   expect(cut.length).toBeGreaterThan(0);
-  // Exact text: `hasText` is a substring match and 'controllers-down' would catch 'controllers-down2'.
-  const exact = (id: string) => ids.filter({ hasText: new RegExp('^\\s*' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') }).first();
-  for (const id of cut) await expect(exact(id)).toHaveAttribute('aria-description', id);
-  // The list is drawn again by a collect: an element replaced under a pointer that does not move gets no mouseenter, so the pointer leaves and comes back until the bubble is there.
-  await expect(async () => {
-    await page.mouse.move(0, 0);
-    await exact(cut[0]).hover({ timeout: 2000 });
-    await expect(page.locator('.tip-bubble:visible')).toHaveText(cut[0], { timeout: 1500 });
-  }).toPass({ timeout: 15000 });
+  for (const d of cut) expect(d.bubble, d.id).toBe(clusters.find((c) => c.id === d.id)?.name);
 });
 
 // The v34 frame: line 1 (the header and the domains), line 2 (the screens of the domain) and the header of the screen stay stuck.
 test.describe('what stays on top', () => {
 
   test('line 1, line 2 and the header of the screen stick one under the other when the page scrolls', async ({ page }) => {
+    // Under 700 px high the map no longer holds in the window: it is a page that scrolls.
+    await page.setViewportSize({ width: 1280, height: 650 });
     await page.goto('/c/atelier');
     const header = page.locator('header').first();
     const menu = page.getByTestId('menu-band');

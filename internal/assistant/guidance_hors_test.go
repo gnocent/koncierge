@@ -80,6 +80,12 @@ func TestHealthAndRightsAddress(t *testing.T) {
 		{"health", `{"source":"metadata"}`, "source needs a cluster", true},
 		{"rights", `{}`, "", false},
 		{"rights", `{"cluster":"demo"}`, "cluster=demo", false},
+		{"rights", `{"cluster":"demo","as":"table","lu":"Describe.Group"}`, "as=table&cluster=demo&lu=Describe.Group", false},
+		{"rights", `{"lu":"log-dirs"}`, "lu=log-dirs", false},
+		{"rights", `{"lu":"Read.__consumer_offsets"}`, "lu=Read.__consumer_offsets", false},
+		{"rights", `{"lu":"Read.my_schemas"}`, "lu=Read.my_schemas", false},
+		{"rights", `{"lu":"Fly.Topic"}`, "lu of the screen rights", true},
+		{"rights", `{"as":"list"}`, "as of the screen rights", true},
 	} {
 		var a args
 		if err := json.Unmarshal([]byte(c.args), &a); err != nil {
@@ -90,7 +96,7 @@ func TestHealthAndRightsAddress(t *testing.T) {
 		if c.screen == "health" {
 			err = healthAddress(nil, a, q) // a cluster given is not read: x is not reached
 		} else {
-			err = rightsAddress(nil, a, q)
+			err = rightsViewAddress(nil, a, q)
 		}
 		if c.fail {
 			if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -120,6 +126,7 @@ func TestSettingsAddress(t *testing.T) {
 		{`{"view":"sections"}`, "", false},
 		{`{"view":"Sections","tab":"form","section":"alerts"}`, "section=alerts", false},
 		{`{"tab":"config"}`, "tab of the screen settings", true},
+		{`{"section":"clusters","edit":"demo","lu":"disk_full"}`, "edit=demo&lu=disk_full&section=clusters", false},
 	} {
 		var a args
 		if err := json.Unmarshal([]byte(c.args), &a); err != nil {
@@ -168,10 +175,10 @@ func TestCourriersAddress(t *testing.T) {
 		fail bool
 	}{
 		{`{}`, "", false},
-		{`{"tab":"draft"}`, "", false},
+		{`{"tab":"draft"}`, "tab=draft", false},
 		{`{"draft":12}`, "draft=12", false},
-		{`{"draft":"12","tab":"Draft"}`, "draft=12", false},
-		{`{"tab":"sent"}`, "tab=sent", false},
+		{`{"draft":"12","tab":"Draft"}`, "draft=12&tab=draft", false},
+		{`{"tab":"sent"}`, "", false},
 		{`{"tab":"history"}`, "tab of the screen courriers", true},
 		{`{"tab":"yaml"}`, "tab of the screen courriers", true},
 		{`{"draft":"abc"}`, "draft must be a positive whole number", true},
@@ -208,8 +215,8 @@ func TestOpenScreenCourriers(t *testing.T) {
 	for args, want := range map[string]string{
 		`{"screen":"courriers"}`:               "/courriers",
 		`{"screen":"courriers","draft":7}`:     "/courriers?draft=7",
-		`{"screen":"courriers","tab":"sent"}`:  "/courriers?tab=sent",
-		`{"screen":"courriers","tab":"draft"}`: "/courriers",
+		`{"screen":"courriers","tab":"sent"}`:  "/courriers",
+		`{"screen":"courriers","tab":"draft"}`: "/courriers?tab=draft",
 	} {
 		if out := b.run("open_screen", args); out["link"] != want {
 			t.Errorf("%s: got %v, want %s", args, out["link"], want)

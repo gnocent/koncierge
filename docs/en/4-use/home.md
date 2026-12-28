@@ -1,62 +1,44 @@
 # Cluster fleet
 
-This page answers: which of my clusters needs me first, and what do I do next?
+Which of my clusters needs me first, and what to do next?
 
-With no cluster at all, the home shows a super administrator the two doors of the [assistant](../2-install/add-a-cluster.md): the simulated cluster or their own.
+With no cluster at all, the home page shows a super administrator the two doors of the [wizard](../2-install/add-a-cluster.md): the simulated cluster or their own.
 
-## What it shows
+## What the screen shows
 
-![The cluster fleet: the summary band, the health over 24 hours, a tile per cluster and the points of attention](../../assets/home.png)
+![The cluster fleet](../../assets/home.png)
 
-From top to bottom:
+At the top, the verdict (the cluster to handle, or “All 4 clusters are well”), the clusters to watch, the messages produced
+and read per second, how full the disks are and the brokers. The **Clusters** line filters by environment, and the view is
+**Drawing** or **Table**.
 
-- **The bar**: the number of clusters shown, the sort (**Sickest first**, **Environment**, **Name**, **Activity**),
-  the environment filters, a search for a cluster or an object with a problem, and the view switch. It sits at the same
-  place in every view.
-- **The summary band**: the time of the last reading, one sentence on the fleet ("all under control", or what needs an
-  action now), five counters (high, to come, medium, low, unreachable) and the health strip of the clusters. It is the
-  same in every view.
-- **The clusters**, in the chosen view.
-- **Points of attention**, on the right: what there is to do across all clusters, sorted by horizon. **Now**: the high
-  points and the unreachable clusters. **Soon**: what is coming at this pace (a disk soon full, a certificate about to
-  expire). **To watch**: the medium and low points. Each point names its cluster, gives a shortcut to the screen that
-  shows it, and **What to do?** explains how to handle it.
+- **Drawing**: sickest first. Each cluster shows its racks and brokers with the disk of each, the ribbons and curves of what
+  is produced and read, its main points of attention, the share of the disks used and a health band over 24 h or 7 d. With
+  more clusters, the rows become cards, then tiles by environment.
+- **Table**: one line per cluster, ten sortable columns.
 
-## The views
+The health band counts brokers, partitions, replicas and disks only, not consumer groups: a green band under a red cluster
+is normal. A cluster that is unreachable, or was never reached, says so and shows no zero in place of its figures.
 
-Four views, switched from the bar; the address keeps the view (`?as=controle`…) and the period of the strip
-(`?span=7d`).
-
-- **Control** (default): one tile per cluster. A ring counts its points by level; below it, its topics, partitions and
-  consumer groups, the curves of what is produced and read, how full the storage is, the state of Connect and of the
-  schema registry, and its main cause.
-- **Topology**: each tile draws its cluster: racks, machines, brokers, and the ribbon produced → read.
-- **Compact**: one line per cluster, two per row, with its state and the produced and read curves.
-- **Table**: a table, with the environment, the problems, the rates, the storage, the brokers and the Kafka
-  version.
-
-A click on a cluster opens its detail in place of the points of attention: its state, its offline or under-replicated
-partitions, its running operations, its health strip, and **Enter the cluster →**.
-
-## The strip
-
-For each slot (30 minutes over 24 hours, 3 hours over 7 days), the strip shows the health of the cluster's service: high,
-medium, low, healthy, unreachable, or no history. It counts only what touches the service: cluster unreachable or
-failed, lost brokers, machines or racks, lost controller, offline partitions or partitions under the minimum of
-in-sync replicas, replicas out of sync, full or nearly full disks, failed collection or storage. The other points of attention
-(exposure, retention, consumers and their lag, certificates, saturation, forecasts…) are not on it: they are in the counters and
-in the right-hand column. The same strip serves the cluster detail.
+On the right, **What to do?** names the first point to handle, then the chosen cluster (its points, topics, partitions,
+consumer groups, partitions off their preferred broker, disks, lag being absorbed, time of the reading), and the **Points of
+attention** of all clusters.
 
 ## What you can do
 
-- Open a cluster from its tile, or the screen of a point from the right-hand column.
-- Open the assistant: on the home, the right-hand column folds to make room for it.
-- **Declare a cluster…** (super administrators): it opens the [Settings](settings.md).
-- Turn the still mesh background off with **Mesh background** in the account menu (kept in the browser).
-- Ask the [assistant](assistant.md): the fleet tool gives the strip (`levels_strip`, parameter `span`), the throughput
+- Click a cluster to choose it, its name to enter it (or **Enter ↗** on the right).
+- Search a cluster by name: the field also searches its points of attention.
+- **Declare a cluster…** (super administrators), which opens [Settings](settings.md).
+- At the foot of the column: photo and annotation of the chosen cluster, export of the lines shown.
+- Turn off the **Mesh background** in the account menu.
+- Ask the [assistant](assistant.md): the fleet tool returns the health band (`levels_strip`, parameter `span`), the rates
   (`rates`) and the topology (`topology`).
 
-The home screen reads the collection, never the clusters themselves.
+The home page reads the collection, never the clusters themselves.
+
+## Shortcuts
+
+**Its alerts ↗** opens the alerts of the chosen cluster; a point of attention opens the screen that shows it.
 
 ## See also
 

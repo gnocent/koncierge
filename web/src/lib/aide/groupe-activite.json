@@ -1,0 +1,88 @@
+{
+  "id": "groupe-activite",
+  "ecran": "groupe",
+  "quand": {
+    "absent": "view"
+  },
+  "essai": "/c/demo/g/clickstream-agg",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Ce consumer group en ce moment, en une ligne.",
+        "regarder": "La première case : son état, et depuis quand."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "This consumer group right now, in one line.",
+        "regarder": "The first box: its state, and since when."
+      }
+    },
+    {
+      "ancre": "debit",
+      "fr": {
+        "titre": "Produit, retard et lu",
+        "quoi": "En haut ce qui arrive, en bas ce qu’il lit, au milieu son retard.",
+        "regarder": "Une bande épaisse et rouge : beaucoup de retard."
+      },
+      "en": {
+        "titre": "Produced, lag and read",
+        "quoi": "Above, what comes in; below, what it reads; in the middle, its lag.",
+        "regarder": "A thick red band: a lot of lag."
+      }
+    },
+    {
+      "ancre": "membres",
+      "fr": {
+        "titre": "Ses membres",
+        "quoi": "Ce que lit chaque machine, ou chaque membre.",
+        "regarder": "Le rouge : ce qui arrive et n’est pas lu."
+      },
+      "en": {
+        "titre": "Its members",
+        "quoi": "What each machine reads, or each member.",
+        "regarder": "Red: what comes in and is not read."
+      }
+    },
+    {
+      "ancre": "partitions",
+      "fr": {
+        "titre": "Son retard, en détail",
+        "quoi": "Par partition, par membre ou par topic, selon le nombre.",
+        "regarder": "Un seul en rouge : le problème est là. Tous : il est trop lent."
+      },
+      "en": {
+        "titre": "Its lag, in detail",
+        "quoi": "By partition, by member or by topic, depending on how many.",
+        "regarder": "Only one in red: the problem is there. All: it is too slow."
+      }
+    },
+    {
+      "ancre": "reservoir",
+      "fr": {
+        "titre": "Le réservoir",
+        "quoi": "Les messages non lus, puis l’estimation en pointillé.",
+        "regarder": "Rouge qui monte : le retard grandit. Vert : s’il lisait à son bon rythme."
+      },
+      "en": {
+        "titre": "The tank",
+        "quoi": "Unread messages, then the estimate, in dashes.",
+        "regarder": "Red going up: the lag grows. Green: if it read at its good pace."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "La machine, le membre ou la partition que vous cliquez.",
+        "regarder": "« Que faire ? » : attendre, ajouter des membres, ou chercher le blocage."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The machine, the member or the partition you click.",
+        "regarder": "“What to do?”: wait, add members, or look for what blocks."
+      }
+    }
+  ]
+}

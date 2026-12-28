@@ -8,7 +8,7 @@ export const MAX_MESSAGES = 100;
 export const MAX_BYTES = 1_048_576;
 
 /** How a side of a message is written: its text as it is, JSON checked for its syntax, or encoded by a schema of the registry. */
-export type Format = 'text' | 'json' | 'avro' | 'jsonschema';
+export type Format = 'text' | 'json' | 'avro' | 'jsonschema' | 'protobuf';
 
 /** One message of the form: what is typed, and whether its card is open. */
 export interface Draft {
@@ -74,7 +74,8 @@ export function produceBody(topic: string, drafts: Draft[], partition: number | 
     topic,
     ...(partition === null ? {} : { partition }),
     ...(value.schema ? { value_schema: value.schema } : {}),
-    ...(key.schema ? { key_schema: key.schema } : {}),
+    // A message may go without a key on a topic whose keys have a schema: there is nothing to encode then.
+    ...(key.schema && messages.some((m) => m.key !== undefined) ? { key_schema: key.schema } : {}),
     messages,
   };
 }

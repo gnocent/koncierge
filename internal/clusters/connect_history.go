@@ -187,13 +187,7 @@ func (h *handlers) connectHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Items = items
 	for _, e := range gapEvs {
-		var d map[string]any
-		json.Unmarshal(e.Details, &d)
-		dur, _ := d["duration_ms"].(float64)
-		reason, _ := d["reason"].(string)
-		lo, _ := d["read_lo"].(float64)
-		hi, _ := d["read_hi"].(float64)
-		out.Gaps = append(out.Gaps, connectGapOut{From: int64(lo), To: int64(hi), DurationMs: int64(dur), Reason: reason})
+		out.Gaps = append(out.Gaps, connectGapOf(e))
 	}
 	slices.SortFunc(out.Gaps, func(a, b connectGapOut) int { return cmp.Compare(b.From, a.From) })
 	if err := c.connectFrise(r.Context(), cc, name, filter, evs, &out); err != nil {
@@ -204,6 +198,17 @@ func (h *handlers) connectHistory(w http.ResponseWriter, r *http.Request) {
 		out.Deleted.AuditID = 0
 	}
 	api.WriteJSON(w, http.StatusOK, out)
+}
+
+// connectGapOf reads an event of a gap of the readings.
+func connectGapOf(e store.Event) connectGapOut {
+	var d map[string]any
+	json.Unmarshal(e.Details, &d)
+	dur, _ := d["duration_ms"].(float64)
+	reason, _ := d["reason"].(string)
+	lo, _ := d["read_lo"].(float64)
+	hi, _ := d["read_hi"].(float64)
+	return connectGapOut{From: int64(lo), To: int64(hi), DurationMs: int64(dur), Reason: reason}
 }
 
 // connectAuditMargin is how far before the window the audit trail is read: a gesture that explains a change seen at the start of

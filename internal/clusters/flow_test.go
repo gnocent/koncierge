@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -12,7 +13,10 @@ import (
 	"time"
 
 	"koncierge/internal/clock"
+	"koncierge/internal/config"
+	"koncierge/internal/connect"
 	"koncierge/internal/diag"
+	"koncierge/internal/model"
 	"koncierge/internal/source"
 )
 
@@ -34,14 +38,14 @@ func TestFlowRoute(t *testing.T) {
 	if a := byID["f:audit-log"]; a.Readers != 0 || a.Count != 1 {
 		t.Errorf("audit-log alone: %+v", a)
 	}
-	if g := byID["gf:clickstream"]; g.State != diag.StateBad {
-		t.Errorf("clickstream-agg: %+v", g)
+	if g := byID["gf:clickstream"]; g.State != diag.StateWarn {
+		t.Errorf("clickstream-agg, whose lag grows for less than five minutes: %+v", g)
 	}
 	if g := byID["gf:billing"]; g.State != diag.StateOK || g.Members != 2 {
 		t.Errorf("billing: %+v", g)
 	}
-	if g := byID["gf:analytics"]; g.State != diag.StateWarn || g.Delay != nil {
-		t.Errorf("analytics, stopped: %+v", g)
+	if g := byID["gf:analytics"]; g.State != diag.StateWarn || g.Delay == nil {
+		t.Errorf("analytics, stopped, with the age of its oldest unread message: %+v", g)
 	}
 	var topic diag.Flow
 	r.get("/api/v1/clusters/demo/flow?topic=orders", &topic)
@@ -94,7 +98,8 @@ func TestReadRates(t *testing.T) {
 	if o := byName["orders"]; o.Read == nil || *o.Read != 0 || o.Readers != 2 {
 		t.Errorf("orders: %+v", o)
 	}
-	if a := byName["audit-log"]; a.Read != nil || a.Readers != 0 {
+	// Its groups and its members were read and none is on it: that is a measured 0, not an unknown.
+	if a := byName["audit-log"]; a.Read == nil || *a.Read != 0 || a.Readers != 0 {
 		t.Errorf("audit-log, read by nobody: %+v", a)
 	}
 }
@@ -208,7 +213,7 @@ func TestTopicGroupsRoute(t *testing.T) {
 		t.Fatalf("orders: %d %+v", status, live)
 	}
 	a, b := live.Items[0], live.Items[1]
-	if a.Group != "analytics" || a.Health != diag.StateWarn || a.State != "Empty" || a.Members != 0 || a.Lag == nil || *a.Lag <= 0 {
+	if a.Group != "analytics" || a.Health != diag.StateBad || a.State != "Empty" || a.Members != 0 || a.Lag == nil || *a.Lag <= 0 {
 		t.Errorf("analytics, stopped, first: %+v", a)
 	}
 	if b.Group != "billing" || b.Health != diag.StateOK || b.Members != 2 || b.Behind == nil {
@@ -523,5 +528,124 @@ func TestFlowReplicationRoute(t *testing.T) {
 	r.get("/api/v1/clusters/demo/flow?replication=1", &logical)
 	if count(logical, "") != 0 {
 		t.Errorf("the logical view has no replica link")
+	}
+}
+
+// With paths, the route gives the chains of the reads in the physical view, which add up to the read links; elsewhere it refuses.
+func TestFlowPathsRoute(t *testing.T) {
+	r := newRig(t)
+	r.run(13)
+	var f diag.Flow
+	if status := r.get("/api/v1/clusters/demo/flow?view=physical&paths=1", &f); status != 200 || len(f.Paths) == 0 {
+		t.Fatalf("paths: %d, %d paths", status, len(f.Paths))
+	}
+	read := map[[2]string]float64{}
+	for _, p := range f.Paths {
+		if p.Topic == "" || p.Place == "" || p.Group == "" {
+			t.Errorf("path: %+v", p)
+		}
+		target := p.Group
+		if p.Member != "" {
+			target = p.Member
+		}
+		read[[2]string{p.Place, target}] += p.Rate
+	}
+	for _, l := range f.Links {
+		if l.Kind == diag.LinkRead && math.Abs(read[[2]string{l.Source, l.Target}]-l.Rate) > 1e-6*math.Max(1, l.Rate) {
+			t.Errorf("link %s -> %s: rate %v, its paths %v", l.Source, l.Target, l.Rate, read[[2]string{l.Source, l.Target}])
+		}
+	}
+	for _, path := range []string{"paths=1", "paths=1&view=logical", "paths=1&topic=orders"} {
+		var e map[string]any
+		if status := r.get("/api/v1/clusters/demo/flow?"+path, &e); status != 400 {
+			t.Errorf("%s: %d, want 400", path, status)
+		}
+	}
+	var plain diag.Flow
+	r.get("/api/v1/clusters/demo/flow?view=physical", &plain)
+	if plain.Paths != nil {
+		t.Errorf("%d paths that nobody asked for", len(plain.Paths))
+	}
+}
+
+// The free text and the member of the route reduce the physical flow: a rack, a consumer, a text that answers nothing, level=auto.
+func TestFlowSearchRoute(t *testing.T) {
+	r := newRig(t)
+	r.run(13)
+	var all diag.Flow
+	r.get("/api/v1/clusters/demo/flow?view=physical&paths=1&level=topics", &all)
+	if len(all.Topics) == 0 || len(all.Groups) == 0 {
+		t.Fatalf("the flow is empty: %d topics, %d groups", len(all.Topics), len(all.Groups))
+	}
+	rack := all.Brokers[0].Name
+	var byRack diag.Flow
+	if status := r.get("/api/v1/clusters/demo/flow?view=physical&paths=1&q="+url.QueryEscape(rack), &byRack); status != 200 || byRack.Search == nil || len(byRack.Search.Brokers) == 0 || len(byRack.Paths) == 0 {
+		t.Errorf("rack %q: %d, %+v", rack, status, byRack.Search)
+	}
+	var none diag.Flow
+	if status := r.get("/api/v1/clusters/demo/flow?view=physical&paths=1&q=zzzqx", &none); status != 200 || len(none.Topics) != 0 || none.Search == nil || len(none.Search.Unknown) != 1 {
+		t.Errorf("an unknown word: %d, %d topics, %+v", status, len(none.Topics), none.Search)
+	}
+	// A member that holds partitions, by member=.
+	var member string
+	for _, n := range all.Members {
+		if n.Count == 1 && member == "" {
+			member = strings.TrimPrefix(n.ID, "m:")
+		}
+	}
+	var one diag.Flow
+	if status := r.get("/api/v1/clusters/demo/flow?view=physical&paths=1&member="+url.QueryEscape(member), &one); status != 200 || member == "" || one.ConsumersTotal != 1 || len(one.Paths) == 0 {
+		t.Errorf("member %q: %d, %d consumers, %d paths", member, status, one.ConsumersTotal, len(one.Paths))
+	}
+	var auto diag.Flow
+	if status := r.get("/api/v1/clusters/demo/flow?level=auto", &auto); status != 200 || (auto.Level != diag.LevelTopics && auto.Level != diag.LevelFamilies) {
+		t.Errorf("level=auto: %d, %q", status, auto.Level)
+	}
+	if status := r.get("/api/v1/clusters/demo/flow?member=g/m", &none); status != 400 {
+		t.Errorf("member without the physical view: %d", status)
+	}
+}
+
+// The producers node of a topic names the source connectors that write into it, five at most and how many there are; a sink
+// is not one, and a Connect that was never read names none.
+func TestFlowNamesTheSourceConnectors(t *testing.T) {
+	in := diag.Input{Topology: &source.Topology{Topics: []source.Topic{
+		{Name: "orders", Partitions: make([]source.Partition, 1)},
+		{Name: "audit", Partitions: make([]source.Partition, 1)},
+		{Name: "clicks", Partitions: make([]source.Partition, 1)},
+	}}}
+	src := func(name, topic string) connect.Connector {
+		return connect.Connector{Name: name, Type: connect.Source, Config: map[string]string{"topic": topic}}
+	}
+	list := []connect.Connector{{Name: "to-s3", Type: connect.Sink, Config: map[string]string{"topics": "audit"}}}
+	for _, n := range []string{"a", "b", "c", "d", "e", "f"} {
+		list = append(list, src("src-"+n, "orders"))
+	}
+	c := &Cluster{connects: []*connectCluster{
+		{cfg: config.Connect{Name: "main"}, last: connectReading{tried: true, ok: true, list: list, topics: map[string][]string{"src-a": {"clicks"}}}},
+		{cfg: config.Connect{Name: "silent"}},
+	}}
+	f := diag.BuildFlow(in, model.NewFamilies(config.Families{}), diag.FlowQuery{Level: diag.LevelTopics})
+	f.NameWriters(c.connectWriters())
+	got := map[string]*diag.FlowWriters{}
+	for _, p := range f.Producers {
+		got[p.Name] = p.Writers
+	}
+	if w := got["orders"]; w == nil || w.Count != 6 || len(w.Items) != 5 || w.Items[0] != (diag.FlowWriter{Connect: "main", Name: "src-a"}) {
+		t.Errorf("orders: %+v", w)
+	}
+	if w := got["clicks"]; w == nil || w.Count != 1 || w.Items[0].Name != "src-a" {
+		t.Errorf("clicks, which Connect says a source works on: %+v", w)
+	}
+	if got["audit"] != nil {
+		t.Errorf("audit, which only a sink reads: %+v", got["audit"])
+	}
+	mute := &Cluster{connects: []*connectCluster{{cfg: config.Connect{Name: "silent"}}}}
+	f = diag.BuildFlow(in, model.NewFamilies(config.Families{}), diag.FlowQuery{Level: diag.LevelTopics})
+	f.NameWriters(mute.connectWriters())
+	for _, p := range f.Producers {
+		if p.Writers != nil {
+			t.Errorf("%s: %+v from a Connect that was never read", p.Name, p.Writers)
+		}
 	}
 }

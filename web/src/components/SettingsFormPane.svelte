@@ -4,7 +4,9 @@
   // the value (what the form rewrote without being touched shows too, the comments that go), the weakenings to tick one by one, the current
   // password when an address can receive a secret, a comment. 3. The version saved, and how it is put in force. Someone who saved meanwhile
   // is named and nothing of theirs is overwritten.
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, setContext, type Snippet } from 'svelte';
+  import { panel } from '../pages/settings/panel.svelte';
+  import { changedValues, savedAt, type ValueChange } from '../pages/settings/values';
   import FormAdvanced from './form/FormAdvanced.svelte';
   import SettingsApplied from './SettingsApplied.svelte';
   import SettingsDiff from './SettingsDiff.svelte';
@@ -14,6 +16,7 @@
   import { dateTime } from '../lib/format';
   import { t, tk, tn } from '../lib/i18n';
   import { maskingHot, spendsProof, type LdapProof, type SettingsSection } from '../lib/settings';
+  import { router } from '../lib/router.svelte';
   import type { SettingsForm } from '../lib/settingsForm.svelte';
 
   let {
@@ -24,6 +27,7 @@
     onlost,
     onsee,
     fields,
+    drawing,
     gate = '',
     proof,
     proofFields,
@@ -40,6 +44,8 @@
     onsee: (version: number) => void;
     /** The fields of the section. */
     fields: Snippet;
+    /** The section drawn, in place of the fields while the address does not ask for the form (`edit`). */
+    drawing?: Snippet;
     /** Why "See the diff" is held back by the section itself (the directory: no test yet), said in place of the hint; empty when it is open. */
     gate?: string;
     /** A section whose save carries a proof (the directory): typed once and kept by the section; `get` hands it over for the save only (the check of the diff asks for none), `ready` says whether it is there, `clear` empties it. */
@@ -48,6 +54,7 @@
     proofFields?: Snippet;
   } = $props();
 
+  const drawn = $derived(!!drawing && !router.query.get('edit'));
   const key = $derived(info.key);
   const readOnly = $derived(info.read_only || locked);
   let box = $state<ReturnType<typeof SettingsWeaker> | null>(null);
@@ -59,6 +66,29 @@
   const stage = $derived(form.saved ? 3 : form.verified ? 2 : 1);
   const when = (ms?: number) => (ms ? dateTime(ms) : '');
   const proofReady = $derived(!proof || proof.ready());
+
+  // The values that change against the saved version: counted at the foot, said above the differences, marked on their fields.
+  const values = $derived(form.dirty ? changedValues(form.loaded?.value, form.draft) : []);
+  setContext('settings-saved', (path: string) => (form.dirty ? savedAt(form.loaded?.value, form.draft, path) : null));
+  const how = $derived(form.checked?.would_apply?.find((w) => w.key === key)?.apply ?? info.apply);
+  const counted = $derived(`${tn('settingsFrame.values', values.length)}, ${t(`settingsFrame.values.${how}`)}`);
+  const moved = $derived(form.checked?.changes?.find((c) => c.reordered?.count)?.reordered);
+  const label = (c: ValueChange) => [c.item, c.key && tk(`settingsFrame.values.${c.key}`, {}, c.key)].filter(Boolean).join(' · ');
+
+  const word = (v: string) => (v === 'true' || v === 'false' ? t(`settingsFrame.values.${v}`) : v || t('settingsFrame.values.unset'));
+
+  $effect(() => {
+    panel.draft = !form.saved && (form.dirty || form.conflict) ? { conflict: !!form.conflict, errors: form.errorCount, weaker: form.weaker.length > 0, how } : undefined;
+    return () => (panel.draft = undefined);
+  });
+
+  // The commands of the first step stand on the line of the legend of the card.
+  const footed = $derived(stage === 1 && !readOnly && !!form.loaded && form.failure !== 'novalue' && (!drawn || form.dirty || !!form.problem || !!form.checked));
+  $effect(() => {
+    if (!footed) return;
+    panel.foot = commands;
+    return () => (panel.foot = undefined);
+  });
 
   onMount(() => {
     form.onlost = onlost;
@@ -79,6 +109,17 @@
     await form.check();
   }
 </script>
+
+{#snippet commands()}
+  <div class="row actions cmds">
+    {#if form.blocked}<span class="muted small">{tn('settings.form.blocked', form.errorCount)}</span>{:else if gate}<span class="muted small">{gate}</span>{/if}
+    {#if values.length}<b data-testid="settings-values-count">{counted}</b>{/if}
+    <button type="button" onclick={() => form.discard()} disabled={!form.dirty && !form.problem && !form.checked}>{t('settingsFrame.values.cancel')}</button>
+    <button type="button" class="go" onclick={check} disabled={!form.canCheck || form.busy || form.blocked || !!gate} title={t(form.canCheck ? 'settings.form.mustDiff' : 'settings.form.noChange')} data-testid="settings-form-diff">{t('settings.form.diff')}</button>
+    <!-- Saving is offered once the differences have been seen: at the next step. -->
+    <button type="button" disabled>{t('settingsForms.save')}</button>
+  </div>
+{/snippet}
 
 <div class="stack" data-testid="settings-form" data-stage={stage}>
   {#if form.loaded?.replaces}
@@ -148,6 +189,23 @@
     <div class="bar ok" role="status" data-testid="settings-valid">
       <span><b>{t('settings.valid')}</b> {t('settings.valid.body')}</span>
     </div>
+    {#if values.length || moved}
+      <ul class="values" aria-label={t('settingsFrame.values.title')} data-testid="settings-values">
+        {#each values as c, i (i)}
+          <li>
+            <span>{label(c)}</span>
+            <span>
+              {#if c.now === undefined}<b class="new">{t('settingsFrame.values.removed')}</b>
+              {:else if c.key === ''}<b class="new">{t('settingsFrame.values.added')}</b>
+              {:else}{#if c.was !== undefined}<s>{word(c.was)}</s>{' '}{/if}<b class="new">{word(c.now ?? '')}</b>{/if}
+            </span>
+          </li>
+        {/each}
+        {#if moved}
+          <li><span>{t('settingsFrame.values.order')}</span><span><b class="new">{moved.names.join(', ')}{moved.count > moved.names.length ? ', …' : ''}</b></span></li>
+        {/if}
+      </ul>
+    {/if}
     <SettingsDiff diff={form.checked.diff} />
     {#if maskingHot(form.checked.diff)}<SettingsMaskingNote diff={form.checked.diff} done={false} />{/if}
     {#if form.weaker.length}<SettingsWeaker bind:this={box} weaker={form.weaker} bind:confirmed={form.confirmed} password={!proof} />{/if}
@@ -156,9 +214,9 @@
       <span>{t('settings.comment')} <span class="muted">{t('settings.comment.hint')}</span></span>
       <input type="text" maxlength="500" bind:value={form.comment} aria-label={t('settings.comment.label')} />
     </label>
-    <div class="row actions">
-      <button type="button" class="go" onclick={save} disabled={form.busy || !boxReady || !proofReady || (form.weaker.length > 0 && !form.confirmed)}>{t('settings.form.save', { n: form.next })}</button>
+    <div class="row actions foot">
       <button type="button" onclick={() => form.back()} disabled={form.busy}>{t('settings.form.back')}</button>
+      <button type="button" class="go" onclick={save} disabled={form.busy || !boxReady || !proofReady || (form.weaker.length > 0 && !form.confirmed)}>{t('settings.form.save', { n: form.next })}</button>
       <span class="muted small">{#if form.weaker.length > 0 && !form.confirmed}{t('settings.form.mustConfirm')}{:else if !proofReady}{t('settings.ldap.needProofOnce')}{:else if !boxReady}{t('settings.form.mustPassword')}{:else}{hint}{/if}</span>
     </div>
   {:else}
@@ -168,7 +226,10 @@
     {#if form.nothing}
       <div class="bar ok" role="status" data-testid="settings-nothing">{t('settings.nothing')}</div>
     {/if}
-    {#if form.loaded && form.failure !== 'novalue'}
+    {#if form.loaded && form.failure !== 'novalue' && drawn}
+      <!-- Outside the fieldset: an object is chosen even when nothing can be written. -->
+      {@render drawing!()}
+    {:else if form.loaded && form.failure !== 'novalue'}
       <fieldset class="body" disabled={readOnly}>
         {@render fields()}
       </fieldset>
@@ -185,19 +246,47 @@
       </div>
     {/if}
 
-    {#if !readOnly && form.loaded && form.failure !== 'novalue'}
-      <div class="row actions">
-        <button type="button" class="go" onclick={check} disabled={!form.canCheck || form.busy || form.blocked || !!gate} data-testid="settings-form-diff">{t('settings.form.diff')}</button>
-        <button type="button" onclick={() => form.discard()} disabled={!form.dirty && !form.problem && !form.checked}>{t('settings.discard')}</button>
-        <span class="muted small">
-          {#if form.blocked}{tn('settings.form.blocked', form.errorCount)}{:else if !form.canCheck}{t('settings.form.noChange')}{:else if gate}{gate}{:else}{t('settings.form.mustDiff')}{/if}
-        </span>
-      </div>
-    {/if}
   {/if}
 </div>
 
 <style>
+  /* The commands of a draft stay at the foot of the card while the form scrolls. */
+  .foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding: var(--s2) 0;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    justify-content: flex-end;
+  }
+  .cmds {
+    justify-content: flex-end;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .values {
+    display: grid;
+    gap: var(--s1);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .values li {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: var(--s1) var(--s3);
+    padding: var(--s2) var(--s3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r1);
+    overflow-wrap: anywhere;
+  }
+  .values s {
+    color: var(--muted);
+  }
+  .new {
+    color: var(--accent);
+  }
   .stack {
     display: grid;
     gap: var(--s2);

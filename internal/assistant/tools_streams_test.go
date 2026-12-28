@@ -77,7 +77,10 @@ type streamsRouteList struct {
 			Lo int64 `json:"lo_ms"`
 			Hi int64 `json:"hi_ms"`
 		} `json:"back"`
-		Checks []struct{ Check, Topic string } `json:"checks"`
+		Checks   []struct{ Check, Topic string } `json:"checks"`
+		Findings []struct{ Code, Level string }  `json:"findings"`
+		Steps    []struct{ Index int }           `json:"steps"`
+		BehindMs *int64                          `json:"behind_ms"`
 	} `json:"items"`
 	Orphans *struct {
 		Judged bool                     `json:"judged"`
@@ -137,6 +140,20 @@ func TestStreamsAppsGivesTheNumbersOfTheRoute(t *testing.T) {
 		if len(r.Checks) != len(asList(m["checks"])) {
 			t.Errorf("%s checks %v / %v", r.Name, m["checks"], r.Checks)
 		}
+		if len(asList(m["findings"])) != len(r.Findings) || len(asList(m["steps"])) != len(r.Steps) || m["store_bytes"] != nil {
+			t.Errorf("%s findings %v / %v, steps %v", r.Name, m["findings"], r.Findings, m["steps"])
+		}
+		for i, f := range asList(m["findings"]) {
+			if got := f.(map[string]any); got["code"] != r.Findings[i].Code || got["level"] != r.Findings[i].Level {
+				t.Errorf("%s finding %v / %v", r.Name, got, r.Findings[i])
+			}
+		}
+		if r.BehindMs != nil && m["oldest_unread_age_s"].(float64) != round(float64(*r.BehindMs)/1000) {
+			t.Errorf("%s age %v / %d", r.Name, m["oldest_unread_age_s"], *r.BehindMs)
+		}
+		if !strings.HasPrefix(asString(m["last_24_hours"]), "largest unread: ") {
+			t.Errorf("%s 24 h: %v", r.Name, m["last_24_hours"])
+		}
 	}
 	or := got["orphans"].(map[string]any)
 	if or["judged"] != true || int(or["orphans_total"].(float64)) != len(route.Orphans.Items) {
@@ -172,6 +189,16 @@ func TestStreamsToolsSayUnknownWithTheirReason(t *testing.T) {
 			m := it.(map[string]any)
 			if m["instances"] != nil || m["instances_unknown"] != reason || m["time_to_come_back_about_s"] != nil || !strings.HasPrefix(m["time_to_come_back_unknown"].(string), "unknown") {
 				t.Errorf("%s %v: %v", args, m["name"], m)
+			}
+			if m["last_24_hours"] != "unknown: "+reason {
+				t.Errorf("%s %v 24 h: %v", args, m["name"], m["last_24_hours"])
+			}
+			for _, s := range asList(m["steps"]) {
+				for _, st := range asList(s.(map[string]any)["stores"]) {
+					if p := st.(map[string]any); p["bytes"] != "unknown: "+reason || p["copies"] != "unknown: "+reason {
+						t.Errorf("%s %v store: %v", args, m["name"], p)
+					}
+				}
 			}
 		}
 		appArgs := `{"app":"orders-enricher"}`
@@ -301,6 +328,26 @@ func TestStreamsAppGivesThePageOfTheRoute(t *testing.T) {
 	if lb := got["internal_topics_left_behind"].(map[string]any); lb["total"] == nil {
 		t.Errorf("left behind: %v", lb)
 	}
+	if len(asList(got["findings"])) != len(p.Findings) {
+		t.Errorf("findings: %v / %v", got["findings"], p.Findings)
+	}
+	for i, s := range kept["stores"].([]any) {
+		if c := p.KeptState.Stores[i].Copies; c != nil && s.(map[string]any)["copies"] != float64(*c) {
+			t.Errorf("copies: %v / %d", s, *c)
+		}
+	}
+	if p.Instances.Carried != nil {
+		gone := asList(ins["gone"])
+		if len(gone) != len(p.Instances.Carried) {
+			t.Fatalf("gone: %v / %v", ins["gone"], p.Instances.Carried)
+		}
+		for i, g := range gone {
+			if m := g.(map[string]any); m["client_id"] != p.Instances.Carried[i].ID || m["address"] == "" {
+				t.Errorf("gone: %v / %+v", m, p.Instances.Carried[i])
+			}
+		}
+	}
+	t.Logf("gone: %d, findings: %d", len(p.Instances.Carried), len(p.Findings))
 	if got["checks"].(map[string]any)["judged"] != true || int(got["checks"].(map[string]any)["total"].(float64)) != len(p.Checks) {
 		t.Errorf("checks: %v / %d", got["checks"], len(p.Checks))
 	}

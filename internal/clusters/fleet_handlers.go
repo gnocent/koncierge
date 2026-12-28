@@ -45,10 +45,17 @@ type fleetItem struct {
 	Partial bool `json:"partial,omitempty"`
 	// Counts are the problems by level: only an ok cluster has any, an unreachable one is not "ill", it is not known.
 	Counts FleetCounts `json:"counts"`
+	// Attention is the points of attention of an ok cluster (Counts.Attention): the high and medium problems and the risks
+	// to come, without the low ones; 0 for a cluster that is not read.
+	Attention int `json:"attention"`
 	// Totals are the counters of the last reading, or of the last capture when the cluster is not read now.
 	Totals  source.Counts `json:"totals"`
 	Summary FleetSummary  `json:"summary"`
-	// Level is the level of the cluster: the worst of its objects, served with it (see clusterLevel).
+	// SummaryAt is, for a cluster that is not ok, the date of the reading that summary comes from (Unix ms).
+	SummaryAt int64 `json:"summary_at,omitempty"`
+	// Logical is the topics that are not internal and their partitions, at the date of the summary.
+	Logical *FleetLogical `json:"logical,omitempty"`
+	// Level is the level of the cluster: the worst of its points, served with it (see clusterLevel).
 	Level diag.Level `json:"level"`
 	// MemoAt is when the memo was made (Unix ms); FailingSince, when the pass that makes it began to fail without a success
 	// since: what the home screen shows is then the state of MemoAt, and says the reading fails.
@@ -87,6 +94,9 @@ type FleetEnv struct {
 // not a score: there is no sum of the levels.
 type FleetTotals struct {
 	Clusters int `json:"clusters"`
+	// Topics are the topics that are not internal on the clusters that were read, Technical those of them that are technical (FleetLogical).
+	Topics    int `json:"topics"`
+	Technical int `json:"technical"`
 	FleetCounts
 	Unreachable int `json:"unreachable"`
 	Never       int `json:"never"`
@@ -103,7 +113,11 @@ func entryOf(c *Cluster, role auth.Role) fleetEntry {
 	it.Level = clusterLevel(it.State, nil)
 	if m != nil && it.State != StateFailed {
 		it.Partial, it.Counts, it.Totals, it.Summary = m.Partial, m.Counts, m.Totals, m.Summary.served()
-		it.MemoAt = m.At
+		it.Attention = m.Counts.Attention()
+		it.MemoAt, it.Logical = m.At, m.Logical
+		if it.State != StateOK {
+			it.SummaryAt = m.SummaryAt
+		}
 		if it.State == m.State {
 			it.Level = m.Level
 		}
@@ -123,39 +137,44 @@ func envKey(env string) string {
 	return env
 }
 
-// sickness is what puts a cluster first in "the sickest first": the high problems (an unreachable or failed cluster
-// counts one more, as a high problem), then the medium, the low and the risks to come. A cluster being read has none
-// of them: it is not said ill before it is known.
-func sickness(it fleetItem) [4]int {
-	n := [4]int{it.Counts.Severe, it.Counts.Warn, it.Counts.Info, it.Counts.Upcoming}
-	if it.State == StateUnreachable || it.State == StateFailed {
-		n[0]++
+// sickness is what puts a cluster first in "the sickest first", the larger first: its level (bad, warn, not read, ok),
+// then a lost broker, machine or rack, then a cluster that cannot be seen, then the high problems, the medium (a cluster
+// never joined counts one), the risks to come and the low ones.
+func sickness(e fleetEntry) [7]int {
+	it := e.item
+	n := [7]int{3: it.Counts.Severe, 4: it.Counts.Warn, 5: it.Counts.Upcoming, 6: it.Counts.Info}
+	switch it.Level.State {
+	case diag.LevelBad:
+		n[0] = 3
+	case diag.LevelWarn:
+		n[0] = 2
+	case diag.LevelMute:
+		n[0] = 1
+	}
+	if it.State == StateOK && e.m != nil && slices.ContainsFunc(e.m.Issues, func(is FleetIssue) bool {
+		return is.Kind == diag.KindBrokerLost || is.Kind == diag.KindMachineLost || is.Kind == diag.KindRackLost
+	}) {
+		n[1] = 1
+	}
+	switch it.State {
+	case StateUnreachable, StateFailed:
+		n[2] = 1
+	case StateNever:
+		n[4]++
 	}
 	return n
 }
 
-// sortFleet orders the list. The sick order never puts a cluster that was never joined before another: it comes last;
-// the ties go to the environment, then the name. The order by environment keeps the environments together and puts the
-// sickest first inside each, then the name.
+// sortFleet orders the list. The ties of the sick order go to the environment, then the name. The order by environment
+// keeps the environments together and puts the sickest first inside each, then the name.
 func sortFleet(list []fleetEntry, mode string) {
 	byName := func(a, b fleetEntry) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.item.Name), strings.ToLower(b.item.Name)), cmp.Compare(a.item.ID, b.item.ID))
 	}
 	byEnv := func(a, b fleetEntry) int { return cmp.Compare(a.item.Priority, b.item.Priority) }
 	bySick := func(a, b fleetEntry) int {
-		if (a.item.State == StateNever) != (b.item.State == StateNever) {
-			if a.item.State == StateNever {
-				return 1
-			}
-			return -1
-		}
-		na, nb := sickness(a.item), sickness(b.item)
-		for i := range na {
-			if na[i] != nb[i] {
-				return cmp.Compare(nb[i], na[i])
-			}
-		}
-		return 0
+		na, nb := sickness(a), sickness(b)
+		return slices.Compare(nb[:], na[:])
 	}
 	switch mode {
 	case SortEnv:
@@ -164,10 +183,14 @@ func sortFleet(list []fleetEntry, mode string) {
 		slices.SortStableFunc(list, byName)
 	case SortActivity:
 		written := func(e fleetEntry) float64 {
-			if p := e.item.Summary.Produce; p != nil {
+			switch p := e.item.Summary.Produce; {
+			case e.item.State != StateOK:
+				return -1
+			case p == nil:
+				return 0 // read, its rates not measured yet
+			default:
 				return *p
 			}
-			return -1
 		}
 		slices.SortStableFunc(list, func(a, b fleetEntry) int {
 			return cmp.Or(cmp.Compare(written(b), written(a)), byEnv(a, b), byName(a, b))
@@ -283,6 +306,10 @@ func fleetTotals(all []fleetEntry) (FleetTotals, []FleetEnv) {
 	envs := map[string]*FleetEnv{}
 	for _, e := range all {
 		it := e.item
+		if it.Logical != nil {
+			t.Topics += it.Logical.Topics
+			t.Technical += it.Logical.Technical
+		}
 		t.Severe += it.Counts.Severe
 		t.Warn += it.Counts.Warn
 		t.Info += it.Counts.Info

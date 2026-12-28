@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,7 +48,6 @@ var (
 	// Streams application): the values of the lists of the API (the list of the topics has a nature of its own, with other values).
 	groupTrends  = []string{"rising", "stable", "falling", "up_to_date"}
 	groupNatures = []string{"app", "connect", "streams"}
-	// The filter broker (the groups exposed to a broker) is not offered: open_screen already names the broker screen by that parameter.
 	// How the load is shared between the members of a group (the filter balance of the list and of the topology of the consumers).
 	groupBalances = []string{diag.BalanceBalanced, diag.BalanceUnbalanced, diag.BalanceIdle, diag.BalanceNoMember, diag.BalanceUnmeasured, diag.BalanceNotApplicable}
 	quotaTypes    = []string{security.QuotaUser, security.QuotaClientID, security.QuotaIP}
@@ -55,24 +55,24 @@ var (
 
 var lists = map[string]listScreen{
 	"topics": {path: "/org", tab: "topics", api: "/topics",
-		takes: []string{"q", "family", "team", "tag", "health", "readers", "min_bytes", "min_lag", "min_partitions", "min_mean_size", "nature", "split", "as", "color"},
-		enums: map[string][]string{"health": topicHealths, "readers": {"any", "none"}, "nature": topicNatures, "split": {"under", "over", "concentrated", "rule"}, "as": topicViews, "color": topicColors}, rows: notIncluded("list_topics")},
+		takes: []string{"q", "family", "team", "tag", "health", "readers", "min_bytes", "min_lag", "min_partitions", "min_mean_size", "nature", "broker", "group", "split", "by", "as", "color"},
+		enums: map[string][]string{"health": topicHealths, "readers": {"any", "none"}, "nature": topicNatures, "split": {"under", "over", "concentrated", "rule"}, "by": topicAxes, "as": topicViews, "color": topicColors}, rows: notIncluded("list_topics")},
 	"groups": {path: "/org", tab: "groups", api: "/groups",
-		takes: []string{"q", "family", "team", "topic", "state", "health", "min_lag", "trend", "nature", "host", "net", "coordinator", "balance", "as"},
-		enums: map[string][]string{"health": stateHealths, "state": groupStates, "trend": groupTrends, "nature": groupNatures, "balance": groupBalances, "as": groupListViews}, rows: notIncluded("list_groups")},
+		takes: []string{"q", "family", "team", "topic", "state", "health", "min_lag", "trend", "nature", "host", "net", "coordinator", "broker", "balance", "by", "as"},
+		enums: map[string][]string{"health": stateHealths, "state": groupStates, "trend": groupTrends, "nature": groupNatures, "balance": groupBalances, "by": groupListAxes, "as": groupListViews}, rows: notIncluded("list_groups")},
 	"families": {path: "/org", tab: "families", api: "/families",
-		takes: []string{"q", "health", "min_bytes", "min_lag", "as"},
-		enums: map[string][]string{"health": stateHealths, "as": familyViews}, rows: notIncluded("families")},
+		takes: []string{"q", "health", "min_bytes", "min_lag", "by", "as"},
+		enums: map[string][]string{"health": stateHealths, "by": familyAxes, "as": familyViews}, rows: notIncluded("families")},
 	"acls": {path: "/security", tab: "acls", api: "/security/acls",
-		takes: []string{"type", "permission", "operation", "principal", "name", "team", "open"},
-		enums: map[string][]string{"type": resourceTypes(), "permission": {string(security.Allow), string(security.Deny)}, "operation": operationNames()}, rows: notIncluded("acls"), view: "table"},
+		takes: []string{"type", "permission", "operation", "principal", "account", "name", "exact", "team", "by", "open"},
+		enums: map[string][]string{"type": resourceTypes(), "permission": {string(security.Allow), string(security.Deny)}, "operation": operationNames(), "by": {"resource", "account"}}, rows: notIncluded("acls"), view: "table"},
 	"accounts": {path: "/security", tab: "users", api: "/security/users",
-		takes: []string{"q", "mechanism", "team", "no_acl", "open"},
-		enums: map[string][]string{"mechanism": {"SCRAM-SHA-256", "SCRAM-SHA-512"}},
+		takes: []string{"q", "mechanism", "team", "no_acl", "review", "open"},
+		enums: map[string][]string{"mechanism": {"SCRAM-SHA-256", "SCRAM-SHA-512"}, "review": reviewReasons},
 		rows:  notIncluded("accounts"), view: "table"},
 	"quotas": {path: "/security", tab: "quotas", api: "/security/quotas",
-		takes: []string{"q", "entity", "team", "open"},
-		enums: map[string][]string{"entity": quotaTypes}, rows: notIncluded("quotas")},
+		takes: []string{"q", "entity", "team", "as", "open"},
+		enums: map[string][]string{"entity": quotaTypes, "as": {"table"}}, rows: notIncluded("quotas")},
 }
 
 // notIncluded is the rows of a list that a tool reads.
@@ -99,10 +99,11 @@ func operationNames() []string {
 // Thresholds are whole numbers of 0 or more; no_acl is a flag; the other filters are text or an enum.
 var (
 	thresholds = []string{"min_bytes", "min_lag", "min_partitions", "min_mean_size"}
+	brokerList = regexp.MustCompile(`^\d+(,\d+)*$`)
 	// maxText bounds a name or a text to find: a topic is 249 characters at most.
 	maxText = 249
 	// listFilters is every filter of every list, for refusing one on a screen that is no list.
-	listFilters = []string{"q", "family", "team", "tag", "health", "readers", "state", "trend", "nature", "host", "net", "coordinator", "balance", "min_bytes", "min_lag", "min_partitions", "min_mean_size", "split", "as", "color", "type", "permission", "operation", "principal", "name", "mechanism", "no_acl", "entity", "class", "sort", "open"}
+	listFilters = []string{"q", "family", "team", "tag", "health", "readers", "state", "trend", "nature", "host", "net", "coordinator", "balance", "min_bytes", "min_lag", "min_partitions", "min_mean_size", "split", "as", "color", "type", "permission", "operation", "principal", "account", "name", "exact", "mechanism", "no_acl", "entity", "class", "sort", "open", "review"}
 )
 
 // natureValues are the values of `nature` on every list: the parameter has one set of values by list.
@@ -145,7 +146,7 @@ func (a args) given(name string) bool {
 // noListFilters refuses a filter of the lists on a screen that is none.
 // screenOwnFilters are the filters of the lists that a screen reads for itself: the alerts, connect and the flow read as (?as=table, checked
 // where each is opened).
-var screenOwnFilters = map[string][]string{"alerts": {"as"}, "approvals": {"state", "as"}, "cleanup": {"as", "idle"}, "audit": {"nature", "as"}, "clusters": {"q", "sort"}, "connect": {"as", "q", "state", "type", "class", "sort"}, "events": {"as"}, "flow": {"as"}, "journal": {"nature", "as"}, "moves": {"as"}, "operations": {"as"}, "replays": {"as"}, "schemas": {"as"}, "teams": {"as", "team", "open", "type"}, "notes": {"as", "q"}}
+var screenOwnFilters = map[string][]string{"alerts": {"as"}, "approvals": {"state", "as"}, "cleanup": {"as", "idle"}, "audit": {"nature", "as", "by"}, "clusters": {"q", "sort"}, "connect": {"as", "q", "state", "type", "class", "sort"}, "events": {"as"}, "broker": {"family"}, "flow": {"as"}, "group": {"q"}, "journal": {"nature", "as"}, "moves": {"as"}, "operations": {"as"}, "replays": {"as"}, "schemas": {"as"}, "spread": {"as"}, "versions": {"as"}, "teams": {"as", "team", "open", "type"}, "notes": {"as", "q"}, "overview": {"as", "by"}, "rack": {"by"}, "machine": {"by"}}
 
 func noListFilters(a args, screen string) error {
 	for _, f := range listFilters {
@@ -230,15 +231,22 @@ func openList(x *exec, a args, id, name string) (any, error) {
 			return nil, fmt.Errorf("%s is not a filter of the list %s (it takes %s)%s", f, name, strings.Join(l.takes, ", "), listHint(f))
 		}
 	}
-	// A group is found by its name, with q: a list is not an object.
-	if a.given("group") {
+	// A group is found by its name, with q: the list of the groups is not reduced to one.
+	if a.given("group") && !slices.Contains(l.takes, "group") {
 		return nil, fmt.Errorf("group is not a filter of the list %s: q finds a name (screen group opens one consumer group)", name)
 	}
-	// The other arguments of the tool (broker, tab, highlight...) belong to other screens: dropped, they would open the list
-	// without the filter that the model meant ("the topics of broker 3").
+	// The other arguments of the tool (tab, highlight, partition...) belong to other screens: dropped, they would
+	// open the list without the filter that the model meant.
 	var foreign []string
+	// steps and a highlight that is a zone of the explanation of the list are read by open_screen, with the guide.
+	hl := ""
+	if a.given("highlight") {
+		if hl = a.str("highlight"); !slices.Contains(zoneNames(name), hl) {
+			return nil, fmt.Errorf("highlight is not an argument of the list %s: it takes %s (and cluster, at), and as highlight a zone of its explanation: %v", name, strings.Join(l.takes, ", "), zoneNames(name))
+		}
+	}
 	for k := range props {
-		if k != "cluster" && k != "screen" && k != "at" && !slices.Contains(l.takes, k) && a.given(k) {
+		if k != "cluster" && k != "screen" && k != "at" && k != "steps" && k != "highlight" && !slices.Contains(l.takes, k) && a.given(k) {
 			foreign = append(foreign, k)
 		}
 	}
@@ -291,14 +299,45 @@ func openList(x *exec, a args, id, name string) (any, error) {
 			if on {
 				add(f, apiName(f), "1")
 			}
+		case f == "broker":
+			v, err := text(a, f)
+			if err != nil {
+				return nil, err
+			}
+			if v = strings.ReplaceAll(v, " ", ""); !brokerList.MatchString(v) {
+				return nil, fmt.Errorf("broker must be a broker number, or several separated by commas")
+			}
+			add(f, apiName(f), v)
 		case l.enums[f] != nil:
 			v, ok := a[f].(string)
-			i := slices.IndexFunc(l.enums[f], func(e string) bool { return strings.EqualFold(e, strings.TrimSpace(v)) })
+			is := func(e string) bool { return strings.EqualFold(e, strings.TrimSpace(v)) }
+			if name == "groups" && f == "as" && ok {
+				if old := slices.IndexFunc(groupListFormerViews, is); old >= 0 {
+					// The topology is now the axis of the machines, unless another one is asked.
+					if groupListFormerViews[old] == "topology" && !a.given("by") {
+						pairs = append(pairs, [2]string{"by", "host"})
+					}
+					continue
+				}
+			}
+			// Découpage was a view of the topics: it is an axis now.
+			if name == "topics" && f == "as" && ok && is("split") {
+				if !a.given("by") {
+					pairs = append(pairs, [2]string{"by", "split"})
+				}
+				continue
+			}
+			i := slices.IndexFunc(l.enums[f], is)
 			if !ok || i < 0 {
 				return nil, fmt.Errorf("%s must be one of %v", f, l.enums[f])
 			}
-			// The view of office of the groups is the address without as.
-			if name == "groups" && f == "as" && l.enums[f][i] == "blocks" {
+			// The drawing of the ACLs by resource is the address with no axis.
+			if name == "acls" && f == "by" && l.enums[f][i] == "resource" {
+				continue
+			}
+			// The axis, the reason to review and the view of the quotas are of the screen only: the API of the list has none.
+			if f == "by" || f == "review" || name == "quotas" && f == "as" {
+				pairs = append(pairs, [2]string{f, l.enums[f][i]})
 				continue
 			}
 			add(f, apiName(f), l.enums[f][i])
@@ -308,6 +347,12 @@ func openList(x *exec, a args, id, name string) (any, error) {
 				return nil, err
 			}
 			add(f, apiName(f), v)
+		}
+	}
+	// The consumer group that reduces the topics, like the topic that the groups read, is one that exists.
+	if g := a.str("group"); a.given("group") && name == "topics" {
+		if err := x.get(base+"/groups/"+esc(g), onePosition(atQ), nil); err != nil {
+			return nil, err
 		}
 	}
 	// The topic that the groups read is one that exists.
@@ -321,6 +366,20 @@ func openList(x *exec, a args, id, name string) (any, error) {
 		securityRead
 		Total        int  `json:"total"`
 		WildcardACLs *int `json:"wildcard_acls"`
+		// What a count by reason to review needs.
+		ACLs  *securityRead `json:"acls"`
+		Items []struct {
+			Review []security.Review `json:"review"`
+		} `json:"items"`
+		Summary *struct {
+			Review *security.ReviewCounts `json:"review"`
+		} `json:"summary"`
+	}
+	reason := ""
+	if name == "accounts" && a.given("review") {
+		reason = strings.ToLower(strings.TrimSpace(a.str("review")))
+		apiQ.Set("limit", "1000")
+		apiQ.Set("quotas", "0")
 	}
 	if err := x.get(base+l.api, apiQ, &page); err != nil {
 		return nil, err
@@ -330,8 +389,12 @@ func openList(x *exec, a args, id, name string) (any, error) {
 	for _, p := range pairs {
 		query += "&" + p[0] + "=" + url.QueryEscape(p[1])
 	}
-	if l.view != "" {
+	// An axis asks for the drawing: the table of the ACLs is always by account.
+	if l.view != "" && !(name == "acls" && a.given("by")) {
 		query += "&as=" + l.view
+	}
+	if hl != "" {
+		query += "&hl=" + url.QueryEscape(hl)
 	}
 	if ms := atQ.Get("at"); ms != "" {
 		query += "&at=" + ms
@@ -349,7 +412,35 @@ func openList(x *exec, a args, id, name string) (any, error) {
 		ans["wildcard_acls"] = *page.WildcardACLs
 		ans["note"] = fmt.Sprintf("The accounts listed have no ACL of their own, but the %d ACLs on User:* (everyone) apply to them too.", *page.WildcardACLs)
 	}
+	if reason != "" {
+		countReview(ans, reason, page.ACLs, page.Summary != nil && page.Summary.Review != nil && page.Summary.Review.GoneTopic != nil, page.Items, page.Total)
+	}
 	return ans, nil
+}
+
+// countReview replaces the total of the accounts by that of the accounts to review for a reason, or takes it away when
+// it cannot be told: a zero would be taken for "nothing to review".
+func countReview(ans map[string]any, reason string, acls *securityRead, goneTold bool, items []struct {
+	Review []security.Review `json:"review"`
+}, total int) {
+	n, reviewed := 0, false
+	for _, it := range items {
+		reviewed = reviewed || it.Review != nil
+		if slices.ContainsFunc(it.Review, func(v security.Review) bool { return string(v.Reason) == reason }) {
+			n++
+		}
+	}
+	delete(ans, "total")
+	switch {
+	case acls != nil && acls.unreadable() != "" && !reviewed:
+		ans["total_not_known"] = "The ACLs are not read: " + acls.unreadable()
+	case reason == string(security.ReviewGoneTopic) && !goneTold:
+		ans["total_not_known"] = "Koncierge cannot tell which ACLs name a topic that is gone."
+	case total > len(items):
+		ans["total_not_known"] = fmt.Sprintf("Only %d of %d accounts were looked at.", len(items), total)
+	default:
+		ans["total"] = n
+	}
 }
 
 // apiName is the parameter of the API for a filter of the screen: the quotas are filtered on
@@ -374,23 +465,41 @@ func healthValues() []string {
 	return append(slices.Clone(topicHealths), diag.StateWarn, diag.StateBad)
 }
 
-// teamsAddress reads what the screen teams takes: the view (the flow is the default and left out of the address), the team the drawing is
-// narrowed to (- for what no team owns), the type of the objects and the sheet that opens (team:<name>, t:<topic> or g:<group>).
+// teamsAddress reads what the screen teams takes: the axis (by team is the default), the table, the band opened or the teams kept
+// (- for what no team owns), the type of the objects and the object chosen. The former views are translated.
 func teamsAddress(a args, q url.Values) error {
+	by, view := "", ""
+	if a.given("by") {
+		v, err := text(a, "by")
+		if err != nil {
+			return err
+		}
+		switch by = strings.ToLower(v); by {
+		case "team", "object", "":
+		default:
+			return fmt.Errorf("by must be team or object for the screen teams")
+		}
+	}
 	if a.given("as") {
 		v, err := text(a, "as")
 		if err != nil {
 			return err
 		}
 		switch strings.ToLower(v) {
-		case "portfolios", "objects":
-			q.Set("as", strings.ToLower(v))
-		case "list": // the former name of the objects
-			q.Set("as", "objects")
+		case "table", "portfolios": // the portfolios are the table of the teams
+			view = "table"
+		case "objects", "list":
+			by = "object"
 		case "flow", "":
 		default:
-			return fmt.Errorf("as must be portfolios or objects for the screen teams (the flow is the default)")
+			return fmt.Errorf("as must be table for the screen teams (the drawing is the default)")
 		}
+	}
+	// The objects are a table: the view is written only by team.
+	if by == "object" {
+		q.Set("by", by)
+	} else if view != "" {
+		q.Set("as", view)
 	}
 	if a.given("type") {
 		v, err := text(a, "type")
@@ -398,11 +507,11 @@ func teamsAddress(a args, q url.Values) error {
 			return err
 		}
 		v = strings.ToLower(v)
-		if q.Get("as") != "objects" {
-			return fmt.Errorf("type is read by the screen teams only with as=objects")
+		if by != "object" {
+			return fmt.Errorf("type is read by the screen teams only with by=object")
 		}
-		if v != "topic" && v != "group" && v != "principal" {
-			return fmt.Errorf("type must be topic, group or principal for the objects of the screen teams")
+		if v != "topic" && v != "group" {
+			return fmt.Errorf("type must be topic or group for the objects of the screen teams (the accounts of a team are on the screen accounts, with team)")
 		}
 		q.Set("type", v)
 	}
@@ -420,28 +529,50 @@ func teamsAddress(a args, q url.Values) error {
 		if err != nil {
 			return err
 		}
-		if !(strings.HasPrefix(v, "team:") || strings.HasPrefix(v, "t:") || strings.HasPrefix(v, "g:")) || strings.HasSuffix(v, ":") {
+		kind, name, _ := strings.Cut(v, ":")
+		full := map[string]string{"team": "team", "t": "topic", "g": "group"}[kind]
+		if full == "" || name == "" {
 			return fmt.Errorf("open must be team:<name>, t:<topic> or g:<group> for the screen teams")
 		}
-		q.Set("open", v)
+		q.Set("lu", full+":"+name)
 	}
 	return nil
 }
 
-// notesAddress reads the view, the search, the subject and the keyword of the screen notes: the notes by keyword are the
-// default, and about and kw are filters of the screen, not of the lists.
+// notesAddress reads the axis (by object is the default), the table, the search, the subject and the keyword of the screen
+// notes: about and kw are filters of the screen, not of the lists. The former views are translated.
 func notesAddress(a args, q url.Values) error {
+	if a.given("by") {
+		v, err := text(a, "by")
+		if err != nil {
+			return err
+		}
+		switch strings.ToLower(v) {
+		case "subject", "keyword":
+			q.Set("by", strings.ToLower(v))
+		case "object", "":
+		default:
+			return fmt.Errorf("by must be object, subject or keyword for the screen notes")
+		}
+	}
 	if a.given("as") {
 		v, err := text(a, "as")
 		if err != nil {
 			return err
 		}
 		switch strings.ToLower(v) {
-		case "subjects", "list":
-			q.Set("as", strings.ToLower(v))
-		case "keywords", "":
+		case "table":
+			q.Set("as", "table")
+		case "subjects":
+			q.Set("by", "subject")
+		case "list":
+			q.Set("by", "subject")
+			q.Set("as", "table")
+		case "keywords":
+			q.Set("by", "keyword")
+		case "":
 		default:
-			return fmt.Errorf("as must be subjects or list for the screen notes (the notes by keyword are the default)")
+			return fmt.Errorf("as must be table for the screen notes (the drawing is the default)")
 		}
 	}
 	for _, name := range []string{"q", "about", "kw"} {

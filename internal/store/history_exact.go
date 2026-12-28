@@ -408,6 +408,7 @@ func (w *writer) rebalances(list []Rebalance) error {
 		}
 		if r.DurationMs > 0 {
 			d["duration_ms"] = r.DurationMs
+			d["duration_bound"] = true // seen from the first capture that found the group rebalancing: the rebalance began before
 		}
 		if r.Leader != "" {
 			d["leader_member"] = r.Leader

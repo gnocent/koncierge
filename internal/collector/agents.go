@@ -179,6 +179,43 @@ type slotMean struct {
 	slot int64
 	sum  float64
 	n    int
+	// val is the lowest or the highest value of the slot, for the metrics that are not a mean.
+	val float64
+}
+
+// AgentFold says how the readings of a minute become the point of five minutes of a series of an agent.
+type AgentFold uint8
+
+const (
+	// AgentPeak keeps the worst: the highest value (a lag, a queue, a percentile, a processor, a count of partitions).
+	AgentPeak AgentFold = iota
+	// AgentMean keeps the mean: the rates, which a sum over members adds up.
+	AgentMean
+	// AgentLow keeps the lowest: what is worse when it falls (free threads).
+	AgentLow
+)
+
+// AgentFoldOf says how the series of a kind and a key ("<broker>|<metric>", "<host>|<metric>|<item>") is folded: the
+// one place that knows the sense of each metric, for the points of five minutes and for the columns of a chart.
+func AgentFoldOf(kind, key string) AgentFold {
+	parts := strings.SplitN(key, "|", 3)
+	if len(parts) < 2 {
+		return AgentPeak
+	}
+	switch kind {
+	case KindBrokerMetric:
+		switch m := brokermetrics.Metric(parts[1]); {
+		case brokermetrics.IsRate(m):
+			return AgentMean
+		case brokermetrics.IsLow(m):
+			return AgentLow
+		}
+	case KindHostMetric:
+		if hostmetrics.IsRate(hostmetrics.Metric(parts[1])) {
+			return AgentMean
+		}
+	}
+	return AgentPeak
 }
 
 // newAgents builds the readers the configuration asks for, unless the caller gives
@@ -431,7 +468,7 @@ type put struct {
 func absorbBroker(rec *brokerRec, topo *source.Topology, id int32, s brokermetrics.Sample) []put {
 	rec.Controller = isController(topo, id, s)
 	rec.Version = s.Version
-	vals := brokerValues(rec.prev, s, rec.Controller)
+	vals := brokerValuesOf(rec.prev, s, rec.Controller && quorumKnown(topo), !quorumKnown(topo))
 	rec.prev = s
 	missing := make([]string, 0, len(s.Missing))
 	for _, m := range s.MissingRequired() {
@@ -473,18 +510,36 @@ func isController(topo *source.Topology, id int32, s brokermetrics.Sample) bool 
 	return s.Gauges[brokermetrics.ActiveController] > 0
 }
 
+func quorumKnown(topo *source.Topology) bool {
+	return topo != nil && topo.Quorum != nil && len(topo.Quorum.Voters) > 0
+}
+
+// twoPoolsAbove is the idle rate over which a counter of one pool is out of reach, jitter included (1.001 seen at rest).
+const twoPoolsAbove = 1.02
+
 // brokerValues gives the values of a broker from two readings: the gauges as read, and
 // the rates of the counters. The idle time of the request handlers is a ratio: Kafka 3.9
 // has one counter for the pools of every thread of the JVM, so a node that is a broker and
-// a controller (KRaft combined mode) adds the idle time of two pools, and it is halved; the
-// broker's own pool of Kafka 4.x needs nothing. The ratio is kept between 0 and 1.
+// a controller (KRaft combined mode) adds the idle time of two pools. The pool of the
+// controller idles at most 1, so one is taken off: what is left is a floor of the idle time of
+// the broker, which a halving would lift above 50 % for ever. The broker's own pool of Kafka
+// 4.x needs nothing. The ratio is kept between 0 and 1. controller says that the quorum confirms the node.
 func brokerValues(prev, cur brokermetrics.Sample, controller bool) map[brokermetrics.Metric]float64 {
+	return brokerValuesOf(prev, cur, controller, false)
+}
+
+// brokerValuesOf is brokerValues where controller is what the quorum confirms, and, with the quorum
+// not read, a counter that climbs by clearly more than 1 a second can only be the sum of two pools.
+func brokerValuesOf(prev, cur brokermetrics.Sample, controller, quorumUnread bool) map[brokermetrics.Metric]float64 {
 	out := make(map[brokermetrics.Metric]float64, len(cur.Gauges)+len(cur.Counters))
 	maps.Copy(out, cur.Gauges)
 	maps.Copy(out, brokermetrics.Rates(prev, cur).Values)
 	if v, ok := out[brokermetrics.RequestHandlerIdle]; ok {
-		if cur.AllPools && controller {
-			v /= 2
+		// Only the quorum tells that a node is a controller: the gauge of the active controller of a
+		// ZooKeeper cluster comes with one pool, and the jitter of a counter at rest gives 1.001. Short of
+		// the quorum, a value clearly over 1 is the only sign of two pools.
+		if cur.AllPools && (controller || (quorumUnread && v > twoPoolsAbove)) {
+			v--
 		}
 		out[brokermetrics.RequestHandlerIdle] = min(max(v, 0), 1)
 	}
@@ -602,7 +657,9 @@ func hostValues(prev, cur hostmetrics.Sample) map[hostmetrics.Key]float64 {
 	return out
 }
 
-// putAgents adds the values of a round to the series of the minute and of the five minutes.
+// putAgents adds the values of a round to the series of the minute and of the five minutes. A slice of five
+// minutes keeps what its metric is read by (AgentFoldOf): the mean of a rate, the lowest of the free threads, the
+// worst of the rest, so that a minute of trouble does not vanish into the slice.
 func (c *Cluster) putAgents(kind string, puts []put) {
 	fine, coarse := c.bm60, c.bm300
 	if kind == KindHostMetric {
@@ -625,9 +682,18 @@ func (c *Cluster) putAgents(kind string, puts []put) {
 			m = &slotMean{slot: slot}
 			c.agents.means[mk] = m
 		}
+		fold := AgentFoldOf(kind, p.key)
+		switch {
+		case m.n == 0, fold == AgentPeak && p.v > m.val, fold == AgentLow && p.v < m.val:
+			m.val = p.v
+		}
 		m.sum += p.v
 		m.n++
-		coarse.Add(p.key, p.t, scaled(m.sum/float64(m.n)))
+		if fold == AgentMean {
+			coarse.Add(p.key, p.t, scaled(m.sum/float64(m.n)))
+		} else {
+			coarse.Add(p.key, p.t, scaled(m.val))
+		}
 		current = max(current, slot)
 	}
 	// The mean of a slice that is over is of no use: a series that goes on starts a new one, and one that

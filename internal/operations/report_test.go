@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"koncierge/internal/diag"
+	"koncierge/internal/source"
 	"koncierge/internal/store"
 )
 
@@ -65,4 +67,64 @@ func TestRunnerFreezesTheReportAtTheEnd(t *testing.T) {
 	o := g.op()
 	var rp Report
 	must(t, json.Unmarshal(o.Report, &rp) == nil && rp.EndedBy == store.OperationEndedByPerson && rp.Restarts == 1 && len(rp.Forgotten) == 3, "%s", o.Report)
+}
+
+// A silence lifted before the alert, or made after it ended, did not hold it: it stays linked to its root.
+func TestReportIgnoresASilenceThatDoesNotOverlap(t *testing.T) {
+	f := newFake(1)
+	st := State{Op: store.Operation{ID: 1, Started: 100}, Before: f.snap(nil), Cur: f.snap(nil)}
+	eps := []store.Episode{{ID: 1, Alert: "group_lag:g", Kind: "group_lag", Subject: "g", Opened: 300, Closed: 500, Root: 9}}
+	for _, c := range []struct {
+		created, until int64
+		silenced       bool
+	}{{100, 300, false}, {500, 900, false}, {100, 301, true}, {499, 900, true}} {
+		sil := []store.Silence{{Created: c.created, Until: c.until}}
+		rp := BuildReport(ReportInput{Op: st.Op, End: 1000, State: st, Episodes: eps, Silences: sil})
+		must(t, (len(rp.Silenced) == 1) == c.silenced && (len(rp.Linked) == 1) != c.silenced, "%+v: %+v %+v", c, rp.Silenced, rp.Linked)
+	}
+}
+
+func TestHeldAlertsLastedOnly(t *testing.T) {
+	// "brief" has no episode: it did not last long enough to go out.
+	expected := []ExpectedAlert{{ID: "brief"}, {ID: "sent"}, {ID: "held"}}
+	eps := []store.Episode{{ID: 1, Alert: "sent", Notified: 210}, {ID: 2, Alert: "held"}, {ID: 3, Alert: "other"}}
+	got := heldOf(expected, eps)
+	must(t, len(got) == 1 && got[0].ID == 2, "%+v", got)
+}
+
+// One silence per object covers an alert only when they ran together at some instant of it.
+func TestReportWantsObjectSilencesAtOneInstant(t *testing.T) {
+	f := newFake(1)
+	st := State{Op: store.Operation{ID: 1, Started: 100}, Before: f.snap(nil), Cur: f.snap(nil)}
+	eps := []store.Episode{{ID: 1, Alert: "growing_lag", Kind: "growing_lag", Items: []string{"a", "b"}, Total: 2, Opened: 200, Closed: 900, Root: 9}}
+	for _, c := range []struct {
+		created  int64
+		silenced bool
+	}{{700, false}, {250, true}} {
+		sil := []store.Silence{{Object: "a", Created: 100, Until: 300}, {Object: "b", Created: c.created, Until: 1000}}
+		rp := BuildReport(ReportInput{Op: st.Op, End: 1000, State: st, Episodes: eps, Silences: sil})
+		must(t, (len(rp.Silenced) == 1) == c.silenced && (len(rp.Linked) == 1) != c.silenced, "%+v: %+v %+v", c, rp.Silenced, rp.Linked)
+	}
+}
+
+func TestHeldAlertsOverlapTheExpectation(t *testing.T) {
+	expected := []ExpectedAlert{{ID: "agent_silent", From: 100, To: 200}}
+	eps := []store.Episode{
+		{ID: 1, Alert: "agent_silent", Opened: 80, Closed: 250},
+		{ID: 2, Alert: "agent_silent", Opened: 500, Closed: 600}, // another one, hours later
+		{ID: 3, Alert: "agent_silent", Opened: 10, Closed: 90},
+	}
+	got := heldAlerts(expected, eps, 50)
+	must(t, len(got) == 1 && got[0].From == 100 && got[0].To == 200, "%+v", got)
+}
+
+// A partition that waits for its preferred replica is told apart: the election is for the others only.
+func TestNotPreferredTellsWhatWaitsForItsBroker(t *testing.T) {
+	topo := &source.Topology{Brokers: []source.Broker{{ID: 1}, {ID: 2}}, Topics: []source.Topic{{Name: "t", Partitions: []source.Partition{
+		{ID: 0, Leader: 2, Replicas: []int32{1, 2}, ISR: []int32{1, 2}}, // an election gives it back
+		{ID: 1, Leader: 2, Replicas: []int32{1, 2}, ISR: []int32{2}},    // waits for broker 1
+		{ID: 2, Leader: 1, Replicas: []int32{1, 2}, ISR: []int32{1, 2}},
+	}}}}
+	s := TakeSnapshot(diag.Input{Topology: topo}, nil)
+	must(t, NotPreferred(s) == 2 && NotPreferredWaiting(s) == 1, "%d away, %d waiting", NotPreferred(s), NotPreferredWaiting(s))
 }

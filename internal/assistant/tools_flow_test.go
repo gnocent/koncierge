@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"encoding/json"
+	"koncierge/internal/diag"
 	"os"
 	"strings"
 	"testing"
@@ -30,7 +31,7 @@ func TestFlowToolZoomsAndFiltersTheTrouble(t *testing.T) {
 			analytics = m
 		}
 	}
-	if analytics == nil || analytics["state"] != "warn" || analytics["worst_topic"] != "orders" || !strings.Contains(analytics["trouble"].(string), "1 of 1") {
+	if analytics == nil || analytics["state"] != "bad" || analytics["worst_topic"] != "orders" || !strings.Contains(analytics["trouble"].(string), "1 of 1") {
 		t.Errorf("analytics: %v", analytics)
 	}
 	// Only what is in trouble.
@@ -214,4 +215,80 @@ func TestFlowToolGivesTheReplicationLinks(t *testing.T) {
 			t.Errorf("a link that does not touch broker 1: %v", m)
 		}
 	}
+}
+
+// The link of an answer about some brokers opens the screen reduced to them.
+func TestFlowToolLinksTheBrokersAsked(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
+	b.collect(1)
+	if link, _ := b.run("flow", `{"broker":"1, 2"}`)["link"].(string); !strings.HasSuffix(link, "/c/demo/flow?broker=1%2C2&view=physical") {
+		t.Errorf("link: %q", link)
+	}
+}
+
+// The tool gives the brokers and the totals of the screen, and never tells what is not measured as 0.
+func TestFlowToolGivesTheBrokersAndTheTotals(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
+	b.collect(1)
+	for _, tp := range b.run("flow", `{"level":"topics"}`)["topics"].([]any) {
+		m := tp.(map[string]any)
+		if v, has := m["rate_per_s"]; m["rate_partial"] == true && has && v == 0.0 {
+			t.Errorf("a rate that is not measured is told as 0: %v", m)
+		}
+	}
+	b.collect(140)
+	if plain := b.run("flow", `{"level":"topics"}`); plain["broker_load"] != nil {
+		t.Errorf("broker_load without asking: %v", plain["broker_load"])
+	}
+	res := b.run("flow", `{"level":"topics","brokers":true}`)
+	loads, _ := res["broker_load"].([]any)
+	whole, _ := res["whole"].(map[string]any)
+	reads, _ := res["reads"].(map[string]any)
+	if whole == nil || reads == nil || len(loads) == 0 || float64(len(loads)) != whole["brokers"] || reads["total"].(float64) == 0 || res["broker_median"] == nil {
+		t.Fatalf("brokers and totals: %v", res)
+	}
+	zoom := b.run("flow", `{"group":"clickstream-agg"}`)
+	g := zoom["groups"].([]any)[0].(map[string]any)
+	people, _ := g["people"].([]any)
+	behind, _ := g["behind"].(map[string]any)
+	if g["members"] == nil || len(people) == 0 || behind == nil || behind["max_s"].(float64) < behind["last_s"].(float64) {
+		t.Errorf("members and age of a group: %v", g)
+	}
+}
+
+func TestFlowToolKeepsWhatIsNotMeasuredAbsent(t *testing.T) {
+	if floorRate(0, true) != nil || floorRate(0, false) == nil {
+		t.Error("floorRate")
+	}
+	if behindOfCurve(seriesCells{Cells: []*float64{nil, nil}}, "") != nil {
+		t.Error("a curve without measure has no age")
+	}
+	m := brokerLoadOut([]diag.BrokerLoad{{ID: 1, RatePartial: true}})[0]
+	if _, has := m["rate_per_s"]; has {
+		t.Errorf("broker load: %v", m)
+	}
+}
+
+// With paths, the flow says its busiest chains in names: topic, rack, consumer group, rate and lag.
+func TestFlowToolSaysTheChains(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
+	b.collect(140)
+	if plain := b.run("flow", `{"level":"topics"}`); plain["chains"] != nil {
+		t.Errorf("chains that nobody asked for: %v", plain["chains"])
+	}
+	res := b.run("flow", `{"level":"topics","paths":true}`)
+	chains, _ := res["chains"].([]any)
+	if len(chains) == 0 || len(chains) > 20 {
+		t.Fatalf("chains: %v", res["chains"])
+	}
+	prev := -1.0
+	for i, c := range chains {
+		m := c.(map[string]any)
+		rate, _ := m["rate"].(float64)
+		if m["topic"] == "" || m["consumer_group"] == "" || (m["rack"] == nil && m["broker"] == nil) || m["lag"] == nil || (i > 0 && rate > prev) {
+			t.Errorf("chain %d: %v", i, m)
+		}
+		prev = rate
+	}
+	t.Logf("first chain: %v", chains[0])
 }

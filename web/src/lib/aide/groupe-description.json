@@ -1,0 +1,75 @@
+{
+  "id": "groupe-description",
+  "ecran": "groupe",
+  "quand": {
+    "view": "description"
+  },
+  "essai": "/c/demo/g/billing?view=description",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Sa composition et ses réglages, en une ligne.",
+        "regarder": "La première case : combien de membres, sur combien de machines."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "What it is made of and its settings, in one line.",
+        "regarder": "The first box: how many members, on how many machines."
+      }
+    },
+    {
+      "ancre": "lu",
+      "fr": {
+        "titre": "Ce qu’il lit",
+        "quoi": "Ses topics, puis leurs partitions.",
+        "regarder": "Elles sont rangées par rack : une couleur par rack."
+      },
+      "en": {
+        "titre": "What it reads",
+        "quoi": "Its topics, then their partitions.",
+        "regarder": "They are sorted by rack: one colour per rack."
+      }
+    },
+    {
+      "ancre": "rubans",
+      "fr": {
+        "titre": "Le chemin des messages",
+        "quoi": "Du broker jusqu’au membre qui lit.",
+        "regarder": "En bas, combien traversent d’un rack à l’autre. Un ruban coupé : personne ne lit."
+      },
+      "en": {
+        "titre": "The way of the messages",
+        "quoi": "From the broker to the member that reads.",
+        "regarder": "At the foot, how many cross from one rack to another. A ribbon cut short: nobody reads."
+      }
+    },
+    {
+      "ancre": "membres",
+      "fr": {
+        "titre": "Qui lit",
+        "quoi": "Chaque machine, ses membres et leurs partitions.",
+        "regarder": "Un cadre rouge : le problème est là. La couronne : le membre qui répartit."
+      },
+      "en": {
+        "titre": "Who reads",
+        "quoi": "Each machine, its members and their partitions.",
+        "regarder": "A red frame: the problem is there. The crown: the member that shares out."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Ce que vous cliquez : un membre, une machine, une partition.",
+        "regarder": "« Que faire ? » : par où commencer."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "What you click: a member, a machine, a partition.",
+        "regarder": "“What to do?”: where to start."
+      }
+    }
+  ]
+}

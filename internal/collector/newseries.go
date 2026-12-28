@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,7 +21,10 @@ const (
 	// KindBrokerEst is a counter per "broker|name": what the brokers take in and give out, estimated from the ends of
 	// the partitions they lead and from the positions of the groups, since the start of this run, 5 min. The names are
 	// those of the metrics of the agents: bytes_in, bytes_out, messages_in, messages_out; and bytes_replicated, messages_replicated,
-	// what a broker takes in as a follower (the same rise, counted at each broker that copies the partition).
+	// what a broker takes in as a follower (the same rise, counted at each broker that copies the partition); and bytes_served, what
+	// it sends to the followers of the partitions it leads (the rise, once a follower). The bytes count only the messages of
+	// a known mean size: unsized_in, unsized_out, unsized_replicated and unsized_served count the messages that the bytes of the
+	// same name leave out (UnsizedKey). Data written before them has no such series, and its bytes are read as whole.
 	KindBrokerEst = "broker_est"
 	// KindTopicEst is a counter per topic (key: its name): the bytes produced into it, as estimated for the brokers that
 	// lead it (the bytes_in of broker_est, summed by topic), since the start of this run, 5 min. Not taken up at a restart:
@@ -36,9 +40,11 @@ type route struct {
 	// diag.ReplicaLinks, one outside the ISR or being added counts as well (it fetches), and a broker that is down none.
 	followers [][]int32
 	perMsg    []float64 // estimated bytes of a message, 0 when unknown or for a compacted topic (its offsets count what it removed)
+	sized     float64   // bytes of the biggest replicas of the partitions that have a perMsg, and the messages they hold: the mean of the topic
+	sizedHeld float64
 }
 
-// The four counters of a broker, in the order of their keys.
+// The counters of a broker, in the order of their keys.
 const (
 	estBytesIn = iota
 	estBytesOut
@@ -46,9 +52,26 @@ const (
 	estMsgsOut
 	estBytesRepl // taken in as a follower, from the leaders of the partitions it copies
 	estMsgsRepl
+	estBytesServed // sent to the followers of the partitions it leads
+	estUnsizedIn   // messages that the bytes above leave out, their size being unknown
+	estUnsizedOut
+	estUnsizedRepl
+	estUnsizedServed
+	estCounters
 )
 
-var estNames = [6]string{"bytes_in", "bytes_out", "messages_in", "messages_out", "bytes_replicated", "messages_replicated"}
+var estNames = [estCounters]string{"bytes_in", "bytes_out", "messages_in", "messages_out", "bytes_replicated", "messages_replicated", "bytes_served",
+	"unsized_in", "unsized_out", "unsized_replicated", "unsized_served"}
+
+// UnsizedKey is the key of broker_est that counts the messages which the bytes of key leave out, "" for a key that
+// counts no bytes. Where it rose and the bytes did not, the bytes are not measured; where both rose, they are partial.
+func UnsizedKey(key string) string {
+	id, name, _ := strings.Cut(key, "|")
+	if of, ok := strings.CutPrefix(name, "bytes_"); ok {
+		return id + "|unsized_" + of
+	}
+	return ""
+}
 
 // brokerEst holds the counters of one broker.
 type brokerEst struct {
@@ -57,8 +80,8 @@ type brokerEst struct {
 	// configuration that is not there (not read yet, not in this capture) leaves what was known; while none ever was, nothing is
 	// said of what is given out either.
 	known, aware bool
-	n            [6]float64
-	keys         [6]string
+	n            [estCounters]float64
+	keys         [estCounters]string
 }
 
 func newBrokerEst(id int32) *brokerEst {
@@ -85,26 +108,37 @@ func (c *Cluster) estimate(r *route, p int32, n int64, read bool) float64 {
 		return 0
 	}
 	bytes := float64(n) * r.perMsg[p]
+	var unsized float64
+	if r.perMsg[p] == 0 {
+		unsized = float64(n)
+	}
 	if read {
 		if b.told() {
 			b.n[estMsgsOut] += float64(n)
 			b.n[estBytesOut] += bytes
+			b.n[estUnsizedOut] += unsized
 		}
 		return 0
 	}
 	b.n[estMsgsIn] += float64(n)
 	b.n[estBytesIn] += bytes
+	b.n[estUnsizedIn] += unsized
+	b.n[estUnsizedServed] += unsized * float64(len(r.followers[p]))
+	b.n[estBytesServed] += bytes * float64(len(r.followers[p]))
 	for _, f := range r.followers[p] {
 		if fb := c.est[f]; fb != nil {
 			fb.n[estMsgsRepl] += float64(n)
 			fb.n[estBytesRepl] += bytes
+			fb.n[estUnsizedRepl] += unsized
 		}
 	}
 	return bytes
 }
 
-// writeEstimates adds the counters of the brokers to their series, at t (seconds). The caller holds bufMu.
-func (c *Cluster) writeEstimates(t int64) {
+// writeEstimates adds the counters of the brokers to their series, at t (seconds). Of a broker in mute the ends of the
+// partitions it leads were not read: its counters that rest on them are not written, a flat one would read as no
+// traffic. What it copies is counted from the ends of the other leaders. The caller holds bufMu.
+func (c *Cluster) writeEstimates(t int64, mute []int32) {
 	// One point a topic of the last topology: a topic that is gone leaves the table and is not written any more.
 	for topic := range c.routes {
 		c.aggTopicEst.Add(topic, t, int64(c.topicEst[topic]))
@@ -114,9 +148,13 @@ func (c *Cluster) writeEstimates(t int64) {
 			delete(c.topicEst, topic)
 		}
 	}
-	for _, b := range c.est {
+	for id, b := range c.est {
+		silent := slices.Contains(mute, id)
 		for i, key := range b.keys {
-			if (i == estBytesOut || i == estMsgsOut) && !b.told() {
+			if silent && i != estBytesRepl && i != estMsgsRepl && i != estUnsizedRepl {
+				continue
+			}
+			if (i == estBytesOut || i == estMsgsOut || i == estUnsizedOut) && !b.told() {
 				continue
 			}
 			c.aggBrokerEst.Add(key, t, int64(b.n[i]))
@@ -309,7 +347,7 @@ func planPartitions(t *source.Topology, complete bool, o *source.OffsetsSample) 
 		for j := range r.leader {
 			r.leader[j] = -1
 		}
-		compacted := strings.Contains(tp.Config["cleanup.policy"], "compact")
+		compacted := strings.Contains(tp.Config["cleanup.policy"], "compact") || tp.RemoteStorage // tiered storage: its offsets count what the remote tier holds, its sizes do not
 		// One slice for the followers of all the partitions of the topic, cut by partition: at 100 000 partitions an append by
 		// partition is as many small allocations at every capture.
 		replicas := 0
@@ -338,6 +376,8 @@ func planPartitions(t *source.Topology, complete bool, o *source.OffsetsSample) 
 			if start, ok := o.Start[tp.Name][part.ID]; ok {
 				if held := o.End[tp.Name][part.ID] - start; held > 0 && cs[part.ID].biggest > 0 {
 					r.perMsg[part.ID] = float64(cs[part.ID].biggest) / float64(held)
+					r.sized += float64(cs[part.ID].biggest)
+					r.sizedHeld += float64(held)
 				}
 			}
 		}
@@ -426,25 +466,16 @@ func manualGroups(t *source.Topology) map[string]bool {
 	return out
 }
 
-// PerMsg is the mean size of a message of a topic, in bytes, as the last capture of the partitions estimated it: the mean of the
-// partitions that gave one. False for a topic with none (compacted, empty, not read yet). The caller says "about".
+// PerMsg is the mean size of a message of a topic, in bytes, as the last capture of the partitions estimated it: what the
+// biggest replicas hold over the messages their logs hold, added up over the partitions that gave one, so a partition of
+// 100 messages weighs what its 100 messages weigh. It is the number of the list of topics, rounded the same way. False for a
+// topic with none (compacted, tiered, empty, not read yet). The caller says "about".
 func (c *Cluster) PerMsg(topic string) (float64, bool) {
 	c.bufMu.RLock()
 	defer c.bufMu.RUnlock()
 	rt := c.routes[topic]
-	if rt == nil {
+	if rt == nil || rt.sizedHeld <= 0 {
 		return 0, false
 	}
-	var sum float64
-	n := 0
-	for _, v := range rt.perMsg {
-		if v > 0 {
-			sum += v
-			n++
-		}
-	}
-	if n == 0 {
-		return 0, false
-	}
-	return sum / float64(n), true
+	return math.Round(rt.sized / rt.sizedHeld), true
 }

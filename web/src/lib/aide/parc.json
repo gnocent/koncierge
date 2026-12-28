@@ -1,0 +1,93 @@
+{
+  "id": "parc",
+  "ecran": "parc",
+  "quand": {},
+  "essai": "/",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Tous vos clusters, en une ligne.",
+        "regarder": "La première case : combien sont à traiter maintenant."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "All your clusters, in one line.",
+        "regarder": "The first box: how many to handle now."
+      }
+    },
+    {
+      "ancre": "mesure",
+      "fr": {
+        "titre": "Les environnements",
+        "quoi": "Tous les clusters, ou ceux d’un seul environnement.",
+        "regarder": "Le petit chiffre : combien de clusters."
+      },
+      "en": {
+        "titre": "The environments",
+        "quoi": "All the clusters, or those of one environment.",
+        "regarder": "The small figure: how many clusters."
+      }
+    },
+    {
+      "ancre": "carte",
+      "premier": true,
+      "objet": "cluster",
+      "fr": {
+        "titre": "Un cluster",
+        "quoi": "Ses racks et ses brokers en petit, et ce qui ne va pas.",
+        "regarder": "Une croix : un broker arrêté.",
+        "ensuite": "Cliquez son nom pour y entrer."
+      },
+      "en": {
+        "titre": "A cluster",
+        "quoi": "Its racks and its brokers in small, and what is wrong.",
+        "regarder": "A cross: a stopped broker.",
+        "ensuite": "Click its name to go in."
+      }
+    },
+    {
+      "ancre": "sante",
+      "premier": true,
+      "fr": {
+        "titre": "Sa santé",
+        "quoi": "L’état du cluster, heure par heure.",
+        "regarder": "Du rouge ou de l’orange : un moment à regarder."
+      },
+      "en": {
+        "titre": "Its health",
+        "quoi": "The state of the cluster, hour by hour.",
+        "regarder": "Red or orange: a moment to look at."
+      }
+    },
+    {
+      "ancre": "reste",
+      "fr": {
+        "titre": "Les autres clusters",
+        "quoi": "En petit, rangés par environnement.",
+        "regarder": "Le mot sous le nom dit ce qu’il faut surveiller."
+      },
+      "en": {
+        "titre": "The other clusters",
+        "quoi": "In small, sorted by environment.",
+        "regarder": "The word under the name says what to watch."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Le cluster choisi, puis les points d’attention de tous.",
+        "regarder": "« Que faire ? » : par où commencer.",
+        "ensuite": "Suivez son lien."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen cluster, then the points of attention of all.",
+        "regarder": "“What to do?”: where to start.",
+        "ensuite": "Follow its link."
+      }
+    }
+  ]
+}

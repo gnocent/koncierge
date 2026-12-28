@@ -58,3 +58,23 @@ func TestBalanceOfNullMeanHasNoGap(t *testing.T) {
 		t.Errorf("%+v", d)
 	}
 }
+
+// The brokers that stand out are those the gaps screen names (median of the lot, empty brokers apart), not those off a band.
+func TestBalanceOfNamesTheBrokersOfTheGapsScreen(t *testing.T) {
+	// the case of kafka-prod-par1: 26, 20, 20 among 16 and a broker that holds nothing
+	mp := diag.Map{Racks: []diag.MapRack{{Name: "r", Machines: []diag.MapMachine{{Name: "m", Brokers: []diag.MapBroker{
+		{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}, {ID: 5}, {ID: 6}, {ID: 7}}}}}}}
+	d := balanceOf(mp, map[string]float64{"1": 26, "2": 20, "3": 20, "4": 15, "5": 14, "6": 15, "7": 0}, "u")
+	for _, b := range d.Racks[0].Brokers {
+		if b.Out != "" {
+			t.Errorf("broker %d is with the others: %q", b.ID, b.Out)
+		}
+		if b.Empty != (b.ID == 7) {
+			t.Errorf("broker %d empty %v", b.ID, b.Empty)
+		}
+	}
+	d = balanceOf(mp, map[string]float64{"1": 60, "2": 20, "3": 20, "4": 15, "5": 14, "6": 15, "7": 0}, "u")
+	if d.Racks[0].Brokers[0].Out != diag.LotOver {
+		t.Errorf("broker 1 at three times the median: %+v", d.Racks[0].Brokers[0])
+	}
+}

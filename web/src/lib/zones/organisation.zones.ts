@@ -2,7 +2,7 @@ import type { Zone } from './types';
 
 export const zones: Zone[] = [
   // 6.1 Équipes
-  { id: 'EQ-1', name: 'Équipes et portefeuilles', components: ['TeamPortfolios'], sel: ['[data-testid="org-teams"]'], shows: 'topics, consumer groups, principaux par équipe, sans équipe, premiers noms, comptes', switches: 'ouvrir la liste filtrée', to: { domain: 'organisation', screen: 'Équipes', view: 'Flux' }, state: 'evolue', proposal: 'Un dessin des équipes (taille des portefeuilles) : sankey équipe → topics → consumer groups (débit), voir S-8 ; la liste en dernière vue du commutateur.', decision: 'validee' },
+  { id: 'EQ-1', name: 'Équipes et portefeuilles', components: [], sel: ['[data-testid="org-teams"]'], shows: 'topics, consumer groups, principaux par équipe, sans équipe, premiers noms, comptes', switches: 'ouvrir la liste filtrée', to: { domain: 'organisation', screen: 'Équipes', view: 'Flux' }, state: 'evolue', proposal: 'Un dessin des équipes (taille des portefeuilles) : sankey équipe → topics → consumer groups (débit), voir S-8 ; la liste en dernière vue du commutateur.', decision: 'validee' },
   { id: 'EQ-2', name: 'Filtre équipe', components: [], sel: ['[data-testid="org-team-filter"]'], shows: 'équipes', switches: 'choisir', to: { domain: 'organisation', screen: 'Équipes › Filtrer' }, state: 'garde', decision: 'validee' },
 
   // 6.2 Sécurité
@@ -14,5 +14,5 @@ export const zones: Zone[] = [
   { id: 'SE-6', name: 'Formulaires et aperçu des droits', components: ['AclForm', 'ScramForm', 'QuotaForm', 'SecurityPreview'], sel: ['[data-testid="action-panel"]', '[data-testid="plan-acl-bindings"]'], shows: 'aperçu avant/après des droits et valeurs', switches: 'créer, supprimer, retaper le nom', to: { domain: 'organisation', screen: 'Sécurité › Actions' }, state: 'garde', decision: 'validee' },
 
   // 6.3 Fiches
-  { id: 'FI-1', name: 'Fiches', components: ['OrgNotes', 'NoteText', 'NoteEditor'], sel: ['[data-testid="notes"]', '[data-testid="note-editor"]'], shows: 'titre, mots clés, sujet (équipe, cluster, aucun), qui, quand, Markdown', switches: 'chercher, filtrer, lire, écrire, aperçu, supprimer', to: { domain: 'organisation', screen: 'Fiches', view: 'Mots clés' }, state: 'evolue', proposal: 'Des cartes par mot clé ; la liste en dernière vue du commutateur.', decision: 'validee' },
+  { id: 'FI-1', name: 'Fiches', components: ['Board', 'NoteText', 'NoteEditor'], sel: ['[data-testid="notes"]', '[data-testid="note-editor"]'], shows: 'titre, mots clés, sujet (équipe, cluster, aucun), qui, quand, Markdown', switches: 'chercher, filtrer, lire, écrire, aperçu, supprimer', to: { domain: 'organisation', screen: 'Fiches', view: 'Mots clés' }, state: 'evolue', proposal: 'Des cartes par mot clé ; la liste en dernière vue du commutateur.', decision: 'validee' },
 ];

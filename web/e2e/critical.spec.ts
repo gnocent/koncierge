@@ -7,8 +7,10 @@ import { view } from './frame-helpers';
 // Kafka; the spec takes its marks off at the end so that the other specs find it as it was.
 test.describe.configure({ mode: 'serial' });
 
-const topic = '/c/banc/t/orders';
-const group = '/c/banc/g/billing';
+// That of a topic is in its Description (0.59).
+const topic = '/c/banc/t/orders?tab=description';
+// The switch of a consumer group is on its Settings tab (0.59); the mark beside its name is on every tab.
+const group = '/c/banc/g/billing?view=access';
 
 async function unmark(page: Page) {
   const { csrf } = await (await page.request.get('/api/v1/session')).json();
@@ -63,8 +65,9 @@ test('the journal says the mark was set on the topic', async ({ page }) => {
   await login(page, 'admin');
   await page.goto('/c/banc/journal');
   await view(page, 'audit-view-table');
-  const line = page.locator('[data-testid="journal-entry"][data-action="critical.update"][data-target="orders"]').getByTestId('journal-critical').filter({ hasText: 'posée sur un topic' });
-  await expect(line.first()).toBeVisible();
+  // The line of the table says the action and its target; what was done of the mark is read in the column of the line chosen.
+  await page.locator('[data-testid="journal-entry"][data-action="critical.update"][data-target="orders"]').first().click();
+  await expect(page.getByTestId('audit-sheet-entry').getByTestId('journal-critical')).toContainText('posée sur un topic');
 });
 
 test('an operator takes the mark off, and the badge goes', async ({ page }) => {

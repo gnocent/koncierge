@@ -125,11 +125,25 @@ func TestTopicsPartitioningAndTheDistribution(t *testing.T) {
 	Register(b.srv, b.cat, config.Assistant{MCP: true})
 	b.collect(8)
 	view := b.run("topics_partitioning", `{"cluster":"atelier","limit":3}`)
-	if view["live"] != true || view["header"] == nil || !strings.Contains(view["link"].(string), "as=split") {
+	if view["live"] != true || view["header"] == nil || !strings.Contains(view["link"].(string), "by=split") {
 		t.Fatalf("view: %v", view)
 	}
 	if rows, _ := view["heaviest_partitions"].(map[string]any)["size_bytes"].([]any); len(rows) == 0 || len(rows) > 3 {
 		t.Errorf("heaviest by size: %d rows for a limit of 3", len(rows))
+	}
+	// A broker and a consumer group reduce the topics, and the link says so.
+	of := b.run("topics_partitioning", `{"cluster":"atelier","broker":"1,2","group":"billing"}`)
+	if l, _ := of["link"].(string); !strings.Contains(l, "broker=1%2C2") || !strings.Contains(l, "group=billing") {
+		t.Errorf("link: %v", of["link"])
+	}
+	if named := b.run("topics_partitioning", `{"cluster":"atelier","q":"no-such-topic-anywhere"}`); len(named["heaviest_partitions"].(map[string]any)["size_bytes"].([]any)) != 0 {
+		t.Errorf("q matching nothing keeps rows: %v", named["heaviest_partitions"])
+	}
+	if far := b.run("topics_partitioning", `{"cluster":"atelier","broker":99}`); len(far["heaviest_partitions"].(map[string]any)["size_bytes"].([]any)) != 0 {
+		t.Errorf("broker 99 holds nothing: %v", far["heaviest_partitions"])
+	}
+	if _, err := b.cat.Run(context.Background(), b.env(operator), "topics_partitioning", json.RawMessage(`{"cluster":"atelier","broker":"x"}`)); err == nil {
+		t.Errorf("broker x: no error")
 	}
 	list := b.run("list_topics", `{"cluster":"atelier","split":"under","sort":"skew"}`)
 	if list == nil {
@@ -147,7 +161,7 @@ func TestTopicsPartitioningAndTheDistribution(t *testing.T) {
 		t.Errorf("the distribution is given without being asked")
 	}
 	open := b.run("open_screen", `{"cluster":"atelier","screen":"topics","as":"split","split":"over"}`)
-	if l, _ := open["link"].(string); !strings.Contains(l, "as=split") || !strings.Contains(l, "split=over") {
+	if l, _ := open["link"].(string); !strings.Contains(l, "by=split") || !strings.Contains(l, "split=over") {
 		t.Errorf("open_screen: %v", open)
 	}
 }

@@ -37,6 +37,7 @@ export const drawing = (cell: Locator, form: string) =>
     line: cell.getByTestId('answer-chart-bare'),
     bars: cell.getByTestId('answer-chart-bare'),
     heat: cell.getByTestId('dashboard-heat'),
+    peaks: cell.getByTestId('dashboard-peaks'),
     flow: cell.getByTestId('flow-chart-two'),
     cluster_state: cell.getByTestId('dashboard-clusters'),
     multiples: cell.getByTestId('dashboard-multiples'),
@@ -55,6 +56,11 @@ export const drawing = (cell: Locator, form: string) =>
     deviation: cell.getByTestId('dashboard-deviation'),
     balance: cell.getByTestId('dashboard-balance'),
     horizon: cell.getByTestId('dashboard-horizon'),
+    cumulative: cell.getByTestId('dashboard-cumulative'),
+    candles: cell.getByTestId('dashboard-candles'),
+    ridges: cell.getByTestId('dashboard-ridges'),
+    parallel: cell.getByTestId('dashboard-parallel'),
+    marimekko: cell.getByTestId('dashboard-marimekko'),
   })[form]!;
 export type Box = { x: number; y: number; width: number; height: number };
 export const rect = async (l: Locator): Promise<Box> => {
@@ -160,6 +166,7 @@ export async function filling(cell: Locator, form: string, body: Box): Promise<n
     line: `[data-testid=chart-plot] ${shapes}, [data-testid=chart-plot] line.grid, [data-testid=chart-plot] text.ax, line.grid, text.ax`,
     bars: '.track, [data-testid=dashboard-more]',
     heat: '[data-testid=heat-row], [data-testid=dashboard-more]',
+    peaks: '[data-testid=peaks-row], [data-testid=dashboard-more]',
     flow: '[data-testid=flow-chart-two] svg :is(rect,path)', // the nodes (rect) and the ribbons (path), not the labels
     cluster_state: '[data-testid=dashboard-cluster-row], [data-testid=dashboard-cluster-row] *, [data-testid=dashboard-more]',
     // The tiles are the drawing: small curves and « + N », tiles of the treemap, frames of the racks and their brokers.
@@ -177,6 +184,12 @@ export async function filling(cell: Locator, form: string, body: Box): Promise<n
     calendar: '[data-testid=dashboard-calendar-cell]',
     // The band of balance and the bars of the objects measured against it.
     balance: '[data-testid=balance-band], [data-testid=balance-bar]',
+    // `.plot` goes on the shapes drawn (curves, candles, ridges, lines, cells), never on a container, which would always be full.
+    cumulative: '[data-testid=dashboard-cumulative] .plot',
+    candles: '[data-testid=dashboard-candles] .plot',
+    ridges: '[data-testid=dashboard-ridges] .plot',
+    parallel: '[data-testid=dashboard-parallel] .plot',
+    marimekko: '[data-testid=dashboard-marimekko] .plot',
   };
   const span = await cell.evaluate(
     (root, q) => {
@@ -260,8 +273,8 @@ export async function checkFits(cell: Locator, form: string, drawn = true, size 
 }
 
 /** Every size of a form on one block: the block is written, the page opened with the assistant, the checks and the capture made.
- * `only`: the smallest size alone; `each` adds checks of a test to every size (its index in the form's three sizes). */
-export async function sweep(page: Page, form: string, cluster: string | undefined, id: string, block: Record<string, unknown>, path: string, opts: { drawn?: boolean; only?: boolean; ready?: () => Promise<void>; each?: (cell: Locator, i: number, size: string) => Promise<void> } = {}) {
+ * `only`: the smallest size alone; `filled: false`: a drawing that keeps its size in a bigger block; `each` adds checks of a test to every size (its index in the form's three sizes). */
+export async function sweep(page: Page, form: string, cluster: string | undefined, id: string, block: Record<string, unknown>, path: string, opts: { drawn?: boolean; filled?: boolean; only?: boolean; ready?: () => Promise<void>; each?: (cell: Locator, i: number, size: string) => Promise<void> } = {}) {
   const fills: string[] = [];
   const all = await sizesOf(page, form);
   for (const [i, s] of all.entries()) {
@@ -280,7 +293,7 @@ export async function sweep(page: Page, form: string, cluster: string | undefine
     await cell.screenshot({ path: `${fits}/${form}-${id}${opts.drawn === false ? '-perdu' : ''}-${size}.png` });
     fills.push(`${size}:${fill.toFixed(2)}`);
     // Nothing is left empty at the biggest size: what is drawn takes at least 70 % of the height of the body.
-    if (i === 2 && opts.drawn !== false) expect.soft(fill, `${form} fill at ${size} (all sizes ${fills.join(' ')})`).toBeGreaterThanOrEqual(0.7);
+    if (i === 2 && opts.drawn !== false && opts.filled !== false) expect.soft(fill, `${form} fill at ${size} (all sizes ${fills.join(' ')})`).toBeGreaterThanOrEqual(0.7);
   }
   await empty(page, cluster);
 }

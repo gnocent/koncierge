@@ -10,21 +10,24 @@
   import { blockMax, curveTop, layoutTopology, tileOrigin } from '../../lib/dashboardTopology';
   import { objectPath } from '../../lib/dashboardPage';
   import { measureWord, nearest } from '../../lib/dashboardRead';
-  import { locale, timeOfDay } from '../../lib/format';
+  import { locale, timeOfDay, pct as percent } from '../../lib/format';
   import { fitMiddle } from '../../lib/fitText';
   import { t } from '../../lib/i18n';
+  import { rackPaint } from '../../lib/groupDraw';
   import { hideTip, showTip } from '../../lib/tip';
+  import { reading, span, type Options } from '../../lib/readout';
+  import { onHide } from './onHide';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
 
   const uid = `tp${Math.random().toString(36).slice(2, 8)}`;
   let w = $state(0);
   let h = $state(0);
-  let mono = $state('monospace');
+  let face = $state('sans-serif');
   let sans = $state('sans-serif');
   $effect(() => {
     const cs = getComputedStyle(document.documentElement);
-    mono = cs.getPropertyValue('--mono').trim() || 'monospace';
+    face = cs.getPropertyValue('--font').trim() || 'sans-serif';
     sans = cs.getPropertyValue('--font').trim() || 'sans-serif';
   });
 
@@ -45,15 +48,27 @@
   const cluster = $derived(block.clusters[0] ?? '');
 
   const racks = $derived(data.racks ?? []);
+  const rackNames = $derived(racks.map((r) => r.name).filter(Boolean).sort());
   const strongest = $derived(blockMax(data.objects));
+  // Amber says the measure shown: twice the median of the brokers drawn, or more.
+  const shown = (o: DashboardObject) => (o.lost ? undefined : disk ? o.share : o.value);
+  const median = $derived.by(() => {
+    const v = data.objects.map(shown).filter((x): x is number => x !== undefined).sort((a, b) => a - b);
+    return v.length ? (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2 : 0;
+  });
+  const double = (o: DashboardObject) => median > 0 && (shown(o) ?? 0) >= 2 * median;
+  const warned = (o: DashboardObject) => !o.lost && o.level === 'warn';
+  // What the amber rings of this block mean: the server's warning, twice the neighbours, or both.
+  const ring = $derived(data.objects.some(warned) ? (data.objects.some(double) ? 'dashboard.topology.ring.both' : 'dashboard.topology.ring.warn') : data.objects.some(double) ? 'dashboard.topology.ring' : undefined);
+  const LEGEND = 18;
   const byRack = $derived(racks.map((r) => data.objects.filter((o) => (o.group ?? '') === r.name)));
-  const frames = $derived(layoutTopology(w, h, byRack.map((l) => l.length)));
+  const frames = $derived(layoutTopology(w, ring ? h - LEGEND : h, byRack.map((l) => l.length)));
 
-  const pct = (share: number) => `${Math.round(share * 100)} %`;
+  const pct = (share: number) => percent(share * 100);
   const rackName = (name: string) => name || t('dashboard.topology.noRack');
   function rackValue(v: number | null | undefined): string {
     if (v === null || v === undefined) return '';
-    return disk ? `${pct(v)} ${t('dashboard.topology.average')}` : `${brief(v)} ${t('dashboard.topology.total')}`;
+    return disk ? `${pct(v)} ${t('dashboard.topology.average')}` : `${brief(v)} ${t(data.worst ? 'dashboard.topology.worst' : 'dashboard.topology.total')}`;
   }
   // The figure of a tile, short; empty for a stopped broker and for one without a measure.
   function shortValue(o: DashboardObject): string {
@@ -71,29 +86,40 @@
     if (disk) return o.share === undefined ? absence(o) : named(`${pct(o.share)}${o.value === undefined ? '' : ` · ${figure(o.value, 'bytes')}`}`);
     return o.value === undefined ? absence(o) : named(figure(o.value, unit));
   }
-  // The whole text of a tile; with a point read on its curve, the value of that point (the points of the disk are in bytes) and its time.
-  function say(o: DashboardObject, rack: string, pt?: { t: number; v: number }): string {
-    const head = `broker ${o.name} · rack ${rack}`;
-    if (!pt) return `${head} · ${exact(o)}`;
-    // The disk says the part used at that instant too, when the capacity of the broker is known.
-    const cap = disk ? curveTop(o, true, 0) : 0;
-    const value = disk ? `${cap > 0 ? `${pct(pt.v / cap)} · ` : ''}${figure(pt.v, 'bytes')}` : figure(pt.v, unit);
-    return `broker ${o.name} · ${named(value)} · ${timeOfDay(pt.t * 1000)}`;
-  }
+  // The whole text of a tile.
+  const CAUSES = ['uneven', 'disk_full', 'disk_saturation', 'replicas_out_of_isr', 'under_min_isr', 'partitions_offline'];
+  // Why a broker is ringed: the cause of its level, when the server gives one this block can say.
+  const why = (o: DashboardObject) =>
+    o.lost || (o.level !== 'warn' && o.level !== 'bad') ? '' : ` · ${t(`dashboard.topology.cause.${CAUSES.includes(o.level_cause ?? '') ? o.level_cause : 'other'}` as never)}`;
+  const say = (o: DashboardObject, rack: string) => `broker ${o.name} · rack ${rack} · ${exact(o)}${double(o) ? ` · ${t('dashboard.topology.double')}` : ''}${why(o)}`;
   // The point read under the pointer: the tile (rack, place) and the index of the point, one at a time.
   let read = $state<{ key: string; k: number } | undefined>();
-  function move(e: PointerEvent, key: string, o: DashboardObject, rack: string, room?: { x: number; w: number }) {
-    const el = e.currentTarget as SVGElement;
-    const pts = o.points ?? [];
-    const left = el.ownerSVGElement?.getBoundingClientRect().left ?? 0;
-    const pt = room && !o.lost && pts.length > 1 ? nearest(pts, (e.clientX - left - room.x) / room.w) : undefined;
-    read = pt ? { key, k: pt.i } : undefined;
-    showTip(el, say(o, rack, pt));
+  // A case with a curve says the point under the pointer in the white bubble; the others keep the sentence of the tile.
+  type Room = { x: number; w: number } | undefined;
+  const curved = (o: DashboardObject, room: Room) => !!room && !o.lost && (o.points?.length ?? 0) > 1;
+  function move(e: Event, o: DashboardObject, rack: string, room: Room) {
+    if (curved(o, room)) hideTip(e.currentTarget as Element);
+    else showTip(e.currentTarget as Element, say(o, rack));
   }
-  function leave(e: Event, key: string) {
-    if (read?.key === key) read = undefined;
-    hideTip(e.currentTarget as Element);
+  function readingOf(key: string, o: DashboardObject, rack: string, room: Room): Options {
+    const n = curved(o, room) ? Math.round(room!.w) : 0;
+    return {
+      n,
+      x0: room?.x,
+      x1: room && room.x + room.w,
+      read: (i) => {
+        const pt = nearest(o.points ?? [], (i + 0.5) / n);
+        read = pt ? { key, k: pt.i } : undefined;
+        if (!pt) return null;
+        // The disk says the part used at that instant too, when the capacity of the broker is known.
+        const cap = disk ? curveTop(o, true, 0) : 0;
+        const value = disk ? `${cap > 0 ? `${pct(pt.v / cap)} · ` : ''}${figure(pt.v, 'bytes')}` : figure(pt.v, unit);
+        return { when: span(pt.t * 1000, 0), lines: [{ colour: 'var(--series-1)', name: `broker ${o.name} · rack ${rack}`, value }], more: why(o).slice(3) || undefined };
+      },
+    };
   }
+  const unread = (key: string) => () => void (read?.key === key && (read = undefined));
+  const leave = (e: Event) => hideTip(e.currentTarget as Element);
   // The room of the curve of a case (the same as its drawing), when there is a curve.
   const caseRoom = (curved: boolean, p: { x: number; y: number }, tw: number, th: number) => (curved ? { x: p.x + 8, w: tw - 8 - 14 - 16, y: p.y + 28, h: th - 28 - 26 } : undefined);
   // The sizes of the charter a centred figure may take, the greatest first.
@@ -103,8 +129,8 @@
   const toneOf = (o: DashboardObject): Tone => (!tinted ? 'series' : o.level === 'ok' ? 'ok' : o.level === 'warn' ? 'warn' : o.level === 'bad' ? 'bad' : 'muted');
   const tones: Tone[] = ['ok', 'warn', 'bad', 'muted', 'series'];
   const colorOf = (tone: Tone) => (tone === 'series' ? 'var(--series-1)' : `var(--${tone})`);
-  const edge = (o: DashboardObject) => (o.lost ? 'var(--bad)' : o.level === 'warn' ? 'var(--warn)' : o.level === 'bad' ? 'var(--bad)' : 'var(--border)');
-  const edgeW = (o: DashboardObject) => (o.lost || o.level === 'warn' || o.level === 'bad' ? 1.5 : 1);
+  const edge = (o: DashboardObject) => (o.lost || o.level === 'bad' ? 'var(--bad)' : double(o) || warned(o) ? 'var(--warn)' : 'var(--border)');
+  const edgeW = (o: DashboardObject) => (o.lost || o.level === 'bad' || double(o) || warned(o) ? 1.5 : 1);
 
   // The curve of a broker in a box: the area under a line; `at` gives the place of a point on it.
   function curve(o: DashboardObject, x: number, y: number, cw: number, ch: number) {
@@ -140,10 +166,6 @@
   {:else if w > 0 && h > 0}
     <svg width={w} height={h} viewBox="0 0 {w} {h}" role="group" aria-label={t('dashboard.form.topology')}>
       <defs>
-        <linearGradient id="{uid}-frame" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" style="stop-color: var(--surface)" />
-          <stop offset="1" style="stop-color: color-mix(in srgb, var(--accent) 6%, var(--surface))" />
-        </linearGradient>
         <linearGradient id="{uid}-case" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" style="stop-color: var(--surface)" />
           <stop offset="1" style="stop-color: color-mix(in srgb, var(--muted) 9%, var(--surface))" />
@@ -179,8 +201,8 @@
           {@const nameAvail = f.w - 2 * f.margin - (rv ? valW + 8 : 0)}
           {@const foot = f.footer ? [r.machines.join(', '), t(r.brokers === 1 ? 'dashboard.topology.brokers.one' : 'dashboard.topology.brokers', { n: r.brokers })].filter(Boolean).join(' · ') : ''}
           <g data-testid="topology-rack" data-rack={r.name}>
-            <rect x={f.x + 0.5} y="0.5" width={Math.max(0, f.w - 1)} height={Math.max(0, f.h - 1)} rx="8" fill="url(#{uid}-frame)" style="stroke: var(--border)" />
-            {#if nameAvail > 0}<text class="rname" x={f.x + f.margin} y="18" font-family={mono}>{fitMiddle(name, nameAvail, `600 12px ${mono}`)}</text>{/if}
+            <rect x={f.x + 0.5} y="0.5" width={Math.max(0, f.w - 1)} height={Math.max(0, f.h - 1)} rx="8" style="fill: color-mix(in srgb, {rackPaint(r.name, rackNames)} 7%, var(--surface)); stroke: color-mix(in srgb, {rackPaint(r.name, rackNames)} 35%, var(--surface))" />
+            {#if nameAvail > 0}<text class="rname" x={f.x + f.margin} y="18" style="fill: color-mix(in srgb, {rackPaint(r.name, rackNames)} 75%, var(--text))">{fitMiddle(name, nameAvail, `600 13px ${face}`)}</text>{/if}
             {#if rv}<text class="rval" x={f.x + f.w - f.margin} y="18" text-anchor="end">{rv}</text>{/if}
             {#if foot && f.w - 2 * f.margin > 0}<text class="rfoot" x={f.x + f.margin} y={f.h - 6}>{fitMiddle(foot, f.w - 2 * f.margin, `12px ${sans}`)}</text>{/if}
 
@@ -196,7 +218,7 @@
               {@const key = `${k}-${i}`}
               {@const rk = rackName(r.name)}
               {#if tw > 0 && th > 0}
-              <a href={objectPath(cluster, 'broker', o.name)} data-testid="topology-broker" data-detail={d} data-broker={o.name} aria-label={say(o, rk)} onpointerenter={(e) => move(e, key, o, rk, caseRoom(d === 'case' && f.tiles.curve, p, tw, th))} onpointermove={(e) => move(e, key, o, rk, caseRoom(d === 'case' && f.tiles.curve, p, tw, th))} onpointerleave={(e) => leave(e, key)} onfocus={(e) => showTip(e.currentTarget, say(o, rk))} onblur={(e) => leave(e, key)}>
+              <a href={objectPath(cluster, 'broker', o.name)} data-testid="topology-broker" data-detail={d} data-broker={o.name} aria-label={say(o, rk)} onpointerenter={(e) => move(e, o, rk, caseRoom(d === 'case' && f.tiles.curve, p, tw, th))} onpointerleave={leave} onfocus={(e) => showTip(e.currentTarget, say(o, rk))} onblur={leave} use:reading={readingOf(key, o, rk, caseRoom(d === 'case' && f.tiles.curve, p, tw, th))} use:onHide={unread(key)}>
                 {#if d === 'case'}
                   {@const tx = p.x + tw - 8 - 14}
                   {@const ty = p.y + 8}
@@ -211,7 +233,7 @@
                   {:else}
                     {@render fill(tx, ty, 14, tH, o.share, tone, cid, 3)}
                   {/if}
-                  {#if tx - p.x - 14 > 0}<text class="id" x={p.x + 8} y={p.y + 20} font-family={mono}>{fitMiddle(o.name, tx - p.x - 14, `600 15px ${mono}`)}</text>{/if}
+                  {#if tx - p.x - 14 > 0}<text class="id" x={p.x + 8} y={p.y + 20}>{fitMiddle(o.name, tx - p.x - 14, `600 15px ${face}`)}</text>{/if}
                   {#if cv}
                     {@const rp = read?.key === key ? o.points?.[read.k] : undefined}
                     {@const rxy = rp ? cv.at(rp) : undefined}
@@ -222,7 +244,7 @@
                       <circle class="rd" cx={rxy[0]} cy={rxy[1]} r="2.5" style="fill: {colorOf(tone)}" />
                     {/if}
                   {/if}
-                  {#if tx - p.x - 12 > 0}<text class="fig" class:abs={!val} x={p.x + 8} y={p.y + th - 9}>{fitMiddle(sub, tx - p.x - 12, `12px ${sans}`)}</text>{/if}
+                  {#if tx - p.x - 12 > 0}<text class="fig" class:abs={!val} x={p.x + 8} y={p.y + th - 9}>{fitMiddle(sub, tx - p.x - 9, `12px ${sans}`)}</text>{/if}
                 {:else}
                   {@const r2 = d === 'tank' ? 5 : 3}
                   <rect class="box" x={p.x + 0.5} y={p.y + 0.5} width={Math.max(0, tw - 1)} height={Math.max(0, th - 1)} rx={r2} fill="url(#{uid}-track)" style="stroke: {edge(o)}" stroke-width={edgeW(o)} stroke-dasharray={o.lost ? '4 3' : undefined} />
@@ -234,17 +256,17 @@
                     {@render fill(p.x + 1, p.y + 1, Math.max(0, tw - 2), Math.max(0, th - 2), o.share, tone, cid, r2)}
                   {/if}
                   {#if d === 'tank'}
-                    {@const idW = width(o.name, `600 12px ${mono}`)}
+                    {@const idW = width(o.name, `600 12px ${face}`)}
                     {@const cand = val || absence(o)}
                     {@const zh = th - 24}
                     {@const size = zh >= 12 ? (SIZES.find((z) => z <= zh && width(cand, `600 ${z}px ${sans}`) <= tw - 12) ?? 12) : 0}
                     {@const label = size ? '' : idW + 6 + width(cand, `600 12px ${sans}`) <= tw - 12 ? cand : ''}
                     {@const idAvail = tw - 12 - (label ? width(label, `600 12px ${sans}`) + 6 : 0)}
-                    {#if idAvail > 0}<text class="halo id" x={p.x + 6} y={p.y + 15} font-family={mono}>{fitMiddle(o.name, idAvail, `600 12px ${mono}`)}</text>{/if}
+                    {#if idAvail > 0}<text class="halo id" x={p.x + 6} y={p.y + 15}>{fitMiddle(o.name, idAvail, `600 12px ${face}`)}</text>{/if}
                     {#if size}<text class="halo fig mid v{size}" class:abs={!val} data-testid="topology-tank-value" x={p.x + tw / 2} y={p.y + 20 + zh / 2} text-anchor="middle" dominant-baseline="central">{fitMiddle(cand, tw - 12, `600 ${size}px ${sans}`)}</text>{/if}
                     {#if label}<text class="halo fig" class:abs={!val} x={p.x + tw - 6} y={p.y + 15} text-anchor="end">{label}</text>{/if}
                   {:else if tw >= 14}
-                    <text class="halo id" x={p.x + tw / 2} y={p.y + th / 2 + 3.5} text-anchor="middle" font-family={mono}>{fitMiddle(o.name, tw - 4, `600 12px ${mono}`)}</text>
+                    <text class="halo id" x={p.x + tw / 2} y={p.y + th / 2 + 3.5} text-anchor="middle">{fitMiddle(o.name, tw - 4, `600 12px ${face}`)}</text>
                   {/if}
                 {/if}
               </a>
@@ -253,6 +275,7 @@
           </g>
         {/if}
       {/each}
+      {#if ring}<text class="rfoot" data-testid="topology-legend" x="0" y={h - 4}>{t(ring)}</text>{/if}
     </svg>
   {/if}
 </div>
@@ -273,7 +296,7 @@
     fill: var(--text);
   }
   .rname {
-    font-size: var(--t1);
+    font-size: var(--t2);
     font-weight: 600;
   }
   .rval,

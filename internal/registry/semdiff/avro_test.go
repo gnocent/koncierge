@@ -137,11 +137,8 @@ func TestAvroNamespaceWithAHyphen(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 	r = mustDiff(t, mk("com.my-shop"), mk("com.shop"))
-	if r.Verdict.Backward || r.Verdict.Forward {
-		t.Errorf("two different names read each other: %+v", r.Verdict)
-	}
-	if r.Verdict.Breaks[0].Why != "backward:"+WhyName {
-		t.Errorf("%+v", r.Verdict.Breaks)
+	if !r.Verdict.Full || len(r.Changes) != 1 {
+		t.Errorf("another namespace is read, and told: %+v %+v", r.Verdict, r.Changes)
 	}
 }
 

@@ -1,5 +1,5 @@
 "use strict";
-/* ================= 4. un seul binaire, l'assistant ================= */
+/* ================= 5. un seul binaire, l'assistant ================= */
 (function(){
   const svg=$('#orbit'), cx=ETROIT?173:350, cy=cx;
   // narrow layout: square 346 viewBox (1 unit = 1 px at 390 px), geometry and fonts set apart
@@ -29,17 +29,17 @@
   el('text',{x:cx,y:cy+K.sy,'text-anchor':'middle','font-size':K.sf,fill:'#c9d1ea'},core,L.oneBinary);
   const A=ASSISTANT[LANG]||ASSISTANT.fr, chat=$('#chat');
   const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
-  chat.innerHTML=`<header><i>✦</i>${L.assistant}</header>
+  chat.innerHTML=`<header><i>✦</i>${L.assistant}<span class="onde" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></header>
     <div class="bub q">${esc(A.question)}</div>
-    <div class="bub a"><p>${esc(A.intro)}</p>
-    <div class="tw"><table><thead><tr>${A.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${A.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="bub a"><small>${esc(A.by)}</small><p><b>${esc(A.intro)}</b></p>
+    <div class="tw"><table><thead><tr>${A.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${A.rows.map(r=>`<tr>${r.map((c,i)=>`<td>${i?esc(c):`<span class="lien">${esc(c)}</span>`}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <p class="more">${L.chatMore}</p>
     <div class="tools">${A.tools.map(x=>`<code>${esc(x)}</code>`).join('')}</div></div>`;
   const bq=$('.bub.q',chat), ba=$('.bub.a',chat), wq=ecrire(bq), wa=ecrire(ba);
   // characters are typed in document order; knots map time to that progress (intro, then table, then "…" and tools)
   const cells=[...$$('th,td,code',ba)].map(e=>({e,d:wa.debut(e)})), k1=wa.debut($('thead',ba)), k2=wa.debut($('.more',ba));
   const prog=t=>t<.16?0:t<.4?lerp(0,k1,(t-.16)/.24):t<.88?lerp(k1,k2,(t-.4)/.48):lerp(k2,1,clamp((t-.88)/.12));
-  inner.s4=(t,In,Out,stat,vie)=>{
+  inner.s5=(t,In,Out,stat,vie)=>{
     const v=stat?0:vie, th=stat?35:In*150+Out*140+10*v+90*(1-Math.exp(-v/1.5));
     ring.setAttribute('transform',`rotate(${th} ${cx} ${cy})`);
     sats.forEach(s=>{s.g.setAttribute('transform',`rotate(${-th} ${s.x} ${s.y})`);s.bob.setAttribute('transform',stat?'':`translate(0 ${Math.sin(v*1.4+s.i*2.1)*P.bob})`);s.vol.pose(Math.PI/2+(stat?0:s.w*v),.42,0);});

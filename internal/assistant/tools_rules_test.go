@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -149,4 +150,120 @@ func TestRuleTrialToolAcceptsPeersAndARuleOnEvents(t *testing.T) {
 	if _, err := New(api).Run(context.Background(), env, "rule_trial", json.RawMessage(`{"cluster":"prod","metric":"topic.produced"}`)); err == nil {
 		t.Error("a threshold without op and value")
 	}
+}
+
+// coverAPI answers a view of the rules before the first pass of the alerts, with a shipped problem left out everywhere.
+type coverAPI struct{}
+
+func (coverAPI) Call(context.Context, auth.User, string, string, any) (int, []byte, error) {
+	b, _ := json.Marshal(map[string]any{
+		"environment": "production",
+		"shipped": []map[string]any{
+			{"kind": "growing_lag", "family": "consumers", "cuttable": true, "active": false, "excluded": true, "state": "unknown", "days": []int{}},
+		},
+		"coverage": map[string]any{"group": "clickstream", "shipped": []map[string]any{
+			{"kind": "growing_lag", "active": false, "excluded": true, "crossed": false, "state": "unknown"},
+			{"kind": "group_emptied", "active": false, "excluded": false, "crossed": false, "state": "unknown"},
+		}},
+	})
+	return 200, b, nil
+}
+
+func TestRulesToolSaysExcludedAndNotEvaluated(t *testing.T) {
+	env := Env{User: operator, Base: "https://k.local"}
+	var ans struct {
+		Shipped []map[string]any
+		About   []map[string]any `json:"shipped_about_groups"`
+	}
+	out, err := New(coverAPI{}).Run(context.Background(), env, "rules", json.RawMessage(`{"cluster":"prod","group":"clickstream"}`))
+	if err != nil || json.Unmarshal(out, &ans) != nil || len(ans.About) != 2 {
+		t.Fatalf("%v %s", err, out)
+	}
+	if ans.About[0]["excluded"] != true || ans.About[1]["excluded"] != false || ans.About[0]["state"] != "unknown" || ans.About[1]["followed_here"] != false {
+		t.Errorf("group: %s", out)
+	}
+	out, err = New(coverAPI{}).Run(context.Background(), env, "rules", json.RawMessage(`{"cluster":"prod"}`))
+	if err != nil || json.Unmarshal(out, &ans) != nil || len(ans.Shipped) != 1 {
+		t.Fatalf("%v %s", err, out)
+	}
+	if ans.Shipped[0]["excluded"] != true || ans.Shipped[0]["state"] != "unknown" {
+		t.Errorf("general: %s", out)
+	}
+}
+
+// ringingAPI answers a coverage where one shipped problem names the group and has an open alert, and one does not.
+type ringingAPI struct{}
+
+func (ringingAPI) Call(context.Context, auth.User, string, string, any) (int, []byte, error) {
+	b, _ := json.Marshal(map[string]any{"coverage": map[string]any{"group": "clickstream", "shipped": []map[string]any{
+		{"kind": "growing_lag", "active": true, "crossed": true, "state": "crossed", "since": 1_790_000_000_000, "episode": 12},
+		{"kind": "group_stuck", "active": true, "crossed": false, "state": "calm"},
+	}}})
+	return 200, b, nil
+}
+
+func TestRulesToolSaysSinceWhenAShippedProblemRingsForTheGroup(t *testing.T) {
+	out, err := New(ringingAPI{}).Run(context.Background(), Env{User: operator, Base: "https://k.local"}, "rules", json.RawMessage(`{"cluster":"prod","group":"clickstream"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ans struct {
+		About []map[string]any `json:"shipped_about_groups"`
+	}
+	if err := json.Unmarshal(out, &ans); err != nil || len(ans.About) != 2 {
+		t.Fatalf("%v %s", err, out)
+	}
+	if ans.About[0]["since"] != "2026-09-21T14:13:20Z" || ans.About[0]["episode"] != "a-12" {
+		t.Errorf("rings: %v", ans.About[0])
+	}
+	_, since := ans.About[1]["since"]
+	_, episode := ans.About[1]["episode"]
+	if since || episode {
+		t.Errorf("calm: %v", ans.About[1])
+	}
+}
+
+// manyRulesAPI answers the view of the rules of a crowded cluster: 40 rules and 63 problems, each with its details.
+type manyRulesAPI struct{}
+
+func (manyRulesAPI) Call(context.Context, auth.User, string, string, any) (int, []byte, error) {
+	name := strings.Repeat("consumer-group-of-a-long-name-", 2)
+	objects := []map[string]any{{"name": name, "value": 1.0, "near": 0.5}, {"name": name, "value": 2.0}, {"name": name, "value": 3.0}}
+	var items, shipped []map[string]any
+	for i := range 40 {
+		items = append(items, map[string]any{"name": fmt.Sprintf("rule-%d", i), "kind": "threshold", "metric": "group.lag", "op": ">", "value": 1, "severity": "warn", "active": true,
+			"tells": []string{"webhook", "mail"}, "state_now": map[string]any{"state": "calm", "at": 1_790_000_000_000, "measured": 3, "calm": objects}})
+	}
+	for i := range 63 {
+		state := "calm"
+		if i == 62 {
+			state = "crossed"
+		}
+		shipped = append(shipped, map[string]any{"kind": fmt.Sprintf("kind_%d", i), "family": "consumers", "active": true, "state": state, "tells": []string{"webhook"},
+			"items": []map[string]any{{"name": name}}, "episodes": []map[string]any{{"start": 1_790_000_000_000}}, "days": []int{1}})
+	}
+	b, _ := json.Marshal(map[string]any{"environment": "production", "items": items, "shipped": shipped,
+		"channels": []map[string]any{{"channel": "webhook", "min_severity": "info", "failing": true}}, "min_duration_ms": 600000})
+	return 200, b, nil
+}
+
+func TestRulesToolKeepsACrowdedClusterWithinItsBound(t *testing.T) {
+	out, err := New(manyRulesAPI{}).Run(context.Background(), Env{User: operator, Base: "https://k.local"}, "rules", json.RawMessage(`{"cluster":"prod"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ans struct {
+		Channels []map[string]any
+		Shipped  []map[string]any
+		LeftOut  string `json:"details_left_out"`
+	}
+	if err := json.Unmarshal(out, &ans); err != nil || len(out) > MaxResult || ans.LeftOut == "" || len(ans.Channels) != 1 {
+		t.Fatalf("%v %d %s", err, len(out), ans.LeftOut)
+	}
+	for _, s := range ans.Shipped {
+		if s["kind"] == "kind_62" && s["items"] != nil && s["tells"] != nil && s["open_in_7_days"] == float64(1) {
+			return
+		}
+	}
+	t.Errorf("the crossed problem lost its details: %s", out)
 }

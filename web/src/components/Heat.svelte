@@ -15,6 +15,8 @@
     aria?: string;
     /** One value a column, null where the hour has no measure; null for a row that has no measure at all. */
     cells: (number | null)[] | null;
+    /** The value of the moment, for the bar of the row: null when there is none; absent, the last cell that has a measure. */
+    now?: number | null;
     /** At the right of the row, value and unit: «80 Kio/s». */
     value?: string;
     /** The exact figure of a value written in the unit of the whole column (bytes): its bubble, in place of the native title. */
@@ -153,9 +155,10 @@
   const valueShown = $derived(hasValue && (!bare || room >= valueRem * 16));
   const barShown = $derived(bare && hasValue && valueShown && room >= (valueRem + BAR_REM) * 16);
   const vwRem = $derived((valueShown ? valueRem : 0) + (barShown ? BAR_REM : 0));
-  const greatest = $derived(Math.max(0, ...flat.map((r) => lastValue(r.cells) ?? 0)));
+  const present = (r: HeatRow) => (r.now === undefined ? lastValue(r.cells) : (r.now ?? undefined));
+  const greatest = $derived(Math.max(0, ...flat.map((r) => present(r) ?? 0)));
   const barPct = (r: HeatRow) => {
-    const v = lastValue(r.cells);
+    const v = present(r);
     return v === undefined || !(greatest > 0) ? 0 : Math.max(0, Math.min(100, (v / greatest) * 100));
   };
   const hasUsual = $derived(flat.some((r) => r.usual));
@@ -189,7 +192,7 @@
       case 'ArrowDown': r = Math.min(own.length - 1, r + 1); break;
       case 'Home': i = 0; break;
       case 'End': i = hours - 1; break;
-      case 'Escape': sel = null; return;
+      case 'Escape': if (sel) e.preventDefault(); sel = null; return;
       default: return;
     }
     e.preventDefault();
@@ -803,6 +806,8 @@
   }
   .legend.below .scale {
     display: flex;
+    /* On a phone what has no data goes under the bar, not out of the page. */
+    flex-wrap: wrap;
     flex: 1;
     align-items: flex-start;
     gap: 1.2rem;

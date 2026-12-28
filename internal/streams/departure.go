@@ -1,7 +1,5 @@
 package streams
 
-import "strings"
-
 // Share is how many partitions of the topics read and of repartition an instance holds or received.
 type Share struct{ Read, Rep int }
 
@@ -9,7 +7,13 @@ type Share struct{ Read, Rep int }
 // (by Key), the partitions it holds now that it did not hold before; for each one gone, what it carried.
 type Departure struct {
 	Received map[string]Share
-	Carried  []Share
+	Carried  []Left
+}
+
+// Left is an instance gone: who it was, on which machine (empty when not known) and what it carried.
+type Left struct {
+	ID, Host string
+	Share    Share
 }
 
 // Key is the identity of an instance across two readings.
@@ -26,7 +30,7 @@ func shareOf(a map[string][]int32, skip map[string][]int32) Share {
 			if had[p] {
 				continue
 			}
-			if strings.HasSuffix(topic, "-repartition") {
+			if IsRepartition(topic) {
 				s.Rep++
 			} else {
 				s.Read++
@@ -36,8 +40,9 @@ func shareOf(a map[string][]int32, skip map[string][]int32) Share {
 	return s
 }
 
-// DepartureOf compares the instances of before the departure with those now. Received counts the partitions an
-// instance holds now and did not hold before; an instance that was not there before received all it holds.
+// DepartureOf compares the instances of before the departure with those of after. Received counts the partitions an
+// instance holds in after and did not hold before; an instance that was not there before received all it holds.
+// Carried names those of before that after does not have.
 func DepartureOf(before, now []Instance) Departure {
 	d := Departure{Received: map[string]Share{}}
 	was := map[string]Instance{}
@@ -54,7 +59,7 @@ func DepartureOf(before, now []Instance) Departure {
 	}
 	for _, b := range before {
 		if _, gone := was[Key(b)]; gone {
-			d.Carried = append(d.Carried, shareOf(b.Assigned(), nil))
+			d.Carried = append(d.Carried, Left{ID: b.ID, Host: b.Host, Share: shareOf(b.Assigned(), nil)})
 		}
 	}
 	return d

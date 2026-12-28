@@ -75,6 +75,8 @@ type OperationUnit struct {
 	Early     bool            `json:"early,omitempty"`
 	Checks    json.RawMessage `json:"checks,omitempty"`
 	MarkedBy  string          `json:"marked_by,omitempty"`
+	// MarkedAt is when it was marked done; absent when that date is unknown.
+	MarkedAt int64 `json:"marked_at,omitempty"`
 }
 
 const operationColumns = `id, cluster, kind, scope, unit, parallel, start_ms, end_ms, started_ms, ended_ms, ended_by, author, closer, note, before, expected, report, around, created_ms`
@@ -184,11 +186,11 @@ func overlapping(ctx context.Context, q rowQuerier, cluster string, from, to int
 // OperationUnits gives the units of an operation, in the order of their ids.
 func (s *Store) OperationUnits(ctx context.Context, id int64) ([]OperationUnit, error) {
 	out := []OperationUnit{}
-	err := queryRows(ctx, s.rdb, `SELECT operation, unit, state, down_ms, back_ms, synced_ms, restarts, deduced, overlap, early, checks, marked_by
+	err := queryRows(ctx, s.rdb, `SELECT operation, unit, state, down_ms, back_ms, synced_ms, restarts, deduced, overlap, early, checks, marked_by, marked_at
 		FROM operation_unit WHERE operation = ? ORDER BY unit`, []any{id}, func(r *sql.Rows) error {
 		var u OperationUnit
 		var checks string
-		if err := r.Scan(&u.Operation, &u.Unit, &u.State, &u.Down, &u.Back, &u.Synced, &u.Restarts, &u.Deduced, &u.Overlap, &u.Early, &checks, &u.MarkedBy); err != nil {
+		if err := r.Scan(&u.Operation, &u.Unit, &u.State, &u.Down, &u.Back, &u.Synced, &u.Restarts, &u.Deduced, &u.Overlap, &u.Early, &checks, &u.MarkedBy, &u.MarkedAt); err != nil {
 			return err
 		}
 		u.Checks = rawOrNil(checks)
@@ -200,8 +202,8 @@ func (s *Store) OperationUnits(ctx context.Context, id int64) ([]OperationUnit, 
 
 // SetUnit writes the follow-up of one unit (the whole row, but its operation and unit).
 func (s *Store) SetUnit(ctx context.Context, u OperationUnit) error {
-	res, err := s.Meta.ExecContext(ctx, `UPDATE operation_unit SET state = ?, down_ms = ?, back_ms = ?, synced_ms = ?, restarts = ?, deduced = ?, overlap = ?, early = ?, checks = ?, marked_by = ?
-		WHERE operation = ? AND unit = ?`, u.State, u.Down, u.Back, u.Synced, u.Restarts, u.Deduced, u.Overlap, u.Early, string(u.Checks), u.MarkedBy, u.Operation, u.Unit)
+	res, err := s.Meta.ExecContext(ctx, `UPDATE operation_unit SET state = ?, down_ms = ?, back_ms = ?, synced_ms = ?, restarts = ?, deduced = ?, overlap = ?, early = ?, checks = ?, marked_by = ?, marked_at = ?
+		WHERE operation = ? AND unit = ?`, u.State, u.Down, u.Back, u.Synced, u.Restarts, u.Deduced, u.Overlap, u.Early, string(u.Checks), u.MarkedBy, u.MarkedAt, u.Operation, u.Unit)
 	if err != nil {
 		return err
 	}

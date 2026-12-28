@@ -4,7 +4,7 @@
   export type GroupState = 'ok' | 'late' | 'stopped';
 
   /** Up to date, behind, or stopped with something left to read. */
-  export const stateOf = (g: LogGroup): GroupState => (g.lag <= 0 ? 'ok' : g.active ? 'late' : 'stopped');
+  export const stateOf = (g: LogGroup): GroupState => (g.lag !== undefined && g.lag <= 0 ? 'ok' : g.active ? 'late' : 'stopped');
 
   const SEPARATORS = '.-_';
 
@@ -241,7 +241,7 @@
             {#each r.groups as g (g.group)}
               {@const s = stateOf(g)}
               {@const k = stacks.get(g.group) ?? { i: 0, n: 1 }}
-              {#if selected === g.group && g.lag > 0}
+              {#if selected === g.group && (g.lag ?? 0) > 0}
                 <i class="unread {s}" style:left={`${place(r, g.offset) * 100}%`} style:right="0"></i>
               {/if}
               {#if shown(g)}
@@ -257,7 +257,7 @@
                   data-offset={g.offset}
                   data-state={s}
                   data-lit={lit === g.group}
-                  use:tip={t('log.marker', { group: g.group, offset: num(g.offset), lag: num(g.lag) })}
+                  use:tip={t('log.marker', { group: g.group, offset: num(g.offset), lag: g.lag === undefined ? '–' : num(g.lag) })}
                 ></i>
               {/if}
             {/each}

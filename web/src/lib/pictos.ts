@@ -400,6 +400,43 @@ export const pictos = {
     `<path stroke="${ink}" stroke-width="1.4" d="M12 1.2V4.4M12 19.6V22.8M1.2 12H4.4M19.6 12H22.8"/>`,
   // A star, the mark of the personal dashboard.
   star: '<path class="k" d="M12 2.2l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.1l-6 3.5 1.3-6.7-5-4.7 6.8-.8z" fill="#ffc83a"/><path d="M12 5.2l1.6 3.6" stroke="#fff8d0" stroke-width="1.4"/>',
+  // A curve that goes up, on its two axes: what changes with time.
+  curve:
+    `<path d="M4.6 18.4C8 18 9 12.6 12 12.2C15 11.8 16 7 20 5.4V19.4H4.6Z" fill="${skySoft}" stroke="none"/>` +
+    `<path d="M4.6 18.4C8 18 9 12.6 12 12.2C15 11.8 16 7 20 5.4" stroke="${indigo}" stroke-width="2.2"/>` +
+    '<path class="k" stroke-width="1.6" d="M3 3.4V20.8H21.4"/>' +
+    `<circle class="k" cx="20" cy="5.4" r="2.2" fill="${fuchsia}"/>`,
+  // One person, next to the two of `people`.
+  person:
+    `<circle class="k" cx="12" cy="7.6" r="4.4" fill="${pink}"/>` +
+    `<path class="k" d="M3.8 21.8C3.8 16 7.4 13.4 12 13.4C16.6 13.4 20.2 16 20.2 21.8Z" fill="${violet}"/>`,
+  // The bell of `bell` struck through: silenced.
+  'bell-off':
+    `<circle class="k" cx="12" cy="3.6" r="1.7" fill="${blueSoft}"/>` +
+    `<path class="k" d="M12 4.6C8.6 4.6 6.6 7.2 6.6 10.6V15.8H17.4V10.6C17.4 7.2 15.4 4.6 12 4.6Z" fill="${violetSoft}"/>` +
+    `<rect class="k" x="4" y="15.8" width="16" height="2.4" rx="1.2" fill="${blueSoft}"/>` +
+    `<path class="k" d="M9.6 18.2C9.6 19.7 10.6 20.9 12 20.9C13.4 20.9 14.4 19.7 14.4 18.2Z" fill="${blueSoft}"/>` +
+    `<path class="k" stroke-width="4.2" d="M3.6 3.6L20.4 20.4"/><path d="M3.6 3.6L20.4 20.4" stroke="${fuchsia}" stroke-width="2"/>`,
+  // An eye struck through: hidden, not watched.
+  'eye-off':
+    '<path class="k w" d="M2 12C4.6 7.2 8 5.4 12 5.4S19.4 7.2 22 12C19.4 16.8 16 18.6 12 18.6S4.6 16.8 2 12Z"/>' +
+    `<circle class="k" cx="12" cy="12" r="4" fill="${sky}"/>` +
+    `<circle cx="12" cy="12" r="1.6" fill="${ink}" stroke="none"/>` +
+    `<path class="k" stroke-width="4.2" d="M4 3.6L20 20.4"/><path d="M4 3.6L20 20.4" stroke="${fuchsia}" stroke-width="2"/>`,
+  // A blank sheet with its turned corner: a page, a document (`note` is the written one).
+  sheet:
+    '<path class="k w" d="M5 2.5H14.5L19.5 7.5V20.5A1.5 1.5 0 0 1 18 22H5A1.5 1.5 0 0 1 3.5 20.5V4A1.5 1.5 0 0 1 5 2.5Z"/>' +
+    `<path class="k" d="M14.5 2.5V7.5H19.5Z" fill="${violet}"/>` +
+    `<path stroke="${blueSoft}" stroke-width="1.8" d="M7 12H16M7 15.4H16M7 18.6H12"/>`,
+  // How a screen shows what it has: boxes joined by what goes between them; rows under a head.
+  drawing:
+    `<path stroke="${violetSoft}" stroke-width="3.2" d="M9 12C13 12 11.5 6.5 15.5 6.5"/><path stroke="${blueSoft}" stroke-width="3.2" d="M9 12C13 12 11.5 17.5 15.5 17.5"/>` +
+    `<rect class="k" x="2.5" y="8" width="7" height="8" rx="1.8" fill="${indigo}"/>` +
+    `<rect class="k" x="15" y="3" width="6.5" height="7" rx="1.8" fill="${fuchsia}"/><rect class="k" x="15" y="14" width="6.5" height="7" rx="1.8" fill="${sky}"/>`,
+  table:
+    '<rect class="k w" x="2.5" y="4" width="19" height="16" rx="2"/>' +
+    `<path class="k" d="M2.5 9.2V6A2 2 0 0 1 4.5 4H19.5A2 2 0 0 1 21.5 6V9.2Z" fill="${blue}"/>` +
+    `<path stroke="${blueSoft}" stroke-width="1.8" d="M5.5 12.8H8M11 12.8H18.5M5.5 16.6H8M11 16.6H18.5"/>`,
 } satisfies Record<string, string>;
 
 /** What a curve measures, as a pictogram. */

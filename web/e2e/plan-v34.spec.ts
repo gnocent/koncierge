@@ -29,8 +29,16 @@ async function newTopic(page: Page, partitions = 3, config?: Record<string, stri
 async function journal(page: Page, target: string) {
   await page.goto(`${base}/journal`);
   await view(page, 'audit-view-table');
-  await expect(page.getByTestId('journal')).toBeVisible();
+  await expect(page.getByTestId('audit-table')).toBeVisible();
   return page.locator(`[data-testid="journal-entry"][data-target="${target}"]`);
+}
+
+/** The partitions of one topic of a group (the tab Lag kept to it), then its transfer, a gesture of the column. */
+async function openTransfer(page: Page, group: string) {
+  await page.goto(crossingUrl('atelier', group, 'orders', 'partitions'));
+  await expect(page).toHaveURL(/[?&]q=orders(&|$)/);
+  await expect(page.getByTestId('group-lag-row').first()).toBeVisible();
+  await page.getByTestId('group-action-transfer').click();
 }
 
 test('topic.partitions: two bars first, the table last, the sentence above both, and the same in the journal', async ({ page }) => {
@@ -60,7 +68,9 @@ test('topic.partitions: two bars first, the table last, the sentence above both,
   await expect(done(page)).toBeVisible();
 
   const entry = await journal(page, topic);
-  const gesture = entry.first();
+  // The line opens the sheet of the gesture in the column: the preview is drawn there.
+  await entry.first().click();
+  const gesture = page.getByTestId('audit-sheet-entry');
   await expect(gesture.getByTestId('plan-partitions')).toHaveText(/3\s*→\s*5/);
   await expect(gesture.getByTestId('plan-partitions-bars')).toHaveCount(1);
   await view(gesture, 'plan-view-table');
@@ -70,7 +80,7 @@ test('topic.partitions: two bars first, the table last, the sentence above both,
 
 test('topic.config: bars for a number, the source under the key, the table last with the same texts', async ({ page }) => {
   const topic = await newTopic(page, 3, { 'retention.ms': '86400000', 'cleanup.policy': 'delete' });
-  await page.goto(`${base}/t/${topic}?tab=config&view=list`);
+  await page.goto(`${base}/t/${topic}?tab=config&form=table&lu=setting:retention.ms`);
   await page.getByTestId('config-pen-retention.ms').click();
   await page.getByTestId('config-value-0').fill('3600000');
   await page.getByTestId('action-preview-button').click();
@@ -96,9 +106,7 @@ test('offsets.transfer: a pair of bars per partition, the table last, the same r
   const source = unique('source');
   const target = unique('target');
   await act(page, { kind: 'offsets.align', group: source, source: 'analytics' });
-  await page.goto(crossingUrl('atelier', source, 'orders', 'partitions'));
-  await expect(page.getByTestId('crossing-partitions')).toBeVisible();
-  await page.getByTestId('crossing-action-transfer').click();
+  await openTransfer(page, source);
   await page.getByTestId('transfer-target-filter').fill(target);
   await page.getByTestId('transfer-target-new').click();
   await page.getByTestId('action-preview-button').click();
@@ -319,6 +327,7 @@ test('connector.log: the level of a logger as two pills, the sentences under, th
 test('connector.bulk: what each connector becomes as pills, the skipped ones under, the table last', async ({ page }) => {
   await page.goto('/c/pilote/connect?connect=main&q=warehouse');
   await view(page, 'connect-view-table');
+  await page.getByTestId('connect-pick-all').check();
   await page.getByTestId('bulk-op-pause').click();
   await page.getByTestId('bulk-preview').click();
   const preview = page.getByTestId('action-preview');
@@ -336,6 +345,7 @@ test('connector.bulk: what each connector becomes as pills, the skipped ones und
   // A pause on a connector that is paused: nothing to do, the reason said in both views.
   await page.goto('/c/pilote/connect?connect=main&q=clickstream');
   await view(page, 'connect-view-table');
+  await page.getByTestId('connect-pick-all').check();
   await page.getByTestId('bulk-op-pause').click();
   await page.getByTestId('bulk-preview').click();
   const skipped = page.getByTestId('action-preview');
@@ -434,7 +444,7 @@ test('placement.drain: the map first, the table last with a line by broker the p
   const row = preview.getByTestId('plan-placement-row-1');
   await expect(row.getByTestId('preview-out-1')).toBeVisible();
   await expect(row.getByTestId('preview-emptied-1')).toBeVisible();
-  await expect(row).toContainText(/\d (B|KiB|MiB|GiB|TiB)\b/);
+  await expect(row).toContainText(/\d (o|Kio|Mio|Gio|Tio)\b/);
   await expect(preview.locator('[data-testid^="preview-in-"]').first()).toBeVisible();
   await expect(preview.getByTestId('plan-placement-table-key')).toContainText('%');
   await expect(preview.getByTestId('preview-broker-1')).toHaveCount(0);
@@ -448,7 +458,7 @@ const reminder = (page: Page) => page.getByTestId('side-panel').getByTestId('sid
 test('the reminder follows the preview of a gesture in the content, and the button stays there', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   const topic = await newTopic(page, 3, { 'retention.ms': '86400000' });
-  await page.goto(`${base}/t/${topic}?tab=config&view=list`);
+  await page.goto(`${base}/t/${topic}?tab=config&form=table&lu=setting:retention.ms`);
   await page.getByTestId('config-pen-retention.ms').click();
   await page.getByTestId('config-value-0').fill('3600000');
   await expect(reminder(page)).toHaveCount(0);
@@ -505,10 +515,14 @@ test('a detail open in the column does not fold the reminder: the gesture under 
   await page.getByTestId('action-total-exact').fill('5');
   await page.getByTestId('action-preview-button').click();
   await expect(page.getByTestId('action-preview')).toBeVisible();
-  // The reminder is open, the detail is only a title under it, and a click on the detail's title does not take the reminder away for good.
+  // The reminder is open and stands first in the column, the detail under it; a click in the detail does not take it away.
   await expect(reminder(page)).toBeVisible();
   await expect(column.getByTestId('side-preview').getByRole('button').first()).toHaveAttribute('aria-expanded', 'true');
-  await expect(column.getByTestId('side-detail').getByRole('button').first()).toHaveAttribute('aria-expanded', 'false');
+  const order = () => column.evaluate((c) => Boolean(c.querySelector('[data-testid="side-preview"]')!.compareDocumentPosition(c.querySelector('[data-testid="side-detail"]')!) & Node.DOCUMENT_POSITION_FOLLOWING));
+  expect(await order()).toBe(true);
+  await column.getByTestId('side-detail').click({ position: { x: 4, y: 4 } });
+  await expect(reminder(page)).toBeVisible();
+  await expect(column.getByTestId('side-preview').getByRole('button').first()).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('the reminder of a replay to another cluster names that cluster', async ({ page }) => {
@@ -529,22 +543,24 @@ test('the reminder of a replay to another cluster names that cluster', async ({ 
   await expect(reminder(page).getByTestId('side-preview-cluster')).not.toContainText(/atelier/i);
 });
 
-test('a form that stands in the column draws no reminder: it stays open with what was typed', async ({ page }) => {
+// Changed with the 0.59: every form that writes stands in the page, that of a schema too; the column holds its reminder, as for the others.
+test('the form of a schema stands in the page, its reminder in the column: it stays open with what was typed', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.goto(`${base}/schemas?subject=orders-value`);
   await expect(page.getByTestId('schema-subject')).toHaveText('orders-value');
   await page.getByTestId('schema-register-open').click();
-  const column = page.getByTestId('side-panel');
-  await expect(column.getByTestId('action-panel')).toBeVisible();
-  const text = column.getByTestId('schema-register-text');
+  const form = page.getByTestId('action-panel');
+  await expect(form).toBeVisible();
+  await expect(page.getByTestId('side-panel').getByTestId('action-panel')).toHaveCount(0);
+  const text = form.getByTestId('schema-register-text');
   await expect(text).not.toHaveValue('');
   const typed = `${await text.inputValue()} `;
   await text.fill(typed);
-  await column.getByTestId('action-preview-button').click();
-  await expect(column.getByTestId('action-preview')).toBeVisible();
-  await expect(page.getByTestId('side-preview')).toHaveCount(0);
-  await expect(column.getByTestId('action-panel')).toBeVisible();
-  await expect(column.getByTestId('action-confirm')).toBeAttached();
+  await form.getByTestId('action-preview-button').click();
+  await expect(form.getByTestId('action-preview')).toBeVisible();
+  await expect(reminder(page)).toBeVisible();
+  await expect(reminder(page).getByTestId('side-preview-title')).toHaveText(await form.getByRole('heading').first().innerText());
+  await expect(form.getByTestId('action-confirm')).toBeAttached();
   await expect(text).toHaveValue(typed);
 });
 
@@ -555,7 +571,7 @@ test.describe('1280 px: the reminder opens the column without a horizontal scrol
       name: 'topic',
       open: async (page) => {
         const topic = await newTopic(page, 3, { 'retention.ms': '86400000' });
-        await page.goto(`${base}/t/${topic}?tab=config&view=list`);
+        await page.goto(`${base}/t/${topic}?tab=config&form=table&lu=setting:retention.ms`);
         await page.getByTestId('config-pen-retention.ms').click();
         await page.getByTestId('config-value-0').fill('3600000');
         await page.getByTestId('action-preview-button').click();
@@ -582,6 +598,8 @@ test.describe('1280 px: the reminder opens the column without a horizontal scrol
       name: 'reassignments',
       open: async (page) => {
         await page.goto('/c/flotte/moves');
+        // What moves outside Koncierge is chosen first: its gestures are in the panel it opens.
+        await page.getByTestId('moves-outside-choose').or(page.getByTestId('moves-throttle-choose')).or(page.getByTestId('moves-beside-see')).first().click();
         await page.getByTestId('outside-unthrottle').click();
       },
     },
@@ -613,7 +631,7 @@ const FAMILIES: { name: string; open: (page: Page) => Promise<void> }[] = [
     name: 'configuration',
     open: async (page) => {
       const topic = await newTopic(page, 3, { 'retention.ms': '86400000' });
-      await page.goto(`${base}/t/${topic}?tab=config&view=list`);
+      await page.goto(`${base}/t/${topic}?tab=config&form=table&lu=setting:retention.ms`);
       await page.getByTestId('config-pen-retention.ms').click();
       await page.getByTestId('config-value-0').fill('3600000');
       await page.getByTestId('action-preview-button').click();
@@ -624,9 +642,7 @@ const FAMILIES: { name: string; open: (page: Page) => Promise<void> }[] = [
     open: async (page) => {
       const source = unique('source');
       await act(page, { kind: 'offsets.align', group: source, source: 'analytics' });
-      await page.goto(crossingUrl('atelier', source, 'orders', 'partitions'));
-      await expect(page.getByTestId('crossing-partitions')).toBeVisible();
-      await page.getByTestId('crossing-action-transfer').click();
+      await openTransfer(page, source);
       await page.getByTestId('transfer-target-filter').fill(unique('target'));
       await page.getByTestId('transfer-target-new').click();
       await page.getByTestId('action-preview-button').click();
@@ -667,7 +683,7 @@ const FAMILIES: { name: string; open: (page: Page) => Promise<void> }[] = [
       const topic = longTopic();
       expect(topic.length).toBe(249);
       await act(page, { kind: 'topic.create', topic, partitions: 3, replication: 3, config: { 'retention.ms': '86400000' } });
-      await page.goto(`${base}/t/${topic}?tab=config&view=list`);
+      await page.goto(`${base}/t/${topic}?tab=config&form=table&lu=setting:retention.ms`);
       await page.getByTestId('config-pen-retention.ms').click();
       await page.getByTestId('config-value-0').fill('3600000');
       await page.getByTestId('action-preview-button').click();
@@ -763,7 +779,7 @@ test('the reminder goes when the gesture is submitted for approval: no link to a
 
 test('topic.config: -2 on a local retention is "as the retention", not an infinite bar; -1 stays infinite', async ({ page }) => {
   const topic = await newTopic(page, 3, { 'local.retention.ms': '86400000' });
-  await page.goto(`${base}/t/${topic}?tab=config&view=list`);
+  await page.goto(`${base}/t/${topic}?tab=config&form=table&lu=setting:local.retention.ms`);
   await page.getByTestId('config-pen-local.retention.ms').click();
   await page.getByTestId('config-value-0').fill('-2');
   await page.getByTestId('action-preview-button').click();

@@ -36,6 +36,8 @@ type Episode struct {
 	// Diagnosis and Comment are those of the alert, kept when it closed.
 	Diagnosis *Diagnosis `json:"diagnosis,omitempty"`
 	Comment   *Comment   `json:"comment,omitempty"`
+	// Measures is the worst the episode measured (KeepMeasures), as JSON; nil when nothing was.
+	Measures json.RawMessage `json:"measures,omitempty"`
 }
 
 // severityRank is the SQL of the rank of a severity, the lower the worse.
@@ -69,6 +71,32 @@ func (s *Store) EnsureEpisode(ctx context.Context, a Alert) (int64, error) {
 			root_of = CASE WHEN excluded.root != 0 THEN excluded.root_of ELSE alert_episode.root_of END
 		RETURNING id`, a.Cluster, a.ID, a.Kind, a.Severity, a.Subject, string(items), a.Total, a.Since, notified, a.Link.Episode, a.Link.Touch, a.Link.Of).Scan(&id)
 	return id, err
+}
+
+// KeepMeasures writes what worse makes of the figures that an episode holds (nil: none), when that changes
+// them, the reading and the writing in one transaction.
+func (s *Store) KeepMeasures(ctx context.Context, episode int64, worse func(old []byte) []byte) error {
+	tx, err := s.Meta.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var old string
+	if err := tx.QueryRowContext(ctx, `SELECT measures FROM alert_episode WHERE id = ?`, episode).Scan(&old); err != nil {
+		return err
+	}
+	var had []byte
+	if old != "" {
+		had = []byte(old)
+	}
+	now := worse(had)
+	if string(now) == old {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE alert_episode SET measures = ? WHERE id = ?`, string(now), episode); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // EpisodeOf gives the id of the open episode of an alert, 0 when there is none.

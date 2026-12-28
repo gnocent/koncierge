@@ -42,7 +42,9 @@ type Levels struct {
 	Groups   map[string]Level
 	Racks    map[string]Level
 	Machines map[string]Level
-	Cluster  Level
+	// Cluster is the worst of the objects, and mute for a view not measured. It is not the level served for a cluster, which
+	// is the worst of its points of attention.
+	Cluster Level
 	// Info is the number of problems that only inform; they color nothing.
 	Info int
 }
@@ -65,6 +67,19 @@ func worse(a, b Level) Level {
 		return b
 	}
 	return a
+}
+
+// WithAge raises a level to what the age of the oldest message not read says alone: to watch from DelayWarn, to treat from
+// DelayBad. An age that is not known changes nothing.
+func (l Level) WithAge(b *Behind) Level {
+	switch {
+	case b == nil:
+	case b.Age() >= DelayBad*1000:
+		return worse(l, Level{State: LevelBad, Cause: "flow"})
+	case b.Age() >= DelayWarn*1000:
+		return worse(l, Level{State: LevelWarn, Cause: "flow"})
+	}
+	return l
 }
 
 func put[K comparable](m map[K]Level, k K, l Level) {
@@ -142,6 +157,23 @@ func LevelsOf(in Input, issues []Issue, groupStates map[string]string) Levels {
 			put(lv.Groups, g, Level{State: LevelBad, Cause: "flow"})
 		case StateWarn:
 			put(lv.Groups, g, Level{State: LevelWarn, Cause: "flow"})
+		}
+	}
+	// A replica out of the ISR is a fact of its broker, also where the loss of another broker explains the partition and
+	// no problem names this one. A reassignment goes through that state.
+	if in.Topology != nil {
+		for _, t := range in.Topology.Topics {
+			for _, p := range t.Partitions {
+				// An ISR not read says nothing of the replicas; a partition really offline has its own problem.
+				if len(p.Adding)+len(p.Removing) > 0 || len(p.ISR) == 0 {
+					continue
+				}
+				for _, r := range p.Replicas {
+					if !slices.Contains(p.ISR, r) && slices.Contains(ids, r) {
+						put(lv.Brokers, r, Level{State: LevelWarn, Cause: KindOutOfISR})
+					}
+				}
+			}
 		}
 	}
 	// A rack or a machine is at least as bad as its worst broker.

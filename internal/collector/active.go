@@ -4,6 +4,8 @@ import (
 	"context"
 	"maps"
 	"time"
+
+	"koncierge/internal/diag"
 )
 
 // activeGrain is the least change of the date of a group that is written again: a group that advances at each reading
@@ -20,6 +22,18 @@ func (c *Cluster) noteActive(group string, at, advance int64) {
 		cur = at
 	}
 	c.activeAt[group] = max(cur, advance)
+}
+
+// ActiveDates gives the date of each group as it is today, for the judgement of a past date: a group that has not
+// advanced since before that date had already stopped then.
+func (c *Cluster) ActiveDates() map[string]diag.Activity {
+	c.bufMu.RLock()
+	defer c.bufMu.RUnlock()
+	out := make(map[string]diag.Activity, len(c.activeAt))
+	for group, at := range c.activeAt {
+		out[group] = diag.Activity{ActiveAt: at}
+	}
+	return out
 }
 
 // forgetActive drops the groups that no pair follows any more (a group deleted, or that Kafka forgot). A group that

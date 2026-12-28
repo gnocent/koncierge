@@ -127,8 +127,8 @@ export function marksOf(ans: Pick<ChronicleAnswer, 'items'> | null | undefined, 
 /** What a person announced (a declared change, a note) has a span; the rest (an event seen between two readings, an alert, an operation) is placed at its date. */
 export const hasSpan = (m: Pick<Mark, 'kind' | 'at' | 'from'>): boolean => (m.kind === 'declared' || m.kind === 'note') && m.from > 0 && m.from < m.at;
 
-/** Where a mark is placed: at the start of its span when it has one, or at its date. */
-export const startOf = (m: Pick<Mark, 'kind' | 'at' | 'from'>): number => (hasSpan(m) ? m.from : m.at);
+/** Where a mark is placed: at the start of its span, or of what goes on (`at` is then the date of the reading), else at its date. */
+export const startOf = (m: Pick<Mark, 'kind' | 'at' | 'from' | 'ongoing'>): number => (hasSpan(m) || (m.ongoing && m.from > 0) ? m.from : m.at);
 
 /** How the date of a mark is said: an instant, "between" two readings (an event), "since" (what goes on), or "from ... to". */
 export function whenKind(m: Pick<Mark, 'source' | 'at' | 'from' | 'ongoing'>): 'instant' | 'between' | 'since' | 'span' {

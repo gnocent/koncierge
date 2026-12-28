@@ -107,9 +107,10 @@ func TestAManualGroupIsReadOnlyWhenItsCommitsMove(t *testing.T) {
 		{Name: "assign-app", State: "Empty"},
 		{Name: "gone", State: "Empty", ProtocolType: "consumer"},
 	}}
+	age := &Behind{Lo: 20_000, Hi: 20_000, Est: 20_000}
 	lags := []GroupLag{
-		{Group: "assign-app", Topic: "t", Lag: 100, Rate: 5},
-		{Group: "gone", Topic: "t", Lag: 100, Rate: 5},
+		{Group: "assign-app", Topic: "t", Lag: 100, Rate: 5, Behind: age},
+		{Group: "gone", Topic: "t", Lag: 100, Rate: 5, Behind: age},
 	}
 	stopped := func(in Input) map[string]bool {
 		return itemNames(byKind(groups(in), KindStoppedWithLag))

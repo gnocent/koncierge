@@ -1,30 +1,35 @@
 # Security
 
-This page answers: which ACLs, accounts and quotas does Kafka report now, and what may a principal do?
+This page answers: who may read and write what, with which accounts and which limits?
 
 ## What it shows
 
-The cluster as Kafka says it now. The screen has no history. Three tabs: **ACLs**, **Users** (SCRAM accounts: name,
-mechanism, iterations, never a secret) and **Quotas**. The button **Rights of a principal…** lists every resource reached by
-the ACLs that name it. Views: Flow of the rights and Table. Topic and group pages have a "Who has access" section.
+The cluster as Kafka says it now, without history. Three tabs:
 
-## How to read it
+- **ACL**: who may write and read each resource, **By resource** or **By account**, with the rights given to every account,
+  the denials and the super.users.
+- **Accounts**: the SCRAM accounts, what they read and write, their mechanism and iterations, those to review first. Never a
+  secret.
+- **Quotas**: the limits per broker, the most precise rule first, and those with no effect.
 
-Rights are computed the way Kafka's standard authorizer does: a denial wins; Read, Write, Delete and Alter allow
-Describe. What Koncierge cannot know (super users) it says rather than guesses. A part that cannot be read says why
-(no authorizer, a missing right) instead of showing empty. A change of an ACL made outside Koncierge shows in
-the [Events](../operations/events.md).
+Each tab is read as **Drawing** or **Table**. Rights are computed the way Kafka's standard authorizer does: a denial wins;
+Read, Write, Delete and Alter allow Describe. What cannot be read (no authorizer, a missing right, super.users the brokers do
+not say) is announced, not guessed.
 
 ## What you can do
 
-- Filter by principal, resource, operation or team.
-- On a cluster open to security actions: **New ACL…**, **Account…**, **Quota…** and the matching removals; create or delete ACLs (also from a producer or consumer recipe), create,
-  reset or remove SCRAM accounts, set or remove quotas. The preview says who gains and loses rights; a change that
-  would lock out Koncierge is refused. The password is shown once.
+- Search an account or a topic; ask **Who can?**.
+- On a cluster open to security actions: **New ACL…**, **Remove ACLs…**, **New account…**, **Change its secret…**,
+  **Remove the account…**, **New quota…**, **Change the limit…**, **Remove a quota…**. The preview says who gains and loses
+  rights; a change that would lock out Koncierge is refused. A password is shown once.
 - The assistant can prepare an ACL, never run it.
+
+## Shortcuts
+
+The right column opens **Its rights, one by one**, the topics, the consumer groups, the notes and the journal.
 
 ## See also
 
 - [Security and approvals](../../3-configure/security-and-approvals.md)
 - [Approvals](../operations/approvals.md)
-- [Assistant](../assistant.md)
+- [Events](../operations/events.md)

@@ -29,19 +29,20 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('bytes that the message and its schema do not fit are said in French, the sentence of the server in the bubble', async ({ page }) => {
-  await page.goto(on(LOST));
-  const all = page.getByTestId('messages-undecoded-all');
-  await expect(all).toContainText('2 messages sur 2 ne sont pas décodables');
-  await expect(all).toContainText('le message et son schéma ne vont pas ensemble');
-  await expect(all).not.toContainText('Schema Registry');
-  await all.hover();
+  await openReading(page, on(LOST));
+  await expect(page.getByTestId('messages-top-verdict')).toContainText('2 messages lus');
+  await expect(page.getByTestId('messages-top-verdict')).toContainText('aucun n’est lisible');
+  // The list says it on each line, the detail of a message too.
+  for (const offset of [0, 1]) {
+    const line = page.getByTestId(`message-row-0-${offset}`);
+    await expect(line).toContainText('le message et son schéma ne vont pas ensemble');
+    await expect(line).not.toContainText('Schema Registry');
+  }
+  await page.getByTestId('message-row-0-0').click();
+  const why = page.getByTestId('message-undecoded');
+  await expect(why).toContainText('illisible : le message et son schéma ne vont pas ensemble');
+  await why.hover();
   await expect(page.getByRole('tooltip')).toContainText('is not in the Schema Registry');
-  // The table says it on each line, the detail of a message too.
-  await page.goto(on(LOST, 'partition=0&offset=0&view=table'));
-  await expect(page.getByTestId('trow-0').getByTestId('table-text')).toContainText('Non décodé : le message et son schéma ne vont pas ensemble');
-  await page.goto(on(LOST));
-  await page.getByTestId('message-0').getByRole('button').first().click();
-  await expect(page.getByTestId('message-0').getByTestId('message-undecoded')).toContainText('Non décodé : le message et son schéma ne vont pas ensemble');
 });
 
 test('a registry that did not answer is not the message to blame, and the server says which', async ({ page }) => {
@@ -53,9 +54,10 @@ test('a registry that did not answer is not the message to blame, and the server
       await route.fulfill({ response: res, json: body });
     });
   await page.route(/\/api\/v1\/clusters\/atelier\/topics\/[^/]+\/messages\?/, answer);
-  await page.goto(on(LOST));
-  await expect(page.getByTestId('messages-undecoded-all')).toContainText('le Schema Registry n’a pas répondu, ou pas à temps');
-  await expect(page.getByTestId('messages-undecoded-all')).not.toContainText('ne vont pas ensemble');
+  await openReading(page, on(LOST));
+  const line = page.getByTestId('message-row-0-0');
+  await expect(line).toContainText('le Schema Registry n’a pas répondu, ou pas à temps');
+  await expect(line).not.toContainText('ne vont pas ensemble');
 });
 
 test('the server says whose the failure is, from the registry or from the message', async ({ page }) => {
@@ -64,41 +66,48 @@ test('the server says whose the failure is, from the registry or from the messag
   expect(body.items[0].value.undecoded).toContain('is not in the Schema Registry');
 });
 
-test('the export waits for the reading of the address: a field that differs turns it off, and says to read first', async ({ page }) => {
+test('the export is the one of the reading that was made: a field typed since changes nothing until « Lire »', async ({ page }) => {
   await openReading(page, on(OPEN, 'partition=0&offset=0&value=PAID'));
-  const button = page.getByTestId('export-button');
   await expect(page.getByTestId('messages-status')).toContainText('2 trouvés sur 3 parcourus');
-  await expect(button).toBeEnabled();
-  // A filter typed is not the reading of the address.
+  /** What the export of the page asks of the server. */
+  const exported = async () => {
+    await page.getByTestId('messages-export').locator('summary').click();
+    await page.getByTestId('export-button').click();
+    const [asked] = await Promise.all([page.waitForRequest((r) => r.url().includes('/messages/export')), page.getByTestId('export-go').click()]);
+    await page.getByTestId('messages-export').locator('summary').click();
+    return new URL(asked.url()).searchParams;
+  };
+  // A filter typed is not the reading made: the export keeps to what is shown.
   await filterBlock(page, 'value', 'NEW');
-  await expect(button).toBeDisabled();
-  await expect(button).toHaveAttribute('title', /Cliquez sur « Lire » d’abord/);
-  // Back to what the address says: the export is possible again.
-  await filterBlock(page, 'value', 'PAID');
-  await expect(button).toBeEnabled();
-  // The offset, and the key, count too.
-  await page.getByTestId('messages-offset').fill('1');
-  await expect(button).toBeDisabled();
-  await page.getByTestId('messages-offset').fill('0');
   await filterBlock(page, 'key', 'k-1');
-  await expect(button).toBeDisabled();
-  // Read: the address says the new fields, and the export reads that.
+  let q = await exported();
+  expect(q.get('value')).toBe('PAID');
+  expect(q.get('key')).toBeNull();
+  // Read: the export reads the new fields.
   await page.getByTestId('messages-read').click();
-  await expect(page).toHaveURL(/key=k-1/);
-  await expect(button).toBeEnabled();
+  await expect(page.getByTestId('messages-empty')).toBeVisible();
+  await filterBlock(page, 'key', '');
+  await filterBlock(page, 'value', 'PAID');
+  await page.getByTestId('messages-read').click();
+  await expect(page.getByTestId('messages-status')).toContainText('2 trouvés sur 3 parcourus');
+  q = await exported();
+  expect(q.get('value')).toBe('PAID');
+  expect(q.get('key')).toBeNull();
 });
 
 test('the note on masked fields comes only when the filter looks into what a rule hides', async ({ page }) => {
   const nothing = page.getByTestId('masking-no-match');
   // The email is hidden: a text that is nowhere finds nothing, and the note says why.
   await openReading(page, on(MASKED, 'partition=0&offset=0&field=customer.email=zzz-nobody'));
-  await expect(page.getByTestId('messages-status')).toContainText('0 trouvé');
+  const none = page.getByTestId('messages-top-verdict');
+  await expect(none).toContainText('Rien trouvé');
+  await expect(none).toContainText('3 jugés');
   await expect(nothing).toBeVisible();
   await openReading(page, on(MASKED, 'partition=0&offset=0&value=zzz-nobody'));
   await expect(nothing).toBeVisible();
   // The name and the amount are not: the note would mislead, the plain empty reading is told.
   await openReading(page, on(MASKED, 'partition=0&offset=0&field=customer.name=zzz-nobody'));
-  await expect(page.getByTestId('messages-status')).toContainText('0 trouvé');
+  await expect(none).toContainText('Rien trouvé');
   await expect(nothing).toHaveCount(0);
   await expect(page.getByTestId('messages-empty')).toBeVisible();
   await openReading(page, on(MASKED, 'partition=0&offset=0&field=amount=999'));

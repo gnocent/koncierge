@@ -204,7 +204,7 @@ func (c *Config) defaults() {
 		c.Alerts.AbandonedDays = &n
 	}
 	if c.Alerts.Exclude == nil {
-		c.Alerts.Exclude = []string{"no_reader", "disk_imbalance", "collection_partial", "leaders_not_preferred", "members_unbalanced", "leadership_away", "eager_rebalances", "group_member_lagging"}
+		c.Alerts.Exclude = []string{"no_reader", "disk_imbalance", "collection_partial", "leaders_not_preferred", "members_unbalanced", "leadership_away", "eager_rebalances", "group_member_lagging", "group_late"}
 	}
 	if e := c.Export; e != nil {
 		if e.Interval == 0 {
@@ -328,6 +328,28 @@ func (c *Config) validate() error {
 		}
 	} else if t.Model != "" || t.APIKeyFile != "" {
 		return errors.New("assistant.transcription: model and api_key_file go with url")
+	}
+	if sp := c.Assistant.Speech; sp.URL != "" {
+		switch {
+		case c.Assistant.URL == "":
+			return errors.New("assistant.speech goes with assistant.url")
+		case !strings.HasPrefix(sp.URL, "http://") && !strings.HasPrefix(sp.URL, "https://"):
+			return errors.New("assistant.speech.url: expected http:// or https://")
+		case sp.Model == "":
+			return errors.New("assistant.speech.model is required with url")
+		case sp.Voice == "":
+			return errors.New("assistant.speech.voice is required with url")
+		}
+		for lang, v := range sp.Voices {
+			if lang != "en" && lang != "fr" {
+				return fmt.Errorf("assistant.speech.voices.%s: expected en or fr", lang)
+			}
+			if v == "" {
+				return fmt.Errorf("assistant.speech.voices.%s: the voice is empty", lang)
+			}
+		}
+	} else if sp.Model != "" || sp.Voice != "" || sp.APIKeyFile != "" || len(sp.Voices) > 0 {
+		return errors.New("assistant.speech: model, voice, voices and api_key_file go with url")
 	}
 	if l := c.Assistant.Transcription.Language; l != "" && l != "en" && l != "fr" {
 		return fmt.Errorf("assistant.transcription.language %q: expected en or fr", l)
@@ -671,6 +693,9 @@ func (c *Config) readSecrets(only ...string) error {
 			return err
 		}
 		if err := read("assistant.transcription.api_key_file", c.Assistant.Transcription.APIKeyFile, &c.Assistant.Transcription.APIKey); err != nil {
+			return err
+		}
+		if err := read("assistant.speech.api_key_file", c.Assistant.Speech.APIKeyFile, &c.Assistant.Speech.APIKey); err != nil {
 			return err
 		}
 	}

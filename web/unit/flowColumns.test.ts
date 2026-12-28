@@ -27,18 +27,15 @@ test('two topics, three groups, one topic without reader', () => {
   assert.ok(p.nodes.every((n) => n.y + n.h <= 300.001));
 });
 
-test('a link through the middle stage shares its rate between its topics; the worst state wins', () => {
+test('a read link without a topic for source is not shared between its topics', () => {
   const c = flowColumns(
     flow({
       topics: [node('t:a', 'topic', 1), node('t:b', 'topic', 1)],
       groups: [node('g:x', 'group', 1)],
-      links: [link('b:1', 'g:x', 8, { topics: ['t:a', 't:b'], state: 'warn' }), link('t:a', 'g:x', 2, { state: 'bad' })],
+      links: [link('b:1', 'g:x', 8, { topics: ['t:a', 't:b'], state: 'bad', even: true }), link('t:a', 'g:x', 2, { state: 'warn' })],
     }),
   );
-  const ab = (id: string) => c.links.find((l) => l.source === id);
-  assert.equal(ab('t:b')?.rate, 4);
-  assert.equal(ab('t:a')?.rate, 6);
-  assert.equal(ab('t:a')?.state, 'bad');
+  assert.deepEqual(c.links, [{ source: 't:a', target: 'g:x', rate: 2, lag: 0, state: 'warn' }]);
 });
 
 test('an empty flow gives empty columns and no ribbon', () => {

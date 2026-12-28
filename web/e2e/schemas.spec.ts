@@ -49,23 +49,25 @@ test('the tab is there when the cluster declares a registry, and only then', asy
   await expect(page).toHaveURL(/\/c\/atelier\/schemas$/);
   await expect(page.getByTestId('tab-schemas')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('time-band-off')).toContainText('Les schémas se lisent au registre');
-  await expect(page.getByTestId('schemas-now')).toContainText('Lu au registre');
+  // When the registry was read is in the bubble of the pill of the screen.
+  await expect(page.getByTestId('state-pill')).toHaveAttribute('title', /Lu au registre le \d/);
 });
 
-test('the band holds six indicators, the level and the mode on their tiles', async ({ page }) => {
+test('the head holds four figures, the level and the mode on theirs', async ({ page }) => {
   await page.goto('/c/atelier/schemas?as=table');
-  await expect(page.getByTestId('schemas-indicators').locator(':scope > *')).toHaveCount(6);
-  await expect(page.getByTestId('schemas-ind-subjects').locator('.fig')).toHaveText('8');
-  await expect(page.getByTestId('schemas-global-detail')).toContainText('hérité');
-  await expect(page.getByTestId('schemas-mode').locator('a.go')).toHaveAttribute('href', /\/events\?kind=schema/);
-  await expect(page.getByTestId('schemas-ind-changed').locator('a.go')).toHaveAttribute('href', /only=changed/);
+  await expect(page.getByTestId('schemas-indicators').locator('.figure')).toHaveCount(4);
+  await expect(page.getByTestId('schemas-ind-subjects').locator('b')).toHaveText('8');
+  await expect(page.getByTestId('schemas-global')).toContainText(/hérit/);
+  await expect(page.getByTestId('schemas-mode')).toHaveAttribute('href', /\/events\?kind=schema/);
+  // The count of the changed subjects is the verdict, beside the figures.
+  await expect(page.getByTestId('schemas-indicators-verdict')).toBeVisible();
 });
 
 test('the subjects are listed with their type, their last version and their level, and the filter narrows them', async ({ page }) => {
   await page.goto('/c/atelier/schemas?as=table');
   await expect(rows(page)).toHaveCount(8);
-  await expect(page.getByTestId('schemas-global').locator('.fig')).toHaveText('BACKWARD');
-  await expect(page.getByTestId('schemas-mode').locator('.fig')).toHaveText('READWRITE');
+  await expect(page.getByTestId('schemas-global').locator('b')).toHaveText('BACKWARD');
+  await expect(page.getByTestId('schemas-mode').locator('b')).toHaveText('READWRITE');
   await expect(page.getByTestId('schemas-range')).toContainText('1–8 sur 8');
   await expect(row(page, 'orders-value')).toContainText('Avro');
   await expect(row(page, 'orders-value')).toContainText('v2');
@@ -86,19 +88,23 @@ test('the subjects are listed with their type, their last version and their leve
   await expect(rows(page)).toHaveCount(2);
 
   await page.getByTestId('schemas-filter').fill('nothing-like-that');
-  await expect(page.getByTestId('schemas-empty')).toContainText('Aucun subject ne correspond');
+  await expect(page.getByTestId('schemas-empty')).toContainText('Aucun sujet ne correspond');
   await page.getByTestId('schemas-filter').fill('');
   await expect(rows(page)).toHaveCount(8);
 });
 
-test('a subject shows its versions as blocks and its schema laid out; each version has its own', async ({ page }) => {
+test('a subject shows its versions on the rail and its schema laid out; each version has its own', async ({ page }) => {
   await page.goto('/c/atelier/schemas?as=table');
+  // A row chooses the subject; the column opens it.
   await row(page, 'orders-value').getByTestId('schema-open').click();
-  await expect(page).toHaveURL(/subject=orders-value/);
+  await expect(page).toHaveURL(/lu=subject%3Aorders-value/);
+  await page.getByTestId('side-panel').getByTestId('schema-open').click();
+  await expect(page).toHaveURL(/[?&]subject=orders-value/);
   await expect(page.getByTestId('schema-subject')).toHaveText('orders-value');
   await expect(page.getByTestId('schema-type')).toHaveText('Avro');
-  // v30: a subject opens on its history; the versions and the schema are in the sub-view Version.
-  await page.getByTestId('schema-view-version').click();
+  // A subject opens on the difference; the text is its own view, the versions on the rail above every view.
+  await page.getByTestId('schema-view-text').click();
+  await page.getByTestId('schema-version-2').click();
   // The last version is the one shown, and says it is the last.
   await expect(page.getByTestId('schema-version-2')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('schema-version-2')).toContainText('dernière');
@@ -108,8 +114,7 @@ test('a subject shows its versions as blocks and its schema laid out; each versi
   expect(text.split('\n').length).toBeGreaterThan(20);
   expect(text.indexOf('"id"')).toBeLessThan(text.indexOf('"customer"'));
   // It follows the global level.
-  await expect(page.getByTestId('schema-level')).toContainText('comme le niveau global');
-  await expect(page.getByTestId('schema-level')).toHaveAttribute('data-own', '');
+  await expect(page.getByTestId('schema-level')).toContainText('niveau, hérité du global');
   await page.screenshot({ path: 'test-results/schemas/subject.png' });
 
   await page.getByTestId('schema-version-1').click();
@@ -117,22 +122,20 @@ test('a subject shows its versions as blocks and its schema laid out; each versi
   await expect(page.getByTestId('schema-version-1')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('schema-text')).not.toContainText('channel');
   await page.getByTestId('schema-version-2').click();
-  await expect(page).not.toHaveURL(/v=/);
+  await expect(page).toHaveURL(/v=2/);
   await expect(page.getByTestId('schema-text')).toContainText('channel');
 
   // A level of its own is told as such.
   await page.goto('/c/atelier/schemas?subject=audit-log-value&as=table');
-  await expect(page.getByTestId('schema-level')).toContainText('FULL, propre à ce subject');
-  await expect(page.getByTestId('schema-level')).toHaveAttribute('data-own', 'FULL');
-  await expect(page.getByTestId('schema-compare')).toHaveCount(0); // one version: nothing to compare
+  await expect(page.getByTestId('schema-level')).toContainText('FULL');
+  await expect(page.getByTestId('schema-level')).toContainText('niveau posé sur ce sujet');
+  await expect(page.getByTestId('schemas-indicators-verdict')).toContainText('Une seule version'); // nothing to compare
 });
 
 test('the difference of two versions names the field that the second adds', async ({ page }) => {
   await page.goto('/c/atelier/schemas?subject=orders-value&as=table');
-  await page.getByTestId('schema-view-diff').click(); // v30: the blocks "Comparer à" are in the sub-view Difference
-  await expect(page.getByTestId('schema-diff')).toHaveCount(0);
-  await page.getByTestId('schema-compare-1').click();
-  await expect(page).toHaveURL(/with=1/);
+  // Two versions compared by default: the lines are in the view Text, the older one on the left.
+  await page.getByTestId('schema-view-text').click();
   const diff = page.getByTestId('schema-diff');
   await expect(diff).toBeVisible();
   await expect(diff).toHaveAttribute('data-from', '1');
@@ -147,22 +150,16 @@ test('the difference of two versions names the field that the second adds', asyn
   await expect(diff).toContainText('"name": "currency"');
   await page.screenshot({ path: 'test-results/schemas/diff.png' });
 
-  // The other way round, the same lines are removed.
-  await page.getByTestId('schema-version-1').click();
-  await page.getByTestId('schema-compare-2').click();
-  await expect(page).toHaveURL(/v=1&with=2/);
+  // The other way round, the same lines are removed: no gesture of the rail puts the older version on the right, the address does.
+  await page.goto('/c/atelier/schemas?subject=orders-value&view=text&v=1&with=2');
   await expect(diff).toHaveAttribute('data-from', '2');
   await expect(diff).toHaveAttribute('data-to', '1');
   await expect(diff.getByTestId('schema-diff-add')).toHaveCount(0);
   await expect(diff.getByTestId('schema-diff-del').filter({ hasText: '"name": "channel"' })).toHaveCount(1);
 
-  // Choosing the version compared as the one shown drops the comparison; "aucune" too.
+  // A version taken on the rail is read alone.
   await page.getByTestId('schema-version-2').click();
   await expect(page).not.toHaveURL(/with=/);
-  await expect(page.getByTestId('schema-diff')).toHaveCount(0);
-  await page.getByTestId('schema-compare-1').click();
-  await expect(page.getByTestId('schema-diff')).toBeVisible();
-  await page.getByTestId('schema-compare-none').click();
   await expect(page.getByTestId('schema-diff')).toHaveCount(0);
   await expect(page.getByTestId('schema-text')).toBeVisible();
 });
@@ -170,9 +167,11 @@ test('the difference of two versions names the field that the second adds', asyn
 test('the references of a Protobuf schema lead to the subject it imports', async ({ page }) => {
   await page.goto('/c/atelier/schemas?subject=payments-value&as=table');
   await expect(page.getByTestId('schema-type')).toHaveText('Protobuf');
-  await page.getByTestId('schema-view-version').click(); // v30: the text is in the sub-view Version
+  await page.getByTestId('schema-view-text').click();
   await expect(page.getByTestId('schema-text')).toContainText('import "common/money.proto";');
   await expect(page.getByTestId('schema-text')).toContainText('message Payment {');
+  // What it imports is told with the whole schema.
+  await page.getByTestId('schema-view-full').click();
   const ref = page.getByTestId('schema-ref');
   await expect(ref).toHaveCount(1);
   await expect(ref).toContainText('common/money.proto');
@@ -181,13 +180,17 @@ test('the references of a Protobuf schema lead to the subject it imports', async
   await expect(page).toHaveURL(/subject=common-money&v=1/);
   await expect(page.getByTestId('schema-subject')).toHaveText('common-money');
   await expect(page.getByTestId('schema-text')).toContainText('message Money {');
+  await page.getByTestId('schema-view-full').click();
   await expect(page.getByTestId('schema-ref')).toHaveCount(0);
   await expect(page.getByTestId('schema-refs')).toContainText('n’en importe aucun autre');
   await page.screenshot({ path: 'test-results/schemas/protobuf.png' });
 
   await page.goto('/c/atelier/schemas?subject=clickstream-value&as=table');
-  await expect(page.getByTestId('schema-type')).toHaveText('JSON Schema');
-  await page.getByTestId('schema-view-version').click();
+  // The tile says « JSON »; its bubble says the whole name.
+  await expect(page.getByTestId('schema-type')).toHaveText('JSON');
+  await page.getByTestId('schema-id').hover();
+  await expect(page.getByRole('tooltip')).toContainText('JSON Schema');
+  await page.getByTestId('schema-view-text').click();
   await expect(page.getByTestId('schema-text')).toContainText('"$schema"');
 });
 
@@ -291,7 +294,7 @@ test('a schema is tested against a subject: incompatible with the reasons of the
   expect((await (await page.request.get('/api/v1/clusters/atelier/schemas')).json()).total).toBe(8);
   await page.getByTestId('schema-test-close').click();
   await expect(page.getByTestId('schema-test')).toHaveCount(0);
-  await page.getByTestId('schema-view-version').click(); // v30: the blocks of the versions are in the sub-view Version
+  await page.getByTestId('schema-view-text').click();
   await expect(page.getByTestId('schema-version-2')).toBeVisible();
   await expect(page.getByTestId('schema-version-3')).toHaveCount(0);
 
@@ -326,7 +329,7 @@ test('a schema for a subject the registry does not have is compatible by definit
 test('the level of a subject is changed through its preview, shown in the journal, then goes back to the global one', async ({ page }) => {
   try {
     await page.goto('/c/atelier/schemas?subject=orders-value&as=table');
-    await expect(page.getByTestId('schema-level')).toHaveAttribute('data-own', '');
+    await expect(page.getByTestId('schema-level')).toContainText('niveau, hérité du global');
     await page.getByTestId('schema-level-action').click();
     await expect(page.getByTestId('action-panel')).toBeVisible();
     await expect(page.getByTestId('action-help')).toContainText('Ne touche ni aux versions existantes ni aux messages déjà écrits');
@@ -366,10 +369,10 @@ test('the level of a subject is changed through its preview, shown in the journa
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
     await expect(page.getByTestId('action-done')).toContainText('orders-value');
     // Read again at the registry: the level is the subject's own, in the detail and in the list; the versions are the same.
-    await expect(page.getByTestId('schema-level')).toHaveAttribute('data-own', 'FULL');
-    await expect(page.getByTestId('schema-level')).toContainText('FULL, propre à ce subject');
-    await expect(row(page, 'orders-value').getByTestId('schema-row-level')).toHaveText('FULL');
-    await page.getByTestId('schema-view-version').click(); // v30: the blocks of the versions are in the sub-view Version
+    await expect(page.getByTestId('schema-level')).toContainText('FULL');
+    await expect(page.getByTestId('schema-level')).toContainText('niveau posé sur ce sujet');
+    expect((await (await page.request.get('/api/v1/clusters/atelier/schemas?q=orders-value')).json()).items[0].level).toBe('FULL');
+    await page.getByTestId('schema-view-text').click();
     await expect(page.getByTestId('schema-version-2')).toBeVisible();
     await expect(page.getByTestId('schema-version-3')).toHaveCount(0);
     expect((await subjectOf(page, 'orders-value')).level).toEqual({ subject: 'FULL', global: 'BACKWARD', effective: 'FULL' });
@@ -379,8 +382,11 @@ test('the level of a subject is changed through its preview, shown in the journa
     await view(page, 'audit-view-table');
     const entry = page.locator('[data-testid="journal-entry"][data-action="action.schema.compat"][data-target="orders-value"]').first();
     await expect(entry).toContainText('Niveau de compatibilité changé');
-    await expect(entry.getByTestId('plan-compat-own')).toHaveAttribute('data-after', 'FULL');
-    await expect(entry.getByTestId('plan-compat-effective')).toHaveAttribute('data-after', 'FULL');
+    // The plan is read in the column, once the line is chosen.
+    await entry.locator('td').first().click();
+    const sheet = page.getByTestId('audit-sheet-entry');
+    await expect(sheet.getByTestId('plan-compat-own')).toHaveAttribute('data-after', 'FULL');
+    await expect(sheet.getByTestId('plan-compat-effective')).toHaveAttribute('data-after', 'FULL');
 
     // It is the level of the subject that judges now.
     const r = await post(page, '/clusters/atelier/schemas/orders-value/compatibility', { schema: INCOMPATIBLE });
@@ -403,9 +409,9 @@ test('the level of a subject is changed through its preview, shown in the journa
     await expect(page.getByTestId('action-warning-compat_looser')).toContainText('FULL → BACKWARD');
     await page.getByTestId('action-confirm').click();
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
-    await expect(page.getByTestId('schema-level')).toHaveAttribute('data-own', '');
-    await expect(page.getByTestId('schema-level')).toContainText('comme le niveau global');
-    await expect(row(page, 'orders-value').getByTestId('schema-row-level')).toHaveText('BACKWARD');
+    await expect(page.getByTestId('schema-level')).toContainText('BACKWARD');
+    await expect(page.getByTestId('schema-level')).toContainText('niveau, hérité du global');
+    expect((await (await page.request.get('/api/v1/clusters/atelier/schemas?q=orders-value')).json()).items[0].level).toBe('BACKWARD');
   } finally {
     await restore(page, { subject: 'orders-value', reset: true });
   }
@@ -414,10 +420,10 @@ test('the level of a subject is changed through its preview, shown in the journa
 test('the global level is changed from the top of the screen, and the subjects that follow it follow', async ({ page }) => {
   try {
     await page.goto('/c/atelier/schemas?as=table');
-    await expect(page.getByTestId('schemas-global').locator('.fig')).toHaveText('BACKWARD');
+    await expect(page.getByTestId('schemas-global').locator('b')).toHaveText('BACKWARD');
     await page.getByTestId('schemas-global-action').click();
     await expect(page.getByTestId('action-panel')).toContainText('Niveau de compatibilité global');
-    await expect(page.getByTestId('action-help')).toContainText('ni aux subjects qui ont leur propre niveau');
+    await expect(page.getByTestId('action-help')).toContainText('ni aux sujets qui ont leur propre niveau');
     // A subject can follow the global level; the registry cannot.
     await expect(page.getByTestId('compat-level-follow')).toHaveCount(0);
     await expect(page.getByTestId('compat-level-BACKWARD')).toContainText('actuel');
@@ -428,7 +434,7 @@ test('the global level is changed from the top of the screen, and the subjects t
     await page.screenshot({ path: 'test-results/schemas/level-global.png' });
     await page.getByTestId('action-confirm').click();
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
-    await expect(page.getByTestId('schemas-global').locator('.fig')).toHaveText('BACKWARD_TRANSITIVE');
+    await expect(page.getByTestId('schemas-global').locator('b')).toHaveText('BACKWARD_TRANSITIVE');
     // The subjects that follow it do; the one that has its own level keeps it.
     await expect(row(page, 'orders-value').getByTestId('schema-row-level')).toHaveText('BACKWARD_TRANSITIVE');
     await expect(row(page, 'audit-log-value').getByTestId('schema-row-level')).toHaveText('FULL');
@@ -436,7 +442,7 @@ test('the global level is changed from the top of the screen, and the subjects t
     await restore(page, { level: 'BACKWARD' });
   }
   await page.goto('/c/atelier/schemas?as=table');
-  await expect(page.getByTestId('schemas-global').locator('.fig')).toHaveText('BACKWARD');
+  await expect(page.getByTestId('schemas-global').locator('b')).toHaveText('BACKWARD');
   await expect(row(page, 'orders-value').getByTestId('schema-row-level')).toHaveText('BACKWARD');
 });
 
@@ -478,9 +484,11 @@ test('a dated view offers no change of level, and says why', async ({ page }) =>
   await expect(page.getByTestId('actions-past')).toBeVisible();
   // The gestures stay in place, closed, and the bubble says why.
   await expect(page.getByTestId('schema-level-action')).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.getByTestId('schemas-global-action')).toHaveAttribute('aria-disabled', 'true');
   // Testing a schema reads the registry as it is: it stays.
   await expect(page.getByTestId('schema-test-open')).toBeVisible();
+  // The global level is changed from the list.
+  await page.goto(`/c/atelier/schemas?at=${Date.now() - 120_000}`);
+  await expect(page.getByTestId('schemas-global-action')).toHaveAttribute('aria-disabled', 'true');
 });
 
 test('a reader sees the schemas, in English too', async ({ browser }) => {
@@ -492,14 +500,13 @@ test('a reader sees the schemas, in English too', async ({ browser }) => {
   await expect(rows(page)).toHaveCount(8);
   await prefs(page).lang('en');
   await expect(page.getByTestId('tab-schemas')).toContainText('Schemas');
-  await expect(page.getByTestId('schemas-now')).toContainText('Read from the registry');
-  await expect(page.getByTestId('schemas-filter')).toHaveAttribute('placeholder', 'Filter the subjects…');
+  await expect(page.getByTestId('state-pill')).toHaveAttribute('title', /Read from the registry on \d/);
+  await expect(page.getByTestId('schemas-filter')).toHaveAttribute('placeholder', 'Filter…');
   await row(page, 'orders-value').getByTestId('schema-open').click();
-  await page.getByTestId('schema-view-version').click();
+  await page.getByTestId('side-panel').getByTestId('schema-open').click();
+  await page.getByTestId('schema-view-text').click();
   await expect(page.getByTestId('schema-version-2')).toContainText('latest');
-  await expect(page.getByTestId('schema-level')).toContainText('like the global level');
-  await page.getByTestId('schema-view-diff').click();
-  await page.getByTestId('schema-compare-1').click();
+  await expect(page.getByTestId('schema-level')).toContainText('level, inherited from the global one');
   await expect(page.getByTestId('schema-diff-title')).toHaveText('Version 1 → version 2');
   await expect(page.getByTestId('schema-diff-summary')).toContainText('removed');
   // Back to French: the language stays in the account.
@@ -514,11 +521,11 @@ test('a subject too long for its column wraps after a - or a ., never inside a w
   await expect(rows(page)).toHaveCount(8);
   // A name 13 characters wide (the unit is the one of the monospaced font of the link): audit-log-value and
   // clickstream-value wrap, each word fits.
-  await page.addStyleTag({ content: 'td.name a { display: inline-block; max-width: 13ch; }' });
+  await page.addStyleTag({ content: '[data-testid="schema-row"] [data-testid="schema-open"] { min-width: 0 } [data-testid="schema-row"] [data-testid="schema-open"] b { max-width: 13ch }' });
   const cut = await page.evaluate(() => {
     const bad: string[] = [];
     let wrapped = 0;
-    for (const a of document.querySelectorAll('[data-testid="schema-open"]')) {
+    for (const a of document.querySelectorAll('[data-testid="schema-open"] b')) {
       const chars: { c: string; top: number }[] = [];
       const walk = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
       for (let n = walk.nextNode(); n; n = walk.nextNode()) {

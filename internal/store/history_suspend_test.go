@@ -24,6 +24,7 @@ const (
 // historyMethods classifies each exported method of *History. A method that is not here fails
 // TestEveryHistoryMethodIsClassified: a write added later cannot forget the lock of the suspension.
 var historyMethods = map[string]methodKind{
+	"BrokerConfigs":          kindRead,
 	"Captures":               kindRead,
 	"OpenIssue":              kindWrite,
 	"CloseIssue":             kindWrite,
@@ -31,6 +32,7 @@ var historyMethods = map[string]methodKind{
 	"CarryIssues":            kindWrite,
 	"MarkIssueRun":           kindWrite,
 	"OpenIssues":             kindRead,
+	"RunStartedIn":           kindRead,
 	"IssueLevels":            kindRead,
 	"Close":                  kindLifecycle,
 	"Compact":                kindWrite,
@@ -48,9 +50,14 @@ var historyMethods = map[string]methodKind{
 	"Dir":                    kindRead,
 	"EachSeriesBlock":        kindRead,
 	"EachSeriesBlockUnder":   kindRead,
+	"CountEventObjects":      kindRead,
+	"EventCells":             kindRead,
+	"FollowedRestart":        kindRead,
 	"EventGroups":            kindRead,
 	"FirstCapture":           kindRead,
 	"FirstCaptureRead":       kindRead,
+	"FirstCaptureQuiet":      kindRead,
+	"JournalSince":           kindRead,
 	"GroupMembersOver":       kindRead,
 	"GroupsSeen":             kindRead,
 	"InternalTopicLives":     kindRead,
@@ -66,6 +73,7 @@ var historyMethods = map[string]methodKind{
 	"JournalStart":           kindRead,
 	"KafkaID":                kindRead,
 	"KnownBrokers":           kindRead,
+	"StaleSpans":             kindRead,
 	"LastCapture":            kindRead,
 	"LastGroups":             kindRead,
 	"LastActivity":           kindRead,
@@ -75,6 +83,7 @@ var historyMethods = map[string]methodKind{
 	"Marks":                  kindRead,
 	"MetaResume":             kindRead,
 	"PartitionHistory":       kindRead,
+	"TopicPartitionHistory":  kindRead,
 	"Probe":                  kindWrite,
 	"PruneSeries":            kindWrite,
 	"PutGroupActive":         kindWrite,
@@ -82,6 +91,7 @@ var historyMethods = map[string]methodKind{
 	"PutMarks":               kindWrite,
 	"PutSeries":              kindWrite,
 	"RebalanceCounts":        kindRead,
+	"RebalanceDates":         kindRead,
 	"GroupHolders":           kindRead,
 	"RecordEvent":            kindWrite,
 	"RecordEvents":           kindWrite,
@@ -212,6 +222,10 @@ var readCalls = map[string]func(e *henv) error{
 		_, err := e.h.OpenIssues(e.ctx)
 		return err
 	},
+	"RunStartedIn": func(e *henv) error {
+		_, err := e.h.RunStartedIn(e.ctx, hist0.UnixMilli(), hist0.UnixMilli()+3_600_000)
+		return err
+	},
 	"IssueLevels": func(e *henv) error {
 		_, err := e.h.IssueLevels(e.ctx, hist0.UnixMilli(), hist0.UnixMilli()+3_600_000, 4)
 		return err
@@ -230,6 +244,17 @@ var readCalls = map[string]func(e *henv) error{
 		n := 0
 		err := e.h.EachSeriesBlockUnder(e.ctx, "end", "k", 10, 0, hist0.Unix()+3600, func(SeriesBlock) error { n++; return nil })
 		return wantRows(err, n)
+	},
+	"CountEventObjects": func(e *henv) error {
+		return e.h.CountEventObjects(e.ctx, 0, hist0.UnixMilli()+3_600_000, EventFilter{}, map[[2]string]EventObject{})
+	},
+	"FollowedRestart": func(e *henv) error {
+		_, _, err := e.h.FollowedRestart(e.ctx, 1)
+		return err
+	},
+	"EventCells": func(e *henv) error {
+		_, err := e.h.EventCells(e.ctx, 0, hist0.UnixMilli()+3_600_000, EventFilter{}, 3_600_000, 0)
+		return err
 	},
 	"EventGroups": func(e *henv) error {
 		g, _, err := e.h.EventGroups(e.ctx, 0, hist0.UnixMilli()+3_600_000, EventFilter{}, 10)
@@ -255,8 +280,16 @@ var readCalls = map[string]func(e *henv) error{
 		ts, err := e.h.FirstCapture(e.ctx)
 		return wantRows(err, int(ts))
 	},
+	"JournalSince": func(e *henv) error {
+		ts, err := e.h.JournalSince(e.ctx)
+		return wantRows(err, int(ts))
+	},
 	"FirstCaptureRead": func(e *henv) error {
 		ts, err := e.h.FirstCaptureRead(e.ctx)
+		return wantRows(err, int(ts))
+	},
+	"FirstCaptureQuiet": func(e *henv) error {
+		ts, err := e.h.FirstCaptureQuiet(e.ctx)
 		return wantRows(err, int(ts))
 	},
 	"GroupMembersOver": func(e *henv) error {
@@ -277,6 +310,14 @@ var readCalls = map[string]func(e *henv) error{
 		id, err := e.h.KafkaID(e.ctx)
 		return wantRows(err, len(id))
 	},
+	"BrokerConfigs": func(e *henv) error {
+		rows, err := e.h.BrokerConfigs(e.ctx, 0, hist0.UnixMilli()+60_000)
+		return wantRows(err, len(rows))
+	},
+	"StaleSpans": func(e *henv) error {
+		_, err := e.h.StaleSpans(e.ctx, hist0.UnixMilli(), hist0.UnixMilli()+60_000)
+		return err
+	},
 	"KnownBrokers": func(e *henv) error {
 		b, err := e.h.KnownBrokers(e.ctx, hist0.UnixMilli()+60_000)
 		return wantRows(err, len(b))
@@ -287,6 +328,10 @@ var readCalls = map[string]func(e *henv) error{
 	},
 	"RebalanceCounts": func(e *henv) error {
 		_, _, err := e.h.RebalanceCounts(e.ctx, 0, hist0.UnixMilli()+3_600_000)
+		return err
+	},
+	"RebalanceDates": func(e *henv) error {
+		_, _, err := e.h.RebalanceDates(e.ctx, 0, hist0.UnixMilli()+3_600_000)
 		return err
 	},
 	"LastGroups": func(e *henv) error {
@@ -345,6 +390,10 @@ var readCalls = map[string]func(e *henv) error{
 	"PartitionHistory": func(e *henv) error {
 		p, err := e.h.PartitionHistory(e.ctx, "orders", 0, 0, hist0.UnixMilli()+3_600_000)
 		return wantRows(err, len(p))
+	},
+	"TopicPartitionHistory": func(e *henv) error {
+		_, _, err := e.h.TopicPartitionHistory(e.ctx, "orders", 0, hist0.UnixMilli()+3_600_000) // no partition changed in this setup
+		return err
 	},
 	"SearchEvents": func(e *henv) error {
 		ev, _, err := e.h.SearchEvents(e.ctx, 0, hist0.UnixMilli()+3_600_000, EventFilter{}, 10, nil)

@@ -23,6 +23,9 @@ export interface LocalMoment {
 /** The offset of the clock the fields are on at an instant, in ms east of UTC: the one of the browser, or 0 in UTC. */
 export const offsetAt = (ms: number, zone: TimeZoneMode = prefs.zone) => (zone === 'utc' ? 0 : -new Date(ms).getTimezoneOffset() * 60_000);
 
+/** The offset the axes ask for each of their dates: minutes east of UTC at an instant in seconds, so that a change of hour inside a period is followed. */
+export const minutesAt = (s: number) => offsetAt(s * 1000) / 60_000;
+
 /** The clock a label says its dates are on: « heure locale » / « local time », or « UTC ». */
 export const clockWord = () => (prefs.zone === 'utc' ? 'UTC' : t('clock.local'));
 

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { screenPaths } from './frame-helpers';
-import { login, tile } from './helpers';
+import { login } from './helpers';
 
 // The foot of the frame: the time band folded in it (a pill and a micro-frieze) on every cluster screen, nothing outside a cluster.
 test.describe('the foot of the frame', () => {
@@ -31,7 +31,8 @@ test.describe('the foot of the frame', () => {
       test(`${p.path} (${p.id}, ${p.compte}): no foot, no pill, no micro-frieze and no room at the bottom of the document`, async ({ page }) => {
         await login(page, p.compte);
         await page.goto(p.path);
-        await expect(page.getByTestId('screen')).toHaveCount(1);
+        // The assistant to add a cluster is a full page without the frame of the screens.
+        await expect(page.getByTestId(p.id === 'assistant-cluster' ? 'wizard-page' : 'screen')).toHaveCount(1);
         await expect(page.getByTestId('foot')).toHaveCount(0);
         await expect(page.getByTestId('band-pill')).toHaveCount(0);
         await expect(page.getByTestId('band-mini')).toHaveCount(0);
@@ -50,7 +51,8 @@ test.describe('the foot of the frame, named cases', () => {
   });
 
   test('the screens that grey the band say why in the pill row', async ({ page }) => {
-    for (const path of ['/c/atelier/alerts', '/c/atelier/journal']) {
+    // The journal takes a date on its drawing: it greys the band on its table only.
+    for (const path of ['/c/atelier/alerts', '/c/atelier/journal?as=table']) {
       await page.goto(path);
       await expect(page.getByTestId('time-band')).toHaveAttribute('data-off', 'true');
       await expect(page.getByTestId('time-band-off')).toBeVisible();
@@ -63,8 +65,8 @@ test.describe('the foot of the frame, named cases', () => {
   test('/c/large at 1280 x 850: the 36th tile ends above the foot', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 850 });
     await page.goto('/c/large');
-    await expect(page.locator('[data-testid^="map-broker-"]')).toHaveCount(36);
-    const bottom = await tile(page, 36).evaluate((e) => e.getBoundingClientRect().bottom);
+    await expect(page.locator('[data-testid^="board-broker-"]')).toHaveCount(36);
+    const bottom = await page.getByTestId('board-broker-36').evaluate((e) => e.getBoundingClientRect().bottom);
     const top = await page.getByTestId('foot').evaluate((e) => e.getBoundingClientRect().top);
     expect(bottom, `tile ${bottom}, foot ${top}`).toBeLessThanOrEqual(top);
   });

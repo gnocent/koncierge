@@ -1,16 +1,19 @@
 package clusters
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"koncierge/internal/source"
 )
 
 // shareFake adds one share group to the simulator, with the lag, the members and the cause the test
-// chooses; its topic, audit-log, is one that nothing else reads.
+// chooses; its topic, audit-log unless the test names another, is one that nothing else reads.
 type shareFake struct {
 	source.Source
 	state   string
@@ -19,6 +22,7 @@ type shareFake struct {
 	cause   string          // the whole group is unreadable
 	partial string          // one partition (the last) is unreadable
 	extra   []source.Group  // groups of the other types, with no position of their own
+	topic   string          // audit-log, which is compacted, unless set
 }
 
 func (s *shareFake) Topology(ctx context.Context) (*source.Topology, error) {
@@ -28,13 +32,15 @@ func (s *shareFake) Topology(ctx context.Context) (*source.Topology, error) {
 	}
 	g := source.Group{Name: "share-g", State: s.state, Type: "share", ProtocolType: "share"}
 	for i := 0; i < s.members; i++ {
-		g.Members = append(g.Members, source.Member{ID: "m", ClientID: "c", Assigned: map[string][]int32{"audit-log": {0, 1, 2, 3}}})
+		g.Members = append(g.Members, source.Member{ID: "m", ClientID: "c", Assigned: map[string][]int32{s.name(): {0, 1, 2, 3}}})
 	}
 	topo.Groups = append(topo.Groups, g)
 	topo.Groups = append(topo.Groups, s.extra...)
 	slices.SortFunc(topo.Groups, func(a, b source.Group) int { return strings.Compare(a.Name, b.Name) })
 	return topo, nil
 }
+
+func (s *shareFake) name() string { return cmp.Or(s.topic, "audit-log") }
 
 func (s *shareFake) Offsets(ctx context.Context, topics, groups []string) (*source.OffsetsSample, error) {
 	out, err := s.Source.Offsets(ctx, topics, groups)
@@ -43,13 +49,13 @@ func (s *shareFake) Offsets(ctx context.Context, topics, groups []string) (*sour
 	}
 	sl := source.ShareLag{Unreadable: s.cause}
 	if s.cause == "" {
-		sl.Topics = map[string]map[int32]source.SharePartition{"audit-log": {}}
+		sl.Topics = map[string]map[int32]source.SharePartition{s.name(): {}}
 		for p, lag := range s.lags {
 			sp := source.SharePartition{Start: 0, Lag: lag}
 			if s.partial != "" && p == 3 {
 				sp = source.SharePartition{Start: -1, Lag: -1, Unreadable: s.partial}
 			}
-			sl.Topics["audit-log"][p] = sp
+			sl.Topics[s.name()][p] = sp
 		}
 	}
 	out.Share = map[string]source.ShareLag{"share-g": sl}
@@ -62,7 +68,10 @@ type shareRow struct {
 	LagMax        *int64   `json:"lag_max"`
 	LagUnreadable string   `json:"lag_unreadable"`
 	Topics        []string `json:"topics"`
-	Verdict       *struct {
+	Behind        *struct {
+		Age int64 `json:"age"`
+	} `json:"behind"`
+	Verdict *struct {
 		Name   string `json:"name"`
 		Proofs []struct {
 			Code   string         `json:"code"`
@@ -93,11 +102,14 @@ type sharePage struct {
 		End         *int64 `json:"end"`
 		Lag         *int64 `json:"lag"`
 		Members     *int   `json:"members"`
+		Behind      *int64 `json:"behind"`
+		Left        *int64 `json:"retention_left_ms"`
 	} `json:"positions"`
 	Topics []struct {
 		Topic         string `json:"topic"`
 		Lag           int64  `json:"lag"`
 		LagUnreadable bool   `json:"lag_unreadable"`
+		Behind        *int64 `json:"behind"`
 	} `json:"topics"`
 	Readings []struct {
 		Topic      string `json:"topic"`
@@ -150,7 +162,7 @@ func (r *rig) issueItems(kind string) []string {
 
 // Essay A1, first false display: a share group that is Stable with 1 410 messages not acknowledged
 // was said to lag by 0 and to be healthy for "no position". Its lag is the one of the broker, on the
-// list and on its page, and its verdict says what waits.
+// list and on its page, and its verdict says what waits and for how long.
 func TestAStableShareGroupShowsItsLag(t *testing.T) {
 	r := newRig(t)
 	row, page := r.shareGroup(&shareFake{state: "Stable", members: 1, lags: map[int32]int64{0: 1000, 1: 410, 2: 0, 3: 0}})
@@ -160,8 +172,8 @@ func TestAStableShareGroupShowsItsLag(t *testing.T) {
 	if page.Summary.Lag == nil || *page.Summary.Lag != 1410 {
 		t.Errorf("the page says lag %v", page.Summary.Lag)
 	}
-	if v := page.Summary.Verdict; v == nil || v.Name != "healthy" || page.Summary.proof("no_position") || !page.Summary.proof("catching_up") {
-		t.Errorf("verdict %+v: members read, the lag does not grow", v)
+	if v := page.Summary.Verdict; v == nil || v.Name != "slow" || page.Summary.proof("no_position") || !page.Summary.proof("oldest_unread") {
+		t.Errorf("verdict %+v: members read, a message has waited a minute", v)
 	}
 	if len(page.Positions) != 4 {
 		t.Fatalf("positions: %+v", page.Positions)
@@ -197,6 +209,22 @@ func TestAnEmptyShareGroupWithLagIsStopped(t *testing.T) {
 	}
 	if slices.Contains(r.issueItems("no_reader"), "audit-log") {
 		t.Error("its topic has a reader: the share group, stopped")
+	}
+}
+
+// A partition of a share group that waits says how old the oldest message not acknowledged is, and
+// the time its retention leaves; one with nothing waiting is at 0.
+func TestThePartitionsOfAShareGroupAreDated(t *testing.T) {
+	r := newRig(t)
+	_, page := r.shareGroup(&shareFake{state: "Stable", members: 1, lags: map[int32]int64{0: 1000, 1: 0, 2: 0, 3: 0}, topic: "orders"})
+	if len(page.Positions) < 4 {
+		t.Fatalf("positions: %+v", page.Positions)
+	}
+	if p := page.Positions[0]; p.Behind == nil || *p.Behind <= 0 || p.Left == nil {
+		t.Errorf("a partition that waits: behind %v, left %v", p.Behind, p.Left)
+	}
+	if p := page.Positions[1]; p.Behind == nil || *p.Behind != 0 || p.Left != nil {
+		t.Errorf("a partition up to date: behind %v, left %v", p.Behind, p.Left)
 	}
 }
 
@@ -251,5 +279,26 @@ func TestAnUnreadableShareLagIsNotZero(t *testing.T) {
 				t.Error("a lag unknown is no lag that waits")
 			}
 		})
+	}
+}
+
+// A view at a date keeps the lag of a share group by topic, and the age of the oldest message of
+// each and of the group; a group up to date is at 0.
+func TestAShareGroupAtADateSaysItsAge(t *testing.T) {
+	for _, waiting := range []int64{1000, 0} {
+		r := newRig(t)
+		r.shareGroup(&shareFake{state: "Stable", members: 1, lags: map[int32]int64{0: waiting}, topic: "orders"})
+		r.run(40)
+		at := r.clk.Now().Add(-time.Minute).UnixMilli()
+		var page sharePage
+		if status := r.get(fmt.Sprintf("/api/v1/clusters/demo/groups/share-g?at=%d", at), &page); status != 200 {
+			t.Fatalf("status %d", status)
+		}
+		if len(page.Positions) != 0 || len(page.Topics) != 1 || page.Topics[0].Behind == nil || page.Summary.Behind == nil {
+			t.Fatalf("lag %d: %+v", waiting, page)
+		}
+		if a := *page.Topics[0].Behind; (a > 0) != (waiting > 0) || page.Summary.Behind.Age != a {
+			t.Errorf("lag %d: topic %d, summary %d", waiting, a, page.Summary.Behind.Age)
+		}
 	}
 }

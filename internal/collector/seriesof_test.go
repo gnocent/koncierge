@@ -3,6 +3,7 @@ package collector
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"koncierge/internal/series"
 	"koncierge/internal/store"
@@ -96,6 +97,81 @@ func TestFoldSeriesLaysTheBlockInMemoryOverTheStoredOne(t *testing.T) {
 	for j, want := range map[int]int64{5: 5, 19: 19, 25: 125, 40: 140} {
 		if v, ok := (series.Block{Start: got[0].Start, Step: got[0].Step, Vals: got[0].Vals}).At(hour + int64(j)*60); !ok || v != want {
 			t.Errorf("slot %d: %v %v, want %d", j, v, ok, want)
+		}
+	}
+}
+
+// A slice cut by restarts, one stored block per run of the server and the last still in memory, is emitted once: a reader that sums what it
+// is given (the curves of a flow) would count a measure once for each block of the day.
+func TestFoldSeriesGivesASliceCutByRestartsOnce(t *testing.T) {
+	r := newRig(t)
+	day := series.DayStart(start.Unix())
+	// Each run of the server writes under a segment of its own, the date it opened.
+	restart := func() {
+		if err := r.hist.Close(); err != nil {
+			t.Fatal(err)
+		}
+		r.clk.Advance(time.Minute)
+		r.open()
+	}
+	run := func(from, to int) store.SeriesBlock {
+		v := make([]int64, to)
+		for i := range v {
+			v[i] = series.Missing
+		}
+		for i := from; i < to; i++ {
+			v[i] = int64(i)
+		}
+		return store.SeriesBlock{Key: "t", Start: day, Step: StepAgg, Data: series.Encode(day, StepAgg, v)}
+	}
+	// Two runs before this one, each a segment of its own of the same day; a day before, closed by a single one.
+	if err := r.hist.PutSeries(r.ctx, KindTopicEnd, []store.SeriesBlock{
+		{Key: "t", Start: day - 86400, Step: StepAgg, Data: series.Encode(day-86400, StepAgg, []int64{7, 8, 9})}, run(0, 10)}); err != nil {
+		t.Fatal(err)
+	}
+	restart()
+	if err := r.hist.PutSeries(r.ctx, KindTopicEnd, []store.SeriesBlock{run(12, 20)}); err != nil {
+		t.Fatal(err)
+	}
+	restart()
+	r.coll.bufMu.Lock()
+	for j := 22; j < 30; j++ {
+		r.coll.aggTopicEnd.Add("t", day+int64(j)*int64(StepAgg), int64(j))
+	}
+	r.coll.bufMu.Unlock()
+	want, err := r.coll.SeriesOf(r.ctx, KindTopicEnd, []string{"t"}, StepAgg, day, day+86400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int64]int{}
+	var last int64
+	err = r.coll.FoldSeries(r.ctx, KindTopicEnd, []string{"t"}, StepAgg, day-86400, day+86400, func(_ string, b series.Block) {
+		if b.Start <= last {
+			t.Errorf("the slice of %d comes after that of %d", b.Start, last)
+		}
+		last = b.Start
+		for i, v := range b.Vals {
+			if v == series.Missing {
+				continue
+			}
+			at := b.Start + int64(i)*int64(b.Step)
+			seen[at]++
+			if b.Start == day {
+				if w, ok := want["t"].At(at); !ok || w != v {
+					t.Errorf("slot %d: %d, SeriesOf %d %v", i, v, w, ok)
+				}
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 3+10+8+8 {
+		t.Errorf("%d slots, want 29", len(seen))
+	}
+	for at, n := range seen {
+		if n != 1 {
+			t.Errorf("the measure of %d is given %d times", at, n)
 		}
 	}
 }

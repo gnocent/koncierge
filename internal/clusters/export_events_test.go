@@ -603,3 +603,12 @@ func TestAHeldLinkedAlertIsExportedOnceAtItsOpening(t *testing.T) {
 		t.Errorf("released: held %v, %d starts on the channel", h, told.Load())
 	}
 }
+
+// The address of a login stays in the journal of audit: the feed of events does not carry it.
+func TestTheExportLeavesOutTheAddressOfALogin(t *testing.T) {
+	f := &EventFeed{reg: &Registry{}}
+	e := f.auditEvent(store.AuditEntry{Actor: "alice", Action: "login", Details: []byte(`{"ip":"10.0.0.1"}`)})
+	if _, ok := e.Fields["ip"]; ok || e.Fields["actor"] != "alice" {
+		t.Errorf("%v", e.Fields)
+	}
+}

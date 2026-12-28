@@ -170,22 +170,38 @@ type Runner struct {
 	// wake ends the wait of the brake: a command or a new job sends on it, under mu, and the step
 	// that sets the wait empties it, so that a command made after that step is never lost.
 	wake chan struct{}
+	// recent are the lots of the last rateWindow of the job of recentJob, for its speed. Its own lock: mu is held for
+	// as long as a lot lasts.
+	rateMu    sync.Mutex
+	recent    []acked
+	recentJob int64
+	// window is how far back the lots of that job are kept, and owes the wait that its last one asked of the next.
+	window, owes time.Duration
 	// unsaved is what Kafka acknowledged and the base refused to take: nothing more is produced until it is written.
 	// Under mu.
 	unsaved *progress
-	// haltJob and haltReason are a pause that the base refused to take, which holds in memory meanwhile. Under their
-	// own lock: the screens read them during a lot, and mu is held for as long as a lot lasts.
-	haltMu     sync.Mutex
+	// haltJob and haltReason are a pause that the base refused to take, which holds in memory meanwhile. Under rateMu:
+	// the screens read it during a lot.
 	haltJob    int64
 	haltReason string
 }
 
 // progress is the arguments of a saveProgress that did not go through.
 type progress struct {
+	rate              int
 	job               int64
 	partition         int32
 	next, done, bytes int64
 }
+
+// acked is what Kafka acknowledged of one lot, and when.
+type acked struct {
+	at time.Time
+	n  int64
+}
+
+// rateWindow is how far back the speed of a job is measured, at least: a rate that spaces the lots widens it.
+const rateWindow = time.Minute
 
 // New builds the runner of a cluster.
 func New(cluster string, src source.Source, st *store.Store, filter Filter, clk clock.Clock, log *slog.Logger) *Runner {
@@ -373,15 +389,15 @@ func (r *Runner) pause(ctx context.Context, job *store.ReplayJob, reason string)
 }
 
 func (r *Runner) halt(job int64, reason string) {
-	r.haltMu.Lock()
-	defer r.haltMu.Unlock()
+	r.rateMu.Lock()
+	defer r.rateMu.Unlock()
 	r.haltJob, r.haltReason = job, reason
 }
 
 // Show gives the job the state it has in memory when the base could not take it: paused, and why.
 func (r *Runner) Show(job *store.ReplayJob) {
-	r.haltMu.Lock()
-	defer r.haltMu.Unlock()
+	r.rateMu.Lock()
+	defer r.rateMu.Unlock()
 	if r.haltJob == job.ID && job.Active() {
 		job.State, job.Reason = store.ReplayPaused, r.haltReason
 	}
@@ -390,13 +406,13 @@ func (r *Runner) Show(job *store.ReplayJob) {
 // writeKept writes what the base refused before: the position first, then the pause it led to (r.mu is held).
 func (r *Runner) writeKept(ctx context.Context) error {
 	if u := r.unsaved; u != nil {
-		if err := r.saveProgress(ctx, u.job, u.partition, u.next, u.done, u.bytes); err != nil {
+		if err := r.saveProgress(ctx, u.rate, u.job, u.partition, u.next, u.done, u.bytes); err != nil {
 			return err
 		}
 	}
-	r.haltMu.Lock()
+	r.rateMu.Lock()
 	id, reason := r.haltJob, r.haltReason
-	r.haltMu.Unlock()
+	r.rateMu.Unlock()
 	if id == 0 {
 		return nil
 	}
@@ -682,7 +698,7 @@ func (r *Runner) lot(ctx context.Context, job *store.ReplayJob, it *store.Replay
 			var part *kafkaclient.PartialWrite
 			if errors.As(err, &part) && part.Acked > 0 {
 				done := min(part.Acked, len(recs))
-				if perr := r.saveProgress(ctx, job.ID, it.Partition, offs[done-1]+1, int64(done), sumOf(sizes[:done])); perr != nil {
+				if perr := r.saveProgress(ctx, job.Spec.Rate, job.ID, it.Partition, offs[done-1]+1, int64(done), sumOf(sizes[:done])); perr != nil {
 					err = errors.Join(err, perr)
 				}
 			}
@@ -692,7 +708,7 @@ func (r *Runner) lot(ctx context.Context, job *store.ReplayJob, it *store.Replay
 			return fmt.Errorf("produce to %s: %w", job.Target, err)
 		}
 	}
-	if err := r.saveProgress(ctx, job.ID, it.Partition, next, int64(len(recs)), bytes); err != nil {
+	if err := r.saveProgress(ctx, job.Spec.Rate, job.ID, it.Partition, next, int64(len(recs)), bytes); err != nil {
 		return err
 	}
 	r.made = len(recs)
@@ -704,15 +720,63 @@ func (r *Runner) lot(ctx context.Context, job *store.ReplayJob, it *store.Replay
 
 // saveProgress writes what Kafka acknowledged under a context that a stop does not cancel: a lot
 // that is produced but not written down would be produced again at the restart.
-func (r *Runner) saveProgress(ctx context.Context, job int64, partition int32, next, done, bytes int64) error {
+func (r *Runner) saveProgress(ctx context.Context, rate int, job int64, partition int32, next, done, bytes int64) error {
 	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := r.st.SetReplayProgress(c, job, partition, next, done, bytes); err != nil {
-		r.unsaved = &progress{job, partition, next, done, bytes}
+		r.unsaved = &progress{rate, job, partition, next, done, bytes}
 		return fmt.Errorf("write the position of the replay: %w", err)
 	}
 	r.unsaved = nil
+	r.rateMu.Lock()
+	defer r.rateMu.Unlock()
+	if r.recentJob != job {
+		r.recent, r.recentJob = nil, job
+	}
+	now := r.clk.Now()
+	r.window = max(rateWindow, 3*pace(lotSize(rate), rate, 0))
+	r.owes = pace(int(done), rate, 0)
+	r.recent = append(lastLots(r.recent, now, r.window), acked{now, done})
 	return nil
+}
+
+// lastLots drops the lots older than the window.
+func lastLots(lots []acked, now time.Time, window time.Duration) []acked {
+	for len(lots) > 0 && now.Sub(lots[0].at) > window {
+		lots = lots[1:]
+	}
+	return lots
+}
+
+// Rate is the messages per second that the job produced over the lots of its window; false when it cannot be told: fewer
+// than two lots in it (after a start, a resume or a restart), or nothing produced since the first of them.
+func (r *Runner) Rate(job int64) (float64, bool) {
+	r.rateMu.Lock()
+	defer r.rateMu.Unlock()
+	if r.recentJob != job {
+		return 0, false
+	}
+	now := r.clk.Now()
+	r.recent = lastLots(r.recent, now, r.window)
+	if len(r.recent) < 2 {
+		return 0, false
+	}
+	// The first lot only starts the clock: its messages were produced before it.
+	var n int64
+	for _, l := range r.recent[1:] {
+		n += l.n
+	}
+	// Under a brake, while the next lot is not late, the speed is that from the first lot to the last: the wait that
+	// runs is not a slowdown.
+	end := now
+	if last := r.recent[len(r.recent)-1].at; r.owes > 0 && now.Sub(last) <= r.owes+Every {
+		end = last
+	}
+	d := end.Sub(r.recent[0].at).Seconds()
+	if d <= 0 {
+		return 0, false
+	}
+	return float64(n) / d, n > 0
 }
 
 func sumOf(n []int64) (total int64) {
@@ -752,6 +816,10 @@ func (r *Runner) Resume(ctx context.Context, actor string, id int64) error {
 			return nil, ErrState
 		}
 		r.fails, r.behindSince = 0, time.Time{}
+		// The pause is not part of the speed.
+		r.rateMu.Lock()
+		r.recent = nil
+		r.rateMu.Unlock()
 		return nil, r.st.SetReplayState(ctx, j.ID, store.ReplayRunning, "")
 	})
 }

@@ -7,10 +7,6 @@ import (
 	"koncierge/internal/source"
 )
 
-// sameDiskShare is how far apart the free space of two directories may be, as a share of their total, to be taken for one disk:
-// two disks of the same model have the same total and nearly never the same free space.
-const sameDiskShare = 0.001
-
 // DirContent is what one log directory of a broker holds, as the last reading of the sizes says it (live only: the history keeps
 // no directory of a replica).
 type DirContent struct {
@@ -25,22 +21,6 @@ type DirContent struct {
 	Usable  int64 `json:"usable"`
 	// SameDisk is true when another directory of the broker is, by its figures, on the same disk (SameDisk).
 	SameDisk bool `json:"same_disk,omitempty"`
-}
-
-// SameDisk says whether two directories of a broker are on one disk: the same total and a free space equal to 0.1 % of the total
-// near (the total alone would take two disks of one model for one). A directory whose figures are not read is on no disk.
-func SameDisk(a, b source.LogDir) bool {
-	if a.Total <= 0 || b.Total <= 0 || a.Usable < 0 || b.Usable < 0 || a.Offline || b.Offline || a.Err != "" || b.Err != "" {
-		return false
-	}
-	if a.Total != b.Total {
-		return false
-	}
-	diff := a.Usable - b.Usable
-	if diff < 0 {
-		diff = -diff
-	}
-	return float64(diff) <= sameDiskShare*float64(a.Total)
 }
 
 // LogDirContent lists the log directories of the broker with what each holds, sorted by directory. With a single directory every
@@ -94,7 +74,7 @@ func LogDirContent(t *source.Topology, id int32) []DirContent {
 		}
 		for i := range out {
 			for j := range out {
-				if i != j && SameDisk(dirs[out[i].Dir], dirs[out[j].Dir]) {
+				if i != j && t.SameDisk(dirs[out[i].Dir], dirs[out[j].Dir]) {
 					out[i].SameDisk = true
 				}
 			}

@@ -132,12 +132,13 @@ test("the hover reads a cell and the click leads to the page of its topic", asyn
   const cell = cells(page).first();
   const row = cell.getByTestId("deviation-row").first();
   await expect(row).toBeVisible({ timeout: 60_000 });
-  // A non-empty cell of the first row (the hit area of the row catches the pointer; the cell is only the target position).
+  // A measured cell of the first row, whether its usual range is known or not: replayed on a busy machine, the ten days have holes and
+  // no range is known (the hit area of the row catches the pointer; the cell is only the target position).
   const target = row
-    .locator('[data-testid="deviation-cell"]:not([data-s="none"])')
+    .locator('[data-testid="deviation-cell"]:not([data-kind="unmeasured"])')
     .first();
   await expect(target).toHaveCount(1);
-  await expect(cell.getByTestId("deviation-tip")).toHaveCount(0);
+  await expect(page.getByTestId("readout")).toBeHidden();
   const box = (await target.boundingBox())!;
   await row
     .locator("rect.hit")
@@ -150,7 +151,7 @@ test("the hover reads a cell and the click leads to the page of its topic", asyn
         y: box.height / 2,
       },
     });
-  await expect(cell.getByTestId("deviation-tip")).toBeVisible();
+  await expect(page.getByTestId("readout")).toBeVisible();
   const link = cell.getByTestId("deviation-link").first();
   const href = (await link.getAttribute("href")) as string;
   expect(href).toMatch(new RegExp(`^/c/${cluster}/t/.+`));

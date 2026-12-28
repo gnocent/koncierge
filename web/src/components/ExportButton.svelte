@@ -1,7 +1,7 @@
 <script lang="ts">
   // The one button of every export, at the same place on every screen. It offers the formats of
   // the view as blocks, a click on "Export" makes one file. A view with a single format has no
-  // choice to make: the button says it and makes the file at once.
+  // choice to make: the button makes the file at once, and its bubble says the format.
   //
   // A list is read page by page, which takes a while: the progress says which page, and no file
   // is written before the last one is in. A page that fails stops the reading, says which, and
@@ -13,8 +13,9 @@
   import { onDestroy, untrack } from 'svelte';
   import { ApiError, MASKING_UNAVAILABLE } from '../lib/api';
   import { exportName, ListChanged, save, type Format, type Job, type Progress } from '../lib/export';
-  import { dateTime, num } from '../lib/format';
+  import { dateTime, num, written } from '../lib/format';
   import { t, tn } from '../lib/i18n';
+  import { popOut } from '../lib/popOut';
   import Blocks, { type Choice } from './Blocks.svelte';
 
   let {
@@ -30,7 +31,7 @@
     rows,
     scope,
     off,
-    compact = false,
+    compact = false, name,
   }: {
     cluster: string;
     /** What is exported, in the name of the file: topics, groups, acls... */
@@ -56,6 +57,8 @@
     off?: string;
     /** Only the icon, for a bar with no room left: the name goes to the tooltip and the label. */
     compact?: boolean;
+    /** The name of the button, where « Exporter » is already said beside it. */
+    name?: string;
   } = $props();
 
   type State = 'idle' | 'choose' | 'running' | 'failed' | 'done';
@@ -94,10 +97,33 @@
     clearTimeout(slowTimer);
   });
 
-  // Where the box would leave the window on the left, it hangs from the left of its button instead (it never goes back).
+  // Where the box would leave the window on the left, it hangs from the left of its button instead; at the bottom, it opens upward
+  // (neither goes back). Where that is not enough (a column that scrolls cuts it), it is fixed to the window from its button, in the top
+  // layer: the column has a blurred background, which would hold a plain `position: fixed` inside it.
   let leftward = $state(false);
+  let upward = $state(false);
+  const EDGE = 8;
+  function cut(node: HTMLElement): boolean {
+    const r = node.getBoundingClientRect();
+    if (r.left < 0 || r.right > document.documentElement.clientWidth) return true;
+    for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (getComputedStyle(el).overflow === 'visible') continue;
+      const c = el.getBoundingClientRect();
+      if (r.left < c.left || r.right > c.right || r.top < c.top || r.bottom > c.bottom) return true;
+    }
+    return false;
+  }
   function fit(node: HTMLElement) {
-    if (node.getBoundingClientRect().left < 8) leftward = true;
+    const xp = node.parentElement!;
+    const b = xp.getBoundingClientRect();
+    if (node.getBoundingClientRect().left < EDGE) {
+      leftward = true;
+      node.classList.add('left');
+    }
+    if (node.getBoundingClientRect().bottom > window.innerHeight && b.top > window.innerHeight - b.bottom) upward = true;
+    node.classList.toggle('up', upward);
+    if (!cut(node)) return;
+    return popOut(node, xp, { leftward, upward });
   }
 
   function open() {
@@ -168,23 +194,23 @@
   const rowsWords = (n: number) => tn('export.lines', n);
   const pct = $derived(progress?.total ? Math.min(100, Math.round((progress.rows / progress.total) * 100)) : progress?.pages ? Math.round(((progress.page - 1) / progress.pages) * 100) : 0);
   const where = $derived(progress ? (progress.pages ? t('export.pageOf', { page: progress.page, pages: progress.pages }) : t('export.page', { page: progress.page })) : '');
-  const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-  const label = $derived(single ? t('export.buttonAs', { format: formats[0].id.toUpperCase() }) : t('export.button'));
+  const secs = (ms: number) => `${written(ms / 1000, 1, 1)} s`;
+  const label = $derived(single ? t('export.buttonAs', { format: formats[0].id.toUpperCase() }) : (name ?? t('export.button')));
 </script>
 
 <div class="xp">
-  <button type="button" class="act xbtn" class:compact aria-label={label} aria-expanded={phase !== 'idle' && phase !== 'done'} disabled={!!off} title={off ?? (compact ? label : undefined)} onclick={open} data-testid="export-button">
+  <button type="button" class="act xbtn" class:compact aria-label={label} aria-expanded={phase !== 'idle' && phase !== 'done'} disabled={!!off} title={off ?? (compact || single ? label : undefined)} onclick={open} data-testid="export-button">
     <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"
       ><path d="M2 10v3.2h12V10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /><path d="M8 1.5v6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path
         d="M4.6 6.8L8 10.4l3.4-3.6z"
         fill="currentColor"
       /></svg
     >
-    {#if !compact}{label}{/if}
+    {#if !compact}{name ?? t('export.button')}{/if}
   </button>
 
   {#if phase === 'choose'}
-    <div class="pop" class:left={leftward} use:fit role="dialog" aria-label={title} data-testid="export-pop">
+    <div class="pop" class:left={leftward} class:up={upward} use:fit role="dialog" aria-label={title} data-testid="export-pop">
       <h4>{title}</h4>
       <Blocks label={t('export.format')} {choices} value={format} onchange={(v) => (format = v)} name="export-format" />
       <dl>
@@ -208,7 +234,7 @@
       </div>
     </div>
   {:else if phase === 'running' && once}
-    <div class="pop" class:left={leftward} use:fit role="status" data-testid="export-running">
+    <div class="pop" class:left={leftward} class:up={upward} use:fit role="status" data-testid="export-running">
       <h4>{t('export.running')}</h4>
       <div class="row">
         <button type="button" onclick={abandon} data-testid="export-cancel">{t('export.cancel')}</button>
@@ -216,7 +242,7 @@
       </div>
     </div>
   {:else if phase === 'running' && reading && slow}
-    <div class="pop" class:left={leftward} use:fit role="status" data-testid="export-running">
+    <div class="pop" class:left={leftward} class:up={upward} use:fit role="status" data-testid="export-running">
       <h4>{t('export.reading')}</h4>
       <div class="bar"><i style:width={`${pct}%`}></i></div>
       {#if progress}
@@ -228,7 +254,7 @@
       </div>
     </div>
   {:else if phase === 'failed' && once}
-    <div class="pop bad" class:left={leftward} use:fit role="alert" data-testid="export-failed">
+    <div class="pop bad" class:left={leftward} class:up={upward} use:fit role="alert" data-testid="export-failed">
       <h4>{t('export.failed')}</h4>
       <p class="mono small err" data-testid="export-error">{failure}</p>
       <p><b>{t('export.noFile')}</b></p>
@@ -238,7 +264,7 @@
       </div>
     </div>
   {:else if phase === 'failed'}
-    <div class="pop bad" class:left={leftward} use:fit role="alert" data-testid="export-failed">
+    <div class="pop bad" class:left={leftward} class:up={upward} use:fit role="alert" data-testid="export-failed">
       <h4>{t('export.interrupted')}</h4>
       <div class="bar bad"><i style:width={`${pct}%`}></i></div>
       <p class="mono small err" data-testid="export-error">{changed ? '' : `${where.toLowerCase()} : `}{failure}</p>
@@ -252,7 +278,7 @@
       </div>
     </div>
   {:else if phase === 'done' && made}
-    <div class="pop done" class:left={leftward} use:fit role="status" data-testid="export-done">
+    <div class="pop done" class:left={leftward} class:up={upward} use:fit role="status" data-testid="export-done">
       {#if made.cut}
         <span data-testid="export-cut"><b>{made.said?.[0]}</b>, {t(`export.cut.${made.cut.stopped}`, { offset: num(made.cut.next) })}</span>
         <span class="small muted cutline"><span class="mono" data-testid="export-name">{made.name}</span> {t('export.cut.saved')}{made.said && made.said.length > 1 ? ` ${made.said.slice(1).join(' · ')}` : ''}</span>
@@ -293,6 +319,16 @@
     background: var(--panel);
     box-shadow: var(--shadow);
     font-size: 0.84rem;
+  }
+  .pop.up {
+    top: auto;
+    bottom: calc(100% + 0.35rem);
+  }
+  .pop:global(.out) {
+    position: fixed;
+    margin: 0;
+    overflow-y: auto;
+    color: var(--text);
   }
   .pop.bad {
     border-color: var(--bad);

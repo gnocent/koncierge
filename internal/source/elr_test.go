@@ -90,6 +90,16 @@ func TestTheTopologyCarriesTheELROfTheDegradedTopics(t *testing.T) {
 	if tp == nil || tp.MinISR != 4 || len(tp.Partitions) != 5 {
 		t.Fatalf("orders: %+v", tp)
 	}
+	// The minimum is bounded to the three copies, which the cluster holds in sync: nothing is degraded, nothing is asked.
+	if asked.Load() != 0 {
+		t.Fatalf("%d requests for a topic that holds its minimum, want none", asked.Load())
+	}
+	// A broker stops: every partition has one copy less in sync than the three that its minimum needs.
+	for i := range tp.Partitions {
+		p := &tp.Partitions[i]
+		p.ISR = p.ISR[:len(p.ISR)-1]
+	}
+	k.readELR(ctx, topo)
 	for i, p := range tp.Partitions {
 		w := mockup[i]
 		if !slices.Equal(p.ELR, w.ELR) || !slices.Equal(p.LastKnownELR, w.LastKnownELR) || p.ELR == nil || p.LastKnownELR == nil {
@@ -213,7 +223,7 @@ func TestWhatIsDegraded(t *testing.T) {
 		"min ISR unknown":    {Topic{Partitions: []Partition{{Leader: 1, ISR: []int32{1}}}}, false},
 		"empty ISR, unknown": {Topic{Partitions: []Partition{{Leader: 1}}}, true},
 	} {
-		if got := degraded(&c.tp); got != c.want {
+		if got := degraded(&c.tp, false); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}

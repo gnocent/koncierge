@@ -27,6 +27,8 @@ type notifiedOut struct {
 // eventGroupOut is a line of the summed-up journal, with the rules that notified for its events.
 type eventGroupOut struct {
 	store.EventGroup
+	Level    string        `json:"level"`
+	Expected int           `json:"expected,omitempty"`
 	Notified []notifiedOut `json:"notified,omitempty"`
 }
 

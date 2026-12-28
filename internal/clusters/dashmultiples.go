@@ -72,7 +72,7 @@ func (h *handlers) multiplesData(ctx context.Context, c *Cluster, b dashboard.Bl
 				if len(keysOf[n]) == 0 {
 					continue
 				}
-				got, err := h.blockSeriesScaled(ctx, c, kind, keysOf[n], objectReduce(m), from, now, false, m.Scale)
+				got, err := h.blockSeriesFine(ctx, c, kind, keysOf[n], objectReduce(m), from, now, m.Scale, nil)
 				if err != nil {
 					return out, err
 				}
@@ -83,7 +83,7 @@ func (h *handlers) multiplesData(ctx context.Context, c *Cluster, b dashboard.Bl
 			for i, n := range names {
 				keys[i] = keysOf[n][0]
 			}
-			got, err := h.blockSeriesScaled(ctx, c, kind, keys, "each", from, now, false, m.Scale)
+			got, err := h.blockSeriesFine(ctx, c, kind, keys, "each", from, now, m.Scale, nil)
 			if err != nil {
 				return out, err
 			}

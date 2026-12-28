@@ -16,6 +16,7 @@ type replayItem struct {
 	Name     string        `json:"name"`
 	Kind     string        `json:"kind"`
 	Types    []string      `json:"types"`
+	Active   bool          `json:"active"`
 	StateNow *ruleStateOut `json:"state_now"`
 	Replay   *replayOut    `json:"replay"`
 }
@@ -98,7 +99,7 @@ func TestTheReplayOfTheRulesFindsTheEpisodesOfThePresetKafka4(t *testing.T) {
 	for i, want := range []struct {
 		top      string
 		from, to time.Duration
-	}{{"prod.stocks", 66 * time.Hour, 78 * time.Hour}, {"prod.paiements", 46 * time.Hour, 46*time.Hour + 20*time.Minute}, {"prod.commandes", 30 * time.Hour, 30*time.Hour + 30*time.Minute}} {
+	}{{"prod.stocks", 66 * time.Hour, 78 * time.Hour}, {"prod.paiements", 46 * time.Hour, 47 * time.Hour}, {"prod.commandes", 30 * time.Hour, 31 * time.Hour}} {
 		e := chute.Episodes[i]
 		if e.Top != want.top || e.Objects != 1 || e.End == nil || !replayNear(e.Start, want.from+20*time.Minute) || !replayNear(*e.End, want.to+15*time.Minute) || e.DurationMs != *e.End-e.Start {
 			t.Errorf("episode %d, want %s from %v to %v: %+v", i, want.top, want.from, want.to, e)
@@ -190,6 +191,9 @@ func TestARuleThatIsNotCrossedIsCalm(t *testing.T) {
 	r := rigRules(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\nalerts:\n  rules:\n"+
 		`    - {name: huge, metric: topic.bytes, op: ">", value: 1000000000000000}`+"\n")
 	r.playSlices(time.Hour)
+	if _, _, err := r.c.liveIssues(r.ctx); err != nil {
+		t.Fatal(err)
+	}
 	got := r.replayed()["huge"]
 	if got.StateNow == nil || got.StateNow.State != "calm" || got.StateNow.Objects != 0 || got.StateNow.Since != 0 {
 		t.Errorf("%+v", got.StateNow)

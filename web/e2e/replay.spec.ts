@@ -174,10 +174,12 @@ test('the preview counts the messages that pass the filters, the name of the tar
   await view(page, 'audit-view-table');
   const start = page.locator(`[data-testid="journal-entry"][data-action="action.topic.replay"][data-target="${from}"]`).first();
   await expect(start).toContainText('Rejeu de messages');
-  await expect(start.getByTestId('plan-replay-total')).toContainText('6 messages');
+  await start.getByText('Rejeu de messages').click(); // the line chosen is told in the column, with what the replay meant
+  await expect(page.getByTestId('plan-replay-total')).toContainText('6 messages');
   const end = page.locator('[data-testid="journal-entry"][data-action="replay.done"]').first();
   await expect(end).toContainText('Rejeu terminé');
-  await expect(end).toContainText('6 messages produits');
+  await end.getByText('Rejeu terminé').click();
+  await expect(page.getByRole('complementary')).toContainText('6 messages produits'); // what the job did is told in the column
 });
 
 test('topics with other partitions: the preview warns, the key decides the partition', async ({ page }) => {
@@ -248,6 +250,7 @@ test('a job in pause is resumed and goes to its end, and says what a stop can co
   await expect(page.getByTestId('replay-messages').locator('b')).toHaveAttribute('data-done', '12');
   expect(await endsOf(page, to)).toEqual([4, 4, 4]);
   // The list of the cluster has it, and the tab says where we are.
+  await page.getByTestId('replays-by-past').click();
   await expect(page.getByTestId(`replay-row-${id}`)).toHaveAttribute('data-state', 'done');
   await expect(page.getByTestId('tab-replays')).toHaveAttribute('aria-current', 'page');
 });
@@ -302,7 +305,7 @@ test('a reader sees the replays and has no button to start, pause or cancel one'
   await page.context().clearCookies();
   await login(page, 'lecteur');
   await page.goto(`${base}/t/${from}`);
-  await expect(page.getByTestId('topic-flow')).toBeVisible();
+  await expect(page.getByTestId('topic-live')).toBeVisible();
   await expect(page.getByTestId('topic-replay-action')).toHaveCount(0);
   await page.goto(`${base}/replays?job=${id}`);
   await view(page, 'replays-view-table');

@@ -47,7 +47,7 @@
 
 {#if bar}
   {#if chosen === 'all' && !q && technical > 0}
-    <span data-testid="nature-shown"><button type="button" class="more" onclick={() => pick('user')} aria-label={t('nature.hideN', { n: num(technical) })} use:tip={t('nature.hideN', { n: num(technical) })} data-testid="nature-hide">{t('nature.hideShort', { n: num(technical) })}</button></span>
+    <span data-testid="nature-shown"><button type="button" class="more" onclick={() => pick('user')} aria-label={tn('nature.hideN', technical)} use:tip={tn('nature.hideN', technical)} data-testid="nature-hide">{t('nature.hideShort', { n: num(technical) })}</button></span>
   {/if}
 {:else}
 {#if !note}<Blocks label={t('nature.label')} {choices} value={chosen} onchange={pick} name="org-nature" />{/if}
@@ -56,12 +56,12 @@
 {#if chosen === 'user' && hiddenTotal > 0}
   <p class="hidden" data-testid="nature-hidden">
     {#if applications === 0}<b>{t('nature.noApplication')}</b>{/if}
-    <b>{t(applications === 0 ? 'nature.hiddenAlone' : 'nature.hidden', { n: num(technical) })}</b> ({detail}){#if shownForProblem > 0}, <span data-testid="nature-trouble">{tn('nature.trouble', shownForProblem)}</span>{/if}.
-    <button type="button" class="more" onclick={() => pick('all')} data-testid="nature-show-all">{t('nature.showN', { n: num(technical) })}</button>
+    <b>{tn(applications === 0 ? 'nature.hiddenAlone' : 'nature.hidden', technical)}</b> ({detail}){#if shownForProblem > 0}, <span data-testid="nature-trouble">{tn('nature.trouble', shownForProblem)}</span>{/if}.
+    <button type="button" class="more" onclick={() => pick('all')} data-testid="nature-show-all">{tn('nature.showN', technical)}</button>
   </p>
 {:else if chosen === 'all' && !q && technical > 0 && !note}
   <p class="hidden" data-testid="nature-shown">
-    <button type="button" class="more" onclick={() => pick('user')} data-testid="nature-hide">{t('nature.hideN', { n: num(technical) })}</button>
+    <button type="button" class="more" onclick={() => pick('user')} data-testid="nature-hide">{tn('nature.hideN', technical)}</button>
   </p>
 {:else if !named && q}
   <p class="hidden" data-testid="nature-search-note">

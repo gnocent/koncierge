@@ -1,7 +1,7 @@
 // Unit tests of what the cleanup screen draws (map, asides, groups, states): `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { doneKeys, historyTooShort, offsetsErasedAt, pickedItems, pickedTotal, prepare, submitEach, type Picked } from '../src/lib/menage.ts';
+import { doneKeys, offsetsErasedAt, pickedItems, pickedTotal, prepare, submitEach, type Picked } from '../src/lib/menage.ts';
 import { fr, en } from '../src/lib/i18n/menage.ts';
 import type { CleanupCandidate, CleanupReport } from '../src/lib/api/cleanup.ts';
 
@@ -11,7 +11,7 @@ const topic = (name: string, reason: CleanupCandidate['reason'], o: Partial<Clea
 const group = (name: string, o: Partial<CleanupCandidate> = {}): CleanupCandidate => ({ kind: 'group', name, reason: 'no_members', partitions: 3, ...o });
 const report = (candidates: CleanupCandidate[], o: { kept?: CleanupReport['kept']; ctx?: Partial<CleanupReport['context']> } = {}): CleanupReport => ({
   candidates,
-  totals: { candidates: candidates.length, partitions: 0, bytes: 0, by_reason: {} },
+  totals: { candidates: candidates.length, partitions: 0, bytes: 0, by_reason: {}, topic_partitions: 0 },
   context: { collected_at: AT, cluster_bytes: 100 * GIB, topics_total: 10, topics_partitions: 45, groups_total: 5, groups_incomplete: false, observed_days: 43, offsets_retention_minutes: 60 * 24 * 60, ...o.ctx },
   kept: o.kept ?? [],
   kept_total: (o.kept ?? []).length,
@@ -86,24 +86,20 @@ test('nothing to clean: no candidate, the map stays', () => {
   assert.equal(m.cells[0].candidate, false);
 });
 
-test('history too short: observed days known and under the delay, the candidates are grey and the date to wait for is given', () => {
-  const m = prepare(report([topic('a', 'idle', { bytes: 12 * GIB })], { ctx: { observed_days: 12 } }), 30);
+test('history too short: the server says so, nothing is proposed and the date to wait for is given', () => {
+  const judgeableFrom = Date.parse('2027-01-06T08:12:00Z');
+  const m = prepare(report([], { kept: [{ name: 'a', bytes: 12 * GIB, partitions: 3 }], ctx: { observed_days: 12, too_short: true, judgeable_from: judgeableFrom } }), 30);
   assert.equal(m.state, 'tooShort');
   assert.equal(m.topics, 0);
   assert.equal(m.recoverableBytes, 0);
   assert.deepEqual(m.cells.map((c) => [c.name, c.candidate]), [['a', false]]);
-  assert.equal(new Date(m.judgeableFrom!).toISOString().slice(0, 10), '2027-01-06');
-  // The delay of 7 days can already be judged.
-  assert.equal(prepare(report([topic('a', 'idle', { bytes: GIB })], { ctx: { observed_days: 12 } }), 7).state, 'ok');
+  assert.equal(m.judgeableFrom, judgeableFrom);
 });
 
-test('history too short is never said when the observed days are absent', () => {
-  const m = prepare(report([], { ctx: { observed_days: undefined } }), 30);
+test('history too short is never said when the server does not say it', () => {
+  const m = prepare(report([], { ctx: { observed_days: 12 } }), 30);
   assert.equal(m.state, 'nothing');
   assert.equal(m.judgeableFrom, undefined);
-  assert.equal(historyTooShort(undefined, 30), false);
-  assert.equal(historyTooShort(30, 30), false);
-  assert.equal(historyTooShort(29, 30), true);
 });
 
 test('the two catalogues have the same keys and the action says one request per object', () => {
@@ -125,7 +121,7 @@ test('the checked objects are listed in the order of the screen and the total co
         { kind: 'topic', name: 'blind', reason: 'empty', partitions: 3 },
         { kind: 'group', name: 'g1', reason: 'no_members', partitions: 4, since: '2026-10-01T00:00:00Z' },
       ],
-      totals: { candidates: 4, partitions: 15, bytes: 10 * GIB_, by_reason: {} },
+      totals: { candidates: 4, partitions: 15, bytes: 10 * GIB_, by_reason: {}, topic_partitions: 0 },
       context: { collected_at: '2026-12-19T08:00:00Z', cluster_bytes: 100 * GIB_, topics_total: 5, topics_partitions: 30, groups_total: 2, groups_incomplete: false, offsets_retention_minutes: 10080 },
       kept: [],
       kept_total: 0,

@@ -1,7 +1,6 @@
 // The axes a group's partitions are read along (v57): member, machine, rack, subnet, broker, topic. Pure, and it imports types
 // only, so that a spec can test it outside the browser (as lagtime.ts does).
 import type { GroupAxes, GroupAxis, Position } from './api/groups';
-import { lagSeconds } from './lagtime.ts';
 
 /** The axes in the order they are offered, with the i18n key of each (`group.axes.<axis>`). */
 export const AXES: { axis: string; key: string }[] = ['member', 'host', 'client_rack', 'subnet', 'broker', 'broker_rack', 'topic'].map((axis) => ({
@@ -91,10 +90,21 @@ export function groupPositions(positions: Position[], axis: string, ctx: AxisCtx
   return keys.map((key) => ({ key, label: label(key), positions: by.get(key)! }));
 }
 
-/** The lag of a position in seconds: its lag over the usual read rate of the group split between its partitions. Null without a rate. */
-export function partitionLagSeconds(lag: number, usual: number | null | undefined, partitions: number): number | null {
-  if (!usual || partitions <= 0) return null;
-  return lagSeconds(lag, usual / partitions);
+/** The age of the oldest unread message of a position, in seconds, as served (`behind`, ms). Null when it lags and no age is served, or when
+ * its lag is not measured; 0 when nothing waits. No rate enters it. */
+export function partitionAgeSeconds(p: Pick<Position, 'lag' | 'behind'>): number | null {
+  if (p.behind !== null && p.behind !== undefined) return p.behind / 1000;
+  return p.lag === 0 ? 0 : null;
+}
+
+/** The lag in time of several partitions (a topic, a member), in seconds: the oldest age served among those that lag. 0 when `lag`, their
+ * sum, is 0; null when messages wait and none is dated. */
+export function oldestAgeSeconds(rows: Pick<Position, 'lag' | 'behind'>[], lag: number): number | null {
+  if (lag === 0) return 0;
+  return rows.reduce<number | null>((worst, p) => {
+    const s = p.lag === 0 ? null : partitionAgeSeconds(p);
+    return s === null ? worst : Math.max(worst ?? 0, s);
+  }, null);
 }
 
 /** The steps of the scale of the lag in time, in seconds (those of the colour scale of the mock-up). */

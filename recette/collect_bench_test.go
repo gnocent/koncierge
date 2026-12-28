@@ -687,6 +687,20 @@ func (c *colTap) value(key string, at time.Time) (float64, bool) {
 	return 0, false
 }
 
+// ratioSpan gives the lowest and the highest ratio of two counters over the minutes that end in a window (the busy part of the
+// processor time): the reading that made a value fell somewhere in it.
+func (c *colTap) ratioSpan(part, whole func(colSnap) float64, from, to time.Time) (lo, hi float64, ok bool) {
+	lo, hi = math.Inf(1), math.Inf(-1)
+	for end := from; !end.After(to); end = end.Add(time.Second) {
+		s1, s0 := c.near(end), c.near(end.Add(-time.Minute))
+		if dt := whole(s1) - whole(s0); dt > 0 && s1.at.After(s0.at) {
+			v := (part(s1) - part(s0)) / dt
+			lo, hi = math.Min(lo, v), math.Max(hi, v)
+		}
+	}
+	return lo, hi, !math.IsInf(lo, 1)
+}
+
 // span gives the lowest and the highest value of a series read in a window, and how many readings that is.
 func (c *colTap) span(key string, from, to time.Time) (lo, hi float64, n int) {
 	c.mu.Lock()

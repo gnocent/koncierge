@@ -103,6 +103,10 @@
     background: var(--layer);
     font-size: var(--t1);
   }
+  /* The command to copy is one long word: the text gives way, not the banner. */
+  .src > div {
+    min-width: 0;
+  }
   .src.warn {
     border-color: var(--warn);
     background: color-mix(in srgb, var(--warn) 8%, var(--surface));

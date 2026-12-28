@@ -92,6 +92,11 @@ func TestHomeRoutes(t *testing.T) {
 	if b.Rack != "dc-a" || b.Machine != "kafka-a" || len(b.Items) != b.Replicas || len(b.Items) == 0 || len(b.LogDirs) != 1 || b.Config == nil {
 		t.Errorf("broker 1: %+v", b.MapBroker)
 	}
+	// items=false keeps the counts and leaves the list out.
+	var light diag.BrokerView
+	if status := r.get("/api/v1/clusters/demo/brokers/1?items=false", &light); status != 200 || light.Items != nil || light.Replicas != b.Replicas {
+		t.Errorf("broker without items: %d, %d items, %d replicas", status, len(light.Items), light.Replicas)
+	}
 	leaders := 0
 	for _, rep := range b.Items {
 		if rep.Role == diag.RoleLeader {
@@ -316,5 +321,56 @@ clusters:
 		if strings.Contains(body, c.dataDisk().Path) != wantPath {
 			t.Errorf("%s: the data directory is in the answer: %v", who, !wantPath)
 		}
+	}
+}
+
+func TestExposureLimit(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	get := func(limit string) diag.Exposure {
+		t.Helper()
+		var e diag.Exposure
+		if status := r.get("/api/v1/clusters/demo/exposure?scope=machine&name=kafka-a"+limit, &e); status != 200 {
+			t.Fatalf("exposure%s: %d", limit, status)
+		}
+		return e
+	}
+	all := get("")
+	if len(all.Topics) != all.TopicsTotal || all.TopicsTotal < 2 || all.Topics[0].Family != "hot-events" {
+		t.Fatalf("%+v", all)
+	}
+	for limit, want := range map[string]int{"&limit=1": 1, "&limit=0": 0, "&limit=1000": all.TopicsTotal} {
+		if e := get(limit); len(e.Topics) != want || e.TopicsTotal != all.TopicsTotal {
+			t.Errorf("%s: %d topics of %d", limit, len(e.Topics), e.TopicsTotal)
+		}
+	}
+	for _, limit := range []string{"x", "-1"} {
+		if status := r.get("/api/v1/clusters/demo/exposure?scope=machine&name=kafka-a&limit="+limit, nil); status != 400 {
+			t.Errorf("limit %s: %d", limit, status)
+		}
+	}
+}
+
+func TestExposureAll(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	if status := r.get("/api/v1/clusters/demo/consumers/topology", nil); status != 200 {
+		t.Fatalf("topology of the consumers: %d", status)
+	}
+	groups := len(r.c.topoMemo.entries)
+	var all diag.Exposures
+	for range 2 {
+		if status := r.get("/api/v1/clusters/demo/exposure?scope=all", &all); status != 200 {
+			t.Fatalf("exposure: %d", status)
+		}
+	}
+	if len(all.Racks) != 3 || len(all.Machines) != 3 || len(all.Brokers) != 12 || all.Racks[0].Offline != 5 || all.Racks[0].Topics != nil {
+		t.Errorf("%+v", all.Racks)
+	}
+	if len(r.c.exposeMemo.entries) != 1 || groups == 0 || len(r.c.topoMemo.entries) != groups {
+		t.Errorf("memos: %d and %d, %d of consumer groups before", len(r.c.exposeMemo.entries), len(r.c.topoMemo.entries), groups)
+	}
+	if status := r.get("/api/v1/clusters/demo/exposure?scope=all&name=dc-a", nil); status != 400 {
+		t.Errorf("a name with all: %d", status)
 	}
 }

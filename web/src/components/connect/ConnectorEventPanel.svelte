@@ -2,8 +2,9 @@
   // v34 C5.22: the detail of one event of the frise or of the journal of a connector, in the column on the right: what happened, when, who
   // made it, the trace (folded), the task and the worker it names, and the shortcuts to the screens where they are seen (pictogram of
   // the screen, then the arrow). Presentation only: it reads the line the journal gave.
-  import type { JournalLine } from '../../lib/connectHistory';
-  import { dateTime } from '../../lib/format';
+  import { tip } from '../../lib/tip';
+  import { seenBetween, type JournalLine } from '../../lib/connectHistory';
+  import { bytes, dateTime } from '../../lib/format';
   import { t } from '../../lib/i18n';
   import ObjectMenu, { type Entree } from '../frame/ObjectMenu.svelte';
 
@@ -35,7 +36,7 @@
   </div>
   <dl class="faits">
     <dt>{t('connector.ev.when')}</dt>
-    <dd data-testid="connector-event-when">{dateTime(line.at, true)}</dd>
+    <dd data-testid="connector-event-when" use:tip={seenBetween(line)}>{dateTime(line.at, true)}</dd>
     {#if line.sub}
       <dt>{t('connector.ev.what')}</dt>
       <dd>{line.sub}</dd>
@@ -59,8 +60,9 @@
   </dl>
   {#if line.trace}
     <details class="trace" data-testid="connector-event-trace">
-      <summary>{t('connect.j.trace')}</summary>
+      <summary>{t('connect.j.trace')}{#if line.traceCut} <span class="muted">({t('connect.j.traceStart')})</span>{/if}</summary>
       <pre class="code mono">{line.trace}</pre>
+      {#if line.traceSize}<p class="muted" data-testid="journal-trace-cut">{t('connect.j.traceCut', { kept: bytes(4096), size: bytes(line.traceSize) })}</p>{/if}
     </details>
   {/if}
   {#if ouvrir.length}

@@ -318,6 +318,46 @@ func TestAccountPreferences(t *testing.T) {
 	if rec.Code != 200 || p != (Prefs{Lang: "en", Theme: "dark"}) {
 		t.Errorf("GET prefs: %d %+v", rec.Code, p)
 	}
+	// The tour seen is kept by a PUT that does not say it, and never goes back to false.
+	if rec := e.do(call{method: "PUT", path: "/api/v1/me/prefs", body: `{"lang":"en","theme":"dark","tour_seen":true}`, cookie: cookie, csrf: csrf}); rec.Code != 204 {
+		t.Fatalf("save tour seen: %d", rec.Code)
+	}
+	for _, body := range []string{`{"lang":"fr","theme":"light"}`, `{"lang":"fr","theme":"light","tour_seen":false}`} {
+		if rec := e.do(call{method: "PUT", path: "/api/v1/me/prefs", body: body, cookie: cookie, csrf: csrf}); rec.Code != 204 {
+			t.Fatalf("save %s: %d", body, rec.Code)
+		}
+		rec = e.do(call{method: "GET", path: "/api/v1/me/prefs", cookie: other})
+		p = Prefs{}
+		json.Unmarshal(rec.Body.Bytes(), &p)
+		if p != (Prefs{Lang: "fr", Theme: "light", TourSeen: true}) {
+			t.Errorf("after %s: %+v", body, p)
+		}
+	}
+	if rec := e.do(call{method: "PUT", path: "/api/v1/me/prefs", body: `{"lang":"en","theme":"dark"}`, cookie: cookie, csrf: csrf}); rec.Code != 204 {
+		t.Fatalf("restore prefs: %d", rec.Code)
+	}
+	// A PUT of the tour alone keeps the language and the theme; stored preferences that do not read fail the write, they are not erased.
+	if rec := e.do(call{method: "PUT", path: "/api/v1/me/prefs", body: `{"tour_seen":true}`, cookie: cookie, csrf: csrf}); rec.Code != 204 {
+		t.Fatalf("tour alone: %d", rec.Code)
+	}
+	rec = e.do(call{method: "GET", path: "/api/v1/me/prefs", cookie: other})
+	p = Prefs{}
+	json.Unmarshal(rec.Body.Bytes(), &p)
+	if p != (Prefs{Lang: "en", Theme: "dark", TourSeen: true}) {
+		t.Errorf("after the tour alone: %+v", p)
+	}
+	if err := e.st.SetUserPrefs(context.Background(), "alice", "{not json"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(call{method: "PUT", path: "/api/v1/me/prefs", body: `{"tour_seen":true}`, cookie: cookie, csrf: csrf}); rec.Code < 500 {
+		t.Errorf("a stored record that does not read: %d", rec.Code)
+	}
+	if rec, _ := e.st.User(context.Background(), "alice"); rec.Prefs != "{not json" {
+		t.Errorf("the record was written over: %q", rec.Prefs)
+	}
+	if err := e.st.SetUserPrefs(context.Background(), "alice", `{"lang":"en","theme":"dark"}`); err != nil {
+		t.Fatal(err)
+	}
 	// The login answer carries them too.
 	rec = e.do(call{method: "POST", path: "/api/v1/login", body: `{"name":"alice","password":"` + testPassword + `"}`})
 	var info SessionInfo

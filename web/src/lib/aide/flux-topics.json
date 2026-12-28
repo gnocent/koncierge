@@ -1,0 +1,96 @@
+{
+  "id": "flux-topics",
+  "ecran": "flux",
+  "quand": {
+    "absent": "view"
+  },
+  "essai": "/c/demo/flow?level=topics",
+  "outil": "flow with level=topics and no other argument",
+  "ouvre": {
+    "level": "topics"
+  },
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Toutes les lectures, en quelques chiffres.",
+        "regarder": "Une lecture : un consumer group sur un topic."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "All the readings, in a few figures.",
+        "regarder": "One reading: one consumer group on one topic."
+      }
+    },
+    {
+      "ancre": "topics",
+      "objet": "topic",
+      "fr": {
+        "titre": "Les topics",
+        "quoi": "À gauche les producteurs, puis les topics, seuls ou par famille.",
+        "regarder": "Un cadre orange ou rouge : il est lu en retard."
+      },
+      "en": {
+        "titre": "The topics",
+        "quoi": "On the left the producers, then the topics, alone or by family.",
+        "regarder": "An orange or red frame: it is read late."
+      }
+    },
+    {
+      "ancre": "lectures",
+      "fr": {
+        "titre": "Du topic au consumer group",
+        "quoi": "Plus le ruban est large, plus il passe de messages.",
+        "regarder": "Orange ou rouge : en retard. Hachuré : arrêté."
+      },
+      "en": {
+        "titre": "From the topic to the consumer group",
+        "quoi": "The wider the ribbon, the more messages go through.",
+        "regarder": "Orange or red: late. Hatched: stopped."
+      }
+    },
+    {
+      "ancre": "groupes",
+      "objet": "consumer group",
+      "fr": {
+        "titre": "Les consumer groups",
+        "quoi": "Qui lit, et son retard heure par heure.",
+        "regarder": "La bande à droite : verte, à jour ; rouge, très en retard."
+      },
+      "en": {
+        "titre": "The consumer groups",
+        "quoi": "Who reads, and its lag hour by hour.",
+        "regarder": "The strip on the right: green, up to date; red, very late."
+      }
+    },
+    {
+      "ancre": "orphelins",
+      "fr": {
+        "titre": "Topics sans lecteur",
+        "quoi": "Un trait qui s’arrête : personne ne lit ce topic.",
+        "regarder": "Est-ce voulu ? Une copie d’erreurs, oui ; des commandes, non."
+      },
+      "en": {
+        "titre": "Topics with no reader",
+        "quoi": "A line that stops: nobody reads this topic.",
+        "regarder": "Is it on purpose? A copy of errors, yes; orders, no."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Un conseil, puis le détail de ce que vous cliquez.",
+        "regarder": "« Que faire ? » : par où commencer.",
+        "ensuite": "Suivez son bouton."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "An advice, then the detail of what you click.",
+        "regarder": "“What to do?”: where to start.",
+        "ensuite": "Follow its button."
+      }
+    }
+  ]
+}

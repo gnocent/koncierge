@@ -175,7 +175,11 @@ func (s *Store) writeDashboard(ctx context.Context, w DashboardWrite, fn func(ct
 	if v.Batch != "" {
 		details["batch"] = v.Batch
 	}
-	if err := s.auditOn(ctx, tx, v.Actor, DashboardAuditAction, v.Scope, details); err != nil {
+	target := v.Scope
+	if target != "" {
+		target += "/" // the cluster of an entry is read from what its target holds before the slash
+	}
+	if err := s.auditOn(ctx, tx, v.Actor, DashboardAuditAction, target, details); err != nil {
 		return DashboardVersion{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM dashboard_version WHERE user = ? AND scope = ? AND id NOT IN

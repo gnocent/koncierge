@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { after, during, issue, login, scenario, tile } from './helpers';
 import { prefs, timeline } from './frame-helpers';
-import { brokerTab, openBroker } from './physique-helpers';
+import { brokerTab, problems } from './physique-helpers';
 
 const day = 86_400_000;
 
@@ -14,64 +14,70 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
+// The board of the map: one tile per broker; the class that dims or greys it is on the group around the tile.
+const firstBroker = (page: Page, id: number) => page.getByTestId(`board-broker-${id}`);
+const firstRound = (page: Page, id: number) => firstBroker(page, id).locator('..');
+const firstOn = (page: Page, machine: string) => page.locator(`[data-testid^="board-broker-"][data-machine="${machine}"]`).locator('..');
+
 test('a lost machine is one line, and is seen from far away on the map', async ({ page }) => {
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${during(s)}`);
+  const verdict = page.getByTestId('summary-band-verdict');
+  await expect(verdict).toHaveAttribute('data-niveau', 'bad');
+  await expect(verdict).toContainText('Brokers 5, 6, 7 et 8 absents');
+  await expect(verdict).toContainText('125 partitions');
+  await expect(page.getByTestId('board-elsewhere')).toContainText('1 à traiter');
+  await problems(page, 'machine_lost');
   await expect(issue(page, 'machine_lost')).toHaveCount(1);
   await expect(issue(page, 'machine_lost')).toContainText('Machine kafka-b perdue');
-  await expect(issue(page, 'machine_lost')).toContainText('125 partitions touchées');
-  await expect(page.getByTestId('verdict')).toHaveAttribute('data-tone', 'severe');
-  await expect(page.getByTestId('verdict')).toContainText('1 problème à traiter');
-  await expect(page.getByTestId('map-machine-kafka-b')).toHaveAttribute('data-lost', 'true');
-  await expect(page.getByTestId('map-machine-kafka-b')).toContainText('machine perdue');
+  // Its figures, said once the line is taken.
+  await issue(page, 'machine_lost').click();
+  await expect(page.getByTestId('issues-panel')).toContainText('125 partitions touchées');
   for (const id of [5, 6, 7, 8]) {
-    await expect(tile(page, id)).toHaveAttribute('data-lost', 'true');
-    await expect(tile(page, id)).toContainText('hors ligne');
+    await expect(firstBroker(page, id)).toHaveAttribute('data-lost', 'true');
+    await expect(firstBroker(page, id)).toHaveAttribute('data-machine', 'kafka-b');
+    await expect(firstBroker(page, id)).toContainText('absent');
   }
-  await expect(tile(page, 1)).toHaveAttribute('data-lost', 'false');
+  await expect(firstBroker(page, 1)).toHaveAttribute('data-lost', 'false');
 });
 
 test('a click lights the machine and dims the rest, a second click or Esc returns', async ({ page }) => {
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${during(s)}`);
+  await problems(page, 'machine_lost');
   await issue(page, 'machine_lost').click();
   await expect(page).toHaveURL(/focus=machine_lost(%3A|:)kafka-b/);
-  await expect(tile(page, 5)).toHaveAttribute('data-lit', 'true');
-  await expect(page.getByTestId('map-rack-dc-a')).toHaveClass(/dim/);
-  // The rack of the problem takes the room.
-  await expect
-    .poll(async () => {
-      const [a, b] = await Promise.all(['map-rack-dc-a', 'map-rack-dc-b'].map((id) => page.getByTestId(id).evaluate((e) => e.getBoundingClientRect().width)));
-      return b / a;
-    })
-    .toBeGreaterThan(1.8);
+  await expect(firstRound(page, 5)).not.toHaveClass(/unlit/);
+  await expect(firstRound(page, 1)).toHaveClass(/unlit/);
   // Unfolded on its topics.
   await expect(page.getByTestId('issues-panel')).toContainText('__consumer_offsets');
   await expect(page.getByTestId('issues-panel')).toContainText('50 partitions');
 
   await issue(page, 'machine_lost').click();
   await expect(page).not.toHaveURL(/focus=/);
-  await expect(tile(page, 5)).toHaveAttribute('data-lit', 'false');
-  await expect(page.getByTestId('map-rack-dc-a')).not.toHaveClass(/dim/);
+  await expect(firstRound(page, 1)).not.toHaveClass(/unlit/);
 
   await issue(page, 'machine_lost').click();
   await expect(page).toHaveURL(/focus=/);
+  await expect(firstRound(page, 1)).toHaveClass(/unlit/);
   await page.keyboard.press('Escape');
   await expect(page).not.toHaveURL(/focus=/);
+  await expect(firstRound(page, 1)).not.toHaveClass(/unlit/);
 });
 
-test('in a rack of several machines, the problem of one takes the width', async ({ page }) => {
+test('in a rack of several machines, the problem of one leaves only its brokers lit', async ({ page }) => {
   const lost = { id: 'machine_lost:kafka-b2', kind: 'machine_lost', severity: 'severe', subject: 'kafka-b2', focus: { machine: 'kafka-b2', brokers: [17, 18, 19, 20] }, counts: { brokers: 4 }, total: 0 };
   await page.route('**/api/v1/clusters/large/issues*', async (route: Route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), items: [lost] } });
   });
   await page.goto('/c/large?focus=machine_lost:kafka-b2');
-  await expect(tile(page, 17)).toHaveAttribute('data-lit', 'true');
-  await expect(page.getByTestId('map-machine-kafka-b1')).toHaveClass(/dim/);
-  await expect(page.getByTestId('map-rack-dc-a')).toHaveClass(/dim/);
-  const [zoomed, other] = await Promise.all(['map-machine-kafka-b2', 'map-machine-kafka-a2'].map((id) => page.getByTestId(id).evaluate((e) => e.getBoundingClientRect().width)));
-  expect(zoomed).toBeGreaterThan(1.5 * other);
+  for (const id of [17, 18, 19, 20]) await expect(firstRound(page, id)).not.toHaveClass(/unlit/);
+  // The other machine of its rack and those of the other racks are dimmed alike.
+  for (const machine of ['kafka-b1', 'kafka-a2']) {
+    await expect(firstOn(page, machine).first()).toHaveClass(/unlit/);
+    expect(await firstOn(page, machine).evaluateAll((all) => all.every((e) => e.classList.contains('unlit')))).toBe(true);
+  }
 });
 
 test('an issue about a topic lights the brokers that hold it, from the issue alone', async ({ page }) => {
@@ -80,10 +86,11 @@ test('an issue about a topic lights the brokers that hold it, from the issue alo
     if (r.url().includes('/topics/')) topics.push(r.url());
   });
   await page.goto('/c/demo');
+  await problems(page, 'exposed_machine');
   await issue(page, 'exposed_machine').click();
-  for (const id of [1, 2, 3]) await expect(tile(page, id)).toHaveAttribute('data-lit', 'true');
-  await expect(tile(page, 4)).toHaveAttribute('data-dim', 'true');
-  await expect(page.getByTestId('map-rack-dc-b')).toHaveClass(/dim/);
+  await expect(firstRound(page, 4)).toHaveClass(/unlit/);
+  for (const id of [1, 2, 3]) await expect(firstRound(page, id)).not.toHaveClass(/unlit/);
+  for (const id of [5, 6, 7, 8]) await expect(firstRound(page, id)).toHaveClass(/unlit/);
   expect(topics).toEqual([]);
 });
 
@@ -94,10 +101,21 @@ test('a lost broker is never "nothing severe"', async ({ page }) => {
     const body = await res.json();
     await route.fulfill({ response: res, json: { ...body, items: [{ ...lost, since: body.at - 600_000 }] } });
   });
+  // The verdict of the map reads the brokers: the map says the same broker lost as the issue.
+  await page.route('**/api/v1/clusters/demo/map*', async (route: Route) => {
+    const res = await route.fetch();
+    const map = await res.json();
+    for (const d of map.racks) for (const m of d.machines) for (const b of m.brokers) if (b.id === 5) b.lost = true;
+    await route.fulfill({ response: res, json: map });
+  });
   await page.goto('/c/demo');
-  await expect(page.getByTestId('verdict')).toHaveAttribute('data-tone', 'severe');
-  await expect(page.getByTestId('verdict')).not.toContainText('Rien à traiter');
-  await expect(issue(page, 'broker_lost')).toContainText('depuis 10 min');
+  const verdict = page.getByTestId('summary-band-verdict');
+  await expect(verdict).toHaveAttribute('data-niveau', 'bad');
+  await expect(verdict).toContainText('Broker 5 absent');
+  await expect(verdict).not.toContainText('Réparti');
+  await problems(page, 'broker_lost');
+  await issue(page, 'broker_lost').click();
+  await expect(page.getByTestId('issues-panel')).toContainText(/depuis \d{2}:\d{2}/);
 });
 
 test('out of ISR shows on small tiles, a healthy tile stays silent', async ({ page }) => {
@@ -111,25 +129,27 @@ test('out of ISR shows on small tiles, a healthy tile stays silent', async ({ pa
     await route.fulfill({ response: res, json: map });
   });
   await page.goto('/c/demo');
-  await expect(page.locator('[data-testid^="map-broker-"]')).toHaveCount(24);
-  await expect(page.getByTestId('out-2')).toHaveText('7');
-  await expect(page.locator('[data-testid^="out-"]')).toHaveCount(1);
-  expect(await tile(page, 2).evaluate((e) => e.getBoundingClientRect().width)).toBeLessThan(165);
-  // Stripes as well as a colour.
-  const image = await page.locator('[data-testid="map-broker-2"] .seg.out').evaluate((e) => getComputedStyle(e).backgroundImage);
-  expect(image).toContain('repeating-linear-gradient');
+  await expect(page.locator('[data-testid^="board-broker-"]')).toHaveCount(24);
+  await expect(page.locator('[data-testid^="board-broker-"] .frame.red')).toHaveCount(1);
+  await expect(firstBroker(page, 2).locator('.frame')).toHaveClass(/red/);
+  expect(await firstBroker(page, 2).evaluate((e) => e.getBoundingClientRect().width)).toBeLessThan(165);
+  // Words as well as a colour.
+  await firstBroker(page, 2).hover();
+  await expect(page.getByTestId('readout')).toContainText('7 réplicas en retard');
 });
 
 test('a dated permalink reopens the same view', async ({ page }) => {
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${during(s)}&focus=machine_lost:kafka-b`);
   await expect(issue(page, 'machine_lost')).toHaveAttribute('aria-expanded', 'true');
-  await expect(tile(page, 5)).toHaveAttribute('data-lit', 'true');
+  await expect(firstRound(page, 1)).toHaveClass(/unlit/);
+  await expect(firstRound(page, 5)).not.toHaveClass(/unlit/);
   await timeline(page);
   const date = await page.locator('.timeband strong').textContent();
   await page.reload();
   await expect(issue(page, 'machine_lost')).toHaveAttribute('aria-expanded', 'true');
-  await expect(tile(page, 5)).toHaveAttribute('data-lit', 'true');
+  await expect(firstRound(page, 1)).toHaveClass(/unlit/);
+  await expect(firstRound(page, 5)).not.toHaveClass(/unlit/);
   await timeline(page);
   await expect(page.locator('.timeband strong')).toHaveText(date ?? '');
   await expect(page.locator('.timeband strong')).not.toHaveText('Maintenant');
@@ -141,78 +161,62 @@ test('a simulation greys what it loses, writes nothing and leaves cleanly', asyn
     if (r.method() !== 'GET') writes.push(`${r.method()} ${r.url()}`);
   });
   await page.goto('/c/demo');
-  await page.getByTestId('sim-machine-kafka-a').click();
+  await page.getByTestId('board-machine-kafka-a').click();
+  await page.getByTestId('board-simulate').click();
   await expect(page).toHaveURL(/sim=machine(%3A|:)kafka-a/);
-  const banner = page.getByTestId('sim-banner');
-  await expect(banner).toContainText('rien n’est modifié sur le cluster');
-  await expect(banner).toContainText('Si la machine kafka-a tombe');
-  for (const id of [1, 2, 3, 4]) await expect(tile(page, id)).toHaveAttribute('data-sim-lost', 'true');
-  await expect(tile(page, 5)).toHaveAttribute('data-sim-lost', 'false');
-  // The topics hit stand above the list of the problems, which stays visible below them.
-  await expect(page.getByTestId('issues-panel')).toBeVisible();
+  const verdict = page.getByTestId('sim-verdict');
+  await expect(verdict).toContainText('simulation : le cluster n’a pas bougé');
+  await expect(verdict).toContainText('Sans kafka-a');
+  for (const id of [1, 2, 3, 4]) await expect(firstRound(page, id)).toHaveClass(/stopped/);
+  await expect(firstRound(page, 5)).not.toHaveClass(/stopped/);
   await expect(page.getByTestId('sim-panel')).toContainText('hot-events');
-  const simBox = await page.getByTestId('sim-panel').boundingBox();
-  const issuesBox = await page.getByTestId('issues-panel').boundingBox();
-  expect(simBox!.y).toBeLessThan(issuesBox!.y);
 
   const exposure = await (await page.request.get('/api/v1/clusters/demo/exposure?scope=machine&name=kafka-a')).json();
-  await expect(page.getByTestId('sim-offline')).toContainText(String(exposure.offline));
-  await expect(page.getByTestId('sim-topic')).toHaveCount(exposure.topics.length);
+  await expect(page.getByTestId('sim-offline')).toContainText(`${exposure.offline_added} partition`);
+  await expect(page.getByTestId('sim-topic')).toHaveCount(Math.min(5, exposure.topics.length));
 
   // A permalink: the same simulation after a reload.
   await page.reload();
-  await expect(tile(page, 1)).toHaveAttribute('data-sim-lost', 'true');
+  await expect(firstRound(page, 1)).toHaveClass(/stopped/);
 
   await page.getByTestId('sim-exit').click();
-  await expect(banner).toHaveCount(0);
+  await expect(page.getByTestId('sim-verdict')).toHaveCount(0);
+  await expect(page.getByTestId('sim-panel')).toHaveCount(0);
   await expect(page).not.toHaveURL(/sim=/);
-  await expect(page.getByTestId('issues-panel')).toBeVisible();
-  await expect(tile(page, 1)).toHaveAttribute('data-sim-lost', 'false');
+  await expect(firstRound(page, 1)).not.toHaveClass(/stopped/);
+  await problems(page);
   expect(writes).toEqual([]);
 });
 
-test('the zoom goes down to the broker, keeps the date and draws the replicas on a canvas', async ({ page }) => {
+test('the zoom goes down to the broker, keeps the date and draws its replicas', async ({ page }) => {
   const s = await scenario(page);
   const at = during(s);
   await page.goto(`/c/demo?at=${at}`);
-  await page.getByTestId('map-rack-dc-a').getByRole('link', { name: 'dc-a' }).click();
+  await page.getByTestId('board-rack-pick-dc-a').click();
+  await page.getByTestId('board-open').click();
   await expect(page).toHaveURL(new RegExp(`/c/demo/rack/dc-a\\?at=${at}`));
-  await expect(page.getByTestId('map-rack-dc-b')).toHaveCount(0);
-  await page.getByTestId('map-machine-kafka-a').getByRole('link', { name: 'kafka-a', exact: true }).click();
+  await expect(page.getByTestId('board-rack-dc-b')).toHaveCount(0);
+  await page.getByTestId('board-machine-kafka-a').click();
+  await page.getByTestId('board-open').click();
   await expect(page).toHaveURL(new RegExp(`/c/demo/m/kafka-a\\?at=${at}`));
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Machine kafka-a');
-  // A click on a blade opens its card in the column; « Ouvrir » leads to the screen of the broker, on the same date.
-  await openBroker(page, 1);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('kafka-a');
+  await firstBroker(page, 1).click();
+  await page.getByTestId('board-open').click();
   await expect(page).toHaveURL(new RegExp(`/c/demo/b/1\\?at=${at}`));
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Broker 1');
   await timeline(page);
   await expect(page.locator('.timeband strong')).not.toHaveText('Maintenant');
-  // The card opens on the summary; the canvas of the replicas lives in the pane Réplicas, and the date stays.
+  // The replicas live in their own tab, and the date stays.
   await brokerTab(page, 'replicas');
   await expect(page).toHaveURL(new RegExp(`/c/demo/b/1\\?.*at=${at}`));
 
   const detail = await (await page.request.get(`/api/v1/clusters/demo/brokers/1?at=${at}`)).json();
-  const canvas = page.getByTestId('replica-canvas');
-  await expect(canvas).toHaveAttribute('data-tiles', String(detail.replicas));
-  await expect(canvas).toHaveAttribute('data-mode', 'topic');
-  // The canvas is drawn on the next frame, after its size is known.
-  const painted = () =>
-    canvas.evaluate((c: HTMLCanvasElement) => {
-      const d = c.getContext('2d')?.getImageData(0, 0, c.width, c.height).data ?? [];
-      let n = 0;
-      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
-      return n;
-    });
-  await expect.poll(painted).toBeGreaterThan(1000);
-
-  // A tile tells what it is under the pointer: the first block is the
-  // biggest one, its first tile a little under its label. The pointer moves
-  // once the zoom transition is over: it would land on its overlay otherwise.
-  await page.waitForFunction(() => !document.documentElement.dataset.nav);
-  const box = await canvas.boundingBox();
-  await page.mouse.move((box?.x ?? 0) + 6, (box?.y ?? 0) + 24);
-  await expect(page.getByTestId('replica-tip')).toContainText(/Partition \d+/);
-  await expect(page.getByTestId('replica-tip')).toContainText(/leader|suiveur|hors ISR/);
+  const card = page.getByTestId('broker-replicas-card');
+  await expect(card).toContainText(String(detail.replicas));
+  // A tile tells what it is under the pointer.
+  await card.getByRole('button', { name: /p\d+/ }).first().hover();
+  await expect(page.getByRole('tooltip')).toContainText(/p\d+/);
+  await expect(page.getByRole('tooltip')).toContainText(/leader|copie|hors ISR/);
 
   // The way back up.
   await page.getByRole('navigation', { name: 'Position dans la hiérarchie' }).getByRole('link', { name: /Zoom arrière/ }).click();
@@ -220,38 +224,46 @@ test('the zoom goes down to the broker, keeps the date and draws the replicas on
 });
 
 test('beyond 2,000 replicas the tiles are grouped by family and stay fluid', async ({ page }) => {
-  const response = page.waitForResponse(/brokers\/1$/);
   await page.goto('/c/large/b/1?tab=replicas');
-  await response;
-  const canvas = page.getByTestId('replica-canvas');
-  await expect(canvas).toHaveAttribute('data-mode', 'family', { timeout: 15_000 });
-  const tiles = Number(await canvas.getAttribute('data-tiles'));
-  expect(tiles).toBeGreaterThan(2000);
-  expect(Number(await canvas.getAttribute('data-blocks'))).toBeLessThan(60);
-  const box = await canvas.boundingBox();
+  const card = page.getByTestId('broker-replicas-card');
+  const detail = await (await page.request.get('/api/v1/clusters/large/brokers/1?items=false')).json();
+  expect(detail.replicas).toBeGreaterThan(2000);
+  // One row per family, a square standing for one replica or several: said on the drawing.
+  await expect(card).toContainText(/un carré : \d+ réplicas|un carré par réplica/, { timeout: 15_000 });
+  await expect(card).toContainText('Famille');
+  const families = card.getByRole('button', { name: /,/ });
+  expect(await families.count()).toBeGreaterThan(1);
+  expect(await families.count()).toBeLessThan(60);
   const elapsed = await page.evaluate(async () => {
     const t0 = performance.now();
     for (let i = 0; i < 20; i++) await new Promise((r) => requestAnimationFrame(r));
     return performance.now() - t0;
   });
   expect(elapsed).toBeLessThan(1500);
-  // The canvas stands under the bars of the topics since P2, near the foot or under it: its top is brought to the middle of the
-  // window, clear of the header and of the foot, before it is pointed at.
-  await page.evaluate((y) => window.scrollBy(0, y - 300), box?.y ?? 0);
-  const at = await canvas.boundingBox();
-  await page.mouse.move((at?.x ?? 0) + 8, (at?.y ?? 0) + 24);
-  await expect(page.getByTestId('replica-tip')).toContainText(/Partition \d+/);
 });
 
+// The second half of the file: the map is now drawn by `board`, and the replicas of a broker are a drawing, not a canvas.
+const secondTile = (page: Page, id: number) => page.getByTestId(`board-broker-${id}`);
+const secondVerdict = (page: Page) => page.getByTestId('summary-band-verdict');
+
 test('flat topic names on a big broker end in one block of the others', async ({ page }) => {
-  const items = Array.from({ length: 25_000 }, (_, i) => ({ topic: `flat-${i}`, family: `flat-${i}`, partition: 0, role: 'follower' }));
-  await page.route(/brokers\/1$/, async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), items } }));
+  const topics = Array.from({ length: 25_000 }, (_, i) => ({ topic: `flat-${i}`, family: `flat-${i}`, min_isr: 1, replicas: [{ id: 0, role: 'follower', leader: 2, others: [2, 3], left: 2, size: 1024 }] }));
+  await page.route(/brokers\/1\/replicas(\?|$)/, async (route) => {
+    const { advice: _a, whole: _w, ...real } = await (await route.fetch()).json();
+    const summary = { ...real.summary, replicas: 25_000, topics: 25_000, leaders: 0, copies: 25_000, late: 0, moving: 0, bytes: 25_000 * 1024, bytes_unknown: 0, stays: 25_000, closed: 0, offline: 0, closed_now: 0, offline_now: 0 };
+    await route.fulfill({ json: { ...real, state: 'up', summary, topics } });
+  });
   await page.goto('/c/large/b/1?tab=replicas');
-  const canvas = page.getByTestId('replica-canvas');
-  await expect(canvas).toHaveAttribute('data-tiles', '25000', { timeout: 15_000 });
-  await expect(canvas).toHaveAttribute('data-blocks', '200');
-  await expect.poll(() => canvas.evaluate((c: HTMLCanvasElement) => c.height)).toBeGreaterThan(150);
-  expect(await canvas.evaluate((c: HTMLCanvasElement) => c.height)).toBeLessThan(10_000);
+  const card = page.getByTestId('broker-replicas-card');
+  const families = card.getByRole('button', { name: /^flat-\d+, / });
+  await expect(families.first()).toBeVisible({ timeout: 15_000 });
+  const named = await families.count();
+  expect(named).toBeLessThanOrEqual(10);
+  // The others are one row, and they are all counted.
+  await expect(card).toContainText(new RegExp(`${String(25_000 - named).replace(/(\d{3})$/, '\\s$1')} autres familles`));
+  const height = (await card.boundingBox())!.height;
+  expect(height).toBeGreaterThan(150);
+  expect(height).toBeLessThan(10_000);
 });
 
 test('play replays the interval without piling up history, with one pulse per change', async ({ page }) => {
@@ -259,18 +271,18 @@ test('play replays the interval without piling up history, with one pulse per ch
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${s.back + 60_000}`);
   await timeline(page);
-  await expect(tile(page, 5)).toHaveAttribute('data-lost', 'false');
+  await expect(secondTile(page, 5)).toHaveAttribute('data-lost', 'false');
   const history = await page.evaluate(() => history.length);
   const play = page.getByTestId('play');
   const seenAt = new Set<string>();
   await play.click();
   await expect(play).toHaveAttribute('data-state', 'playing');
   // The date moves in the address, and the lost machine comes back on screen.
-  await expect(tile(page, 5)).toHaveAttribute('data-lost', 'true', { timeout: 40_000 });
+  await expect(secondTile(page, 5)).toHaveAttribute('data-lost', 'true', { timeout: 40_000 });
   seenAt.add(new URL(page.url()).searchParams.get('at') ?? '');
   await expect.poll(() => new URL(page.url()).searchParams.get('at')).not.toBe([...seenAt][0]);
   // A change of figures pulses the tile, once.
-  await page.waitForFunction(() => document.querySelector('[data-testid^="map-broker-"].pulse-a, [data-testid^="map-broker-"].pulse-b'), null, { timeout: 40_000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid^="board-broker-"].pulse-a, [data-testid^="board-broker-"].pulse-b'), null, { timeout: 40_000 });
 
   await play.click();
   await expect(play).toHaveAttribute('data-state', 'paused');
@@ -281,7 +293,7 @@ test('play replays the interval without piling up history, with one pulse per ch
   await expect(play).toHaveAttribute('data-state', 'playing');
 
   await expect(play).toHaveAttribute('data-state', 'stopped', { timeout: 40_000 });
-  await expect(tile(page, 5)).toHaveAttribute('data-lost', 'false');
+  await expect(secondTile(page, 5)).toHaveAttribute('data-lost', 'false');
   expect(await page.evaluate(() => history.length)).toBe(history);
   expect(new URL(page.url()).searchParams.get('at')).toBe(String(s.back + 60_000));
 });
@@ -291,18 +303,18 @@ test('around a clicked issue, the replay shows the machine fall and return, the 
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${during(s)}&win=1h&focus=machine_lost:kafka-b`);
   await timeline(page);
-  await expect(issue(page, 'machine_lost')).toContainText('depuis 1 min');
+  await expect(page.getByTestId('issue-since')).toContainText(/depuis \d{2}:\d{2}/);
   const track = page.locator('.track');
   const bounds = await track.evaluate((e) => [Number(e.getAttribute('aria-valuemin')), Number(e.getAttribute('aria-valuemax'))]);
   await page.getByTestId('play').click();
   await expect(page.getByTestId('play')).toHaveAttribute('data-state', 'playing');
   // Before the incident: the machine is there, the date is before the loss.
-  await expect(tile(page, 5)).toHaveAttribute('data-lost', 'false', { timeout: 5000 });
+  await expect(secondTile(page, 5)).toHaveAttribute('data-lost', 'false', { timeout: 5000 });
   expect(Number(new URL(page.url()).searchParams.get('at'))).toBeLessThan(s.lost);
   const left = await page.locator('.cursor').evaluate((e) => (e as HTMLElement).style.left);
   // It falls, then it returns.
-  await expect(tile(page, 5)).toHaveAttribute('data-lost', 'true', { timeout: 10_000 });
-  await expect(tile(page, 5)).toHaveAttribute('data-lost', 'false', { timeout: 20_000 });
+  await expect(secondTile(page, 5)).toHaveAttribute('data-lost', 'true', { timeout: 10_000 });
+  await expect(secondTile(page, 5)).toHaveAttribute('data-lost', 'false', { timeout: 20_000 });
   // The cursor has moved on a band that stayed in place.
   expect(await page.locator('.cursor').evaluate((e) => (e as HTMLElement).style.left)).not.toBe(left);
   expect(await track.evaluate((e) => [Number(e.getAttribute('aria-valuemin')), Number(e.getAttribute('aria-valuemax'))])).toEqual(bounds);
@@ -381,49 +393,63 @@ test('prefers-reduced-motion cuts the animations', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`/c/demo?at=${during(s)}`);
   await timeline(page);
+  await problems(page, 'machine_lost');
   await expect(issue(page, 'machine_lost')).toBeVisible();
-  const seg = page.locator('[data-testid="map-broker-1"] .seg').first();
-  expect(await seg.evaluate((e) => getComputedStyle(e).transitionDuration)).toBe('0s');
+  expect(await secondTile(page, 1).evaluate((e) => [e, ...e.querySelectorAll('*')].map((x) => getComputedStyle(x).transitionDuration).filter((d) => d !== '0s'))).toEqual([]);
   // A reading that changes the map, and a change of filter: nothing runs.
   await page.getByRole('button', { name: '5 min ›' }).click();
   await page.getByRole('button', { name: '5 min ›' }).click();
-  await expect(tile(page, 5)).toHaveAttribute('data-lost', 'false', { timeout: 10_000 });
+  await expect(secondTile(page, 5)).toHaveAttribute('data-lost', 'false', { timeout: 10_000 });
   expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0);
 });
 
 test('when the machine is back the view is calm', async ({ page }) => {
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${after(s)}`);
-  await expect(page.getByTestId('verdict')).toHaveAttribute('data-tone', 'calm');
-  await expect(page.getByTestId('verdict')).toContainText('Rien à traiter');
+  // Nothing severe is left; a broker may still stand out by its leaders, which is watched, not treated.
+  await expect(secondVerdict(page)).toHaveAttribute('data-niveau', /^(ok|warn)$/);
+  for (const id of [5, 6, 7, 8]) await expect(secondTile(page, id)).toHaveAttribute('data-lost', 'false');
+  await expect(page.getByTestId('board-rack-dc-b').locator('rect.machine')).toHaveCount(1);
+  await expect(page.getByTestId('board-rack-dc-b').locator('rect.machine.lost')).toHaveCount(0);
+  await problems(page);
+  await expect(page.getByTestId('issues-panel').locator('h4')).toContainText('0 à traiter');
   await expect(issue(page, 'machine_lost')).toHaveCount(0);
   await expect(issue(page, 'replicas_out_of_isr')).toHaveCount(0);
-  await expect(page.getByTestId('map-machine-kafka-b')).toHaveAttribute('data-lost', 'false');
-  for (const id of [5, 6, 7, 8]) await expect(tile(page, id)).toHaveAttribute('data-lost', 'false');
 });
 
 test('when nothing is wrong the panel reassures', async ({ page }) => {
   await page.route('**/api/v1/clusters/demo/issues*', async (route: Route) => {
     const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), items: [] } });
+    await route.fulfill({ response: res, json: { ...(await res.json()), items: [], operations: [] } });
+  });
+  // No broker stands out from its neighbours either.
+  await page.route('**/api/v1/clusters/demo/brokers/lot*', async (route: Route) => {
+    const res = await route.fetch();
+    const lot = await res.json();
+    for (const b of lot.brokers ?? []) for (const cell of Object.values(b.cells ?? {}) as Record<string, unknown>[]) Object.assign(cell, { uneven: false, out: undefined });
+    await route.fulfill({ response: res, json: lot });
   });
   await page.goto('/c/demo');
-  await expect(page.getByTestId('verdict')).toContainText('Tout va bien');
-  await expect(page.getByTestId('all-good')).toContainText('130 partitions, toutes en ISR complet');
-  await expect(page.getByTestId('all-good')).toContainText('Aucun topic exposé');
+  await expect(secondVerdict(page)).toHaveAttribute('data-niveau', 'ok');
+  await expect(secondVerdict(page)).toContainText('La charge est répartie');
+  await expect(secondVerdict(page)).toContainText('12 brokers en ligne, rien ne manque');
+  await expect(page.getByTestId('summary-topics')).toContainText('130 partitions, toutes à jour');
+  await expect(page.getByTestId('side-todo')).toContainText('Rien. Aucun broker ne se détache, aucune copie ne manque.');
+  // Nothing waits elsewhere.
+  await expect(page.getByTestId('board-elsewhere')).toHaveCount(0);
 });
 
 test('a map of 36 brokers holds in 1280 px without a horizontal scrollbar', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/c/large');
-  await expect(page.locator('[data-testid^="map-broker-"]')).toHaveCount(36);
-  await expect(page.locator('[data-testid^="map-machine-"]')).toHaveCount(9);
+  await expect(page.locator('[data-testid^="board-broker-"]')).toHaveCount(36);
+  await expect(page.locator('[data-testid^="board-machine-"]')).toHaveCount(9);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  // Readable: the tiles keep a real width.
-  const width = await tile(page, 36).evaluate((e) => e.getBoundingClientRect().width);
-  expect(width).toBeGreaterThan(90);
+  // Readable: the tiles stay wide enough to write their values (56 px, the drawing's own threshold).
+  const width = await secondTile(page, 36).evaluate((e) => e.getBoundingClientRect().width);
+  expect(width).toBeGreaterThanOrEqual(56);
   // Everything is above the fold.
-  const bottom = await tile(page, 36).evaluate((e) => e.getBoundingClientRect().bottom);
+  const bottom = await secondTile(page, 36).evaluate((e) => e.getBoundingClientRect().bottom);
   expect(bottom).toBeLessThanOrEqual(800);
 });
 
@@ -435,9 +461,12 @@ test('a cluster without racks is one column, without an empty name', async ({ pa
     await route.fulfill({ response: res, json: { ...map, racks: [{ name: '', lost: false, machines }] } });
   });
   await page.goto('/c/demo');
-  await expect(page.locator('[data-testid^="map-broker-"]')).toHaveCount(12);
-  await expect(page.locator('[data-testid^="map-rack-"]')).toHaveCount(1);
-  await expect(page.locator('[data-testid^="map-rack-"] > header')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="board-broker-"]')).toHaveCount(12);
+  const racks = page.locator('g[data-testid^="board-rack-"]');
+  await expect(racks).toHaveCount(1);
+  // No head of a rack: no name, and nothing to pick.
+  await expect(page.locator('[data-testid^="board-rack-pick-"]')).toHaveCount(0);
+  await expect(racks).not.toContainText(/rack/i);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -449,11 +478,11 @@ test('live refreshes every 10 s, a past date is read once', async ({ page }) => 
     if (r.url().includes('/clusters/demo/map')) calls++;
   });
   await page.goto('/c/demo');
-  await expect(page.getByTestId('cluster-map')).toBeVisible();
+  await expect(page.getByTestId('board-plan')).toBeVisible();
   await expect.poll(() => calls, { timeout: 14_000, intervals: [500] }).toBeGreaterThanOrEqual(2);
 
   await page.goto(`/c/demo?at=${during(s)}`);
-  await expect(issue(page, 'machine_lost')).toBeVisible();
+  await expect(secondTile(page, 5)).toHaveAttribute('data-lost', 'true');
   calls = 0;
   await page.waitForTimeout(11_000);
   expect(calls).toBe(0);
@@ -469,13 +498,13 @@ test('the broker page reads once at a past date', async ({ page }) => {
     if (/\/clusters\/demo\/brokers\/1\/impact/.test(r.url())) impact++;
   });
   await page.goto(`/c/demo/b/1?tab=replicas&at=${during(s)}`);
-  await expect(page.getByTestId('replica-canvas')).toBeVisible();
+  await expect(page.getByTestId('broker-replicas-card').getByRole('button', { name: /^__consumer_offsets/ }).first()).toBeVisible();
   await page.waitForTimeout(2000);
   expect(calls).toBe(1);
   // The impact is read by the pane Redémarrages (it is not drawn on Réplicas): opened, it reads once, and the broker is not read again.
   expect(impact).toBe(0);
   await brokerTab(page, 'restarts');
-  await expect(page.getByTestId('broker-impact')).toBeVisible();
+  await expect(page.getByTestId('broker-restarts-card')).toBeVisible();
   await page.waitForTimeout(2000);
   expect(calls).toBe(1);
   expect(impact).toBe(1);
@@ -490,7 +519,7 @@ test('without a first reading the screen says so and tries again', async ({ page
   await page.goto('/c/demo');
   await expect(page.getByTestId('first-reading')).toContainText('Première lecture en cours');
   blocked = false;
-  await expect(page.getByTestId('cluster-map')).toBeVisible({ timeout: 8000 });
+  await expect(page.getByTestId('board-plan')).toBeVisible({ timeout: 8000 });
 });
 
 test('a date before the first reading says so, in place of an empty map', async ({ page }) => {
@@ -534,10 +563,13 @@ test('a slice that could not be read is hatched, a slice without history is not'
 test('the words come in both languages', async ({ page }) => {
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${during(s)}`);
+  await problems(page, 'machine_lost');
+  const summary = page.getByTestId('issues-panel').locator('h4');
   await expect(issue(page, 'machine_lost')).toContainText('Machine kafka-b perdue');
+  await expect(summary).toContainText('1 à traiter');
   await prefs(page).lang('en');
   await expect(issue(page, 'machine_lost')).toContainText('Machine kafka-b lost');
-  await expect(page.getByTestId('verdict')).toContainText('1 issue to handle');
+  await expect(summary).toContainText('1 to handle');
   await prefs(page).lang('fr');
   await expect(issue(page, 'machine_lost')).toContainText('Machine kafka-b perdue');
 });

@@ -199,3 +199,175 @@ func TestADiskFullNowHasItsZeroHoursInTheItem(t *testing.T) {
 		t.Errorf("%s", raw)
 	}
 }
+
+func TestThePaceOfADiskReadsItsLastDay(t *testing.T) {
+	const t0 = 1_800_000_000
+	// Flat for six days at 70 %, then 10 % in the last day.
+	pts := line(t0, 0.7, 0, 6*day-300)
+	pts = append(pts, line(t0+6*day, 0.7, 0.1, day)...)
+	now := pts[len(pts)-1].T
+	p := DiskPace(pts, now, 0.75)
+	if p.Used == nil || math.Abs(*p.Used-0.8) > 1e-9 || p.TakenDay == nil || math.Abs(*p.TakenDay-0.1) > 1e-9 {
+		t.Fatalf("%+v", p)
+	}
+	if want := (now + 2*day) * 1000; math.Abs(float64(p.FullAtDay-want)) > 1000 {
+		t.Errorf("full at %d, expected %d", p.FullAtDay, want)
+	}
+	// 75 % is reached half a day after the climb began, inclusive.
+	if want := int64(t0+6*day+day/2) * 1000; math.Abs(float64(p.OverSince-want)) > 300*1000 || p.OverBefore {
+		t.Errorf("over since %d (%v), expected %d", p.OverSince, p.OverBefore, want)
+	}
+}
+
+func TestThePaceOfADiskSaysNothingItDidNotMeasure(t *testing.T) {
+	const t0 = 1_800_000_000
+	if p := DiskPace(nil, t0, 0.85); p.Used != nil || p.TakenDay != nil || p.FullAtDay != 0 || p.OverSince != 0 || p.OverBefore {
+		t.Errorf("no reading: %+v", p)
+	}
+	// Under a day: the share, no pace.
+	pts := line(t0, 0.5, 0.2, day-300)
+	if p := DiskPace(pts, pts[len(pts)-1].T, 0.85); p.Used == nil || p.TakenDay != nil || p.FullAtDay != 0 {
+		t.Errorf("less than a day: %+v", p)
+	}
+	for name, c := range map[string]struct{ from, perDay float64 }{"falling": {0.7, -0.05}, "flat": {0.3, 0}, "beyond 60 days": {0.3, 0.001}} {
+		pts := line(t0, c.from, c.perDay, 2*day)
+		p := DiskPace(pts, pts[len(pts)-1].T, 0.85)
+		if p.TakenDay == nil || math.Abs(*p.TakenDay-c.perDay) > 1e-9 || p.FullAtDay != 0 || p.OverSince != 0 || p.OverBefore {
+			t.Errorf("%s: %+v", name, p)
+		}
+	}
+	// Over from the first reading: no date of a passage.
+	pts = line(t0, 0.9, 0, 2*day)
+	if p := DiskPace(pts, pts[len(pts)-1].T, 0.85); !p.OverBefore || p.OverSince != 0 {
+		t.Errorf("over before: %+v", p)
+	}
+}
+
+func TestThePaceOfADiskNotReadForAnHourSaysNoRhythm(t *testing.T) {
+	const t0 = 1_800_000_000
+	pts := line(t0, 0.5, 0.1, 2*day)
+	last := pts[len(pts)-1].T
+	if p := DiskPace(pts, last+3600, 0.85); p.At != last*1000 || p.TakenDay == nil || p.FullAtDay == 0 {
+		t.Errorf("an hour: %+v", p)
+	}
+	if p := DiskPace(pts, last+3601, 0.85); p.At != last*1000 || p.Used == nil || p.TakenDay != nil || p.FullAtDay != 0 {
+		t.Errorf("older: %+v", p)
+	}
+}
+
+// The level of a disk is its last reading, the line gives the pace: a disk past its objective is not
+// said to reach it in hours because the line runs under the points.
+func TestTheLevelOfAProjectionIsTheLastReading(t *testing.T) {
+	const t0 = 1_800_000_000
+	pts := line(t0, 0.5, 0.05, 7*day)
+	pts[len(pts)-1].V += 0.03 // the last reading is above the line
+	p := Project(pts, pts[len(pts)-1].T)
+	if p.State != StateFull || p.Level != pts[len(pts)-1].V {
+		t.Fatalf("%+v", p)
+	}
+	if want := (1 - p.Level) / p.PerDay; math.Abs(p.Days-want) > 0.01 {
+		t.Errorf("full in %.2f days, expected %.2f from the measured level", p.Days, want)
+	}
+}
+
+// A date is announced within 60 days and within five times what was measured.
+func TestADateIsNotToldBeyondWhatWasMeasured(t *testing.T) {
+	const t0 = 1_800_000_000
+	// 1 % a day from 10 %: full in 90 days, beyond the horizon.
+	pts := line(t0, 0.1, 0.01, 7*day)
+	if p := Project(pts, pts[len(pts)-1].T); p.State != StateFlat {
+		t.Errorf("90 days: %+v", p)
+	}
+	// 2 days of readings say 10 days at most: 1.5 % a day from 40 % is 33 days.
+	pts = line(t0, 0.4, 0.015, 2*day)
+	if p := Project(pts, pts[len(pts)-1].T); p.State != StateFlat {
+		t.Errorf("33 days on 2 days: %+v", p)
+	}
+	pts = line(t0, 0.4, 0.015, 7*day)
+	if p := Project(pts, pts[len(pts)-1].T); p.State != StateFull {
+		t.Errorf("33 days on a week: %+v", p)
+	}
+}
+
+func TestACopyIsNotGrowth(t *testing.T) {
+	const t0 = 1_800_000_000
+	// Flat for 7 days, then 3.1 points arrive by copy in the last day.
+	pts := line(t0, 0.337, 0, 6*day)
+	last := pts[len(pts)-1]
+	for i := 1; i <= 288; i++ {
+		pts = append(pts, Sample{T: last.T + int64(i)*300, V: 0.337 + 0.031*float64(i)/288})
+	}
+	now := pts[len(pts)-1].T
+	if on, _, _ := FullDate(Project(pts, now), DiskPace(pts, now, 0.85)); on == 0 {
+		t.Fatal("without the discount the copy looks like growth")
+	}
+	fixed := Discount(pts, 0.031)
+	pace := DiskPace(fixed, now, 0.85)
+	if on, _, _ := FullDate(Project(fixed, now), pace); on != 0 {
+		t.Errorf("a copy gives a date: %d", on)
+	}
+	if fixed[len(fixed)-1].V != pts[len(pts)-1].V {
+		t.Error("the last reading is measured")
+	}
+	if pace.TakenDay == nil || math.Abs(*pace.TakenDay) > 1e-6 {
+		t.Errorf("pace %v", pace.TakenDay)
+	}
+}
+
+func TestOneDateTheNearerOfTheDayAndTheWeek(t *testing.T) {
+	week := Projection{State: StateFull, FullAt: 6000, PerDay: 0.02}
+	rate := 0.05
+	day := Pace{FullAtDay: 2000, TakenDay: &rate}
+	for _, c := range []struct {
+		name  string
+		p     Projection
+		pace  Pace
+		on    int64
+		basis string
+	}{
+		{"day nearer", week, day, 2000, FullBasisDay},
+		{"week nearer", Projection{State: StateFull, FullAt: 1000, PerDay: 0.02}, day, 1000, FullBasisWeek},
+		{"tie", Projection{State: StateFull, FullAt: 2000}, day, 2000, FullBasisDay},
+		{"week only", week, Pace{}, 6000, FullBasisWeek},
+		{"day only", Projection{State: StateFlat}, day, 2000, FullBasisDay},
+		{"none", Projection{State: StateFlat}, Pace{}, 0, ""},
+	} {
+		if on, basis, _ := FullDate(c.p, c.pace); on != c.on || basis != c.basis {
+			t.Errorf("%s: %d %q, want %d %q", c.name, on, basis, c.on, c.basis)
+		}
+	}
+}
+
+func TestAPercentNeverSaysALimitThatIsNotReached(t *testing.T) {
+	if got := Percent(0.8992, 0.85, 0.90); got != 89 {
+		t.Errorf("0.8992: %d, want 89", got)
+	}
+	if got := Percent(0.8992); got != 90 {
+		t.Errorf("0.8992 with no limit: %d, want 90", got)
+	}
+	if got := Percent(0.90, 0.90); got != 90 {
+		t.Errorf("0.90: %d", got)
+	}
+	if got := Percent(0.866, 0.85); got != 87 {
+		t.Errorf("0.866: %d", got)
+	}
+}
+
+// The same disk is the same percent in the problem of the brokers and in that of the machines.
+func TestTheSameDiskIsTheSamePercentInBothProblems(t *testing.T) {
+	const used = 0.8992
+	host, ok := hostDiskIssue([]HostFS{{Host: "h", Mount: "/data", Used: used}})
+	if !ok || len(host.Items) != 1 {
+		t.Fatalf("%+v", host)
+	}
+	in := Input{Topology: &source.Topology{Brokers: []source.Broker{{ID: 3}}, LogDirs: []source.LogDir{{Broker: 3, Dir: "/data", Total: 10000, Usable: 1008}}}}
+	var broker Issue
+	for _, i := range disks(in, newLayout(in)) {
+		if i.Kind == KindDiskFull {
+			broker = i
+		}
+	}
+	if len(broker.Items) != 1 || broker.Items[0].Value != host.Items[0].Value {
+		t.Errorf("broker %+v, machine %+v", broker.Items, host.Items)
+	}
+}

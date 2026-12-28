@@ -1,9 +1,7 @@
 package clusters
 
 import (
-	"math"
 	"strconv"
-	"strings"
 
 	"koncierge/internal/diag"
 	"koncierge/internal/placement"
@@ -21,52 +19,11 @@ func init() {
 	}
 }
 
-// diskTarget is the share of the disk that the gesture brings a broker back under: the objective of the problem less five points.
-func diskTarget(in diag.Input) float64 {
-	warn := int(math.Round(diag.DiskFullWarn * 100))
-	if in.DiskWarn > 0 {
-		warn = in.DiskWarn
-	}
-	return float64(warn-5) / 100
-}
-
-// brokerDisk is what the log directories of a broker say: the bytes used and the bytes in all, the directories that failed or that
-// did not answer left out; ok is false when none was read.
-func brokerDisk(topo *source.Topology, id int32) (used, total int64, ok bool) {
-	for _, d := range topo.LogDirs {
-		if d.Broker != id || d.Total <= 0 || d.Usable < 0 || d.Offline || d.Err != "" {
-			continue
-		}
-		used, total, ok = used+d.Total-d.Usable, total+d.Total, true
-	}
-	return used, total, ok
-}
-
-// fullestDir is the log directory of a broker that is the fullest, the one the problem disk_full is about (diag/issues.go, disks):
-// the bytes used and the bytes in all there; ok is false when no directory was read.
-func fullestDir(topo *source.Topology, id int32) (used, total int64, ok bool) {
-	best := -1.0
-	for _, d := range topo.LogDirs {
-		if d.Broker != id || d.Total <= 0 || d.Usable < 0 || d.Offline || d.Err != "" {
-			continue
-		}
-		if f := 1 - float64(d.Usable)/float64(d.Total); f > best {
-			best, used, total, ok = f, d.Total-d.Usable, d.Total, true
-		}
-	}
-	return used, total, ok
-}
-
-// compactedOnly says that a topic is cleaned by compaction alone: its retention in time deletes nothing.
-func compactedOnly(tp *source.Topic) bool {
-	p := tp.Config["cleanup.policy"]
-	return strings.Contains(p, "compact") && !strings.Contains(p, "delete")
-}
-
-// shortenRetention shortens the retention of the biggest topic of a broker that fills up, to take what it holds there back under the
-// target: the retention is cut in the proportion of the bytes to free, on the assumption that the topic is spread evenly over its
-// time (an estimate of Koncierge, said so), to the whole day above, one day at least (the figure says when that is not enough). A
-// topic in tiered storage gets its local retention shortened, never set to -2. Compacted topics and internal ones are left alone. The
+// shortenRetention shortens the retention of the biggest topic of a broker that fills up where nothing unread is lost
+// (diag.ShorterRetention), to take what it holds there back under the target: the retention is cut in the proportion of the
+// bytes to free, on the assumption that the topic is spread evenly over its time (an estimate of Koncierge, said so), to the
+// whole day above, one day at least (the figure says when that is not enough). A topic in tiered storage gets its local
+// retention shortened, never set to -2. A topic with a stopped reader is given no duration: the reader is started first. The
 // preview warns of the messages that groups have not read (retention_shorter).
 func shortenRetention(rc *remedyCtx, is FleetIssue, it diag.Item) (Prepared, bool) {
 	id, err := strconv.Atoi(it.Name)
@@ -74,44 +31,17 @@ func shortenRetention(rc *remedyCtx, is FleetIssue, it diag.Item) (Prepared, boo
 		return Prepared{}, false
 	}
 	topo := rc.in.Topology
-	used, total, ok := fullestDir(topo, int32(id))
-	if !ok || len(topo.ReplicaSizes) == 0 {
+	if _, _, ok := diag.FullestLogDir(topo, int32(id)); !ok || len(topo.ReplicaSizes) == 0 {
 		return Prepared{Reason: reasonSizes}, true
 	}
-	excess := used - int64(diskTarget(rc.in)*float64(total))
-	if excess <= 0 {
+	pick, ok := diag.ShorterRetention(rc.in, int32(id), func(tp *source.Topic) bool { return rc.declared.natureOf(tp) == NatureUser })
+	// ToMs 0: the disk is under its target already.
+	if !ok || pick.ToMs == 0 || pick.After != "" {
 		return Prepared{}, false
 	}
-	for _, s := range diag.LargestTopics(topo, int32(id), len(topo.Topics)) {
-		tp := topo.Topic(s.Topic)
-		if tp == nil || tp.Internal || compactedOnly(tp) || tp.RetentionMs <= oneDayMs || s.Bytes <= 0 {
-			continue
-		}
-		key, cur := "retention.ms", tp.RetentionMs
-		if tp.RemoteStorage {
-			key = "local.retention.ms"
-			if v, err := strconv.ParseInt(tp.Config[key], 10, 64); err == nil && v > 0 {
-				cur = v
-			}
-			if cur <= oneDayMs {
-				continue
-			}
-		}
-		// Rounded up to the whole day (the retention is never cut more than needed); when the biggest topic cannot free enough, one day.
-		next := int64(oneDayMs)
-		if excess < s.Bytes {
-			next = int64(float64(cur) * float64(s.Bytes-excess) / float64(s.Bytes))
-			next = max((next+oneDayMs-1)/oneDayMs*oneDayMs, oneDayMs)
-			if next >= cur {
-				next = max(cur-oneDayMs, oneDayMs)
-			}
-		}
-		freed := int64(float64(s.Bytes) * float64(cur-next) / float64(cur))
-		return Prepared{Kind: actTopicConfig, Body: &actionBody{Kind: actTopicConfig, Topic: s.Topic, Config: map[string]*string{key: msString(next)}},
-			Page: "t/" + esc(s.Topic), Params: map[string]any{"topic": s.Topic, "key": key, "from_ms": cur, "to_ms": next, "free_bytes": freed,
-				"excess_bytes": excess, "target_pct": int(diskTarget(rc.in) * 100), "enough": freed >= excess}}, true
-	}
-	return Prepared{}, false
+	return Prepared{Kind: actTopicConfig, Body: &actionBody{Kind: actTopicConfig, Topic: pick.Topic, Config: map[string]*string{pick.Key: msString(pick.ToMs)}},
+		Page: "t/" + esc(pick.Topic), Params: map[string]any{"topic": pick.Topic, "key": pick.Key, "from_ms": pick.FromMs, "to_ms": pick.ToMs, "free_bytes": pick.Free,
+			"excess_bytes": pick.Excess, "target_pct": int(diag.DiskTarget(rc.in) * 100), "enough": pick.Free >= pick.Excess}}, true
 }
 
 const oneDayMs = 24 * 3_600_000
@@ -123,7 +53,7 @@ func drainBroker(rc *remedyCtx, is FleetIssue, it diag.Item) (Prepared, bool) {
 		return Prepared{}, false
 	}
 	topo := rc.in.Topology
-	held, _, ok := brokerDisk(topo, int32(id))
+	held, _, ok := topo.DiskBytes(int32(id))
 	if !ok {
 		return Prepared{Reason: reasonSizes}, true
 	}
@@ -132,11 +62,9 @@ func drainBroker(rc *remedyCtx, is FleetIssue, it diag.Item) (Prepared, bool) {
 		if b.ID == int32(id) {
 			continue
 		}
-		for _, d := range topo.LogDirs {
-			if d.Broker == b.ID && d.Total > 0 && d.Usable >= 0 && !d.Offline && d.Err == "" {
-				free += d.Usable
-			}
-		}
+		// A broker with a directory unread counts for what is read: less room, never more.
+		used, total, _ := topo.DiskBytes(b.ID)
+		free += total - used
 	}
 	if float64(free) < 1.1*float64(held) {
 		return Prepared{Reason: reasonNoRoom, Params: map[string]any{"broker": id, "held_bytes": held, "free_bytes": free}}, true

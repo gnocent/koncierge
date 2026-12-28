@@ -1,7 +1,7 @@
 // Unit tests of the layout of the form calendar: `npm run test:unit`. Dates are fixed; no clock, no zone of the machine.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LEVELS, layoutCalendar, levelOf, weekdayOf } from '../src/lib/dashboardCalendar.ts';
+import { LEVELS, layoutCalendar, levelOf, serverClock, weekdayOf } from '../src/lib/dashboardCalendar.ts';
 
 const day = (f: (h: number) => number | null, n = 24) => Array.from({ length: n }, (_, h) => f(h));
 // Fri 2026-10-23 to Wed 2026-10-28; today (the last row) is at 10 h: 11 cells.
@@ -75,4 +75,12 @@ test('hours: more labels with more width, and every cell stays inside the box', 
     }
     assert.ok(l.legend && l.legend.y + l.legend.h <= (l === narrow ? 226 : 456));
   }
+});
+
+test('serverOffset: the offset of the server, when the reader has another one', () => {
+  const from = Date.UTC(2026, 9, 22, 22) / 1000; // midnight of the 23rd at UTC+2
+  assert.equal(serverClock({ ...base, from }, () => 0), 'UTC+2');
+  assert.equal(serverClock({ ...base, from }, () => 120), undefined);
+  assert.equal(serverClock({ ...base, from: Date.UTC(2026, 9, 23, 3, 30) / 1000 }, () => 0), 'UTC−3:30');
+  assert.equal(serverClock(undefined, () => 0), undefined);
 });

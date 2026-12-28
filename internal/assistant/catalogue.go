@@ -45,6 +45,9 @@ type Env struct {
 	// their causes in French, which only the diagnosis of the alerts asks for; the
 	// panel and the MCP server leave it empty, and the tools answer in English.
 	Lang string
+	// AnswerLang is "fr" or "en", the language of the person in the panel (explain_screen answers in it); empty over MCP, which is English.
+	// Not Lang, which words the diagnoses of the alerts.
+	AnswerLang string
 	// NoNotes keeps the notes of the organization out of the guide: for the comments
 	// on the alerts, which go out to channels and are written as Koncierge, not as a
 	// person who may read them.
@@ -103,6 +106,7 @@ func New(api Caller) *Catalogue {
 		}
 	}
 	c.add(guidanceTool())
+	c.add(explainTool()) // not in reading: the comments on the alerts do not explain screens
 	for _, t := range planTools() {
 		t.prepares = true
 		c.add(t)
@@ -399,6 +403,22 @@ func fit[T any](ans map[string]any, key string, items []T) map[string]any {
 			break
 		}
 		n = n * 3 / 4
+	}
+	if n < len(items) {
+		ans["cut"] = fmt.Sprintf("%d more items left out to fit the answer: narrow the filter for the rest", len(items)-n)
+	}
+	return ans
+}
+
+// fitClose is fit leaving out one item at a time, not a quarter of them: for a short list of long rows, which a few
+// bytes more would otherwise cut by far more than they take.
+func fitClose[T any](ans map[string]any, key string, items []T) map[string]any {
+	n := len(items)
+	for ; ; n-- {
+		ans[key] = items[:n]
+		if b, err := json.Marshal(ans); err != nil || len(b) <= MaxResult-256 || n == 0 {
+			break
+		}
 	}
 	if n < len(items) {
 		ans["cut"] = fmt.Sprintf("%d more items left out to fit the answer: narrow the filter for the rest", len(items)-n)

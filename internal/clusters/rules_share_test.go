@@ -62,7 +62,8 @@ func TestAThresholdOnTheLagOfAShareGroup(t *testing.T) {
 	if _, ok := r.ruleIssueOf("share-quiet"); ok {
 		t.Error("a lag that is not read was taken for 0 and crossed the threshold under 10")
 	}
-	if _, ok := r.ruleIssueOf("share-backlog"); ok {
-		t.Error("a lag that is not read crosses a threshold")
+	// The group still exists and its lag is no longer read: it stays in the problem, not measured, with the last value it had.
+	if back, ok := r.ruleIssueOf("share-backlog"); !ok || back.Total != 1 || *back.Items[0].Reading != 509 {
+		t.Errorf("a lag that is no longer read closes the alert: %+v", back)
 	}
 }

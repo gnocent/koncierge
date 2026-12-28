@@ -27,7 +27,7 @@ func TestThePreviewOfALevelTellsWhoReadsAndKeepsTheFingerprint(t *testing.T) {
 		t.Fatalf("readers: %+v", sr)
 	}
 	// Following the global level (BACKWARD) again: consumers first.
-	if p := r.plan(actionBody{Kind: actSchemaCompat, Subject: "orders-value", Reset: true}); p.SchemaReaders == nil || p.SchemaReaders.Order != orderAny && p.SchemaReaders.Order != orderConsumersFirst {
+	if p := r.plan(actionBody{Kind: actSchemaCompat, Subject: "orders-value", Reset: true}); p.SchemaReaders == nil || p.SchemaReaders.Order != orderConsumersFirst {
 		t.Errorf("reset: %+v", p.SchemaReaders)
 	}
 	// A subject with no topic: no topic, no failure.
@@ -48,6 +48,27 @@ func TestThePreviewOfALevelTellsWhoReadsAndKeepsTheFingerprint(t *testing.T) {
 	}
 	if again.SchemaReaders == nil || len(again.SchemaReaders.Topics) != 1 || again.SchemaReaders.ReadAt <= sr.ReadAt {
 		t.Errorf("the readers were not read again: %+v", again.SchemaReaders)
+	}
+}
+
+// One reading measures no speed: the preview then gives none, and says it of each reader.
+func TestThePreviewOfALevelSaysNoRateThatIsNotMeasured(t *testing.T) {
+	r := rigWith(t, schemasSim)
+	topic := func() readersTopic {
+		t.Helper()
+		sr := r.c.schemaReadersOf(r.ctx, "clickstream-value", "BACKWARD")
+		if len(sr.Topics) != 1 || len(sr.Topics[0].Readers) == 0 {
+			t.Fatalf("readers: %+v", sr)
+		}
+		return sr.Topics[0]
+	}
+	r.run(1)
+	if v := topic(); v.Rate != nil || !v.Readers[0].RateUnknown {
+		t.Errorf("after one reading: %+v", v)
+	}
+	r.run(4)
+	if v := topic(); v.Rate == nil || *v.Rate == 0 || v.Readers[0].RateUnknown {
+		t.Errorf("after five readings: %+v", v)
 	}
 }
 

@@ -111,3 +111,14 @@ func TestTheListOfAnAgentProblemIsBounded(t *testing.T) {
 		t.Errorf("%d items of %d", len(got[0].Items), got[0].Total)
 	}
 }
+
+// A file system that holds a log directory is a problem from the objective of its cluster, as the disk of the broker is; the
+// others keep 85 %.
+func TestAFileSystemOfALogDirTakesTheObjectiveOfTheCluster(t *testing.T) {
+	if got := AgentIssues(AgentInput{Filesystems: []HostFS{{Host: "h", Mount: "/data", Used: 0.82}}}); len(got) != 0 {
+		t.Errorf("82 %% is not a problem by default: %+v", got)
+	}
+	if got := AgentIssues(AgentInput{Filesystems: []HostFS{{Host: "h", Mount: "/data", Used: 0.82, Limit: 0.80}}}); len(got) != 1 {
+		t.Errorf("82 %% is over an objective of 80 %%: %+v", got)
+	}
+}

@@ -3,6 +3,7 @@ package clusters
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -103,15 +104,14 @@ func TestFleetStatesAndTheDefaultOrder(t *testing.T) {
 			t.Errorf("%s: %s, want %s", id, state[id], st)
 		}
 	}
-	// prod-b has the ended certificate of its registry (a high problem); gone counts one high, as unreachable;
-	// then the others by what they carry (a cluster being read carries nothing: it is not said ill before it is known).
-	// Never joined is last.
+	// gone and prod-b (the ended certificate of its registry) are red, the one that cannot be seen first; then the others
+	// by their level: a cluster never joined is to watch, and comes before one being read, which is not said ill.
 	got := f.ids()
-	if len(got) != 6 || got[0] != "prod-b" || got[1] != "gone" || got[5] != "never" {
+	if len(got) != 6 || got[0] != "gone" || got[1] != "prod-b" {
 		t.Fatalf("order: %v", got)
 	}
-	if got[4] != "waiting" {
-		t.Errorf("a cluster being read comes after the ones that carry problems: %v", got)
+	if at := func(id string) int { return slices.Index(got, id) }; at("never") > at("waiting") {
+		t.Errorf("a cluster being read comes after the ones to watch: %v", got)
 	}
 	// an unreachable cluster carries no risk count and says why, from the last known
 	for _, it := range f.Items {
@@ -281,5 +281,35 @@ func TestFleetOnlyTheClustersOfTheCaller(t *testing.T) {
 	}
 	if f := rr.fleet("lena", "?q=gone"); len(f.Items) != 0 {
 		t.Errorf("a cluster without a role is found by no search: %v", f.ids())
+	}
+}
+
+// The sickest first: the level, then a lost broker, then a cluster that cannot be seen, then the counts.
+func TestSickFollowsTheLevel(t *testing.T) {
+	entry := func(id, state, level string, counts FleetCounts, kinds ...string) fleetEntry {
+		m := &fleetMemo{}
+		for _, k := range kinds {
+			m.Issues = append(m.Issues, FleetIssue{Issue: diag.Issue{Kind: k}})
+		}
+		return fleetEntry{m: m, item: fleetItem{ID: id, Name: id, State: state, Level: diag.Level{State: level}, Counts: counts}}
+	}
+	list := []fleetEntry{
+		entry("ok", StateOK, diag.LevelOK, FleetCounts{Info: 9}),
+		entry("reading", StateReading, diag.LevelMute, FleetCounts{}),
+		entry("never", StateNever, diag.LevelWarn, FleetCounts{}),
+		entry("amber", StateOK, diag.LevelWarn, FleetCounts{Warn: 2}),
+		entry("upcoming", StateOK, diag.LevelBad, FleetCounts{Upcoming: 1}),
+		entry("severe", StateOK, diag.LevelBad, FleetCounts{Severe: 5}),
+		entry("gone", StateUnreachable, diag.LevelBad, FleetCounts{}),
+		entry("lost", StateOK, diag.LevelBad, FleetCounts{Severe: 1}, diag.KindBrokerLost),
+	}
+	sortFleet(list, "")
+	var got []string
+	for _, e := range list {
+		got = append(got, e.item.ID)
+	}
+	want := []string{"lost", "gone", "severe", "upcoming", "amber", "never", "reading", "ok"}
+	if !equal(got, want) {
+		t.Errorf("sick: %v, want %v", got, want)
 	}
 }

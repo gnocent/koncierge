@@ -80,7 +80,8 @@ func TestAlertListDoesNotAdvanceTheFollowOfTheRules(t *testing.T) {
 	}
 	// The pass of the alerts does, and it is what this test would not see otherwise.
 	r.c.ruleIssues(&view{Live: true, At: r.c.coll.Latest().Topology.At, Topology: r.c.coll.Latest().Topology, Snapshot: r.c.coll.Latest()}, mustInput(t, r))
-	if standing() == 0 {
+	// The measure is the old one, which a step does not count as lasting: the control sees the object kept, not in.
+	if set.track.Size(set.rules[0]) == 0 {
 		t.Error("the control does not see a step: the test proves nothing")
 	}
 }

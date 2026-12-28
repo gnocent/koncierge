@@ -83,10 +83,12 @@ type Report struct {
 	After  ClusterState `json:"after"`
 	// Leaders gives the leaders by broker before the operation and at its end; NotPreferred is how many partitions are led by a
 	// replica that is not their preferred one at the end: the election of the preferred leaders is proposed when it is above 0.
-	LeadersBefore map[int32]int         `json:"leaders_before"`
-	LeadersAfter  map[int32]int         `json:"leaders_after"`
-	NotPreferred  int                   `json:"not_preferred"`
-	Units         []store.OperationUnit `json:"units"`
+	LeadersBefore map[int32]int `json:"leaders_before"`
+	LeadersAfter  map[int32]int `json:"leaders_after"`
+	NotPreferred  int           `json:"not_preferred"`
+	// NotPreferredWaiting is how many of NotPreferred have a preferred replica out of the ISR: the election is proposed only for the others.
+	NotPreferredWaiting int                   `json:"not_preferred_waiting,omitempty"`
+	Units               []store.OperationUnit `json:"units"`
 }
 
 // ReportInput is what a report is made of.
@@ -139,9 +141,9 @@ func BuildReport(in ReportInput) Report {
 		}
 	}
 	slices.SortStableFunc(rp.Sequence, func(a, b SeqEvent) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.Unit, b.Unit)) })
-	expected := map[string]bool{}
-	for _, e := range in.Expected {
-		expected[e.ID] = true
+	held := map[int64]bool{}
+	for _, ep := range heldOf(in.Expected, in.Episodes) {
+		held[ep.ID] = true
 	}
 	for _, ep := range in.Episodes {
 		ref := EpisodeRef{ID: ep.ID, Alert: ep.Alert, Kind: ep.Kind, Subject: ep.Subject, From: max(ep.Opened, op.Started), To: ep.Closed}
@@ -157,19 +159,54 @@ func BuildReport(in ReportInput) Report {
 			if slices.Contains(coveredKinds, ep.Kind) {
 				rp.Risks = append(rp.Risks, Risk{Kind: RiskLossSent, Alert: ep.Alert, From: ref.From, To: ref.To})
 			}
-		case expected[ep.Alert]:
+		case held[ep.ID]:
 			rp.Expected = append(rp.Expected, ref)
-		case alerts.Silenced(in.Silences, ep.Kind, ep.Subject, ep.Items, ep.Total):
+		case overlapping(in.Silences, ep, cmp.Or(ep.Closed, in.End)):
 			rp.Silenced = append(rp.Silenced, ref)
 		case ep.Root != 0:
 			rp.Linked = append(rp.Linked, ref)
 		}
 	}
 	slices.SortStableFunc(rp.Risks, func(a, b Risk) int { return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.Kind, b.Kind)) })
-	for b, n := range in.State.Cur.Leaders {
-		rp.NotPreferred += n - in.State.Cur.Preferred[b]
-	}
+	rp.NotPreferred = NotPreferred(in.State.Cur)
+	rp.NotPreferredWaiting = NotPreferredWaiting(in.State.Cur)
 	return rp
+}
+
+// NotPreferredWaiting is how many of NotPreferred wait for their preferred replica to be in the ISR: an election gives nothing to them.
+func NotPreferredWaiting(s Snapshot) int {
+	if s.Away == nil {
+		return 0
+	}
+	return s.Away.Waiting
+}
+
+// NotPreferred is how many partitions of a state are led by a replica that is not their preferred one, those that wait for their
+// preferred replica included (NotPreferredWaiting): by source.Partition.Away when the snapshot has it.
+func NotPreferred(s Snapshot) (out int) {
+	if s.Away != nil {
+		return s.Away.Fixable + s.Away.Waiting
+	}
+	for b, n := range s.Leaders {
+		out += n - s.Preferred[b]
+	}
+	return out
+}
+
+// overlapping says whether silences covered ep at some instant from its opening to end. Only those running together
+// count: one silence per object covers nothing when one was lifted before the next was made.
+func overlapping(silences []store.Silence, ep store.Episode, end int64) bool {
+	// What covers can only start to at the opening, or when a silence is made.
+	instants := []int64{ep.Opened}
+	for _, s := range silences {
+		if s.Created > ep.Opened && s.Created < end {
+			instants = append(instants, s.Created)
+		}
+	}
+	return slices.ContainsFunc(instants, func(at int64) bool {
+		running := slices.DeleteFunc(slices.Clone(silences), func(s store.Silence) bool { return s.Created > at || s.Until <= at })
+		return alerts.Silenced(running, ep.Kind, ep.Subject, ep.Items, ep.Total)
+	})
 }
 
 // buildReport gathers what the report needs from the base and freezes it as JSON; nil for an operation that never started.

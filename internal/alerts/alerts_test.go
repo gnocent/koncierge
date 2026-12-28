@@ -622,3 +622,60 @@ func TestStopDuringASendCountsNoFailure(t *testing.T) {
 		t.Errorf("a stop is said as a failure: %+v", journal)
 	}
 }
+
+func TestAProblemGoneDuringAStopEndsUnknownAtItsLastPass(t *testing.T) {
+	r := newRig(t)
+	r.tick(lost)
+	r.clk.Advance(2 * time.Minute)
+	r.tick(lost)
+	r.clk.Advance(30 * time.Second)
+	r.tick(lost)
+	if got := r.phases(); got != "machine_lost:kafka-b:start" {
+		t.Fatalf("started: %s", got)
+	}
+	last := r.clk.Now().UnixMilli()
+	r.clk.Advance(8 * time.Hour) // Koncierge was stopped
+	r.e.Resume("c", last)
+	r.tick()
+	if got := r.phases(); got != "machine_lost:kafka-b:start" {
+		t.Fatalf("ended at the first pass after the stop: %s", got)
+	}
+	r.clk.Advance(6 * time.Minute) // the wait of 2 minutes, not yet the 5 that judging it again takes
+	r.tick()
+	if got := r.phases(); got != "machine_lost:kafka-b:start" {
+		t.Fatalf("ended before it could be judged again: %s", got)
+	}
+	r.clk.Advance(2 * time.Minute)
+	r.tick()
+	if got := r.phases(); got != "machine_lost:kafka-b:start machine_lost:kafka-b:end" {
+		t.Fatalf("not ended once judged again: %s", got)
+	}
+	eps, err := r.st.EpisodesBetween(r.ctx, []string{"c"}, 0, r.clk.Now().UnixMilli())
+	if err != nil || len(eps) != 1 || eps[0].ClosedBy != store.ClosedByEndUnknown || eps[0].Closed != last {
+		t.Errorf("episode: %+v %v (last pass %d)", eps, err, last)
+	}
+}
+
+func TestAProblemBackAfterAStopIsNotEnded(t *testing.T) {
+	r := newRig(t)
+	r.tick(lost)
+	r.clk.Advance(2 * time.Minute)
+	r.tick(lost)
+	r.clk.Advance(30 * time.Second)
+	r.tick(lost)
+	last := r.clk.Now().UnixMilli()
+	r.clk.Advance(5 * time.Minute) // Koncierge was stopped
+	r.e.Resume("c", last)
+	r.tick() // a pass that cannot judge it yet
+	r.clk.Advance(30 * time.Second)
+	r.tick(lost)
+	r.clk.Advance(10 * time.Minute)
+	r.tick(lost)
+	if got := r.phases(); got != "machine_lost:kafka-b:start" {
+		t.Fatalf("an end or a second start was told: %s", got)
+	}
+	eps, err := r.st.EpisodesBetween(r.ctx, []string{"c"}, 0, r.clk.Now().UnixMilli())
+	if err != nil || len(eps) != 1 || eps[0].ClosedBy != "" && eps[0].Closed != 0 {
+		t.Errorf("episode cut: %+v %v", eps, err)
+	}
+}

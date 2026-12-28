@@ -9,6 +9,18 @@ export interface Behind {
   lo: number;
   hi?: number;
   open?: boolean;
+  /** The age to show, ms; absent: take the bounds. */
+  age?: number;
+}
+
+/** The lag of a row, column by column: in messages, then in seconds. */
+interface LagCells {
+  cells: (number | null)[];
+  now: number | null;
+  behind: (number | null)[];
+  open?: boolean;
+  /** With `lost`: messages of the lag the retention deleted unread, a column each; absent when no column is measured (or not asked). */
+  lost?: (number | null)[];
 }
 
 /** The lag of the partitions a group has on a topic, an hour a column over 72 h (or the columns of a period asked for): the greatest of the column, null where there is no measure. */
@@ -27,14 +39,103 @@ export interface LagGrid {
   read: number;
   measured: number;
   complete: boolean;
-  /** The lag, in messages, from which a partition is to watch or bad; null when the group read nothing. */
-  thresholds: { warn: number; bad: number } | null;
-  /** `produced` and `read` (msg/s, a column each) only when asked with `rates`. */
-  rows: { partition: number; max: number; cells: (number | null)[]; produced?: (number | null)[]; read?: (number | null)[] }[] | null;
-  /** The partitions that are not in `rows`, folded. */
-  rest?: { count: number; cells: (number | null)[] };
+  /**
+   * `now` is the lag of the last measure, null when it is older than 15 minutes; `behind` the worst age of the oldest unread message in each column, in
+   * seconds, and `open` says that the age is a lower bound. `produced` and `read` (msg/s, a column each) only when asked with `rates`.
+   */
+  rows: ({ partition: number; max: number; produced?: (number | null)[]; read?: (number | null)[] } & LagCells)[] | null;
+  /** The partitions that are not in `rows`, folded: the worst of each column. */
+  rest?: { count: number } & LagCells;
   /** With `rates`: what the group read of the whole topic over the period, msg/s; absent when it read nothing. */
   read_rate?: number;
+}
+
+/** What holds the partitions whose sums are the rows of a grid `by`. */
+export type LagBy = 'member' | 'host' | 'topic' | 'family';
+
+/** The columns of a row of a grid `by`: sums over the partitions measured (`behind` the worst age), null where none is. */
+export interface LagSums {
+  partitions: number;
+  /** Those 60 s late or more at the last measure; a partition not measured is not counted. */
+  late: number;
+  lag: (number | null)[];
+  behind: (number | null)[];
+  produced: (number | null)[];
+  read: (number | null)[];
+  /** Absent when no column has it, or not asked. */
+  lost?: (number | null)[];
+  now: number | null;
+  /** Absent: no age of `behind` is only a lower bound. */
+  open?: boolean;
+  /** Live: the mean size of the messages of `read` and of `produced` over the window, bytes; partial: some are of a topic of no known size. */
+  read_size?: number;
+  read_size_partial?: boolean;
+  produced_size?: number;
+  produced_size_partial?: boolean;
+}
+
+/** One member, machine, topic or family; `key` is empty for the partitions that no member holds. */
+export interface LagByRow extends LagSums {
+  key: string;
+  /** `member` only; absent for the partitions that no member holds. */
+  client_id?: string;
+  /** `member` only; absent for the partitions that no member holds. */
+  host?: string;
+  /** `family` only: how many topics the row adds up; absent with the other axes. */
+  topics?: number;
+}
+
+/** The lag of a group summed by member, machine, topic or family, a column an hour or those of the period asked for. */
+export interface LagGridBy {
+  at: number;
+  live: boolean;
+  group: string;
+  /** Absent without a topic asked for: all the topics of the group. */
+  topic?: string;
+  by: LagBy;
+  from: number;
+  step: number;
+  hours: number;
+  partitions: number;
+  read: number;
+  measured: number;
+  complete: boolean;
+  rows: LagByRow[];
+  /** The rows past 200, folded; absent when there is none. */
+  rest?: { count: number; topics?: number } & LagSums;
+}
+
+/** One partition, topic or family of by=all. A folded line runs from `key` to `last` and adds up `count` of them. */
+export interface LagLine extends LagSums {
+  key: string;
+  /** Folded lines only. */
+  last?: string;
+  /** Folded lines only; absent: the line is one. */
+  count?: number;
+  /** Lines of families only: how many topics the line adds up. */
+  topics?: number;
+}
+
+/** One reading for the whole page of a large group: its total, its machines, its members and the lines of its drawings, in columns of the period. */
+export interface LagGridAll {
+  at: number;
+  live: boolean;
+  group: string;
+  /** Absent without a topic asked for: all the topics of the group. */
+  topic?: string;
+  by: 'all';
+  from: number;
+  step: number;
+  hours: number;
+  partitions: number;
+  topics: number;
+  read: number;
+  measured: number;
+  complete: boolean;
+  total: LagSums;
+  hosts: { rows: LagByRow[]; rest?: LagGridBy['rest'] };
+  members: { rows: LagByRow[]; rest?: LagGridBy['rest'] };
+  lines: { by: 'partition' | 'topic' | 'family'; rows: LagLine[] };
 }
 
 /**
@@ -46,10 +147,16 @@ export interface LagGrid {
 export interface CatchUp {
   state: 'eta' | 'never' | 'keeping_pace' | 'up_to_date' | 'stopped' | 'unknown';
   eta_ms?: number;
-  /** The base of the figure: the topic it is of (left out for what gathers several groups), what is read of it and what is produced into it, in msg/s. */
+  /** The topic that decides (left out for what gathers several groups). `read` and `produced`, msg/s: for a group what it reads of all its topics and what is produced into them (positions whose two speeds are measured; `partial` when some are not), for a node, a link or a pair the base. */
   topic?: string;
   read?: number;
   produced?: number;
+  /** A group that reads several topics: the speeds of `topic` alone, and its net speed. */
+  topic_read?: number;
+  topic_produced?: number;
+  topic_net_rate?: number;
+  /** The sums leave out a position whose speed is not measured. */
+  partial?: boolean;
   /** A group (list, page) that does not catch up and whose usual speed is known. */
   hypothesis?: CatchHypothesis;
   /** The slope of the lag, read in the same formula; absent when up to date or when a speed is not measured. */
@@ -85,6 +192,10 @@ export interface RetentionLeft {
   reason?: 'compacted' | 'age_unknown' | 'no_retention';
   /** The topic also keeps a retention in bytes, which can delete first: the figure is by time alone. */
   bytes_too?: boolean;
+  /** What decides `ms`: the retention by time, or the purge by size (projected, nearer). */
+  basis?: 'time' | 'size';
+  /** When the first message was deleted unread, ms, at the earliest; on the readers of a topic only. */
+  lost_from?: number;
 }
 
 /** What coincides with the rise of a lag, of a group to deal with, live: a production above its habit, a reading below its own. */
@@ -163,10 +274,12 @@ export interface GroupCounts {
   type: Record<GroupType, number>;
   coordination: Record<'coordinated' | 'manual', number>;
   activity: Record<'active' | 'inactive' | 'unknown', number>;
-  /** All eight verdicts, 0 when none. */
+  /** All nine verdicts, 0 when none. */
   verdict: Record<VerdictName, number>;
   /** The groups to deal with, those that drain and those with no class (`none`: healthy, up to date, not judged, a speed not measured), with every filter on (a block of the filter does not own them); the three add up to the groups listed. */
   class: Record<LagClass | 'none', number>;
+  /** The groups whose oldest unread message has waited 60 s or more, every filter on: the late ones of the board. */
+  late: number;
   /** By slope, the others on and its own off; the groups with no position are not counted. */
   trend: Record<LagTrend | 'up_to_date' | 'unmeasured', number>;
   nature: Record<GroupNature, number>;
@@ -183,13 +296,124 @@ export type GroupListQuery = ListQuery & {
   host?: string;
   /** Sub-network (CIDR): the groups with a member on an address of it. */
   net?: string;
+  /** The groups with a position on a topic of this family of topics (not `family`, that of the name of the group). */
+  topic_family?: string;
   /** The groups that this broker coordinates. */
   coordinator?: number;
   /** The groups exposed to these brokers (they read a partition one of them leads), by identifier, separated by commas. */
   broker?: string;
   /** The state of the share of the load between the members. */
   balance?: BalanceState;
+  /** The topics of a row are cut to the first five, `topics_total` counting them all. */
+  brief?: boolean;
 };
+
+// --- the board of the consumer groups -----------------------------------------------------------------------------------------
+
+export type BoardAxis = 'host' | 'subnet' | 'broker' | 'topic';
+
+/** The filters of the list, without its pages: all the rows come. */
+export type BoardQuery = Omit<GroupListQuery, 'offset' | 'limit' | 'sort' | 'dir' | 'brief'> & {
+  /** An axis adds `values`, `more` and `rest`; `size` adds `read` to the cells, for 48 groups at most. */
+  by?: BoardAxis | 'size';
+  at?: number;
+};
+
+/** One consumer group of the board: the fields it shares with a row of the list say the same. */
+export interface BoardRow extends Pick<GroupRow, 'name' | 'team' | 'state' | 'type' | 'nature' | 'critical' | 'level' | 'partitions' | 'coordinator' | 'coordinator_unreachable' | 'class' | 'last_advance' | 'commits_refused' | 'lag' | 'lag_unreadable' | 'retention_left' | 'behind' | 'lost' | 'produced'> {
+  family?: string;
+  /** Which way its lag goes; absent when not measured. */
+  trend?: LagTrend;
+  coordination?: 'manual';
+  verdict?: VerdictName;
+  /** Live, a draining group: when it will have read what waits, ms; absent otherwise. */
+  drains_at?: number;
+  /** Absent: unknown (`undescribed`), never 0. */
+  members?: number;
+  undescribed?: boolean;
+  /** How many topics it reads. */
+  topics: number;
+  /** msg/s; absent: unknown. */
+  read?: number;
+  /** Rebalancing over the threshold, and not late. */
+  restless?: boolean;
+  /** Late groups only, five at most. */
+  topics_by_lag?: GroupRow['topics_by_lag'];
+  /** Late groups only: the machines late for it, three at most, the worst first. */
+  late_hosts?: { host: string; read?: number; produced?: number }[];
+}
+
+/** The whole cluster, whatever the filters. */
+export interface BoardSummary {
+  total: number;
+  late: number;
+  /** Not late for lack of a figure; absent: not known, never 0. */
+  undated?: number;
+  /** Groups the retention has caught up with. */
+  retention: number;
+  /** The worst level of the late groups; absent when none is late. */
+  level?: ObjectLevel['state'];
+  lag?: number;
+  most?: { name: string; lag: number };
+  read?: number;
+  produced?: number;
+  /** The two in bytes per second, estimates, live; `…_partial`: some of the messages have no known size, the figure is a floor. */
+  read_bytes?: number;
+  read_bytes_partial?: boolean;
+  produced_bytes?: number;
+  produced_bytes_partial?: boolean;
+  no_member: { count: number; name?: string; waiting?: boolean };
+  restless: number;
+  /** How many of the restless groups are late as well. */
+  restless_late?: number;
+  /** How many of the late groups drain (class easing); absent when none does. */
+  late_easing?: number;
+  /** The late group that has waited longest, `age` in ms, a floor when `open`. */
+  oldest?: { name: string; age: number; open?: boolean };
+  trouble: number;
+  /** Absent: the activity of no group is known. */
+  active?: number;
+  stopped: number;
+}
+
+/** A value of an axis where a group is late. Unknown figures are absent; at a date, those of an axis `by_topic`, and `late` on `topic`. */
+export interface BoardValue {
+  /** Empty: no member, or `manual`. */
+  value: string;
+  manual?: boolean;
+  partitions: number;
+  late?: number;
+  lag?: number;
+  produced?: number;
+  read?: number;
+  /** Those late on this value. `of`: how many values of the axis the group has, `late_of` how many of them are late. */
+  groups: { name: string; late?: number; lag?: number; produced?: number; read?: number; of: number; late_of: number }[];
+}
+
+export interface Board extends Dated, GroupListReading {
+  counts: GroupCounts;
+  total: number;
+  summary: BoardSummary;
+  rows: BoardRow[];
+  /** `by_topic`: at a date, late is counted by (group, topic), the age being known by topic only. */
+  axes?: Record<BoardAxis, { late: number; total: number; by_topic?: boolean }>;
+  /** With `by`: 60 at most, `more` counting the late ones left out, `rest` those where none is late. */
+  values?: BoardValue[];
+  more?: number;
+  rest?: { count: number; names?: string[] };
+}
+
+/** With `cols`, `from` and `to`: a column each, instead of the rows. `lag` for the first 16 groups, `read` with `by=size` only. */
+export interface BoardCells extends Dated, GroupListReading {
+  counts: GroupCounts;
+  total: number;
+  /** Unix second, the start of the window. */
+  from: number;
+  /** Seconds of a column. */
+  step: number;
+  cols: number;
+  cells: { name: string; behind: (number | null)[]; lag?: (number | null)[]; read?: (number | null)[] }[];
+}
 
 /** How the load is shared between the members of a group. `idle`: not unbalanced, but a member has no partition. `unmeasured`: the rates are not known, the partitions are counted. `not_applicable`: a share group or a manual one. */
 export type BalanceState = 'balanced' | 'unbalanced' | 'idle' | 'no_member' | 'unmeasured' | 'not_applicable';
@@ -209,6 +433,12 @@ export interface BalanceMember {
   partitions: number;
   rate?: number;
   x?: number;
+  /** Live: what it reads, msg/s; null or absent when not measured, never 0 for unknown. */
+  read?: number | null;
+  /** Live: messages behind on its partitions; null or absent when one is not read. */
+  lag?: number | null;
+  /** Live: age of the oldest message it has not read, ms (0: nothing waits); null or absent when one is not dated. */
+  behind_ms?: number | null;
 }
 
 /** The share of the load of a group between its members, the way diag.MemberBalance counts it. */
@@ -221,6 +451,8 @@ export interface Balance {
   best_x?: number;
   best_approx?: boolean;
   idle?: number;
+  /** Live: members with a partition 1 minute late or more; null or absent when not known. */
+  behind?: number | null;
   /** `partitions`: the split in whole partitions allows no better; `assignment`: a better one exists. */
   cause?: 'partitions' | 'assignment';
   /** For a cause in the partitions with equal rates: that many partitions in all, or one of these numbers of members, would share evenly. */
@@ -267,12 +499,16 @@ export interface MemberTimeouts {
 }
 
 /** The verdicts of a group, from the worst to the best (the order of the sort). */
-export type VerdictName = 'retention' | 'stuck' | 'stopped' | 'hot_partition' | 'slow' | 'healthy' | 'idle' | 'unknown';
+export type VerdictName = 'retention' | 'stuck' | 'stopped' | 'hot_partition' | 'slow' | 'unsettled' | 'healthy' | 'idle' | 'unknown';
 
-/** What decided a verdict: a code and its values (dates in ms, delays in ms, speeds in msg/s) for the page to write the sentence; `text` is the English one. */
+/**
+ * What decided a verdict: a code and its values (dates in ms, delays in ms, speeds in msg/s) for the page to write the sentence; `text` is the English one.
+ * Of `slow`: `lag_growing`, or `oldest_unread` (topic, topics, lag, age_ms; `open` when the age is a minimum; `eta_ms` or `steady`; read and produced when known of that topic).
+ * Of `unsettled`: `rebalancing_often` (count, longest_ms) and `member_lagging` (members, since, unread: the partitions with no reader); a proof absent does not apply.
+ */
 export interface VerdictProof {
   code: string;
-  values?: Record<string, string | number>;
+  values?: Record<string, string | number | boolean>;
   text: string;
 }
 
@@ -294,7 +530,12 @@ export interface GroupRow extends ManualJudgement {
   /** `consumer`, `share`, `streams` or that of a client (`connect`); absent when Kafka does not tell it. */
   protocol_type?: string;
   protocol?: string;
-  members: number;
+  /** Every rebalance stops all its members (eager assignor); absent: it does not, or the assignor is not known. */
+  stops?: boolean;
+  /** Absent: not known, never 0. */
+  members?: number;
+  /** The broker did not describe the group. */
+  undescribed?: boolean;
   topics: string[] | null;
   /** A share group: the lag the broker counts; absent, not 0, when it was not read (`lag_unreadable`). */
   lag?: number;
@@ -302,6 +543,22 @@ export interface GroupRow extends ManualJudgement {
   lag_max?: number;
   /** A share group: why its lag was not read; `lag` and `lag_max` are then absent. */
   lag_unreadable?: string;
+  /** Live: estimate of what it reads, bytes/s; absent, not 0, when no topic with a measured speed has a mean size. */
+  read_bytes?: number;
+  /** Live: estimate of the bytes it has not read; absent, not 0, when no topic has a mean size. */
+  lag_bytes?: number;
+  /** A topic is left out of the two estimates, so they are floors; absent: none is. */
+  bytes_partial?: boolean;
+  /** Page of a group and list: how long the oldest message not read has waited; absent: unknown, not up to date. */
+  behind?: Behind;
+  /** Page of a group and list, live only: messages of `lag` that the retention deleted unread; absent: unknown, not 0. */
+  lost?: number;
+  /** What is written to the topics it reads, msg/s; absent: nothing measured. */
+  produced?: number;
+  /** No partition it reads has a measured speed: `rate` says nothing. */
+  rate_unknown?: boolean;
+  /** With `brief`: how many topics it reads, `topics` being cut. */
+  topics_total?: number;
   /** Those of the topics it reads, and what it reads of them in msg/s. */
   partitions?: number;
   rate?: number;
@@ -360,6 +617,12 @@ export interface GroupListReading {
 /** How a group rebalanced over the last hour. For the source `epoch` (KIP-848) `count` is a number of changes of assignment, a restart making 2. */
 export interface RebalanceSummary {
   count: number;
+  /** Restarts of a member in the hour, the number `threshold` is read on (the same in both protocols). */
+  restarts: number;
+  /** `count` is a minimum (list cut, part of the hour not seen, or the captures as source); absent: it is whole. */
+  at_least?: boolean;
+  /** The restarts from which the group is in the problem (the server's threshold); absent when the group is not judged. */
+  threshold?: number;
   /** The longest, ms, a lower bound; 0 when none was seen lasting. */
   longest_ms: number;
   /** The latest, ms. */
@@ -368,7 +631,7 @@ export interface RebalanceSummary {
   top_member?: string;
   top_member_moves?: number;
   over?: boolean;
-  source: 'stream' | 'captures' | 'epoch';
+  source: 'stream' | 'captures' | 'epoch' | 'journal';
 }
 
 export interface GroupMember {
@@ -401,6 +664,10 @@ export interface Position {
   member?: string;
   /** The broker that leads the partition; absent when none is online. */
   leader?: number;
+  /** Estimated age of the message it is about to read, ms (0: nothing waits); null: not dated (unknown, not up to date). */
+  behind?: number | null;
+  /** Page of a group, live only: messages of `lag` that the retention deleted unread; absent: unknown, not 0. */
+  lost?: number;
   /** Live: the offsets the commit stands past the end of the log, confirmed by two readings (the lag is 0); absent otherwise. */
   beyond_end?: number;
   /** When a commit last moved the position forward, ms: from the stream only, absent for a partition it saw no advance of. */
@@ -418,6 +685,8 @@ export interface Position {
   /** Live only: the retention by time less the age of the message the position is about to read, ms, never under 0; absent when nothing waits, when the topic has no retention by time or when the age is not known yet. */
   retention_left_ms?: number;
   /** The message is older than anything remembered: its age is a lower bound and `retention_left_ms` a most. */
+  /** `behind` is a lower bound (« plus de »). */
+  behind_open?: boolean;
   retention_left_open?: boolean;
   /** The topic also has a retention in bytes, which can delete before: `retention_left_ms` is by time alone. */
   retention_bytes_too?: boolean;
@@ -429,6 +698,10 @@ export interface TrendWindow {
   to?: number;
   read?: number;
   of?: number;
+  /** Among the partitions read of this topic, by the trend of their lag over the period. */
+  rising?: number;
+  stable?: number;
+  falling?: number;
   absent?: 'past' | 'share' | 'error';
 }
 
@@ -457,14 +730,20 @@ export interface GroupTopic {
 /** The positions of a group on one topic, summed. */
 export interface TopicPositions {
   topic: string;
+  /** Its family by the rules of the cluster. */
+  family?: string;
   /** Positions of the group on the topic. */
   partitions: number;
   /** Their lag, added up. */
   lag: number;
   /** What the group reads of them in msg/s, absent when none is known. */
   rate?: number;
+  /** Live: the mean size of a message of the topic, bytes; absent when not known (a compacted topic). */
+  mean_size?: number;
   /** A share group: the lag of a partition at least was not read, so `lag` is that of the others. */
   lag_unreadable?: boolean;
+  /** A share group at a date: the age of its oldest message not acknowledged on the topic, ms; absent: not kept. */
+  behind?: number;
 }
 
 export interface GroupDetail extends Dated {
@@ -495,6 +774,8 @@ export interface GroupDetail extends Dated {
   readings: GroupTopic[] | null;
   /** The group is a Kafka Streams application (its topology is at /streams/{name}); left out otherwise. */
   streams_app?: boolean;
+  /** Live: the members the group needs to read what is written, from the server (rates over the same window; `cap` is what can work, `by` why). Absent when not measured. */
+  members_need?: { members: number; need: number; cap: number; by: 'partitions' | 'widest_topic' | 'tasks'; capped?: boolean; percent: number };
   /** Live, classic groups, when the stream of __consumer_offsets reads the metadata of the group: the session timeout each member declared, in ms, by member id. The delay, not the time left: the last heartbeat is not published. */
   session_timeouts?: Record<string, number>;
   /** The coordinator (a broker) and the leader (a member, classic protocol only) of the group. */
@@ -586,10 +867,17 @@ export interface GroupAxisValue {
   key: string;
   partitions: number;
   lag: number;
-  produced: number;
-  read: number;
+  /** msg/s; `produced` and `read` are left out when nothing is measured (not 0). */
+  produced?: number;
+  read?: number;
   load: number;
   share: number;
+  /** Partitions 60 s late or more; absent when no partition of the value has an age (not 0). */
+  late?: number;
+  /** Partitions 300 s late or more; absent as `late`. */
+  beyond?: number;
+  /** The worst age of its partitions, ms; absent as `late`. */
+  behind?: number;
 }
 
 /** One axis the partitions of a group are grouped by, with how far the lag stands from the load. */
@@ -611,6 +899,8 @@ export interface GroupAxes {
   conclusion_axis: string;
   conclusion_value: string;
   default_axis: string;
+  /** Partitions read from another rack than their leader's, out of the `known` ones; absent when both racks are known for none. */
+  cross_rack?: { count: number; known: number };
   /** The lead sentence, written once by the server in both languages; absent when it concluded nothing. */
   sentence?: { fr: string; en: string };
 }
@@ -698,7 +988,7 @@ export interface GroupRetention extends Dated {
   total: number;
   items: RetentionPartition[];
   topics: RetentionTopic[];
-  summary: { zones: { overrun: number; danger: number; risk: number }; /** The partitions caught, the most messages lost first, 12 at most. */ overrun_parts?: { topic: string; partition: number }[]; lost?: number; resumed?: number; resumed_lost?: number; next?: RetentionDeadline };
+  summary: { zones: { overrun: number; danger: number; risk: number }; /** The partitions caught, the most messages lost first, 12 at most. */ overrun_parts?: { topic: string; partition: number }[]; lost?: number; resumed?: number; resumed_lost?: number; /** Partitions of the whole group whose lag rises over the 24 h; absent when not measured. */ rising?: number; next?: RetentionDeadline };
 }
 
 /** Where the commits of a group come from, and what the stream of __consumer_offsets tells of them. */
@@ -742,8 +1032,16 @@ export interface RuledOut {
 
 /** The verdict of a crossing, live: which partition the group does not move on, or what was checked and set aside. Correlation, not cause. */
 export interface CrossingVerdict {
-  /** `blocked`: a partition lags and does not advance; `hot`: none stands still but one holds more than half of the lag; `none`: the advances are known and no partition is in cause; `unknown`: no verdict, `reason` says why. */
-  kind: 'blocked' | 'hot' | 'none' | 'unknown';
+  /** `blocked`: a partition lags and does not advance; `hot`: none stands still but one holds more than half of the lag; `few`: at most half of the partitions hold 90 % of the lag; `none`: the advances are known and no partition is in cause; `unknown`: no verdict, `reason` says why. */
+  kind: 'blocked' | 'hot' | 'few' | 'none' | 'unknown';
+  /** `few` only: the partitions that hold the lag, in order; absent with the other kinds. */
+  partitions?: number[];
+  /** `few` only: the part of the topic's lag they hold, 0 to 1. */
+  share?: number;
+  /** `few` only: the address that reads them all; absent when several do or one is held by no member. */
+  host?: string;
+  /** `few` only: the member that holds them all; absent when several do or one is held by none. */
+  member?: string;
   /** With `unknown`: `stopped` (the group reads nothing: every partition stands still) or `no_activity` (its advances are not known). */
   reason?: 'stopped' | 'no_activity';
   partition?: number;
@@ -812,15 +1110,24 @@ export interface GroupAssignment {
 
 export const groupsApi = {
   /** The lag of the partitions of a group on a topic, hour by hour over 72 h; or, with `period` (ms), in `cols` columns of [from, to], and the speeds written and read when `rates`. */
-  lagGrid: (c: string, group: string, topic: string, at?: number, s?: AbortSignal, period?: { from: number; to: number; cols: number; rates?: boolean | 'read' }) =>
-    get<LagGrid>(`/clusters/${enc(c)}/groups/${enc(group)}/lag-grid`, { topic, at, ...(period ? { from: period.from, to: period.to, cols: period.cols, rates: period.rates === 'read' ? 'read' : period.rates ? 1 : undefined } : {}) }, s),
+  lagGrid: (c: string, group: string, topic: string, at?: number, s?: AbortSignal, period?: { from: number; to: number; cols: number; rates?: boolean | 'read' }, lost?: boolean) =>
+    get<LagGrid>(`/clusters/${enc(c)}/groups/${enc(group)}/lag-grid`, { topic, at, lost: lost ? 1 : undefined, ...(period ? { from: period.from, to: period.to, cols: period.cols, rates: period.rates === 'read' ? 'read' : period.rates ? 1 : undefined } : {}) }, s),
+  /** The same grid summed by what holds the partitions; without `topic`, all the topics of the group. */
+  lagGridBy: (c: string, group: string, by: LagBy, q: { topic?: string; at?: number; period?: { from: number; to: number; cols: number }; lost?: boolean } = {}, s?: AbortSignal) =>
+    get<LagGridBy>(`/clusters/${enc(c)}/groups/${enc(group)}/lag-grid`, { by, topic: q.topic, at: q.at, ...q.period, lost: q.lost ? 1 : undefined }, s),
+  /** The reading `by=all`, `lost` with it; `q` is the filter of the page, `lines` how many lines at most. */
+  lagGridAll: (c: string, group: string, q: { period?: { from: number; to: number; cols: number }; at?: number; q?: string; lines?: number; line?: 'partition' } = {}, s?: AbortSignal) =>
+    get<LagGridAll>(`/clusters/${enc(c)}/groups/${enc(group)}/lag-grid`, { by: 'all', at: q.at, q: q.q, lines: q.lines, line: q.line, ...q.period, lost: 1 }, s),
   groups: (c: string, q: GroupListQuery, s?: AbortSignal) => get<Page<GroupRow> & GroupListReading & { counts?: GroupCounts }>(`/clusters/${enc(c)}/groups`, { ...q }, s),
   /** The positions come by page, the most behind first; `q` keeps those on the topics whose name holds it. */
-  group: (c: string, name: string, at?: number, s?: AbortSignal, q?: string) => get<GroupDetail>(`/clusters/${enc(c)}/groups/${enc(name)}`, { at, q }, s),
+  group: (c: string, name: string, at?: number, s?: AbortSignal, q?: string, limit?: number) => get<GroupDetail>(`/clusters/${enc(c)}/groups/${enc(name)}`, { at, q, limit }, s),
   /** How a group reads one topic, partition by partition. */
   /** The commits of a group, live: when it committed last on each partition and how many a minute, from the stream of __consumer_offsets when it reads it. */
-  groupRetention: (c: string, name: string, q: { at?: number; all?: boolean; topic?: string }, s?: AbortSignal) =>
-    get<GroupRetention>(`/clusters/${enc(c)}/groups/${enc(name)}/retention`, { at: q.at, all: q.all ? '1' : undefined, topic: q.topic }, s),
+  groupRetention: (c: string, name: string, q: { at?: number; all?: boolean; topic?: string; partition?: number }, s?: AbortSignal) =>
+    get<GroupRetention>(`/clusters/${enc(c)}/groups/${enc(name)}/retention`, { at: q.at, all: q.all ? '1' : undefined, topic: q.topic, partition: q.partition }, s),
+  /** The same of every partition, without the series: what the retention will do of each. */
+  groupLosses: (c: string, name: string, s?: AbortSignal) =>
+    get<{ total: number; items: Omit<RetentionPartition, 'start' | 'end' | 'commit'>[] }>(`/clusters/${enc(c)}/groups/${enc(name)}/retention`, { all: '1', series: '0' }, s),
   groupCommits: (c: string, name: string, s?: AbortSignal, limit?: number) => get<GroupCommits>(`/clusters/${enc(c)}/groups/${enc(name)}/commits`, { limit }, s),
   /** Marks a group critical, or removes the mark. Audited; nothing is written to Kafka. */
   setGroupCritical: (c: string, group: string, critical: boolean) => put<CriticalMark>(`/clusters/${enc(c)}/groups/${enc(group)}/critical`, { critical }),
@@ -829,6 +1136,9 @@ export const groupsApi = {
   /** The machines the consumers run on, or the brokers that coordinate them (v31). */
   /** Who holds each partition of a group, and since when (v33). */
   groupHolders: (c: string, name: string, at?: number, s?: AbortSignal) => get<GroupHolders>(`/clusters/${enc(c)}/groups/${enc(name)}/holders`, { at }, s),
+  groupsBoard: (c: string, q: BoardQuery = {}, s?: AbortSignal) => get<Board>(`/clusters/${enc(c)}/consumers/board`, { ...q }, s),
+  /** The curves of the board over a period, `cols` columns of [`from`, `to`] (ms). */
+  groupsBoardCells: (c: string, q: BoardQuery & { cols: number; from: number; to: number }, s?: AbortSignal) => get<BoardCells>(`/clusters/${enc(c)}/consumers/board`, { ...q }, s),
   consumerTopology: (c: string, q: Partial<TopologyQuery>, s?: AbortSignal) => get<ConsumerTopology>(`/clusters/${enc(c)}/consumers/topology`, { ...q }, s),
   /** `trend`: the period the trend of each partition is averaged over (live only: the server says why there is none otherwise). */
   crossing: (c: string, group: string, topic: string, at?: number, s?: AbortSignal, trend?: { from: number; to: number }) =>
@@ -838,8 +1148,8 @@ export const groupsApi = {
 // --- topology of the consumers (v31, lot B3) -------------------------------------------------------------------------------
 
 export type TopologySide = 'machines' | 'brokers';
-/** The sub-network the machines are grouped by: /24 (default), /16 or none (24, 16, 0 in the address). */
-export type TopologyBy = '24' | '16' | '0';
+/** The sub-network the machines are grouped by: /24 (default) or none. */
+export type TopologyBy = '24' | '0';
 export type TopologySort = 'lag' | 'members' | 'groups' | 'leaders';
 
 export interface RootCount {
@@ -861,6 +1171,8 @@ export interface HostRow {
   delay_hi_ms?: number;
   delay_known?: boolean;
   read_rate: number;
+  /** msg/s written to the partitions its members hold; like `read_rate`, not to trust when `rate_known` is false. */
+  produced_rate: number;
   rate_known: boolean;
   /** What the follow of the addresses says of it: `new_since`, the first sight of an address told new in the last 24 h. */
   seen?: { new_since?: number };
@@ -869,6 +1181,8 @@ export interface HostRow {
   idle_members: number;
   states: Record<string, number>;
   classes: Record<string, number>;
+  /** It holds a late partition (served by the server); absent when not told. */
+  late?: boolean;
   client_roots: RootCount[];
 }
 
@@ -879,6 +1193,8 @@ export interface NetRow {
   members: number;
   groups: number;
   classes: Record<string, number>;
+  /** It holds a late partition (served by the server); absent when not told. */
+  late?: boolean;
 }
 
 export interface ExposedRow {

@@ -332,3 +332,16 @@ func (s *Store) FailInterrupted(ctx context.Context, cluster string) ([]Approval
 		})
 	return out, err
 }
+
+// ApprovalStats counts the requests of a cluster that a second person decided since a date in Unix ms (executed, failed
+// or refused: a withdrawal or an expiry is no decision), those that failed, and the median time from the asking to the
+// decision, in ms (0 when none was).
+func (s *Store) ApprovalStats(ctx context.Context, cluster string, since int64) (decided, failed int, medianMs int64, err error) {
+	err = s.rdb.QueryRowContext(ctx, `WITH d AS (SELECT MAX(0, decided_ms - created_ms) AS ms, state FROM approval_request
+			WHERE cluster = ? AND state IN ('executed', 'failed', 'refused') AND decided_ms > ?)
+		SELECT COUNT(*), COALESCE(SUM(state = 'failed'), 0),
+			COALESCE((SELECT CAST(ROUND(AVG(ms)) AS INTEGER) FROM (SELECT ms FROM d ORDER BY ms
+				LIMIT 2 - (SELECT COUNT(*) FROM d) % 2 OFFSET (SELECT MAX(0, COUNT(*) - 1) / 2 FROM d))), 0)
+		FROM d`, cluster, since).Scan(&decided, &failed, &medianMs)
+	return decided, failed, medianMs, err
+}

@@ -22,6 +22,17 @@ export function suspectZone(mode: CommitMode, maxPoll: number): number {
   return mode === 'manual' || maxPoll <= 0 ? 0 : maxPoll;
 }
 
+/** The jump `skip=<topic>/<partition>[,…]` asks for: of the first topic that has one, the partitions with a position, in order. */
+export function readSkip(value: string, positions: Position[]): { topic: string; partitions: number[] } | null {
+  const held = new Set(positions.filter((p) => p.commit !== undefined && p.commit !== null).map((p) => `${p.topic}/${p.partition}`));
+  const known = value.split(',').filter((k) => held.has(k));
+  if (!known.length) return null;
+  const topicOf = (k: string) => k.slice(0, k.lastIndexOf('/'));
+  const topic = topicOf(known[0]);
+  const partitions = [...new Set(known.filter((k) => topicOf(k) === topic).map((k) => Number(k.slice(topic.length + 1))))];
+  return { topic, partitions: partitions.sort((a, b) => a - b) };
+}
+
 /** The name of the file of positions that the command of the Streams tool reads for a gesture that is not on whole topics. */
 export const resetFileName = (application: string) => `${application}-reset.csv`;
 

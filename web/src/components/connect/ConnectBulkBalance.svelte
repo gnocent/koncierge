@@ -40,7 +40,7 @@
 <section class="panel balance" data-testid="bulk-result">
   <h3 data-testid="bulk-result-head">
     {t('connect.bulk.result', { at: dateTime(at, true), text: tn(`connect.bulk.done.${res.op}`, res.done) })}
-    {#if approvedBy}<span class="muted small" data-testid="bulk-result-approved"> · {t('connect.bulk.approvedBy', { user: approvedBy, date: approvedAt ? dateTime(approvedAt, true) : '' })}</span>{/if}
+    {#if approvedBy}<span class="muted small" data-testid="bulk-result-approved">{' · '}{t('connect.bulk.approvedBy', { user: approvedBy, date: approvedAt ? dateTime(approvedAt, true) : '' })}</span>{/if}
   </h3>
   <ul>
     {#each lines as i (i.connector)}

@@ -34,7 +34,8 @@
   const marks = $derived<SchemaHistoryChange[]>(folded.length ? all.slice(folded.length) : all);
   // A group is one place on the line, at the date of its newest member.
   const slots = $derived(folded.length ? marks.length + 1 : marks.length);
-  const width = $derived(PAD * 2 + Math.max(0, slots - 1) * STEP);
+  // Room for the words of the start of the follow-up, with a single mark too.
+  const width = $derived(Math.max(220, PAD * 2 + Math.max(0, slots - 1) * STEP));
   const xAt = (i: number) => PAD + (folded.length ? i + 1 : i) * STEP;
   const dates = $derived([...(folded.length ? [at(folded[folded.length - 1]) ?? 0] : []), ...marks.map((m) => at(m) ?? 0)]);
   // A date → a place on the line, by the marks around it (the line is not linear); before the first, the first; after the last, the last.
@@ -67,7 +68,8 @@
       <line x1={PAD} y1={Y} x2={width - PAD} y2={Y} stroke="var(--border-strong)" stroke-width="2" />
       {#if startX !== undefined}
         <line x1={startX} y1="8" x2={startX} y2="104" stroke="var(--muted)" stroke-dasharray="3 3" data-testid="schema-timeline-start" />
-        <text x={startX + 4} y="12" class="note">{t('sreg.hist.start')}</text>
+        <!-- Past the middle, the words stand before the mark: after it they would leave the drawing. -->
+        <text x={startX > width / 2 ? startX - 4 : startX + 4} y="12" text-anchor={startX > width / 2 ? 'end' : 'start'} class="note">{t('sreg.hist.start')}</text>
       {/if}
       {#if folded.length}
         <a href="#group" onclick={(e) => { e.preventDefault(); open = true; }} data-testid="schema-timeline-group">

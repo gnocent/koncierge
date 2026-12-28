@@ -19,6 +19,26 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
+// The explanations of the screens and the table of the tree are JSON read by
+// the server too (the assistant explains a screen from them).
+//
+//go:embed src/lib/aide/*.json src/lib/tree/*.json
+var sources embed.FS
+
+// Aide is the folder of the explanations of the screens (one JSON each).
+func Aide() fs.FS { return sub("src/lib/aide") }
+
+// Tree is the folder of the table of the tree (one JSON per domain).
+func Tree() fs.FS { return sub("src/lib/tree") }
+
+func sub(dir string) fs.FS {
+	f, err := fs.Sub(sources, dir)
+	if err != nil {
+		panic(err) // the embed directive guarantees the directory
+	}
+	return f
+}
+
 // Handler serves the UI: hashed assets with a long cache, index.html for
 // every other application route (permalinks), never for /api or /healthz.
 func Handler() http.Handler {
@@ -104,7 +124,7 @@ func handler(root fs.FS) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+			"default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		name := strings.TrimPrefix(p, "/")
 		if name != "" && name != "index.html" {
 			if st, err := fs.Stat(root, name); err == nil && !st.IsDir() {

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, actionCall, login } from './helpers';
 import { view } from './frame-helpers';
-import { openFilters, connectorUrl } from './conso-helpers';
+import { connectorUrl } from './conso-helpers';
 
 // Kafka Connect, acted on. `atelier` declares the simulated Connect (connect.spec.ts):
 // orders-source (2 tasks) and warehouse-sink run, clickstream-archive is paused and
@@ -26,12 +26,11 @@ const body = (kind: string, connector: string, extra: Record<string, unknown> = 
 const read = async (page: Page, name: string) => (await page.request.get(`/api/v1/clusters/atelier/connect/main/${name}`)).json();
 const states = (d: { state: string; tasks: { state: string }[] }) => `${d.state} ${d.tasks.map((t) => t.state).join(',')}`;
 const open = (page: Page, name: string, view?: string, extra: Record<string, string> = {}) => page.goto(connectorUrl('atelier', 'main', name, view, extra));
-const row = (page: Page, name: string) => page.locator(`[data-testid="connector-row"][data-connector="${name}"]`);
+const row = (page: Page, name: string) => page.locator(`[data-testid="connect-row"][data-connector="${name}"]`);
 // The list of connectors, read again (the sheet has neither the row nor the counts).
 const list = async (page: Page) => {
   await page.goto('/c/atelier/connect?connect=main');
   await view(page, 'connect-view-table');
-  await openFilters(page);
 };
 const issuesOf = async (page: Page) => ((await (await page.request.get('/api/v1/clusters/atelier/issues')).json()).items as { kind: string; subject: string }[]).filter((i) => i.kind === 'connector_failed');
 
@@ -66,8 +65,8 @@ test('a connector is paused, then resumed, from its page, each time after a prev
   await expect(page.getByTestId('connector-action-pause')).toHaveCount(0);
   expect(states(await read(page, 'orders-source'))).toBe('PAUSED PAUSED,PAUSED');
   await list(page);
-  await expect(row(page, 'orders-source')).toHaveAttribute('data-health', 'PAUSED');
-  await expect(page.getByTestId('connect-state-PAUSED')).toContainText('2');
+  await expect(row(page, 'orders-source')).toHaveAttribute('data-state', 'PAUSED');
+  await expect(page.locator('[data-testid="connect-row"][data-state="PAUSED"]')).toHaveCount(2);
   await open(page, 'orders-source');
 
   await page.getByTestId('connector-action-resume').click();
@@ -80,17 +79,21 @@ test('a connector is paused, then resumed, from its page, each time after a prev
   await expect(page.getByTestId('connector-name')).toHaveAttribute('data-state', 'RUNNING');
   expect(states(await read(page, 'orders-source'))).toBe('RUNNING RUNNING,RUNNING');
   await list(page);
-  await expect(row(page, 'orders-source')).toHaveAttribute('data-health', 'RUNNING');
+  await expect(row(page, 'orders-source')).toHaveAttribute('data-state', 'RUNNING');
 
   // Both are in the journal, with the same before and after.
   await page.goto('/c/atelier/journal');
   await view(page, 'audit-view-table');
   const paused = page.locator('[data-testid="journal-entry"][data-action="action.connector.pause"][data-target="main/orders-source"]').first();
   await expect(paused).toContainText('Connecteur mis en pause');
-  await expect(paused.getByTestId('plan-connect-connector')).toHaveAttribute('data-after', 'PAUSED');
+  await paused.locator(':scope > *').first().click();
+  await expect(paused).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('audit-sheet-entry').getByTestId('plan-connect-connector')).toHaveAttribute('data-after', 'PAUSED');
   const resumed = page.locator('[data-testid="journal-entry"][data-action="action.connector.resume"][data-target="main/orders-source"]').first();
   await expect(resumed).toContainText('Connecteur repris');
-  await expect(resumed.getByTestId('plan-connect-connector')).toHaveAttribute('data-before', 'PAUSED');
+  await resumed.locator(':scope > *').first().click();
+  await expect(resumed).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('audit-sheet-entry').getByTestId('plan-connect-connector')).toHaveAttribute('data-before', 'PAUSED');
 });
 
 test('a change with nothing to do is refused, and a click on a preview that went stale shows the preview as it is', async ({ page }) => {
@@ -156,13 +159,15 @@ test('a restart is chosen among three, and the preview says what each would rest
 
 test('the task that failed is restarted from its row, and fails again since its cause is still there', async ({ page }) => {
   test.setTimeout(90_000);
-  await open(page, 'audit-sink', undefined, { tasks: 'table' });
+  await open(page, 'audit-sink', 'summary');
   const task = page.locator('[data-testid="connector-task"][data-task="1"]');
   await expect(task).toHaveAttribute('data-state', 'FAILED');
+  // The trace is shown on demand, in the column on the right.
+  await page.getByTestId('connector-side-trace').click();
   await expect(page.locator('[data-testid="connector-sheet-trace"][data-trace="task-1"]')).toHaveCount(1);
   expect((await issuesOf(page)).map((i) => i.subject)).toEqual(['main/audit-sink']);
 
-  await task.getByTestId('task-restart').click();
+  await task.getByTestId('connector-task-restart').click();
   await expect(page.getByTestId('action-panel')).toContainText('Redémarrer la tâche 1 de audit-sink');
   await expect(page.getByTestId('plan-connect-task')).toHaveCount(1);
   await expect(page.getByTestId('plan-connect-task')).toHaveAttribute('data-before', 'FAILED');
@@ -184,6 +189,20 @@ test('the task that failed is restarted from its row, and fails again since its 
   const trail = await (await page.request.get('/api/v1/audit?cluster=atelier&limit=50')).text();
   expect(trail).toContain('action.task.restart');
   expect(trail).toContain('atelier/main/audit-sink/1');
+});
+
+test('the restart asked from the column of the list opens in the page, and another choice closes it', async ({ page }) => {
+  await page.goto('/c/atelier/connect?connect=main&peek=audit-sink');
+  await page.getByTestId('connector-side-restart').click();
+  const form = page.getByTestId('action-panel');
+  await expect(form).toHaveAttribute('aria-label', /audit-sink/);
+  await expect(page.getByTestId('side-panel').getByTestId('action-panel')).toHaveCount(0);
+  const [top, drawing] = await Promise.all([form.boundingBox(), page.getByTestId('connect-cards').boundingBox()]);
+  expect(top!.y + top!.height).toBeLessThanOrEqual(drawing!.y);
+  // Another connector chosen in the drawing: the form of the first one goes, nothing is written.
+  await row(page, 'orders-source').click();
+  await expect(page.getByTestId('connector-side-name')).toHaveText('orders-source');
+  await expect(form).toHaveCount(0);
 });
 
 test('the page reads the connector every second while Connect carries the change out, then stops', async ({ page }) => {
@@ -220,17 +239,15 @@ test('the page reads the connector every second while Connect carries the change
   await page.waitForTimeout(3500);
   expect(calls).toBe(done);
   await list(page);
-  await expect(row(page, 'orders-source')).toHaveAttribute('data-health', 'PAUSED');
+  await expect(row(page, 'orders-source')).toHaveAttribute('data-state', 'PAUSED');
 });
 
 test('a reader sees the connectors with no button to act, and the API refuses her', async ({ page }) => {
   await login(page, 'lecteur');
-  await open(page, 'audit-sink');
-  await expect(page.getByTestId('connector-sheet-task-bar')).toHaveCount(2);
-  await page.goto(connectorUrl('atelier', 'main', 'audit-sink', undefined, { tasks: 'table' }));
+  await open(page, 'audit-sink', 'summary');
   await expect(page.getByTestId('connector-task')).toHaveCount(2);
   await expect(page.locator('[data-testid^="connector-action-"]')).toHaveCount(0);
-  for (const id of ['connector-action-pause', 'connector-action-resume', 'connector-action-restart', 'task-restart']) {
+  for (const id of ['connector-action-pause', 'connector-action-resume', 'connector-action-restart', 'connector-task-restart']) {
     await expect(page.getByTestId(id)).toHaveCount(0);
   }
   const plan = await actionCall(page, 'plan', body('connector.pause', 'orders-source'));
@@ -241,10 +258,10 @@ test('a reader sees the connectors with no button to act, and the API refuses he
 });
 
 test('a dated view offers no action, and says why', async ({ page }) => {
-  await page.goto(connectorUrl('atelier', 'main', 'orders-source', undefined, { at: String(Date.now() - 120_000) }));
+  await page.goto(connectorUrl('atelier', 'main', 'orders-source', 'summary', { at: String(Date.now() - 120_000) }));
   await expect(page.getByTestId('connector-name')).toHaveText('orders-source');
   await expect(page.getByTestId('actions-past')).toBeVisible();
-  for (const id of ['connector-action-pause', 'connector-action-resume', 'connector-action-restart', 'task-restart']) {
+  for (const id of ['connector-action-pause', 'connector-action-resume', 'connector-action-restart', 'connector-task-restart']) {
     await expect(page.getByTestId(id)).toHaveCount(0);
   }
 });

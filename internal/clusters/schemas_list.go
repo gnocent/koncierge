@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"cmp"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -9,8 +10,8 @@ import (
 	"koncierge/internal/api"
 )
 
-// schemaDay is the period of the "changed" subjects when the request names none (ms).
-const schemaDay = 24 * 3_600_000
+// schemaPeriod is the period of the "changed" subjects when the request names none (ms): 7 days.
+const schemaPeriod = 7 * 24 * 3_600_000
 
 // schemaQuery is what the list of subjects is asked: filters (those of a name are repeatable; a subject passes when it
 // has one of the values of each name, and every "only" holds), a period and an order.
@@ -32,7 +33,7 @@ func schemaQueryOf(r *http.Request, nowMs int64) (schemaQuery, error) {
 	}{
 		"type":  {q.Types, []string{"AVRO", "PROTOBUF", "JSON"}},
 		"level": {q.Levels, []string{"BACKWARD", "FORWARD", "FULL", "NONE"}},
-		"only":  {q.Only, []string{"own", "no_topic", "deleted", "changed"}},
+		"only":  {q.Only, []string{"own", "no_topic", "topic_absent", "deleted", "changed", "broken"}},
 		"sort":  {[]string{q.Sort}, []string{"name", "versions", "changed"}},
 	} {
 		for _, g := range c.got {
@@ -41,7 +42,7 @@ func schemaQueryOf(r *http.Request, nowMs int64) (schemaQuery, error) {
 			}
 		}
 	}
-	since, err := api.IntParam(r, "changed_since", int(nowMs-schemaDay), 0, 1<<62)
+	since, err := api.IntParam(r, "changed_since", int(nowMs-schemaPeriod), 0, 1<<62)
 	if err != nil {
 		return q, err
 	}
@@ -78,6 +79,10 @@ func (q schemaQuery) keeps(it schemaItem, topics func(string) int) bool {
 			ok = q.changed(it)
 		case "no_topic":
 			ok = topics != nil && topics(it.Subject) == 0
+		case "topic_absent":
+			ok = it.NoTopic == noTopicAbsent
+		case "broken":
+			ok = q.changed(it) && it.Broken != "" // the ones the summary counts
 		}
 		if !ok {
 			return false
@@ -117,12 +122,42 @@ type schemaSummary struct {
 	// start of the following.
 	Registered int `json:"registered"`
 	New        int `json:"new"`
+	// TopicAbsent are the subjects named after a topic that the cluster does not have; absent while it was not read.
+	TopicAbsent *int `json:"topic_absent,omitempty"`
+	// Broken are those among the changed subjects whose last version does not hold what their level asks, Unjudged those for
+	// which this could not be told. A Broken of 0 is not said while one is not judged.
+	Broken   int `json:"broken"`
+	Unjudged int `json:"unjudged"`
+	// changesUnread: the history was not read, so Changed, Unsigned, Registered, Broken and Unjudged are not known.
+	changesUnread bool
+}
+
+// MarshalJSON leaves out the counts that are not known: 0 would say that nothing changed.
+func (s schemaSummary) MarshalJSON() ([]byte, error) {
+	type plain schemaSummary
+	raw, err := json.Marshal(plain(s))
+	unsaid := s.Broken == 0 && s.Unjudged > 0
+	if err != nil || !s.changesUnread && !unsaid {
+		return raw, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	unknown := []string{"broken"}
+	if s.changesUnread {
+		unknown = []string{"changed", "unsigned", "registered", "broken", "unjudged"}
+	}
+	for _, k := range unknown {
+		delete(m, k)
+	}
+	return json.Marshal(m)
 }
 
 // summarize counts the registry. registered is the versions registered in the period (from the history), first gives when
 // the collection first saw a subject, follow when the following began (0: not begun, no subject is new).
 func summarize(items []schemaItem, q schemaQuery, registered int, first func(string) int64, follow int64) schemaSummary {
-	s := schemaSummary{Registered: registered}
+	s := schemaSummary{Registered: registered, TopicAbsent: new(int)}
 	for _, it := range items {
 		s.Versions += it.Versions
 		if it.Err == "" && !it.Unread {
@@ -133,7 +168,15 @@ func summarize(items []schemaItem, q schemaQuery, registered int, first func(str
 				s.NoControl++
 			}
 		}
+		if it.NoTopic == noTopicAbsent {
+			*s.TopicAbsent++
+		}
 		if q.changed(it) {
+			if it.Broken != "" {
+				s.Broken++
+			} else if it.unjudged {
+				s.Unjudged++
+			}
 			s.Changed++
 			if it.Unsigned {
 				s.Unsigned++

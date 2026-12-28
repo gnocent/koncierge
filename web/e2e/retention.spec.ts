@@ -1,13 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
-import { groupUrl, groupTab, expectGroupView } from './conso-helpers';
+import { groupUrl } from './conso-helpers';
+import { problems } from './physique-helpers';
 import { todo } from './frame-helpers';
 
-// The corridor of retention of a group (v16, item 11, criterion 10): the view « Rétention » of
-// the page of a group, one small chart per partition, the most threatened first. The cluster `verdicts` has a group that the retention
+// The retention against a consumer group (v16, item 11, criterion 10). On the Lag tab of the group (0.59) it is told partition by
+// partition, in the right column, and for the whole group in the bubble of the margin. The cluster `verdicts` has a group that the retention
 // has caught (archivage-sessions, on a topic kept 5 minutes); its series are those of the replay, 15 minutes, so that nothing is
-// projected there. The projections (the zones, the dates, the states that say they cannot project) are drawn from an answer that the
-// spec writes itself, whose series are straight lines, for the route of the corridor of that group.
+// projected there. The projections (the zones, the dates, the states that say they cannot project) are told from an answer that the
+// spec writes itself, for the route of the corridor of that group.
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -30,78 +31,79 @@ const caught = (page: Page) =>
     )
     .toBe(2);
 
+// A reading that a test has not awaited must not fall in the next one.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+/** One partition of the group, chosen on the Lag tab: what the retention does to it is told in the right column. */
+const chosen = (p = 0) => `/c/verdicts/g/${GROUP}?view=topics&lu=partition%3Asessions.expirees%2F${p}`;
+const sheet = (page: Page) => page.getByTestId('group-part-sheet');
+const line_ = (page: Page, id: string) => page.getByTestId(`group-part-sheet-${id}`);
+
 /** The group is known to the page once the first reading of the cluster is made. */
 const known = (page: Page) =>
   expect
     .poll(async () => (await page.request.get(`/api/v1/clusters/verdicts/groups/${GROUP}`)).status(), { timeout: 120_000, intervals: [1000] })
     .toBe(200);
 
-test('the corridor opens from the problem of the home and from the verdict, and says the partitions caught', async ({ page }) => {
+test('the retention opens from the problem of the home and from the verdict, and says the partitions caught', async ({ page }) => {
   test.setTimeout(150_000);
   await caught(page);
 
   // From the home: the one group of the problem leads to its corridor.
   await page.goto('/c/verdicts');
+  await problems(page, 'retention_risk');
   const issue = page.getByTestId('issue-retention_risk');
-  await expect(issue).toContainText(GROUP, { timeout: 60_000 });
+  await expect(issue).toContainText('1 consumer group', { timeout: 60_000 });
   await issue.click();
-  await expectGroupView(page, 'retention', GROUP);
-  // The corridor is read under the tab of the lag; the tab is read by aria-current.
+  await page.getByTestId('issues-panel').getByRole('link', { name: GROUP }).click();
+  await expect(page).toHaveURL(new RegExp(`/g/${GROUP}\\?(?=.*view=topics)(?=.*sub=retention)`));
+  // The retention is read under the tab of the lag; the tab is read by aria-current.
   await expect(page.getByTestId('group-view-topics')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByTestId('group-retention')).toBeVisible();
 
   // The page has six tabs: the history, the rebalances and the retention are no tab of their own.
   await expect(page.locator('[data-testid^="group-view-"]')).toHaveText(['Activité', 'Description', 'Retard', 'Membres', 'Réglages', 'Historique']);
 
-  // The summary says the two partitions caught, the messages lost and the retention of the topic.
-  const summary = page.getByTestId('retention-summary');
-  await expect(summary).toHaveAttribute('data-tone', 'bad');
-  await expect(page.getByTestId('retention-overrun')).toHaveText('2 partitions déjà dépassées');
-  await expect(summary).toContainText(/\(~[\d\s  ]+ messages perdus\)\./);
-  await expect(page.getByTestId('retention-soon')).toHaveCount(0);
-  await expect(page.getByTestId('retention-topics')).toHaveText('Rétention de sessions.expirees : 5 min (retention.ms).');
-  await expect(page.getByTestId('retention-legend').locator('span')).toHaveCount(8);
+  // On the tab: the messages deleted unread at the head, both partitions, and the chosen one with what it has lost.
+  await expect(page.getByTestId('group-lag-erased').or(page.getByTestId('group-lag-margin'))).toContainText(/effacés? sans être lus?/, { timeout: 60_000 });
+  await expect(page.getByTestId('group-lag-line')).toHaveCount(2);
+  await expect(sheet(page)).toBeVisible();
+  await expect(page.getByTestId('group-part-sheet-erased')).toContainText(/\d/);
+  await expect(sheet(page)).toContainText('5 min gardés');
 
-  // One chart for each partition, each with its badge and its sentence; no projection on 15 minutes of data, so no future.
-  const cards = page.getByTestId('retention-partition');
-  await expect(cards).toHaveCount(2);
-  await expect(page.getByTestId('retention-chart')).toHaveCount(2);
-  await expect(page.getByTestId('retention-badge')).toHaveText(['déjà dépassée', 'déjà dépassée']);
-  await expect(page.getByTestId('retention-say').first()).toContainText(/Le plus ancien message encore présent est plus récent que la position du consumer group depuis .+ : ~[\d\s  ]+ messages perdus avant d’être lus\./);
-  // The catch is older than the readings (the replay has 15 minutes): red from the first of them, no yellow or orange hour before.
-  await expect(cards.first().locator('[data-zone="zr"]')).toHaveCount(1);
-  await expect(cards.first().locator('[data-zone="zy"], [data-zone="zo"]')).toHaveCount(0);
-  await expect(cards.first().locator('polygon.band')).not.toHaveCount(0);
-  await expect(cards.first().locator('path.low')).not.toHaveCount(0);
-  await expect(cards.first().locator('polyline.read')).not.toHaveCount(0);
-  await expect(cards.first().getByTestId('retention-chart')).not.toContainText('+6 h');
-  // Two partitions: nothing more to show.
-  await expect(page.getByTestId('retention-all')).toHaveCount(0);
+  // Both partitions caught: the margin of the group says them, with the messages lost, and each one says it once chosen.
+  await page.getByTestId('group-lag-erased').or(page.getByTestId('group-lag-margin')).first().hover();
+  await expect(page.locator('#tip-bubble')).toContainText(/2 partitions déjà dépassées \(~[\d\s]+ messages perdus\)/);
+  await expect(page.locator('#tip-bubble')).not.toContainText('rattrapées dans les');
+  for (const p of [0, 1]) {
+    await page.goto(chosen(p));
+    await expect(line_(page, 'retention')).toHaveText('rattrapée', { timeout: 60_000 });
+    await expect(line_(page, 'retention')).toHaveClass(/bad/);
+    await expect(line_(page, 'erased')).toHaveText(/\d/);
+    await expect(line_(page, 'since')).toHaveText(/^il y a /);
+    await expect(sheet(page)).toContainText('5 min gardés');
+  }
 
   // From the verdict at the head of the page of the group.
   await page.goto(groupUrl('verdicts', GROUP));
-  await expect(page.getByTestId('group-verdict')).toHaveAttribute('data-verdict', 'retention');
-  await page.getByTestId('group-verdict-retention').click();
-  await expectGroupView(page, 'retention');
-  await expect(page.getByTestId('retention-partition')).toHaveCount(2);
-  // The verdict stays in the state of the screen (the Summary alone holds its block); its link is for the other views.
+  await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'bad', { timeout: 60_000 });
+  await (await todo(page)).getByTestId('group-advice-retention-link').click();
+  await expect(page).toHaveURL(/(?=.*view=topics)(?=.*sub=retention)/);
+  await expect(sheet(page)).toBeVisible();
   await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'bad');
-  const advice = await todo(page);
-  await expect(advice.getByTestId('group-advice-proof').first()).toBeVisible();
 });
 
-// The retention is read at the foot of the trajectory (0.57): the advice of the verdict offers its link there from the other views, and has none once it is open.
-test('the advice of the retention verdict links to the trajectory, and has no link once it is open', async ({ page }) => {
+// The retention is read on the Lag tab (0.59): the advice of the verdict offers its link there from the other views, and has none once it is open.
+test('the advice of the retention verdict links to the Lag tab, and has no link once it is open', async ({ page }) => {
   test.setTimeout(150_000);
   await caught(page);
   await page.goto(groupUrl('verdicts', GROUP, 'members'));
-  let advice = await todo(page);
-  await expect(advice.getByTestId('group-advice-retention-link')).toHaveAttribute('href', /sub=trajectory/);
+  const advice = await todo(page);
+  await expect(advice.getByTestId('group-advice-retention-link')).toHaveAttribute('href', /(?=.*view=topics)(?=.*sub=retention)/);
   await page.goto(groupUrl('verdicts', GROUP, 'retention'));
-  await expect(page.getByTestId('group-retention')).toBeVisible();
-  advice = await todo(page);
-  await expect(advice.getByTestId('group-advice-proof').first()).toBeVisible();
-  await expect(advice.getByTestId('group-advice-retention-link')).toHaveCount(0);
+  await expect(sheet(page)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('group-advice-retention-link')).toHaveCount(0);
+  // The proofs of the verdict are in the bubble of the state of the screen.
+  await expect(page.getByTestId('state-pill')).toHaveAttribute('title', /rétention|messages/i);
 });
 
 test('the line of the problem on the home says the partitions caught and the next deadline', async ({ page }) => {
@@ -118,7 +120,12 @@ test('the line of the problem on the home says the partitions caught and the nex
     await route.fulfill({ response, json: body });
   });
   await page.goto('/c/verdicts');
-  await expect(page.getByTestId('issue-retention_risk')).toContainText(`${GROUP} · 1 partition déjà dépassée · prochaine vers`, { timeout: 60_000 });
+  await problems(page, 'retention_risk');
+  const issue = page.getByTestId('issue-retention_risk');
+  await expect(issue).toContainText('1 consumer group', { timeout: 60_000 });
+  await issue.click();
+  const item = page.getByTestId('issues-panel').locator('li', { has: page.getByRole('link', { name: GROUP }) }).last();
+  await expect(item.getByTestId('issue-retention-line')).toContainText('1 partition déjà dépassée · prochaine vers');
 });
 
 test('the page of a group says the deadline of the corridor, or how close the oldest message is, in French', async ({ page }) => {
@@ -135,14 +142,16 @@ test('the page of a group says the deadline of the corridor, or how close the ol
   // What the server computes needs a corridor with a projection: the page is given the proofs it would show.
   await proofs({ code: 'retention_deadline', values: { topic: 'sessions.expirees', partition: 1, at: Date.now() + 195 * 60_000, remaining_ms: 195 * 60_000 }, text: 'x' });
   await page.goto(`/c/verdicts/g/${GROUP}`);
-  await expect(page.getByTestId('group-verdict-proof')).toHaveText(
-    /^Au rythme actuel, la rétention rejoint la position du consumer group sur sessions\.expirees partition 1 vers \d{2}[:h]\d{2}, dans environ \d+ h \d{2} : des messages seront perdus avant d’être lus\.$/,
+  await expect(page.getByTestId('state-pill')).toHaveAttribute(
+    'title',
+    /Au rythme actuel, la rétention rejoint la position du consumer group sur sessions\.expirees partition 1 vers \d{2}[:h]\d{2}, dans environ \d+ h \d{2} : des messages seront perdus avant d’être lus\./,
   );
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await proofs({ code: 'retention_near', values: { topic: 'sessions.expirees', topics: 2, age_ms: 20 * HOUR, retention_ms: 24 * HOUR, lag: 300 }, text: 'x' });
   await page.goto(`/c/verdicts/g/${GROUP}`);
-  await expect(page.getByTestId('group-verdict-proof')).toHaveText(
-    'Le plus ancien message non lu sur sessions.expirees et 1 autre topic a 20 h 00, pour une rétention de 1 j 0 h : peu de marge avant que des messages soient perdus.',
+  await expect(page.getByTestId('state-pill')).toHaveAttribute(
+    'title',
+    /Le plus ancien message non lu sur sessions\.expirees et 1 autre topic a 20 h 00, pour une rétention de 1 j : peu de marge avant que des messages soient perdus\./,
   );
 });
 
@@ -210,87 +219,144 @@ function corridor(at: number, all: boolean, live = true) {
   };
 }
 
-test('a corridor with a deadline draws its zones, tells each partition and offers all of them', async ({ page }) => {
+type Item = Record<string, unknown>;
+
+/** The group as the server gives it, its positions late by an hour with nothing lost: the projections of the retention are what is told. */
+const unlost = (page: Page) =>
+  page.route(new RegExp(`/api/v1/clusters/verdicts/groups/${GROUP}(\\?|$)`), async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const p of body.positions ?? []) Object.assign(p, { lost: 0, lag: 9000, behind: 3_600_000 });
+    body.summary.lost = 0;
+    await route.fulfill({ response: res, json: body });
+  });
+
+/** The answer of the corridor gives the item `of()` to the chosen partition, the figures of the whole group being those of `whole()`. */
+function answers(page: Page, of: () => Item, whole: () => ReturnType<typeof corridor>) {
+  return page.route(CORRIDOR, (route) => {
+    const w = whole();
+    const partition = Number(new URL(route.request().url()).searchParams.get('partition') ?? 0);
+    const series = { start: line(w.at, 1_000_000, 18_000), end: line(w.at, 1_500_000, 18_000), commit: line(w.at, 1_054_000, 0) };
+    return route.fulfill({ json: { ...w, items: [{ topic: 'sessions.expirees', partition, ...series, ...of() }] } });
+  });
+}
+
+/** The figure of the head whose bubble says the retention of the whole group: the group has no member, so no margin; nothing being lost here, what is left to read. */
+const margin = (page: Page) => page.getByTestId('group-lag-margin').or(page.getByTestId('group-lag-readable')).first();
+
+test('a corridor with a deadline says the zone and the figures of each partition, and offers all of them', async ({ page }) => {
   test.setTimeout(150_000);
   await known(page);
   const at = Date.now();
-  const asked: string[] = [];
-  await page.route(CORRIDOR, (route) => {
-    const url = route.request().url();
-    asked.push(url);
-    return route.fulfill({ json: corridor(at, url.includes('all=1')) });
-  });
-  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
+  const all = corridor(at, false);
+  const of = (p: number) => all.items.find((i) => i.partition === p) as Item;
+  let item: Item = {};
+  await unlost(page);
+  await answers(page, () => item, () => all);
+  const open = async (p: number) => {
+    item = { ...of(p), partition: 0 };
+    await page.goto(chosen());
+  };
+  const state = line_(page, 'retention');
 
-  // The summary: the caught, then the nearest deadline from the date of the answer, and the retention of the topic.
-  const summary = page.getByTestId('retention-summary');
-  await expect(summary).toHaveAttribute('data-tone', 'bad');
-  await expect(page.getByTestId('retention-overrun')).toHaveText('1 partition déjà dépassée');
-  await expect(summary).toContainText('(~40 000 messages perdus), 2 rattrapées dans les 6 h');
-  await expect(page.getByTestId('retention-soon')).toHaveText('2 rattrapées dans les 6 h');
-  await expect(summary).toContainText(/: la première, sessions\.expirees partition 7, vers (\d{2}:\d{2}|\d{2}\/\d{2} \d{2}:\d{2}), dans 30 min\./);
-  await expect(page.getByTestId('retention-topics')).toHaveText('Rétention de sessions.expirees : 3 j (retention.ms), segments de 1 h.');
+  // The summary of the group: the caught, then the two within the horizon and the nearest deadline from the date of the answer.
+  await open(11);
+  await expect(state).toHaveText('rattrapée', { timeout: 60_000 });
+  await margin(page).hover();
+  await expect(page.locator('#tip-bubble')).toContainText(/1 partition déjà dépassée \(~40\s000 messages perdus\)/);
+  await expect(page.locator('#tip-bubble')).toContainText(/2 rattrapées dans les 6 h/);
+  await expect(page.locator('#tip-bubble')).toContainText(/sessions\.expirees.+7.+(\d{2}:\d{2}|\d{2}\/\d{2} \d{2}:\d{2}).+30 min/);
+  // Every partition of the group is on the drawing, none to be asked for.
+  await expect(page.getByTestId('group-lag-line')).toHaveCount(2);
+  await expect(sheet(page)).toContainText('3 j gardés');
 
-  // The compacted partition has no chart: its topic says it.
-  const card = (p: number) => page.locator(`[data-testid="retention-partition"][data-partition="${p}"]`);
-  await expect(page.getByTestId('retention-partition')).toHaveCount(11);
-  await expect(card(4)).toHaveCount(0);
-  await expect(page.getByTestId('retention-compacted')).toHaveText('sessions.etat est compacté : la compaction ne purge pas par l’âge, aucun dépassement à prévoir.');
+  // Already caught: the state, and since when.
+  await expect(state).toHaveClass(/bad/);
+  await expect(line_(page, 'since')).toHaveText(/^il y a 2 h 1\d/);
 
-  // Already caught: red after the catch, with the past of the zones, and no dot to put on the future.
-  await expect(card(11).getByTestId('retention-badge')).toHaveText('déjà dépassée');
-  await expect(card(11)).toHaveAttribute('data-status', 'overrun');
-  await expect(card(11).locator('[data-zone="zr"]')).toHaveCount(1);
-  await expect(card(11).locator('[data-zone="zo"]')).toHaveCount(1);
-  await expect(card(11).getByTestId('retention-hit')).toHaveCount(0);
-  await expect(card(11).getByTestId('retention-say')).toHaveText(/^Le plus ancien message encore présent est plus récent que la position du consumer group depuis 2 h 1\d : ~40\s000 messages perdus avant d’être lus\.$/);
+  // In the last hour: the deadline and the two rates.
+  await open(7);
+  await expect(state).toHaveText('perte proche');
+  await expect(state).toHaveClass(/bad/);
+  await expect(line_(page, 'purge')).toHaveText('5 msg/s');
+  await expect(line_(page, 'reads')).toHaveText(/^0 msg\/s$/);
+  await expect(line_(page, 'loss')).toHaveText(/^(vers|demain vers) \d{2}:\d{2}$/);
 
-  // In the last hour: orange, then red; the dot where the trends meet.
-  await expect(card(7).getByTestId('retention-badge')).toHaveText(/^dépassement vers (\d{2}:\d{2}|\d{2}\/\d{2} \d{2}:\d{2}) · dans moins d’1 h$/);
-  await expect(card(7).getByTestId('retention-badge')).toHaveClass(/tone-bad/);
-  await expect(card(7).locator('[data-zone="zy"]')).toHaveCount(1);
-  await expect(card(7).locator('[data-zone="zo"]')).toHaveCount(1);
-  await expect(card(7).locator('[data-zone="zr"]')).toHaveCount(1);
-  await expect(card(7).getByTestId('retention-hit')).toHaveCount(1);
-  await expect(card(7).getByTestId('retention-chart')).toContainText('+6 h');
-  await expect(card(7).locator('line.lowp')).toHaveCount(1);
-  await expect(card(7).locator('line.readp')).toHaveCount(1);
-  await expect(card(7).getByTestId('retention-say')).toHaveText('Dans environ 30 min au rythme actuel : la rétention purge 18 k msg/h, le consumer group en lit 0 msg/h.');
+  // Within six hours.
+  await open(3);
+  await expect(state).toHaveText('à risque');
+  await expect(state).toHaveClass(/warn/);
 
-  // Within six hours: in the yellow zone now, the warning colour of the badge; the orange hour and the red after are ahead.
-  await expect(card(3).getByTestId('retention-badge')).toHaveClass(/tone-warn/);
-  await expect(card(3).locator('[data-zone="zy"]')).toHaveCount(1);
-  await expect(card(3).locator('[data-zone="zo"]')).toHaveCount(1);
-  await expect(card(3).locator('[data-zone="zr"]')).toHaveCount(1);
-  await expect(card(3).getByTestId('retention-hit')).toHaveCount(1);
-
-  // Beyond the horizon: no zone, no dot, but the date is said.
-  await expect(card(0).getByTestId('retention-badge')).toHaveText('dans plus de 6 h');
-  await expect(card(0).getByTestId('retention-zone')).toHaveCount(0);
-  await expect(card(0).getByTestId('retention-hit')).toHaveCount(0);
-  await expect(card(0).locator('line.lowp')).toHaveCount(1);
-  await expect(card(0).getByTestId('retention-say')).toHaveText('Au rythme actuel, rattrapée dans environ 20 h 00 (purge 18 k msg/h, lecture 0 msg/h).');
+  // Beyond the horizon: the date is still said.
+  await open(0);
+  await expect(state).toHaveText('au-delà de l’horizon');
+  await expect(line_(page, 'loss')).toHaveText(/^(vers|demain vers|dans) .+/);
 
   // A group that reads faster than the purge.
-  await expect(card(5).getByTestId('retention-badge')).toHaveText('pas de dépassement');
-  await expect(card(5).getByTestId('retention-badge')).toHaveClass(/tone-ok/);
-  await expect(card(5).getByTestId('retention-zone')).toHaveCount(0);
-  await expect(card(5).getByTestId('retention-say')).toContainText('aucun dépassement à prévoir');
+  await open(5);
+  await expect(state).toHaveText('sûre');
+  await expect(line_(page, 'loss')).toHaveAttribute('title', 'Aucune perte à ce rythme');
+  await expect(line_(page, 'reads')).toHaveText('10 msg/s');
 
-  // Under two hours of data: the corridor of what is known, nothing projected.
-  await expect(card(2).getByTestId('retention-badge')).toHaveText('historique court');
-  await expect(card(2).getByTestId('retention-say')).toHaveText('Pas assez d’historique pour projeter (40 min).');
-  await expect(card(2).locator('line.lowp')).toHaveCount(0);
-  await expect(card(2).getByTestId('retention-chart')).not.toContainText('+6 h');
+  // Under two hours of data: nothing projected.
+  await open(2);
+  await expect(state).toHaveText('historique trop court');
+  await expect(line_(page, 'loss')).toHaveText('–');
+  await expect(line_(page, 'loss')).toHaveAttribute('title', 'Pas assez d’historique pour projeter');
 
-  // Twenty partitions: all of them on request, asked of the server with all=1.
-  expect(asked.every((u) => !u.includes('all=1'))).toBe(true);
-  await page.getByTestId('retention-all').click();
-  await expect(page.getByTestId('retention-all')).toHaveText('Voir les 12 plus menacées');
-  await expect(page.getByTestId('retention-partition')).toHaveCount(19);
-  expect(asked.some((u) => u.includes('all=1'))).toBe(true);
-  await page.getByTestId('retention-all').click();
-  await expect(page.getByTestId('retention-partition')).toHaveCount(11);
+  // A compacted partition: no projection, and why.
+  await open(4);
+  await expect(state).toHaveText('compactée');
+  await expect(line_(page, 'purge')).toHaveAttribute('title', /compacté/i);
+});
+
+test('the Lag tab says, for the chosen partition, what the retention deletes, when it catches it, or why nothing is projected', async ({ page }) => {
+  test.setTimeout(150_000);
+  await caught(page);
+  // The answer of the corridor, written by the spec, is given to the partition 0 of the group.
+  const at = Date.now();
+  let item: Record<string, unknown> = {};
+  let topic: Record<string, unknown> = {};
+  await page.route(CORRIDOR, (route) =>
+    route.fulfill({ json: { ...corridor(at, false), items: [{ topic: 'sessions.expirees', partition: 0, start: line(at, 1_000_000, 18_000), end: line(at, 1_500_000, 18_000), commit: line(at, 1_054_000, 0), ...item }], topics: [{ topic: 'sessions.expirees', partitions: 2, retention_ms: 3 * 86_400_000, ...topic }] } }),
+  );
+  // Nothing is lost on this partition: the line of the loss is drawn.
+  await page.route(new RegExp(`/api/v1/clusters/verdicts/groups/${GROUP}(\\?|$)`), async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const p of body.positions ?? []) Object.assign(p, { lost: 0, lag: 9000, behind: 3_600_000 });
+    await route.fulfill({ response: res, json: body });
+  });
+  const open = () => page.goto(`/c/verdicts/g/${GROUP}?view=topics&lu=partition%3Asessions.expirees%2F0`);
+  const purge = page.getByTestId('group-part-sheet-purge');
+  const loss = page.getByTestId('group-part-sheet-loss');
+
+  item = { purge_rate: 18_000, eta: at + HOUR / 2 };
+  await open();
+  await expect(purge).toHaveText('5 msg/s', { timeout: 60_000 });
+  await expect(loss).toHaveText(/^(vers|demain vers) \d{2}:\d{2}$/);
+
+  item = { purge_rate: 18_000, no_overrun: true };
+  await open();
+  await expect(loss).toHaveAttribute('title', /.+/);
+
+  item = { no_projection: 'short_history' };
+  await open();
+  await expect(loss).toHaveText('–');
+  await expect(loss).toHaveAttribute('title', /.+/);
+  const short = await loss.getAttribute('title');
+
+  item = { no_projection: 'compacted' };
+  topic = { compacted: true };
+  await open();
+  await expect(purge).toHaveAttribute('title', /compacté/i);
+  expect(await loss.getAttribute('title')).not.toBe(short);
+
+  await page.unroute(CORRIDOR);
+  await page.route(CORRIDOR, (route) => route.fulfill({ status: 500, json: { code: 'internal', error: 'boom' } }));
+  await open();
+  await expect(purge).toHaveAttribute('title', /.+/);
+  await expect(purge).toHaveText('–');
 });
 
 test('a view at a past date has no future, and a group in good order says it', async ({ page }) => {
@@ -304,30 +370,39 @@ test('a view at a past date has no future, and a group in good order says it', a
   past.total = 2;
   past.topics = [past.topics[0]];
   past.summary = { zones: { overrun: 1, danger: 0, risk: 0 }, lost: 40_000, next: undefined as never };
-  await page.route(CORRIDOR, (route) => route.fulfill({ json: past }));
-  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
-  const cards = page.getByTestId('retention-partition');
-  await expect(cards).toHaveCount(2);
+  const of = (p: number) => past.items.find((i) => i.partition === p) as Item;
+  let item: Item = {};
+  await unlost(page);
+  await answers(page, () => item, () => past);
+  const open = async (p: number) => {
+    item = { ...of(p), partition: 0 };
+    await page.goto(chosen());
+  };
   // A fact is told, a projection is not.
-  await expect(cards.nth(0).getByTestId('retention-badge')).toHaveText('déjà dépassée');
-  await expect(cards.nth(1).getByTestId('retention-badge')).toHaveText('pas de projection');
-  await expect(cards.nth(1).getByTestId('retention-say')).toHaveText('Vue à une date passée : le couloir finit à cette date, rien n’est projeté.');
-  await expect(page.getByTestId('retention-chart')).toHaveCount(2);
-  for (const c of await page.getByTestId('retention-chart').all()) await expect(c).not.toContainText('+6 h');
-  await expect(page.getByTestId('retention-summary')).toContainText('1 partition déjà dépassée');
+  await open(11);
+  await expect(line_(page, 'retention')).toHaveText('rattrapée', { timeout: 60_000 });
+  await margin(page).hover();
+  await expect(page.locator('#tip-bubble')).toContainText('1 partition déjà dépassée');
+  await open(5);
+  await expect(line_(page, 'retention')).toHaveText('non projetée');
+  await expect(line_(page, 'loss')).toHaveText('–');
+  await expect(line_(page, 'loss')).toHaveAttribute('title', 'Vue à une date passée : rien n’est projeté');
 });
 
 test('a corridor that cannot be read, or that has nothing to show, says so', async ({ page }) => {
   test.setTimeout(150_000);
   await known(page);
+  await unlost(page);
   await page.route(CORRIDOR, (route) => route.fulfill({ status: 500, json: { code: 'internal', error: 'boom' } }));
-  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
-  await expect(page.getByTestId('retention-failed')).toHaveText('Le couloir de rétention n’a pas pu être lu.');
+  await page.goto(chosen());
+  await expect(line_(page, 'purge')).toHaveAttribute('title', 'Rétention non lue', { timeout: 60_000 });
+  await expect(line_(page, 'purge')).toHaveText('–');
   await page.unroute(CORRIDOR);
   await page.route(CORRIDOR, (route) => route.fulfill({ json: { ...corridor(Date.now(), false), total: 0, items: [], topics: [], summary: { zones: { overrun: 0, danger: 0, risk: 0 } } } }));
-  await page.goto(`/c/verdicts/g/${GROUP}`);
-  await groupTab(page, 'retention');
-  await expect(page.getByTestId('retention-empty')).toContainText('ne commite aucune partition');
+  await page.goto(chosen());
+  await expect(line_(page, 'purge')).toHaveAttribute('title', 'Pas de projection pour cette partition');
+  await expect(line_(page, 'purge')).toHaveText('–');
+  await expect(line_(page, 'retention')).toHaveCount(0);
 });
 
 /** The partitions of the review that follows the first release of the view: the age of the message, the segments, a catch recovered from. */
@@ -380,58 +455,68 @@ test('a corridor by the age of the message says the dates, the intervals and wha
   test.setTimeout(150_000);
   await known(page);
   const at = Date.now();
-  await page.route(CORRIDOR, (route) => route.fulfill({ json: review(at) }));
-  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
-  const card = (p: number) => page.locator(`[data-testid="retention-partition"][data-partition="${p}"]`);
-  const clock = '(\\d{2}:\\d{2}|\\d{2}/\\d{2} \\d{2}:\\d{2})';
+  const all = review(at);
+  const of = (p: number) => all.items.find((i) => i.partition === p) as Item;
+  let item: Item = {};
+  await unlost(page);
+  await answers(page, () => item, () => all as unknown as ReturnType<typeof corridor>);
+  const open = async (p: number) => {
+    item = { ...of(p), partition: 0 };
+    await page.goto(chosen());
+  };
+  const state = line_(page, 'retention');
+  const said = line_(page, 'state');
+  // On another day than today the date takes its words, and two hours of one day say it once.
+  const clock = '(\\d{2}:\\d{2}|le \\d{2}/\\d{2} à \\d{2}:\\d{2})';
+  const between = `(entre ${clock} et ${clock}|le \\d{2}/\\d{2} entre \\d{2}:\\d{2} et \\d{2}:\\d{2})`;
 
-  // A caught partition of a compacted topic is not hidden (the zone says it); the compacted topic has no card of its own.
-  await expect(card(9)).toHaveCount(1);
-  await expect(card(9).getByTestId('retention-badge')).toHaveText('déjà dépassée');
+  // A caught partition of a compacted topic is not hidden (the zone says it).
+  await open(9);
+  await expect(state).toHaveText('rattrapée', { timeout: 60_000 });
+  // The summary: the caught ones by number, the recovered one.
+  await margin(page).hover();
+  await expect(page.locator('#tip-bubble')).toContainText(/1 partition déjà dépassée/);
+  await expect(page.locator('#tip-bubble')).toContainText(/2 rattrapées dans les 6 h/);
+  await expect(page.locator('#tip-bubble')).toContainText(/1 partition dépassée plus tôt, reprise depuis \(~31\s700 messages perdus\)/);
 
-  // The earliest date from the age, the interval in the sentence, the latest one drawn.
-  await expect(card(1).getByTestId('retention-badge')).toHaveText(new RegExp(`^dépassement dès ${clock}$`));
-  await expect(card(1).getByTestId('retention-say')).toHaveText(new RegExp(`^Entre ${clock} et ${clock}, selon la fermeture du segment`));
-  await expect(card(1).locator('[data-zone="zy"]')).toHaveCount(1);
-  await expect(card(1).getByTestId('retention-hit')).toHaveCount(1);
-  await expect(card(1).getByTestId('retention-late')).toHaveCount(1);
-  // The start climbs by segments: its line is not projected, the position's is.
-  await expect(card(1).locator('line.lowp')).toHaveCount(0);
-  await expect(card(1).locator('line.readp')).toHaveCount(1);
+  // The interval from the age, in the sentence.
+  await open(1);
+  await expect(state).toHaveText('à risque');
+  await expect(said).toHaveText(new RegExp(`^Perte ${between}, selon la fermeture du segment\\.$`));
 
   // Without an earliest date: the latest, and the danger of the hour said in words, not only in colour.
-  await expect(card(2).getByTestId('retention-badge')).toHaveText(new RegExp(`^au plus tard vers ${clock} · dans moins d’1 h$`));
-  await expect(card(2)).toHaveAttribute('data-status', 'danger');
+  await open(2);
+  await expect(state).toHaveText('perte proche');
+  await expect(said).toHaveText(new RegExp(`^Perte au plus tard vers ${clock}, selon la fermeture du segment\\.$`));
 
   // Recovered: the fact stays.
-  await expect(card(3).getByTestId('retention-badge')).toHaveText(new RegExp(`^dépassée à ${clock}$`));
-  await expect(card(3).getByTestId('retention-say')).toHaveText(new RegExp(`^Dépassée à ${clock}, ~31\\s700 messages perdus ; le consumer group a repris depuis\\.$`));
-  await expect(card(3).getByTestId('retention-seen')).toHaveCount(1);
+  await open(3);
+  await expect(state).toHaveText('reprise après perte');
+  await expect(said).toHaveText(new RegExp(`${clock}.*31\\s700 messages perdus`));
 
-  // The date has come: no zone, the page waits.
-  await expect(card(4).getByTestId('retention-badge')).toHaveText('échéance dépassée');
-  await expect(card(4).getByTestId('retention-say')).toHaveText('Échéance dépassée, en attente du relevé.');
-  await expect(card(4).getByTestId('retention-zone')).toHaveCount(0);
+  // The date has come: the page waits.
+  await open(4);
+  await expect(state).toHaveText('à échéance');
+  await expect(said).toContainText('en attente du relevé');
 
   // Beyond six hours by age; and when the earliest date has passed, only the latest.
-  await expect(card(5).getByTestId('retention-badge')).toHaveText('dans plus de 6 h');
-  await expect(card(8).getByTestId('retention-badge')).toHaveText(new RegExp(`^au plus tard vers ${clock}$`));
+  await open(5);
+  await expect(state).toHaveText('au-delà de l’horizon');
+  await open(8);
+  await expect(said).toHaveText(new RegExp(`^Perte au plus tard vers ${clock}, `));
 
-  // Safe, with the two rates; no date to give for segments too far apart.
-  await expect(card(6).getByTestId('retention-badge')).toHaveText('pas de dépassement');
-  await expect(card(6).getByTestId('retention-say')).toContainText('9 k msg/h');
-  await expect(card(6).getByTestId('retention-say')).toContainText('9,1 k msg/h');
-  await expect(card(6).getByTestId('retention-say')).toContainText('aucun dépassement à prévoir');
-  await expect(card(7).getByTestId('retention-badge')).toHaveText('segments espacés');
-  await expect(card(7).getByTestId('retention-say')).toContainText('Segments trop espacés pour projeter');
-  await expect(card(7).getByTestId('retention-chart')).not.toContainText('+6 h');
+  // Safe, with the two rates.
+  await open(6);
+  await expect(state).toHaveText('sûre');
+  await expect(line_(page, 'reads')).toHaveText('2,5 msg/s');
+  await expect(line_(page, 'writes')).toHaveText('2,5 msg/s');
+  await expect(line_(page, 'loss')).toHaveAttribute('title', 'Aucune perte à ce rythme');
 
-  // The summary: the caught ones by number, the recovered one, the date that has come.
-  const summary = page.getByTestId('retention-summary');
-  await expect(page.getByTestId('retention-overrun-parts')).toHaveText('Partitions déjà dépassées : sessions.expirees/9.');
-  await expect(page.getByTestId('retention-resumed')).toHaveText(/^1 partition dépassée plus tôt, reprise depuis \(~31\s700 messages perdus\)\.$/);
-  await expect(page.getByTestId('retention-due')).toHaveText('1 échéance passée, en attente du relevé.');
-  await expect(summary).not.toContainText('Aucune partition');
+  // No date to give for segments too far apart.
+  await open(7);
+  await expect(state).toHaveText('selon les segments');
+  await expect(line_(page, 'loss')).toHaveText('–');
+  await expect(line_(page, 'loss')).toHaveAttribute('title', 'Segments trop espacés pour projeter');
 });
 
 test('the banner does not reassure when nothing could be projected, and says no more of the stream of offsets', async ({ page }) => {
@@ -439,25 +524,20 @@ test('the banner does not reassure when nothing could be projected, and says no 
   await known(page);
   const at = Date.now();
   const none = review(at);
-  none.items = none.items.filter((p) => p.partition === 7);
-  none.total = 1;
   none.summary = { zones: { overrun: 0, danger: 0, risk: 0 } } as never;
-  await page.route(CORRIDOR, (route) => route.fulfill({ json: none }));
-  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
-  await expect(page.getByTestId('retention-summary')).toContainText('Pas de projection possible');
-  await expect(page.getByTestId('retention-summary')).not.toContainText('Aucune partition');
-  await expect(page.getByTestId('retention-summary')).toHaveAttribute('data-tone', 'none');
+  let item: Item = { ...none.items.find((p) => p.partition === 7), partition: 0 };
+  await unlost(page);
+  await answers(page, () => item, () => none as unknown as ReturnType<typeof corridor>);
+  await page.goto(chosen());
+  await expect(line_(page, 'loss')).toHaveAttribute('title', 'Segments trop espacés pour projeter', { timeout: 60_000 });
+  await expect(line_(page, 'loss')).toHaveText('–');
+  await margin(page).hover();
+  await expect(page.locator('body')).not.toContainText(/Aucune perte|Aucune partition/);
 
   // One partition projected, and safe: the reassuring sentence.
-  const safe = review(at);
-  safe.items = safe.items.filter((p) => p.partition === 6);
-  safe.total = 1;
-  safe.summary = { zones: { overrun: 0, danger: 0, risk: 0 } } as never;
-  await page.unroute(CORRIDOR);
-  await page.route(CORRIDOR, (route) => route.fulfill({ json: safe }));
-  await page.goto(`/c/verdicts/g/${GROUP}`);
-  await groupTab(page, 'retention');
-  await expect(page.getByTestId('retention-summary')).toContainText('Aucune partition n’est rattrapée par la rétention dans les 6 h');
+  item = { ...none.items.find((p) => p.partition === 6), partition: 0 };
+  await page.goto(chosen());
+  await expect(line_(page, 'loss')).toHaveAttribute('title', 'Aucune perte à ce rythme');
   // The stream of __consumer_offsets does not change what the black line is made of: nothing is said of it.
   await expect(page.getByTestId('retention-captures')).toHaveCount(0);
 });

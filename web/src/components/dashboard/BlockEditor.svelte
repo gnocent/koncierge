@@ -6,7 +6,7 @@
   import Blocks, { type Choice } from '../Blocks.svelte';
   import { api, dashboardBase, getDashboardCatalogue, postDashboardDraft, type DashboardBlock, type DashboardCatalogue, type DashboardDraft, type DashboardView } from '../../lib/api';
   import { NARROW_PX } from '../../lib/dashboardPage';
-  import { blockOf, savedBlockOf, choicesOf, fillMeasure, formChoices, measureGroups, measuresWithout, withQuadrantAxes, placeLine, selectionLine, sizeLadder, startChoices, stepSize, withForm, withMeasure, withObject, type Choices } from '../../lib/dashboardDraft';
+  import { blockOf, savedBlockOf, choicesOf, fillMeasure, formChoices, measureGroups, measuresWithout, withQuadrantAxes, placeLine, selectionLine, sizeLadder, startChoices, stepSize, withForm, withMeasure, withObject, withParallelAxes, withCatalogue, toggleAxis, axesOf, chosenAxes, AXES_MIN, AXES_MAX, type Choices } from '../../lib/dashboardDraft';
   import NameChips from './NameChips.svelte';
   import FormGallery from './FormGallery.svelte';
   import PlaceMap from './PlaceMap.svelte';
@@ -65,10 +65,15 @@
     const ctl = new AbortController();
     getDashboardCatalogue(dashboardBase(cluster), c, ctl.signal).then(
       (r) => {
+        // Only a change of cluster touches the choices: an opened block keeps its own.
+        const changed = readFor !== undefined && readFor !== c;
         readFor = c;
         cat = r;
         if (!choices) choices = startChoices(c, r);
-        else if (choices.measure === '') choices = fillMeasure(choices, r);
+        else {
+          if (choices.measure === '') choices = fillMeasure(choices, r);
+          if (changed) choices = withCatalogue(choices, r);
+        }
         failure = '';
       },
       (e: unknown) => {
@@ -232,6 +237,15 @@
   const mgroups = $derived(cat && choices ? measureGroups(cat, choices.object) : { groups: [], hidden: 0 });
   const measureInfo = $derived(cat?.measures.find((m) => m.name === choices?.measure && m.object === choices?.object));
 
+  // The axes of parallel: several measures ticked, their order is the order of the axes; the bounds switch blocks off.
+  const axes = $derived(choices ? chosenAxes(choices) : []);
+  const axisGroups = $derived(cat && choices?.form === 'parallel' ? axesOf(cat, choices.object) : []);
+  function axisChoice(m: { name: string; agent: boolean }): Choice<string> {
+    const on = axes.includes(m.name);
+    const off = on ? axes.length <= AXES_MIN : axes.length >= AXES_MAX;
+    return { value: m.name, text: t(`dashboard.measure.${m.name}` as never), mark: m.agent, testid: `editor-measure-pick-${m.name}`, off, why: off ? t(on ? 'dashboard.parallel.least' : 'dashboard.parallel.most') : undefined };
+  }
+
   // In which form: the verdicts of the blank block (none before the first answer: everything admitted).
   const gallery = $derived(
     cat
@@ -355,7 +369,7 @@
 
         <section data-testid="editor-object">
           <h3>{t('dashboard.menu.q.object')}</h3>
-          <Blocks label={t('dashboard.menu.q.object')} bare name="editor-object-pick" choices={objectChoices} value={choices.object} onchange={(o) => (choices = withObject(choices!, o, cat!))} />
+          <Blocks label={t('dashboard.menu.q.object')} bare name="editor-object-pick" choices={objectChoices} value={choices.object} onchange={(o) => (choices = withQuadrantAxes(withObject(choices!, o, cat!), cat!))} />
         </section>
 
         <section data-testid="editor-selection">
@@ -406,6 +420,15 @@
             <h3>{t('dashboard.menu.q.measure')}</h3>
             <Blocks label={t('dashboard.menu.q.measure')} bare name="editor-matrixmeasure-pick" choices={matrixMeasureChoices} value={pickedOf(matrixMeasureChoices)} onchange={setMeasure} />
           </section>
+        {:else if choices.form === 'parallel'}
+          <section data-testid="editor-measure">
+            <h3>{t('dashboard.parallel.q')}</h3>
+            <p class="note">{t('dashboard.parallel.help')}</p>
+            {#each axisGroups as g (g.family)}
+              <Blocks label={t(`dashboard.family.${g.family}` as never)} name={`editor-measure-${g.family}`} choices={g.measures.map(axisChoice)} values={axes} ontoggle={(m) => (choices = toggleAxis(choices!, m))} />
+            {/each}
+            {#if mgroups.hidden > 0}<p class="note" data-testid="editor-measure-hidden">{t('dashboard.menu.noAgent', { n: mgroups.hidden, cluster: target ?? '' })}</p>{/if}
+          </section>
         {:else if mgroups.groups.length}
           <section data-testid="editor-measure">
             <h3>{t(choices.form === 'quadrant' ? 'dashboard.quadrant.x' : 'dashboard.menu.q.measure')}</h3>
@@ -429,7 +452,7 @@
 
         <section data-testid="editor-form">
           <h3>{t('dashboard.menu.q.form')}</h3>
-          <FormGallery label={t('dashboard.menu.q.form')} choices={gallery} value={choices.form} onchange={(f) => (choices = withQuadrantAxes(withForm(choices!, f, draft?.verdicts.find((v) => v.form === f)), cat!))} />
+          <FormGallery label={t('dashboard.menu.q.form')} choices={gallery} value={choices.form} onchange={(f) => (choices = withParallelAxes(withQuadrantAxes(withForm(choices!, f, draft?.verdicts.find((v) => v.form === f)), cat!), cat!))} />
           {#if choices.form === 'quadrant'}
             <div class="options" data-testid="editor-quadrant">
               <h4>{t('dashboard.quadrant.y')}</h4>
@@ -456,7 +479,7 @@
             </div>
           {/if}
           <div class="options" data-testid="editor-options">
-            {#if choices.form !== 'quadrant'}<Blocks label={t('dashboard.menu.reduce')} name="editor-reduce" choices={reduceChoices} value={choices.reduce} onchange={(r) => (choices = { ...choices!, reduce: r as Choices['reduce'] })} />{/if}
+            {#if choices.form !== 'quadrant' && choices.form !== 'parallel'}<Blocks label={t('dashboard.menu.reduce')} name="editor-reduce" choices={reduceChoices} value={choices.reduce} onchange={(r) => (choices = { ...choices!, reduce: r as Choices['reduce'] })} />{/if}
             {#if choices.form === 'multiples'}
               <Blocks label={t('dashboard.menu.scale')} name="editor-scale" choices={scaleChoices} value={choices.scale ?? 'shared'} onchange={(v) => (choices = { ...choices!, scale: v as 'shared' | 'own' })} />
             {/if}

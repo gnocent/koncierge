@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"cmp"
 	"net/url"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"koncierge/internal/config"
 	"koncierge/internal/diag"
+	"koncierge/internal/store"
 )
 
 // notifySet is alerts.notify as the engine holds it: replaced whole by SetNotify, never changed once
@@ -82,6 +84,23 @@ func (e *Engine) PublicURL() string { return e.notifyNow().publicURL }
 func (e *Engine) hears(channel, severity string) bool {
 	min, _ := e.ChannelSetting(channel)
 	return !diag.Worse(min, severity)
+}
+
+// Tells gives the channels that the start of an alert of this kind about these objects would reach, teams being
+// those that the diagnosis found among them. With no severity, that of a problem not found yet, the channels that
+// hear a warning. It reads the settings in force, never the cluster.
+func (e *Engine) Tells(kind, severity string, objects, teams []string) []string {
+	if e.Excluded(kind) {
+		return []string{}
+	}
+	return e.channelsFor(Notification{Kind: kind, Severity: cmp.Or(severity, diag.Warn), Items: objects}, teams)
+}
+
+// Held says whether a silence or a declared operation holds back the start of an alert: what an operation expects
+// is what the last pass of the alerts was told, the operation is not asked again.
+func (e *Engine) Held(a store.Alert, silences []store.Silence) bool {
+	_, expected := e.ExpectedBy(a.Cluster, a.ID)
+	return expected || silenced(silences, a.Kind, a.Subject, a.Items, a.Total)
 }
 
 // linkOf gives the address of the page a notification is about, or "" when no public address is set:

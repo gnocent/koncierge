@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -42,6 +43,8 @@ type SessionInfo struct {
 	RoleGroup    string        `json:"role_group,omitempty"`
 	ClusterRoles []ClusterRole `json:"cluster_roles,omitempty"`
 	ExpiresMs    int64         `json:"expires_ms,omitempty"`
+	// BuiltMs is the date of the version (the commit it was built from), in milliseconds; absent when the binary does not say.
+	BuiltMs int64 `json:"built_ms,omitempty"`
 	// Assistant is absent when the assistant is off, and for a caller
 	// without a session.
 	Assistant *AssistantInfo `json:"assistant,omitempty"`
@@ -66,6 +69,7 @@ func (s *Server) withSession(info *SessionInfo, u auth.User) {
 		info.SignedInBy = u.Source
 	}
 	info.RoleGroup = u.RoleGroup
+	info.BuiltMs = buildinfo.BuiltMs()
 	ids := make([]string, 0, len(u.Clusters))
 	for id, role := range u.Clusters {
 		if role != auth.RoleNone {
@@ -95,6 +99,8 @@ func (s *Server) assistant() *AssistantInfo {
 type Prefs struct {
 	Lang  string `json:"lang,omitempty"`  // fr, en
 	Theme string `json:"theme,omitempty"` // light, dark, auto
+	// TourSeen says the guided tour was offered to the account: once true it stays so (a PUT that does not say it keeps it).
+	TourSeen bool `json:"tour_seen,omitempty"`
 }
 
 func (s *Server) mode() string {
@@ -268,7 +274,7 @@ func (s *Server) handlePrefsGet(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, p)
 }
 
-// handlePrefsPut stores the language and theme of the caller's account. In
+// handlePrefsPut stores the language, theme and tour state of the caller's account. In
 // mode none there is no account: the browser keeps them.
 func (s *Server) handlePrefsPut(w http.ResponseWriter, r *http.Request) {
 	var p Prefs
@@ -285,8 +291,26 @@ func (s *Server) handlePrefsPut(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	b, _ := json.Marshal(p)
-	if err := s.store.SetUserPrefs(r.Context(), me.Name, string(b)); err != nil {
+	// What the body does not say stays as it was (the language and the theme left out, the tour seen: once true it stays so),
+	// read and written in one transaction; a stored record that does not read fails the write, it is not erased.
+	err := s.store.UpdateUserPrefs(r.Context(), me.Name, func(stored string) (string, error) {
+		var old Prefs
+		if stored != "" {
+			if err := json.Unmarshal([]byte(stored), &old); err != nil {
+				return "", fmt.Errorf("the stored preferences do not read: %w", err)
+			}
+		}
+		if p.Lang == "" {
+			p.Lang = old.Lang
+		}
+		if p.Theme == "" {
+			p.Theme = old.Theme
+		}
+		p.TourSeen = p.TourSeen || old.TourSeen
+		b, err := json.Marshal(p)
+		return string(b), err
+	})
+	if err != nil {
 		s.Fail(w, r, err)
 		return
 	}
@@ -395,32 +419,13 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 		s.Fail(w, r, err)
 		return
 	}
-	me := s.User(r)
-	sc := auditScope(me)
-	for _, c := range filters.Clusters {
-		// The journal of a cluster is for its operators; whoever does not see
-		// it is told it is not there.
-		switch {
-		case s.hidden(me, c):
-			WriteError(w, http.StatusNotFound, "not_found", "unknown cluster")
-			return
-		case me.RoleOn(c) != auth.RoleOperator:
-			s.deniedBy(r, me, c, "operator")
-			WriteError(w, http.StatusForbidden, "forbidden", "operator role required")
-			return
-		}
+	rd, ok := s.AuditReader(w, r, false)
+	if !ok {
+		return
 	}
-	if len(filters.Clusters) == 1 {
-		sc.Prefix = filters.Clusters[0] + "/"
-	}
-	// One platform access: a condition added to the scope of the caller, which sees nothing more by it, except the lines of
-	// the door of that access (platform.*, whose target is its name) for a super administrator of a session, operator or not:
-	// the link of the settings leads there. The entries done for a person stay in the scope of the operator.
-	if sc.Platform = r.URL.Query().Get("platform"); sc.Platform != "" && me.Super {
-		sc.Door = true
-	}
-	query := filters.Query
-	query.Scope, query.Clusters, query.Before, query.Limit = sc, filters.Clusters, before, limit
+	me, sc := rd.me, rd.scope
+	query := rd.Query(filters.Query)
+	query.Before, query.Limit = before, limit
 	// The gestures (the entries of the journal), unless the page asks for the changes alone.
 	var gestures store.AuditPage
 	if !filters.Unknown && filters.Show != ShowChanges {
@@ -450,20 +455,21 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	merged := MergeAudit(MergeInput{Gestures: gestures, Changes: changes, Before: before, CBefore: r.URL.Query().Get("cbefore"), Limit: limit})
-	entries := merged.Items[:0:0]
-	for _, e := range merged.Items {
-		if !messageEntryHidden(me, e.Actor, e.Action, e.Details) {
-			e.Details = visibleClusters(me, e.Details)
-			entries = append(entries, e)
-		}
+	if !s.markUnusual(w, r, rd, query.From, merged.Items) {
+		return
 	}
-	WriteJSON(w, http.StatusOK, entries)
+	for i := range merged.Items {
+		merged.Items[i].AuditEntry = rd.Clean(merged.Items[i].AuditEntry)
+	}
+	WriteJSON(w, http.StatusOK, merged.Items)
 }
 
 // messageEntryHidden says whether an entry of the composed messages (alert.message, alert.message_export) is kept from the caller: one that names clusters, in
 // `clusters` or in `cluster`, is read by the accounts that operate every one of them; a super administrator reads them all. Such an
 // entry has no target, so the scope of the caller does not hold it back, and it carries the addresses and the texts of a message.
-func messageEntryHidden(me auth.User, actor, action string, details json.RawMessage) bool {
+// As on the screen of the messages, a cluster that known no longer has is read by no role: the entry is then its author's and the
+// super administrators'.
+func messageEntryHidden(me auth.User, actor, action string, details json.RawMessage, known ...func(string) bool) bool {
 	if me.Super || (action != "alert.message" && action != "alert.message_export") {
 		return false
 	}
@@ -481,6 +487,12 @@ func messageEntryHidden(me auth.User, actor, action string, details json.RawMess
 		return actor != me.Name
 	}
 	for _, c := range d.Clusters {
+		if len(known) > 0 && known[0] != nil && !known[0](c) {
+			if actor != me.Name {
+				return true
+			}
+			continue
+		}
 		if me.RoleOn(c) != auth.RoleOperator {
 			return true
 		}
@@ -490,27 +502,94 @@ func messageEntryHidden(me auth.User, actor, action string, details json.RawMess
 
 // visibleClusters takes out of the details of an entry the clusters that the
 // caller has no role on: the entries of the accounts (user.add, user.role) list
-// the roles on clusters and have no cluster of their own, so they are read by
-// the global operators, whom some clusters may be hidden from. The details are
-// stored whole.
+// the roles on clusters, now and before, and have no cluster of their own, so they
+// are read by the global operators, whom some clusters may be hidden from. The
+// details are stored whole.
 func visibleClusters(me auth.User, details json.RawMessage) json.RawMessage {
-	if !bytes.Contains(details, []byte(`"clusters"`)) {
+	if !bytes.Contains(details, []byte(`"clusters"`)) && !bytes.Contains(details, []byte(`"cluster"`)) {
 		return details
 	}
-	var d map[string]json.RawMessage
-	var clusters map[string]json.RawMessage
-	if json.Unmarshal(details, &d) != nil || json.Unmarshal(d["clusters"], &clusters) != nil {
+	var d, before map[string]json.RawMessage
+	if json.Unmarshal(details, &d) != nil {
 		return details
 	}
-	for id := range clusters {
-		if me.RoleOn(id) == auth.RoleNone {
-			delete(clusters, id)
+	changed := false
+	if pruned, ok := pruneClusters(me, d["clusters"]); ok {
+		d["clusters"], changed = pruned, true
+	}
+	// The arguments of a call of a tool name clusters at any depth (the series of compare).
+	var callArgs any
+	dec := json.NewDecoder(bytes.NewReader(d["args"]))
+	dec.UseNumber()
+	if dec.Decode(&callArgs) == nil {
+		if pruned, hidden := pruneArgs(me, &callArgs); hidden {
+			delete(d, "args")
+			changed = true
+		} else if pruned {
+			d["args"], _ = json.Marshal(callArgs)
+			changed = true
 		}
 	}
-	d["clusters"], _ = json.Marshal(clusters)
+	if json.Unmarshal(d["before"], &before) == nil {
+		if pruned, ok := pruneClusters(me, before["clusters"]); ok {
+			before["clusters"] = pruned
+			d["before"], _ = json.Marshal(before)
+			changed = true
+		}
+	}
+	if !changed {
+		return details
+	}
 	out, err := json.Marshal(d)
 	if err != nil {
 		return nil
 	}
 	return out
+}
+
+// pruneArgs takes out of v, at any depth, the values of `cluster` and `clusters` that the caller has no role on. changed says
+// that something went; hidden that v itself names a hidden cluster in `cluster`, or only hidden ones in `clusters`: such an
+// object goes whole, from the list or the object that holds it.
+func pruneArgs(me auth.User, v *any) (changed, hidden bool) {
+	unseen := func(x any) bool {
+		id, ok := x.(string)
+		return ok && id != "" && me.RoleOn(id) == auth.RoleNone
+	}
+	switch t := (*v).(type) {
+	case map[string]any:
+		for key, val := range t {
+			if key == "cluster" || key == "clusters" {
+				if unseen(val) {
+					delete(t, key)
+					changed, hidden = true, true
+					continue
+				}
+				if list, ok := val.([]any); ok {
+					n := len(list)
+					list = slices.DeleteFunc(list, unseen)
+					t[key], val = list, list
+					changed = changed || len(list) != n
+					hidden = hidden || n > 0 && len(list) == 0
+				}
+			}
+			c, h := pruneArgs(me, &val)
+			changed = changed || c
+			if h && key != "cluster" && key != "clusters" {
+				delete(t, key)
+				continue
+			}
+			t[key] = val
+		}
+	case []any:
+		kept := []any{}
+		for _, val := range t {
+			c, h := pruneArgs(me, &val)
+			changed = changed || c
+			if !h {
+				kept = append(kept, val)
+			}
+		}
+		*v = kept
+	}
+	return changed, hidden
 }

@@ -2,8 +2,10 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
+	"math"
 	"slices"
 	"strings"
 
@@ -146,6 +148,61 @@ func (h *History) SeriesSlices(ctx context.Context, kind, key string, step int32
 		if err != nil {
 			return nil, err
 		}
+	}
+	return out, nil
+}
+
+// StaleSpans are the silences of the brokers that the collection heard between from and to (ms), by broker, oldest
+// first: from the cycle that began one to the capture that heard the broker again, math.MaxInt64 while it lasts.
+func (h *History) StaleSpans(ctx context.Context, from, to int64) (map[int32][][2]int64, error) {
+	out := map[int32][][2]int64{}
+	type silence struct {
+		broker int32
+		since  int64
+	}
+	seen := map[silence]bool{}
+	weeks := h.weekList()
+	next := int64(math.MaxInt64) // the start of the week that follows the one read
+	for i := len(weeks) - 1; i >= 0; i-- {
+		if weeks[i].FromMs > to {
+			continue
+		}
+		d, err := h.week(ctx, weeks[i], false)
+		if err != nil {
+			return nil, err
+		}
+		if d == nil {
+			continue
+		}
+		// A silence that goes on into a week is written again there: the newest row says how it ended. One that a week
+		// leaves open and the next does not take up ended with the week.
+		err = queryRows(ctx, d.r, `SELECT broker, since, valid_to FROM broker_stale_iv WHERE (valid_to IS NULL OR valid_to > ?) AND since <= ? ORDER BY since DESC`,
+			[]any{from, to}, func(r *sql.Rows) error {
+				var k silence
+				var end sql.NullInt64
+				if err := r.Scan(&k.broker, &k.since, &end); err != nil {
+					return err
+				}
+				if !seen[k] {
+					seen[k] = true
+					until := next
+					if end.Valid {
+						until = end.Int64
+					}
+					out[k.broker] = append(out[k.broker], [2]int64{k.since, until})
+				}
+				return nil
+			})
+		if err != nil {
+			return nil, err
+		}
+		if weeks[i].FromMs <= from {
+			break
+		}
+		next = weeks[i].FromMs
+	}
+	for _, spans := range out {
+		slices.SortFunc(spans, func(a, b [2]int64) int { return cmp.Compare(a[0], b[0]) })
 	}
 	return out, nil
 }

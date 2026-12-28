@@ -1,10 +1,11 @@
 <script lang="ts">
+  import See from '../frame/See.svelte';
   // What an alert holds beyond its card: the diagnosis, the comment of the assistant and the course of the episode, with the way
   // to the events around its opening. The words of the diagnosis are the server's.
   import { courseOf } from '../../lib/alerts';
   import type { AlertComment, AlertDiagnosis, AlertEpisode, AlertLink } from '../../lib/api';
   import { render } from '../../lib/assistant.svelte';
-  import { dateTime, timeOfDay } from '../../lib/format';
+  import { dateTime, quoted, timeOfDay } from '../../lib/format';
   import { t, tn, type Key } from '../../lib/i18n';
   import type { RemedyIssue } from '../../lib/remedy';
   import { enc } from '../../lib/router.svelte';
@@ -43,7 +44,7 @@
         {/if}
         {#if diagnosis.links?.length}
           <p class="links">
-            {#each diagnosis.links as l}<a class="pill" href={l.path} data-testid="alert-link">{l.label}</a>{/each}
+            {#each diagnosis.links as l}<See href={l.path} name={l.label} testid="alert-link" />{/each}
           </p>
         {/if}
       </div>
@@ -54,7 +55,7 @@
       <div class="comment" data-testid="alert-comment" data-pending={comment.pending ? 'true' : 'false'}>
         <p class="by muted">
           <span data-testid="alert-comment-by">{t('alerts.comment.by', { model: comment.model })}</span>
-          {#if comment.pending}<span data-testid="alert-comment-pending"> · {t('alerts.comment.pending')}</span>{/if}
+          {#if comment.pending}<span data-testid="alert-comment-pending">{' · '}{t('alerts.comment.pending')}</span>{/if}
         </p>
         {#if !comment.pending}<div class="md" data-testid="alert-comment-text">{@html render(comment.text ?? '')}</div>{/if}
       </div>
@@ -69,13 +70,14 @@
           {#if s.kind === 'opened'}{t('al.tl.opened')}
           {:else if s.kind === 'told'}{t('al.tl.told', { list: (s.channels ?? []).map(channelName).join(', ') })}
           {:else if s.kind === 'seen'}{t('al.tl.seen', { who: s.who ?? '' })}
-          {:else if s.kind === 'taken'}{t('al.tl.taken', { who: s.who ?? '' })}{s.note ? ` « ${s.note} »` : ''}
-          {:else}{t('al.tl.closed')}{episode.closed_by === 'rule_cut' ? ` · ${t('al.out.cut')}` : episode.resolved_alone ? ` · ${t('al.tl.alone')}` : ''}{/if}
+          {:else if s.kind === 'taken'}{t('al.tl.taken', { who: s.who ?? '' })}{s.note ? ` ${quoted(s.note)}` : ''}
+          {:else}{t('al.tl.closed')}{episode.closed_by === 'rule_cut' ? ` · ${t('al.out.cut')}` : episode.closed_by === 'end_unknown' ? ` · ${t('al.out.unknownEnd')}` : episode.resolved_alone ? ` · ${t('al.tl.alone')}` : ''}{/if}
         </li>
       {/each}
     </ol>
-    <p><a class="go" href={eventsHref} data-testid="alert-events">{t('al.tl.events')} ↗</a></p>
-    {#if link}<p class="small muted" data-testid="alert-detail-link">{tn('al.link.touch', link.touch, { touch: link.touch, of: link.of })} · <a class="go" href={`/c/${enc(cluster)}/alerts?a=${link.root_episode}`} data-testid="alert-detail-root">{t('al.link.root')} ↗</a></p>{/if}
+    <p><See href={eventsHref} more={t('xway.moment')} testid="alert-events" /></p>
+    {#if link}<p class="small muted" data-testid="alert-detail-link">{tn('al.link.touch', link.touch, { touch: link.touch, of: link.of })} </p>
+    <p><See href={`/c/${enc(cluster)}/alerts?a=${link.root_episode}`} more={t('xway.root')} testid="alert-detail-root" /></p>{/if}
   </div>
   <div class="col" data-testid="alert-remedies">
     <RemedyBox {issue} {cluster} base={`/c/${enc(cluster)}`} past={episode.closed > 0} />
@@ -121,26 +123,6 @@
   .by {
     font-size: var(--t1);
   }
-  .pill,
-  .md :global(a) {
-    display: inline-block;
-    padding: 0 var(--s2);
-    margin: 0 var(--s1) 0 0;
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-    border-radius: 999px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 500;
-    text-decoration: none;
-    line-height: 1.5;
-  }
-  .pill:hover,
-  .md :global(a:hover),
-  .pill:focus-visible,
-  .md :global(a:focus-visible) {
-    background: var(--accent);
-    color: var(--surface);
-  }
   .md :global(p) {
     margin: 0;
   }
@@ -160,8 +142,5 @@
     font-family: var(--mono);
     font-size: var(--t1);
     color: var(--muted);
-  }
-  .go {
-    font-weight: 500;
   }
 </style>

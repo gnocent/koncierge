@@ -59,6 +59,8 @@ type remedyCtx struct {
 	rates24 map[string]float64
 	// principal is the account Koncierge signs in as ("" when it cannot be told).
 	principal string
+	// declared are the topics declared internal to a Connect cluster, which no gesture takes for those of a user.
+	declared declaredTopics
 }
 
 // builder prepares the gestures of an entry for a problem: one per object, or one for all of it.
@@ -84,13 +86,13 @@ func perItem(fn func(rc *remedyCtx, is FleetIssue, it diag.Item) (Prepared, bool
 
 // buildRemedies gives the remedies of the problems of a pass, in the order of the problems.
 func buildRemedies(items []FleetIssue, in diag.Input, now int64, principal string) []Remedy {
-	return buildRemediesWith(items, in, now, principal, nil)
+	return buildRemediesWith(items, in, now, principal, nil, nil)
 }
 
 // buildRemediesWith is buildRemedies with what each topic produced over the last 24 hours (msg/s), for the room that a longer
 // retention takes; a topic without it is estimated from the speed of the last readings.
-func buildRemediesWith(items []FleetIssue, in diag.Input, now int64, principal string, rates24 map[string]float64) []Remedy {
-	rc := &remedyCtx{in: in, now: now, principal: principal, rates24: rates24}
+func buildRemediesWith(items []FleetIssue, in diag.Input, now int64, principal string, rates24 map[string]float64, declared declaredTopics) []Remedy {
+	rc := &remedyCtx{in: in, now: now, principal: principal, rates24: rates24, declared: declared}
 	out := make([]Remedy, 0, len(items))
 	for _, is := range items {
 		r := Remedy{Issue: is.ID, Kind: is.Kind, Class: is.Class, Total: max(is.Total, len(is.Items))}

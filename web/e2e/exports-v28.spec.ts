@@ -1,7 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { actionCall, login } from './helpers';
-import { jobView } from './physique-helpers';
 
 // The exports of the lists that had none (v28, lot 6 bis, C22.7: the moves, the replays, the schemas, Connect, the streams) and the
 // words of a balance of the leaders (T18.32), on `atelier` and `streams`. The jobs of moves and of replays are forced into the answers
@@ -93,8 +92,7 @@ test('the partitions of a real job are exported by the server, page by page, at 
   page.on('request', (r) => {
     if (new URL(r.url()).pathname === `/api/v1/clusters/atelier/moves/${job.id}`) asked.push(new URL(r.url()).search);
   });
-  await page.goto(`/c/atelier/moves?job=${job.id}&state=done`);
-  await jobView(page, 'items');
+  await page.goto(`/c/atelier/moves?job=${job.id}&state=done&as=table`);
   await expect(page.getByTestId('move-item').first()).toBeVisible();
   asked.length = 0;
   const file = await download(page);

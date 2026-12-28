@@ -4,12 +4,14 @@
   import { onMount, tick as nextTick, untrack, type Snippet } from 'svelte';
   import Screen from '../frame/Screen.svelte';
   import DashboardBlock from './DashboardBlock.svelte';
+  import DrawDefs from '../group/draw/DrawDefs.svelte';
   import BlockEditor from './BlockEditor.svelte';
   import { ApiError, NOTHING_TO_UNDO, dashboardApi, type DashboardView } from '../../lib/api';
   import { canUndo, live, scopeKey, setCannotUndo, wrote } from '../../lib/dashboard.svelte';
   import { MAX_BLOCKS, NARROW_PX, countText, isStale, placeStyle, wallCell } from '../../lib/dashboardPage';
   import { router } from '../../lib/router.svelte';
   import { t } from '../../lib/i18n';
+  import { session } from '../../lib/session.svelte';
   import { isRefused, moveTo, resizeTo, same, stepMove, stepResize, type Bounds, type Cell, type Dir } from '../../lib/dashboardGestures';
   import { dragCell, dragSize, liftShift, moveOffset, passed, sizeOffset, type GridBox } from '../../lib/dashboardDrag';
   import { titleOf } from '../../lib/dashboardDescribe';
@@ -133,7 +135,7 @@
     seq++; // a reading still on its way is older than this document
     view = v;
     refusal = null;
-    await wrote(scopeKey(scope));
+    wrote(scopeKey(scope));
     await proposals(v);
   }
 
@@ -402,6 +404,9 @@
 <!-- The wall layer lives in the page, so `inert` on the rest of the page is not possible (it would reach the layer): the focus is kept on « Quit » instead (lot C, deviation). -->
 <svelte:window onkeydown={onWallKey} />
 
+<!-- Once for the board, the wall and the preview of the sheet. -->
+<DrawDefs />
+
 {#snippet title()}<h1 data-testid="dashboard-title">{t('dashboard.title', { scope: where })}</h1>{/snippet}
 
 <Screen id={screenId} {fil} titre={title}>
@@ -439,7 +444,7 @@
             {/each}
           </div>
         {/if}
-        <p class="muted" data-testid="dashboard-hint">{t('dashboard.empty.say')} <b>{t('dashboard.empty.example')}</b></p>
+        {#if session.info?.assistant?.panel}<p class="muted" data-testid="dashboard-hint">{t('dashboard.empty.say')} <b>{t('dashboard.empty.example')}</b></p>{/if}
       </div>
     {/if}
     {#if !wallOpen}
@@ -514,7 +519,7 @@
         >
           {#each view.blocks as block, i (block.id)}
             <div data-testid="dashboard-wall-cell" style={placeStyle(view, i)}>
-              <DashboardBlock {block} {scope} {tick} />
+              <DashboardBlock {block} {scope} {tick} wall />
             </div>
           {/each}
         </div>
@@ -576,9 +581,10 @@
   .wall-grid > div {
     min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--border, #8884);
-    border-radius: var(--r1);
-    padding: var(--s1);
+    border: 1px solid var(--border);
+    border-radius: var(--r2);
+    background: var(--surface);
+    padding: var(--s1) var(--s2);
   }
   .props {
     display: flex;
@@ -593,9 +599,10 @@
     height: calc((100cqw - 11 * var(--s2)) / 12 * var(--rows) + (var(--rows) - 1) * var(--s2));
     display: flex;
     flex-direction: column;
-    border: 1.5px dashed var(--border-strong, #8888);
-    border-radius: var(--r1);
-    padding: var(--s1);
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--r2);
+    background: var(--surface);
+    padding: var(--s3);
   }
   /* 12 columns of square cells: the row height is the width of one column. */
   .dash-wrap {
@@ -623,14 +630,14 @@
     position: relative;
     min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--border, #8884);
-    border-radius: var(--r1);
-    padding: var(--s1);
+    border: 1px solid var(--border);
+    border-radius: var(--r2);
+    background: var(--surface);
+    padding: var(--s3);
   }
   /* The block under the pointer: lifted by a soft shadow, above its neighbours. */
   .dash-grid > div.lifted {
     z-index: 5;
-    background: var(--panel);
     box-shadow: var(--shadow-3);
   }
   /* The arrival cell of the dragged block: a dashed frame (not a div, so the rule above does not dress it). */

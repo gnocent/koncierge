@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"fmt"
 	"math/rand"
 	"runtime"
 	"slices"
@@ -61,7 +62,7 @@ func TestGrowthRankKeeps36GrowthsAnd12FallsAndFoldsTheSignedSum(t *testing.T) {
 	for i := 0; i < 20; i++ { // 20 falls -1..-20
 		list = append(list, growthRowOf("d"+string(rune('a'+i)), -float64(i+1), 0))
 	}
-	drawn, rest, after, positive := rankGrowth(list)
+	drawn, rest, after, positive := rankGrowth(list, 48)
 	if len(drawn) != 48 || len(rest) != 22 || after != 36 {
 		t.Fatalf("drawn %d rest %d after %d", len(drawn), len(rest), after)
 	}
@@ -84,7 +85,7 @@ func TestGrowthRankGivesTheFreePlacesToTheOtherSide(t *testing.T) {
 		list = append(list, growthRowOf("u"+string(rune('A'+i/26))+string(rune('a'+i%26)), float64(i+1)))
 	}
 	list = append(list, growthRowOf("zz", -5))
-	drawn, rest, after, _ := rankGrowth(list)
+	drawn, rest, after, _ := rankGrowth(list, 48)
 	if len(drawn) != 48 || after != 47 || drawn[47].name != "zz" || len(rest) != 13 {
 		t.Fatalf("drawn %d after %d rest %d last %s", len(drawn), after, len(rest), drawn[47].name)
 	}
@@ -95,7 +96,7 @@ func TestGrowthRankGivesTheFreePlacesToTheOtherSide(t *testing.T) {
 	for i := 0; i < 60; i++ {
 		list = append(list, growthRowOf("d"+string(rune('A'+i/26))+string(rune('a'+i%26)), -float64(i+1)))
 	}
-	drawn, rest, after, _ = rankGrowth(list)
+	drawn, rest, after, _ = rankGrowth(list, 48)
 	if len(drawn) != 48 || after != 5 || len(rest) != 17 {
 		t.Fatalf("drawn %d after %d rest %d", len(drawn), after, len(rest))
 	}
@@ -187,5 +188,16 @@ func TestGrowthRunKeepsNoPoints(t *testing.T) {
 	}
 	if grown := int64(held.HeapAlloc) - int64(before.HeapAlloc); grown > 1<<20 {
 		t.Errorf("the run holds %d bytes for 300,000 points", grown)
+	}
+}
+
+func TestGrowthRankKeepsThreeQuartersOfTheRowsAsked(t *testing.T) {
+	var list []growthItem
+	for i := 0; i < 200; i++ {
+		list = append(list, growthRowOf(fmt.Sprintf("u%03d", i), float64(i+1)), growthRowOf(fmt.Sprintf("d%03d", i), -float64(i+1)))
+	}
+	drawn, rest, after, _ := rankGrowth(list, 200)
+	if len(drawn) != 200 || after != 150 || len(rest) != 200 {
+		t.Fatalf("drawn %d after %d rest %d", len(drawn), after, len(rest))
 	}
 }

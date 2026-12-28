@@ -9,6 +9,12 @@ const (
 	RetentionNoRetention = "no_retention" // the topic keeps its messages for ever
 )
 
+// What decides the time left (RetentionLeftOut.Basis).
+const (
+	BasisTime = "time"
+	BasisSize = "size"
+)
+
 // RetentionLeftOut is the time that the retention leaves a group before it deletes messages it has not read: the
 // shortest over all the topics of the group, on their worst partition (retention less the age of the oldest message
 // not read). It is a lower bound ("at the earliest in 3 h 40"): a group that reads grows older less fast than the
@@ -26,6 +32,12 @@ type RetentionLeftOut struct {
 	Lost        bool   `json:"lost,omitempty"`
 	Reason      string `json:"reason,omitempty"`
 	BytesToo    bool   `json:"bytes_too,omitempty"`
+	// Basis says what decides Ms: time (the retention by time less the age, a lower bound) or size (the purge by
+	// retention.bytes, projected from the last 24 h, nearer than the one by time). Absent without Ms.
+	Basis string `json:"basis,omitempty"`
+	// LostFrom is when the first message was deleted unread, Unix ms, at the earliest: reckoned from an age, not observed.
+	// Only the screen of the readers of a topic fills it.
+	LostFrom *int64 `json:"lost_from,omitempty"`
 }
 
 // nearestRetention is the position that has the least time left (retention less age) among those that have both a
@@ -44,6 +56,19 @@ func nearestRetention(rows []GroupLag) (*GroupLag, int64) {
 		}
 	}
 	return nearest, nearestAge
+}
+
+// WithProjection is the one deadline of loss for a topic that also has a retention in bytes: the nearer of the time
+// left by time and the projected catch of the purge (next, Unix ms, the nearest of the group), which then decides
+// (Basis size). Without bytes_too, or without a projection nearer than the time left, o stays as it is. now is the
+// date of the reading, Unix ms.
+func (o *RetentionLeftOut) WithProjection(next *Deadline, now int64) {
+	if o == nil || o.Ms == nil || !o.BytesToo || next == nil {
+		return
+	}
+	if left := max(next.At-now, 0); left < *o.Ms {
+		o.Ms, o.Topic, o.RetentionMs, o.Open, o.Basis = &left, next.Topic, 0, false, BasisSize
+	}
 }
 
 // RetentionLeft is the time left before the retention reaches what a group has not read, over all its positions
@@ -81,7 +106,7 @@ func RetentionLeft(rows []GroupLag) *RetentionLeftOut {
 	}
 	if r, age := nearestRetention(live); r != nil {
 		left := max(r.Retention-age, 0)
-		return &RetentionLeftOut{Ms: &left, RetentionMs: r.Retention, Topic: r.Topic, Open: r.Behind.Open, BytesToo: r.BytesToo}
+		return &RetentionLeftOut{Ms: &left, RetentionMs: r.Retention, Topic: r.Topic, Open: r.Behind.Open, BytesToo: r.BytesToo, Basis: BasisTime}
 	}
 	out := &RetentionLeftOut{Reason: RetentionNoRetention}
 	compacted := true

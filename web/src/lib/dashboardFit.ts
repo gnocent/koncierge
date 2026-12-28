@@ -1,7 +1,7 @@
 // The size of an indicator in a dashboard block (0.46), from the measured size of its cell alone: the figure fills the cell in both
 // directions (up to ~45 % of the height, within the width), the curve takes the rest. Pure: no DOM, no clock.
 import type { FleetTopology } from './api/home.ts';
-import { MAX_RACKS, layoutMiniature } from './fleetMiniature.ts';
+import { MAX_RACKS } from './fleetMiniature.ts';
 
 const CHAR = 0.6; // width of a character, in font sizes
 const MIN_FONT = 18;
@@ -11,11 +11,14 @@ const FRACTION_ALONE = 0.75; // no curve to share the cell with: the figure fill
 const GAP = 8;
 const MIN_CURVE_W = 36;
 const MIN_CURVE_H = 16;
+const READ_CURVE_W = 72; // the narrowest curve that two texts on one line may leave
 const TREND_H = 18; // the line height of `.lines` (Indicators.svelte), the pill included
 const TREND_MIN_ROOM = 50;
 const LABEL_H = 16;
 const LINE_H = 18; // a line of 12 or 13 px of text (the tokens --t1, --t2) and its gap
 const LINE_FONT = 13;
+/** The width of one character of a line, as `fitIndicator` counts it, px: a measured text is handed to it in these. */
+export const LINE_CHAR = CHAR * LINE_FONT;
 const TALL_H = 90; // the body of a two-row cell (a one-row cell has about 60 px)
 const TALL_W = 200;
 const TALL_CURVE = 0.42;
@@ -35,6 +38,8 @@ export type IndicatorFit = {
   exact: boolean;
   /** The name of the object that holds the maximum shows; otherwise it goes in the bubble. */
   owner: boolean;
+  /** One line only under the figure: the pill and the name of the owner share it. */
+  beside: boolean;
   /** The label of the reference mark (the first point of the curve) shows; otherwise it goes in the bubble. */
   ref: boolean;
 };
@@ -62,12 +67,12 @@ export function gridColumns(n: number, w: number, h: number): number {
   return best;
 }
 
-export function fitIndicator(w: number, h: number, text: string, opts: { short?: string; series: boolean; label: boolean; lines?: IndicatorLines }): IndicatorFit {
+export function fitIndicator(w: number, h: number, text: string, opts: { short?: string; series: boolean; label: boolean; lines?: IndicatorLines; max?: number }): IndicatorFit {
   const labelH = opts.label ? LABEL_H : 0;
   const hh = Math.max(0, h - labelH);
   const share = opts.series ? FRACTION : FRACTION_ALONE;
-  const sizeFor = (s: string, widthLeft: number) => Math.min(hh * share, widthLeft / (CHAR * Math.max(1, s.length)));
-  const base = { label: opts.label, trend: false, curveW: 0, curveH: 0, exact: false, owner: false, ref: false };
+  const sizeFor = (s: string, widthLeft: number) => Math.min(opts.max ?? Infinity, hh * share, widthLeft / (CHAR * Math.max(1, s.length)));
+  const base = { label: opts.label, trend: false, curveW: 0, curveH: 0, exact: false, owner: false, ref: false, beside: false };
   const settle = (widthLeft: number) => {
     let s = text;
     let f = sizeFor(s, widthLeft);
@@ -118,10 +123,20 @@ export function fitIndicator(w: number, h: number, text: string, opts: { short?:
     const side = w - GAP - MIN_CURVE_W;
     const r = settle(side);
     const room = hh - r.f * 1.15;
-    const pill = ask.trend !== false && room >= LINE_H && pillW <= side;
-    const p = place(r, room, side, pill ? LINE_H : 0);
-    const curveW = Math.floor(w - GAP - Math.max(r.f * CHAR * r.s.length, p.width, pill ? pillW : 0));
-    if (curveW >= MIN_CURVE_W) return { ...base, font: r.f, text: r.s, abbreviated: r.abbreviated, curve: 'right', curveW, curveH: Math.floor(hh), trend: pill, exact: p.exact, owner: p.owner, ref: p.ref };
+    let pill = ask.trend !== false && room >= LINE_H && pillW <= side;
+    let p = place(r, room, side, pill ? LINE_H : 0);
+    // « The broker with the fullest disk » must say which one. On a single line, the name stands beside the pill where a curve can still be
+    // read, and takes its place where it cannot (the curve shows the trend, the bubble says it).
+    const ownerW = (ask.owner ?? 0) * CHAR * LINE_FONT;
+    const single = pill && ownerW > 0 && !p.owner && !p.exact;
+    const beside = single && pillW + 2 * GAP + ownerW + GAP + READ_CURVE_W <= w;
+    if (single && !beside && ownerW <= side) {
+      pill = false;
+      p = place(r, room, side, 0, ['owner', 'exact', 'ref']);
+    }
+    const lineW = beside ? pillW + 2 * GAP + ownerW : Math.max(p.width, pill ? pillW : 0);
+    const curveW = Math.floor(w - GAP - Math.max(r.f * CHAR * r.s.length, lineW));
+    if (curveW >= MIN_CURVE_W) return { ...base, font: r.f, text: r.s, abbreviated: r.abbreviated, curve: 'right', curveW, curveH: Math.floor(hh), trend: pill, exact: p.exact, owner: p.owner || beside, ref: p.ref, beside };
   }
   const r = settle(w);
   const room = hh - r.f * 1.15;
@@ -151,16 +166,6 @@ export function fitRows(height: number, n: number, min: number, aside: number): 
   return { shown, more: aside + n - shown, pitch: Math.max(min, height / (shown + 1)) };
 }
 
-const ROW_FONT = [12, 15, 18, 24, 24];
-const SEC_FONT = [12, 13, 15, 18, 24];
-const MINI_RATIO = 3.3;
-
-/** The box of a miniature: its size on screen and the width of its own drawing (the layout of the racks depends on it). */
-export type MiniBox = { w: number; h: number; width: number };
-export type MiniFit = (availW: number, availH: number) => MiniBox;
-
-/** The miniature of a cluster at the biggest scale that stays in the room it is given, proportions kept: the drawing is laid out at the
- * width that suits that room best (a narrow one gives taller racks) then scaled, by 2.5 at most. */
 /** The narrowest drawing of the miniature where every rack name stands whole before its dot: the names are written at 12 px in a
  * monospace font (0.6 em a character), 8 px from the side of the rack, and the dot takes the last 14 px. */
 export function minMiniWidth(topology: FleetTopology): number {
@@ -170,101 +175,34 @@ export function minMiniWidth(topology: FleetTopology): number {
   return Math.max(120, Math.ceil(R * (len * 7.2 + 22) + 12 + (R - 1) * 8));
 }
 
-export function fitMiniature(topology: FleetTopology, aw: number, ah: number): MiniBox {
-  const min = minMiniWidth(topology);
-  if (!(aw > 0) || !(ah > 0)) return { w: 0, h: 0, width: min };
-  let best = { k: 0, W: min, H: layoutMiniature(topology, min).height };
-  for (let W = min; W <= Math.max(min, Math.ceil(aw)); W += 10) {
-    const H = layoutMiniature(topology, W).height;
-    const k = Math.min(aw / W, ah / H, 2.5);
-    if (k >= best.k - 1e-9) best = { k, W, H };
+/** A card of the cluster state takes this width and height at best; under `CARD_MIN` it is not drawn. */
+const CARD_W = 300;
+const CARD_H = 190;
+export const CARD_MIN = 46;
+const CARD_MIN_W = 220;
+const CARD_GAP = 4;
+
+/** The grid of the cards of a cluster state in a body of `w` x `h`: the columns that give the cards the most of their best size; when the
+ * cards would be under `CARD_MIN` high, the last ones are counted instead. */
+export function fitClusterGrid(w: number, h: number, n: number): { cols: number; shown: number; more: number; cardW: number; cardH: number } {
+  if (!(w > 0) || !(h > 0) || n < 1) return { cols: 1, shown: n, more: 0, cardW: 0, cardH: 0 };
+  const sized = (cols: number, rows: number) => ({ cardW: (w - CARD_GAP * (cols - 1)) / cols, cardH: (h - CARD_GAP * (rows - 1)) / rows });
+  const most = Math.max(1, Math.floor((w + CARD_GAP) / (CARD_MIN_W + CARD_GAP)));
+  let best = { cols: 1, score: -1 };
+  for (let cols = 1; cols <= Math.min(most, n); cols++) {
+    const c = sized(cols, Math.ceil(n / cols));
+    const score = Math.min(c.cardW / CARD_W, c.cardH / CARD_H);
+    if (c.cardH >= CARD_MIN && score > best.score) best = { cols, score };
   }
-  return { w: Math.floor(best.W * best.k), h: Math.floor(best.H * best.k), width: best.W };
+  if (best.score >= 0) return { cols: best.cols, shown: n, more: 0, ...sized(best.cols, Math.ceil(n / best.cols)) };
+  // Too many: the last card says how many are left out.
+  const rows = Math.max(1, Math.floor((h + CARD_GAP) / (CARD_MIN + CARD_GAP)));
+  const shown = Math.max(1, rows * most - 1);
+  return { cols: most, shown, more: n - shown, ...sized(most, rows) };
 }
 
-const defaultMini: MiniFit = (aw, ah) => {
-  const w = Math.max(0, Math.min(aw, ah * MINI_RATIO));
-  return { w, h: w / MINI_RATIO, width: Math.max(1, Math.round(w)) };
-};
-
-export type ClusterRowIn = {
-  nameLen: number;
-  pillLen: number;
-  causeLen: number;
-  /** Length of the freshness when it is written out (late or unknown); 0: a green dot, the text only in its bubble. */
-  freshLen: number;
-  hasMini: boolean;
-  size: number;
-};
-export type ClusterRowFit = {
-  /** one: name, miniature, level + phrase, freshness side by side; two: name, level, freshness above, miniature and phrase side by side below;
-   * stack: the same above, the miniature as wide as the row, the phrase under it. */
-  layout: 'one' | 'two' | 'stack';
-  /** The width the name has: it is cut in the middle only when it is wider. */
-  nameAvail: number;
-  miniW: number;
-  miniH: number;
-  /** Width of the drawing of the miniature (see fitMiniature). */
-  miniWidth: number;
-  /** Lines the phrase may take before it is shortened with « … » (1 or 2): the box of the phrase has the height of these lines. */
-  causeLines: 1 | 2;
-};
-
-/** The layout of one cluster row of the dashboard from the measured size of the row (border box): the name comes first and is cut only
- * when no layout leaves it whole; among the layouts that keep it whole, the one that gives the miniature the most room wins, so that a tall
- * row is filled and not left half empty. Pure, estimated widths; `mini` gives the real box of the miniature for a room. */
-export function fitClusterRow(w: number, h: number, i: ClusterRowIn, mini: MiniFit = defaultMini): ClusterRowFit {
-  const size = Math.min(4, Math.max(0, i.size));
-  const fr = ROW_FONT[size];
-  const fs = SEC_FONT[size];
-  const G = 8;
-  const innerW = Math.max(0, w - 18);
-  const innerH = Math.max(0, h - 10);
-  const nameW = Math.ceil(i.nameLen * fr * 0.62);
-  // The width given to the name has a margin over the estimate: it is cut only when it really is wider.
-  const nameWide = Math.ceil(nameW * 1.3);
-  const pillW = Math.ceil(i.pillLen * fs * 0.58 + 18);
-  const freshW = i.freshLen > 0 ? Math.ceil(i.freshLen * fs * 0.58 + 16) : 12;
-  const phraseMin = Math.ceil(Math.min(i.causeLen, 10) * fs * 0.58);
-  const lineH = fs * 1.25;
-  const pillH = lineH + 2;
-  const lines = (room: number): 1 | 2 => (room >= lineH * 2 + 1 ? 2 : 1);
-  const none = { w: 0, h: 0, width: 1 };
-  const area = (b: MiniBox) => b.w * b.h;
-  // One line: the miniature is as high as the row and at most 40 % of its width; the level over the phrase, the freshness on the right.
-  const m1 = i.hasMini ? mini(innerW * 0.4, innerH) : none;
-  const rest1 = m1.w + Math.max(pillW, phraseMin) + freshW + G * (i.hasMini ? 3 : 2);
-  const one: ClusterRowFit = {
-    layout: 'one',
-    nameAvail: Math.max(40, Math.min(nameWide, innerW - rest1)),
-    miniW: m1.w,
-    miniH: m1.h,
-    miniWidth: m1.width,
-    causeLines: lines(innerH - pillH),
-  };
-  const oneFits = innerW >= nameW + rest1;
-  // Two or three rows: name, level and freshness above (the name takes what they leave).
-  const topH = Math.ceil(Math.max(fr * 1.3, pillH));
-  const nameAvail2 = Math.max(40, Math.min(nameWide, innerW - pillW - freshW - G * 2));
-  const botH = innerH - topH - 4;
-  const m2 = i.hasMini ? mini(innerW * 0.5, botH) : none;
-  const two: ClusterRowFit = { layout: 'two', nameAvail: nameAvail2, miniW: m2.w, miniH: m2.h, miniWidth: m2.width, causeLines: lines(botH) };
-  const twoFits = botH >= (i.hasMini ? 20 : lineH);
-  // The miniature as wide as the row, the phrase under it, one or two lines as the height allows.
-  const phraseLines = i.causeLen > 0 ? lines(botH - 40 - 4) : 1;
-  const phraseH = i.causeLen > 0 ? phraseLines * lineH + 4 : 0;
-  const m3 = i.hasMini ? mini(innerW, botH - phraseH) : none;
-  const stack: ClusterRowFit = { layout: 'stack', nameAvail: nameAvail2, miniW: m3.w, miniH: m3.h, miniWidth: m3.width, causeLines: phraseLines };
-  const stackFits = i.hasMini && botH - phraseH >= 20;
-  if (!i.hasMini) return oneFits ? one : twoFits ? two : one;
-  const cands: { f: ClusterRowFit; score: number }[] = [];
-  if (oneFits) cands.push({ f: one, score: area(m1) * 1.25 });
-  if (twoFits) cands.push({ f: two, score: area(m2) * 1.1 });
-  if (stackFits) cands.push({ f: stack, score: area(m3) });
-  if (!cands.length) return one;
-  return cands.reduce((a, b) => (b.score > a.score ? b : a)).f;
-}
-
+/** The layout of the head of a block at hover, from the width of the head alone (it does not change with the hover): nothing leaves the
+ * block, the bar replaces the pastille then the title when the room is short, then shrinks. `goW`: the ↗; `pcW`: the pastille (0: none). */
 export type HeadFit = {
   /** all: title, pastille and bar at hover; nopc: the pastille gives way; bar: the title gives way too. */
   mode: 'all' | 'nopc' | 'bar';

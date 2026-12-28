@@ -1,0 +1,327 @@
+paths:
+  /api/v1/clusters/{id}/brokers/{broker}/replicas:
+    get:
+      summary: What a broker holds, with whom it shares it, and what a stop would cost
+      description: >-
+        Every replica of the broker by topic, the brokers it copies from and those that copy it, and what each partition keeps once
+        the broker is stopped. Read from what the collection kept, never from the cluster. A field that is absent is not measured,
+        never 0. Sizes (bytes) are the ones of the log directories, rates (messages per second) come from the last two readings of
+        the offsets. At a past date, and for a broker that is gone, the sizes are deduced (`estimated`); `groups` is live only.
+        For a broker that is gone the replicas and their roles are the ones before it left, leaders and copies those of today.
+      tags: [home]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: broker
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+        - $ref: "#/components/parameters/At"
+        - name: dir
+          in: query
+          description: A log directory of the broker; keeps only the replicas that it holds. Live only, else 400; 400 too for a directory that the broker does not have.
+          schema:
+            type: string
+        - name: cmp
+          in: query
+          description: How far back to compare, the day before without it.
+          schema:
+            type: string
+            enum: [hour, day, week]
+        - name: then
+          in: query
+          description: A date to compare with (Unix ms, before the view) in place of the one of `cmp`.
+          schema:
+            type: integer
+            format: int64
+        - name: unit
+          in: query
+          description: "`bytes` gives the rates in bytes per second (about: the mean size of a message of the topic) instead of messages per second."
+          schema:
+            type: string
+            enum: [bytes]
+        - name: top
+          in: query
+          description: How many partitions of each measure `summary.top` names, 3 without it.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+        - name: by
+          in: query
+          description: "Keeps one measure in `summary.top`: `rate` (the partitions the broker leads, `by` `produced` in the answer) or `size`; all without it."
+          schema:
+            type: string
+            enum: [rate, size]
+        - name: brief
+          in: query
+          description: "`true` leaves out `brokers` and `topics`."
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: The replicas of the broker.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BrokerReplicas"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/brokers/{broker}/replicas/time:
+    get:
+      summary: What a broker holds, over a period
+      description: >-
+        A row per topic that the broker holds, per family past 24 topics, on the same columns: late copies first, then the largest
+        value of now; past 40 rows, the last one (`others`) adds up the rest. Read from the series that the collection kept. A cell
+        is null when nothing was measured, never 0. `size` (bytes) is the size of each partition shared between its replicas,
+        `growth` (bytes) is that size less its first measured cell, `produced` (messages or bytes per second) counts the partitions
+        that the broker leads at the date of the view. At a past date the period ends at it.
+      tags: [home]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: broker
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+        - $ref: "#/components/parameters/At"
+        - name: by
+          in: query
+          schema:
+            type: string
+            enum: [size, growth, produced]
+            default: size
+        - name: cols
+          in: query
+          schema:
+            type: integer
+            default: 96
+            minimum: 1
+            maximum: 1000
+        - name: from
+          in: query
+          description: Start of the period (Unix ms), 24 hours before its end without it.
+          schema:
+            type: integer
+            format: int64
+        - name: to
+          in: query
+          description: End of the period (Unix ms), the date of the view without it.
+          schema:
+            type: integer
+            format: int64
+        - name: q
+          in: query
+          description: A topic and partition (`orders/3`, `p3`) or a broker that shares them (`9`, `br 9`); keeps only what it names.
+          schema:
+            type: string
+        - name: family
+          in: query
+          description: The topics of this family, one row each.
+          schema:
+            type: string
+        - name: dir
+          in: query
+          description: A log directory of the broker; live only, else 400.
+          schema:
+            type: string
+        - name: unit
+          in: query
+          description: "`bytes` gives what is produced in bytes per second instead of messages per second."
+          schema:
+            type: string
+            enum: [bytes]
+        - name: cmp
+          in: query
+          description: Also gives, in `before`, the same period this much earlier.
+          schema:
+            type: string
+            enum: [hour, day, week]
+      responses:
+        "200":
+          description: The rows.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BrokerReplicasTime"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    BrokerReplicasTime:
+      type: object
+      required: [at, by, from, to, cols, rows]
+      properties:
+        at: {type: integer, format: int64, description: Date of the view (Unix ms).}
+        by: {type: string, enum: [size, growth, produced]}
+        from: {type: integer, format: int64, description: Start of the period (Unix ms).}
+        to: {type: integer, format: int64, description: End of the period (Unix ms).}
+        cols: {type: integer}
+        rows:
+          type: array
+          items:
+            type: object
+            required: [key, kind, topics, replicas]
+            properties:
+              key: {type: string, description: "Topic or family; empty for `others`."}
+              kind: {type: string, enum: [topic, family, others]}
+              topics: {type: integer}
+              replicas: {type: integer}
+              leaders: {type: integer, description: Absent when the roles are not known.}
+              now: {type: number, description: "Value at the end of the period (for `growth`, the growth over it); absent when not measured."}
+              max: {type: number, description: Largest absolute value of `values`.}
+              values:
+                type: array
+                description: "`cols` cells. Absent from a row of `produced` when the broker leads none of its partitions."
+                items: {type: number, nullable: true}
+              before:
+                type: array
+                description: With `cmp`, the cells of the earlier period; absent when nothing was measured there.
+                items: {type: number, nullable: true}
+              out_from: {type: integer, format: int64, description: "When the first of the copies out of the ISR left it (Unix ms); absent when none or not dated."}
+    BrokerReplicas:
+      type: object
+      required: [at, live, state, then, estimated, summary]
+      properties:
+        at: {type: integer, format: int64, description: Date of the reading (Unix ms).}
+        live: {type: boolean}
+        state: {type: string, enum: [up, lost, mute, isolated, returned]}
+        since: {type: integer, format: int64, description: "Date of the departure, the silence or the isolation (Unix ms); absent when up or not found."}
+        disk:
+          type: object
+          description: The distinct disks of the broker, the one of the directory under `dir`; absent when a directory does not give its size.
+          required: [total, used_ratio]
+          properties:
+            total: {type: integer, format: int64, description: "Size of those disks together (bytes); directories on the same disk count once."}
+            used_ratio: {type: number, description: "Used part of the fullest directory, 0 to 1."}
+        groups: {type: integer, description: "Consumer groups that read partitions the broker leads or that it coordinates; absent at a past date or when not read."}
+        then: {type: integer, format: int64, description: Date compared to (Unix ms).}
+        then_missing: {type: boolean, description: "No capture holds that date: no growth, no change, nothing gone."}
+        oldest_at: {type: integer, format: int64, description: "With `then_missing`, the oldest capture kept (Unix ms)."}
+        estimated: {type: boolean, description: "The sizes (`size` only) are the size of the partitions shared between their replicas, not read in the directories."}
+        before_missing: {type: boolean, description: "The broker is gone and what it held before is not found: no roles, no leaders nor copies counted."}
+        summary:
+          $ref: "#/components/schemas/BrokerReplicasSummary"
+        whole:
+          description: With `dir`, the same sums on the whole broker, which a stop takes; absent without it.
+          allOf:
+            - $ref: "#/components/schemas/BrokerReplicasSummary"
+        brokers:
+          type: array
+          description: Every broker of the cluster, those with nothing to share included; absent with `brief`.
+          items:
+            $ref: "#/components/schemas/BrokerReplicasPeer"
+        topics:
+          type: array
+          description: Sorted by name, their replicas by partition; absent with `brief`.
+          items:
+            $ref: "#/components/schemas/BrokerReplicasTopic"
+    BrokerReplicasSummary:
+      type: object
+      required: [replicas, topics, moving, bytes_unknown, stays, closed, offline, closed_now, offline_now]
+      properties:
+        replicas: {type: integer}
+        topics: {type: integer}
+        leaders: {type: integer}
+        copies: {type: integer, description: Replicas that do not lead.}
+        late: {type: integer, description: "Replicas out of the ISR, those being added aside."}
+        late_since: {type: integer, format: int64, description: "Oldest `out_since` (Unix ms) of the replicas that are dated; absent when none is."}
+        late_undated: {type: integer, description: "Replicas out of the ISR that no event dates, not covered by `late_since`; absent when all are dated."}
+        late_source: {type: integer, format: int32, description: "The broker that leads every replica out of the ISR; absent when several do, or one has no leader."}
+        keep: {type: array, items: {type: integer, format: int32}, description: "Brokers of the `keep` of the replicas, the one in most of them first; absent when none."}
+        moving: {type: integer, description: Replicas that a reassignment adds or removes.}
+        bytes: {type: integer, format: int64, description: Bytes of the replicas of a known size; absent when none is.}
+        bytes_unknown: {type: integer, description: Replicas of unknown size.}
+        rate: {type: number, description: "Messages per second (bytes with `unit`) produced to the partitions the broker leads; absent when none is measured, and for a broker that is gone."}
+        growth: {type: integer, format: int64, description: "Growth in bytes of the replicas already held at `then`, both ends estimated; what arrived or left since is not in it. Absent when none is known."}
+        arrived_bytes: {type: integer, format: int64, description: "Bytes of the replicas not held at `then`; absent when none is known."}
+        gone_bytes: {type: integer, format: int64, description: "Bytes, at `then`, of the replicas held then and no longer (estimated); absent when none is known, and with `dir`."}
+        stays: {type: integer, description: "Replicas whose partition stays readable and writable once the broker is stopped; those of `min_unread` are not counted."}
+        min_unread: {type: integer, description: "Replicas that keep a leader once the broker is stopped, in topics whose min.insync.replicas is not read: nothing says they stay writable. Absent when none."}
+        closed: {type: integer, description: Partitions then read only (under min.insync.replicas).}
+        offline: {type: integer, description: Partitions then without a leader.}
+        closed_now: {type: integer, description: "Those of `closed` that are read only already."}
+        offline_now: {type: integer, description: "Those of `offline` that are without a leader already."}
+        heavy:
+          type: object
+          description: "The partition apart by its size in the heaviest topic of the broker; absent without one, or past 24 topics. Shares are of `bytes`, 0 to 1."
+          required: [topic, share, partition, partition_share]
+          properties:
+            topic: {type: string}
+            share: {type: number}
+            partition: {type: integer, format: int32}
+            partition_share: {type: number}
+        top:
+          type: array
+          description: The three first partitions of each measure.
+          items:
+            type: object
+            required: [by, topic, partition, value]
+            properties:
+              by: {type: string, enum: [size, growth, produced], description: "`size` and `growth` in bytes; `produced` in messages per second, led partitions only, none for a broker that is gone."}
+              topic: {type: string}
+              partition: {type: integer, format: int32}
+              value: {type: number}
+    BrokerReplicasPeer:
+      type: object
+      required: [id, rack, machine, replicas]
+      properties:
+        id: {type: integer, format: int32}
+        rack: {type: string}
+        machine: {type: string}
+        lost: {type: boolean}
+        sends: {type: integer, description: Partitions that the broker asked for copies from this one.}
+        gets: {type: integer, description: "Partitions that this one copies from the broker asked for; for a broker that is gone, those it led and that this one leads today."}
+        late: {type: integer, description: Among `sends`, those the broker asked for is out of the ISR of.}
+        replicas: {type: integer, description: Replicas this broker holds.}
+    BrokerReplicasTopic:
+      type: object
+      required: [topic, family, replicas]
+      properties:
+        topic: {type: string}
+        family: {type: string}
+        min_isr: {type: integer, format: int32, description: "min.insync.replicas of the topic; absent when not read."}
+        retention_ms: {type: integer, format: int64, description: "-1 for no limit; absent when not read."}
+        gone: {type: array, items: {type: integer, format: int32}, description: "Partitions held at `then` and no longer; not given with `dir`."}
+        bytes_before: {type: integer, format: int64, description: "With a comparison, what the broker held of the topic at `then` (bytes, deduced); absent when a size is missing at either date, under `dir` and for a broker that is gone."}
+        bytes_now: {type: integer, format: int64, description: "The same now, deduced alike, to compare with `bytes_before`."}
+        replicas:
+          type: array
+          items:
+            type: object
+            required: [id, others, left]
+            properties:
+              id: {type: integer, format: int32, description: Partition.}
+              role: {type: string, enum: [leader, follower, out_of_isr, adding]}
+              leader: {type: integer, format: int32, description: Leader today; absent when the partition has none.}
+              others:
+                type: array
+                description: The other brokers that hold the partition, in assignment order.
+                items: {type: integer, format: int32}
+              left: {type: integer, format: int32, description: Copies up to date once the broker is stopped.}
+              after: {type: string, enum: [closed, offline], description: Absent when the partition stays open.}
+              was: {type: string, enum: [closed, offline], description: The same state today; absent when the partition is open.}
+              next: {type: integer, format: int32, description: Who leads once the broker is stopped; for a leader only.}
+              size: {type: integer, format: int64, description: Bytes.}
+              rate: {type: number, description: "Messages per second (bytes with `unit`) produced to the partition."}
+              moving: {type: boolean}
+              apart: {type: array, items: {type: string, enum: [size, produced, growth]}, description: "Measures on which the replica is at least twice the median of those of its topic on the broker (more than 3 of them; 100 MB or 1 message a second at least; growth taken without its sign)."}
+              out_since: {type: integer, format: int64, description: "For a replica out of the ISR, when it left it (Unix ms); absent when no event of the last 15 days dates it."}
+              keep: {type: array, items: {type: integer, format: int32}, description: "For a replica out of the ISR, the brokers whose stop would make the partition read only or leave it without a leader."}
+              growth: {type: integer, format: int64, description: "Change in bytes since `then`, each end shared by the replicas of its date; absent for a partition that moves, or with a replica on a broker that was not listed."}
+              change: {type: string, enum: [arrived, led], description: "Since `then`: not held then, or led only now."}
+              dir: {type: string, description: Log directory that holds the replica.}

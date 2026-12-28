@@ -64,7 +64,7 @@ func TestListFiltersAndGroupings(t *testing.T) {
 	}
 	var unread []string
 	for _, tp := range all.Items {
-		if tp.Readers == 0 {
+		if tp.NoReader != nil && *tp.NoReader {
 			unread = append(unread, tp.Name)
 		}
 	}
@@ -78,6 +78,13 @@ func TestListFiltersAndGroupings(t *testing.T) {
 		if !slices.Contains(all.Items[i].Brokers, broker) {
 			t.Errorf("broker %d: %s has no replica there", broker, n)
 		}
+	}
+	// Several brokers are all asked for: read as a number, the list stops at the comma, here at a broker that holds nothing.
+	if got := names(b.run("list_topics", fmt.Sprintf(`{"broker":"999, %d"}`, broker))["topics"], "name"); len(got) == 0 {
+		t.Error("broker 999 and another: no topic")
+	}
+	if _, err := b.cat.Run(context.Background(), b.env(operator), "list_topics", json.RawMessage(`{"broker":"1,x"}`)); err == nil {
+		t.Error("broker 1,x: not refused")
 	}
 	// Each reader comes with the link of its reading of the topic: the pair.
 	readBy := map[string]string{}
@@ -144,6 +151,19 @@ func TestListFiltersAndGroupings(t *testing.T) {
 		t.Errorf("group families: %d groups, the cluster has %d", total, groups.Total)
 	}
 
+	// A rack gives the first topics of each of its brokers, and takes nothing of one broker's view.
+	var placed struct{ Racks []struct{ Name string } }
+	b.apiGet("/clusters/prod/map", &placed)
+	inside := b.run("broker_inside", fmt.Sprintf(`{"rack":%q}`, placed.Racks[0].Name))
+	if in := inside["brokers"].([]any); len(in) == 0 || len(in[0].(map[string]any)["topics"].([]any)) == 0 {
+		t.Errorf("inside a rack: %v", inside)
+	}
+	for _, bad := range []string{`{}`, `{"rack":"r","broker":1}`, `{"rack":"r","cmp":"day"}`, `{"broker":1,"measure":"leaders"}`} {
+		if _, err := b.cat.Run(context.Background(), b.env(operator), "broker_inside", json.RawMessage(bad)); err == nil {
+			t.Errorf("broker_inside %s: accepted", bad)
+		}
+	}
+
 	// The loss of the broker of a single copy takes its partition offline.
 	detail := b.run("topic_detail", `{"topic":"payments.audit"}`)
 	var lone string
@@ -153,6 +173,25 @@ func TestListFiltersAndGroupings(t *testing.T) {
 	lost := b.run("what_if_lost", fmt.Sprintf(`{"scope":"broker","name":%q}`, lone))
 	if lost["partitions_offline"].(float64) < 1 || !strings.Contains(lost["verdict"].(string), "offline") {
 		t.Errorf("what if broker %s is lost: %v", lone, lost)
+	}
+	// What the stop adds, who takes over and, at once, every domain.
+	if lost["partitions_offline_added"].(float64) != lost["partitions_offline"].(float64) {
+		t.Errorf("a healthy cluster loses only what the stop adds: %v", lost)
+	}
+	if _, ok := lost["leaders_taken_by"].([]any); !ok {
+		t.Errorf("takers of broker %s: %v", lone, lost)
+	}
+	if q, ok := lost["quorum"].(map[string]any); !ok || q["need"].(float64) < 1 {
+		t.Errorf("quorum: %v", lost["quorum"])
+	}
+	every := b.run("what_if_lost", `{"scope":"all"}`)
+	for _, l := range names(every["brokers"], "link") {
+		if !strings.HasPrefix(l, "/c/prod/b/") {
+			t.Errorf("what_if_lost broker link: %s", l)
+		}
+	}
+	if len(every["racks"].([]any)) == 0 || len(every["machines"].([]any)) == 0 || len(every["brokers"].([]any)) == 0 {
+		t.Errorf("every domain: %v", every)
 	}
 	// Every object named comes with the link of its screen: a model given a
 	// bare name wrote /c/x/topic/y, which leads nowhere.

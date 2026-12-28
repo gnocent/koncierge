@@ -1,39 +1,40 @@
 # Schemas
 
-The subjects and versions of the Schema Registry of the cluster.
+The subjects of the Schema Registry: what changed, and who can no longer read what?
 
 Shown only when the cluster declares a registry.
 
 ## What it shows
 
-A band counts subjects, versions, the global level and the mode. The subjects are drawn as **Blocks** (grouped by family, area
-by versions) or as a **Table**. A subject opens with sub-views:
+A verdict over the last 7 days and the figures of the registry: subjects and versions, global level and subjects inheriting it,
+subjects without a topic, mode. Then one box per subject (when they are many, one square per subject, grouped by family), sorted
+by **Last change**, family or number of versions. **Table** shows the same subjects as lines. A click chooses a subject, a second
+one opens it.
 
-- **History**: a timeline of its versions.
-- **Version**: the schema of one version.
-- **Difference**: two versions compared (version 1 → version 3).
-- **Used by**: a flow from the subject to the topics and consumer groups that use it.
+An open subject shows its versions in a row (a click takes a version as the new one, Shift and click as the old one), in three
+views:
 
-The compatibility level is shown for the subject and the global one: the level of the subject, the global level, or the level
-applied.
+- **Difference**: the two versions side by side, field by field, and **Who reads what**: both directions, then the order in which
+  to move producers and consumer groups to the new version.
+- **Whole schema**: the fields in the order of the schema, what it imports, the topics and consumer groups using it.
+- **Text**: the text of a version, to copy, or the line-by-line difference.
+
+**Its history** shows the versions and the actions over time. Reading is judged field by field for Avro only; for JSON Schema and
+Protobuf, the registry test decides.
 
 ## What you can do
 
-When the registry is open to actions, each with a preview (action bar: **Register**, **Test a schema**, **Level**, **New
-subject**, **Global level**, **Read again**, **Export**, **Delete…**):
+- Filter by name, level, type, missing topic or unreadable version.
+- Export the list as CSV or JSON.
+- When the registry is open to actions, each with a preview: test a schema against a subject, register a version, a **New
+  subject**, change the **Global level** or the level of a subject, delete a subject or a version (soft first, then for good).
 
-- Test a schema against a subject before registering it.
-- Register a new version, or a new subject.
-- Change the compatibility level of a subject, or the global one.
-- Delete a subject, softly then for good.
-
-Schemas are read from the registry in the present: the date bar does not apply.
-
-A registry that does not answer is a problem of the cluster.
+Schemas are read in the present: at a past date, writes are closed. If the registry no longer answers, the screen shows what was
+read, says since when, and lets you **Read again**.
 
 ## Shortcuts
 
-A topic's Configuration pane has a Schemas view; a subject opens the topics that use it.
+A subject opens its topic; the configuration of a topic has a Schemas view.
 
 ## See also
 

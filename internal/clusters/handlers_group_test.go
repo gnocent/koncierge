@@ -33,31 +33,34 @@ func TestPositionsGetTheirOwnRetentionLeft(t *testing.T) {
 		{Topic: "c", Partition: 0, Lag: lag(10)}, // compacted alone: no retention in the row
 		{Topic: "a", Partition: 4, Lag: nil},     // no lag read
 		{Topic: "d", Partition: 0, Lag: lag(10)}, // open: older than anything remembered, and a retention in bytes
-		{Topic: "e", Partition: 0, Lag: lag(10)}, // read 1 h before done: the upper bound (5 h) wins over the lower (2 h)
+		{Topic: "e", Partition: 0, Lag: lag(10)}, // read 1 h before done: the estimate (5 h) is what counts
 	}
 	rows := []diag.GroupLag{{Topic: "a", Retention: 10 * h}, {Topic: "b"}, {Topic: "c", Compacted: true},
 		{Topic: "d", Retention: 10 * h, BytesToo: true}, {Topic: "e", Retention: 10 * h}}
-	read, done := 100*h, 101*h
+	read, done := 100*h, 101*h // done: the reading ends after it began
 	dates := func(topic string) map[int32]collector.Bracket {
 		switch topic {
 		case "d":
-			return map[int32]collector.Bracket{0: {Since: read - 3*h, Until: read - 3*h, Open: true}}
+			return map[int32]collector.Bracket{0: {Since: read - 3*h, Until: read - 3*h, At: read - 4*h, Open: true}}
 		case "e":
-			return map[int32]collector.Bracket{0: {Since: done - 5*h, Until: read - 2*h}}
+			return map[int32]collector.Bracket{0: {Since: done - 5*h, Until: read - 2*h, At: read - 5*h}}
 		case "a":
 		default:
 			return map[int32]collector.Bracket{0: {Since: 0, Until: 0}}
 		}
 		return map[int32]collector.Bracket{
-			0: {Since: done - 2*h, Until: read - 1*h - 1*h},
-			1: {Since: done - 12*h, Until: read - 11*h - 1*h},
-			2: {Since: read, Until: read},
+			0: {Since: done - 2*h, Until: read - 1*h - 1*h, At: read - 2*h},
+			1: {Since: done - 12*h, Until: read - 11*h - 1*h, At: read - 12*h},
+			2: {Since: read, Until: read, At: read},
 		}
 	}
-	withRetentionLeft(positions, rows, dates, read, done)
+	withRetentionLeft(positions, rows, dates, read)
 	want := map[int]int64{0: 8 * h, 1: 0, 7: 6 * h, 8: 5 * h}
 	if p := positions[7]; !p.RetentionLeftOpen || !p.RetentionBytesToo {
 		t.Errorf("open and bytes_too: %+v", p)
+	}
+	if !positions[7].BehindOpen || positions[0].BehindOpen {
+		t.Errorf("the age of an open bracket is a lower bound, a closed one is not: %v %v", positions[7].BehindOpen, positions[0].BehindOpen)
 	}
 	if p := positions[0]; p.RetentionLeftOpen || p.RetentionBytesToo {
 		t.Errorf("a closed bracket, no bytes: %+v", p)

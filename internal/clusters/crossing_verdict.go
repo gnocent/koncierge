@@ -18,11 +18,15 @@ import (
 const (
 	verdictBlocked = "blocked" // a partition that lags and has not advanced for longer than the window
 	verdictHot     = "hot"     // no partition stands still, one holds more than half of the lag
+	verdictFew     = "few"     // no partition stands still or is hot, at most half of them hold 90 % of the lag
 	verdictNone    = "none"
 	// verdictUnknown is no verdict: the group does not read (nobody to judge a stall on), or its activity partition by partition is not
 	// known yet. It never says "no partition in cause": it says why it cannot tell (Reason).
 	verdictUnknown = "unknown"
 )
+
+// The partitions named by the verdict "few" are the fewest that hold this share of the lag.
+const fewShare = 0.9
 
 // Reasons of a verdict that cannot be given.
 const (
@@ -57,6 +61,12 @@ type crossingVerdict struct {
 	NoCommit  bool   `json:"no_commit,omitempty"`
 	// Others is the lag of the other partitions of the topic, when one is designated: their least, their most and their count.
 	Others *spread `json:"others,omitempty"`
+	// Partitions are those that hold the lag (few), by number, and Share the part of it they hold (0 to 1). Host and Member
+	// are the address and the member that read them all; left out when they differ or one of them is held by nobody.
+	Partitions []int32 `json:"partitions,omitempty"`
+	Share      float64 `json:"share,omitempty"`
+	Host       string  `json:"host,omitempty"`
+	Member     string  `json:"member,omitempty"`
 	// Blocked is how many partitions of the topic stand still.
 	Blocked  int        `json:"blocked"`
 	RuledOut []ruledOut `json:"ruled_out"`
@@ -74,7 +84,8 @@ type spread struct {
 // members, or its commits move) and its rebalances. It marks the positions that stand still with the date from which they do
 // (StalledSince). A group that does not read has every partition standing still: that designates none, and the verdict says it
 // cannot tell (unknown, stopped), keeping the oldest partition that lags and stands still for the jump to be offered on it.
-func crossingVerdictOf(topic string, positions []positionOut, act diag.Activity, known, reads bool, reb diag.RebalanceSummary, rebKnown bool) *crossingVerdict {
+// members, those of the group, say where the partitions named together are read from.
+func crossingVerdictOf(topic string, positions []positionOut, act diag.Activity, known, reads bool, reb diag.RebalanceSummary, rebKnown bool, members ...source.Member) *crossingVerdict {
 	out := &crossingVerdict{Kind: verdictNone, RuledOut: []ruledOut{}}
 	byPart := make(map[int32]int, len(positions))
 	for i := range positions {
@@ -133,6 +144,9 @@ func crossingVerdictOf(topic string, positions []positionOut, act diag.Activity,
 			designate(act.Hot.Partition)
 		}
 	}
+	if out.Kind == verdictNone && known {
+		out.nameFew(positions, members)
+	}
 	// Nothing designated and nothing known of the advances: no verdict, not "no partition in cause".
 	if out.Kind == verdictNone && (!known || act.State == diag.ActivityUnknown) {
 		out.Kind, out.Reason = verdictUnknown, reasonNoActivity
@@ -153,6 +167,47 @@ func crossingVerdictOf(topic string, positions []positionOut, act diag.Activity,
 		out.RuledOut = append(out.RuledOut, ruledOut{Code: "rebalance", WindowMs: diag.RebalanceWindow.Milliseconds()})
 	}
 	return out
+}
+
+// nameFew makes the verdict "few" when the fewest partitions that hold fewShare of the lag are at most half of
+// those whose lag is known, and the lag of them all reaches the least one that makes a partition hot.
+func (out *crossingVerdict) nameFew(positions []positionOut, members []source.Member) {
+	var lagging []positionOut
+	var total int64
+	for _, p := range positions {
+		if p.Lag != nil {
+			lagging = append(lagging, p)
+			total += *p.Lag
+		}
+	}
+	if total < diag.HotMinLag {
+		return
+	}
+	slices.SortStableFunc(lagging, func(a, b positionOut) int { return cmp.Compare(*b.Lag, *a.Lag) })
+	n, held := 0, int64(0)
+	for float64(held) < fewShare*float64(total) {
+		held += *lagging[n].Lag
+		n++
+	}
+	if 2*n > len(lagging) {
+		return
+	}
+	hosts := map[string]string{}
+	for _, m := range members {
+		hosts[m.ID] = diag.CleanHost(m.ClientHost)
+	}
+	out.Kind, out.Share = verdictFew, float64(held)/float64(total)
+	out.Member, out.Host = lagging[0].Member, hosts[lagging[0].Member]
+	for _, p := range lagging[:n] {
+		out.Partitions = append(out.Partitions, p.Partition)
+		if p.Member != out.Member {
+			out.Member = ""
+		}
+		if hosts[p.Member] != out.Host {
+			out.Host = ""
+		}
+	}
+	slices.Sort(out.Partitions)
 }
 
 func pointTo[T any](v T) *T { return &v }

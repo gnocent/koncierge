@@ -14,6 +14,7 @@ func TestOpenScreenSpread(t *testing.T) {
 		`{"screen":"spread"}`:                              "/c/demo/spread",
 		`{"screen":"spread","measure":"replicas"}`:         "/c/demo/spread?measure=replicas",
 		`{"screen":"spread","by":"rack"}`:                  "/c/demo/spread?by=rack",
+		`{"screen":"spread","as":"table"}`:                 "/c/demo/spread?as=table",
 		`{"screen":"spread","measure":"disk","by":"rack"}`: "/c/demo/spread?by=rack&measure=disk",
 	} {
 		if out := b.run("open_screen", args); out["link"] != want {
@@ -22,6 +23,7 @@ func TestOpenScreenSpread(t *testing.T) {
 	}
 	for args, msg := range map[string]string{
 		`{"screen":"spread","measure":"lag"}`:    "measure of the screen spread must be",
+		`{"screen":"spread","as":"list"}`:        "as of the screen spread must be table",
 		`{"screen":"spread","by":"machine"}`:     "by of the screen spread must be",
 		`{"screen":"overview","measure":"disk"}`: "measure goes with the screen spread",
 		`{"screen":"versions","by":"rack"}`:      "by goes with the screen spread",

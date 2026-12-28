@@ -6,17 +6,23 @@ They are read on the Checks screen (see below), through the REST API (`GET /api/
 
 ## The screen
 
-![The Checks screen: six tiles, and the grid of the brokers by rack with the three values that differ from the majority](../../../assets/config-checks.png)
+![The Checks screen: one row per check, the brokers laid by rack, three brokers apart with the setting that sets them apart](../../../assets/config-checks.png)
 
-**Operations › Checks** shows six tiles, one per check: Broker settings, Listeners, Unclean election, Single copy required, Auto-creation, Family outlier. Each says its number of findings and its level: sound, to watch, to fix, for information, or not judged. A click on a tile shows its drawing:
+**Operations › Checks** shows one row per check: on the left its name and what it spares, in the middle what was looked at, on the right what was found.
 
-- the grid of the brokers by rack: one cell per broker and per setting that differs, the value of the majority said on the left, "absent" when the key is not set;
-- the axis of the families: the majority and the outliers;
-- the triads of copies: one copy required out of three.
+- Broker settings, Listeners, Automatic creation, Unclean election: the brokers, one column per rack. Under a broker apart, what sets it apart; a topic that allows unclean election itself is named on its own.
+- A single copy required: the topics, a name or a square each; the first one at risk is brought out above, with its copies.
+- Gap within a family: the families; for those apart, the topic, its value and its size.
 
-On the right, **What to do?** gives for each finding the object, the setting, **Expected** and **Found**. The server does not propose a fix yet: the screen is read-only.
+**Tick**: checked and passed (grey on an old reading). **Cross**: stands apart, to fix or to watch; a filled square marks information. **Hatched**: not read, or no majority, so not judged, never counted sound. **Nothing to compare**: a family of under 5 topics for instance; neither good nor bad.
 
-**Not judged** means a check has no configuration reading: it is not counted sound. The checks read the latest reading; the date chosen in the time bar does not apply to them.
+On the right, **What to do?** says what to start with. Choosing a broker shows the settings at stake, the expected value and the ways to its settings and to Drift; a topic, the copies it requires, its replicas, family, size, consumer groups and configuration; a family, the settings compared, their majority and the topics apart. A click on the name of a check gives its whole list. From the keyboard, Enter or Space chooses and Escape lets go. The screen is read-only and does not propose a fix yet.
+
+Nothing is said to have passed while a check found something or could not look at everything: the verdict counts the incomplete checks. What a check leaves aside is written under what it found: topics under 3 replicas, reassignments going on, brokers with no address to compare. Beyond 200 families, the number of families listed is said.
+
+**What to do?** never advises aligning a broker or a topic on the risky value (automatic creation, unclean election, fewer copies): it then says to fix the others. When aligning would shorten a retention or change `cleanup.policy`, it warns of what would be erased. A finding to fix or to watch comes before an old reading.
+
+The checks read the latest reading; the date chosen in the time bar does not apply to them.
 
 In [Physical view › Gaps](../physical/gaps.md), the "Configurations that differ" section is a shortcut to Checks, as is the tile of the band. On the [home](../home.md), the Control view adds to each cluster card a **Configuration** line: the counts of the morning check by level; a click opens the checks of the cluster, and "the configuration is not read" shows when that check fails.
 

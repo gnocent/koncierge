@@ -1,6 +1,7 @@
 package streams
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -39,6 +40,10 @@ func generatedApp(base string) string {
 // the name tells nothing (no generated part, no prefix that is a group).
 func attach(base string, present map[string]*Group, seen seenIndex) (a attachment, ok bool) {
 	if app := generatedApp(base); app != "" {
+		// These names are too unusual to prove an application nobody knows.
+		if fkBase.MatchString(base) && !seen.names[app] {
+			return attachment{}, false
+		}
 		return attachment{app: app, generated: true}, true
 	}
 	for i := len(base) - 2; i > 0; i-- {
@@ -129,9 +134,22 @@ func seenSet(in Input) seenIndex {
 	return x
 }
 
+// The topics of a join by foreign key are repartition topics that end in -topic.
+var (
+	fkTopic = regexp.MustCompile(`-KTABLE-FK-JOIN-SUBSCRIPTION-(REGISTRATION|RESPONSE)-\d+-topic$`)
+	fkBase  = regexp.MustCompile(`-KTABLE-FK-JOIN-SUBSCRIPTION-(REGISTRATION|RESPONSE)-\d+$`)
+)
+
+// IsRepartition tells a topic that Kafka Streams repartitions through, by its name.
+func IsRepartition(name string) bool {
+	return strings.HasSuffix(name, repartitionSuffix) || fkTopic.MatchString(name)
+}
+
 // internalBase cuts the suffix of an internal topic.
 func internalBase(name string) (base string, repartition, ok bool) {
 	switch {
+	case fkTopic.MatchString(name):
+		return strings.TrimSuffix(name, "-topic"), true, true
 	case strings.HasSuffix(name, changelogSuffix):
 		return strings.TrimSuffix(name, changelogSuffix), false, true
 	case strings.HasSuffix(name, repartitionSuffix):

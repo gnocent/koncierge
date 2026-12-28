@@ -1,16 +1,17 @@
 # Topics
 
-The list of topics, as blocks or as a table.
+The topics: which ones need attention, and which ones weigh?
 
-## What it shows
+## What the screen shows
 
-One block per topic, same drawing rules as the families: area by size, produced rate, read rate, lag or growth; colour for the
-health. Views: **Map**, **Time**, **Split**, **Table**.
+Three views: **Drawing**, **Time**, **Table**. The axis chooses what counts: **Size**, produced rate, read rate, **Lag**,
+retention or **Partitioning** (retention and partitioning are not kept in the past). In the drawing, one tile per topic,
+grouped by family; beyond 60 topics, one box per family with its topics inside. The pills under the drawing filter by state; a
+topic that no consumer group reads is marked as having **no reader**.
 
-The table adds what blocks cannot: last write, mean message size, partitions, replication, owner team, tags. A topic that is
-usually written to and receives nothing any more is a problem ("silent topic"). A topic that no group reads is marked as having
-**no reader**. The **Split** view judges whether the number of partitions fits the traffic (under-partitioned, over-partitioned,
-adapted) and lists the heaviest partitions of the cluster.
+A click chooses a topic: the right column details it and leads to its page. The table adds what the drawing cannot carry (last
+write, mean message size, partitions, replication, team, tags). The **Partitioning** axis judges whether the number of
+partitions fits the traffic (under-partitioned, over-partitioned, concentrated) and shows the heaviest partitions.
 
 ## What you can do
 

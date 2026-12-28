@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
 import { view } from './frame-helpers';
+import { problems } from './physique-helpers';
 import { connectorUrl, expectConnectorUrl } from './conso-helpers';
 
 // Kafka Connect, piloted from Koncierge (v31, lot E3a). `pilote` and `pilote-depot` declare the simulated Connect (connect.spec.ts):
@@ -79,9 +80,9 @@ test.describe('arrêter', () => {
 test.describe('copier', () => {
   test('the configuration is copied as the page shows it, secrets masked', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await open(page, 'pilote', 'orders-source');
-    await page.getByTestId('connector-copy').click();
-    await expect(page.getByTestId('connector-copy')).toContainText('Copiée');
+    await page.goto(connectorUrl('pilote', 'main', 'orders-source', 'config', { config: 'raw' }));
+    await page.getByTestId('connector-config-copy').click();
+    await expect(page.getByTestId('connector-config-copy')).toContainText('Copié');
     const copied = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
     expect(copied.name).toBe('orders-source');
     expect(copied.config['connector.class']).toBeTruthy();
@@ -89,15 +90,17 @@ test.describe('copier', () => {
   });
 });
 
-const box = (page: Page, name: string) => page.locator(`[data-testid="connector-row"][data-connector="${name}"] [data-testid="connector-box"]`);
+const box = (page: Page, name: string) => page.getByTestId(`connect-pick-main/${name}`);
+// Nothing is ticked by itself: the gesture in bulk starts by ticking the lines.
+const tickAll = (page: Page) => page.getByTestId('connect-pick-all').check();
 
 test.describe('offsets', () => {
   test('the offsets of a source are shown, those of a sink are its group, and a running source says to stop it first', async ({ page }) => {
-    await open(page, 'pilote', 'orders-source', 'config');
+    await open(page, 'pilote', 'orders-source', 'summary');
     await expect(page.getByTestId('connector-offsets-source')).toBeVisible();
     await expect(page.getByTestId('connector-offsets-source-partition')).toHaveCount(1);
-    await expect(page.getByTestId('connector-offsets-source-partition')).toContainText('table = orders');
-    await expect(page.getByTestId('connector-offsets-source-offset')).toContainText('incrementing = 48120');
+    await expect(page.getByTestId('connector-offsets-source-partition')).toContainText('table orders');
+    await expect(page.getByTestId('connector-offsets-source-offset')).toContainText('incrementing 48120');
     await expect(page.getByTestId('connector-offsets-at')).toContainText('gardée par Connect');
     // Not stopped: the gesture of the positions is closed (no form), and the stop is the gesture of the bar, which opens its preview.
     await expect(page.getByTestId('connector-action-offsets')).toHaveAttribute('aria-disabled', 'true');
@@ -106,11 +109,10 @@ test.describe('offsets', () => {
     await expect(page.getByTestId('action-preview')).toHaveAttribute('data-kind', 'connector.stop');
     await page.screenshot({ path: 'test-results/connect-pilot/offsets-running.png' });
 
-    await open(page, 'pilote', 'warehouse-sink', 'config');
+    await open(page, 'pilote', 'warehouse-sink', 'summary');
     await expect(page.getByTestId('connector-offsets-source')).toHaveCount(0);
-    await expect(page.getByTestId('connector-offsets-at')).toContainText('connect-warehouse-sink');
-    await open(page, 'pilote', 'warehouse-sink');
-    await expect(page.getByTestId('sink-group')).toHaveAttribute('href', /\/g\/connect-warehouse-sink$/);
+    await expect(page.getByTestId('connector-action-offsets')).toHaveCount(0);
+    await expect(page.getByTestId('connector-side-group')).toHaveAttribute('href', /\/g\/connect-warehouse-sink$/);
   });
 
   test('the offsets of a stopped source are changed, then reset (the name typed again), each after a preview', async ({ page }) => {
@@ -133,8 +135,8 @@ test.describe('offsets', () => {
       await expect(page.getByTestId('plan-offsets-row')).toContainText('incrementing = 48120');
       await expect(page.getByTestId('plan-offsets-row')).toContainText('incrementing = 50000');
       await page.getByTestId('action-confirm').click();
-      await page.goto(connectorUrl('pilote', 'main', 'orders-source', 'config'));
-      await expect(page.getByTestId('connector-offsets-source-offset')).toContainText('incrementing = 50000');
+      await page.goto(connectorUrl('pilote', 'main', 'orders-source', 'summary'));
+      await expect(page.getByTestId('connector-offsets-source-offset')).toContainText('incrementing 50000');
 
       // Reset: destructive, the name is typed again.
       await page.getByTestId('connector-action-offsets').click();
@@ -158,17 +160,20 @@ test.describe('masse', () => {
   test('the filter makes the selection, a box takes one out, and the preview says what each would become and who is skipped', async ({ page }) => {
     await page.goto('/c/pilote/connect?connect=main');
     await view(page, 'connect-view-table');
+    await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '0');
+    await tickAll(page);
     await expect(page.getByTestId('bulk-count')).toContainText('4 connecteurs');
     await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '4');
     await box(page, 'orders-source').uncheck();
     await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '3');
-    await expect(page.getByTestId('bulk-count')).toContainText('1 retiré');
+    await expect(page.getByTestId('bulk-count')).toContainText('3 connecteurs');
     await page.getByTestId('bulk-restore').click();
     await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '4');
 
     // A pause on the paused one alone: nothing to do, said with its reason.
     await page.goto('/c/pilote/connect?connect=main&q=clickstream');
     await view(page, 'connect-view-table');
+    await tickAll(page);
     await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '1');
     await page.getByTestId('bulk-op-pause').click();
     await page.getByTestId('bulk-preview').click();
@@ -181,6 +186,7 @@ test.describe('masse', () => {
   test('a bulk pause, then a bulk resume, each with its balance', async ({ page }) => {
     await page.goto('/c/pilote/connect?connect=main&q=warehouse');
     await view(page, 'connect-view-table');
+    await tickAll(page);
     await expect(page.getByTestId('bulk-bar')).toHaveAttribute('data-n', '1');
     await page.getByTestId('bulk-op-pause').click();
     await page.getByTestId('bulk-preview').click();
@@ -188,13 +194,13 @@ test.describe('masse', () => {
     await expect(page.getByTestId('plan-bulk-item')).toContainText('En cours → En pause');
     await page.getByTestId('action-confirm').click();
     await expect(page.getByTestId('bulk-result-head')).toContainText('1 connecteur mis en pause');
-    await expect(page.getByTestId('connector-row')).toHaveAttribute('data-health', 'PAUSED');
+    await expect(page.getByTestId('connect-row')).toHaveAttribute('data-state', 'PAUSED');
 
     await page.getByTestId('bulk-op-resume').click();
     await page.getByTestId('bulk-preview').click();
     await page.getByTestId('action-confirm').click();
     await expect(page.getByTestId('bulk-result-head')).toContainText('1 connecteur repris');
-    await expect(page.getByTestId('connector-row')).toHaveAttribute('data-health', 'RUNNING');
+    await expect(page.getByTestId('connect-row')).toHaveAttribute('data-state', 'RUNNING');
   });
 
   test('a refusal is said line by line, and the refused ones are prepared again in one gesture, never alone', async ({ page }) => {
@@ -206,6 +212,7 @@ test.describe('masse', () => {
     });
     await page.goto('/c/pilote/connect?connect=main&q=warehouse');
     await view(page, 'connect-view-table');
+    await tickAll(page);
     await page.getByTestId('bulk-op-pause').click();
     await page.getByTestId('bulk-preview').click();
     await page.getByTestId('action-confirm').click();
@@ -214,16 +221,16 @@ test.describe('masse', () => {
     // A new preview of the gesture on the refused one, to confirm.
     await expect(page.getByTestId('action-preview')).toHaveAttribute('data-kind', 'connector.bulk');
     await expect(page.getByTestId('plan-bulk-item')).toHaveAttribute('data-connector', 'warehouse-sink');
-    await expect(page.getByTestId('connector-row')).toHaveAttribute('data-health', 'RUNNING');
+    await expect(page.getByTestId('connect-row')).toHaveAttribute('data-state', 'RUNNING');
   });
 
   test('a reader sees no box and no bar', async ({ page }) => {
     await login(page, 'lecteur');
     await page.goto('/c/pilote/connect?connect=main');
     await view(page, 'connect-view-table');
-    await expect(page.getByTestId('connector-row')).toHaveCount(4);
+    await expect(page.getByTestId('connect-row')).toHaveCount(4);
     await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
-    await expect(page.getByTestId('connector-box')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="connect-pick"]')).toHaveCount(0);
   });
 });
 
@@ -239,22 +246,28 @@ test.describe('causes', () => {
     // The proof is the line that was recognised, a lead and not a certainty.
     await expect(first.getByTestId('cause-proof')).toContainText('La trace contient');
     await page.screenshot({ path: 'test-results/connect-pilot/causes.png' });
-    await first.getByTestId('cause-restart').click();
+    await page.getByTestId('cause-restart').click();
     await expect(page.getByTestId('action-preview')).toHaveAttribute('data-kind', 'task.restart');
 
-    // The group of the sink: a link both ways, the format expected, no word of a lag in time (it is on the page of the group).
-    // The sheet links the group only when the cluster has it (the simulated cluster has none for this sink): its name is said either way.
-    await expect(page.getByTestId('sink-group').or(page.getByTestId('sink-group-name'))).toContainText('connect-audit-sink');
+    // The group of the sink: its name, and no link since the simulated cluster has no such group; the format expected, with the settings.
+    // With a failed task, the name is in the identity of the connector, folded under its own name.
+    await page.getByTestId('connector-side-group-name').locator('xpath=ancestor::details[1]/summary').click();
+    await expect(page.getByTestId('connector-side-group-name')).toBeVisible();
+    await expect(page.getByTestId('connector-side-group-name')).toHaveText('connect-audit-sink');
+    await expect(page.getByTestId('connector-side-group')).toHaveCount(0);
+    await open(page, 'pilote', 'audit-sink', 'config');
     await expect(page.getByTestId('sink-converter')).toContainText('Format attendu');
   });
 
   test('a connector that runs shows no cause, and a source no group', async ({ page }) => {
     await open(page, 'pilote', 'warehouse-sink');
     await expect(page.getByTestId('connector-name')).toHaveAttribute('data-state', 'RUNNING');
-    await expect(page.getByTestId('connector-causes')).toHaveCount(0);
-    await expect(page.getByTestId('connector-sink')).toBeVisible();
+    await expect(page.getByTestId('connector-side-trace')).toHaveCount(0);
+    await expect(page.getByTestId('connector-side-todo')).toHaveText('Rien.');
+    await expect(page.getByTestId('connector-side-group')).toBeVisible();
     await open(page, 'pilote', 'orders-source');
-    await expect(page.getByTestId('connector-sink')).toHaveCount(0);
+    await expect(page.getByTestId('connector-name')).toContainText('orders-source');
+    await expect(page.getByTestId('connector-side-group')).toHaveCount(0);
   });
 
   test('a trace that no pattern recognises says so, and keeps the usual gestures', async ({ page }) => {
@@ -263,19 +276,25 @@ test.describe('causes', () => {
       body.causes = [];
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     });
-    await open(page, 'pilote', 'audit-sink');
-    await expect(page.getByTestId('cause-none')).toContainText('Aucun motif connu dans la trace de la tâche 1');
+    await open(page, 'pilote', 'audit-sink', 'summary');
+    await expect(page.locator('[data-testid="connector-task"][data-task="1"]')).toContainText('La trace ne donne pas de cause connue.');
+    await expect(page.getByTestId('connector-task-restart')).toBeVisible();
   });
 });
+
+const restartEntry = (page: Page) => page.locator('[data-testid="remedy-entry"][data-code="connector_failed.restart"]');
 
 test.describe('depuis l’alerte', () => {
   test('the problem says its probable cause, and prepares the restart of the failed tasks with its preview', async ({ page }) => {
     await page.goto('/c/pilote');
+    await problems(page, 'connector_failed');
     const issue = page.getByTestId('issue-connector_failed');
     await expect(issue).toContainText('Connecteur en échec : main/audit-sink');
-    await expect(issue).toContainText('Cause probable');
     await issue.click();
-    await page.getByTestId('issue-connect-restart').click();
+    await expect(page.getByTestId('issues-panel')).toContainText('Cause probable');
+    // The preparation is a gesture of « Que faire ? » of the problem.
+    await page.getByTestId('issue-ask').click();
+    await restartEntry(page).getByTestId('remedy-link').click();
     await expectConnectorUrl(page, 'pilote', 'main', 'audit-sink');
     // The mode « tâches en échec » is taken and the preview is there; nothing was run, and the address forgets the gesture.
     await expect(page.getByTestId('connect-mode-failed')).toHaveAttribute('aria-pressed', 'true');
@@ -287,9 +306,14 @@ test.describe('depuis l’alerte', () => {
   test('a reader is not offered the preparation', async ({ page }) => {
     await login(page, 'lecteur');
     await page.goto('/c/pilote');
+    await problems(page, 'connector_failed');
     await page.getByTestId('issue-connector_failed').click();
-    await expect(page.getByTestId('issue-connect-link')).toBeVisible();
-    await expect(page.getByTestId('issue-connect-restart')).toHaveCount(0);
+    await page.getByTestId('issue-ask').click();
+    // The way to Connect stays; the preparation of the restart is said but not offered.
+    await expect(page.locator('[data-testid="remedy-entry"][data-code="connector_failed.trace"]').getByTestId('remedy-link')).toBeVisible();
+    await expect(restartEntry(page)).toBeVisible();
+    await expect(restartEntry(page).getByTestId('remedy-link')).toHaveCount(0);
+    await expect(restartEntry(page).getByTestId('remedy-prepare')).toHaveCount(0);
   });
 });
 
@@ -316,9 +340,9 @@ test.describe('états', () => {
       body.clusters = body.clusters.map((c: Record<string, unknown>) => ({ ...c, version: '3.4.1', version_gates: { stop: false, offsets_read: false, offsets_write: false } }));
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     });
-    await open(page, 'pilote', 'orders-source', 'config');
+    await open(page, 'pilote', 'orders-source', 'summary');
     await expect(page.getByTestId('offsets-unsupported')).toContainText('non disponibles sur ce Connect (version 3.4.1)');
-    await expect(page.getByTestId('connector-offsets-table')).toHaveCount(0);
+    await expect(page.getByTestId('connector-offsets-source')).toHaveCount(0);
   });
 
   test('the last reading of the offsets that failed is said, and the offsets of before are kept', async ({ page }) => {
@@ -328,10 +352,10 @@ test.describe('états', () => {
       body.offsets = { kind: 'source', at, items: [{ partition: { table: 'orders' }, offset: { incrementing: 48120 } }], error: 'error', error_status: 500, error_at: Date.now() - 5 * 60_000 };
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     });
-    await open(page, 'pilote', 'orders-source', 'config');
-    await expect(page.getByTestId('offsets-error')).toContainText('a échoué');
-    await expect(page.getByTestId('offsets-error')).toContainText('(500)');
-    await expect(page.getByTestId('offsets-row')).toHaveCount(1);
+    await open(page, 'pilote', 'orders-source', 'summary');
+    await expect(page.getByTestId('connector-offsets-at')).toContainText('a échoué');
+    await expect(page.getByTestId('connector-offsets-at')).toContainText('(500)');
+    await expect(page.getByTestId('connector-offsets-source')).toHaveCount(1);
   });
 
   test('more than 200 connectors under the filter: the gesture in bulk says it takes 200 at most', async ({ page }) => {

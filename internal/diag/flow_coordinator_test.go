@@ -72,3 +72,22 @@ func TestFlowCoordinatorAndLeader(t *testing.T) {
 		t.Errorf("one leader is crowned, got %d: %+v", crowned, led.Members)
 	}
 }
+
+// Asking the leader of a group can cost a rebuild of its whole membership (the stream of the simulator): the flow asks it once per group,
+// not once per partition read.
+func TestFlowAsksTheLeaderOncePerGroup(t *testing.T) {
+	in, _ := simInput(t, "showcase3")
+	asked := map[string]int{}
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), FlowQuery{Level: LevelTopics, Members: true, Leader: func(g string) string {
+		asked[g]++
+		return ""
+	}})
+	if len(fl.Members) == 0 || len(asked) == 0 {
+		t.Fatalf("no member drawn or no leader asked: %d members, %d groups", len(fl.Members), len(asked))
+	}
+	for g, n := range asked {
+		if n != 1 {
+			t.Errorf("the leader of %s was asked %d times", g, n)
+		}
+	}
+}

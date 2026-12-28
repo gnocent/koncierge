@@ -5,12 +5,14 @@ import { netPct } from './lagtrendText';
 import { pauseReason, replayReason } from './actions';
 import type { ClusterMap, Issue, IssueFocus } from './api';
 import { departureKey } from './departure';
-import { aboutClock, bytes, duration, fullDate, num, timeOfDay } from './format';
+import { aboutClock, bytes, duration, fullDate, num, pct, sinceClock, timeOfDay } from './format';
 import { t, tk, tn, type PluralKey, type Key } from './i18n';
 import { eachBroker } from './reading.svelte';
-import { isShippedRule, ruleCondition, ruleFact, ruleHost, ruleScope, ruleSubject } from './rules';
+import { windowHelp } from './flow';
+import { isShippedRule, relativeReading, ruleCondition, ruleFact, ruleHost, ruleScope, ruleSubject } from './rules';
 import { factorWords } from './topologyText';
 import { SATURATION_SEVERE_DAYS, fullDelayHours } from './saturation';
+import { brokerPath, groupPath, machinePath, topicPath } from './objectPath';
 
 /** Late replicas are told by broker, or by rack or machine when several brokers of one lag together. */
 const lateDomain = (i: Issue): PluralKey =>
@@ -25,6 +27,9 @@ function stoppedCounts(i: Issue): string {
   const parts = STOPPED_VERDICTS.filter((v) => by[v]).map((v) => tn(`issue.stopped_with_lag.v.${v}` as const, by[v]));
   return parts.length ? t('issue.stopped_with_lag.counts', { list: parts.join(', ') }) : '';
 }
+
+/** A problem has a start when it is dated and is not a state of the cluster itself. */
+export const dated = (it: Issue): boolean => !!it.since && it.kind !== 'broker_mute' && it.kind !== 'cert_expiring' && it.kind !== 'cluster_changed' && it.kind !== 'storage_failed';
 
 export function issueTitle(i: Issue, at: number = Date.now()): string {
   const subject = i.subject ?? '';
@@ -56,6 +61,8 @@ export function issueTitle(i: Issue, at: number = Date.now()): string {
       return `${tn('issue.stopped_with_lag', i.total)}${stoppedCounts(i)}`;
     case 'growing_lag':
       return tn('issue.growing_lag', i.total);
+    case 'group_late':
+      return tn('issue.group_late', i.total);
     case 'group_rebalancing':
       return tn('issue.group_rebalancing', i.total);
     case 'group_member_lagging':
@@ -81,7 +88,8 @@ export function issueTitle(i: Issue, at: number = Date.now()): string {
     case 'controllers_active':
       return tn('issue.controllers_active', i.total);
     case 'retention_risk':
-      return tn('issue.retention_risk', i.total);
+      // « Caught » is said when each of them has a partition overrun; while one has none known, the retention threatens them.
+      return tn(i.items?.length === i.total && i.items.every((x) => x.overrun) ? 'issue.retention_risk' : 'issue.retention_risk.near', i.total);
     case 'no_reader':
       return tn('issue.no_reader', i.total);
     case 'producer_silent':
@@ -280,6 +288,7 @@ export function issueFacts(i: Issue): Fact[] {
     }
     case 'stopped_with_lag':
     case 'growing_lag':
+    case 'group_late':
     case 'group_stuck':
       return [{ text: tn('fact.lag', i.counts.lag ?? 0) }, ...(i.total === 1 ? names().map((text) => ({ text })) : [])];
     case 'retention_risk': {
@@ -396,11 +405,41 @@ export function issueFacts(i: Issue): Fact[] {
       // What the rule says, then its worst objects with their reading.
       return [
         { text: ruleCondition(i) },
-        ...(i.items ?? []).slice(0, 2).map((it) => ({ text: ruleFact(i, it) })),
+        // A rate compared with a reference says the slice it was taken over.
+        ...(i.items ?? []).slice(0, 2).map((it) => ({ text: ruleFact(i, it), ...(relativeReading(i, it)?.slice ? { title: windowHelp('slice') } : {}) })),
       ];
     default: {
       const shown = names();
       return [...shown.map((text) => ({ text })), ...others(shown.length)];
+    }
+  }
+}
+
+/** The kinds whose facts only name, again, the objects listed under them. */
+const LISTED = new Set(['disk_full', 'disk_imbalance', 'log_dir_offline', 'retention_risk', 'members_unbalanced', 'leaders_not_preferred', 'collection_partial', 'agent_silent', 'request_threads_saturated', 'host_disk_full', 'disk_saturation', 'host_disk_saturation', 'rule_crossed']);
+
+/** The facts of a problem above the list of its objects: each thing is said once. */
+export function factsBeyondItems(i: Issue): Fact[] {
+  const facts = issueFacts(i);
+  if (!i.items?.length || i.kind === 'cert_expiring') return facts;
+  if (LISTED.has(i.kind)) return [];
+  const names = new Set(i.items.map((o) => o.name));
+  const others = i.total > 2 ? tn('issue.others', i.total - 2) : '';
+  switch (i.kind) {
+    case 'stopped_with_lag':
+    case 'growing_lag':
+    case 'group_late':
+    case 'group_stuck':
+      return facts.slice(0, 1);
+    case 'group_coordinator_lost':
+      return (i.focus.brokers ?? []).length ? facts.slice(0, 1) : [];
+    case 'group_no_position':
+      // The topics of a group alone are not in the list: they stay.
+      return i.total === 1 ? facts.filter((f) => !names.has(f.text)) : [];
+    default: {
+      const kept = facts.filter((f) => !names.has(f.text));
+      // Names alone, with their « and N others »: the list says both.
+      return kept.length < facts.length && kept.every((f) => f.text === others) ? [] : kept;
     }
   }
 }
@@ -420,6 +459,7 @@ export function itemUnit(i: Issue): PluralKey | 'percent' | 'duration' | 'hours'
       return 'unit.partitions';
     case 'stopped_with_lag':
     case 'growing_lag':
+    case 'group_late':
     case 'group_stuck':
       return 'unit.messages';
     case 'group_rebalancing':
@@ -442,6 +482,15 @@ export function itemUnit(i: Issue): PluralKey | 'percent' | 'duration' | 'hours'
   }
 }
 
+/** The value of an object of a problem, in the unit of its kind; empty when it has no value or its kind has no unit. */
+export function itemValue(i: Issue, value: number | undefined): string {
+  const unit = itemUnit(i);
+  if (value === undefined || unit === null) return '';
+  if (unit === 'duration') return duration(value);
+  if (unit === 'hours') return fullDelayHours(value);
+  return unit === 'percent' ? pct(value) : tn(unit, value);
+}
+
 /**
  * The line of an object of the lag (growing_lag, stopped_with_lag, retention_risk): the slope with its net speed, since when it rises, and the
  * time it needs to empty, as the catch-up of the group says them. Empty when the group has none.
@@ -450,7 +499,7 @@ export function lagLine(o: NonNullable<Issue['items']>[number], at: number): str
   if (!o.trend) return '';
   // Stopped: nothing reads it, « no reading » (not « +100 % », which says nothing a person can use).
   const head = o.stopped ? t('lagtrend.main.noReading') : o.trend === 'stable' ? t('lagtrend.stable') : o.net_pct === undefined ? '' : netPct(o.net_pct);
-  const since = o.trend === 'rising' && o.since ? ` ${t('issue.since', { d: duration(Math.max(0, at - o.since)) })}` : '';
+  const since = o.trend === 'rising' && o.since ? ` ${t('issue.since', { at: sinceClock(o.since, at) })}` : '';
   const parts = [`${ARROWS[o.trend]} ${head}${since}`.trim()];
   if (o.drain_ms) {
     // The hour counts from the date of the reading of the offsets (drain_at less the time), never from the screen; under a minute, none.
@@ -463,7 +512,7 @@ export function lagLine(o: NonNullable<Issue['items']>[number], at: number): str
 /** The line of a stuck group: since when, how many of its partitions do not move, its lag. `at` is the date of the reading (Unix ms). */
 export function stuckLine(o: NonNullable<Issue['items']>[number], at: number): string {
   const parts: string[] = [];
-  if (o.since) parts.push(t('issue.since', { d: duration(at - o.since) }));
+  if (o.since) parts.push(t('issue.since', { at: sinceClock(o.since, at) }));
   if (o.stalled && o.of) parts.push(tn(o.stalled_topics ? 'issue.group_stuck.frozenTopics' : 'issue.group_stuck.frozen', o.stalled, { of: num(o.of) }));
   parts.push(t('issue.group_stuck.waiting', { n: num(o.value ?? 0) }));
   return parts.join(' · ');
@@ -493,9 +542,9 @@ export function unbalancedLine(o: NonNullable<Issue['items']>[number]): string {
   return parts.join(' · ');
 }
 
-/** The line of a group that rebalances too often: « 9 en 1 h, le plus long 48 s ». */
+/** The line of a group that rebalances too often: « 9 redémarrages en 1 h, rééquilibrage le plus long 48 s ». */
 export function rebalanceLine(o: NonNullable<Issue['items']>[number]): string {
-  const parts = [t('group.rebalances.count', { n: num(o.value ?? 0) })];
+  const parts = [tn('group.rebalances.restarts', o.value ?? 0)];
   if (o.longest_ms) parts.push(t('group.rebalances.longest', { d: duration(o.longest_ms) }));
   return parts.join(', ');
 }
@@ -511,32 +560,33 @@ export function itemPath(i: Issue, base: string, name: string): { path: string; 
     case 'agent_silent':
     case 'controllers_active':
     case 'request_threads_saturated':
-      return { path: `${base}/b/${encodeURIComponent(name)}` };
+      return { path: brokerPath(base, name) };
     case 'log_dir_offline':
       // The object is a path: it leads to the broker that holds the directory, the subject.
-      return { path: `${base}/b/${encodeURIComponent(i.subject ?? '')}` };
+      return { path: brokerPath(base, i.subject ?? '') };
     case 'host_agent_silent':
-      return { path: `${base}/m/${encodeURIComponent(name)}` };
+      return { path: machinePath(base, name) };
     case 'host_disk_full':
     case 'host_disk_saturation':
       // The object is "<host> <mount point>": it leads to the host.
-      return { path: `${base}/m/${encodeURIComponent(name.split(' ')[0])}` };
+      return { path: machinePath(base, name.split(' ')[0]) };
     case 'rule_crossed':
       switch (ruleScope(i)) {
         case 'broker':
-          return { path: `${base}/b/${encodeURIComponent(name)}` };
+          return { path: brokerPath(base, name) };
         case 'host':
-          return { path: `${base}/m/${encodeURIComponent(ruleHost(name))}` };
+          return { path: machinePath(base, ruleHost(name)) };
         case 'group':
-          return { path: `${base}/g/${encodeURIComponent(name)}` };
+          return { path: groupPath(base, name) };
         default:
           // The curve of the topic carries the rule: its limit, its reference and where it was crossed.
-          return { path: `${base}/t/${encodeURIComponent(name)}`, query: { tab: 'activity', view: 'curves' } };
+          return { path: topicPath(base, name), query: { tab: 'activity', view: 'curves' } };
       }
     case 'retention_risk':
       // The corridor of retention of the group.
-      return { path: `${base}/g/${encodeURIComponent(name)}`, query: { view: 'topics', sub: 'retention' } };
+      return { path: groupPath(base, name), query: { view: 'topics', sub: 'retention' } };
     case 'stopped_with_lag':
+    case 'group_late':
     case 'group_rebalancing':
     case 'group_member_lagging':
     case 'group_stuck':
@@ -544,17 +594,17 @@ export function itemPath(i: Issue, base: string, name: string): { path: string; 
     case 'group_no_position':
     case 'group_coordinator_lost':
     case 'members_unbalanced':
-      return { path: `${base}/g/${encodeURIComponent(name)}` };
+      return { path: groupPath(base, name) };
     case 'eager_rebalances':
       // The rebalances of the group, where the note on its assignor (group-eager) is.
-      return { path: `${base}/g/${encodeURIComponent(name)}`, query: { view: 'activity' } };
+      return { path: groupPath(base, name), query: { view: 'activity' } };
     case 'growing_lag':
       return { path: `${base}/flow`, query: { group: name } };
     case 'producer_silent':
       // The curves of the topic show when its production stopped.
-      return { path: `${base}/t/${encodeURIComponent(name)}`, query: { tab: 'activity', view: 'curves' } };
+      return { path: topicPath(base, name), query: { tab: 'activity', view: 'curves' } };
     default:
-      return { path: `${base}/t/${encodeURIComponent(name)}` };
+      return { path: topicPath(base, name) };
   }
 }
 

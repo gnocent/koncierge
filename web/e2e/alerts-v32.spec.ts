@@ -4,58 +4,76 @@ import { login } from './helpers';
 // The v32, lot D3b: the alerts linked to their root. `racine` loses its rack dc-b 60 s after the start (serve.sh); `banc`-like minimal
 // duration of 1 ns, so the alerts are alerts at the first reading that sees them.
 
+type Page = import('@playwright/test').Page;
+
+// Since the screen of the 0.59 an alert is a line of the drawing, and what is linked to it is read in the column on the right.
+const rootLine = (page: Page) => page.locator('[data-testid="alert"][data-kind="rack_lost"]');
+const line = (page: Page, id: string) => page.locator(`[data-testid="alert"][data-ids="${id}"]`);
+const fold = (page: Page, name: 'why' | 'course' | 'linked') => page.getByTestId(`alert-more-${name}`).locator('summary').click();
+/** Opens the root in the column, once it is linked to other alerts, and unfolds those. */
+async function openRoot(page: Page) {
+  await expect(rootLine(page)).toBeVisible({ timeout: 180_000 });
+  await rootLine(page).click();
+  await expect(page.getByTestId('alert-title')).toContainText('Rack perdu');
+  await expect(page.getByTestId('alert-more-linked')).toBeVisible({ timeout: 60_000 });
+  await fold(page, 'linked');
+}
+/** A running alert linked to the root, as the API gives it: the drawing does not mark its line. */
+async function linkedAlert(page: Page): Promise<{ id: string; episode: { id: number } }> {
+  const list = await (await page.request.get('/api/v1/alerts?cluster=racine')).json();
+  return (list.items as { id: string; link?: object; episode?: { id: number } }[]).find((a) => a.link && a.episode) as { id: string; episode: { id: number } };
+}
+
 test.describe('racine', () => {
   test.beforeEach(() => test.setTimeout(240_000));
 
   test('a root lists the alerts linked to it in bars, says a coincidence and never a cause, and is taken with them', async ({ page }) => {
     await login(page);
     await page.goto('/c/racine/alerts');
-    const root = page.locator('[data-testid="alert"][data-linked]').first();
-    await expect(root).toBeVisible({ timeout: 180_000 });
-    await expect(root.getByTestId('alert-title')).toContainText('Rack perdu');
-    // The bars of the linked alerts are in the sheet on the right, not under the card.
-    await expect(root.getByTestId('alert-linked')).toHaveCount(0);
-    await root.getByTestId('alert-detail-toggle').click();
-    const sheet = page.getByTestId('side-detail');
-    const items = sheet.getByTestId('alert-linked-item');
+    await openRoot(page);
+    // The linked alerts are in the column on the right, not in the drawing.
+    await expect(page.getByTestId('alerts').getByTestId('alert-linked')).toHaveCount(0);
+    const items = page.getByTestId('alert-linked-item');
     await expect(items.first()).toBeVisible();
     expect(await items.count()).toBeGreaterThan(0);
-    const corr = sheet.getByTestId('alert-linked-corr');
+    const corr = page.getByTestId('alert-linked-corr');
     await expect(corr).toContainText('coïncident avec');
     await expect(corr).not.toContainText('causée par');
-    await expect(sheet.getByTestId('alert-linked-msgs')).toContainText('Messages');
+    await expect(page.getByTestId('alert-linked-msgs')).toContainText('Messages');
 
     // Nothing is taken yet: the button says the root and the alerts linked to it.
     const n = await items.count();
-    await expect(root.getByTestId('alert-take')).toContainText(n === 1 ? 'la racine et l’alerte liée' : `la racine et les ${n}`);
-    await root.getByTestId('alert-take').click();
-    await sheet.getByTestId('alert-claim-word').fill('Rack dc-b : on y va');
-    await sheet.getByTestId('alert-claim-go').click();
-    await expect(root).toHaveAttribute('data-status', 'taken');
+    await expect(page.getByTestId('alert-take')).toContainText(n === 1 ? 'la racine et l’alerte liée' : `la racine et les ${n}`);
+    await page.getByTestId('alert-take').click();
+    await page.getByTestId('alert-claim-word').fill('Rack dc-b : on y va');
+    await page.getByTestId('alert-claim-go').click();
+    await expect(page.getByTestId('alert-head')).toHaveAttribute('data-status', 'taken');
     // The linked alerts show that they are taken as well (9h).
-    await expect(sheet.locator('[data-testid="alert-linked-item"][data-taken="true"]')).toHaveCount(n);
+    await expect(page.locator('[data-testid="alert-linked-item"][data-taken="true"]')).toHaveCount(n);
   });
 
   test('a linked alert says what it is linked to, with the way to the root; a root without linked alert shows no bars', async ({ page }) => {
     await login(page);
     await page.goto('/c/racine/alerts');
-    const root = page.locator('[data-testid="alert"][data-linked]').first();
-    await expect(root).toBeVisible({ timeout: 180_000 });
-    const rootTitle = (await root.getByTestId('alert-title').innerText()).trim();
-    const rootEpisode = (await root.getByTestId('alert-ref').innerText()).trim().replace(/^a-/, '');
-    const linked = page.getByTestId('alert').filter({ has: page.getByTestId('alert-link-mark') });
-    await expect(linked.first()).toBeVisible();
-    const mark = linked.first().getByTestId('alert-link-mark');
+    await expect(rootLine(page)).toBeVisible({ timeout: 180_000 });
+    await rootLine(page).click();
+    await expect(page.getByTestId('alert-title')).toContainText('Rack perdu');
+    const rootTitle = (await page.getByTestId('alert-title').innerText()).trim();
+    const rootEpisode = (await page.getByTestId('alert-ref').innerText()).trim().replace(/^a-/, '');
+    await expect.poll(async () => !!(await linkedAlert(page)), { timeout: 60_000 }).toBe(true);
+    const child = await linkedAlert(page);
+    await page.goto(`/c/racine/alerts?a=${child.episode.id}`);
+    const mark = page.getByTestId('alert-link-mark');
     await expect(mark).toContainText('liée à');
     await expect(mark).toContainText(rootTitle.split(' · ')[0]);
     await expect(mark).not.toContainText('causée par');
     // A linked alert is not a root: it has no list of alerts linked to it (9h shows the same card, without bars, for a root alone).
-    await expect(linked.first()).not.toHaveAttribute('data-linked', /.+/);
+    await expect(page.getByTestId('alert-more-linked')).toHaveCount(0);
     // The detail says how many of its objects touch the root.
-    await linked.first().getByTestId('alert-detail-toggle').click();
-    await expect(page.getByTestId('side-detail').getByTestId('alert-detail-link')).toContainText('touche');
+    await fold(page, 'why');
+    await expect(page.getByTestId('alert-detail-link')).toContainText('touche');
     // The way to the root leads to the root.
-    await linked.first().getByTestId('alert-link-root').click();
+    await page.getByTestId('alert-link-root').click();
     // The root itself is the episode in the address, not any episode.
     await expect(page).toHaveURL(new RegExp(`alerts\\?a=${rootEpisode}$`));
   });
@@ -63,6 +81,14 @@ test.describe('racine', () => {
   test('the panel of the problems marks a linked problem and lists the problems that coincide with a root', async ({ page }) => {
     await login(page);
     await page.goto('/c/racine');
+    // The column shows the broker to deal with; the list of the problems is one click away.
+    // The lesser problems, the linked ones among them here, are folded under the severe ones.
+    const list = async () => {
+      await page.getByTestId('board-elsewhere').click();
+      await page.getByTestId('issues-lesser').click();
+    };
+    await expect(page.getByTestId('board-elsewhere')).toBeVisible({ timeout: 180_000 });
+    await list();
     await expect(page.getByTestId('issue-linked-list').first()).toBeVisible({ timeout: 180_000 });
     await expect(page.getByTestId('issue-linked-list').first()).toContainText('coïncide');
     const mark = page.getByTestId('issue-linked-mark').first();
@@ -72,6 +98,7 @@ test.describe('racine', () => {
     const rootId = await mark.getAttribute('data-root');
     expect(rootId).toBeTruthy();
     await page.goto('/c/racine?win=1h');
+    await list();
     await page.getByTestId('issue-linked-root').first().click();
     await expect(page).toHaveURL(/win=1h/);
     await expect(page).toHaveURL(new RegExp(`focus=${encodeURIComponent(rootId ?? '')}(&|$)`));
@@ -80,19 +107,16 @@ test.describe('racine', () => {
   test('the sentence of the root gives its window and its brokers, each line says its unit, and no channel is claimed to have received what none did', async ({ page }) => {
     await login(page);
     await page.goto('/c/racine/alerts');
-    const root = page.locator('[data-testid="alert"][data-linked]').first();
-    await expect(root).toBeVisible({ timeout: 180_000 });
-    await root.getByTestId('alert-detail-toggle').click();
-    const sheet = page.getByTestId('side-detail');
-    const corr = sheet.getByTestId('alert-linked-corr');
+    await openRoot(page);
+    const corr = page.getByTestId('alert-linked-corr');
     // Two instants of the window (from 2 minutes before the root to 30 after), not "since": and the brokers of the root.
     await expect(corr).toHaveText(/entre \d\d:\d\d et \d\d:\d\d/);
     await expect(corr).toContainText(/les brokers \d|le broker \d/);
     await expect(corr).not.toContainText('depuis');
     // "9 groups of 12 touch the root": the unit is said.
-    await expect(sheet.getByTestId('alert-linked-item').first()).toContainText(/(consumer groups?|topics?|brokers?|machines?|connecteurs?|objets?) sur \d+ touchent? la racine/);
+    await expect(page.getByTestId('alert-linked-item').first()).toContainText(/(consumer groups?|topics?|brokers?|machines?|connecteurs?|objets?) sur \d+ touchent? la racine/);
     // No channel is set on this cluster: the root went to none, nothing is held, and nothing says that a channel received anything.
-    const msgs = sheet.getByTestId('alert-linked-msgs');
+    const msgs = page.getByTestId('alert-linked-msgs');
     await expect(msgs).toContainText('aucune alerte liée n’est retenue');
     await expect(msgs).not.toContainText('tous les canaux');
     await expect(msgs).not.toContainText('la racine est partie');
@@ -131,33 +155,35 @@ test.describe('racine, cas lus sur une liste écrite', () => {
     await page.goto('/c/racine/alerts');
     const mark = page.getByTestId('alert-link-mark');
     await expect(mark).toBeVisible();
-    await expect(mark).toHaveAttribute('data-ended', 'true');
     await expect(mark).toContainText(/était liée à : Rack perdu · dc-b, terminée à \d\d:\d\d/);
     await expect(mark).not.toContainText('retenue sur');
     await page.unroute(/\/api\/v1\/alerts\?cluster=racine/);
     await fakeRacine(page, { ended: 'unknown' });
     await page.reload();
-    await expect(page.getByTestId('alert-link-mark')).toHaveText(/^était liée à : Rack perdu · dc-b ↗$/);
+    await expect(page.getByTestId('alert-link-mark')).toHaveText(/^était liée à : Rack perdu · dc-b$/);
+    await expect(page.getByTestId('alert-link-root')).toContainText('↗');
   });
 
   test('a root that goes on holds the channel of a linked alert, and its additions are held with it', async ({ page }) => {
     await login(page);
     await fakeRacine(page, { held: true });
     await page.goto('/c/racine/alerts');
-    const child = page.getByTestId('alert').filter({ has: page.getByTestId('alert-link-mark') });
-    await expect(child.getByTestId('alert-link-mark')).toContainText(/liée à : .*retenue sur/);
-    await expect(child.getByTestId('alert-link-mark')).toHaveAttribute('data-held', 'true');
-    // Since the v34 what each channel did with the alert is in its sheet, in the column on the right.
-    await child.getByTestId('alert-detail-toggle').click();
-    await expect(page.getByTestId('side-detail').getByTestId('alert-channels').locator('[data-channel=webhook]')).toContainText('ses ajouts sont retenus avec la racine');
+    await line(page, 'growing_lag').click();
+    await expect(page.getByTestId('alert-link-mark')).toContainText(/liée à : .*retenue sur/);
+    // What each channel did with the alert is folded under it, in the column on the right.
+    await fold(page, 'course');
+    await expect(page.getByTestId('alert-channels').locator('[data-channel=webhook]')).toContainText('ses ajouts sont retenus avec la racine');
   });
 
   test('a reader sees the roots and their bars and has no button to take them', async ({ page }) => {
     await login(page, 'lecteur');
     await fakeRacine(page);
     await page.goto('/c/racine/alerts');
-    await page.locator('[data-testid="alert"][data-linked]').getByTestId('alert-detail-toggle').click();
-    await expect(page.getByTestId('side-detail').getByTestId('alert-linked-item')).toHaveCount(1);
+    await line(page, 'rack_lost:dc-b').click();
+    await fold(page, 'linked');
+    await expect(page.getByTestId('alert-linked-item')).toHaveCount(1);
+    await expect(page.getByTestId('alert-take')).toHaveCount(0);
+    await line(page, 'growing_lag').click();
     await expect(page.getByTestId('alert-link-mark')).toBeVisible();
     await expect(page.getByTestId('alert-take')).toHaveCount(0);
   });
@@ -166,7 +192,8 @@ test.describe('racine, cas lus sur une liste écrite', () => {
     await login(page);
     await fakeRacine(page, { rootTaken: true, linkedTaken: true });
     await page.goto('/c/racine/alerts');
-    await expect(page.getByTestId('alert-take').first()).toHaveText('Reprendre');
+    await line(page, 'rack_lost:dc-b').click();
+    await expect(page.getByTestId('alert-take')).toHaveText('Reprendre');
     await page.unroute(/\/api\/v1\/alerts\?cluster=racine/);
     await fakeRacine(page);
     const bodies: { ids: number[] }[] = [];
@@ -177,13 +204,12 @@ test.describe('racine, cas lus sur une liste écrite', () => {
       return route.fulfill({ json: { taken: 1 } });
     });
     await page.reload();
-    const root = page.locator('[data-testid="alert"][data-linked]');
-    await expect(root.getByTestId('alert-take')).toContainText('la racine et l’alerte liée');
-    await root.getByTestId('alert-take').click();
-    const sheet = page.getByTestId('side-detail');
-    await sheet.getByTestId('alert-claim-word').fill('on y va');
-    await sheet.getByTestId('alert-claim-go').click();
-    await expect(sheet.getByTestId('alert-take-fallback')).toContainText('seule la racine a été prise en charge');
+    await line(page, 'rack_lost:dc-b').click();
+    await expect(page.getByTestId('alert-take')).toContainText('la racine et l’alerte liée');
+    await page.getByTestId('alert-take').click();
+    await page.getByTestId('alert-claim-word').fill('on y va');
+    await page.getByTestId('alert-claim-go').click();
+    await expect(page.getByTestId('alert-take-fallback')).toContainText('seule la racine a été prise en charge');
     expect(bodies.map((b) => b.ids)).toEqual([[901, 902], [901]]);
   });
 
@@ -197,6 +223,8 @@ test.describe('racine, cas lus sur une liste écrite', () => {
     await page.route('**/api/v1/clusters/racine/operations?*', (route) => route.fulfill({ json: { operations: [op], jobs: null, outside: null } }));
     await page.route('**/api/v1/clusters/racine/operations/92', (route) => route.fulfill({ json: { operation: op, state: 'ended', defs: [{ id: 'kafka-a1', kind: 'machine', brokers: [1, 2], rack: 'dc-a' }], units: report.units, report } }));
     await page.goto('/c/racine/operations?op=92');
+    // The operation is summed up in the column; its report is one click away.
+    await page.getByRole('button', { name: 'Bilan complet' }).click();
     await expect(page.getByTestId('operation-report')).toBeVisible();
     await expect(page.getByTestId('operation-alerts-expected')).toHaveAttribute('data-count', '1');
   });
@@ -211,9 +239,9 @@ test.describe('racine, cas lus sur une liste écrite', () => {
     await expect(link).toBeVisible();
     const before = page.url();
     const [popup] = await Promise.all([context.waitForEvent('page'), link.click({ modifiers: ['Control'] })]);
-    await expect(popup).toHaveURL(/\/c\/racine\/alerts\?a=902$/);
+    await expect(popup).toHaveURL(/\/c\/racine\/alerts\?view=history&a=902$/);
     expect(page.url()).toBe(before);
     await link.click();
-    await expect(page).toHaveURL(/alerts\?a=902$/);
+    await expect(page).toHaveURL(/alerts\?view=history.*&a=902/);
   });
 });

@@ -5,6 +5,7 @@
   import { session } from './lib/session.svelte';
   import { clusters } from './lib/clusters.svelte';
   import { t } from './lib/i18n';
+  import { pageMark } from './lib/pageMark';
   import Mesh from './components/frame/Mesh.svelte';
   import Header from './components/Header.svelte';
   import Home from './pages/Home.svelte';
@@ -15,7 +16,7 @@
   import Audit from './pages/Audit.svelte';
   import DashboardPage from './components/dashboard/DashboardPage.svelte';
   import Compose from './pages/Compose.svelte';
-  import KonciergeHealth from './pages/KonciergeHealth.svelte';
+  import KonciergeHealth from './pages/health-koncierge/Board.svelte';
   import KonciergeRights from './pages/KonciergeRights.svelte';
   import Bricks from './pages/Bricks.svelte';
   import RescueStrip from './components/RescueStrip.svelte';
@@ -28,6 +29,11 @@
   import { zonesMode } from './lib/zones/mode.svelte';
   import Screen from './components/frame/Screen.svelte';
   import { screenOf } from './lib/tree';
+  import Explication from './components/aide/Explication.svelte';
+  import CarteVisite from './components/aide/CarteVisite.svelte';
+  import { explications } from './lib/aide';
+  import { etapesDe, explicationDe } from './lib/aide/registre';
+  import { lecteur } from './lib/aide/lecteur.svelte';
 
   session.load();
 
@@ -57,11 +63,24 @@
     if (signedIn) untrack(() => void draft.refresh());
   });
   // ?hl= names a zone of the screen (data-anchor) that the assistant points
-  // at: once it is drawn, it is brought into view and outlined a moment, and
-  // the parameter leaves the address, so that nothing scrolls there again.
+  // at: when the explanation of the screen has it, the explanation opens on
+  // that zone; otherwise it is brought into view and outlined a moment. Either
+  // way the parameter leaves the address, so that nothing scrolls there again.
   $effect(() => {
     const hl = router.query.get('hl');
     if (!hl) return;
+    const named = untrack(() => {
+      const ecran = screenOf(r.name, router.query, r.params);
+      const explication = ecran && explicationDe(explications, ecran.id, router.query);
+      const etapes = explication ? etapesDe(explication, prefs.lang) : [];
+      return { etapes, at: etapes.findIndex((e) => e.ancre === hl) };
+    });
+    if (named.at >= 0) {
+      lecteur.ouvrir(named.etapes, { source: 'bouton' });
+      lecteur.aller(named.at);
+      router.set({ hl: null });
+      return;
+    }
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
     const find = () => {
@@ -139,7 +158,7 @@
     {:else if r.name === 'bricks'}
       <Bricks />
     {:else}
-      <p class="muted">{t('notfound')}</p>
+      <p class="muted" data-testid="page-unknown" use:pageMark={'unknown'}>{t('notfound')} <a href={r.params.cluster ? `/c/${r.params.cluster}` : '/'}>{t(r.params.cluster ? 'notfound.map' : 'notfound.fleet')}</a></p>
     {/if}
     {/snippet}
     {#snippet ownTitle()}{/snippet}
@@ -153,6 +172,8 @@
     {/if}
   </main>
   </div>
+  <Explication />
+  <CarteVisite />
   {#if zonesMode.on}<ZonesOverlay />{/if}
 {/if}
 
@@ -169,7 +190,11 @@
     margin: 0 auto;
   }
   /* The fixed foot is already cleared by the padding of `body` (app.css): no second room under the content. */
-  :global(:root:has(footer.foot)) main {
+  :global(:root[data-page-foot]) main {
+    padding-bottom: 0;
+  }
+  /* One line on a screen as tall as the window: room under it would only make the page scroll. */
+  :global(:root[data-page-unknown]) main {
     padding-bottom: 0;
   }
   /* In the frame the screen starts under line 1: the header of the screen and the content bring their own room. */

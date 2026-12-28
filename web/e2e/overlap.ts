@@ -66,6 +66,11 @@ export function overlapping(): { where: string; a: string; b: string }[] {
       }
     }
   }
+  // The Flux screen draws its words in one SVG.
+  for (const el of document.querySelectorAll('[data-testid="flow"] svg text')) {
+    const box = words(el, 'flow text');
+    if (box) labels.push(box);
+  }
   clash(labels, 'flow', out);
   for (const bar of document.querySelectorAll('[data-testid="viewbar"], [data-testid="menu-band"] nav.line')) {
     const boxes: Box[] = [];
@@ -74,6 +79,26 @@ export function overlapping(): { where: string; a: string; b: string }[] {
       if (box) boxes.push(box);
     }
     clash(boxes, bar.getAttribute('data-testid') ?? 'tabs', out);
+  }
+  return out;
+}
+
+/** The words of a drawing that cover each other by more than 3 px both ways, or that leave it. `selector`: the group or the svg they are in. */
+export function covered(selector: string): string[] {
+  const out: string[] = [];
+  for (const root of document.querySelectorAll(selector)) {
+    const svg = (root.closest('svg') ?? root).getBoundingClientRect();
+    const l = [...root.querySelectorAll('text')]
+      .filter((e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      .map((e) => ({ s: [...e.childNodes].filter((n) => n.nodeName !== 'title').map((n) => n.textContent).join('').trim(), r: e.getBoundingClientRect() }))
+      .filter((v) => v.s && v.r.width > 1);
+    for (const [i, a] of l.entries()) {
+      if (a.r.left < svg.left - 1 || a.r.right > svg.right + 1) out.push(`${a.s} leaves the drawing`);
+      for (const b of l.slice(i + 1)) {
+        // A line of 13 px has a box of 16: two lines 17 px apart do not touch.
+        if (Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 3 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 5) out.push(`${a.s} / ${b.s}`);
+      }
+    }
   }
   return out;
 }

@@ -66,13 +66,30 @@ func (p pairCatch) net() (rate, pct *float64) {
 	if p.state == CatchStopped {
 		read = 0
 	}
-	r := round1(p.produced - read)
+	return netOf(read, p.produced)
+}
+
+// netOf is the net speed of what is read against what is produced: msg/s, and % of what is produced (left out when nothing is).
+func netOf(read, produced float64) (rate, pct *float64) {
+	r := round1(produced - read)
 	rate = &r
-	if p.produced > 0 {
-		v := math.Round((p.produced-read)/p.produced*1000) / 10
+	if produced > 0 {
+		v := math.Round((produced-read)/produced*1000) / 10
 		pct = &v
 	}
 	return rate, pct
+}
+
+// LagClassOf is the class of a group by its catch-up: a group that does not catch up or that nothing reads is to deal with
+// whatever the slope of its whole (it can fall by the sum while one topic rises), the others by their slope.
+func LagClassOf(c *CatchUp, health string) string {
+	if c.State == CatchNever || c.State == CatchStopped {
+		if health == StateWarn || health == StateBad {
+			return ClassAct
+		}
+		return ""
+	}
+	return LagClass(c.Trend, health)
 }
 
 // PartitionTrend is the slope of the lag of one partition, by the same ranking and the same thresholds as the group's (105 % and 95 %
@@ -130,6 +147,10 @@ func (t catchTally) trendOf(c *CatchUp, single bool) {
 		c.Trend = ""
 		return
 	}
+	if single && t.measured > 0 {
+		t.groupTrend(c, base)
+		return
+	}
 	c.NetRate, c.NetPct = base.net()
 	if c.Trend == TrendRising {
 		if single {
@@ -155,6 +176,38 @@ func (in Input) withLagTrend(items []Item, catchups map[string]*CatchUp) {
 		}
 		if c.Trend == TrendRising && c.Since > 0 {
 			items[i].Since = c.Since
+		}
+	}
+}
+
+// groupTrend gives a group the slope of all it reads: what it reads and what is produced into it, over the positions whose
+// two speeds are measured, by the thresholds of a position (105 % and 95 %); within them, a lag that the collector sees grow
+// with more produced than read rises. The base, the topic that decides the state, keeps its own speeds when there are several.
+func (t catchTally) groupTrend(c *CatchUp, base pairCatch) {
+	read, produced := t.sumRead, t.sumProduced
+	switch {
+	case read > produced*catchGain:
+		c.Trend = TrendFalling
+	case read < produced*catchLoss:
+		c.Trend = TrendRising
+	case t.growing && produced > read:
+		c.Trend = TrendRising
+	default:
+		c.Trend = TrendStable
+	}
+	if t.pairs > 1 {
+		r, p := round1(base.read), round1(base.produced)
+		c.TopicRead, c.TopicProduced = &r, &p
+		c.TopicNetRate, _ = base.net()
+	}
+	r, p := round1(read), round1(produced)
+	c.Read, c.Produced = &r, &p
+	c.NetRate, c.NetPct = netOf(read, produced)
+	c.Partial = t.unmeasured > 0
+	if c.Trend == TrendRising {
+		c.Since = t.since
+		if c.Since == 0 {
+			c.Since = base.since
 		}
 	}
 }

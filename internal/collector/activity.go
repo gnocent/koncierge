@@ -106,8 +106,22 @@ func (c *Cluster) ManualActivity() map[string]diag.Activity {
 	if latest.Offsets == nil {
 		return nil
 	}
+	if latest.Topology == nil {
+		return nil
+	}
+	// The others are not judged: there are thousands of them for a few manual ones.
+	topo := *latest.Topology
+	topo.Groups = nil
+	for i := range latest.Topology.Groups {
+		if g := latest.Topology.Groups[i]; diag.CoordinationOf(g) == diag.CoordManual {
+			topo.Groups = append(topo.Groups, g)
+		}
+	}
+	if len(topo.Groups) == 0 {
+		return nil
+	}
 	stream := c.OffsetStream()
 	c.bufMu.RLock()
 	defer c.bufMu.RUnlock()
-	return manualOf(c.groupsActivity(latest.Topology, latest.Offsets, stream, false), latest.Topology)
+	return manualOf(c.groupsActivity(&topo, latest.Offsets, stream, false), &topo)
 }

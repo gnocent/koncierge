@@ -94,6 +94,33 @@ func TestAPauseForALostBrokerCountsThePartitionsThatNameItByState(t *testing.T) 
 	}
 }
 
+// A lost broker: the partitions that go to it and have not arrived are named first, so that the page can list them.
+func TestPauseNamesThePartitionsOfTheLostBroker(t *testing.T) {
+	k := newRig(t, busy)
+	items := k.items("t")
+	id := k.start(items)
+	k.step()
+	lost := items[0].After[0]
+	if err := k.st.SetMoveHealth(k.ctx, id, append([]int32{lost}, k.job(id).Brokers...), nil); err != nil {
+		t.Fatal(err)
+	}
+	all := k.read().Brokers
+	k.topo.Brokers = nil
+	for _, b := range all {
+		if b.ID != lost {
+			k.topo.Brokers = append(k.topo.Brokers, b)
+		}
+	}
+	k.step()
+	d := k.detail(id)
+	if len(d.Partitions) != min(d.Total, PausePartitionsKept) || len(d.Partitions) == 0 {
+		t.Fatalf("%+v", d)
+	}
+	if first := d.Partitions[0]; first.Topic != items[0].Topic || first.Partition != items[0].Partition {
+		t.Errorf("first: %+v", first)
+	}
+}
+
 // The health back for 9 minutes says nothing; a relapse starts the count again; 10 minutes say it, and the job stays in pause.
 func TestHealthyBackForTenMinutesIsSaidAndNothingResumes(t *testing.T) {
 	k := newRig(t, wide)

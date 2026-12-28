@@ -7,6 +7,26 @@ components:
       description: The name of a subject, URL-encoded (a slash is %2F).
       schema:
         type: string
+    ACLAccount:
+      name: account
+      in: query
+      description: Keep the ACLs of that principal alone, to the letter (User:app-1 does not bring User:app-10).
+      schema: {type: string}
+    ACLExact:
+      name: exact
+      in: query
+      description: literal:<name> or prefixed:<name>, the ACLs of that resource name and pattern alone, to the letter (orders does not bring orders-eu).
+      schema: {type: string}
+    ACLText:
+      name: q
+      in: query
+      description: Text found in the principal or in the resource name, case aside.
+      schema: {type: string}
+    ACLEveryone:
+      name: everyone
+      in: query
+      description: 1 keeps the ACLs of User:*.
+      schema: {type: string, enum: ["1"]}
     Team:
       name: team
       in: query

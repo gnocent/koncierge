@@ -354,3 +354,38 @@ func TestTopicFillMaxIsTheFillMaxOfTheRetention(t *testing.T) {
 		t.Error("no size: a fill")
 	}
 }
+
+// Early are the partitions that the size erases before the time set: at their limit is not enough.
+func TestEffectiveRetentionCountsTheEarly(t *testing.T) {
+	// 20 GiB a day against 50 GiB: 2.5 days kept of the 7 set.
+	if got := effective(week, 50*gib, 50*gib, 20, f(0), 3); got.Early != 3 {
+		t.Errorf("before the time set: %+v", got)
+	}
+	// At the limit, but 50 days kept of the 7 set.
+	if got := effective(week, 50*gib, 50*gib, 1, f(0), 3); got.Counts[RetSize] != 3 || got.Early != 0 {
+		t.Errorf("kept longer than set: %+v", got)
+	}
+	// No time set: nothing is early.
+	if got := effective(-1, 50*gib, 50*gib, 20, f(0), 3); got.Counts[RetSize] != 3 || got.Early != 0 {
+		t.Errorf("no time: %+v", got)
+	}
+	// Not at the limit yet: nothing is erased early.
+	if got := effective(week, 50*gib, 40*gib, 20, f(0), 3); got.Counts[RetSizeSoon] != 3 || got.Early != 0 {
+		t.Errorf("size soon: %+v", got)
+	}
+}
+
+// In the list, a topic that the size erases before the time set says its shortest duration, not the median of its partitions.
+func TestTheListSaysTheShortestKeptTimeWhenTheSizeErasesEarly(t *testing.T) {
+	short, med, long := int64(6*day), int64(7*day), int64(8*day)
+	var o topicOut
+	o.setRetention(&EffectiveRetention{Verdict: RetTime, SetMs: 7 * day, Early: 1, ShortestMs: &short, MedianMs: &med, LongestMs: &long})
+	if o.RetentionKeptMs == nil || *o.RetentionKeptMs != short {
+		t.Errorf("early: %v, want %d", o.RetentionKeptMs, short)
+	}
+	var p topicOut
+	p.setRetention(&EffectiveRetention{Verdict: RetTime, SetMs: 7 * day, ShortestMs: &short, MedianMs: &med, LongestMs: &long})
+	if p.RetentionKeptMs == nil || *p.RetentionKeptMs != med {
+		t.Errorf("not early: %v, want %d", p.RetentionKeptMs, med)
+	}
+}

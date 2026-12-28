@@ -2,6 +2,7 @@
   // What is said of a topic in Koncierge, not by Kafka: a description and tags.
   // The operators of the cluster edit them, everybody else reads. The tags take
   // you to the topics that carry them.
+  import { untrack } from 'svelte';
   import { api } from '../lib/api';
   import { t } from '../lib/i18n';
 
@@ -13,6 +14,8 @@
     editable,
     tagHref,
     onsaved,
+    begun = false,
+    onclose,
   }: {
     cluster: string;
     topic: string;
@@ -22,6 +25,10 @@
     tagHref: (tag: string) => string;
     /** The entry as the server kept it. */
     onsaved: (e: { description: string; tags: string[] }) => void;
+    /** The form is open from the start: the caller has its own link to write. */
+    begun?: boolean;
+    /** The form is left, saved or not. */
+    onclose?: () => void;
   } = $props();
 
   let editing = $state(false);
@@ -37,6 +44,8 @@
     editing = true;
   }
 
+  if (untrack(() => begun)) begin();
+
   async function save(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
@@ -45,6 +54,7 @@
       const kept = await api.saveCatalog(cluster, topic, { description: draft, tags: draftTags.split(/[\s,]+/).filter(Boolean) });
       onsaved({ description: kept.description, tags: kept.tags });
       editing = false;
+      onclose?.();
     } catch (err) {
       failure = (err as Error).message;
     } finally {
@@ -67,7 +77,7 @@
       </label>
       <div class="buttons">
         <button type="submit" disabled={busy} data-testid="catalog-save">{t('common.save')}</button>
-        <button type="button" disabled={busy} onclick={() => (editing = false)} data-testid="catalog-cancel">{t('catalog.cancel')}</button>
+        <button type="button" disabled={busy} onclick={() => { editing = false; onclose?.(); }} data-testid="catalog-cancel">{t('catalog.cancel')}</button>
       </div>
       {#if failure}<p class="banner warn" role="alert" data-testid="catalog-error">{failure}</p>{/if}
     </form>
@@ -86,7 +96,7 @@
         </ul>
       {/if}
       {#if editable}
-        <button type="button" onclick={begin} data-testid="catalog-edit">{description || tags.length ? t('catalog.edit') : t('catalog.describe')}</button>
+        <button type="button" class="act" onclick={begin} data-testid="catalog-edit">{description || tags.length ? t('catalog.edit') : t('catalog.describe')}</button>
       {/if}
     </div>
   {/if}

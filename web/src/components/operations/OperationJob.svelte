@@ -1,4 +1,5 @@
 <script lang="ts">
+  import See from '../frame/See.svelte';
   // The report of a reassignment of Koncierge, seen from the operations: the report of the job as the reassignments give it (not
   // started again from here), whether its throttle was taken off, and what happened nearby. A job that left no report (failed,
   // cancelled) is said so, never shown as a success.
@@ -39,7 +40,7 @@
   <header>
     <h2>{jobTitle(job.kind, job.target, job.request)}</h2>
     <span class="spacer"></span>
-    <a href={movesHref} data-testid="operation-job-moves">↗ {t('operation.job.moves')}</a>
+    <See href={movesHref} testid="operation-job-moves" />
   </header>
   {#if !over}
     <p class="muted" data-testid="operation-job-running">{t('operation.job.running')}</p>

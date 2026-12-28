@@ -36,11 +36,12 @@ func TestPlanRebalanceWithCeilings(t *testing.T) {
 		b.clk.Advance(time.Minute)
 	}
 	out := b.run("plan_rebalance", `{"cluster":"demo","cap_cpu_pct":40}`)
-	if d, ok := warned(out, "cap_excluded"); !ok || d != "4" {
+	// Broker 4 is over by its own process; 2 (no CPU metric) and 3 (silent) fall back on their host, which is over too.
+	if d, ok := warned(out, "cap_excluded"); !ok || d != "2, 3, 4" {
 		t.Fatalf("warnings %v", out["warnings"])
 	}
 	capped, _ := out["capped"].([]any)
-	if len(capped) != 1 || capped[0].(map[string]any)["metric"] != "process_cpu" || capped[0].(map[string]any)["cap"] != 0.4 {
+	if len(capped) != 3 || capped[0].(map[string]any)["metric"] != "host.cpu_busy" || capped[2].(map[string]any)["metric"] != "process_cpu" || capped[0].(map[string]any)["cap"] != 0.4 {
 		t.Errorf("capped: %v", out["capped"])
 	}
 	if out := b.run("plan_rebalance", `{"cluster":"demo"}`); out["capped"] != nil {

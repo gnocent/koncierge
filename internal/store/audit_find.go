@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -66,6 +67,22 @@ type AuditQuery struct {
 	VisibleSet bool
 	// Budget replaces AuditBudgetIDs when it is not 0 (the tests).
 	Budget, Slice int64
+	// Clean, when set, is what the reader is shown of an entry: the text is searched again in it.
+	Clean func(AuditEntry) AuditEntry
+	// Keep, when set, decides on the entries that the scope does not hold back (the composed messages).
+	Keep func(AuditEntry) bool
+}
+
+// shows says whether an entry that the SQL kept belongs to the page.
+func (q AuditQuery) shows(a AuditEntry) bool {
+	if q.Keep != nil && !q.Keep(a) {
+		return false
+	}
+	if q.Text == "" || q.Clean == nil {
+		return true
+	}
+	a = q.Clean(a)
+	return strings.Contains(strings.ToLower(a.Actor+" "+a.Action+" "+a.Target+" "+string(a.Details)), strings.ToLower(q.Text))
 }
 
 // AuditPage is a page of the journal. Stopped says that the search used its budget before it found a whole page: Cursor
@@ -137,9 +154,12 @@ func (q AuditQuery) where() (string, []any) {
 		args = append(args, q.To)
 	}
 	if len(q.Clusters) > 0 {
-		w += ` AND cluster IN (` + placeholders(len(q.Clusters)) + `)`
-		for _, c := range q.Clusters {
-			args = append(args, c)
+		in := placeholders(len(q.Clusters))
+		w += ` AND (cluster IN (` + in + `) OR (cluster IS NULL AND ` + auditBareActions + ` AND target IN (` + in + `)))`
+		for range 2 {
+			for _, c := range q.Clusters {
+				args = append(args, c)
+			}
 		}
 	}
 	if len(q.Hidden) > 0 {
@@ -148,7 +168,26 @@ func (q AuditQuery) where() (string, []any) {
 			args = append(args, c)
 		}
 	}
+	// Some older lines have the bare name of the cluster as their target: they have no cluster, so neither list holds them back.
+	bare := slices.Clone(q.Hidden)
+	for _, p := range q.Scope.Except {
+		bare = append(bare, strings.TrimSuffix(p, "/"))
+	}
+	if len(bare) > 0 {
+		w += ` AND (target IS NULL OR target NOT IN (` + placeholders(len(bare)) + `))`
+		for _, c := range bare {
+			args = append(args, c)
+		}
+	}
 	if q.VisibleSet {
+		w += ` AND NOT (` + auditBareActions + ` AND cluster IS NULL AND coalesce(target, '') <> ''`
+		if len(q.Visible) > 0 {
+			w += ` AND coalesce(target, '') NOT IN (` + placeholders(len(q.Visible)) + `)`
+			for _, c := range q.Visible {
+				args = append(args, c)
+			}
+		}
+		w += `)`
 		if len(q.Visible) == 0 {
 			w += ` AND cluster IS NULL`
 		} else {
@@ -226,7 +265,15 @@ func (s *Store) AuditsFind(ctx context.Context, q AuditQuery) (AuditPage, error)
 		}
 		lo = max(lo, n.Int64)
 	}
+	// A period that reaches the newest date leaves nothing out above: finding so is one seek, the highest number of a period a
+	// walk through all of it.
+	newest := int64(0)
 	if q.To > 0 {
+		if err := s.rdb.QueryRowContext(ctx, `SELECT max(ts) FROM audit`).Scan(&newest); err != nil {
+			return AuditPage{}, err
+		}
+	}
+	if q.To > 0 && q.To < newest {
 		var n sql.NullInt64
 		if err := s.rdb.QueryRowContext(ctx, `SELECT max(id) FROM audit INDEXED BY audit_ts WHERE ts <= ?`, q.To).Scan(&n); err != nil {
 			return AuditPage{}, err
@@ -246,14 +293,14 @@ func (s *Store) AuditsFind(ctx context.Context, q AuditQuery) (AuditPage, error)
 			return page, nil
 		}
 		from := max(lo, hi-min(slice, budget-read))
-		args := append(append(append([]any{}, scopeArgs...), filterArgs...), from, hi, limit-len(page.Entries))
+		args := append(append(append([]any{}, scopeArgs...), filterArgs...), from, hi, limit)
 		rows, err := s.rdb.QueryContext(ctx, `SELECT id, ts, actor, action, coalesce(target, ''), coalesce(details, '') FROM audit WHERE 1=1`+scope+filters+
 			` AND id >= ? AND id < ? ORDER BY id DESC LIMIT ?`, args...)
 		if err != nil {
 			return AuditPage{}, err
 		}
-		got := 0
-		for rows.Next() {
+		got, last := 0, int64(0)
+		for len(page.Entries) < limit && rows.Next() {
 			var a AuditEntry
 			var details string
 			if err := rows.Scan(&a.ID, &a.Ts, &a.Actor, &a.Action, &a.Target, &details); err != nil {
@@ -264,8 +311,10 @@ func (s *Store) AuditsFind(ctx context.Context, q AuditQuery) (AuditPage, error)
 				a.Details = json.RawMessage(details)
 			}
 			a.Nature, a.Family = ClassifyAudit(a.Action, a.Details)
-			page.Entries = append(page.Entries, a)
-			got++
+			got, last = got+1, a.ID
+			if q.shows(a) {
+				page.Entries = append(page.Entries, a)
+			}
 		}
 		err = rows.Err()
 		rows.Close()
@@ -275,8 +324,12 @@ func (s *Store) AuditsFind(ctx context.Context, q AuditQuery) (AuditPage, error)
 		if len(page.Entries) >= limit {
 			break // the page is full: the cursor is its last entry
 		}
-		read += hi - from
-		hi = from
+		next := from
+		if got == limit {
+			next = last // entries were dropped: the slice may hold more
+		}
+		read += hi - next
+		hi = next
 	}
 	return page, nil
 }

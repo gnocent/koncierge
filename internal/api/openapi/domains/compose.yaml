@@ -117,7 +117,7 @@ paths:
   /api/v1/messages/drafts/{draft}/pieces:
     post:
       summary: Add a photo to a draft
-      description: "Keeps a photo a screen took: its kind, the clusters it is about (0 to 2, each one the caller sees, else 404; none only for `fleet`), the object, the date, its facts and perhaps a PNG image (checked, decoded and encoded again). The caller's role on each cluster is noted. The link is remade: its path, and of its query only `at`, `win` and `tab` (nothing on the screens of messages). 12 photos and 4 MiB per draft (409 `too_many_pieces`, 413; 409 `already_sent` for a draft that went or may have gone, as for every write of a photo: note, tick, order, erase). Carries no content of a Kafka message."
+      description: "Keeps a photo a screen took: its kind (`view` carries no line, bar nor image; `screen`, the verdict and figures of a screen, carries lines but no bar nor image and is refused with a link to the messages), the clusters it is about (0 to 2, each one the caller sees, else 404; none only for `fleet`), the object, the date, its facts and perhaps a PNG image (checked, decoded and encoded again). The caller's role on each cluster is noted. The link is remade: its path, and of its query only `at`, `win` and `tab` (nothing on the screens of messages). 12 photos and 4 MiB per draft (409 `too_many_pieces`, 413; 409 `already_sent` for a draft that went or may have gone, as for every write of a photo: note, tick, order, erase). Carries no content of a Kafka message."
       tags: [compose]
       security:
         - session: []
@@ -324,16 +324,39 @@ paths:
   /api/v1/messages/sent:
     get:
       summary: The journal of the sent messages
-      description: "The lines the caller may read, the last first: the exact text, the list of the photos, the addresses, no image. A message that names clusters is read by the accounts that operate every one of them; a free message by its author when they operate somewhere, and by the super administrators. Kept 365 days. A line the relay refused carries `refused: {code, address}` (SMTP code, address of the recipient), read by whoever reads the addresses of the line."
+      description: "The lines the caller may read, the last first: the exact text, the list of the photos, the addresses, no image. A message that names clusters is read by the accounts that operate every one of them; a free message by its author when they operate somewhere, and by the super administrators. Kept 365 days. A line the relay refused carries `refused: {code, address}` (SMTP code, address of the recipient), read by whoever reads the addresses of the line. `draft` is the number of the draft the message was made from, 0 once it is gone; `template` is that of the draft, empty on the lines written before it was kept."
       tags: [compose]
       security:
         - session: []
       parameters:
         - {name: since, in: query, schema: {type: integer, format: int64}, description: Lines at or after this date (Unix ms).}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}
+        - {name: id, in: query, schema: {type: integer, format: int64, minimum: 1}, description: "This line alone, under the same rights (`since` and `limit` are ignored); no item when there is none or it is not the caller's to read."}
       responses:
         "200":
           description: The lines.
+          content:
+            application/json:
+              schema: {type: object}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/outgoing:
+    get:
+      summary: What left by the channels, alerts and composed messages together
+      description: "Counted on what the caller reads only: the alerts of the clusters operated, and the sent messages of `/messages/sent`. Whoever operates a cluster gets every channel set, silent ones included; whoever operates none only the channels of a message they read. `channels[]`: `id` (the name of a channel, never its address), `kind` (`webhook` or `mail`), `team` (absent: a global channel), `addresses` (how many a mail channel writes to; absent for a webhook and a channel no longer set), `gone` (true: no longer set), `sent` (alerts and messages that left in the period), `last` (ms of the last of them, absent when none; for an alert it may be the start of its hour), `held` (messages kept now by the cap of the channel: not a failure), `days` (`[start of the day of the viewer in ms, sent]`; a day absent had nothing sent, but before `counted_since` reminders were not counted). `state`, the first true: `failing` (an alert waits for a new try), `given_up` (one was given up), `mail_failed` (a message alone was refused), `unsure` (the relay did not answer on a message), `sending`, `ok`; the channels come in that order, then by `sent`. `alerts` (`severe`, `warn`, `info`): the alerts of the period for the channel, all of them, those past the 200 of `alerts[]` included. `undelivered`: `waiting` (alerts of a line that will be tried again) and `given_up` (alerts abandoned, those `total.failed` counts), distinct alerts, not to be added. `last_title`: the title, in English, of the last alert the channel sent in the period, among all of them, those past the 200 of `alerts[]` included; absent when it sent none. `refused` and `unsure`: composed messages of the period that the relay refused, or did not answer on. `last_trial` (`at` in ms, `ok`, `reason` as in `failing`, `duration_ms`): the newest try of the channel of the last 30 days, from the audit trail; absent when none, and for who operates no cluster. `waiting`: lines (not alerts) queued behind a failed send, not arrived. `failing` (states `failing` and `given_up` only): `since` (ms, start of the run of failures), `reason` (`timeout`, `refused`, `dns`, `tls`, `status`, `smtp`, `config`, `other`: a class, never the text of the error), `tries`, `next` (ms of the next try) and `max` (tries before giving up), `text` (what waits to leave, without its link, 2000 characters at most), `alert` (`cluster`, `id` of its opening, `title` in English; absent for a line about several alerts); once given up, `tries`, `next` and `text` are absent. `relay` (`reason`, `since`, `channels`): two mail channels at least fail for the same reason and no mail left on any channel since (a message refused for a recipient, or changed before it left, does not count), absent otherwise. `total`: `sent` and `waiting` summed over the channels, `failed` (alerts given up, one per channel, and messages refused), `unsure` (messages the relay did not answer on), `alerts_waiting` (distinct alerts that wait for a new try, each once whatever the number of channels). `alerts[]`: `id` (of the opening), `cluster`, `title`, `severity`, `channel`, `first` and `last` (ms of the sends, 0 when never received), `sent`, `error` (the class, absent when it arrived; a line kept by the cap has `sent` 0 and no `error`); 200 at most, the failed first, `partial` when there are more. `mails[]`: the lines of `/messages/sent` of the period without their `text` (read it by `id=`), 200 at most, `mails_partial` when there are more. `rung` (`severe`, `warn`, `info`): `n`, the distinct alerts of the period on the clusters operated, and `here`, those of `cluster`, absent without it or when the caller does not operate it. `scope`: `clusters`, how many the caller operates (0: none, the alerts are not counted for them), and `all`, true when that is every cluster configured. `reserved`: true when the caller operates nothing, is not a super administrator and reads no sent message; false with empty lists means nothing left. `counted_since` (ms): from when every send is counted, 365 days back at most."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: from, in: query, schema: {type: integer, format: int64}, description: "Start of the period (Unix ms), 7 days before `to` by default; the alerts are counted from the start of its hour."}
+        - {name: to, in: query, schema: {type: integer, format: int64}, description: "End of the period (Unix ms), excluded; now by default. 31 days after `from` at most."}
+        - {name: tz, in: query, schema: {type: integer, minimum: -840, maximum: 840, default: 0}, description: "Offset of the viewer in minutes, east of UTC: where the days are cut."}
+        - {name: cluster, in: query, schema: {type: string}, description: "The cluster whose share `rung.here` gives; it filters nothing."}
+      responses:
+        "200":
+          description: The channels and the messages.
           content:
             application/json:
               schema: {type: object}

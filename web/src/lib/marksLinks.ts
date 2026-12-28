@@ -3,6 +3,7 @@
 import type { Picto } from './pictos';
 import type { Key } from './i18n';
 import { eventLink } from './events';
+import { brokerPath, groupPath, topicPath } from './objectPath';
 import { enc, href } from './router.svelte';
 import type { Mark } from './marks';
 
@@ -21,11 +22,11 @@ export function objectPath(cluster: string, kind: string, name: string): string 
   const base = `/c/${enc(cluster)}`;
   switch (kind) {
     case 'topic':
-      return `${base}/t/${enc(name)}`;
+      return topicPath(base, name);
     case 'group':
-      return `${base}/g/${enc(name)}`;
+      return groupPath(base, name);
     case 'broker':
-      return `${base}/b/${enc(name)}`;
+      return brokerPath(base, name);
     case 'connector': {
       const [connect, ...rest] = name.split('/');
       return href(`${base}/connect`, { connect, connector: rest.join('/') });

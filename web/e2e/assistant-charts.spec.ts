@@ -44,13 +44,22 @@ test.describe('assistant charts', () => {
   }
 
   test('a curve is drawn where the marker was, then read by pointer and keys, and its link opens the screen', async ({ page }) => {
+    // While the answer is written: the skeleton, never the marker. It stands for a moment only: every change of the page is looked at.
+    await page.evaluate(() => {
+      const seen = { skeleton: false, marker: false };
+      Object.assign(window, { seen });
+      new MutationObserver(() => {
+        seen.skeleton ||= !!document.querySelector('[data-testid="chart-skeleton"]');
+        seen.marker ||= [...document.querySelectorAll('[data-testid="assistant-assistant"]')].some((e) => e.textContent!.includes('[['));
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
     await ask(page, 'Montre la courbe du retard');
-    // While the answer is written: the skeleton, never the marker.
-    await expect(page.getByTestId('chart-skeleton')).toBeVisible();
     const answer = page.getByTestId('assistant-assistant').last();
     const card = answer.getByTestId('answer-chart');
-    await expect(card).toBeVisible();
+    // The first answer of a server that has just started: what it reads for it may take its time.
+    await expect(card).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('chart-skeleton')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { seen: object }).seen)).toEqual({ skeleton: true, marker: false });
 
     // The card first, then the text without the line that announced it.
     const order = await answer.locator('.md, [data-testid=answer-chart]').evaluateAll((els) => els.map((e) => (e.matches('.md') ? e.textContent?.trim().slice(0, 12) : 'chart')));

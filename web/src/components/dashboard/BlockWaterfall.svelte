@@ -3,16 +3,16 @@
 </script>
 
 <script lang="ts">
-  // The form `waterfall`: a cascade from the total at the start of the window to the total at its end, one step per child
-  // (warm when it rises, cold when it falls), each step starting where the previous one stopped. Gradients, never a flat fill.
+  // The form `waterfall`: one line per cause, from the total at the start of the window to the total at its end, each bar starting where the
+  // previous one stopped. The totals are pale, what is added is the same tint in full, what leaves is slate: a change is no fault.
   // The axis is cut under the smallest level when the steps would otherwise be thin, and the cut is said.
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
   import { value as figure } from '../../lib/chart';
   import { chartUnit } from '../../lib/dashboardChart';
   import { objectLabel, objectPath } from '../../lib/dashboardPage';
-  import { insideAnchor } from '../../lib/dashboardLabels';
+  import { inkOf, paintOf } from '../../lib/dashboardInk';
   import { fitMiddle, textWidth } from '../../lib/fitText';
-  import { t } from '../../lib/i18n';
+  import { t, tn } from '../../lib/i18n';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
 
@@ -20,32 +20,48 @@
   let w = $state(0);
   let h = $state(0);
   let box = $state<HTMLElement>();
-  let mono = $state('ui-monospace, monospace');
+  let face = $state('sans-serif');
   $effect(() => {
-    if (box) mono = getComputedStyle(box).getPropertyValue('--mono').trim() || mono;
+    if (box) face = getComputedStyle(box).getPropertyValue('--font').trim() || face;
   });
   const FONT = 12; // the smallest size of the charter
-  const TOP = 18;
-  const NAMES_H = 20;
-  const AXIS_W = 56;
-  const font = $derived(`${FONT}px ${mono}`);
+  const NAME = 13;
+  const AXIS_H = 20;
+  const ROW_MIN = 14;
+  const ROW_MAX = 30;
+  const font = $derived(`${NAME}px ${face}`);
+  const small = $derived(`${FONT}px ${face}`);
   const wf = $derived(data.waterfall);
   const unit = $derived(chartUnit(wf?.unit ?? data.unit));
   const empty = $derived(!wf || wf.start == null || wf.end == null);
-
+  const line = $derived(paintOf(inkOf(block.measure)).line);
+  /** All that moved, up or down: what a share is a part of. */
+  const moves = (w: NonNullable<typeof wf>) => w.steps.reduce((n, s) => n + Math.abs(s.delta), 0) + (w.others > 0 ? Math.abs(w.others_delta) : 0) + Math.abs(w.rest ?? 0);
   type Bar = { kind: 'total' | 'up' | 'down'; name: string; text: string; from: number; to: number; obj?: string; share?: number };
   const bars = $derived.by((): Bar[] => {
     if (!wf || wf.start == null || wf.end == null) return [];
     const signed = (d: number) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${figure(Math.abs(d), unit)}`;
     const out: Bar[] = [{ kind: 'total', name: t('dashboard.waterfall.ago', { span: t(`dashboard.window.${block.window}`) }), text: figure(wf.start, unit), from: 0, to: wf.start }];
     let level = wf.start;
-    const sum = wf.steps.reduce((n, s) => n + Math.abs(s.delta), 0) + (wf.others > 0 ? Math.abs(wf.others_delta) : 0);
+    const sum = moves(wf);
     const step = (name: string, d: number, obj?: string) => {
       out.push({ kind: d >= 0 ? 'up' : 'down', name, text: signed(d), from: level, to: level + d, obj, share: sum > 0 ? Math.round((Math.abs(d) / sum) * 100) : undefined });
       level += d;
     };
-    for (const s of wf.steps) step(objectLabel(s.name), s.delta, s.name);
-    if (wf.others > 0) step(t('dashboard.waterfall.others', { n: wf.others }), wf.others_delta);
+    const room = h > 0 ? Math.floor((h - AXIS_H) / ROW_MIN) - 2 - (wf.rest ? 1 : 0) : wf.steps.length + 1;
+    const fits = wf.steps.length + (wf.others > 0 ? 1 : 0) <= room;
+    const kept = new Set(fits ? wf.steps : [...wf.steps].sort((a, z) => Math.abs(z.delta) - Math.abs(a.delta)).slice(0, Math.max(0, room - 1)));
+    let others = wf.others;
+    let othersDelta = wf.others_delta;
+    for (const s of wf.steps) {
+      if (kept.has(s)) step(objectLabel(s.name), s.delta, s.name);
+      else {
+        others++;
+        othersDelta += s.delta;
+      }
+    }
+    if (others > 0) step(tn('dashboard.waterfall.others', others), othersDelta);
+    if (wf.rest && Math.abs(wf.rest) >= 1) step(t('dashboard.waterfall.rest'), wf.rest);
     out.push({ kind: 'total', name: t('dashboard.waterfall.now'), text: figure(wf.end, unit), from: 0, to: wf.end });
     return out;
   });
@@ -61,18 +77,26 @@
     return { lo, hi: hi > lo ? hi : lo + 1, cut };
   });
 
-  const plotH = $derived(Math.max(0, h - TOP - NAMES_H));
-  // The axis widens when it is cut, so that its note, in the monospaced face, holds whole beside it.
   const cutNote = $derived(t('dashboard.waterfall.cut'));
-  const X0 = $derived(span.cut ? Math.max(AXIS_W, Math.ceil(cutNote.length * FONT * 0.62) + 10) : AXIS_W);
-  const cw = $derived(bars.length > 0 ? Math.max(1, (w - X0 - 4) / bars.length) : 0);
-  const bw = $derived(Math.max(4, cw * 0.62));
-  const y = (v: number) => TOP + plotH - ((v - span.lo) / (span.hi - span.lo)) * plotH;
+  const rowH = $derived(bars.length > 0 ? Math.min(ROW_MAX, (h - AXIS_H) / bars.length) : 0);
+  const barH = $derived(Math.max(6, Math.min(16, rowH * 0.66)));
+  const valW = $derived(Math.max(0, ...bars.map((b) => textWidth(b.text, font))) + 10);
+  // The names are written whole while they leave a third of the width to the bars.
+  const nameW = $derived(Math.min(Math.max(span.cut ? textWidth(cutNote, small) : 0, ...bars.map((b) => textWidth(b.name, font))) + 12, Math.max(60, w * 0.46)));
+  const X0 = $derived(nameW);
+  const X1 = $derived(Math.max(X0 + 10, w - valW));
+  const x = (v: number) => X0 + ((Math.max(v, span.lo) - span.lo) / (span.hi - span.lo)) * (X1 - X0);
   const num = (n: number) => Math.round(n * 10) / 10;
-  const ticks = $derived([span.lo, (span.lo + span.hi) / 2, span.hi]);
-  // At the smallest size the delta labels give way when a column is too narrow for them.
-  const small = $derived(h > 0 && (h < 130 || w < 240));
-  const room = $derived(cw >= 44 && !small);
+  const bottom = $derived(rowH * bars.length);
+  // Two figures that round to the same words are written once.
+  const ticks = $derived.by(() => {
+    const out: { v: number; text: string; anchor: 'start' | 'middle' | 'end' }[] = [];
+    for (const [v, anchor] of [[span.lo, 'start'], [(span.lo + span.hi) / 2, 'middle'], [span.hi, 'end']] as const) {
+      const text = figure(v, unit);
+      if (!out.some((o) => o.text === text) && (anchor !== 'middle' || X1 - X0 > 240)) out.push({ v, text, anchor });
+    }
+    return out;
+  });
   const cluster = $derived(block.clusters[0] ?? '');
   let tip = $state<{ x: number; y: number; text: string } | null>(null);
   const hover = (e: PointerEvent, b: Bar) => {
@@ -84,10 +108,12 @@
   const total = $derived.by(() => {
     if (!wf || wf.start == null || wf.end == null) return '';
     const diff = wf.end - wf.start;
-    const pct = wf.start !== 0 ? `${diff > 0 ? '+' : diff < 0 ? '−' : ''}${Math.round(Math.abs(diff / wf.start) * 100)} %` : `${diff >= 0 ? '+' : '−'}${figure(Math.abs(diff), unit)}`;
+    // Under one per cent the share says nothing (« +0 % » of what did grow): the amount does.
+    const share = wf.start !== 0 ? Math.abs(diff / wf.start) * 100 : 0;
+    const pct = diff === 0 ? '0 %' : `${diff > 0 ? '+' : '−'}${share >= 1 ? `${Math.round(share)} %` : figure(Math.abs(diff), unit)}`;
     let text = t('dashboard.waterfall.total', { pct, span: t(`dashboard.window.${block.window}`) });
     const big = wf.steps.reduce<{ name: string; delta: number } | null>((m, s) => (m === null || Math.abs(s.delta) > Math.abs(m.delta) ? s : m), null);
-    const moved = wf.steps.reduce((n, s) => n + Math.abs(s.delta), 0) + (wf.others > 0 ? Math.abs(wf.others_delta) : 0);
+    const moved = moves(wf);
     // The same share as the hover of a step: of all that moved, up or down, so it stays within 100 %.
     if (big && moved > 0) text += t('dashboard.waterfall.share', { share: Math.round((Math.abs(big.delta) / moved) * 100), name: objectLabel(big.name) });
     return text;
@@ -103,42 +129,36 @@
       {#if w > 0 && h > 0}
         <svg width={w} height={h} viewBox="0 0 {w} {h}" role="group" aria-label={t('dashboard.waterfall.desc')}>
           <defs>
-            {#each [['total', 'var(--series-1)'], ['up', 'var(--bad)'], ['down', 'var(--series-4)']] as [k, c]}
+            {#each [['total', line, 0.22, 0.5], ['up', line, 0.7, 1], ['down', 'var(--rack-n)', 0.35, 0.65]] as [k, c, from, to]}
               <linearGradient id="{uid}-{k}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" style="stop-color: {c}; stop-opacity: 0.95" />
-                <stop offset="1" style="stop-color: {c}; stop-opacity: 0.45" />
+                <stop offset="0" style="stop-color: {c}; stop-opacity: {from}" />
+                <stop offset="1" style="stop-color: {c}; stop-opacity: {to}" />
               </linearGradient>
             {/each}
           </defs>
-          {#each ticks as v}
-            <line class="grid" x1={X0} x2={w - 4} y1={y(v)} y2={y(v)} />
-            <text class="name" x={X0 - 6} y={y(v) + 4} font-size={FONT} font-family={mono} text-anchor="end">{figure(v, unit)}</text>
+          {#each ticks as tk}
+            <line class="grid" x1={x(tk.v)} x2={x(tk.v)} y1="0" y2={bottom} />
+            <text class="scale" x={x(tk.v)} y={bottom + 14} text-anchor={tk.anchor}>{tk.text}</text>
           {/each}
-          {#if span.cut}
-            <text class="name" x={X0 - 6} y={y(span.lo) + 4 + FONT} font-size={FONT} font-family={mono} text-anchor="end" data-testid="waterfall-cut">{cutNote}</text>
-          {/if}
+          {#if span.cut}<text class="scale" x="2" y={bottom + 14} data-testid="waterfall-cut">{cutNote}</text>{/if}
           {#each bars as b, i}
-            {@const x = X0 + i * cw + (cw - bw) / 2}
-            {@const top = y(Math.max(b.from, b.to))}
-            {@const bot = y(Math.max(span.lo, Math.min(b.from, b.to)))}
+            {@const mid = rowH * (i + 0.5)}
+            {@const left = x(Math.min(b.from, b.to))}
+            {@const right = x(Math.max(b.from, b.to))}
             {#if i > 0}
-              {@const prev = bars[i - 1]}
-              <line class="link" x1={X0 + (i - 1) * cw + (cw + bw) / 2} x2={x} y1={y(prev.to)} y2={y(prev.to)} />
+              <line class="link" x1={num(x(bars[i - 1].to))} x2={num(x(bars[i - 1].to))} y1={num(mid - rowH + barH / 2)} y2={num(mid - barH / 2)} />
             {/if}
             {#snippet bar()}
-            <g data-testid="waterfall-bar" data-kind={b.kind} data-name={b.name} role="presentation" onpointermove={(e) => hover(e, b)} onpointerleave={() => (tip = null)}>
-              <rect {x} y={num(top)} width={num(bw)} height={num(Math.max(2, bot - top))} rx="3" fill="url(#{uid}-{b.kind})" />
-              <line class="edge" x1={x} x2={x + bw} y1={num(y(b.to))} y2={num(y(b.to))} />
-              {#if b.kind === 'total' && span.cut}
-                <path class="cutmark" d="M{num(x)},{num(bot - 10)}l{num(bw / 3)},-4l{num(bw / 3)},8l{num(bw / 3)},-4" />
-              {/if}
-              {#if room || b.kind === 'total'}
-                {@const v = insideAnchor(x + bw / 2, textWidth(b.text, font), w)}
-                <text class="val" x={num(v.x)} y={num(Math.max(FONT, y(Math.max(b.from, b.to)) - 5))} font-size={FONT} font-family={mono} text-anchor={v.anchor}>{b.text}</text>
-              {/if}
-              <text class="name" x={X0 + i * cw + cw / 2} y={h - 5} font-size={FONT} font-family={mono} text-anchor="middle">{fitMiddle(b.name, cw - 4, font)}</text>
-              <rect class="hit" role="presentation" x={X0 + i * cw} y={TOP} width={cw} height={plotH + NAMES_H} />
-            </g>
+              <g data-testid="waterfall-bar" data-kind={b.kind} data-name={b.name} role="presentation" onpointermove={(e) => hover(e, b)} onpointerleave={() => (tip = null)}>
+                <rect x={num(b.kind === 'down' ? Math.min(left, right - 2) : left)} y={num(mid - barH / 2)} width={num(Math.max(2, right - left))} height={num(barH)} rx="3" fill="url(#{uid}-{b.kind})" />
+                {#if b.kind === 'total'}
+                  <line x1={num(right)} x2={num(right)} y1={num(mid - barH / 2)} y2={num(mid + barH / 2)} style="stroke: {line}" stroke-width="2" />
+                  {#if span.cut}<path class="cutmark" d="M{num(X0 + 12)},{num(mid - barH / 2 - 1)}l-4,{num(barH / 3 + 1)}l8,{num(barH / 3)}l-4,{num(barH / 3 + 1)}" />{/if}
+                {/if}
+                <text class="name" class:strong={b.kind === 'total'} x="2" y={num(mid + 4.5)}>{fitMiddle(b.name, nameW - 8, font)}</text>
+                <text class="val" class:strong={b.kind === 'total'} x={w - 2} y={num(mid + 4.5)} text-anchor="end">{b.text}</text>
+                <rect class="hit" role="presentation" x="0" y={num(mid - rowH / 2)} width={w} height={num(rowH)} />
+              </g>
             {/snippet}
             {#if cluster && b.obj && wf}
               <a href={objectPath(cluster, wf.child, b.obj)} data-testid="waterfall-link" data-name={b.obj}>{@render bar()}</a>
@@ -164,7 +184,7 @@
   .total {
     margin: 0;
     padding-bottom: var(--s1);
-    font-family: var(--mono);
+    font-family: var(--font);
     font-size: var(--t1);
     color: var(--text);
   }
@@ -177,22 +197,25 @@
   svg {
     display: block;
   }
-  .name {
+  .scale {
     fill: var(--muted);
-    font-family: var(--mono);
+    font-size: var(--t1);
   }
+  .name,
   .val {
     fill: var(--text);
-    font-family: var(--mono);
+    font-size: var(--t2);
   }
-  .grid,
+  .strong {
+    font-weight: 600;
+  }
+  .grid {
+    stroke: var(--muted);
+    stroke-opacity: 0.18;
+  }
   .link {
     stroke: var(--muted);
-    stroke-opacity: 0.3;
-  }
-  .edge {
-    stroke: var(--text);
-    stroke-opacity: 0.35;
+    stroke-opacity: 0.5;
   }
   .hit {
     fill: transparent;
@@ -205,7 +228,7 @@
     pointer-events: none;
     max-width: 260px;
     padding: var(--s1) var(--s2);
-    font-family: var(--mono);
+    font-family: var(--font);
     font-size: var(--t1);
     color: var(--text);
     background: var(--surface);

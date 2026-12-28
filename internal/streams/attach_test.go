@@ -106,3 +106,18 @@ func TestTopicAttacherSaysWhatAppOfTopicSays(t *testing.T) {
 		t.Fatal("the group seen is searched like the present ones")
 	}
 }
+
+// The lag of an abandoned repartition is not the application's, and is said apart: Lag + LagLeftOut is the lag of the
+// consumer group.
+func TestLagLeftOutIsTheLagOfTheAbandonedTopics(t *testing.T) {
+	old := "orders-KSTREAM-AGGREGATE-0000000004-repartition"
+	g := Group{Name: "orders", State: "Stable", ProtocolType: "consumer", Protocol: "stream", Members: 2, Reads: []string{"orders.events", old}}
+	in := Input{Groups: []Group{g}, LagsKnown: true,
+		Topics:    topics(3, "orders.events", old),
+		Lags:      []Lag{{Group: "orders", Topic: "orders.events", Lag: 1440}, {Group: "orders", Topic: old, Lag: 480}},
+		Abandoned: map[string]bool{old: true}}
+	a := find(t, Deduce(in), "orders")
+	if a.Lag != 1440 || a.LagLeftOut != 480 || a.LagLeftOutTopics != 1 || a.Lag+a.LagLeftOut != 1920 {
+		t.Fatalf("lag %d left out %d on %d topics", a.Lag, a.LagLeftOut, a.LagLeftOutTopics)
+	}
+}

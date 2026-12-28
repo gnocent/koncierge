@@ -67,17 +67,31 @@ func suiteStatic(topic string) GroupSpec {
 		CommitEvery: suiteCommitEvery, SessionTimeout: suiteSession}
 }
 
-// partitionsOfRanks are the partitions that the members of the given ranks are dealt (round-robin over the topics, as members does).
-func (c *Cluster) partitionsOfRanks(ranks []int, members int, topics []string, idle map[string]bool) []tpart {
+// rankOf is the rank of the member that partition i of a topic of n partitions is dealt to, k being its place among all the partitions
+// of the group: in turn, or ranged, as the range assignor of Kafka does (each topic is cut into runs of partitions from the first member).
+func rankOf(ranged bool, k, i, n, members int) int {
+	if !ranged {
+		return k % members
+	}
+	per, more := n/members, n%members // the first more members hold one more
+	if i < more*(per+1) {
+		return i / (per + 1)
+	}
+	return more + (i-more*(per+1))/per
+}
+
+// partitionsOfRanks are the partitions that the members of the given ranks are dealt, as members does.
+func (c *Cluster) partitionsOfRanks(ranks []int, members int, ranged bool, topics []string, idle map[string]bool) []tpart {
 	var out []tpart
 	k := 0
 	for _, name := range topics {
 		if idle[name] {
 			continue
 		}
-		for _, p := range c.byName[name].parts {
+		parts := c.byName[name].parts
+		for i, p := range parts {
 			for _, r := range ranks {
-				if k%members == r {
+				if rankOf(ranged, k, i, len(parts), members) == r {
 					out = append(out, tpart{name, p.id})
 				}
 			}
@@ -194,7 +208,7 @@ func (c *Cluster) LoseMember(name string, rank int) error {
 	if g.frozen == nil {
 		g.frozen = map[tpart]bool{}
 	}
-	for _, id := range c.partitionsOfRanks([]int{rank}, g.members, g.topics, g.idle) {
+	for _, id := range c.partitionsOfRanks([]int{rank}, g.members, g.ranged, g.topics, g.idle) {
 		g.frozen[id] = true
 	}
 	return nil

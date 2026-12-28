@@ -70,9 +70,10 @@ test('an offline broker is counted and its state differs; disk thresholds at 80 
   const l = layoutMiniature(t, 300);
   assert.equal(l.offline, 1);
   assert.deepEqual(cells(l).map((c) => c.state), ['ok', 'off', 'ok']);
-  assert.equal(brokerState({ online: true, disk: 79 }), 'ok');
-  assert.equal(brokerState({ online: true, disk: 80 }), 'hot');
-  assert.equal(brokerState({ online: true, disk: 90 }), 'full');
+  assert.equal(brokerState({ online: true, disk: 84 }), 'ok');
+  assert.equal(brokerState({ online: true, disk: 85 }), 'hot');
+  assert.equal(brokerState({ online: true, disk: 94 }), 'hot');
+  assert.equal(brokerState({ online: true, disk: 95 }), 'full');
   assert.equal(brokerState({ online: false, disk: 95 }), 'off');
 });
 
@@ -92,4 +93,10 @@ test('the drawing is as high as its content, the flow crosses the racks, the bro
   assert.ok(l.flowY > 0 && l.flowY < l.ribbon.y, 'the flow runs through the racks');
   assert.ok(cells(l)[0].size >= 18, 'numbers can be read');
   noOverlap(l);
+});
+
+test('the disk of a broker is judged from the objective of its cluster', () => {
+  assert.equal(brokerState({ online: true, disk: 82 }), 'ok');
+  assert.equal(brokerState({ online: true, disk: 82 }, 0.8), 'hot');
+  assert.equal(brokerState({ online: true, disk: 91 }, 0.8), 'hot');
 });

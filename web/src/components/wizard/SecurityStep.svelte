@@ -1,6 +1,7 @@
 <script lang="ts">
   // Step "Security": how to connect (four blocks), the files on the server, the check of each file, then of each broker by rack.
   import { api, ApiError, type SecurityCheck, type BrokerLine } from '../../lib/api';
+  import { fullDate } from '../../lib/format';
   import { t, tk, tn } from '../../lib/i18n';
   import { copyText } from '../../lib/clipboard';
   import Icon from '../Icon.svelte';
@@ -67,7 +68,7 @@
     if (/timeout|timed out|deadline/.test(low)) return 'timeout';
     return 'other';
   }
-  const date = (d?: string) => (d ? new Date(d).toLocaleDateString() : '');
+  const date = (d?: string) => (d ? fullDate(new Date(d).getTime()) : '');
   function cause(f: { state: string; cause?: string; expires?: string }): string {
     return f.state === 'expired' ? t('wizard.file.expired', { date: date(f.expires) }) : tk(`wizard.file.${f.state}`);
   }

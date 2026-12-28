@@ -90,8 +90,8 @@
 <div class="page" data-testid="wizard-page">
   <div class="rail" data-testid="wizard-rail">
     {#each steps as s, i}
-      <span class:here={s === step} class:done={i < steps.indexOf(step)} class:later={i > steps.indexOf(step)} data-testid={`wizard-step-${s}`}>
-        <Icon name={`pic-${pictures[s]}`} size={20} />{tk(`wizard.step.${s}`)}
+      <span class:here={s === step} class:done={i < steps.indexOf(step)} class:later={i > steps.indexOf(step)} title={tk(`wizard.step.${s}`)} data-testid={`wizard-step-${s}`}>
+        <Icon name={`pic-${pictures[s]}`} size={20} /><b>{tk(`wizard.step.${s}`)}</b>
       </span>
     {/each}
   </div>
@@ -169,6 +169,7 @@
   .page { max-width: 760px; margin: var(--s5) auto; padding: var(--s4) var(--s5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); }
   .rail { display: flex; gap: var(--s2); margin-bottom: var(--s5); }
   .rail span { flex: 1; display: flex; align-items: center; gap: var(--s1); font-size: var(--t2); color: var(--muted); padding-bottom: var(--s2); border-bottom: 3px solid var(--line); }
+  .rail b { font-weight: inherit; }
   .rail .later :global(svg) { opacity: 0.45; }
   .rail .done { color: var(--ok-ink); border-color: var(--ok); }
   .rail .here { color: var(--accent); border-color: var(--accent); font-weight: 600; }
@@ -185,4 +186,10 @@
   .foot { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s5); padding-top: var(--s3); border-top: 1px solid var(--line); }
   .grow { flex: 1; }
   .warn { color: var(--warn-ink); }
+  /* On a phone, only the step one is at says its name. */
+  @media (max-width: 700px) {
+    .page { margin: var(--s3) var(--s2); padding: var(--s3); }
+    .rail span:not(.here) { flex: none; }
+    .rail span:not(.here) b { display: none; }
+  }
 </style>

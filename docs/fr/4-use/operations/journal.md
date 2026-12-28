@@ -1,29 +1,27 @@
 # Journal
 
-Cette page répond à : qui a fait quoi sur ce cluster, d'où, et avec quel résultat ?
+Cette page répond à : qu'a-t-on fait sur ce cluster, et avec quel résultat ?
 
 ## Ce que l'écran montre
 
-La piste d'audit du cluster : gestes, lectures et refus, gardés 365 jours ; les changements constatés sont gardés aussi
-longtemps que les événements de chaque cluster (180 jours par défaut). Vues : **Frise** et **Tableau**, avec des comptes par
-heure ou par jour, par qui et par où. Indicateurs : Tous, Gestes, Lectures, Changements constatés, Refus, Rétention. Types
-d'action : Topics, Consumer groups et positions, ACL et quotas, Connect, Schémas, Messages, Réassignations et rejeux,
-Approbations, Plateforme.
+En haut, ce qui s'est fait sur la période : lectures, gestes, refus, par combien de comptes. Le **Dessin** place les gestes sur
+la même frise que les alertes, les événements et les opérations, rangés par **Compte** ou par **Objet**. Le **Tableau** donne
+une ligne par entrée.
 
-## Comment lire
-
-Chaque entrée nomme l'auteur et la voie : l'interface, le panneau de l'assistant, MCP (avec le nom du jeton), ou un accès de
+Chaque entrée nomme l'auteur et la voie : l'interface, le panneau de l'assistant, MCP (avec le nom du jeton) ou un accès de
 plateforme. Les changements faits hors de Koncierge qu'il a constatés sont comptés aussi. Les secrets et le contenu des
-messages ne sont jamais écrits.
+messages ne sont jamais écrits. Les gestes, lectures et refus sont gardés 365 jours ; les changements constatés autant que les
+événements du cluster (180 jours par défaut).
 
 ## Ce que tu peux faire
 
-- Filtrer par genre, auteur ou texte ; cliquer sur une colonne des comptes pour garder cette période.
-- **Mes actions** garde tes propres entrées ; **Tous mes clusters** ouvre la même liste sur tous les clusters.
-- **Restaurer** sur une ligne de geste remet les positions qu'il a changées, ou recrée un groupe supprimé, après un aperçu.
-- Exporter la liste.
+- Chercher un compte ou un objet ; garder tes entrées avec **Mes gestes**.
+- **Restaurer** un geste : remettre les positions qu'il a changées, ou recréer un consumer group supprimé, après un aperçu.
+- Au pied de la colonne : photo, annotation, export.
 
-La piste de tout le serveur est l'écran [audit](../audit.md).
+## Raccourcis
+
+**Audit de tous les clusters** ouvre la [piste de tout le serveur](../audit.md).
 
 ## Voir aussi
 

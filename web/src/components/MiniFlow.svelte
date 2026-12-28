@@ -1,4 +1,6 @@
 <script lang="ts" module>
+  import type { Weight } from '../lib/weight';
+
   /** A node of a small flow: its column, its name, its rate, its state, its screen. */
   export interface MiniNode {
     id: string;
@@ -6,6 +8,8 @@
     label: string;
     /** A second line, short. */
     facts?: string;
+    /** Said under it in its card: its bytes per second. */
+    also?: string;
     rate: number;
     state?: string;
     href?: string;
@@ -17,16 +21,23 @@
     rate: number;
     /** A rate says its gesture: produced into the topic, or read from it. */
     gesture: 'produced' | 'read';
+    /** What is said of it instead, when it is not measured or is a floor. */
+    words?: string;
+    /** Its bytes per second, estimates. */
+    bytes?: Weight;
     state?: string;
   }
+
 </script>
 
 <script lang="ts">
   // A small flow in columns of one's choosing, beside a list: the ribbons are
   // the rates, the colour says only what is wrong, as on the flow of the
   // cluster; a node opens its screen. What has no rate keeps a thickness.
+  import { BUBBLE, onEscape } from '../lib/keys';
   import { sankey, sankeyLinkHorizontal } from 'd3-sankey';
   import { producedWords, readWords } from '../lib/flow';
+  import { weighed } from '../lib/volume';
   import FlowNodeTip, { type TipRow } from './FlowNodeTip.svelte';
 
   let {
@@ -135,12 +146,19 @@
     if (!n) return null;
     const x = placed.margin + n.x + NODE_W + 6;
     const onLeft = x + 240 > width;
-    const rows: TipRow[] = n.node.facts ? [{ value: n.node.facts }] : [];
+    const rows: TipRow[] = [n.node.facts, n.node.also].filter((v): v is string => !!v).map((value) => ({ value }));
     return { id: n.node.id, name: n.node.label, rows, x: onLeft ? placed.margin + n.x - 6 : x, y: Math.max(0, n.y - 8), side: onLeft ? ('left' as const) : ('right' as const) };
   });
+
+  $effect(() =>
+    onEscape(BUBBLE, () => {
+      if (!card) return false;
+      closed = hover;
+      return true;
+    }),
+  );
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && hover) closed = hover; }} />
 
 <div class="miniflow" bind:clientWidth={width} data-testid={testid}>
   {#if placed}
@@ -158,7 +176,7 @@
       <svg style:left={`${placed.margin}px`} width={placed.inner} height={placed.height} aria-hidden="true">
         {#each placed.links as l (l.key)}
           <path class="link {l.link.state || 'none'}" d={l.d} style:stroke-width={`${l.width}px`} data-testid={`${testid}-link`} data-source={l.link.source} data-target={l.link.target}
-            ><title>{l.link.gesture === 'produced' ? producedWords(l.link.rate) : readWords(l.link.rate)}</title></path
+            ><title>{weighed(l.link.words ?? (l.link.gesture === 'produced' ? producedWords(l.link.rate) : readWords(l.link.rate)), l.link.bytes)}</title></path
           >
         {/each}
       </svg>

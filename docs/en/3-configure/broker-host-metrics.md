@@ -27,7 +27,7 @@ clusters:
 
 ## The 28 metrics
 
-Same names whatever the agent: byte and message rates, failed and total requests, ISR changes, leader elections, idle share of request and network threads, queue size, under-replicated and offline partitions, active controller, p99 and mean latencies, JVM CPU and heap, file descriptors. The list with units is in the [thresholds catalogue](thresholds-catalogue.md). Some are optional: they need the rules file of Koncierge for the jmx_exporter and are named "absent" otherwise. For a machine: CPU, memory, each file system, disk and network interface (Docker, tmpfs, loop and virtual ones are left out).
+Same names whatever the agent: byte and message rates, failed and total requests, ISR changes, leader elections, idle share of request and network threads, queue size, under-replicated and offline partitions, active controller, p99 and mean latencies, JVM CPU (the share of the processors the broker may use: those of its container, quota or cpuset, else those of the whole machine) and heap, file descriptors. The list with units is in the [thresholds catalogue](thresholds-catalogue.md). Some are optional: they need the rules file of Koncierge for the jmx_exporter and are named "absent" otherwise. For a machine: CPU, memory, each file system, disk and network interface (Docker, tmpfs, loop and virtual ones are left out).
 
 ## Where it shows
 
@@ -37,7 +37,7 @@ The page of a broker has an *Internal metrics* section: agent state, then curves
 
 - `agent_silent`, `host_agent_silent` (warning).
 - `request_threads_saturated`: threads idle under 20 % over 5 minutes (warning, severe under 10 %).
-- `host_disk_full`: a file system over 85 % (warning, severe over 95 %).
+- `host_disk_full`: a file system over 85 % (warning, severe over 95 %). The file system of a log directory whose broker says its size is left to the problem of the broker (`disk_full`, `disk_saturation`): a disk counts once. It stays a problem of the machine if the broker does not say its size, and for every other file system (`/`, `/var`).
 
 They go through the [alerts](alerts-and-thresholds.md). You can also write [thresholds](thresholds-catalogue.md) on any of these metrics.
 

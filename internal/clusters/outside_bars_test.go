@@ -48,8 +48,51 @@ func TestOutsideBarsJoinTheChangesNoJobExplains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []OutsideBar{{From: at(20 * time.Minute), To: at(24 * time.Minute), Count: 2}, {From: at(30 * time.Minute), To: at(30 * time.Minute), Count: 1}}
+	want := []OutsideBar{{From: at(20 * time.Minute), To: at(24 * time.Minute), Count: 2, Partitions: 2}, {From: at(30 * time.Minute), To: at(30 * time.Minute), Count: 1, Partitions: 1}}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("bars %+v, want %+v", got, want)
+	}
+}
+
+// A partition that changed several times in a bar counts once.
+func TestOutsideCountsPartitionsOnce(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, t.TempDir(), clock.NewManual(time.UnixMilli(2_000_000_000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rep := func(eid int64, p string, ts int64) store.Event {
+		return store.Event{ID: eid, TsLo: ts - 1000, TsHi: ts, Type: store.EvReplicasChanged, Subject: "orders/" + p, Week: "2026-W48"}
+	}
+	hist := &fakeHistory{events: []store.Event{rep(4, "2", 400_000), rep(3, "1", 300_000), rep(2, "2", 200_000), rep(1, "1", 100_000)}}
+	got, err := outsideBarsOf(ctx, []ChangeSource{{ID: "atelier", History: hist}}, st, func(string) time.Duration { return 30 * time.Second }, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Count != 4 || got[0].Partitions != 2 {
+		t.Fatalf("bars %+v, want one of 4 changes on 2 partitions", got)
+	}
+}
+
+// A partition moved in two bars is two in the bars and one in the partitions of the period.
+func TestOutsidePartitionsOfThePeriodCountOnce(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, t.TempDir(), clock.NewManual(time.UnixMilli(2_000_000_000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rep := func(eid int64, p string, ts int64) store.Event {
+		return store.Event{ID: eid, TsLo: ts - 1000, TsHi: ts, Type: store.EvReplicasChanged, Subject: "orders/" + p, Week: "2026-W48"}
+	}
+	// Partition 1 moves in a bar, then again an hour later in another one.
+	hist := &fakeHistory{events: []store.Event{rep(3, "1", 4_000_000), rep(2, "2", 100_000), rep(1, "1", 100_000)}}
+	bars, parts, _, err := outsideBarsRead(ctx, []ChangeSource{{ID: "atelier", History: hist}}, st, func(string) time.Duration { return 30 * time.Second }, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bars) != 2 || bars[0].Partitions+bars[1].Partitions != 3 || parts != 2 {
+		t.Fatalf("bars %+v, partitions %d: want 3 in the bars, 2 in the period", bars, parts)
 	}
 }

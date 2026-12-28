@@ -28,7 +28,6 @@ test('a super administrator previews the bundle, unchecks an item, and downloads
   const config = page.getByTestId('diagnostic-content-configuration.yaml');
   await expect(config).toContainText('‹défini›');
   await expect(config).not.toContainText('e2e-inline-key');
-  await expect(config).toContainText('data_dir');
   // An item that is unchecked leaves the bundle.
   await page.getByTestId('diagnostic-check-erreurs.json').uncheck();
   await expect(page.getByTestId('diagnostic-total')).toContainText('7 éléments');
@@ -40,6 +39,8 @@ test('a super administrator previews the bundle, unchecks an item, and downloads
   const names = zipEntry(path).trim().split('\n');
   expect(names).toEqual(['LISEZ-MOI.txt', 'version.json', 'configuration.yaml', 'collecte.json', 'base.json', 'clusters.json', 'droits.json']);
   const yaml = zipEntry(path, 'configuration.yaml');
+  // The preview shows the head of a long file: the rest of the configuration is read in the file.
+  expect(yaml).toContain('data_dir');
   expect(yaml).not.toContain('e2e-inline-key');
   expect(yaml).not.toContain(process.env.KONCIERGE_BOOTSTRAP_PASSWORD ?? 'koncierge-e2e-bootstrap');
   expect(zipEntry(path, 'LISEZ-MOI.txt')).toContain('erreurs.json');

@@ -89,8 +89,8 @@ func (h *handlers) dashboardDraft(w http.ResponseWriter, r *http.Request) {
 		out.Count, _, _ = h.countOf(ctx, raw)
 	}
 	nb, err := h.prepareBlock(ctx, scope, b)
-	if err != nil && dashboard.CodeOf(err).Code == dashboard.CodeMeasure && b.Measure != "" && bareForm(out.Verdicts, b.Form) {
-		// The form draws no measure: the preview and the place are those of the block without it, as it will be kept.
+	if err != nil && b.Measure != "" && bareForm(out.Verdicts, b.Form) {
+		// The form draws no measure over this window: the preview and the place are those of the block without it, as it will be kept.
 		b.Measure = ""
 		raw.Measure = ""
 		nb, err = h.prepareBlock(ctx, scope, b)

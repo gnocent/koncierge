@@ -43,10 +43,20 @@
           {t('move.summary.within')}
         {/if}
       </p>
+      <ul class="criteria">
+        {#each summary.criteria as c (c.name)}
+          {@const out = c.spread > c.tolerance}
+          <li data-out={out}>
+            <span aria-hidden="true">{out ? '✗' : '✓'}</span>
+            <span>{t(`placement.criterion.${c.name}`)}{#if c.before !== undefined}<small class="muted">{t('move.summary.before', { spread: pct(c.before) })}</small>{/if}</span>
+            <b title={t('move.summary.tolerated', { tol: pct(c.tolerance) })}>{pct(c.spread)}</b>
+          </li>
+        {/each}
+      </ul>
     {/if}
     {#if offerNext}
       <div class="acts">
-        <button class="go" onclick={onnext} data-testid="move-next-plan">{t('move.followUp')}</button>
+        <button class="act" onclick={onnext} data-testid="move-next-plan">{t('move.followUp')}</button>
         <span class="muted small">{t('move.followUpHint', { scope })}</span>
       </div>
     {/if}
@@ -74,23 +84,35 @@
   .cob p {
     margin: var(--s1) 0;
   }
+  .criteria {
+    list-style: none;
+    margin: var(--s2) 0;
+    padding: 0;
+    display: grid;
+    gap: var(--s1);
+  }
+  .criteria li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--s2);
+    align-items: center;
+    color: var(--ok-ink);
+  }
+  .criteria li[data-out='true'] {
+    color: var(--bad-ink);
+  }
+  .criteria li > :nth-child(n + 2) {
+    color: var(--ink, inherit);
+  }
+  .criteria small {
+    display: block;
+  }
   .acts {
     display: flex;
     gap: var(--s2);
     flex-wrap: wrap;
     align-items: center;
     margin-top: var(--s1);
-  }
-  .go {
-    padding: var(--s1) var(--s4);
-    border-radius: var(--r1);
-    border: 1px solid var(--pick-border);
-    background: var(--go-bg);
-    color: #fff;
-    font-weight: 600;
-    text-shadow: 0 1px 1px rgb(0 0 0 / 25%);
-    white-space: nowrap;
-    cursor: pointer;
   }
   .small {
     font-size: var(--t1);

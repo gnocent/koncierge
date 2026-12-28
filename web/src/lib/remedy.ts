@@ -3,6 +3,7 @@
 import type { Issue, RemedyEntry, RemedyPrepared } from './api';
 import { bytes, duration, num } from './format';
 import { t, tk, type Key } from './i18n';
+import { brokerPath, topicPath } from './objectPath';
 import { enc, href } from './router.svelte';
 import { connectTarget, itemPath } from './issues';
 import type { Picto } from './pictos';
@@ -128,8 +129,8 @@ export function linkHref(base: string, link: string, issue: RemedyIssue): string
     return href(base + SCREENS[screen], params);
   }
   if (screen === 'cluster' || !first) return base;
-  if (screen === 'broker') return issue.subject && issue.kind !== 'log_dir_offline' ? `${base}/b/${enc(issue.subject)}` : itemPath(issue as Issue, base, first).path;
-  if (screen === 'topic' && issue.kind === 'producer_silent') return href(`${base}/t/${enc(first)}`, { tab: 'activity', view: 'curves' });
+  if (screen === 'broker') return issue.subject && issue.kind !== 'log_dir_offline' ? brokerPath(base, issue.subject) : itemPath(issue as Issue, base, first).path;
+  if (screen === 'topic' && issue.kind === 'producer_silent') return href(topicPath(base, first), { tab: 'activity', view: 'curves' });
   const p = itemPath(issue as Issue, base, first);
   return href(p.path, p.query);
 }

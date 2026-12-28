@@ -39,7 +39,7 @@ test(`objective, thresholds (${who}): the curve of a disk and the preview say th
   }
   await objective(page, { agents: 80, atelier: 70 });
   // The curve of a broker draws the warning line at the objective; the severe one stays at 95 %.
-  await page.goto('/c/agents/b/1?tab=health&win=1h');
+  await page.goto('/c/agents/b/1?tab=health&view=curves&win=1h');
   const disk = page.getByTestId('curve-broker_disk_ratio');
   await expect(disk.getByTestId('curve-limit-warn')).toHaveText('80 %', { timeout: 90_000 });
   await expect(disk.getByTestId('curve-limit-warn')).toHaveAttribute('data-at', '0.8');
@@ -97,8 +97,10 @@ test('objective: a super administrator sets it per cluster after seeing the brok
     await expect
       .poll(async () => ((await (await page.request.get('/api/v1/clusters')).json()).items as { id: string; disk_percents?: unknown[] }[]).find((c) => c.id === 'agents')?.disk_percents?.length ?? 0, { timeout: 90_000 })
       .toBeGreaterThan(0);
-    await page.goto('/settings?section=alerts');
+    await page.goto('/settings?section=alerts&edit=1');
     await expect(page.getByTestId('settings-form')).toBeVisible();
+    await page.getByTestId('settings-target-add').click();
+    await page.getByTestId('settings-target-add:agents').click();
     const row = page.getByTestId('settings-target:agents');
     await row.getByTestId('settings-toggle:disk_target.clusters:90').click();
     const above = page.getByTestId('settings-target-above:agents');
@@ -196,13 +198,14 @@ test.describe.serial('by broker', () => {
     const zone = page.getByTestId('move-brokers');
     await expect(zone).toBeVisible();
     // The copy of the partition is on its way: one broker receives, one gives, and the leader has bytes to send.
-    await expect(zone.getByTestId('move-broker-in')).toHaveCount(1, { timeout: 60_000 });
-    await expect(zone.getByTestId('move-broker-out')).toHaveCount(1);
-    await expect(zone.getByTestId('move-broker-receive').filter({ hasText: /\d/ })).toHaveCount(1);
-    await expect(zone.getByTestId('move-broker-send').filter({ hasText: /\d/ })).not.toHaveCount(0);
-    await expect(zone.getByTestId('move-brokers-summary')).toContainText('1 en réception');
+    const rows = zone.getByTestId('move-broker-row');
+    const cell = (col: string, text: RegExp) => rows.locator(`td[data-col="${col}"]`).filter({ hasText: text });
     // The places read out of 5 until it is changed.
-    await expect(zone.getByTestId('move-broker-in').locator('b')).toHaveCount(5);
+    await expect(cell('receiving', /^1 sur 5$/)).toHaveCount(1, { timeout: 60_000 });
+    await expect(cell('giving', /^1 sur 5$/)).toHaveCount(1);
+    await expect(cell('receiving', /^0 sur 5$/)).toHaveCount((await rows.count()) - 1);
+    await expect(cell('receive', /^(?!0 o$).*\d/)).toHaveCount(1);
+    await expect(cell('send', /^(?!0 o$).*\d/)).not.toHaveCount(0);
 
     // 2 at once: the next lots only; the job goes on, the places read out of 2.
     await expect(page.getByTestId('move-conc-5')).toHaveAttribute('aria-pressed', 'true');
@@ -210,7 +213,7 @@ test.describe.serial('by broker', () => {
     await expect(page.getByTestId('move-conc-2')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('move-conc-apply').click();
     await expect.poll(async () => (await running(page))?.per_broker).toBe(2);
-    await expect(zone.getByTestId('move-broker-in').locator('b')).toHaveCount(2, { timeout: 20_000 });
+    await expect(cell('receiving', /^1 sur 2$/)).toHaveCount(1, { timeout: 20_000 });
     await expect(page.getByTestId('move-job')).toHaveAttribute('data-state', 'running');
 
     // A number that is not one of the five is refused.
@@ -222,8 +225,11 @@ test.describe.serial('by broker', () => {
     await view(page, 'audit-view-table');
     const entry = page.locator('[data-testid="journal-entry"][data-action="move.concurrency"]').first();
     await expect(entry).toContainText('Déplacements simultanés changés');
-    await expect(entry).toContainText('5 → 2');
-    await expect(entry).toContainText(`Réassignation n° ${id}`);
+    // The table has no room for them: the values and the job are on the right, once the line is chosen.
+    await entry.click();
+    const column = page.getByTestId('object-detail');
+    await expect(column).toContainText('5 → 2');
+    await expect(column.getByTestId('audit-picked-job')).toContainText(`Réassignation n° ${id}`);
   });
 
   test('by broker: a reader (alice) sees the zone and the figure, without the blocks', async ({ browser }) => {
@@ -431,19 +437,25 @@ test('journal: the changes of a job fold into one line that links to it, those o
   const outside = folds.nth(1);
   await expect(outside).toContainText('Réassignation hors de Koncierge');
   await expect(outside).toContainText('14 changements de réplicas');
-  await expect(outside).toContainText('Kafka ne dit pas qui');
-  // Nothing says "author unknown" for a change of replicas; a single one reads on its own line, with its job.
+  // The line of the series says who on the right, once chosen.
+  const column = page.getByTestId('object-detail');
+  await outside.click();
+  await expect(column).toContainText('Kafka ne dit pas qui');
+  // Nothing says "author unknown" for a change of replicas; a single one reads on its own line, with its job on the right.
   await expect(page.getByTestId('audit-change-unknown')).toHaveCount(0);
-  const single = page.locator('[data-testid="audit-change"][data-job="49"]');
-  await expect(single.getByTestId('audit-change-job')).toHaveText('Réassignation n° 49 ↗');
+  const changes = (topic: string) => page.locator(`[data-testid="journal-entry"][data-action="change.replicas_changed"][data-target^="${topic}/"]`);
+  await expect(changes('orders.events')).toHaveCount(1);
+  await changes('orders.events').click();
+  await expect(column.getByTestId('audit-change-job')).toHaveText('Réassignation n° 49 ↗');
+  await expect(column.getByTestId('audit-picked-job')).toHaveAttribute('href', /\/c\/atelier\/moves\?job=49/);
   // Unfolding shows the changes under the line, and folding hides them.
-  await expect(page.locator('[data-testid="audit-change"][data-job="48"]')).toHaveCount(0);
+  await expect(changes('payments.ledger.entries')).toHaveCount(0);
   await job.getByTestId('audit-fold-toggle').click();
-  await expect(page.locator('[data-testid="audit-change"][data-job="48"]')).toHaveCount(34);
+  await expect(changes('payments.ledger.entries')).toHaveCount(34);
   await job.getByTestId('audit-fold-toggle').click();
-  await expect(page.locator('[data-testid="audit-change"][data-job="48"]')).toHaveCount(0);
+  await expect(changes('payments.ledger.entries')).toHaveCount(0);
   await outside.getByTestId('audit-fold-toggle').click();
-  await expect(page.getByTestId('audit-change-outside')).toHaveCount(14);
+  await expect(changes('orders.events').filter({ hasText: 'hors de Koncierge' })).toHaveCount(14);
 });
 
 test.describe.serial('journal, a real job', () => {
@@ -463,24 +475,34 @@ test.describe.serial('journal, a real job', () => {
     await act(page, { kind: 'placement.move', topic: 'clickstream', partition: 1, from: [replicas[0]], brokers: all.filter((id) => !replicas.includes(id)), rate: 50 * 1024 * 1024 });
     const id = (await running(page))!.id;
     await expect.poll(async () => (await jobs(page)).find((j) => j.id === id)?.state, { timeout: 150_000, intervals: [3000] }).toBe('done');
+    // The changes of replicas fold with the limits that the job set and took off, under a line with its link; a change left alone by
+    // the filters is a line of its own.
+    const ofJob = page.getByTestId('audit-fold').filter({ has: page.locator(`a[href*="/moves?job=${id}"]`) });
+    const alone = page.locator('[data-testid="journal-entry"][data-action="change.replicas_changed"][data-target="clickstream/1"]');
+    const line = ofJob.filter({ hasText: /changements? de réplicas/ }).or(alone).first();
     await expect(async () => {
       await page.goto('/c/atelier/journal?show=changes&period=all');
       await view(page, 'audit-view-table');
-      await expect(page.locator(`[data-testid="audit-change"][data-action="change.replicas_changed"][data-job="${id}"], [data-testid="audit-fold"][data-key="job:${id}"]`).first()).toBeVisible({ timeout: 3000 });
+      await expect(line).toBeVisible({ timeout: 3000 });
     }).toPass({ timeout: 120_000 });
     // Said once, whichever way the page shows it (a line or a series of two), with the link to the job.
-    await expect(page.locator(`a[href*="/moves?job=${id}"]`).first()).toBeVisible();
+    await line.click({ position: { x: 5, y: 5 } });
+    await expect(page.locator(`a[href*="/moves?job=${id}"]`).first()).toHaveText(`Réassignation n° ${id} ↗`);
     await expect(page.getByText('auteur inconnu').filter({ hasText: /réplicas/ })).toHaveCount(0);
+    // The page is opened again: nothing is chosen on the right for what follows.
+    await page.goto('/c/atelier/journal?show=changes&period=all');
+    await view(page, 'audit-view-table');
     // The family of the reassignments is a block of the filter « Type d’action »: chosen, the changes of replicas stay; another kind
     // chosen in its place (« Réassignations et rejeux » no longer lit), none is left on the page, folded or not.
     await openFilters(page);
     await page.getByTestId('audit-kind-moves').click();
-    await expect(page.locator(`a[href*="/moves?job=${id}"]`).first()).toBeVisible();
+    await expect(line).toBeVisible();
     await page.getByTestId('audit-kind-moves').click();
     await page.getByTestId('audit-kind-topics').click();
     await expect(page.getByTestId('audit-kind-moves')).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('[data-action="change.replicas_changed"]')).toHaveCount(0);
-    await expect(page.getByTestId('audit-fold')).toHaveCount(0);
-    await expect(page.locator(`a[href*="/moves?job=${id}"]`)).toHaveCount(0);
+    // Its limits are settings of the topic: they stay among those, and only they.
+    await expect(page.getByTestId('audit-fold').filter({ hasText: /de réplicas/ })).toHaveCount(0);
+    for (const fold of await ofJob.all()) await expect(fold).toContainText(/changements? de limite/);
   });
 });

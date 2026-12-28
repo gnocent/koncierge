@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
 import { topicAct } from './donnees-helpers';
-import { tableView, jobView } from './physique-helpers';
+import { tableView, jobView, problems } from './physique-helpers';
 import { view } from './frame-helpers';
 
 // v32, lot F1c: the reassignments to the end. One block per part; the answers that the simulator cannot give are set by the page.
@@ -41,6 +41,13 @@ async function serve(page: Page, shown: ReturnType<typeof job>, failures: { erro
   return asked;
 }
 
+/** What others left is chosen in a panel, opened from the column of the screen. */
+async function firstChoose(page: Page) {
+  // Another button when a job runs on the cluster, which the server of the specs may hold at any time.
+  await secondChoose(page);
+  await expect(page.getByTestId('moves-outside')).toBeVisible();
+}
+
 test('refus: a job that ended with failures says them by reason, the original text folded, a click filters the list', async ({ page }) => {
   const long = 'kafka:INVALID_REPLICA_ASSIGNMENT: The manual partition assignment includes broker 12, but no such broker is registered.';
   const items = [item(0, long), item(1, long), item(2, 'replicas_differ'), item(3, 'topic_gone'), item(4)];
@@ -54,7 +61,7 @@ test('refus: a job that ended with failures says them by reason, the original te
     ],
     items,
   );
-  await page.goto('/c/atelier/moves');
+  await page.goto('/c/atelier/moves?job=7&view=table');
   await jobView(page, 'items');
   const groups = page.getByTestId('move-failure');
   await expect(page.getByTestId('move-failures')).toContainText('4 partitions en échec');
@@ -145,7 +152,7 @@ test('refus groupés: a refused plan lists every reason with its count and names
 
   const groups = page.getByTestId('plan-refusal');
   await expect(groups).toHaveCount(2);
-  await expect(groups.first()).toContainText('Les copies d’une partition restent aussi réparties entre racks et hôtes');
+  await expect(groups.first()).toContainText('Les copies d’une partition restent aussi réparties entre racks et machines');
   await expect(groups.first()).toContainText('41');
   await expect(groups.first().getByTestId('plan-refusal-names')).toHaveText('payments.ledger/12, payments.ledger/13, payments.ledger/14 et 38 autres');
   await expect(groups.nth(1)).toContainText('Il y a moins de brokers que de copies à placer');
@@ -250,6 +257,7 @@ const outside = (extra: Record<string, unknown> = {}) => ({
 test('hors de Koncierge: moves and throttles with their dates, boxes ticked, the star said, the job that left a throttle linked', async ({ page }) => {
   await page.route(`**${url}/moves/outside*`, (r) => r.fulfill({ json: outside() }));
   await page.goto('/c/atelier/moves');
+  await firstChoose(page);
   const panel = page.getByTestId('moves-outside');
   await expect(panel).toContainText('Hors de Koncierge');
   await expect(page.getByTestId('outside-summary')).toContainText('3 partitions bougent');
@@ -267,10 +275,14 @@ test('hors de Koncierge: moves and throttles with their dates, boxes ticked, the
 test('hors de Koncierge: nothing outside shows no panel, an old reading is said', async ({ page }) => {
   await page.route(`**${url}/moves/outside*`, (r) => r.fulfill({ json: outside({ move_partitions: 0, move_topics: 0, moves: [], throttle_topics: 0, topics: [], brokers: [] }) }));
   await page.goto('/c/atelier/moves');
+  await expect(page.getByTestId('moves-empty').or(page.getByTestId('moves-indicators')).first()).toBeVisible();
   await expect(page.getByTestId('moves-outside')).toHaveCount(0);
+  await expect(page.getByTestId('moves-outside-choose')).toHaveCount(0);
   await page.unroute(`**${url}/moves/outside*`);
   await page.route(`**${url}/moves/outside*`, (r) => r.fulfill({ json: outside({ moves_at: Date.now() - 20 * 60_000 }) }));
   await page.goto('/c/atelier/moves');
+  await expect(page.getByTestId('moves-outside-stale').first()).toContainText('dernière lecture à');
+  await firstChoose(page);
   await expect(page.getByTestId('outside-silent')).toContainText('Plus de lecture du cluster depuis');
 });
 
@@ -280,7 +292,7 @@ test('annuler: the reassignment of the fleet is previewed on the cluster, the bu
     if (r.method() === 'POST' && r.url().includes('/clusters/flotte/')) writes.push(r.url());
   });
   await page.goto('/c/flotte/moves');
-  await expect(page.getByTestId('moves-outside')).toBeVisible();
+  await firstChoose(page);
   await page.getByTestId('outside-cancel').click();
   const form = page.getByTestId('outside-cancel-form');
   await expect(form).toContainText('Annuler des réassignations hors de Koncierge');
@@ -302,6 +314,7 @@ for (const [name, result, status, text] of [
   test(`annuler: the result "${name}" is said in words`, async ({ page }) => {
     await page.route('**/api/v1/clusters/flotte/actions/execute', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result }) }));
     await page.goto('/c/flotte/moves');
+    await firstChoose(page);
     await page.getByTestId('outside-cancel').click();
     await expect(page.getByTestId('plan-cancel-sum')).toBeVisible();
     await page.getByTestId('action-typed').fill('flotte');
@@ -318,6 +331,7 @@ test('annuler: the refusals are worded for the gesture', async ({ page }) => {
   const route = (result: unknown) => page.route('**/api/v1/clusters/flotte/actions/execute', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result }) }));
   await route({ status: 'partial', cancelled: 1, skipped: 0, refused: [{ code: 'INVALID_REPLICA_ASSIGNMENT', n: 1, objects: ['orders/0'] }], unknown: 0, not_sent: 0 });
   await page.goto('/c/flotte/moves');
+  await firstChoose(page);
   await page.getByTestId('outside-cancel').click();
   await expect(page.getByTestId('plan-cancel-sum')).toBeVisible();
   await page.getByTestId('action-typed').fill('flotte');
@@ -325,6 +339,11 @@ test('annuler: the refusals are worded for the gesture', async ({ page }) => {
   await expect(page.getByTestId('outside-cancel-refused')).toContainText('annulation');
   await expect(page.getByTestId('outside-cancel-refused')).not.toContainText('réplicas demandées');
 });
+
+// What others left is told by the drawing and the column: the gestures are in the panel that the button opens, whichever of the three it is
+// (nothing of Koncierge runs: moves, or throttles kept; a job runs: the line beside it).
+const secondChoose = (page: Page, timeout?: number) =>
+  page.getByTestId('moves-outside-choose').or(page.getByTestId('moves-throttle-choose')).or(page.getByTestId('moves-beside-see')).first().click({ timeout });
 
 // A launch that Kafka was not asked for is said in French at the panel and in the journal, with nothing made up: the reassignments are
 // cancelled behind the form (the same body, by the API), so that the launch finds nothing left to cancel. It runs on `annule`, a cluster of its
@@ -337,6 +356,7 @@ test('annuler: a launch with nothing left to cancel is refused, said in words at
     return r.continue();
   });
   await page.goto('/c/annule/moves');
+  await secondChoose(page);
   await page.getByTestId('outside-cancel').click();
   await expect(page.getByTestId('plan-cancel-sum')).toBeVisible();
   expect(body?.kind).toBe('placement.cancel');
@@ -359,6 +379,7 @@ test('annuler: a launch with nothing left to cancel is refused, said in words at
 test('retirer: a refusal of the rights speaks of AlterConfigs, not of Alter', async ({ page }) => {
   await page.route('**/api/v1/clusters/flotte/actions/execute', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: { status: 'partial', removed: 0, skipped: 0, refused: [{ code: 'CLUSTER_AUTHORIZATION_FAILED', n: 1, objects: ['broker 1'] }], unknown: 0, not_sent: 0 } }) }));
   await page.goto('/c/flotte/moves');
+  await secondChoose(page);
   await page.getByTestId('outside-unthrottle').click();
   await expect(page.getByTestId('plan-unthrottle')).toBeVisible();
   await page.getByTestId('action-confirm').click();
@@ -372,6 +393,7 @@ test('retirer: the throttles of the fleet are previewed on the cluster, nothing 
     if (r.method() === 'POST' && r.url().includes('/clusters/flotte/')) writes.push(r.url());
   });
   await page.goto('/c/flotte/moves');
+  await secondChoose(page);
   await expect(page.getByTestId('outside-throttles')).toBeVisible();
   await page.getByTestId('outside-unthrottle').click();
   const form = page.getByTestId('outside-unthrottle-form');
@@ -388,6 +410,7 @@ test('retirer: a list of throttled replicas of the preset topics30 is previewed,
     if (r.method() === 'POST' && r.url().includes('/clusters/topics30/')) writes.push(r.url());
   });
   await page.goto('/c/topics30/moves');
+  await secondChoose(page, 15_000).catch(() => {});
   const open = page.getByTestId('outside-unthrottle');
   if (!(await open.isVisible({ timeout: 15_000 }).catch(() => false))) test.skip(true, 'no throttle outside on topics30');
   await open.click();
@@ -399,6 +422,7 @@ test('retirer: a throttle set by the API on the atelier is removed by the gestur
   await act(page, { kind: 'topic.config', topic: 'orders', config: { 'leader.replication.throttled.replicas': '*' } });
   await expect(async () => {
     await page.goto('/c/atelier/moves');
+    await secondChoose(page, 4_000);
     await expect(page.getByTestId('outside-topic').filter({ hasText: 'orders' }).first()).toBeVisible({ timeout: 4_000 });
   }).toPass({ timeout: 90_000 });
   // Only the topic stays ticked.
@@ -431,7 +455,7 @@ test('relancer: a job that ended with failures offers the retry, its plan asks t
     plans.push(r.request().postDataJSON());
     r.fulfill({ json: plan });
   });
-  await page.goto('/c/atelier/moves');
+  await page.goto('/c/atelier/moves?job=7');
   await page.getByTestId('move-retry').click();
   await expect(page.getByTestId('placement-help')).toContainText('seulement les partitions');
   await page.getByTestId('action-preview-button').click();
@@ -447,7 +471,7 @@ test('relancer: a job that ended with failures offers the retry, its plan asks t
 test('relancer: no button on a job without failure, on a running job, nor on an election of leaders', async ({ page }) => {
   for (const shown of [job('done', '', { done: 3 }), job('running', '', { moving: 1, failed: 1 }), { ...job('done', '', { done: 1, failed: 1 }), kind: 'placement.leaders' }]) {
     await serve(page, shown, [], []);
-    await page.goto('/c/atelier/moves');
+    await page.goto('/c/atelier/moves?job=7');
     await expect(page.getByTestId('move-job')).toBeVisible();
     await expect(page.getByTestId('move-retry')).toHaveCount(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -462,6 +486,7 @@ test('raccourcis: the two lines of the home carry a link to the reassignments', 
     await r.fulfill({ response: res, json: body });
   });
   await page.goto('/c/atelier');
+  await problems(page);
   const links = page.getByTestId('issue-op-link');
   await expect(links).toHaveCount(2);
   await expect(links.first()).toHaveAttribute('href', /\/c\/atelier\/moves/);
@@ -496,6 +521,7 @@ test('annuler: only the topics shown and ticked are sent, not the 300 of the ful
     r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'stop' }) });
   });
   await page.goto('/c/atelier/moves');
+  await secondChoose(page);
   const rows = page.getByTestId('outside-move');
   await expect(rows).toHaveCount(20);
   for (let i = 1; i < 20; i++) await rows.nth(i).locator('input').uncheck();
@@ -524,7 +550,7 @@ test('hors de Koncierge: a failed reading is said, not read as nothing outside; 
 test('élections: the list counts the elections done, the line of the job says « 1 échouée » in the singular', async ({ page }) => {
   const shown = { ...job('done', '', { failed: 1 }), kind: 'placement.leaders', elections: { done: 2, failed: 1 } };
   await serve(page, shown, [], []);
-  await page.goto('/c/atelier/moves');
+  await page.goto('/c/atelier/moves?by=past');
   await tableView(page, 'moves');
   const row = page.getByTestId('move-row-7');
   await expect(row).toContainText('2 sur 3');

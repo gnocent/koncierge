@@ -8,15 +8,12 @@ type streamBackView struct {
 	HiMs int64 `json:"hi_ms"`
 }
 
-// streamCardExtraOf is what the last pass adds to a card: the lag of the application over the last hour at the grain collected
-// (the sum of its sub-topologies at the dates where all of them are known; null under two points) and the range of the return of an instance
-// (null when no estimate is known). Both come from the pass, never from the request.
-func streamCardExtraOf(rep *streamsReport, app *streams.Application) ([]int64, *streamBackView) {
+// streamCardBackOf is the range of the return of an instance that the last pass gives a card (null when no estimate is known).
+func streamCardBackOf(rep *streamsReport, app *streams.Application) *streamBackView {
 	r := rep.Apps[app.Name]
 	if r == nil {
-		return nil, nil
+		return nil
 	}
-	hour := r.LagHour
 	var back *streamBackView
 	for _, e := range r.Estimates {
 		if !e.Known {
@@ -28,40 +25,7 @@ func streamCardExtraOf(rep *streamsReport, app *streams.Application) ([]int64, *
 		}
 		back.LoMs, back.HiMs = min(back.LoMs, e.MinMs), max(back.HiMs, e.MaxMs)
 	}
-	if len(hour) < 2 {
-		hour = nil
-	}
-	return hour, back
-}
-
-// streamsCardStores is the most stores a card carries.
-const streamsCardStores = 12
-
-// streamCardStore is the size of a store as the card draws its barrel: Bytes is null when a size is missing.
-type streamCardStore struct {
-	Bytes *int64 `json:"bytes"`
-}
-
-// streamCardStoresOf gives the sizes of the stores the pass already knows (null when the pass has not said), in the
-// order of the stores of the application, at most streamsCardStores. It reads the report, never the cluster.
-func streamCardStoresOf(rep *streamsReport, app *streams.Application) []streamCardStore {
-	r := rep.Apps[app.Name]
-	if r == nil || r.State == nil {
-		return nil
-	}
-	out := []streamCardStore{}
-	for _, s := range r.State.Stores {
-		if len(out) == streamsCardStores {
-			break
-		}
-		var b *int64
-		if s.Complete {
-			v := s.Bytes
-			b = &v
-		}
-		out = append(out, streamCardStore{Bytes: b})
-	}
-	return out
+	return back
 }
 
 // streamsCopiesOf gives the smallest and the largest replication factor of the changelogs of the stores of an
@@ -78,6 +42,98 @@ func streamsCopiesOf(app *streams.Application, facts streamsFacts) (lo, hi int) 
 		hi = max(hi, n)
 	}
 	return lo, hi
+}
+
+// streamsStoreCopiesOf gives the replication factor of the changelog of each store, one not known left out.
+func streamsStoreCopiesOf(app *streams.Application, facts streamsFacts) map[string]int {
+	out := map[string]int{}
+	for _, s := range app.Stores {
+		if n := facts.Topics[s.Changelog].Replicas; n > 0 {
+			out[s.Changelog] = n
+		}
+	}
+	return out
+}
+
+// streamStepStore is a store of a step: Bytes and Copies are null when not known.
+type streamStepStore struct {
+	Name   string `json:"name"`
+	Bytes  *int64 `json:"bytes"`
+	Copies *int   `json:"copies"`
+	Approx bool   `json:"approx"`
+}
+
+// streamStep is a sub-topology as the list draws it.
+type streamStep struct {
+	Index      int    `json:"index"`
+	Partitions int    `json:"partitions"`
+	Reads      string `json:"reads"`
+	Lag        int64  `json:"lag"`
+	LagKnown   bool   `json:"lag_known"`
+	// BehindMs is the largest age of the topics the step reads: 0 when up to date, nil when nothing
+	// dates it, neither a known reading up to date nor a message waiting.
+	BehindMs *int64            `json:"behind_ms"`
+	Stores   []streamStepStore `json:"stores"`
+}
+
+// streamCardStepsOf gives the steps of an application: the first reads the sources, and its lag is their sum, unknown
+// when one of them is; each other reads its repartition. rep is nil at a date and before the first pass: no size then.
+func streamCardStepsOf(rep *streamsReport, app *streams.Application) []streamStep {
+	var r *streamsAppReport
+	if rep != nil {
+		r = rep.Apps[app.Name]
+	}
+	stores := map[string]streamStepStore{}
+	for _, s := range app.Stores {
+		v := streamStepStore{Name: s.Name, Approx: s.Approx}
+		if r != nil {
+			if n, ok := r.StoreCopies[s.Changelog]; ok {
+				v.Copies = &n
+			}
+			if r.State != nil {
+				for _, st := range r.State.Stores {
+					if st.Changelog == s.Changelog && st.Complete {
+						v.Bytes = &st.Bytes
+					}
+				}
+			}
+		}
+		stores[s.Name] = v
+	}
+	out := make([]streamStep, len(app.Subtopologies))
+	for i, sub := range app.Subtopologies {
+		step := streamStep{Index: sub.Index, Partitions: sub.Partitions, Reads: sub.Reads, Stores: []streamStepStore{}}
+		topics, known := 0, true
+		add := func(lag int64, lagKnown bool, behind *int64) {
+			topics++
+			step.Lag += lag
+			known = known && lagKnown
+			if behind != nil && (step.BehindMs == nil || *behind > *step.BehindMs) {
+				step.BehindMs = behind
+			}
+		}
+		if sub.Reads != "" {
+			for _, rp := range app.Repartitions {
+				if rp.Topic == sub.Reads {
+					add(rp.Lag, rp.LagKnown, rp.BehindMs)
+				}
+			}
+		} else if i == 0 {
+			for _, s := range app.Sources {
+				add(s.Lag, s.LagKnown, s.BehindMs)
+			}
+		}
+		if step.LagKnown = known && topics > 0; !step.LagKnown {
+			step.Lag = 0 // an age found on another topic stays: the step is at least that late
+		} else if step.Lag == 0 {
+			step.BehindMs = new(int64)
+		}
+		for _, name := range sub.Stores {
+			step.Stores = append(step.Stores, stores[name])
+		}
+		out[i] = step
+	}
+	return out
 }
 
 // streamCardRisingOf says whether the lag of the application rises, as the pass judged it for each sub-topology

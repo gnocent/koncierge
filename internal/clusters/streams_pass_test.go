@@ -65,3 +65,25 @@ func TestStreamsComputeWithoutTheGroupsSeenMakesNoReport(t *testing.T) {
 		t.Fatalf("a report made without the groups seen: %+v", rep)
 	}
 }
+
+// A pass published in the middle of a request does not mix two reports in its answer.
+func TestStreamsARequestReadsOneReport(t *testing.T) {
+	r := newRig(t)
+	var n int64
+	r.c.streamsMemo.compute = func(*Cluster, context.Context, time.Time) *streamsReport {
+		n++
+		return &streamsReport{At: n, Abandoned: map[string]bool{"old": n == 1}, Seen: []string{"g"}}
+	}
+	r.c.streamsPass(r.ctx)
+	v := &view{Live: true}
+	if !r.c.streamsAbandonedOn(v)["old"] {
+		t.Fatal("first report")
+	}
+	r.c.streamsPass(r.ctx)
+	if at := r.c.streamsPassAt(v); at != 1 || !r.c.streamsAbandonedOn(v)["old"] {
+		t.Fatalf("the report of the request changed: %d", at)
+	}
+	if r.c.streamsPassAt(&view{Live: true}) != 2 {
+		t.Fatal("the next request reads the new one")
+	}
+}

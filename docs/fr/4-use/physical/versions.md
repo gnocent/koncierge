@@ -1,30 +1,28 @@
 # Versions
 
-Quelle version fait tourner chaque broker, et ce que le cluster a activé.
+Où en est la montée de version, et qui peut être arrêté maintenant.
 
-## Ce qu'elles montrent
+## Ce que l'écran montre
 
-Une bande compte les brokers sur la version principale, ceux encore sur une plus ancienne, depuis quand les versions sont
-mélangées, et le prochain à monter. Puis trois vues, en bascule :
+Le verdict et les chiffres en haut, puis deux formes :
 
-- **Carte des brokers** : le cluster dessiné rack par rack, chaque broker avec sa version.
-- **Histoire par machine** : les versions dans le temps, machine par machine, pour qu'une mise à niveau se lise comme une suite.
-- **Tableau** : un broker par ligne.
+- **Dessin** : les brokers par machine et par rack, chacun avec sa version, la version finalisée du cluster et les versions
+  possibles ensuite. Pendant une montée, il la montre dans le temps, propose le broker suivant et les autres copies de ses
+  partitions, et dit ce que finaliser ouvrirait.
+- **Tableau** : un broker par ligne, et les niveaux finalisés des fonctions.
 
-Un bloc **Version et features** liste les features finalisées du cluster en **Niveaux** (ou en tableau). Sur un cluster Kafka
-4.x, la page nomme aussi l'ELR des partitions dégradées (quel broker est attendu pour qu'elles reprennent sans perte), un
-broker isolé par le contrôleur, et un contrôleur dédié tombé, avec ce que cela fait au quorum.
+Deux versions parmi les brokers : normal pendant une montée, à regarder quand cela dure.
 
-Deux versions différentes parmi les brokers lèvent un problème de « versions mélangées » : normal pendant une mise à niveau,
-à regarder quand cela dure.
+## Ce que tu peux faire
 
-## Ce que vous pouvez faire
-
-Exporter les versions des brokers. Rien ici n'écrit dans Kafka.
+- Déclarer une montée, depuis la barre d'actions.
+- Cliquer sur un broker : sa version, depuis quand, ses arrêts, ses partitions et ses leaders.
+- Copier la commande de finalisation, à lancer toi-même sur un broker.
+- Exporter. L'écran n'écrit rien dans Kafka.
 
 ## Raccourcis
 
-Un broker ouvre sa page ; une machine ouvre son zoom.
+Le broker choisi mène à sa page, à ses redémarrages, à ses réglages et au retrait de ses leaders.
 
 ## Voir aussi
 

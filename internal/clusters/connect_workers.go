@@ -181,6 +181,18 @@ func connectGroupOf(groups []source.Group, ids []string) (g *workerGroup, ambigu
 	return out, false
 }
 
+// workersOf are the workers of a Connect cluster: those that its connectors and tasks name, and the members of their
+// group that run nothing.
+func workersOf(groups []source.Group, list []connect.Connector) (loads []workerLoad, g *workerGroup, ambiguous bool) {
+	loads = workersLoad(list)
+	ids := make([]string, len(loads))
+	for i, w := range loads {
+		ids[i] = w.ID
+	}
+	g, ambiguous = connectGroupOf(groups, ids)
+	return withMembers(loads, g), g, ambiguous
+}
+
 // withMembers adds to the workers the members of the group that run nothing (no connector, no task): they are workers too.
 func withMembers(loads []workerLoad, g *workerGroup) []workerLoad {
 	if g == nil {
@@ -292,13 +304,8 @@ func (h *handlers) connectHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, cc := range c.connects {
 		rd := cc.snapshot()
-		it := connectHealthCluster{Name: cc.cfg.Name, Reachable: rd.tried && rd.err == nil, State: readingState(rd), At: rd.okAt, Workers: workersLoad(rd.list), Unassigned: unassignedTasks(rd.list)}
-		ids := make([]string, len(it.Workers))
-		for i, wl := range it.Workers {
-			ids[i] = wl.ID
-		}
-		it.Group, it.GroupAmbiguous = connectGroupOf(groups, ids)
-		it.Workers = withMembers(it.Workers, it.Group)
+		it := connectHealthCluster{Name: cc.cfg.Name, Reachable: rd.tried && rd.err == nil, State: readingState(rd), At: rd.okAt, Unassigned: unassignedTasks(rd.list)}
+		it.Workers, it.Group, it.GroupAmbiguous = workersOf(groups, rd.list)
 		c.fillWorkers(r.Context(), &it, rd)
 		it.Levels, it.LevelsRead = h.logLevels(r.Context(), c, &it, operator)
 		if plan != nil {

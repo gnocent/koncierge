@@ -1,6 +1,13 @@
 package clusters
 
-import "testing"
+import (
+	"encoding/json"
+	"strconv"
+	"testing"
+	"time"
+
+	"koncierge/internal/dashboard"
+)
 
 const wfH = int64(3600)
 
@@ -94,6 +101,53 @@ func TestWaterfallSeriesReadsTheTwoHours(t *testing.T) {
 		w := waterfallOf("p", "u", 0, to, by)
 		if w.Start == nil || len(w.Steps) != 1 || w.Steps[0].Name != "a" {
 			t.Errorf("%d d: %+v", days, w)
+		}
+	}
+}
+
+// A topic deleted in the window is a child that starts with its share and ends at 0: a negative step at its name.
+func TestWaterfallGoneChildIsAStep(t *testing.T) {
+	child := dashboard.Measure{Name: "topic_size"}
+	keys, labels := withGone(child, []string{"a"}, []string{"a"}, []string{"a", "old"})
+	if len(keys) != 2 || labels[1] != "old" || keys[1] != "old" {
+		t.Fatalf("keys %v labels %v", keys, labels)
+	}
+	w := waterfallOf("c", "bytes", 0, 3*wfH, map[string][]CurvePoint{"a": wfSeries(wfv(10), wfv(10)), "old": wfSeries(wfv(500), nil)})
+	if len(w.Steps) != 2 || w.Steps[0].Name != "old" || w.Steps[0].Delta != -500 {
+		t.Errorf("steps %+v", w.Steps)
+	}
+}
+
+// A broker that stopped leaves a topic with a copy on it, and the disks, with the last size they had: the size of the
+// cluster does not lose them as a step.
+func TestWaterfallSizeKeepsWhatAStoppedBrokerHolds(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	r.clk.Advance(30 * time.Hour)
+	now := r.clk.Now()
+	from, last := now.Add(-26*time.Hour), now.Add(-3*time.Hour)
+	topics := r.c.coll.Latest().Topology.TopicNames()
+	ts, _ := dashboard.MeasureByName("topic_size")
+	bd, _ := dashboard.MeasureByName("broker_disk")
+	r.seedSeries(ts.Kind, seriesKey(ts, topics[0]), from, last, func(time.Time) float64 { return 100 })
+	for _, b := range r.c.coll.Latest().Topology.Brokers {
+		r.seedSeries(bd.Kind, seriesKey(bd, strconv.Itoa(int(b.ID))), from, last, func(time.Time) float64 { return 50 })
+	}
+	raw := r.rawDataNull("wf", map[string]any{"form": "waterfall", "clusters": []string{"demo"}, "object": "cluster",
+		"selection": map[string]any{"mode": "all"}, "measure": "cluster_size", "window": "24h"})
+	var a struct {
+		Waterfall *waterfallData `json:"waterfall"`
+	}
+	if err := json.Unmarshal([]byte(raw), &a); err != nil || a.Waterfall == nil || a.Waterfall.Start == nil {
+		t.Fatalf("answer %s: %v", raw, err)
+	}
+	w := a.Waterfall
+	if *w.Start != *w.End || w.Rest != 0 {
+		t.Errorf("disks %v to %v, rest %v", *w.Start, *w.End, w.Rest)
+	}
+	for _, s := range w.Steps {
+		if s.Name == topics[0] && s.Delta != 0 {
+			t.Errorf("topic %s: step %v", s.Name, s.Delta)
 		}
 	}
 }

@@ -50,7 +50,7 @@ test('the rewinds and the position past the end are told in the journal, the res
   await expect(outside).toHaveCount(1);
   await expect(outside.getByTestId('events-sentence')).toHaveText('Positions reculées hors de Koncierge : 6 partitions de commandes.validees.v3, 1 200 000 messages à relire');
   await expect(outside.getByTestId('events-sentence')).toHaveClass(/flag/);
-  await expect(outside.locator('.severity')).toHaveText('à surveiller');
+  await expect(outside.locator('.level')).toHaveText('à surveiller');
   await expect(outside.getByTestId('events-audit')).toHaveCount(0);
 
   // By Koncierge: who, and the way to its entry of the journal of the actions; not an anomaly.
@@ -58,7 +58,7 @@ test('the rewinds and the position past the end are told in the journal, the res
   await expect(mine).toHaveCount(1);
   await expect(mine.getByTestId('events-sentence')).toHaveText(/^Positions reculées par Koncierge \(audit de admin\) : 6 partitions de commandes\.validees\.v3, [\d\s]+ messages à relire$/);
   await expect(mine.getByTestId('events-sentence')).not.toHaveClass(/flag/);
-  await expect(mine.locator('.severity')).toHaveText('pour info');
+  await expect(mine.locator('.level')).toHaveText('pour information');
 
   // Past the end: where it was committed, the end, the negative lag.
   const beyond = line('offset_beyond_end', 'audit-archivage');
@@ -76,28 +76,30 @@ test('the rewinds and the position past the end are told in the journal, the res
   const row = page.locator(`[data-testid="journal-entry"][data-id="${entry}"]`);
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('data-action', 'action.offsets.reset');
-  await expect(row).toHaveClass(/wanted/);
+  await expect(row).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('journal-entry-missing')).toHaveCount(0);
 });
 
-test('a position past the end shows its negative lag, in amber, instead of 0', async ({ page }) => {
+test('a position past the end is said, with how far it is, instead of 0', async ({ page }) => {
   test.setTimeout(150_000);
   await expect.poll(async () => (await journal(page, 'offset_beyond_end')).length, { timeout: 100_000, intervals: [1000] }).toBe(1);
-  await page.goto('/c/rewind/g/audit-archivage?view=messages');
-  const lag = page.getByTestId('group-beyond');
-  await expect(lag).toHaveCount(1);
-  await expect(lag).toHaveText(/^−\d[\d\s]*$/);
+  await page.goto('/c/rewind/g/audit-archivage?view=topics');
+  // The head of the Lag tab says it first; the column tells the partition, chosen by itself.
+  const top = page.getByTestId('group-lag-top');
+  await expect(top).toContainText('1 partition sur 1 après la fin du log');
+  await expect(top).toContainText('rien n’y sera lu avant');
+  const column = page.getByTestId('side-detail');
+  await expect(column.locator('dt', { hasText: 'Trop loin de' })).toHaveCount(1);
+  const gap = column.getByTestId('group-part-sheet-lag');
+  await expect(gap).toHaveClass(/bad/);
   // About a million: the commit is a million past the end, which grows by 2 messages a second.
-  const n = Number((await lag.innerText()).replace(/[^\d]/g, ''));
+  const n = Number((await gap.innerText()).replace(/[^\d]/g, ''));
   expect(n).toBeGreaterThan(990_000);
   expect(n).toBeLessThanOrEqual(1_000_000);
-  // The tooltip of the app, reachable by keyboard (it was a title).
-  await expect(lag).toHaveAttribute('tabindex', '0');
-  await expect(lag).toHaveAttribute('aria-description', 'commitée au-delà de la fin du journal');
-  await lag.focus();
-  await expect(page.locator('#tip-bubble')).toContainText('commitée au-delà de la fin du journal');
   // The group that reads again from where it was put back has an ordinary, positive lag.
-  await page.goto('/c/rewind/g/commandes-notifications?view=messages');
-  await expect(page.getByTestId('group-partition').first()).toBeVisible();
-  await expect(page.getByTestId('group-beyond')).toHaveCount(0);
+  await page.goto('/c/rewind/g/commandes-notifications?view=topics');
+  await expect(column.getByTestId('group-part-sheet-lag')).toBeVisible();
+  await expect(column.locator('dt', { hasText: 'Non lus' })).toHaveCount(1);
+  await expect(column.locator('dt', { hasText: 'Trop loin de' })).toHaveCount(0);
+  await expect(top).not.toContainText('après la fin du log');
 });

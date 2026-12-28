@@ -2,12 +2,26 @@ import { middle } from './moves';
 
 let ctx: CanvasRenderingContext2D | null | undefined;
 
+/** The drawings ask « 13px sans-serif » for the text of the page: it is written with the family of the page, which is wider. */
+let family = '';
+/** Read at each measure: what is drawn from one is drawn again once the fonts of the page have come (`fonts.svelte.ts`). */
+let fonts: () => unknown = () => undefined;
+export function measuredWith(read: () => unknown) {
+  fonts = read;
+}
+function own(font: string): string {
+  fonts();
+  if (!font.endsWith('px sans-serif')) return font;
+  family ||= getComputedStyle(document.documentElement).getPropertyValue('--font').trim();
+  return family ? font.replace(/sans-serif$/, family) : font;
+}
+
 /** A title cut in the middle to the width it really has (measured with its own font), both ends kept; whole when it fits. */
 export function fitMiddle(text: string, avail: number, font: string): string {
   if (!text || avail <= 0) return text;
   ctx ??= typeof document === 'undefined' ? null : (document.createElement('canvas').getContext('2d') ?? null);
   if (!ctx) return text;
-  ctx.font = font;
+  ctx.font = own(font);
   const wide = (s: string) => ctx!.measureText(s).width;
   if (wide(text) <= avail) return text;
   let lo = 2;
@@ -30,7 +44,7 @@ export function fitLines(text: string, avail: number, font: string, lines: numbe
   if (!text || avail <= 0) return text;
   ctx ??= typeof document === 'undefined' ? null : (document.createElement('canvas').getContext('2d') ?? null);
   if (!ctx) return text;
-  ctx.font = font;
+  ctx.font = own(font);
   const wide = (s: string) => ctx!.measureText(s).width;
   const room = avail - 1;
   const words = text.split(/\s+/);
@@ -58,7 +72,7 @@ export function fitEnd(text: string, avail: number, font: string): string {
   if (!text || avail <= 0) return text;
   ctx ??= typeof document === 'undefined' ? null : (document.createElement('canvas').getContext('2d') ?? null);
   if (!ctx) return text;
-  ctx.font = font;
+  ctx.font = own(font);
   const wide = (s: string) => ctx!.measureText(s).width;
   if (wide(text) <= avail) return text;
   let lo = 1;
@@ -79,6 +93,15 @@ export function fitEnd(text: string, avail: number, font: string): string {
 export function textWidth(text: string, font: string): number {
   ctx ??= typeof document === 'undefined' ? null : (document.createElement('canvas').getContext('2d') ?? null);
   if (!ctx) return text.length * 7.5;
-  ctx.font = font;
+  ctx.font = own(font);
   return ctx.measureText(text).width;
+}
+
+/** The least width in which a text holds on two lines, cut at one of its spaces (its width when it has none). */
+export function twoLines(text: string, font: string): number {
+  let least = textWidth(text, font);
+  for (let i = text.indexOf(' '); i > 0; i = text.indexOf(' ', i + 1)) {
+    least = Math.min(least, Math.max(textWidth(text.slice(0, i), font), textWidth(text.slice(i + 1), font)));
+  }
+  return least;
 }

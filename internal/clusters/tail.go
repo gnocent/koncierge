@@ -195,6 +195,7 @@ func (h *handlers) tail(w http.ResponseWriter, r *http.Request) {
 					return ctx.Err() == nil
 				}
 				m := message(rec, key, value, nil)
+				m.drawCells(value)
 				if raw {
 					m.Raw = rawOf(rec)
 				}
@@ -242,6 +243,7 @@ func (h *handlers) tail(w http.ResponseWriter, r *http.Request) {
 			if m == nil { // no filter: only what is shown is decoded
 				key, value, _, _ := c.passes(ctx, topic, item.rec, want, mv)
 				out := message(item.rec, key, value, nil)
+				out.drawCells(value)
 				if raw {
 					out.Raw = rawOf(item.rec)
 				}

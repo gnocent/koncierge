@@ -1,35 +1,50 @@
 <script lang="ts">
-  // What happened on a cluster, newest first, as the captures saw it: one line
-  // per capture and type, since a lost machine writes tens of thousands of events
-  // at one date. A line opens on its objects. The period is the window of the
-  // band, ending at the date; the filters live in the address.
+  import type { Way } from '../lib/ways';
+  // What happened on a cluster: the frieze of lanes, or the table of what the captures saw, newest first, one line per capture and
+  // type, since a lost machine writes tens of thousands of events at one date. A line opens on its objects. The period is the window
+  // of the band, ending at the date; the filters live in the address.
+  import { aboutAny, onParam, type On } from '../lib/alertsOn';
+  import { eventCriteres } from '../lib/criteres';
+  import { silentSources } from '../lib/collection';
   import { untrack, type Snippet } from 'svelte';
   import Screen from '../components/frame/Screen.svelte';
   import ActionBar from '../components/frame/ActionBar.svelte';
-  import CurveIcon from '../components/CurveIcon.svelte';
   import EventNote from '../components/EventNote.svelte';
   import ExportButton from '../components/ExportButton.svelte';
-  import EventsFrieze from '../components/exploitation/EventsFrieze.svelte';
-  import EventSheet from '../components/exploitation/EventSheet.svelte';
-  import ViewSwitch from '../components/frame/ViewSwitch.svelte';
+    import EventSheet from '../components/exploitation/EventSheet.svelte';
+  import ChoiceLine from '../components/frame/ChoiceLine.svelte';
+  import Empty from '../components/frame/Empty.svelte';
   import FilterLine from '../components/frame/FilterLine.svelte';
-  import Indicators, { type Indicateur } from '../components/frame/Indicators.svelte';
+  import Indicators from '../components/frame/Indicators.svelte';
   import JustBefore from '../components/JustBefore.svelte';
   import ObjectActs from '../components/ObjectActs.svelte';
+  import PhotoButton from '../components/compose/PhotoButton.svelte';
+  import { screenPhoto } from '../lib/photoObjects';
   import { windowMs } from '../components/TimeBand.svelte';
   import { api, type EventGroup, type EventQuery, type StoredEvent } from '../lib/api';
-  import { listAnnotations, type Annotation } from '../lib/api/chronicle';
+  import { listAnnotations, readLanes, type Annotation, type LanesRead } from '../lib/api/chronicle';
+  import { about } from '../lib/groupSay';
+  import Board from './events/Board.svelte';
+  import Detail from './events/Detail.svelte';
+  import Around from '../components/frame/Around.svelte';
+  import { targetName, targetOf, targetOfGesture, type Target } from '../lib/around';
+  import { again } from '../lib/again.svelte';
+  import { eventsUndo, eventsZoom, heldFilters } from '../lib/zoomOn';
+  import Table from './events/Table.svelte';
+  import { causeObject, causeLine, findLine, levelOf, lineKey, linesOf } from './events/rows';
+  import { choose, groupQuery, readAddress, translate, type Sev } from './events/address';
+  import { alertName, lanesData } from './events/data';
+  import { detailOf } from './events/detail';
+  import { objectPath } from '../lib/marksLinks';
+  import { doubtOf, topline, pillOf } from './events/top';
   import { draftOfAddress } from '../lib/annotations';
   import { clusters } from '../lib/clusters.svelte';
   import { local } from '../lib/localDate';
   import type { ChronicleKind } from '../lib/api';
-  import { groupKey } from '../lib/eventsFrieze';
-  import { eventFigures } from '../lib/eventsFigures';
-  import { eventDate, eventKinds, eventLabel, eventLink, eventSentence, eventSubject, eventText, exactReads, exactRecorded, exactTime, gapSpan, isExact, isrFlap, sentenceKinds, type Sentence } from '../lib/events';
+  import { objectOfEvent, eventDate, eventKinds, eventLink, eventSentence, eventText, exactReads, isExact, sentenceKinds, type Sentence } from '../lib/events';
   import { listJob, type Format } from '../lib/export';
-  import { channelsText } from '../lib/notified';
-  import { dateTime, num, timeOfDay } from '../lib/format';
-  import { t, type Key } from '../lib/i18n';
+  import { num } from '../lib/format';
+  import { t, tk, tn, type Key } from '../lib/i18n';
   import { Poll } from '../lib/poll.svelte';
   import type { Etat } from '../lib/frame.svelte';
   import { health as konciergeHealth } from '../lib/health.svelte';
@@ -68,8 +83,6 @@
   let end = $state(0);
   let busy = $state(false);
   let failure = $state('');
-  let opened = $state<string | null>(null);
-  let objects = $state.raw<StoredEvent[]>([]);
 
   // The ACLs of the cluster are not followed (no right to read them, a broker too old): said above the lines, as on the
   // security screen, since the journal has no acl_added nor acl_removed then. Asked once for a cluster; no right to
@@ -94,49 +107,28 @@
   const operates = $derived(clusters.operates(cluster));
   const hasConnect = $derived(!!clusters.byId(cluster)?.connect);
   const hasRegistry = $derived(!!clusters.byId(cluster)?.schema_registry);
-  // The column of the rules that notified is there only when a line shown has notified: a cluster without rules reads as before.
-  const hasNotified = $derived((lines ?? []).some((g) => g.notified?.length));
-  const cols = $derived(hasNotified ? 6 : 5);
-  const kind = $derived(router.query.get('kind') ?? '');
-  const level = $derived(router.query.get('level') ?? '');
+    // An older address says the same in today's words.
+  const former = translate(router.query);
+  if (former) router.set(former);
+  const address = $derived(readAddress(router.query));
+  const kind = $derived(address.kinds.join(','));
+  const sevKey = $derived(address.sev.join(','));
   const search = $derived(router.query.get('q') ?? '');
-  // The views of the events: the frieze (`as` absent) and the list (`as=list`), the table the lines are read in.
-  const asList = $derived(router.query.get('as') === 'list');
-  const views = $derived([
-    { id: 'frieze', titre: t('events.view.frieze'), picto: 'events' as const, testid: 'events-view-frieze' },
-    { id: 'list', titre: t('events.view.list'), picto: 'configuration' as const, testid: 'events-view-list' },
-  ]);
-  // The object filter is a choice of the page, not of the address: the kind of object a line is about, told by its type.
-  type ObjectClass = 'broker' | 'topic' | 'group' | 'local';
-  const OBJECT_CLASSES: ObjectClass[] = ['broker', 'topic', 'group', 'local'];
-  const classOf = (type: string): ObjectClass =>
-    eventKinds.brokers.includes(type) ? 'broker' : eventKinds.topics.includes(type) || eventKinds.partitions.includes(type) ? 'topic' : eventKinds.groups.includes(type) ? 'group' : 'local';
-  let objs = $state<ObjectClass[]>([]);
-  const shown = $derived(objs.length ? (lines ?? []).filter((g) => objs.includes(classOf(g.type))) : (lines ?? []));
-  // The line « Filtrer »: level and kind are one choice each (the address keeps `level` and `kind`), the objects can be several.
-  const groupes = $derived([
-    { id: 'level', titre: t('events.filter.level'), options: ['warn', 'severe'].map((v) => ({ id: v, titre: t(`events.level.${v}` as Key) })) },
-    { id: 'kind', titre: t('events.filter.kind'), options: Object.keys(eventKinds).filter((k) => (k !== 'connect' || hasConnect) && (k !== 'schema' || hasRegistry)).map((v) => ({ id: v, titre: t(`events.kind.${v}` as Key) })) },
-    { id: 'obj', titre: t('events.filter.object'), options: OBJECT_CLASSES.map((v) => ({ id: v, titre: t(`events.obj.${v}` as Key) })) },
-  ]);
-  const actifs = $derived([...(level ? [`level:${level}`] : []), ...(kind ? [`kind:${kind}`] : []), ...objs.map((o) => `obj:${o}`)]);
-  // The identifier of each option: the fixed prefix of its group and `{v}` for the option (the check of the identifiers reads these).
-  const TESTIDS = [
-    { g: 'level', testid: 'events-level-{v}' },
-    { g: 'kind', testid: 'events-kind-{v}' },
-    { g: 'obj', testid: 'events-obj-{v}' },
+  // The views of the events: the drawing (`as` absent) and the table (`as=table`), where the lines are read.
+  const asList = $derived(address.view === 'table');
+  const views = [
+    { forme: 'drawing' as const, id: 'drawing', testid: 'events-view-frieze' },
+    { forme: 'table' as const, id: 'table', testid: 'events-view-list' },
   ];
-  const FILTER_TESTIDS = $derived<Record<string, string>>(Object.fromEntries(groupes.flatMap((gr) => gr.options.map((o) => [`${gr.id}:${o.id}`, (TESTIDS.find((x) => x.g === gr.id)?.testid ?? '').replace('{v}', o.id)]))));
-  // A group of one choice keeps the option that was just added; the others are as they were.
-  function pick(next: string[]) {
-    const added = next.filter((a) => !actifs.includes(a));
-    const one = (g: string) => {
-      const mine = next.filter((a) => a.startsWith(`${g}:`));
-      return (added.find((a) => a.startsWith(`${g}:`)) ?? mine[0])?.slice(g.length + 1) ?? '';
-    };
-    objs = next.filter((a) => a.startsWith('obj:')).map((a) => a.slice(4) as ObjectClass);
-    router.set({ level: one('level'), kind: one('kind') });
-  }
+  // The line « Filtrer »: the kinds, several at once. The levels are the pills at the foot of the card.
+  const groupes = $derived([
+    { id: 'kind', titre: t('events.filter.kind'), options: Object.keys(eventKinds).filter((k) => (k !== 'connect' || hasConnect) && (k !== 'schema' || hasRegistry)).map((v) => ({ id: v, titre: t(`events.kind.${v}` as Key) })) },
+  ]);
+  const actifs = $derived(address.kinds.map((k) => `kind:${k}`));
+  const KIND = { testid: 'events-kind-{v}' };
+  const FILTER_TESTIDS = $derived<Record<string, string>>(Object.fromEntries(groupes[0].options.map((o) => [`kind:${o.id}`, KIND.testid.replace('{v}', o.id)])));
+  const pick = (next: string[]) => router.set({ kind: next.map((a) => a.slice('kind:'.length)).join(',') || null });
+  const toggleSev = (s: Sev) => router.set({ sev: (address.sev.includes(s) ? address.sev.filter((x) => x !== s) : [...address.sev, s]).join(',') });
   // One object, exactly (the broker 3, not the subjects that contain a 3): the link of the comparison of the inside of a broker.
   const subject = $derived(router.query.get('subject') ?? '');
   // « Just before » (the link of a mark, an alert, a point of a curve): the object is the subject asked for (`of` says what it is), else the cluster.
@@ -148,43 +140,149 @@
   let noteHost = $state<HTMLElement>();
   // The annotations of the period are lines of their own above the events: what people wrote, not what the cluster did.
   let notes = $state.raw<Annotation[]>([]);
-  const query = $derived<EventQuery>({
-    subject: subject || undefined,
-    types: eventKinds[kind]?.join(','),
-    severities: level === 'warn' ? 'warn,severe' : level || undefined,
-    q: search || undefined,
-  });
+  const query = $derived<EventQuery>(groupQuery(address, (k) => eventKinds[k] ?? [], subject, search));
 
-  // The band: the figures of the groups read, after the filters, each indicator leading to what it counts.
-  const fig = $derived(eventFigures(shown, start, end));
-  const seriesOf = (cells: number[]) => ({ cells, from: start / 1000, step: (end - start) / 1000 / (cells.length || 1) });
-  const band = $derived<Indicateur[]>([
-    { id: 'events', valeur: num(fig.events), libelle: t('events.fig.events'), bulle: t('events.fig.events.tip'), serie: seriesOf(fig.series.events), href: keep(`${base}/events`), testid: 'events-figure-events' },
-    { id: 'severe', valeur: num(fig.severe), libelle: t('events.fig.severe'), niveau: fig.severe ? 'bad' : undefined, bulle: t('events.fig.severe.tip'), serie: seriesOf(fig.series.severe), href: keep(`${base}/events`, { level: 'severe' }), testid: 'events-figure-severe' },
-    { id: 'warn', valeur: num(fig.warn), libelle: t('events.fig.warn'), niveau: fig.warn ? 'warn' : undefined, bulle: t('events.fig.warn.tip'), serie: seriesOf(fig.series.warn), href: keep(`${base}/events`, { level: 'warn' }), testid: 'events-figure-warn' },
-    { id: 'objects', valeur: num(fig.objects), libelle: t('events.fig.objects'), bulle: t('events.fig.objects.tip'), href: keep(`${base}/events`), testid: 'events-figure-objects' },
-    { id: 'notified', valeur: num(fig.notified), libelle: t('events.fig.notified'), bulle: t('events.fig.notified.tip'), href: keep(`${base}/events`), testid: 'events-figure-notified' },
-    { id: 'gaps', valeur: num(fig.gaps), libelle: t('events.fig.gaps'), niveau: fig.gaps ? 'mute' : undefined, bulle: t('events.fig.gaps.tip'), href: keep(`${base}/events`), testid: 'events-figure-gaps' },
-  ]);
+  // The drawing, and the figures over both views, come from one answer.
+  let read = $state.raw<{ answer: LanesRead; now: number } | null>(null);
+  // The object asked for; without its kind (a former link), any of that name.
+  const on = $derived<On[]>(!subject ? [] : of === 'cluster' ? (['topic', 'group', 'broker', 'connector'] as const).map((kind) => ({ kind, name: subject })) : [{ kind: of, name: subject }]);
+  // The server narrows the events and the gestures to it; its alerts, and the operations of a broker, are picked here.
+  const lanes = $derived.by(() => {
+    if (!read || !subject) return read;
+    const { answer } = read;
+    return {
+      ...read,
+      answer: {
+        ...answer,
+        alerts: answer.alerts.filter((a) => aboutAny({ ...a, items: a.objects }, on)),
+        operations: of === 'broker' ? answer.operations.filter((o) => !o.brokers.length || o.brokers.includes(Number(subject))) : answer.operations,
+      },
+    };
+  });
+  const words = { t, tn, tk };
+  const data = $derived(lanes && lanesData(lanes.answer, lanes.now, at !== undefined, words));
+  const top = $derived.by(() => {
+    if (!lanes) return null;
+    const names: string[] = [];
+    const said = topline({ ...lanes.answer, alerts: lanes.answer.alerts.map((a) => ({ ...a, alert: alertName(a, tk) })) }, words, at !== undefined, names);
+    return said && { ...said, names };
+  });
+  // The figures are those of the object asked for: their links keep it.
+  const held = $derived(heldFilters(router.query, ['subject', 'of']));
+  const figures = $derived(
+    (top?.items ?? []).map((i) => ({ ...i, href: i.id === 'alerts' ? keep(`${base}/alerts`, on.length ? { on: onParam(on) } : undefined) : i.id === 'warn' ? keep(`${base}/events`, { ...held, sev: 'warn' }) : i.id === 'expected' ? keep(`${base}/events`, { ...held, sev: 'expected' }) : keep(`${base}/events`, held) })),
+  );
+  // A hole or a reading cut short: nothing is said to be calm.
+  const doubt = $derived(lanes ? doubtOf(lanes.answer, words) : undefined);
+  const filtered = $derived(!!(kind || sevKey || search || subject));
+  const clearFilters = () => router.set({ kind: null, sev: null, q: null, subject: null, of: null });
 
   // The state and what to do. A source that says nothing is a hole, not a calm (it heads the advice, with the link to the health page);
-  // the ACLs that are not followed are said here (EV-5, the identifiers of v33 kept); the shortcut of the comparison of two dates ends the advice.
-  const sourceCells = $derived(konciergeHealth.data?.clusters.find((c) => c.id === cluster)?.cells.filter((x) => (x.source === 'metadata' || x.source === 'offsets') && (x.level === 'warn' || x.level === 'bad')) ?? []);
+  // the ACLs that are not followed are said here (the identifiers of v33 kept); the shortcut of the comparison of two dates ends the advice.
+  const sourceCells = $derived(silentSources(konciergeHealth.data?.clusters.find((c) => c.id === cluster)?.cells ?? []));
   // The identifiers of the banner of v33, which the advice keeps.
   const TRACKING = { denied: { testid: 'events-tracking-denied' }, unsupported: { testid: 'events-tracking-unsupported' } };
   const etat = $derived.by<Etat | undefined>(() => {
-    if (!lines) return undefined;
-    const mute = sourceCells.length > 0;
+    if (!lanes) return undefined;
+    const open = lanes.answer.alerts.filter((a) => !a.to);
+    const severe = lanes.answer.events.severities.severe ?? 0;
+    const { mute, niveau, texte } = pillOf({ silent: sourceCells.length, past: at !== undefined, open, warned: !!aclTracking, doubt }, words);
     const conseils: NonNullable<Etat['conseils']> = [];
-    if (mute) conseils.push({ texte: t('events.advice.mute'), texteTestid: 'events-advice-mute', href: href('/koncierge/health', { cluster, source: sourceCells[0].source }), lien: t('al.advice.muteLink'), testid: 'events-advice-mute-link' });
+    // At a past date the sources of today advise nothing.
+    if (mute) conseils.push({ texte: t('events.advice.mute'), texteTestid: 'events-advice-mute', href: href('/koncierge/health', { cluster, source: sourceCells[0].source }), testid: 'events-advice-mute-link' });
     if (aclTracking) conseils.push({ texte: `${t('security.tracking.title')} ${t(`security.tracking.${aclTracking}` as Key)}`, texteTestid: TRACKING[aclTracking].testid });
-    if (fig.severe) conseils.push({ texte: t('events.advice.severe', { n: num(fig.severe) }), texteTestid: 'events-advice-severe' });
-    if (!conseils.length) conseils.push({ texte: t('events.advice.calm'), texteTestid: 'events-advice-calm' });
-    conseils.push({ texte: t('events.advice.compare'), texteTestid: 'events-advice-compare', href: keep(`${base}/compare`), lien: `${t('events.compare')} ↗`, testid: 'events-compare' });
-    const niveau = mute ? 'mute' : fig.severe ? 'bad' : fig.warn || aclTracking ? 'warn' : 'ok';
-    const texte = mute ? t('events.state.mute') : fig.severe ? t('events.state.severe', { n: num(fig.events), severe: num(fig.severe) }) : fig.warn ? t('events.state.warn', { n: num(fig.events), warn: num(fig.warn) }) : t('events.state.ok');
+    if (top?.advice) conseils.push({ texte: top.advice.texte, gras: top.names, texteTestid: severe ? 'events-advice-severe' : 'events-advice-calm', ...(top.advice.link ? { href: href('/koncierge/health', { cluster }) } : {}) });
+    conseils.push({ texte: t('events.advice.compare'), texteTestid: 'events-advice-compare', href: keep(`${base}/compare`), testid: 'events-compare' });
     return { niveau, texte, conseils };
   });
+
+  // A mark chosen outside the frame opens its moment too.
+  function pickMark(id: string | null) {
+    const mark = id && data ? Object.values(data.lanes).flatMap((l) => l.items).find((x) => x.id === id) : undefined;
+    const outside = mark && data?.focus && (mark.at < data.focus.from || mark.at > data.focus.to);
+    router.set({ ...choose(id), ...(outside ? { moment: String(mark.at) } : {}) });
+  }
+  // The line chosen (`ev=`): the column tells it, its events read once.
+  const ev = $derived(router.query.get('ev') ?? '');
+  const marked = $derived(ev && lines ? findLine(lines, ev) : undefined);
+  // What the column tells: what is chosen, else the cause of the moment. A group of events has its own sheet, below.
+  const said = $derived(lanes && !before && !ev ? detailOf(lanes.answer, address.chosen, lanes.now, words) : null);
+  // The object of what the column tells: the one a second click narrows to, and, when it has one, its box of links.
+  const about_ = $derived.by((): { kind: ChronicleKind; name: string; box?: Target } | undefined => {
+    const of_ = (kind: string, name: string | undefined, gone = false) =>
+      name && OF.includes(kind) ? { kind: kind as ChronicleKind, name, box: gone ? undefined : targetOf(kind, name) } : undefined;
+    // A line that sums up several objects is about none of them.
+    if (marked) {
+      if ((marked.objects ?? marked.count) > 1) return undefined;
+      const o = objectOfEvent(marked.type, marked.subject);
+      // The events of a connector are written under `connect/name`: the filter takes all of it.
+      return of_(o.kind, o.kind === 'connector' ? marked.subject : o.name, marked.type.endsWith('_deleted'));
+    }
+    if (!said || said === 'gone' || !lanes) return undefined;
+    const id = address.chosen?.slice(address.chosen.indexOf(':') + 1);
+    if (said.of === 'cause') {
+      const m = lanes.answer.moment;
+      if (said.broker !== undefined) return of_('broker', String(said.broker));
+      // A machine of several brokers: its box, and nothing to narrow to, the chronicle knows no machine.
+      if (m?.machine && m.brokers?.length) return { kind: 'cluster', name: '', box: { kind: 'machine', name: m.machine, ids: m.brokers } };
+      const one = causeObject(m?.episodes, lanes.answer.alerts);
+      return one && of_(one.kind, one.name);
+    }
+    if (said.of === 'alert') {
+      const x = lanes.answer.alerts.find((a) => String(a.id) === id);
+      return x && (x.objects?.length ?? 0) <= 1 ? of_(x.object.kind, x.object.name) : undefined;
+    }
+    if (said.of === 'operation') {
+      const o = lanes.answer.operations.find((y) => y.id === id);
+      return o?.brokers.length === 1 ? of_('broker', String(o.brokers[0])) : undefined;
+    }
+    if (said.of === 'gesture') {
+      const g = lanes.answer.gestures?.items.find((y) => String(y.id || y.change_id) === id);
+      const t_ = g && targetOfGesture(g.action, g.target, cluster);
+      return t_ && ('name' in t_ ? of_(t_.kind, t_.name) : 'ids' in t_ ? of_('broker', String(t_.ids[0])) : undefined);
+    }
+    return undefined;
+  });
+  const boxed = $derived(about_?.box);
+  // The box is that of the topic: what happened to one partition keeps its own way, to the history of that partition at that date.
+  const ofPartition = $derived.by((): Way[] => {
+    const p = marked && (marked.objects ?? marked.count) <= 1 ? eventLink(base, marked.type, marked.subject).extra?.partition : undefined;
+    return p === undefined ? [] : [{ href: linkTo(marked!), more: t('tpast.part.name', { p }), testid: 'event-sheet-see' }];
+  });
+  const zoomed = $derived(about_ && about_.kind !== 'cluster' ? about_ : undefined);
+  const chosenId = () => (router.query.get('ev') ? `event:${router.query.get('ev')}` : address.chosen);
+  const press = again({
+    narrow: (q) => (zoomed ? eventsZoom(q, zoomed) : null),
+    widen: eventsUndo,
+    chosen: chosenId,
+    choose: (id) => pickMark(id),
+    close: () => router.set({ ev: null, sel: null }),
+  });
+  const pickId = (id: string | null) => (id === null ? press.close() : press.pick(id));
+  const zoom = $derived.by(() => {
+    const id = chosenId();
+    return id && zoomed && press.opens(id) ? { id, name: targetName(targetOf(zoomed.kind, zoomed.name) ?? { kind: 'topic', name: zoomed.name }) } : undefined;
+  });
+  const links = $derived.by(() => {
+    if (!said || said === 'gone') return [];
+    const l = (id: string, to: string, more?: Key): Way => ({ href: to, more: more && t(more), testid: `events-detail-${id}` });
+    if (said.of === 'alert') return boxed ? [] : [l('alert', keep(`${base}/alerts`))];
+    if (said.of === 'operation') return [l('operation', keep(`${base}/operations`))];
+    if (said.of === 'gesture') return [l('journal', href(`${base}/journal`, { entry: said.entry }), 'xway.thisLine')];
+    if (said.of !== 'cause') return [];
+    const b = said.broker;
+    return [
+      ...(b === undefined || boxed ? [] : [l('broker', keep(objectPath(cluster, 'broker', String(b))))]),
+      l('before', keep(`${base}/events`, { before: String(said.at), ...(b === undefined ? {} : { of: 'broker', subject: String(b) }) }), 'xway.justBefore'),
+      l('compare', keep(`${base}/compare`, { at: undefined, from: String(said.from), to: String(said.to) }), 'xway.beforeAfter'),
+      ...(boxed ? [] : [l('alerts', keep(`${base}/alerts`))]),
+    ];
+  });
+  const rows = $derived(linesOf(lines ?? [], (g) => (sentenceKinds.includes(g.type) ? sentences[sentenceKey(g)] : readings[keyOf(g)])));
+  const none = $derived(!!lines && !!data && filtered && (asList ? !rows.length : !top));
+  const chosenLine = $derived(marked ? lineKey(marked) : ev ? undefined : causeLine(lines ?? [], lanes?.answer.moment));
+  const backFromBefore = () => router.set({ before: null, ...(router.query.get('of') ? { of: null, subject: null } : {}) });
+  const openMoment = (ms: number) => router.set({ moment: String(Math.round(ms)) });
 
   // The lines of the whole period, read by captures page after page, as the list does when it
   // is asked for older ones: the cursor is the date to read back from. A line, not each of the
@@ -208,13 +306,17 @@
 
   $effect(() => {
     const [c, d, w, q] = [cluster, at, windowMs(router.query.get('win')), query];
+    const drawn = { types: q.types, subject: q.subject, q: q.q, sev: q.sev, moment: address.moment };
     untrack(() => {
       frozen = false;
       register(poll);
       poll.start(async (signal) => {
         const to = d ?? Date.now();
-        const r = await api.eventGroups(c, to - w, to, q, signal);
+        // Live, to the minute and with no end: the server keeps its answer a minute.
+        const bounds = d === undefined ? { from: Math.ceil(to / 60_000) * 60_000 - w } : { from: to - w, to };
+        const [r, answer] = await Promise.all([api.eventGroups(c, to - w, to, q, signal), readLanes(c, { ...drawn, ...bounds }, signal)]);
         if (signal.aborted) return;
+        read = { answer, now: to };
         lines = r.items ?? [];
         next = r.next;
         start = to - w;
@@ -251,13 +353,10 @@
     poll.reload();
   }
 
-  // An exact group and a group of a capture can fall on the same date and type: the mark tells them apart.
-  const id = (g: EventGroup) => `${g.ts_hi}:${g.type}${isExact(g) ? ':exact' : ''}`;
-
   // An exact line that says more than its object (a configuration, an ISR that came back) reads its
   // event, once: a date does not change. The other lines need nothing more than the group.
   const asked = new Set<string>();
-  const keyOf = (g: EventGroup) => `${cluster}|${id(g)}`;
+  const keyOf = (g: EventGroup) => `${cluster}|${lineKey(g)}`;
   let readings = $state.raw<Record<string, StoredEvent>>({});
   $effect(() => {
     const want = (lines ?? []).filter((g) => g.count === 1 && isExact(g) && exactReads.includes(g.type) && !asked.has(keyOf(g)));
@@ -309,28 +408,7 @@
     return got.filter((e) => isExact(e) === isExact(g)).slice(0, OBJECTS);
   }
 
-  async function open(g: EventGroup) {
-    if (opened === id(g)) {
-      opened = null;
-      return;
-    }
-    const mine = id(g);
-    opened = mine;
-    objects = [];
-    failure = '';
-    try {
-      const got = await objectsOf(g);
-      // Another line opened meanwhile: this answer is not its own.
-      if (opened === mine) objects = got;
-    } catch (e) {
-      if (opened === mine) failure = (e as Error).message;
-    }
-  }
-
-  // The sheet of a mark of the frieze (`ev=`, the key of its group): in the column on the right, it reads the events of the group once.
-  const ev = $derived(router.query.get('ev') ?? '');
-  const marked = $derived(!asList && ev ? (lines ?? []).find((g) => groupKey(g) === ev) : undefined);
-  const markedKey = $derived(marked ? groupKey(marked) : '');
+  const markedKey = $derived(marked ? lineKey(marked) : '');
   let sheetObjects = $state.raw<StoredEvent[]>([]);
   $effect(() => {
     const key = markedKey;
@@ -341,7 +419,6 @@
       if (g) objectsOf(g).then((got) => markedKey === key && (sheetObjects = got), () => {});
     });
   });
-  const openMark = (key: string) => router.set({ ev: ev === key ? null : key });
   const closeMark = () => router.set({ ev: null });
   // « Just before » reads the object only when the group is about it exactly: the filter by subject is exact, a partition would empty the page.
   const beforeMark = (o: { kind: ChronicleKind; name: string }) => {
@@ -367,143 +444,100 @@
 {/snippet}
 
 {#snippet bar()}
+  <ActionBar
+    items={operates
+      ? [
+          { id: 'declare', libelle: t('operation.declare'), href: keep(`${base}/operations`, { declare: '1' }), testid: 'events-declare', icone: 'plus' },
+          { id: 'elect', libelle: t('operation.launch.elect'), href: keep(`${base}/operations`, { elect: '1' }), testid: 'events-elect', icone: 'crown' },
+        ]
+      : []}
+  />
+{/snippet}
+
+{#snippet foot()}
   <ActionBar items={[]}>
+    {#if lanes?.answer.partial}<span class="muted" data-testid="events-partial">{t('evb.foot.partial')}</span>{/if}
+    {#if top && lanes}<PhotoButton photo={() => screenPhoto(cluster, '/events', t('tab.events'), at ?? lanes!.now, top!.verdict, top!.items)} title={clusters.byId(cluster)?.name ?? cluster} object={{ cluster, name: cluster }} testid="events-photo" />{/if}
     <!-- EV-3: annotate the cluster (the object when one is the subject); the form opens under the bar, in `noteHost`. -->
     <span class="note-act" data-testid="events-annotate"><ObjectActs {cluster} object={subject ? { kind: of, name: subject } : { kind: 'cluster', name: '' }} label={subject ? undefined : 'events.annotate'} host={noteHost} fixed={false} initial={prepared ?? undefined} onposted={() => poll.reload()} /></span>
     <ExportButton {cluster} view="events" title={t('export.title.events')} {at} {filters} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportJob} what={t('export.what.events')} />
   </ActionBar>
 {/snippet}
 
-{#snippet side()}
-  {#if marked}
-    <EventSheet group={marked} objects={sheetObjects} {cluster} compare={marked.ts_lo && !isExact(marked) ? keep(`${base}/compare`, { at: undefined, from: String(marked.ts_lo), to: String(marked.ts_hi) }) : undefined} see={linkTo(marked)} linkOf={linkTo} onclose={closeMark} onbefore={beforeMark} onposted={() => poll.reload()} />
-  {:else}
-    <p class="muted none" data-testid="event-sheet-gone">{t('events.sheet.gone')} <button type="button" onclick={closeMark}>{t('events.sheet.close')}</button></p>
-  {/if}
+{#snippet objectSaid(e: StoredEvent)}
+  {@const s = eventSentence(e)}
+  {#if s}<span class:flag={s.flag} data-testid="events-sentence">{@render sentence(s)}</span>{:else}<span class="muted">{eventText(e)}</span>{/if}
 {/snippet}
 
-<!-- The column holds a detail only for a mark (open, or gone from the period): else « Que faire ? » is the one open. -->
-<Screen id={screenId} {fil} {etat} aide={t('pagehelp.events')} actions={bar} droite={marked || (ev && lines && !asList) ? side : undefined}>
-{@render banners?.()}
-{#if lines}<Indicators items={band} testid="events-indicators" />{/if}
-<div class="viewbar" role="group" aria-label={t('events.filters')} data-testid="viewbar">
-  <div class="fl"><FilterLine {groupes} {actifs} onchange={pick} testids={FILTER_TESTIDS} /></div>
-  {#if subject}<button type="button" class="go" onclick={() => router.set({ subject: '' })} use:tip={`${t('events.subject', { s: subject })} — ${t('events.subjectClear')}`} data-testid="events-subject"><span class="subj">{t('events.subject', { s: subject })}</span> ✕</button>{/if}
-  <input type="search" placeholder={t('events.search')} value={search} onchange={(e) => router.set({ q: e.currentTarget.value })} data-testid="events-search" />
-  <ViewSwitch items={views} valeur={asList ? 'list' : 'frieze'} onchange={(v) => router.set({ as: v === 'list' ? 'list' : null })} />
-</div>
+{#snippet side()}
+  <div class="col">
+  {#if said}
+    <Detail {cluster} {said} {links} onchanged={() => poll.reload()} />
+  {:else if marked}
+    <EventSheet group={marked} objects={sheetObjects} {cluster} compare={marked.ts_lo && !isExact(marked) ? keep(`${base}/compare`, { at: undefined, from: String(marked.ts_lo), to: String(marked.ts_hi) }) : undefined} see={boxed ? undefined : linkTo({ ...marked, details: rows.find((r) => r.key === markedKey)?.own?.details })} linkOf={linkTo} onclose={closeMark} onbefore={beforeMark} onposted={() => poll.reload()} say={objectSaid} />
+  {:else if ev && lines}
+    <p class="muted none" data-testid="event-sheet-gone">{t('events.sheet.gone')} <button type="button" onclick={closeMark}>{t('events.sheet.close')}</button></p>
+  {/if}
+  {#if boxed}<Around {cluster} target={boxed} {keep} {at} extra={ofPartition} testids={{ selfTestid: marked ? (ofPartition.length ? undefined : 'event-sheet-see') : 'events-detail-broker', alertsTestid: said && said !== 'gone' && said.of === 'alert' ? 'events-detail-alert' : said ? 'events-detail-alerts' : undefined }} />{/if}
+  </div>
+{/snippet}
 
-<div bind:this={noteHost}></div>
-{#if before}<JustBefore {cluster} kind={of} name={subject} {before} />{/if}
-{#if notes.length}
+{#snippet filterBar()}
+  <div class="viewbar head" role="group" aria-label={t('events.filters')} data-testid="viewbar">
+    <div class="fl"><FilterLine compact {groupes} {actifs} onchange={pick} testids={FILTER_TESTIDS} libre={{ titre: t('evb.search'), valeur: search, onchange: (v) => router.set({ q: v || null }), testid: 'events-search' }} /></div>
+  </div>
+{/snippet}
+
+<svelte:window onkeydown={press.escape} />
+
+<!-- « Que faire ? » heads the column; under it what is chosen, else the cause. -->
+<Screen id={screenId} criteres={eventCriteres(router.query)} {fil} {etat} aide={t('pagehelp.events')} actions={bar} voies={boxed && !none ? undefined : [{ href: keep(base), testid: 'events-map' }]} pied={foot} droite={before || none ? undefined : side} conseilsEnTete tient>
+{@render banners?.()}
+{#if top}<Indicators items={figures} verdict={top.verdict} testid="events-indicators" />{/if}
+<ChoiceLine name="events-view" question={t('evb.question')} vues={views} vue={address.view} onvue={(v) => router.set({ as: v === 'table' ? 'table' : null })} />
+
+<div class="note-host" bind:this={noteHost}></div>
+{#if before && asList}<JustBefore {cluster} kind={of} name={subject} {before} />{/if}
+{#if asList && notes.length}
   <section class="panel notes" data-testid="events-notes" aria-label={t('evnote.title')}>
     <h3>{t('evnote.title')}</h3>
-    <ul class="list">{#each notes.filter((n) => !subject || n.name === subject) as n (n.id)}<EventNote {cluster} note={n} />{/each}</ul>
+    <ul class="list">{#each notes.filter((n) => !subject || n.name === subject) as n (n.id)}<EventNote {cluster} note={n} onchanged={() => poll.reload()} />{/each}</ul>
   </section>
 {/if}
 
-{#if poll.status === 'failed' && !lines}
+{#if before && !asList}
+  <button type="button" class="back" onclick={backFromBefore} data-testid="events-before-back">{t('evb.before.back')}</button>
+  <JustBefore {cluster} kind={of} name={subject} {before} />
+{:else if poll.status === 'failed' && !lines}
   <div class="banner warn">{t('common.error', { msg: poll.message })}</div>
-{:else if !lines}
+{:else if !lines || !data}
   <p class="muted loading">{t('common.loading')}</p>
-{:else if !shown.length}
-  <section class="panel zone"><p class="muted none" data-testid="events-empty">{t('events.none')}</p></section>
-{:else}
+{:else if asList ? !rows.length : !top}
+  <!-- Nothing to draw: the filters stay at hand. -->
+  {@render filterBar()}
   <section class="panel zone">
-    {#if !asList}
-      <EventsFrieze groups={shown} from={start} to={end} notes={notes.filter((n) => !subject || n.name === subject)} selected={ev} onopen={openMark} />
+    {#if filtered}
+      <Empty testid="events-empty" phrase={t('evb.empty.filtered')} action={{ texte: t('evb.empty.clear'), testid: 'events-empty-clear', onclick: clearFilters }} />
     {:else}
-    <table class="data" data-testid="events">
-      <thead>
-        <tr>
-          <th>{t('journal.when')}</th>
-          <th>{t('events.severity')}</th>
-          <th>{t('journal.what')}</th>
-          <th class="num">{t('events.count')}</th>
-          <th>{t('journal.target')}</th>
-          {#if hasNotified}<th data-testid="events-notified-head">{t('events.notified')}</th>{/if}
-        </tr>
-      </thead>
-      <tbody>
-        {#each shown as g (id(g))}
-          {#if g.type === 'metadata_log_gap' && g.count === 1}
-            <tr class="gap" data-testid="events-gap">
-              <td colspan={cols}>{t('events.gap', { from: timeOfDay(g.ts_lo, true), to: timeOfDay(g.ts_hi, true), span: gapSpan(g.ts_hi - g.ts_lo) })}</td>
-            </tr>
-          {:else}
-            {@const exact = isExact(g)}
-            {@const own = sentenceKinds.includes(g.type) ? sentences[sentenceKey(g)] : readings[keyOf(g)]}
-            {@const flap = own && isrFlap(own)}
-            {@const said = own && sentenceKinds.includes(g.type) ? eventSentence(own) : undefined}
-            <tr data-testid="events-line" data-type={g.type} data-count={g.count}>
-              <td class="when" title={g.ts_lo && !exact ? t('events.between', { from: dateTime(g.ts_lo, true), to: dateTime(g.ts_hi, true) }) : undefined}>
-                {exact ? exactTime(g.ts_hi) : dateTime(g.ts_hi, true)}
-                {#if exact}<span class="badge ok" title={t('events.exactTitle')} data-testid="events-exact">{t('events.exact')}</span>{/if}
-              </td>
-              <td><span class="severity {g.severity}">{t(`events.severity.${g.severity}` as Key)}</span></td>
-              <td class="what" class:flag={said?.flag} data-testid={said ? 'events-sentence' : undefined}>
-                {#if said}{@render sentence(said)}{:else}{flap ? t('events.isrFlap', { id: flap.broker }) : eventLabel(g.type)}{/if}
-              </td>
-              <td class="num">{num(g.count)}</td>
-              <td>
-                {#if g.count === 1}
-                  <a class="mono" href={linkTo(own ? { ...g, details: own.details } : g)}>{eventSubject(g.type, g.subject)}</a>
-                  {#if flap}
-                    <span class="muted small">{flap.length}</span>
-                  {:else if exact && own && g.type !== 'isr_shrunk' && !sentenceKinds.includes(g.type)}
-                    <span class="muted small">{eventText(own)}</span>
-                  {:else if exact && exactRecorded.includes(g.type)}
-                    <span class="muted small">{t('events.byController')}</span>
-                  {/if}
-                  <button class="open" aria-expanded={opened === id(g)} onclick={() => open(g)} data-testid="events-open">{t('events.details')}</button>
-                {:else}
-                  <button class="open" aria-expanded={opened === id(g)} onclick={() => open(g)} data-testid="events-open">{t('events.objects', { n: num(g.count) })}</button>
-                {/if}
-                {#if g.ts_lo && !exact}<a class="before" href={keep(`${base}/compare`, { at: undefined, from: String(g.ts_lo), to: String(g.ts_hi) })} data-testid="events-diff">{t('events.beforeAfter')}</a>{/if}
-              </td>
-              {#if hasNotified}
-                <td class="notified" data-testid="events-notified">
-                  {#each g.notified ?? [] as n (n.rule)}
-                    <div class="nt" data-testid="events-notified-rule">
-                      <CurveIcon name="bell" size={16} testid="events-bell" />
-                      <b class="mono">{n.rule}</b>
-                      <span class="muted small">{channelsText(n)}{#if n.events && n.events < g.count} · {t('events.notifiedPart', { n: num(n.events), total: num(g.count) })}{/if}</span>
-                    </div>
-                  {:else}
-                    <span class="muted">—</span>
-                  {/each}
-                </td>
-              {/if}
-            </tr>
-          {/if}
-          {#if opened === id(g)}
-            <tr class="opened">
-              <td colspan={cols}>
-                <ul data-testid="events-objects">
-                  {#each objects as e (e.id)}
-                    {@const said = eventSentence(e)}
-                    <li>
-                      <a class="mono" href={linkTo(e)}>{eventSubject(e.type, e.subject)}</a>
-                      {#if said}<span class:flag={said.flag} data-testid="events-sentence">{@render sentence(said)}</span>{:else}<span class="muted">{eventText(e)}</span>{/if}
-                    </li>
-                  {/each}
-                </ul>
-                {#if g.count > objects.length && objects.length}<p class="muted more">{t('events.others', { n: num(g.count - objects.length) })}</p>{/if}
-              </td>
-            </tr>
-          {/if}
-        {/each}
-      </tbody>
-    </table>
+      <Empty testid="events-empty" phrase={doubt ? `${doubt.nom} : ${doubt.texte}.` : t('evb.empty', { span: about((data.to - data.from) / 1000) })} action={data.to - data.from < 7 * 86_400_000 ? { texte: t('evb.empty.week'), testid: 'events-empty-week', onclick: () => router.set({ win: '7d' }) } : undefined} />
     {/if}
+  </section>
+{:else if !asList}
+  <Board {data} answer={lanes!.answer} counts={lanes!.answer.events.severities} holes={lanes!.answer.events.holes} sev={address.sev} onsev={toggleSev} chosen={address.chosen} onpick={pickId} onfocus={openMoment} {zoom} onvoid={press.outside} tools={filterBar} />
+{:else}
+  {#snippet older_()}
     {#if failure}<p class="banner warn">{t('common.error', { msg: failure })}</p>{/if}
     {#if frozen}<p class="muted frozen" data-testid="events-frozen">{t('events.frozen')} <button onclick={follow} data-testid="events-follow">{t('events.follow')}</button></p>{/if}
-    {#if next !== undefined}<button class="older" disabled={busy} onclick={older} data-testid="events-more">{t('journal.more')}</button>{/if}
-  </section>
+    {#if next !== undefined}<p class="more"><button class="older" disabled={busy} onclick={older} data-testid="events-more">{t('evb.table.older')}</button></p>{/if}
+  {/snippet}
+  <Table lines={rows} counts={lanes!.answer.events.severities} holes={lanes!.answer.events.holes} sev={address.sev} onsev={toggleSev} chosen={chosenLine} onpick={(k) => press.pick(`event:${k}`)} zoom={zoom && ev && chosenLine ? { key: chosenLine, name: zoom.name } : undefined} {sentence} tools={filterBar} foot={older_} />
 {/if}
 </Screen>
 
 <style>
+  .col {
+    font-size: var(--t2);
+  }
   .note-act {
     display: inline-flex;
     align-items: center;
@@ -518,6 +552,8 @@
     font-size: var(--t2);
   }
   ul.list {
+    margin: 0;
+    padding: 0;
     display: grid;
     gap: var(--s1);
     columns: auto;
@@ -533,117 +569,23 @@
     flex: 1 1 24rem;
     min-width: 0;
   }
-  .go {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s1);
-    padding: var(--s1) var(--s2);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    font-size: var(--t1);
-    color: var(--text);
-    background: var(--panel);
+  /* At the head of the card of the drawing: short fields at its right. */
+  .viewbar.head {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-end;
   }
-  /* Under 1300 px the chip of the subject is cut in the middle of its name (the whole name is in its tip): it must not push the bar to a second line. */
-  .subj {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  @media (max-width: 1300px) {
-    .subj {
-      max-width: 6rem;
-    }
-    .viewbar input[type='search'] {
-      width: 10rem;
-    }
-  }
-  .go:hover {
-    text-decoration: none;
-    border-color: var(--accent);
+  .viewbar.head .fl {
+    flex: 0 1 22rem;
   }
   .zone {
     padding: var(--s1) var(--s2) var(--s2);
     overflow-x: auto;
   }
-  th,
-  td {
-    padding: var(--s1) var(--s2);
-    font-size: var(--t1);
-    vertical-align: top;
-  }
-  .when {
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-  .what {
-    font-weight: 500;
-  }
-  /* A reset made outside Koncierge, a position past the end: what the eye should land on. */
   .flag {
     color: var(--warn-ink);
   }
-  .what.flag {
-    font-weight: 600;
-  }
-  /* A gap of the log of the metadata: a note across the table, not an event. */
-  tr.gap td {
-    background: var(--note);
-    color: var(--note-ink);
-    font-size: var(--t1);
-    white-space: normal;
-  }
-  .nt {
-    display: flex;
-    align-items: center;
-    gap: var(--s1);
-    white-space: nowrap;
-  }
-  .badge.ok {
-    color: var(--ok-ink);
-    border-color: var(--ok);
-  }
-  .num {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  .open {
-    padding: 0 var(--s1);
-    font-size: var(--t1);
-  }
-  .before {
-    margin-left: var(--s1);
-    font-size: var(--t1);
-    white-space: nowrap;
-  }
-  .opened td {
-    background: var(--layer);
-  }
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    columns: 2 22rem;
-    column-gap: var(--s5);
-  }
-  li {
-    font-size: var(--t1);
-    overflow-wrap: anywhere;
-    break-inside: avoid;
-  }
   .more {
-    margin: var(--s1) 0 0;
-    font-size: var(--t1);
-  }
-  .frozen {
-    margin: var(--s2) 0 0;
-    font-size: var(--t1);
-  }
-  .older {
-    margin-top: var(--s2);
-    font-size: var(--t1);
-  }
-  .none {
-    margin: 0;
+    text-align: center;
   }
 </style>

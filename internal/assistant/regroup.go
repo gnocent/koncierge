@@ -22,6 +22,8 @@ type brokerRate struct {
 	BytesInEstimated bool     `json:"bytes_in_estimated"`
 	MsgsIn           *float64 `json:"msgs_in"`
 	MsgsInEstimated  bool     `json:"msgs_in_estimated"`
+	BytesInPartial   bool     `json:"bytes_in_partial"`
+	MsgsInPartial    bool     `json:"msgs_in_partial"`
 }
 
 // rackGroup is a rack, or the bucket of the brokers with none, in the answer of list_brokers.
@@ -36,16 +38,18 @@ type rackGroup struct {
 	OutOfISR  int     `json:"out_of_isr,omitempty"`
 	Leaders   int     `json:"leaders"`
 	Replicas  int     `json:"replicas"`
-	// DiskUsed and DiskTotal add up the brokers whose disk was read.
+	// DiskUsed and DiskTotal add up the log directories of the brokers whose directories were all read.
 	DiskUsed  int64 `json:"disk_used_bytes"`
 	DiskTotal int64 `json:"disk_total_bytes"`
 	// Produced and BytesIn add up the brokers that have a rate; absent when none has, or in the past.
-	Produced    *float64 `json:"produced_msg_s,omitempty"`
-	BytesIn     *float64 `json:"bytes_in_s,omitempty"`
-	Share       *float64 `json:"produced_share_pct,omitempty"`
-	Estimated   bool     `json:"estimated,omitempty"`
-	WithoutRate int      `json:"brokers_without_rate,omitempty"`
-	Link        string   `json:"link,omitempty"`
+	Produced  *float64 `json:"produced_msg_s,omitempty"`
+	BytesIn   *float64 `json:"bytes_in_s,omitempty"`
+	Share     *float64 `json:"produced_share_pct,omitempty"`
+	Estimated bool     `json:"estimated,omitempty"`
+	// Partial says that a rate of a broker is a floor: a partition it leads is left out of it.
+	Partial     bool   `json:"partial,omitempty"`
+	WithoutRate int    `json:"brokers_without_rate,omitempty"`
+	Link        string `json:"link,omitempty"`
 }
 
 // groupRacks adds up the brokers of the map by rack: the filters of the list (a rack, a part of a machine or host)
@@ -77,10 +81,8 @@ func groupRacks(racks []mapRack, rack, sub string, rates map[int32]brokerRate, h
 				if b.Lost {
 					g.Lost++
 				}
-				if b.DiskTotal > 0 && b.DiskUsable >= 0 {
-					g.DiskTotal += b.DiskTotal
-					g.DiskUsed += b.DiskTotal - b.DiskUsable
-				}
+				g.DiskTotal += b.DiskSize
+				g.DiskUsed += b.DiskUsed
 				if !haveRates {
 					continue
 				}
@@ -91,11 +93,13 @@ func groupRacks(racks []mapRack, rack, sub string, rates map[int32]brokerRate, h
 					msgs += *v.MsgsIn
 					withMsgs++
 					g.Estimated = g.Estimated || v.MsgsInEstimated
+					g.Partial = g.Partial || v.MsgsInPartial
 				}
 				if v.BytesIn != nil {
 					bytes += *v.BytesIn
 					withBytes++
 					g.Estimated = g.Estimated || v.BytesInEstimated
+					g.Partial = g.Partial || v.BytesInPartial
 				}
 			}
 		}
@@ -190,7 +194,7 @@ func brokersByRack(x *exec, id string, a args, q url.Values, at int64, racks []m
 	case !haveRates:
 		notes = append(notes, "No rate is read for a date in the past or a cluster Koncierge cannot read the volume of: produced_msg_s and bytes_in_s are left out, not zero.")
 	case estimated:
-		notes = append(notes, "estimated: true says that a broker of the rack has no agent that answers, so its rates are estimated from the partitions it leads (their typical rate), not measured: give the order of the racks, not the last digit.")
+		notes = append(notes, "estimated: true says that a broker of the rack has no agent that answers, so its rates are estimated from the partitions it leads (their rate over the last 6 minutes), not measured: give the order of the racks, not the last digit. partial: true says a rate is a floor (a compacted topic, or a size not known, is left out of the bytes).")
 	}
 	ans["note"] = strings.Join(notes, " ")
 	if len(bars) > 0 {

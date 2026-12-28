@@ -9,6 +9,7 @@
   import { clusters } from '../lib/clusters.svelte';
   import { t, type Key } from '../lib/i18n';
   import { noteDraft, noteKey } from '../lib/noteDraft.svelte';
+  import { pageMark } from '../lib/pageMark';
   import AnnotationForm from './AnnotationForm.svelte';
   import CurveIcon from './CurveIcon.svelte';
   import PhotoButton from './compose/PhotoButton.svelte';
@@ -73,15 +74,16 @@
 
 {#if photo}<PhotoButton {photo} title={object.name} object={{ cluster, name: object.name }} testid={`${object.kind}-photo`} />{/if}
 {#if !clusters.operates(cluster)}
-  <button class="act" disabled title={t('note.noRole')} data-testid="object-annotate-locked"><CurveIcon name="stamp" size={14} /> {word}</button>
+  <button class="act" disabled title={t('note.noRole')} data-testid="object-annotate-locked"><CurveIcon name="annotation" size={14} /> {word}</button>
   <span class="muted small" data-testid="object-annotate-why">{t('note.noRole')}. {t('note.readOnly')}</span>
 {:else}
-  <button class="act" aria-pressed={open} onclick={toggle} data-testid="object-annotate"><CurveIcon name="stamp" size={14} /> {word}</button>
+  <button class="act" aria-pressed={open} onclick={toggle} data-testid="object-annotate"><CurveIcon name="annotation" size={14} /> {word}</button>
 {/if}
 {#if says}<span class={says.ok ? 'muted' : 'err'} role="status" data-testid="note-says">{says.text}</span>{/if}
 {#if open && (host || at)}
-  <div class="panel" use:into={host} data-testid="note-panel">
-    <h3>{draft.scope === 'cluster' && object.kind !== 'cluster' ? t('note.title.cluster') : t('note.title', { object: object.name })}</h3>
+  <!-- In the place of the page, the page scrolls while the form is open: the drawing under it keeps its height. -->
+  <div class="panel" class:placed={!!host} use:into={host} use:pageMark={host ? 'gesture' : false} data-testid="note-panel">
+    <h3>{draft.scope === 'cluster' && (object.kind !== 'cluster' || !object.name) ? t('note.title.cluster') : t(object.kind === 'broker' ? 'note.title.broker' : 'note.title', { object: object.name })}</h3>
     <AnnotationForm {draft} onchange={(d) => noteDraft.set(key, d)} {fixed} {shown} />
     <p class="muted small">{t('note.local')}</p>
     <div class="row">
@@ -92,12 +94,16 @@
 {/if}
 
 <style>
-  .panel { display: grid; gap: 0.7rem; padding: 0.8rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); margin-top: 0.6rem; }
+  .panel { display: grid; gap: 0.7rem; padding: 0.8rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); margin-top: 0.6rem; }
+  .panel.placed { margin-top: 0; box-shadow: var(--shadow); }
   .panel h3 { margin: 0; }
-  .panel p { margin: 0; font-size: 0.85rem; }
+  .panel p { margin: 0; font-size: var(--t2); }
   .err { color: var(--bad-ink); }
+  /* At the foot of the column, the why of a missing right and what a note answered take their own line, under the buttons. */
+  :global(.pied) > [data-testid='object-annotate-why'],
+  :global(.pied) > [data-testid='note-says'] { order: 1; flex-basis: 100%; }
   .row { display: flex; gap: 0.5rem; }
-  .row button { padding: 0.25rem 0.9rem; border-radius: 999px; font-size: 0.88rem; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border)); background: var(--panel); color: var(--menu-ink); }
+  .row button { padding: 0.25rem 0.9rem; border-radius: 999px; font-size: var(--t2); border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border)); background: var(--panel); color: var(--menu-ink); }
   .row .go { background: var(--accent); border-color: var(--accent); color: #fff; }
   .row .go:disabled { opacity: 0.6; }
 </style>

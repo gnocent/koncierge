@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"strings"
@@ -274,6 +275,9 @@ func everyOr(d, def time.Duration) int64 {
 	return d.Milliseconds()
 }
 
+// firstCaptureWait bounds the reading of the first capture of a cluster.
+const firstCaptureWait = 500 * time.Millisecond
+
 // SelfStorage gives what the history of every cluster says of itself: where it lives, the size of its week files, and whether
 // it takes writes. A cluster that did not start has none.
 func (r *Registry) SelfStorage() []selfwatch.ClusterStorage {
@@ -282,7 +286,13 @@ func (r *Registry) SelfStorage() []selfwatch.ClusterStorage {
 		if c.hist == nil {
 			continue
 		}
-		st := selfwatch.ClusterStorage{ID: c.Cfg.ID, Dir: c.hist.Dir()}
+		st := selfwatch.ClusterStorage{ID: c.Cfg.ID, Dir: c.hist.Dir(), KeepMs: everyOr(c.Cfg.Retention.Topology, 15*24*time.Hour)}
+		// Read by the sampling: it must not wait for a week, nor migrate one. 0 says that it is not known.
+		ctx, cancel := context.WithTimeout(context.Background(), firstCaptureWait)
+		if first, err := c.hist.FirstCaptureQuiet(ctx); err == nil {
+			st.FirstMs = first
+		}
+		cancel()
 		for _, w := range c.hist.Weeks() {
 			st.Weeks = append(st.Weeks, selfwatch.WeekSize{Key: w.Key, FromMs: w.FromMs, Bytes: w.SizeBytes})
 		}

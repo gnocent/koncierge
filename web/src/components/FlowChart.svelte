@@ -8,6 +8,7 @@
   // that follows their rate, unless motion is turned off. A click on a node or on a
   // ribbon selects it: its panel says what it is and where it leads, and the flow is
   // never left by that click.
+  import { PANEL, onEscape } from '../lib/keys';
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { Flow, FlowNode, GroupUsual } from '../lib/api';
@@ -47,8 +48,8 @@
   import { motion, prefs } from '../lib/prefs.svelte';
   import { tip as bubble } from '../lib/tip';
   import { nodeFigure } from '../lib/usual';
-  import { panelCurves } from '../lib/flowpanel';
-  import { nodeVolume } from '../lib/volume';
+  import { curveBytes, panelCurves } from '../lib/flowpanel';
+  import { nodeVolume, thenBytes } from '../lib/volume';
   import { fitFigure, flowColumns, groupStopped, labelColumn, legendChips, legendLevel, placeColumns, planLabels, PLOT_MARGIN, type ColumnNode, type LabelPlan } from '../lib/flowColumns';
   import { shortName } from '../lib/dashboardNames';
   import { labelWidth } from '../lib/lineLabels.ts';
@@ -117,15 +118,18 @@
   let boxH = $state(0);
   // In two columns the labels take a fifth of the block, more when the figures under a group need it (35 % at most); a name is cut in the middle to the room it has.
   const two = $derived(columns ? flowColumns(flow) : null);
-  const LABEL = $derived(labelColumn(width, two ? two.groups.map((n) => lagFull(n)) : []));
+  // Never so wide that less than 40 px is left to the ribbons.
+  const LABEL = $derived(Math.min(labelColumn(width, two ? two.groups.map((n) => `${nodeName(n, flow)}   ${groupStopped(n) && n.lag ? `${t('flow.two.stopped')}   ${lagLeft(n)}` : lagTime(n)}`) : []), Math.max(0, Math.floor((width - 56) / 2))));
   // A ribbon carries its rate when it is thick enough for the text (its height + 4 px) and the middle of the drawing is wide enough for it.
   const RIBBON_FONT = 12;
+  // A node is at least a line high, so that a topic that takes nine tenths of the rate leaves the others readable.
+  const LINE_H = 18;
   const ribbonName = (id: string) => {
     const n = drawn2?.nodes.find((x) => x.node.id === id)?.node;
     return n ? nodeName(n, flow) : id;
   };
   const ribbonFits = (rate: number) => width - 2 * LABEL - 16 >= rateWords(rate).length * RIBBON_FONT * 0.62 + 8;
-  const drawn2 = $derived(two && width > 0 && boxH > 2 * PLOT_MARGIN ? placeColumns(two, boxH - 2 * PLOT_MARGIN, LABEL + 8, width - LABEL - 8) : null);
+  const drawn2 = $derived(two && width > 0 && boxH > 2 * PLOT_MARGIN ? placeColumns(two, boxH - 2 * PLOT_MARGIN, LABEL + 8, width - LABEL - 8, LINE_H) : null);
   // Labels of each column spread by at least their height; when too many, the biggest nodes keep theirs.
   const labels2 = $derived(
     drawn2
@@ -138,16 +142,16 @@
       : null,
   );
   // `reserve`: the width (px) of what follows the name on its line (the « · non lu » of a topic nobody reads), taken out of the budget.
-  const short = (s: string, reserve = 0) => middle(s, Math.max(12, Math.floor((LABEL - 8 - reserve) / 6.6)));
+  const short = (s: string, reserve = 0) => middle(s, Math.max(reserve ? 6 : 12, Math.floor((LABEL - 8 - reserve) / (reserve ? 7 : 6.6))));
   const stoppedIds = $derived(new Set((two?.groups ?? []).filter(groupStopped).map((n) => n.id)));
-  const isUnread = (n: FlowNode) => n.kind === 'topic' && n.readers === 0;
+  const isUnread = (n: FlowNode) => n.kind === 'topic' && (n.no_reader ?? 0) > 0;
   const PILL_FONT = 11;
   const pillWidth = () => labelWidth(t('flow.two.stopped').length, PILL_FONT) + 12;
   /** The pastille « à l'arrêt » of a group: under its name when there is a line of figures (`alone`), else after its name; its word is dropped (the node's bubble says it) when the room is short. */
   function pill(n: ColumnNode, ly: number | undefined, alone: boolean) {
     const x0 = width - LABEL + 6;
     const pw = pillWidth();
-    const px = alone || ly === undefined ? x0 : x0 + labelWidth(short(nodeName(n.node, flow)).length, 12) + 6;
+    const px = alone || ly === undefined ? x0 : x0 + labelWidth(stoppedName(n.node).length, 12) + 6;
     const py = alone ? n.y + n.h / 2 + 8 : (ly ?? n.y + n.h / 2);
     const full = px + pw <= width - 2;
     return { x: px, y: py, w: full ? pw : 12, full, retardX: px + pw + 6 };
@@ -158,11 +162,25 @@
   const legendLvl = $derived(legendLevel(legendW, t('flow.two.legend'), legendWords));
   /** A delay in seconds: 0,2 s under a second, then 4 min 12 s style. */
   const delayWords = (s: number) => (s < 1 ? `${s.toLocaleString(prefs.lang, { maximumFractionDigits: 1 })} s` : duration(s * 1000));
-  const lagShort = (n: FlowNode) => t('flow.two.lag', { n: num(n.lag ?? 0) });
+  // The colour of a consumer group: amber from a minute behind, red from five or when the server says it is lost.
+  type Tone = 'ok' | 'warn' | 'bad' | '';
+  const toneOf = (n: FlowNode | undefined): Tone => (!n ? '' : n.state === 'bad' || (groupStopped(n) && !!n.lag) || (n.delay ?? 0) >= 300 ? 'bad' : n.state === 'warn' || (n.delay ?? 0) >= 60 ? 'warn' : n.state ? 'ok' : '');
+  const toneById = $derived(new Map((two?.groups ?? []).map((n) => [n.id, toneOf(n)])));
+  const lagShort = (n: FlowNode) => (n.lag_unknown ? t('flow.lag.unknown') : t('flow.two.lag', { n: num(n.lag ?? 0) }));
   function lagFull(n: FlowNode) {
     return n.delay === undefined ? lagShort(n) : t('flow.two.lagDelay', { n: num(n.lag ?? 0), d: delayWords(n.delay) });
   }
-  const lagWords = (n: FlowNode) => fitFigure(lagFull(n), lagShort(n), LABEL - 8);
+  // Beside the name, the time behind: the messages are in the bubble, and on the second line when there is room.
+  const lagTime = (n: FlowNode) => (n.lag_unknown ? t('flow.lag.unknown') : !n.lag ? t('flow.two.uptodate') : n.delay === undefined ? lagShort(n) : t('flow.two.behind', { d: delayWords(n.delay) }));
+  // On a narrow block the time alone, its colour saying it is a delay.
+  const lagBeside = (n: FlowNode) => (LABEL < 220 && n.lag && n.delay !== undefined ? delayWords(n.delay) : lagTime(n));
+  // Of a stopped group, what it leaves unread.
+  function lagLeft(n: FlowNode) {
+    return t('flow.two.msg', { n: num(n.lag ?? 0) });
+  }
+  // Its name gives way to the word « stopped » and to that figure, both on its line.
+  const stoppedName = (n: FlowNode) => short(nodeName(n, flow), n.lag ? pillWidth() + labelWidth(lagLeft(n).length + 2, 12) : pillWidth());
+  const lagWords = (n: FlowNode) => fitFigure(n.lag && n.delay !== undefined ? `${lagTime(n)} · ${t('flow.two.msg', { n: num(n.lag) })}` : lagTime(n), lagTime(n), LABEL - 8);
   const placed = $derived(width > 0 && !columns ? placeFlow(flow, width, (s) => titleOf[s]) : null);
 
   const nodes = $derived(stagesOf(flow).flat());
@@ -357,12 +375,12 @@
     const lag = shape ? lagKind(flow, node) : null;
     const read = (sel: string) => (box?.querySelector(`[data-testid="flow-node-${CSS.escape(node.id)}"] ${sel}`)?.textContent ?? '').replace(/\s+/g, ' ').trim();
     const facts = read('.facts');
-    const lv = lag === 'curve' || lag === 'off' ? lagValue(unit, node, flow.live ? (flow.usual?.[node.id] as GroupUsual | undefined) : undefined, curveOf(flow, 'read', node)) : null;
+    const lv = lag === 'curve' || lag === 'off' ? lagValue(unit, node) : null;
     const keys: CurveKey[] = [...(lag === 'curve' ? (['lag'] as CurveKey[]) : []), ...(shape ? curveKeys(node).filter((k) => curveOf(flow, k, node)) : [])];
     const sparks = keys.map((k) => {
       const c = curveOf(flow, k, node)!;
       const mark = !c.na && c.partial ? `${num(c.partial.n)}/${num(c.partial.of)}` : undefined;
-      return { label: t(`flow.card.${k}`), cells: c.na ? [] : (c.cells ?? []), from: flow.series_from ?? 0, step: flow.series_step ?? 1, na: c.na ? naWords(c.na) : undefined, fmt: curveFmt(k), mark };
+      return { label: t(`flow.card.${k}`), cells: c.na ? [] : (c.cells ?? []), from: flow.series_from ?? 0, step: flow.series_step ?? 1, na: c.na ? naWords(c.na) : undefined, fmt: curveFmt(k), ...curveBytes(flow, k, node), mark };
     });
     const rows: TipRow[] = [nodeTip(node, true), lagWhy(lag)].filter(Boolean).flatMap((l) => l.split('\n').map((value) => ({ value })));
     // Zoomed on a topic or a family, the slope is that of what is shown: the card says so, as the bubble did.
@@ -425,11 +443,24 @@
     return [t('flow.col.producers'), t('flow.col.scope', { name }), topics, middle, t(share ? 'flow.col.membersShare' : 'flow.col.membersOnly'), readers];
   });
   const titles = $derived((placed?.stages ?? []).map((s) => titleOf[s]));
+  // One press closes the card when it is open, the next one the panel; an open menu takes the press first (`keys`).
+  // The card takes the press first only when the keyboard focus opened it; a card shown by the pointer goes with the panel.
+  $effect(() =>
+    onEscape(PANEL, () => {
+      if (card && (focused || !selected)) closed = shown;
+      else if (selected) {
+        selected = null;
+        if (card) closed = shown;
+      } else return false;
+      return true;
+    }),
+  );
+
 </script>
 
 {#snippet nameOf(n: PlacedNode)}
   <span class="name" class:whole={n.node.kind === 'producers'}
-    >{nodeName(n.node, flow)}{#if n.node.kind === 'rack' && n.node.count}<span class="muted"> · {tn('flow.brokerCount', n.node.count)}</span>{/if}{#if n.node.coordinator}<span class="mark muted" data-testid={`flow-coordinator-${n.node.id}`} use:bubble={t('group.roles.flow.coordinatorTip')}> · <CurveIcon name="coordinator" size={14} testid="flow-coordinator-icon" /> {t('group.roles.flow.coordinator')}</span>{/if}{#if n.node.leader}<span class="mark muted" data-testid={`flow-leader-${n.node.id}`} use:bubble={t('group.roles.flow.leaderTip')}> · <CurveIcon name="crown" size={14} testid="flow-leader-icon" /> {t('group.roles.flow.leader')}</span>{/if}</span
+    >{nodeName(n.node, flow)}{#if n.node.kind === 'rack' && n.node.count}<span class="muted">{' · '}{tn('flow.brokerCount', n.node.count)}</span>{/if}{#if n.node.coordinator}<span class="mark muted" data-testid={`flow-coordinator-${n.node.id}`} use:bubble={t('group.roles.flow.coordinatorTip')}> · <CurveIcon name="coordinator" size={14} testid="flow-coordinator-icon" /> {t('group.roles.flow.coordinator')}</span>{/if}{#if n.node.leader}<span class="mark muted" data-testid={`flow-leader-${n.node.id}`} use:bubble={t('group.roles.flow.leaderTip')}> · <CurveIcon name="crown" size={14} testid="flow-leader-icon" /> {t('group.roles.flow.leader')}</span>{/if}</span
   >
 {/snippet}
 
@@ -438,21 +469,12 @@
   {#if kind === 'unknown'}
     <b class="cur unk" data-testid={`flow-lag-value-${n.id}`} use:bubble={t('flow.lag.unknownTip')}>?</b>
   {:else}
-    {@const v = lagValue(unit, n, flow.live ? (flow.usual?.[n.id] as GroupUsual | undefined) : undefined, curveOf(flow, 'read', n))}
+    {@const v = lagValue(unit, n)}
     <b class="cur" class:unk={v.none} data-testid={`flow-lag-value-${n.id}`} data-unit={unit} use:bubble={v.tip}>{v.text}</b>
   {/if}
 {/snippet}
 
-<svelte:window onclick={outside} onkeydown={(e) => {
-    if (e.key !== 'Escape' || document.querySelector('[role="menu"]:popover-open')) return;
-    // One press closes the card when it is open, the next one the panel; an open menu takes the press first.
-    // The card takes the press first only when the keyboard focus opened it; a card shown by the pointer goes with the panel.
-    if (card && (focused || !selected)) closed = shown;
-    else if (selected) {
-      selected = null;
-      if (card) closed = shown;
-    }
-  }} />
+<svelte:window onclick={outside} />
 
 <!-- A curve of a node on the period of the band: Spark, hatched when the node has none, with a mark when it adds up the busiest of its series. -->
 {#snippet curve(n: FlowNode, key: CurveKey, w = 64)}
@@ -462,7 +484,7 @@
     {#if c.na}
       <Spark cells={[]} from={flow.series_from ?? 0} step={flow.series_step ?? 1} {w} na={naWords(c.na)} {testid} />
     {:else}
-      <Spark cells={c.cells ?? []} from={flow.series_from ?? 0} step={flow.series_step ?? 1} {w} fmt={curveFmt(key)} {testid} />
+      <Spark cells={c.cells ?? []} from={flow.series_from ?? 0} step={flow.series_step ?? 1} {w} fmt={curveFmt(key)} {...curveBytes(flow, key, n)} {testid} />
       {#if c.partial}
         <span class="part" data-testid={`flow-partial-${key}-${n.id}`} use:bubble={t('flow.curve.partialTip', { n: num(c.partial.n), of: num(c.partial.of) })}>{num(c.partial.n)}/{num(c.partial.of)}</span>
       {/if}
@@ -499,13 +521,10 @@
         </defs>
         <g transform="translate(0 {PLOT_MARGIN})">
         {#each drawn2.ribbons as r, i (r.source + r.target)}
+          {@const tone = toneById.get(r.target) || 'none'}
           <linearGradient id="fc2-{uid}-{i}" gradientUnits="userSpaceOnUse" x1={LABEL + 8} x2={width - LABEL - 8} y1="0" y2="0">
-            <stop offset="0" class="s topic" stop-opacity="0.6" />
-            <stop offset="1" class="s {r.state || 'none'}" stop-opacity="0.6" />
-          </linearGradient>
-          <linearGradient id="fc2c-{uid}-{i}" gradientUnits="userSpaceOnUse" x1={LABEL + 8} x2={width - LABEL - 8} y1="0" y2="0">
-            <stop offset="0" class="sc topic" stop-opacity="0.95" />
-            <stop offset="1" class="sc {r.state || 'none'}" stop-opacity="0.95" />
+            <stop offset="0" class="s {tone}" stop-opacity="0.28" />
+            <stop offset="1" class="s {tone}" stop-opacity="0.62" />
           </linearGradient>
           <path
             class="link2"
@@ -517,11 +536,10 @@
             data-target={r.target}
             data-state={r.state}
             data-stopped={stoppedIds.has(r.target)}
-          ><title>{ribbonName(r.source)} → {ribbonName(r.target)} · {rateWords(r.rate)}</title></path>
+          ><title>{ribbonName(r.source)} → {ribbonName(r.target)} · {thenBytes(rateWords(r.rate), r.bytes_rate, r.bytes_partial)}</title></path>
           {#if stoppedIds.has(r.target)}
             <path class="link2 hatched" d={r.d} stroke="url(#fh-{uid})" stroke-width={r.width} aria-hidden="true" />
           {/if}
-          <path class="crest" d={r.crest} stroke="url(#fc2c-{uid}-{i})" aria-hidden="true" />
           {#if r.width > RIBBON_FONT + 4 && ribbonFits(r.rate)}
             <text class="rib" x={(LABEL + 8 + width - LABEL - 8) / 2} y={(r.y1 + r.y2) / 2} text-anchor="middle" dominant-baseline="middle" data-testid="flow-link-rate">{rateWords(r.rate)}</text>
           {/if}
@@ -535,11 +553,14 @@
           {@const unread = left && isUnread(n.node)}
           {@const alone = ly !== undefined && both && Math.abs(ly - (cy - 6)) < 1}
           {@const pl = stopped ? pill(n, ly, alone) : null}
-          <rect class="bar {left ? 'topic' : (n.node.state ?? '')}" x={left ? LABEL : width - LABEL - 8} y={n.y} width="8" height={n.h} rx="2"><title>{nodeName(n.node, flow)}{stopped ? ` · ${stoppedWords(n)}` : ''}{unread ? ` · ${t('flow.two.unread')}` : ''}</title></rect>
+          {@const tone = left ? '' : toneOf(n.node)}
+          {@const beside = ly !== undefined && !alone && !stopped ? (left ? rateWords(n.node.rate) : lagBeside(n.node)) : ''}
+          {#if unread}<path class="dead" d="M{LABEL + 10} {cy}h24M{LABEL + 36} {cy - 6}v12" />{/if}
+          <rect class="bar {left ? 'topic' : tone}" x={left ? LABEL : width - LABEL - 8} y={n.y} width="8" height={n.h} rx="2"><title>{nodeName(n.node, flow)}{stopped ? ` · ${stoppedWords(n)}` : ''}{unread ? ` · ${t('flow.two.unread')}` : ''}</title></rect>
           {#if ly !== undefined}
-            <text class="lab" x={left ? LABEL - 6 : width - LABEL + 6} y={ly} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle" data-testid="flow-node" data-id={n.node.id}><title>{nodeName(n.node, flow)}{stopped ? ` · ${stoppedWords(n)}` : ''}{unread ? ` · ${t('flow.two.unread')}` : ''}</title>{short(left ? shortName(nodeName(n.node, flow), prefix) : nodeName(n.node, flow), unread ? labelWidth(t('flow.two.unread').length + 3, 12) : 0)}{#if unread}<tspan class="unread" data-testid="flow-node-unread"> · {t('flow.two.unread')}</tspan>{/if}</text>
+            <text class="lab" x={left ? LABEL - 6 : width - LABEL + 6} y={ly} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle" data-testid="flow-node" data-id={n.node.id}><title>{nodeName(n.node, flow)}{stopped ? ` · ${stoppedWords(n)}` : ''}{unread ? ` · ${t('flow.two.unread')}` : ''}</title>{stopped && !alone ? stoppedName(n.node) : short(left ? shortName(nodeName(n.node, flow), prefix) : nodeName(n.node, flow), (unread ? labelWidth(t('flow.two.unread').length + 3, 12) : 0) + (beside ? labelWidth(beside.length + 2, 12) : 0))}{#if unread}<tspan class="unread" data-testid="flow-node-unread"> · {t('flow.two.unread')}</tspan>{/if}{#if beside}<tspan class="fig {left ? 'written' : tone}" dx="8">{beside}</tspan>{/if}</text>
             {#if alone && !stopped}
-              <text class="fig {left ? '' : (n.node.state ?? '')}" x={left ? LABEL - 6 : width - LABEL + 6} y={cy + 8} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle">{#if !left}<title>{lagFull(n.node)}</title>{/if}{left ? rateWords(n.node.rate) : lagWords(n.node)}</text>
+              <text class="fig {left ? 'written' : tone}" x={left ? LABEL - 6 : width - LABEL + 6} y={cy + 8} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle">{#if !left}<title>{lagFull(n.node)}</title>{/if}{left ? rateWords(n.node.rate) : lagWords(n.node)}</text>
             {/if}
           {/if}
           {#if pl}
@@ -548,8 +569,8 @@
               <rect class="pill" x={pl.x} y={pl.y - 7} width={pl.w} height="14" rx="7" fill="url(#fp-{uid})" />
               {#if pl.full}<text class="pill-t" x={pl.x + 6} y={pl.y} dominant-baseline="middle">{t('flow.two.stopped')}</text>{/if}
             </g>
-            {#if alone && pl.full && labelWidth(lagShort(n.node).length, 12) <= width - 2 - pl.retardX}
-              <text class="fig {n.node.state ?? ''}" x={pl.retardX} y={pl.y} dominant-baseline="middle"><title>{lagFull(n.node)}</title>{fitFigure(lagFull(n.node), lagShort(n.node), width - 2 - pl.retardX)}</text>
+            {#if pl.full && n.node.lag && labelWidth(lagLeft(n.node).length, 12) <= width - 2 - pl.retardX}
+              <text class="fig {tone}" x={pl.retardX} y={pl.y} dominant-baseline="middle"><title>{lagFull(n.node)}</title>{lagLeft(n.node)}</text>
             {/if}
           {/if}
         {/each}
@@ -806,33 +827,7 @@
     fill: none;
   }
   .two .s {
-    stop-color: var(--role-follower);
-  }
-  .two .s.topic {
-    stop-color: var(--accent);
-  }
-  .two .sc {
-    stop-color: color-mix(in srgb, var(--role-follower) 55%, white);
-  }
-  .two .sc.topic {
-    stop-color: color-mix(in srgb, var(--accent) 55%, white);
-  }
-  .two .sc.ok {
-    stop-color: color-mix(in srgb, var(--ok) 55%, white);
-  }
-  .two .sc.warn {
-    stop-color: color-mix(in srgb, var(--warn) 55%, white);
-  }
-  .two .sc.bad {
-    stop-color: color-mix(in srgb, var(--bad) 55%, white);
-  }
-  .two.mute .sc {
-    stop-color: color-mix(in srgb, var(--muted) 55%, white);
-  }
-  .crest {
-    fill: none;
-    stroke-width: 1.5px;
-    pointer-events: none;
+    stop-color: var(--rack-n);
   }
   .two .rib {
     fill: var(--text);
@@ -844,8 +839,14 @@
     stroke-linejoin: round;
     pointer-events: none;
   }
+  .two .dead {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.4;
+    stroke-dasharray: 4 3;
+  }
   .two .s.ok {
-    stop-color: var(--ok);
+    stop-color: var(--series-2);
   }
   .two .s.warn {
     stop-color: var(--warn);
@@ -857,14 +858,14 @@
     stop-color: var(--muted);
   }
   .two .bar {
-    fill: var(--role-follower);
-    fill-opacity: 0.8;
+    fill: var(--rack-n);
+    fill-opacity: 0.85;
   }
   .two .bar.topic {
-    fill: var(--accent);
+    fill: var(--series-1);
   }
   .two .bar.ok {
-    fill: var(--ok);
+    fill: var(--series-2);
   }
   .two .bar.warn {
     fill: var(--warn);
@@ -909,8 +910,11 @@
     fill: var(--muted);
     font-weight: 400;
   }
-  .two .fig.ok {
-    fill: var(--ok-ink);
+  .two .fig {
+    font-weight: 400;
+  }
+  .two .fig.written {
+    fill: color-mix(in srgb, var(--series-1) 70%, var(--text));
   }
   .two .fig.warn {
     fill: var(--warn-ink);
@@ -937,13 +941,13 @@
     border-radius: 3px;
   }
   .two .chip.ok {
-    background: linear-gradient(90deg, var(--accent), var(--ok));
+    background: var(--series-2);
   }
   .two .chip.warn {
-    background: linear-gradient(90deg, var(--accent), var(--warn));
+    background: var(--warn);
   }
   .two .chip.bad {
-    background: linear-gradient(90deg, var(--accent), var(--bad));
+    background: var(--bad);
   }
   .two .chip.stopped {
     background: var(--mute-hatch), var(--panel);

@@ -1,0 +1,97 @@
+{
+  "id": "brokers",
+  "ecran": "brokers",
+  "quand": {},
+  "essai": "/c/demo",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "L’état du cluster en une ligne.",
+        "regarder": "La première case nomme ce qui demande votre attention."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "The state of the cluster in one line.",
+        "regarder": "The first box names what needs your attention."
+      }
+    },
+    {
+      "ancre": "mesure",
+      "fr": {
+        "titre": "Ce que le dessin mesure",
+        "quoi": "Le même dessin, sous plusieurs angles.",
+        "regarder": "Le petit mot à côté : le broker le plus chargé, ou la valeur.",
+        "ensuite": "Essayez « Disque »."
+      },
+      "en": {
+        "titre": "What the drawing measures",
+        "quoi": "The same drawing, from several angles.",
+        "regarder": "The small word beside it: the busiest broker, or the value.",
+        "ensuite": "Try “Disk”."
+      }
+    },
+    {
+      "ancre": "rack",
+      "premier": true,
+      "objet": "rack",
+      "fr": {
+        "titre": "Un rack",
+        "quoi": "Une couleur par rack ; dedans, une machine et ses brokers.",
+        "regarder": "Le bas du cadre : peut-on arrêter ce rack sans rien perdre ?"
+      },
+      "en": {
+        "titre": "A rack",
+        "quoi": "One colour per rack; inside, a machine and its brokers.",
+        "regarder": "The foot of the frame: can this rack stop without any loss?"
+      }
+    },
+    {
+      "ancre": "broker",
+      "premier": true,
+      "objet": "broker",
+      "fr": {
+        "titre": "Un broker",
+        "quoi": "L’angle choisi ; en « Débit », écrit en bleu, lu en violet.",
+        "regarder": "Un cadre orange ou rouge : commencez par lui.",
+        "ensuite": "Cliquez-le."
+      },
+      "en": {
+        "titre": "A broker",
+        "quoi": "The chosen angle; under “Rate”, written in blue, read in purple.",
+        "regarder": "An orange or red frame: start with it.",
+        "ensuite": "Click it."
+      }
+    },
+    {
+      "ancre": "jauges",
+      "premier": true,
+      "fr": {
+        "titre": "Les trois jauges",
+        "quoi": "Les autres mesures, en petit : disque, leaders, processeur ou débit.",
+        "regarder": "Un cylindre presque plein est le plus urgent."
+      },
+      "en": {
+        "titre": "The three gauges",
+        "quoi": "The other measures, in small: disk, leaders, processor or throughput.",
+        "regarder": "A cylinder almost full is the most urgent."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Le broker choisi, et ce qui se passe s’il s’arrête.",
+        "regarder": "« Que faire ? » : le geste conseillé.",
+        "ensuite": "Les liens ouvrent ses autres vues."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen broker, and what happens if it stops.",
+        "regarder": "“What to do?”: the advised action.",
+        "ensuite": "The links open its other views."
+      }
+    }
+  ]
+}

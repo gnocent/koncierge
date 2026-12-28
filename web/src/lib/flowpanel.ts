@@ -4,7 +4,7 @@ import { rateWords, type PanelCurve } from './flow';
 import { bytes, dateTime, duration, num } from './format';
 import { t, tn } from './i18n';
 import { curveKeys, curveOf, lagKind, type CurveKey } from './lagline';
-import { nodeVolume } from './volume';
+import { meanOf, nodeVolume } from './volume';
 
 /** The three figures at the head of the panel of a node: what it says of itself, by what it is. */
 export function panelFigures(n: FlowNode, live: boolean): { key: string; label: string; value: string }[] {
@@ -43,6 +43,23 @@ export function writeLine(n: FlowNode, live: boolean, now: number): { text: stri
   return text ? { text, help } : null;
 }
 
+/** The size of the messages that a curve of a node counts, `bytesFloor` when some of them have none that is known. The bytes of a node are those
+ *  of what is produced, or of what is read on the side of the consumer groups; a broker and a rack have both in their load. */
+export function curveBytes(flow: Flow, key: CurveKey, n: FlowNode): Pick<PanelCurve, 'msgBytes' | 'bytesFloor'> {
+  if (key === 'lag') return {};
+  if (n.kind === 'broker' || n.kind === 'rack') {
+    let messages = 0, sum = 0, short = false;
+    for (const b of flow.broker_load ?? []) {
+      if (n.kind === 'broker' ? `b:${b.id}` !== n.id : b.rack !== n.name) continue;
+      messages += key === 'read' ? b.read : b.rate;
+      sum += (key === 'read' ? b.read_bytes_rate : b.bytes_rate) ?? 0;
+      short ||= !!(key === 'read' ? b.read_bytes_partial : b.bytes_partial);
+    }
+    return messages && sum ? { msgBytes: sum / messages, bytesFloor: short } : {};
+  }
+  return { msgBytes: n.mean_size ?? (key !== 'read' || ['group', 'group_family', 'member'].includes(n.kind) ? meanOf(n) : undefined) };
+}
+
 /** The curves of the panel of a node: the lag when it tells one, then what it produces or reads. */
 export function panelCurves(flow: Flow, n: FlowNode): PanelCurve[] {
   const naWords = (na: 'capped' | 'old') => t(na === 'old' ? 'flow.curve.old' : 'flow.curve.capped');
@@ -52,10 +69,10 @@ export function panelCurves(flow: Flow, n: FlowNode): PanelCurve[] {
   for (const key of keys) {
     const c = curveOf(flow, key, n);
     if (!c) continue;
-    const curve: PanelCurve = { key, cells: c.cells ?? [], from: flow.series_from ?? 0, step: flow.series_step ?? 1, na: c.na ? naWords(c.na) : undefined, partial: c.partial, fmt: curveFmt(key) };
+    const curve: PanelCurve = { key, cells: c.cells ?? [], from: flow.series_from ?? 0, step: flow.series_step ?? 1, na: c.na ? naWords(c.na) : undefined, partial: c.partial, fmt: curveFmt(key), ...curveBytes(flow, key, n) };
     // A group (or a family of groups) draws what its topics produce against what it reads, when the server read it.
     const intake = key === 'read' && !c.na ? flow.intake_series?.[n.id] : undefined;
-    if (intake?.cells) curve.intake = intake.cells;
+    if (intake?.cells) [curve.intake, curve.intakeBytes] = [intake.cells, n.mean_size ?? null];
     else if (intake?.na) curve.intakeNa = t('flow.panel.intake.capped');
     out.push(curve);
   }

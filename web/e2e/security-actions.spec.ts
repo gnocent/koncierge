@@ -3,6 +3,7 @@ import { actionCall, login } from './helpers';
 import { baseURL } from './ports';
 import { eventsList } from './exploitation-helpers';
 import { view } from './frame-helpers';
+import { closeFilters, openFilters } from './organisation-helpers';
 
 // The changes of the security: ACLs (one, or the recipe of a producer), a SCRAM
 // account whose password is shown once, a quota set then removed. Everything is
@@ -17,11 +18,14 @@ test.beforeEach(async ({ page }) => {
 const aclRows = (page: Page) => page.getByTestId('acl-row');
 
 async function filterACLs(page: Page, principal: string) {
+  await openFilters(page);
   await page.getByTestId('security-principal-filter').fill(principal);
   await expect(page).toHaveURL(new RegExp(`principal=${principal}`));
+  await closeFilters(page);
 }
 
 test('an ACL made with the form shows who gains what in its preview, is listed once written, and goes with the selection', async ({ page }) => {
+  const reader = `e2e-reader-${Date.now()}`;
   await page.goto('/c/atelier/security');
   await view(page, 'security-view-table');
   await expect(page.getByTestId('security-acls')).toBeVisible();
@@ -29,13 +33,13 @@ test('an ACL made with the form shows who gains what in its preview, is listed o
   await expect(page.getByTestId('action-panel')).toBeVisible();
   // Nothing to preview until the form says something usable.
   await expect(page.getByTestId('action-preview-button')).toBeDisabled();
-  await page.getByTestId('acl-who').fill('User:e2e-reader');
+  await page.getByTestId('acl-who').fill(`User:${reader}`);
   await page.getByTestId('acl-name').fill('orders');
   await page.getByTestId('acl-operations-Read').click();
   await page.getByTestId('action-preview-button').click();
 
   await expect(page.getByTestId('plan-acl-binding')).toHaveCount(1);
-  const row = page.locator('[data-testid="plan-rights-row"][data-principal="User:e2e-reader"]');
+  const row = page.locator(`[data-testid="plan-rights-row"][data-principal="User:${reader}"]`);
   // Read gives Describe: the preview says so.
   await expect(row).toHaveAttribute('data-gains', 'Read,Describe');
   await expect(row).toHaveAttribute('data-losses', '');
@@ -44,14 +48,14 @@ test('an ACL made with the form shows who gains what in its preview, is listed o
   await page.getByTestId('action-confirm').click();
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
 
-  await filterACLs(page, 'e2e-reader');
+  await filterACLs(page, reader);
   await expect(aclRows(page)).toHaveCount(1);
   await expect(aclRows(page).first()).toHaveAttribute('data-operation', 'Read');
   await expect(aclRows(page).first()).toHaveAttribute('data-name', 'orders');
 
   // The same again: nothing to do, and it says so.
   await page.getByTestId('acl-new').click();
-  await page.getByTestId('acl-who').fill('User:e2e-reader');
+  await page.getByTestId('acl-who').fill(`User:${reader}`);
   await page.getByTestId('acl-name').fill('orders');
   await page.getByTestId('acl-operations-Read').click();
   await page.getByTestId('action-preview-button').click();
@@ -62,7 +66,7 @@ test('an ACL made with the form shows who gains what in its preview, is listed o
   // Deleted from the list: the preview says who loses what.
   await aclRows(page).first().getByTestId('acl-select').check();
   await page.getByTestId('acls-delete').click();
-  await expect(page.locator('[data-testid="plan-rights-row"][data-principal="User:e2e-reader"]')).toHaveAttribute('data-losses', 'Read,Describe');
+  await expect(page.locator(`[data-testid="plan-rights-row"][data-principal="User:${reader}"]`)).toHaveAttribute('data-losses', 'Read,Describe');
   await page.getByTestId('action-confirm').click();
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
   await expect(aclRows(page)).toHaveCount(0);
@@ -166,10 +170,11 @@ test('a SCRAM account is created, its password is shown once and is kept nowhere
 });
 
 test('a quota is set on notches, read back as it was set, and removed', async ({ page }) => {
+  const limited = `e2e-limited-${Date.now()}`;
   await page.goto('/c/atelier/security?tab=quotas');
   await expect(page.getByTestId('security-quotas')).toBeVisible();
   await page.getByTestId('quota-new').click();
-  await page.getByTestId('quota-name-user').fill('e2e-limited');
+  await page.getByTestId('quota-name-user').fill(limited);
   await page.getByTestId('quota-set-producer_byte_rate').check();
   await page.getByTestId('quota-producer_byte_rate-mark-10').click();
   await expect(page.getByTestId('quota-producer_byte_rate-words')).toContainText('10');
@@ -180,12 +185,12 @@ test('a quota is set on notches, read back as it was set, and removed', async ({
   await page.getByTestId('action-confirm').click();
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
 
-  const row = page.locator('[data-testid="quota-row"][data-entity="user=e2e-limited"]');
+  const row = page.locator(`[data-testid="quota-row"][data-entity="user=${limited}"]`);
   await expect(row).toBeVisible();
   await expect(row.locator('[data-key="producer_byte_rate"]')).toHaveAttribute('data-value', String(10 * 1024 * 1024));
 
   // Changed to a value between the notches, behind the slider: the preview has both.
-  await row.locator('td').nth(1).click();
+  await row.click();
   await page.getByTestId('quota-change').click();
   await page.getByTestId('quota-producer_byte_rate-exact-open').click();
   await page.getByTestId('quota-producer_byte_rate-exact').fill('12');
@@ -207,7 +212,9 @@ test('without actions.security, or for a reader, there is nothing to click', asy
   for (const c of ['wide', 'banc']) {
     await page.goto(`/c/${c}/security?tab=users`);
     await view(page, 'security-view-table');
-    await expect(page.getByTestId('security-users')).toBeVisible();
+    // With no account, the card says so in place of the table.
+    await expect(page.getByTestId('account-cards')).toBeVisible();
+    await expect(page.getByTestId('security-users').or(page.getByTestId('security-none'))).toBeVisible();
     await expect(page.getByTestId('user-new')).toHaveCount(0);
     await page.goto(`/c/${c}/security?tab=quotas`);
     await expect(page.getByTestId('security-quotas')).toBeVisible();
@@ -224,7 +231,10 @@ test('without actions.security, or for a reader, there is nothing to click', asy
   await view(page, 'security-view-table');
   await expect(page.getByTestId('acl-new')).toBeVisible();
 
-  // A reader of the open cluster sees the security and cannot change it.
+});
+
+// Apart from the test above, which with it did not hold in the time of one test.
+test('a reader of a cluster open to the security sees it and cannot change it', async ({ browser }) => {
   const ctx = await browser.newContext({ baseURL, locale: 'fr-FR' });
   const reader = await ctx.newPage();
   await login(reader, 'lecteur');
@@ -296,7 +306,10 @@ test('an ACL written by the form is in the journal as made by Koncierge, with th
   await expect(what.getByTestId('events-origin')).toContainText('par admin (Koncierge)');
   await expect(what.getByTestId('events-origin')).toContainText('audit de admin');
   // The object is the topic, and the audit link opens its entry.
-  await expect(line.first().getByRole('link', { name: resource })).toHaveAttribute('href', new RegExp(`/c/atelier/t/${resource}`));
+  // The way to it is in the sheet of the line, chosen by its date.
+  await line.first().locator('td').first().click();
+  await expect(page.getByTestId('event-sheet-object')).toContainText(resource);
+  await expect(page.getByTestId('event-sheet-see')).toHaveAttribute('href', new RegExp(`/c/atelier/t/${resource}`));
   await what.getByTestId('events-audit').click();
   await expect(page).toHaveURL(/\/c\/atelier\/journal\?.*entry=\d+/);
   await page.screenshot({ path: 'test-results/security/acl-journal.png' });

@@ -2,21 +2,28 @@ package clusters
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"koncierge/internal/alerts"
 	"koncierge/internal/api"
 	"koncierge/internal/auth"
+	"koncierge/internal/diag"
 	"koncierge/internal/store"
 )
 
 // historyItems is how many objects of each episode the history gives.
 const historyItems = 10
+
+// judgedLive is how old the date of judgment may be for what an episode going on holds to be said as of then.
+const judgedLive = time.Minute
 
 // maxHistory bounds the period that the history of the alerts reads: what the database keeps.
 const maxHistory = 366 * 24 * time.Hour
@@ -37,7 +44,7 @@ type alertEpisodeOut struct {
 	Notified  int64    `json:"notified"` // 0: nothing was sent
 	Closed    int64    `json:"closed"`   // 0: going on
 	// ClosedBy is "rule_cut" when the rule was cut while the problem went on (nothing was sent then, not even
-	// its end); absent otherwise.
+	// its end), "end_unknown" when it went away while Koncierge was stopped; absent otherwise.
 	ClosedBy string `json:"closed_by,omitempty"`
 	// Status is closed, taken, seen or not_seen, in that order of precedence.
 	Status string `json:"status"`
@@ -55,6 +62,26 @@ type alertEpisodeOut struct {
 	RootTouch int                `json:"root_touch,omitempty"`
 	RootOf    int                `json:"root_of,omitempty"`
 	Linked    []episodeLinkedOut `json:"linked,omitempty"`
+	// Measures is the worst the episode measured; left out when nothing was.
+	Measures json.RawMessage `json:"measures,omitempty"`
+	// About says which of the objects asked for (on) the alert is about, judged on all those it names before any cut.
+	About []string `json:"about,omitempty"`
+	// AtWorst says that Severity, Total and Object.N are the worst of the whole episode, which went on after the
+	// date it is judged at: they have no history. Its measures are left out.
+	AtWorst bool `json:"at_worst,omitempty"`
+	// Object, Follows and Silences are said by the history and with one episode only (describeEpisodes): an
+	// alert of the list says its own beside its episode.
+	Object   *alertObject        `json:"object,omitempty"`
+	Follows  *followsOut         `json:"follows,omitempty"`
+	Silences []episodeSilenceOut `json:"silences,omitempty"`
+}
+
+// episodeSilenceOut is a silence that covered an episode by itself while it lasted.
+type episodeSilenceOut struct {
+	From   int64  `json:"from"`
+	Until  int64  `json:"until"`
+	By     string `json:"by,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // episodeLinkedOut is an episode linked to a root, as the root says it.
@@ -111,6 +138,28 @@ func (h *handlers) visibleClusters(r *http.Request, cluster string) []string {
 	return out
 }
 
+// alertObject is what an alert is about. Name is left out when there are several objects, N of them (1 at least).
+type alertObject struct {
+	Kind string `json:"kind"` // topic, group, broker, connector, machine, rack or cluster
+	Name string `json:"name,omitempty"`
+	N    int    `json:"n"`
+}
+
+// objectOf says what the alert of e is about, on the cluster c.
+func objectOf(c *Cluster, e store.Episode) alertObject {
+	o := episodeObjectOf(c, e)
+	out := alertObject{Kind: o.Kind, Name: o.Name, N: max(e.Total, 1)}
+	switch {
+	case e.Kind == diag.KindRackLost: // the chronicle has no rack nor machine: the subject is the one object
+		out.Kind, out.Name = "rack", e.Subject
+	case e.Kind == diag.KindMachineLost:
+		out.Kind, out.Name = "machine", e.Subject
+	case e.Total > 1 && o.Name != e.Subject:
+		out.Name = ""
+	}
+	return out
+}
+
 // episodeViews gives the episodes as the page reads them, with who saw them and what the channels received.
 // With detail, the objects, the diagnosis and the comment come too.
 func (h *handlers) episodeViews(ctx context.Context, eps []store.Episode, detail bool) ([]alertEpisodeOut, error) {
@@ -131,7 +180,7 @@ func (h *handlers) episodeViews(ctx context.Context, eps []store.Episode, detail
 	for i, e := range eps {
 		v := alertEpisodeOut{ID: e.ID, Ref: fmt.Sprintf("a-%d", e.ID), Cluster: e.Cluster, Alert: e.Alert, Kind: e.Kind, Severity: e.Severity,
 			Subject: e.Subject, Total: e.Total, TotalPeak: e.TotalPeak, Opened: e.Opened, Notified: e.Notified, Closed: e.Closed, ClosedBy: e.ClosedBy,
-			Root: e.Root, RootTouch: e.RootTouch, RootOf: e.RootOf, Seen: seen[e.ID], Deliveries: []deliveryOut{}}
+			Root: e.Root, RootTouch: e.RootTouch, RootOf: e.RootOf, Measures: e.Measures, Seen: seen[e.ID], Deliveries: []deliveryOut{}}
 		if v.Seen == nil {
 			v.Seen = []store.Seen{}
 		}
@@ -172,6 +221,152 @@ func (h *handlers) episodeViews(ctx context.Context, eps []store.Episode, detail
 	return out, nil
 }
 
+// judgeAt gives an episode, read at now, as it was at to (ms): what happened later is not said.
+func (v *alertEpisodeOut) judgeAt(to, now int64) {
+	if v.Closed > to || v.Closed == 0 && to < now-judgedLive.Milliseconds() {
+		v.AtWorst, v.Measures, v.Total = true, nil, max(v.Total, v.TotalPeak)
+		if o := v.Object; o != nil {
+			o.N = max(v.Total, 1)
+			if o.N > 1 && o.Name != v.Subject {
+				o.Name = ""
+			}
+		}
+	}
+	if v.Closed > to {
+		v.Closed, v.ClosedBy = 0, ""
+	}
+	if v.Taken != nil && v.Taken.At > to {
+		v.Taken = nil
+	}
+	v.Seen = slices.DeleteFunc(v.Seen, func(x store.Seen) bool { return x.At > to })
+	closed := v.Closed != 0
+	v.ResolvedAlone = v.ResolvedAlone && closed
+	switch {
+	case closed:
+		v.Status = "closed"
+	case v.Taken != nil:
+		v.Status = "taken"
+	case len(v.Seen) > 0:
+		v.Status = "seen"
+	default:
+		v.Status = "not_seen"
+	}
+}
+
+// describeEpisodes adds to views, those of eps, what each is about, the root it follows and the silences that
+// covered it alone (of the cluster, its kind or its subject), those lifted since included.
+func (h *handlers) describeEpisodes(ctx context.Context, clusters []string, eps []store.Episode, views []alertEpisodeOut) error {
+	if len(eps) == 0 {
+		return nil
+	}
+	follows, err := h.follows(ctx, clusters, eps)
+	if err != nil {
+		return err
+	}
+	now := h.reg.clk.Now().UnixMilli() + 1
+	oldest := now
+	for _, e := range eps {
+		oldest = min(oldest, e.Opened)
+	}
+	silences, err := h.s.Store().SilencesBetween(ctx, clusters, oldest, now)
+	if err != nil {
+		return err
+	}
+	for i, e := range eps {
+		c, ok := h.reg.Get(e.Cluster)
+		if !ok {
+			c = &Cluster{}
+		}
+		object := objectOf(c, e)
+		views[i].Object, views[i].Follows = &object, follows[e.ID]
+		end := e.Closed
+		if end == 0 {
+			end = now
+		}
+		for _, v := range silences {
+			if v.Cluster != e.Cluster || v.Until <= e.Opened || v.Created >= end {
+				continue
+			}
+			if _, covers := alerts.CoveredBy([]store.Silence{v}, e.Kind, e.Subject, e.Items, e.Total); covers {
+				views[i].Silences = append(views[i].Silences, episodeSilenceOut{From: v.Created, Until: v.Until, By: v.Author, Reason: v.Reason})
+			}
+		}
+	}
+	return nil
+}
+
+// askedOn reads the objects whose alerts are asked for (on), none when the request names none.
+func askedOn(r *http.Request) ([]alerts.On, error) {
+	v := r.URL.Query().Get("on")
+	if v == "" {
+		return nil, nil
+	}
+	on, err := alerts.ParseOn(v)
+	if err != nil {
+		return nil, api.BadRequest("on " + err.Error())
+	}
+	return on, nil
+}
+
+// aboutWhich gives the objects of on that an alert of the cluster is about: listed are those its record keeps and, while
+// it goes on, the last pass of the alerts may name more (Issue.Objects), for the kinds that keep them. also is that of
+// alerts.AboutWhich for this cluster (ofTheirPlaces).
+func (h *handlers) aboutWhich(cluster, alert, kind, subject string, object *alertObject, listed []string, going bool, on []alerts.On, also map[alerts.On][]alerts.On) []string {
+	if len(on) == 0 {
+		return nil
+	}
+	a := alerts.Alerted{Kind: kind, Subject: subject, Items: listed}
+	if object != nil {
+		a.ObjectKind, a.ObjectName = object.Kind, object.Name
+	}
+	if c, ok := h.reg.Get(cluster); ok && going {
+		if m := c.fleetNow(); m != nil {
+			for _, is := range m.Issues {
+				if is.ID == alert {
+					a.Items = slices.Concat(a.Items, is.Objects)
+				}
+			}
+		}
+	}
+	return alerts.AboutWhich(a, on, also)
+}
+
+// ofTheirPlaces gives, for a cluster, the objects whose alerts are also those of a broker of on: its machine and its rack
+// (a loss of either is named by them alone). They are those of the latest capture and of the brokers ever seen, without
+// a call to the cluster, read once for all the alerts of a request.
+func (h *handlers) ofTheirPlaces(ctx context.Context, on []alerts.On) func(cluster string) map[alerts.On][]alerts.On {
+	read := map[string]map[alerts.On][]alerts.On{}
+	return func(cluster string) map[alerts.On][]alerts.On {
+		if also, ok := read[cluster]; ok || !slices.ContainsFunc(on, func(o alerts.On) bool { return o.Kind == "broker" }) {
+			return also
+		}
+		also := map[alerts.On][]alerts.On{}
+		read[cluster] = also
+		c, ok := h.reg.Get(cluster)
+		if !ok || c.coll == nil {
+			return also
+		}
+		in, ok := c.operationInput(ctx)
+		if !ok {
+			return also
+		}
+		domains := diag.BrokerDomains(in)
+		for _, o := range on {
+			id, err := strconv.ParseInt(o.Name, 10, 32)
+			if o.Kind != "broker" || err != nil {
+				continue
+			}
+			if d, known := domains[int32(id)]; known {
+				also[o] = []alerts.On{{Kind: "host", Name: d.Machine}}
+				if d.Rack != "" {
+					also[o] = append(also[o], alerts.On{Kind: "rack", Name: d.Rack})
+				}
+			}
+		}
+		return also
+	}
+}
+
 // alertHistory lists the episodes that cover some of a period, going on or closed, the latest to open first:
 // of one cluster, or of those the caller has a role on.
 func (h *handlers) alertHistory(w http.ResponseWriter, r *http.Request) {
@@ -183,7 +378,8 @@ func (h *handlers) alertHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	now := h.reg.clk.Now().UnixMilli()
 	to, from := now, now-24*time.Hour.Milliseconds()
-	for name, dst := range map[string]*int64{"from": &from, "to": &to} {
+	judged := int64(0) // where the episodes are judged, apart from where they are read: the rest of a cut page stops earlier
+	for name, dst := range map[string]*int64{"from": &from, "to": &to, "judged_at": &judged} {
 		if v := q.Get(name); v != "" {
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || n < 0 {
@@ -197,26 +393,83 @@ func (h *handlers) alertHistory(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.BadRequest("the period starts before it ends and holds a year at most"))
 		return
 	}
+	if judged == 0 {
+		judged = to
+	}
+	if judged < to {
+		h.s.Fail(w, r, api.BadRequest("judged_at is not before to"))
+		return
+	}
+	on, err := askedOn(r)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
 	eps, err := h.s.Store().EpisodesBetween(r.Context(), h.visibleClusters(r, cluster), from, to)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
 	}
+	// The cut drops the oldest openings first: those still going on at the end of the period are read apart.
+	truncated, next := len(eps) >= store.EpisodeLimit, int64(0)
+	if truncated {
+		next = eps[len(eps)-1].Opened + 1
+		open, err := h.s.Store().EpisodesOpenAt(r.Context(), h.visibleClusters(r, cluster), to)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		had := make(map[int64]bool, len(eps))
+		for _, e := range eps {
+			had[e.ID] = true
+		}
+		// All of them opened no later than the oldest of the cut, so the order holds.
+		eps = append(eps, slices.DeleteFunc(open, func(e store.Episode) bool { return had[e.ID] })...)
+	}
 	views, err := h.episodeViews(r.Context(), eps, false)
+	if err == nil {
+		err = h.describeEpisodes(r.Context(), h.visibleClusters(r, cluster), eps, views)
+	}
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
+	}
+	places := h.ofTheirPlaces(r.Context(), on)
+	for i := range views {
+		views[i].judgeAt(judged, now)
+		e := eps[i]
+		views[i].About = h.aboutWhich(e.Cluster, e.Alert, e.Kind, e.Subject, views[i].Object, e.Items, e.Closed == 0, on, places(e.Cluster))
+	}
+	var summary *alertsPast
+	if cluster != "" {
+		asked := views // with objects asked for, the summary is that of the episodes about them
+		if len(on) > 0 {
+			asked = slices.DeleteFunc(slices.Clone(views), func(v alertEpisodeOut) bool { return len(v.About) == 0 })
+		}
+		follows := make([]*followsOut, len(asked))
+		for i := range asked {
+			follows[i] = asked[i].Follows
+		}
+		c, roots, err := h.followed(r.Context(), cluster, follows)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		summary = summarizePast(c, asked, roots, judged)
 	}
 	// The first objects of each, for the table and its export; all of them come with one episode.
 	for i := range views {
 		views[i].Items = eps[i].Items[:min(len(eps[i].Items), historyItems)]
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
+		Summary   *alertsPast       `json:"summary,omitempty"`
 		Episodes  []alertEpisodeOut `json:"episodes"`
 		From      int64             `json:"from"`
 		To        int64             `json:"to"`
+		JudgedAt  int64             `json:"judged_at"`
 		Truncated bool              `json:"truncated"`
-	}{views, from, to, len(eps) >= store.EpisodeLimit})
+		Next      int64             `json:"next,omitempty"`
+	}{summary, views, from, to, judged, truncated, next})
 }
 
 // alertEpisode gives one episode, closed ones included, with its diagnosis and its comment. The cluster is
@@ -246,6 +499,9 @@ func (h *handlers) alertEpisode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	views, err := h.episodeViews(r.Context(), []store.Episode{e}, true)
+	if err == nil {
+		err = h.describeEpisodes(r.Context(), []string{cluster}, []store.Episode{e}, views)
+	}
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return

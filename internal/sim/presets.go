@@ -12,6 +12,9 @@ import (
 	"koncierge/internal/source"
 )
 
+// CoupeAfter is the time since the creation at which the preset coupe stops answering.
+const CoupeAfter = time.Minute
+
 // Preset returns the Spec of a named cluster:
 //   - small: the bench of bench (3 racks, 12 brokers, its topics
 //     and groups), seed.sh and traffic.sh frozen into a Spec;
@@ -33,6 +36,8 @@ import (
 //     script plays twelve hours of incidents, for a replay of 12h;
 //   - mute: small whose broker 7 says nothing to the collection from the fifth second on: the
 //     collection shows it stale (the end-to-end tests of the interface);
+//   - coupe: small which answers nothing any more from the first minute on: the collection fails on a cluster it
+//     had read (the problem collection_failed);
 //   - swapped: small whose cluster id changes at the tenth second, as an address that comes to serve another
 //     cluster: the collection enters the state of the cluster changed (the problem cluster_changed);
 //   - partial: small whose reading of the topology, complete for the first ten seconds, then lacks for good the
@@ -76,7 +81,14 @@ import (
 //     Connect, two Streams groups, a name too long, a group close to its retention, states of Kafka that are not Stable; see retardSpec);
 //   - racine: small, topics of factor 2 and 3 read by groups that lag, and the loss of the rack dc-b at 60 s (see racineSpec): the root
 //     rack_lost and what coincides with it (the alerts that D3b groups under their root);
+//   - place: small on nine racks of one broker, one of them empty and another with a long name (place.go);
+//   - place12: small on three machines of 12 brokers each (place.go);
 //   - wide: 2,000 topics and three groups, one of which reads them all;
+//   - replicas-isr, replicas-crowd: the copies that one broker takes from another stall, among 12 brokers with an empty one, or
+//     36 brokers of about 3,000 replicas each (see replicas.go);
+//   - stuck: the cluster of rolling where broker 3 stops and does not come back, then broker 7 (see stuckSpec);
+//   - climb, climbed, climb96: climbs from 3.9 to 4.0 as the screen Versions reads them, with
+//     the fixes said by the agents and the metadata still in 3.9 (climb.go);
 //   - upgrade: a rolling and the climb of the software from 3.9 to 4.0 broker by broker (see upgradeSpec): the twelfth is forgotten
 //     in 3.9, the mix does not end; the topic ledger has a minimum equal to its factor;
 //   - streams: small and three Kafka Streams applications (orders-enricher, certain, of two
@@ -109,6 +121,8 @@ import (
 // the quotas that its topology suggests; large keeps its super.users and
 // allow.everyone.if.no.acl.found out of the broker configurations, as real
 // brokers do, the others show them.
+//   - sante: a day of the health of twelve brokers: one that writes far more, one restarted, a disk that passes 85 %, a
+//     silent agent and a broker gone (see santeSpec);
 func Preset(name string) (Spec, error) {
 	if spec, ok := scaleSpec(name); ok {
 		return spec, nil
@@ -125,11 +139,27 @@ func Preset(name string) (Spec, error) {
 
 func presetSpec(name string) (Spec, error) {
 	if build, ok := videoPresets[name]; ok {
-		return build(), nil
+		s := build()
+		s.ResolveRetention = true // the clusters of the demo answer as a real one
+		return s, nil
 	}
 	switch name {
+	case "place":
+		return placeSpec(), nil
+	case "place12":
+		return place12Spec(), nil
 	case "wide":
-		return wideSpec(), nil
+		s := wideSpec()
+		s.ResolveRetention = true
+		return s, nil
+	case "crowd":
+		s := crowdSpec()
+		s.ResolveRetention = true
+		return s, nil
+	case "replicas-isr":
+		return replicasISRSpec(), nil
+	case "replicas-crowd":
+		return replicasCrowdSpec(), nil
 	case "showcase2":
 		return showcase2(), nil
 	case "showcase3":
@@ -141,7 +171,9 @@ func presetSpec(name string) (Spec, error) {
 	case "large":
 		return largeSpec(), nil
 	case "dense":
-		return denseSpec(), nil
+		s := denseSpec()
+		s.ResolveRetention = true
+		return s, nil
 	case "pessimistic":
 		return pessimisticSpec(), nil
 	case "pessimistic10":
@@ -154,6 +186,8 @@ func presetSpec(name string) (Spec, error) {
 		return s, nil
 	case "cleanup":
 		return cleanupSpec(), nil
+	case "cleanup-acl":
+		return cleanupACLSpec(), nil
 	case "checks":
 		// small, plus what the checks of the configuration find: a family of six topics where one keeps a day instead of
 		// a week, and a broker that keeps its logs 3 days instead of 7 like its peers.
@@ -172,6 +206,14 @@ func presetSpec(name string) (Spec, error) {
 		return driftSpec(), nil
 	case "rolling":
 		return rollingSpec(), nil
+	case "stuck":
+		return stuckSpec(), nil
+	case "climb":
+		return climbSpec(), nil
+	case "climbed":
+		return climbedSpec(), nil
+	case "climb96":
+		return climb96Spec(), nil
 	case "upgrade":
 		return upgradeSpec(), nil
 	case "upgradepast":
@@ -227,6 +269,10 @@ func presetSpec(name string) (Spec, error) {
 		return cycleSpec(false), nil
 	case "fenced":
 		return fencedSpec(), nil
+	case "restarts":
+		return restartsSpec(), nil
+	case "sante":
+		return santeSpec(), nil
 	case "jbod":
 		return jbodSpec(), nil
 	case "agents":
@@ -243,6 +289,10 @@ func presetSpec(name string) (Spec, error) {
 	case "mute":
 		s := smallSpec()
 		s.Script = Script{{5 * time.Second, func(c *Cluster) { _ = c.Mute(7) }}}
+		return s, nil
+	case "coupe":
+		s := smallSpec()
+		s.Script = Script{{CoupeAfter, func(c *Cluster) { c.Cut() }}}
 		return s, nil
 	case "swapped":
 		s := smallSpec()
@@ -265,7 +315,7 @@ func presetSpec(name string) (Spec, error) {
 	case "clients-end":
 		return clientsEndSpec(), nil
 	}
-	return Spec{}, fmt.Errorf("sim: unknown preset %q (small, large, dense, drift, rolling, upgrade, pessimistic, pessimistic10, cycle, cycle-calm, demo, agents, thresholds, mute, swapped, partial, noposition, refuse, topologie, suite, racine, clients, clients-end, fleet, gestes, timeline, meta, controllers, controllers-down, controllers-down2, kafka4, convergence, fenced, streams, topics30, split31, topics32, manual, storm, rewind, verdicts, silent, retention, retard, showcase2, showcase3, showcase5, wide, streams33, video-prod-par1, video-prod-ams1, video-staging, video-analytics)", name)
+	return Spec{}, fmt.Errorf("sim: unknown preset %q (small, large, dense, cleanup-acl, drift, rolling, stuck, upgrade, climb, climbed, climb96, pessimistic, pessimistic10, cycle, cycle-calm, demo, agents, thresholds, mute, coupe, swapped, partial, noposition, refuse, topologie, suite, racine, clients, clients-end, fleet, gestes, timeline, meta, controllers, controllers-down, controllers-down2, kafka4, convergence, fenced, streams, topics30, split31, topics32, manual, storm, rewind, verdicts, silent, retention, retard, showcase2, showcase3, showcase5, wide, streams33, video-prod-par1, video-prod-par1-moving, video-prod-par1-throttled, video-prod-ams1, video-staging, video-analytics)", name)
 }
 
 // streamsSpec is small and the applications of Kafka Streams of the screen Streams: the groups
@@ -456,6 +506,19 @@ func cleanupSpec() Spec {
 		}
 	}})
 	s.ReplicaSelector = source.RackAwareSelector
+	return s
+}
+
+// CleanupDeletedTopic is the topic that cleanup-acl deletes on the second day. It is alone in its family: once it is
+// gone, its ACLs cover no topic.
+const CleanupDeletedTopic = "marketing.loyalty-export"
+
+// cleanupACLSpec is cleanup with an authorizer, and the ACLs that a deleted topic leaves behind.
+func cleanupACLSpec() Spec {
+	s := cleanupSpec()
+	s.Security = &SecuritySpec{}
+	s.Topics = append(s.Topics, TopicSpec{Name: CleanupDeletedTopic, Partitions: 3, RF: 3})
+	s.Script = append(s.Script, Step{48 * time.Hour, func(c *Cluster) { _ = c.DeleteTopic(CleanupDeletedTopic) }})
 	return s
 }
 

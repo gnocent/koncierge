@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"slices"
 	"testing"
 
 	"koncierge/internal/collector"
@@ -49,17 +50,17 @@ func loadsOf(msg ...float64) []diag.PartitionLoad {
 	return out
 }
 
-// One partition that takes ten times the median is red on the produced axis, and the axis names it.
+// One partition that takes ten times the median stands out on the produced axis, and the axis names it.
 func TestDistributionNamesTheHeaviestPartitionAndJudgesTheSkew(t *testing.T) {
 	d := distributionOf(distInput{Topic: distTopic("t", 6, 6, 3), Brokers: distBrokers(6, 3), Loads: loadsOf(10, 10, 10, 10, 10, 100)})
 	a := distAxisOf(d, "produced")
-	if a.Skew == nil || *a.Skew != 10 || a.Top != "5" || a.Level != "red" || a.Reference != 10 {
+	if a.Skew == nil || *a.Skew != 10 || a.Top != "5" || a.Level != "orange" || a.Reference != 10 {
 		t.Errorf("produced: %+v", a)
 	}
 	if got := distAxisOf(d, "read"); got.Level != "none" || got.Note != "unmeasured" {
 		t.Errorf("read, nothing measured: %+v", got)
 	}
-	if got := distAxisOf(d, "size"); got.Level != "red" {
+	if got := distAxisOf(d, "size"); got.Level != "orange" {
 		t.Errorf("size follows: %+v", got)
 	}
 	orange := distributionOf(distInput{Topic: distTopic("t", 6, 6, 3), Brokers: distBrokers(6, 3), Loads: loadsOf(10, 10, 10, 10, 10, 25)})
@@ -89,14 +90,14 @@ func TestDistributionFairShareOfASmallTopicIsNotOrange(t *testing.T) {
 }
 
 // All the leaders on two brokers of twelve, 24 partitions: the fair share is 2, the heaviest broker leads 12.
-func TestDistributionLeadersOnFewBrokersAreRedAndTheTopicIsConcentrated(t *testing.T) {
+func TestDistributionLeadersOnFewBrokersAreOrangeAndTheTopicIsConcentrated(t *testing.T) {
 	tp := &source.Topic{Name: "t"}
 	for p := 0; p < 24; p++ {
 		l := int32(p%2 + 1)
 		tp.Partitions = append(tp.Partitions, source.Partition{ID: int32(p), Leader: l, Replicas: []int32{l, 3, 4}})
 	}
 	d := distributionOf(distInput{Topic: tp, Brokers: distBrokers(12, 3), Loads: nil})
-	if a := distAxisOf(d, "leaders_by_broker"); a.Level != "red" || *a.Skew != 6 {
+	if a := distAxisOf(d, "leaders_by_broker"); a.Level != "orange" || *a.Skew != 6 {
 		t.Errorf("leaders: %+v", a)
 	}
 	if !d.Concentrated {
@@ -145,5 +146,89 @@ func TestDistributionLoadsSumTheGroupsAndIgnoreAShareGroup(t *testing.T) {
 	got := diag.PartitionLoads(topo, in, nil)[0]
 	if got.MsgOut != 40 || got.Lag != 1600 || got.MsgIn != 5 {
 		t.Errorf("load: %+v", got)
+	}
+}
+
+// The axes name what carries twice their reference or more, the heaviest first.
+func TestDistributionOutliersNameWhatStandsOut(t *testing.T) {
+	// Twelve partitions at 10 msg/s, but for those given.
+	produced := func(heavy ...float64) distAxis {
+		rates := slices.Repeat([]float64{10}, 12)
+		copy(rates, heavy)
+		return distAxisOf(distributionOf(distInput{Topic: distTopic("t", 12, 6, 3), Brokers: distBrokers(6, 3), Loads: loadsOf(rates...)}), "produced")
+	}
+	if got := produced(25, 40).Outliers; !slices.Equal(got, []string{"1", "0"}) {
+		t.Errorf("two of twelve: %v", got)
+	}
+	if got := produced(19).Outliers; got != nil {
+		t.Errorf("under twice the median: %v", got)
+	}
+	if got := produced(30, 30, 30, 30, 30).Outliers; got != nil {
+		t.Errorf("five of twelve: %v", got)
+	}
+
+	d := distributionOf(distInput{Topic: distTopic("t", 4, 6, 3), Brokers: distBrokers(6, 3), Loads: []diag.PartitionLoad{
+		{Partition: 0, Size: 90e6, MsgIn: 0.9, BytesIn: 9, MsgOut: 0, Lag: 1000}, {Partition: 1, Size: 1e6, MsgIn: 0.1, BytesIn: 1, MsgOut: 0, Lag: 1},
+		{Partition: 2, Size: 1e6, MsgIn: 0.1, BytesIn: 1, MsgOut: 0, Lag: 1}, {Partition: 3, Size: 1e6, MsgIn: 0.1, BytesIn: 1, MsgOut: 5, Lag: 1},
+	}})
+	for _, key := range []string{"size", "produced", "lag"} { // under the floor, and lag is never judged
+		if got := distAxisOf(d, key).Outliers; got != nil {
+			t.Errorf("%s: %v", key, got)
+		}
+	}
+	if got := distAxisOf(d, "produced_bytes").Outliers; !slices.Equal(got, []string{"0"}) { // no floor on the bytes
+		t.Errorf("produced_bytes: %v", got)
+	}
+	if a := distAxisOf(d, "read"); a.Note != "one_carries_all" || !slices.Equal(a.Outliers, []string{"3"}) {
+		t.Errorf("one carries all: %+v", a)
+	}
+
+	// Six partitions of one replica: three on broker 1, its fair share is one; the racks are never judged.
+	tp := distTopic("t", 6, 6, 1)
+	for i := range 3 {
+		tp.Partitions[i].Leader, tp.Partitions[i].Replicas = 1, []int32{1}
+	}
+	d = distributionOf(distInput{Topic: tp, Brokers: distBrokers(6, 3)})
+	for _, key := range []string{"leaders_by_broker", "replicas_by_broker"} {
+		if got := distAxisOf(d, key).Outliers; !slices.Equal(got, []string{"1"}) {
+			t.Errorf("%s: %v", key, got)
+		}
+	}
+	if got := distAxisOf(d, "replicas_by_rack").Outliers; got != nil {
+		t.Errorf("racks: %v", got)
+	}
+}
+
+// A broker that holds one more than its share does not stand out, even when that is twice as much; from two more, it does.
+// How far it is from its share is said in both cases.
+func TestDistributionOneMoreThanItsShareLightsNoBroker(t *testing.T) {
+	tp := distTopic("t", 12, 12, 1)
+	tp.Partitions[0].Leader, tp.Partitions[0].Replicas = 12, []int32{12}
+	d := distributionOf(distInput{Topic: tp, Brokers: distBrokers(12, 3)})
+	for _, key := range []string{"leaders_by_broker", "replicas_by_broker"} {
+		if a := distAxisOf(d, key); a.Level != "ok" || a.Outliers != nil || a.Skew == nil || *a.Skew != 2 {
+			t.Errorf("%s: %+v", key, a)
+		}
+	}
+	tp.Partitions[1].Leader, tp.Partitions[1].Replicas = 12, []int32{12}
+	d = distributionOf(distInput{Topic: tp, Brokers: distBrokers(12, 3)})
+	for _, key := range []string{"leaders_by_broker", "replicas_by_broker"} {
+		if a := distAxisOf(d, key); a.Level != "orange" || len(a.Outliers) != 1 || a.Outliers[0] != "12" {
+			t.Errorf("%s: %+v", key, a)
+		}
+	}
+}
+
+// A partition led away whose preferred replica is out of the ISR is told apart; one being reassigned is in none of the counts.
+func TestDistributionPreferredTellsWhatWaitsAndLeavesWhatMoves(t *testing.T) {
+	tp := &source.Topic{Name: "t", Partitions: []source.Partition{
+		{ID: 0, Leader: 1, Replicas: []int32{1, 2}, ISR: []int32{1, 2}},
+		{ID: 1, Leader: 1, Replicas: []int32{2, 1}, ISR: []int32{1, 2}},                     // an election helps
+		{ID: 2, Leader: 1, Replicas: []int32{2, 1}, ISR: []int32{1}},                        // waits for broker 2
+		{ID: 3, Leader: 1, Replicas: []int32{2, 1}, ISR: []int32{1, 2}, Adding: []int32{3}}, // moving
+	}}
+	d := distributionOf(distInput{Topic: tp, Brokers: distBrokers(2, 0)})
+	if p := d.Preferred; p == nil || p.Of != 3 || p.Led != 1 || p.AwayCount != 2 || p.Waiting != 1 {
+		t.Errorf("preferred: %+v", p)
 	}
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
-import { crossingUrl, crossingTab } from './conso-helpers';
+import { crossingUrl, openRemoval } from './conso-helpers';
 import { view } from './frame-helpers';
 
 // The gestures on a group, the rest (lot B2b of the v30), as a person sees them, on the preset gestes (see gestes-groupe-v29.spec.ts).
@@ -101,8 +101,8 @@ test.describe('export', () => {
   test('the panel of a jump offers the file of its plan', async ({ page }) => {
     test.setTimeout(150_000);
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders', 'tiles'));
-    await expect(page.getByTestId('crossing-verdict')).toHaveAttribute('data-kind', 'blocked', { timeout: 90_000 });
-    await page.getByTestId('crossing-verdict-skip').click();
+    await expect(page.getByTestId('group-advice-blocked')).toBeVisible({ timeout: 90_000 });
+    await page.getByTestId('group-advice-blocked-skip').click();
     await expect(page.getByTestId('skip-export')).toBeVisible();
     const download = page.waitForEvent('download');
     await page.getByTestId('plan-export-button').click();
@@ -340,6 +340,7 @@ test.describe.serial('supprimer et restaurer', () => {
     before = await commits(page, 'legacy-reporting');
     expect(Object.keys(before ?? {}).length).toBeGreaterThan(0);
     await page.goto(`${base}/g/legacy-reporting?view=messages`);
+    await openRemoval(page);
     await page.getByTestId('group-action-group-delete').click();
     await expect(page.getByTestId('group-delete-preview')).toBeVisible();
     await expect(page.getByTestId('group-delete-preview')).toHaveAttribute('data-positions', String(Object.keys(before ?? {}).length));
@@ -395,6 +396,7 @@ test.describe('supprimer, avec approbation', () => {
     await page.context().clearCookies();
     await login(page, 'auteur');
     await page.goto('/c/gestes-accord/g/legacy-reporting?view=messages');
+    await openRemoval(page);
     await page.getByTestId('group-action-group-delete').click();
     await expect(page.getByTestId('group-delete-preview')).toBeVisible();
     await page.getByTestId('action-typed').fill('legacy-reporting');
@@ -448,7 +450,9 @@ test.describe.serial('retirer un membre statique', () => {
     await page.goto(`${base}/g/${group}?view=members&sub=balance`);
     const mine = (await members(page)).find((m) => m.instance_id)!;
     await page.getByTestId('balance-member').and(page.locator(`[data-member="${mine.id}"]`)).click(); // the removal is on the sheet of the member
-    await page.locator(`[data-testid="group-member-remove"][data-instance="${mine.instance_id}"]`).click();
+    const removal = page.getByTestId('group-member-remove-link');
+    await expect(removal).toHaveAttribute('href', new RegExp(`remove=${encodeURIComponent(mine.instance_id!)}`));
+    await removal.click();
     await expect(page.getByTestId('member-remove-stalled')).toContainText('Ses partitions n’avancent plus depuis 2 h 41');
     await expect(page.getByTestId('member-remove-preview')).not.toContainText('absent depuis');
     await expect(page.getByTestId('member-remove-preview')).not.toContainText('expire dans');
@@ -464,7 +468,9 @@ test.describe.serial('retirer un membre statique', () => {
     await page.goto(`${base}/g/${group}?view=members&sub=balance`);
     await page.getByTestId('balance-member').and(page.locator(`[data-member="${mine!.id}"]`)).click(); // the removal is on the sheet of the member
     await expect(page.getByTestId('group-member-static').first()).toContainText(mine!.instance_id!);
-    const sent = await planSent(page, () => page.locator(`[data-testid="group-member-remove"][data-instance="${mine!.instance_id}"]`).click());
+    const removal = page.getByTestId('group-member-remove-link');
+    await expect(removal).toHaveAttribute('href', new RegExp(`remove=${encodeURIComponent(mine!.instance_id!)}`));
+    const sent = await planSent(page, () => removal.click());
     expect(sent).toMatchObject({ kind: 'group.remove_member', group, member: mine!.id, instance: mine!.instance_id });
     await expect(page.getByTestId('member-remove-preview')).toHaveAttribute('data-instance', mine!.instance_id!);
     const freed = Number(await page.getByTestId('member-remove-preview').getAttribute('data-partitions'));
@@ -493,34 +499,30 @@ test.describe('200 partitions', () => {
   test('the crossing of 200 partitions has its summary at the top, a square for each, and its table folded on the few that matter', async ({ page }) => {
     test.setTimeout(150_000);
     await page.goto(crossingPath);
-    await expect(page.getByTestId('crossing-tiles')).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByTestId('crossing-tile')).toHaveCount(200);
-    // The two partitions that stand still are red, and said at the top; the others advance.
-    await expect(page.getByTestId('crossing-tiles-stuck')).toHaveAttribute('data-count', '2', { timeout: 90_000 });
-    await expect(page.getByTestId('crossing-tiles-summary')).toContainText('2 partitions bloquées');
-    // The ones that rise and the ones that advance make 198 together (the share between them depends on the simulator).
-    await expect(page.getByTestId('crossing-tiles-rising')).toBeVisible();
-    const rising = Number(await page.getByTestId('crossing-tiles-rising').getAttribute('data-count'));
-    const moves = Number(await page.getByTestId('crossing-tiles-moves').getAttribute('data-count'));
-    expect(rising + moves).toBe(198);
-    await expect(page.locator('[data-testid="crossing-tile"][data-state="stuck"]')).toHaveCount(2);
-    await expect(page.locator('[data-testid="crossing-tile"][data-partition="41"]')).toHaveAttribute('data-state', 'stuck');
-    await expect(page.locator('[data-testid="crossing-tile"][data-partition="133"]')).toHaveAttribute('data-state', 'stuck');
-    // The table is the last view of the block and stays folded; the squares are not in it.
-    await expect(page.getByTestId('crossing-partition')).toHaveCount(0);
-    await crossingTab(page, 'partitions');
-    await expect(page.getByTestId('crossing-partitions').locator('table')).toBeVisible();
-    expect(await page.locator('[data-testid="crossing-partition"]').count()).toBeLessThanOrEqual(8);
-    await expect(page.getByTestId('crossing-tiles')).toHaveCount(0);
+    // So many partitions are drawn as one drawing, not one line each.
+    await expect(page.getByTestId('group-lag-crowd')).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByRole('group', { name: 'Verdict' })).toContainText('200 partitions sur 200');
+    // The two partitions that stand still are said at the top.
+    const advice = page.getByTestId('group-advice-blocked');
+    await expect(advice).toBeVisible({ timeout: 90_000 });
+    await expect(advice).toContainText(/partition (41|133) /);
+    await expect(advice).toContainText(/La partition p(41|133) est figée aussi/);
+    await expect(page.getByTestId('group-lag-row')).toHaveCount(0);
+    // The table is the other view, folded on the first partitions of one value; the two that stand still head it.
+    await page.goto(`${base}/g/history-sink?view=topics&form=table&by=topic&q=orders.history`);
+    await expect(page.getByTestId('group-lag-row')).toHaveCount(20, { timeout: 90_000 });
+    await expect(page.getByTestId('lag-table-more')).toContainText('180');
+    await expect(page.locator('[data-testid="group-lag-row"][data-stuck="true"]')).toHaveCount(2);
+    for (const p of ['41', '133']) await expect(page.locator(`[data-testid="group-lag-row"][data-partition="${p}"]`)).toHaveAttribute('data-stuck', 'true');
+    await expect(page.getByTestId('group-lag-crowd')).toHaveCount(0);
   });
 
   test('a crossing of few partitions has its squares in the tiles, and none in the table', async ({ page }) => {
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders', 'tiles'));
-    await expect(page.getByTestId('crossing-tiles')).toBeVisible();
-    await expect(page.getByTestId('crossing-tile')).toHaveCount(24);
-    await crossingTab(page, 'partitions');
-    await expect(page.getByTestId('crossing-partitions')).toBeVisible();
-    await expect(page.getByTestId('crossing-tiles')).toHaveCount(0);
+    await expect(page.getByTestId('group-lag-line')).toHaveCount(24, { timeout: 30_000 });
+    await page.getByRole('group', { name: 'Vues' }).getByRole('button', { name: 'Tableau' }).click();
+    await expect(page.getByTestId('group-lag-row')).toHaveCount(24);
+    await expect(page.getByTestId('group-lag-line')).toHaveCount(0);
   });
 });
 
@@ -530,9 +532,8 @@ test.describe('saut groupé', () => {
   test('one gesture jumps the blocking message of the two partitions: one preview, one line each, the total', async ({ page }) => {
     test.setTimeout(150_000);
     await page.goto(crossingPath);
-    await expect(page.getByTestId('crossing-tiles-stuck')).toHaveAttribute('data-count', '2', { timeout: 90_000 });
-    await expect(page.getByTestId('crossing-tiles-skip-many')).toContainText('Sauter les 2 messages bloquants');
-    const sent = await planSent(page, () => page.getByTestId('crossing-tiles-skip-many').click());
+    await expect(page.getByTestId('group-advice-blocked-skip')).toContainText('Sauter les 2 messages bloquants', { timeout: 90_000 });
+    const sent = await planSent(page, () => page.getByTestId('group-advice-blocked-skip').click());
     expect(sent).toMatchObject({ kind: 'offsets.skip', group: 'history-sink', parts: [{ topic: 'orders.history', partitions: [41, 133] }], to: 'shift:+1' });
     await expect(page.getByTestId('skipmany-partitions')).toHaveText('41, 133');
     await expect(page.getByTestId('skipmany-table')).toBeVisible();
@@ -558,8 +559,8 @@ test.describe('saut groupé', () => {
       await route.fulfill({ response: r, json: body });
     });
     await page.goto(crossingPath);
-    await expect(page.getByTestId('crossing-tiles-stuck')).toHaveAttribute('data-count', '2', { timeout: 90_000 });
-    await page.getByTestId('crossing-tiles-skip-many').click();
+    await expect(page.getByTestId('group-advice-blocked-skip')).toContainText('Sauter les 2 messages bloquants', { timeout: 90_000 });
+    await page.getByTestId('group-advice-blocked-skip').click();
     await expect(page.getByTestId('skipmany-refused-row')).toHaveAttribute('data-partition', '133');
     await expect(page.getByTestId('skipmany-refused-row')).toContainText('début du log 200');
     const sent = await planSent(page, () => page.getByTestId('skipmany-take-out').click());
@@ -571,12 +572,13 @@ test.describe('saut groupé', () => {
   test('?skip=41,133 opens the panel on both, and the banner of the group names the other partition that stands still', async ({ page }) => {
     test.setTimeout(150_000);
     await page.goto(`${base}/g/history-sink`);
-    const banner = page.locator('[data-testid="group-blocked"]');
-    await expect(banner.first()).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByTestId('group-blocked-others')).toContainText('est figée aussi');
-    await expect(page.getByTestId('group-blocked-skip')).toContainText('Sauter les 2 messages bloquants');
-    await page.getByTestId('group-blocked-skip').click();
-    await expect(page).toHaveURL(/\/g\/history-sink\/t\/orders\.history/);
+    // What stands still is said in « Que faire ? », with its gesture.
+    const advice = page.getByTestId('group-advice-blocked');
+    await expect(advice).toBeVisible({ timeout: 90_000 });
+    await expect(advice).toContainText('est figée aussi');
+    await expect(page.getByTestId('group-advice-blocked-skip')).toContainText('Sauter les 2 messages bloquants');
+    await page.getByTestId('group-advice-blocked-skip').click();
+    await expect(page).toHaveURL(/\/g\/history-sink(\?|$)/);
     await expect(page.getByTestId('skipmany-partitions')).toHaveText(/^\d+, \d+$/);
     await expect(page).not.toHaveURL(/skip=/);
     // One partition in the address is the jump of one, as it was.
@@ -601,17 +603,23 @@ test.describe('entrée commencée', () => {
     );
     await page.goto(`${base}/journal`);
     await view(page, 'audit-view-table');
+    // What the line holds is read in the column of the line chosen.
+    const sheet = page.getByTestId('audit-sheet-entry');
     const del = page.locator('[data-testid="journal-entry"][data-id="7002"]');
     await expect(del).toContainText('Suppression de consumer group');
-    await expect(del.getByTestId('journal-started')).toHaveText('Commencée, résultat inconnu');
     await expect(del).toHaveAttribute('data-state', 'started');
-    await expect(del.getByTestId('journal-started-say')).toContainText('pas ce qui a eu lieu');
-    await expect(del.getByTestId('journal-started-meant')).toHaveText('Prévu : supprimer le consumer group et sa position.');
-    await expect(del).not.toContainText('supprimé');
-    await expect(del).not.toContainText('effacée');
+    await del.locator('td').first().click();
+    await expect(sheet.getByTestId('journal-started')).toHaveText('Commencée, résultat inconnu');
+    await expect(sheet.getByTestId('journal-started-say')).toContainText('pas ce qui a eu lieu');
+    await expect(sheet.getByTestId('journal-started-meant')).toHaveText('Prévu : supprimer le consumer group et sa position.');
+    for (const said of [del, sheet]) {
+      await expect(said).not.toContainText('supprimé');
+      await expect(said).not.toContainText('effacée');
+    }
     const msg = page.locator('[data-testid="journal-entry"][data-id="7001"]');
     await expect(msg).toContainText('Production d’un message');
-    await expect(msg.getByTestId('journal-started')).toBeVisible();
+    await msg.locator('td').first().click();
+    await expect(sheet).toContainText('Commencée, résultat inconnu');
     await expect(page.getByTestId('journal-restore-7001')).toHaveCount(0);
     // Restoring: the confirmation first, then the panel.
     await page.getByTestId('journal-restore-7002').click();
@@ -628,8 +636,9 @@ test.describe('plan de l’assistant, les panneaux nouveaux', () => {
     const bearer = await token(page);
     const path = await assistantPlan(page, bearer, 'plan_group_skip', { group: 'orders-archive', topic: 'orders', partitions: [1, 2], count: 2 });
     await page.goto(path);
-    await expect(page).toHaveURL(/\/g\/orders-archive\/t\/orders/);
+    await expect(page).toHaveURL(/\/g\/orders-archive(\?|$)/);
     await expect(page.getByTestId('skipmany-partitions')).toHaveText('1, 2');
+    await expect(page.getByTestId('action-panel')).toContainText('orders');
     await expect(page.getByTestId('action-preview')).toHaveAttribute('data-kind', 'offsets.skip');
     await expect(page.getByTestId('skipmany-row')).toHaveCount(2);
     for (const row of await page.getByTestId('skipmany-row').all()) expect(Number(await row.getAttribute('data-new')) - Number(await row.getAttribute('data-old'))).toBe(2);
@@ -649,7 +658,10 @@ test.describe('plan de l’assistant, les panneaux nouveaux', () => {
     const path = await assistantPlan(page, bearer, 'plan_offsets_restore', { audit_id: entry!.id });
     expect(path).toContain('/journal?plan=');
     await page.goto(path);
-    await expect(page.locator(`[data-testid="journal-entry"][data-id="${entry!.id}"]`)).toBeVisible();
+    // The gesture of the address is the one opened, in the column, with its restoration.
+    await expect(page.getByTestId('journal-picked')).toContainText(/Suppression.*group/); // cut in the middle by the column when long
+    await expect(page.getByTestId('audit-sheet-entry')).toHaveCount(1);
+    await expect(page).toHaveURL((u) => u.searchParams.get('entry') === String(entry!.id));
     await expect(page.getByTestId('action-preview')).toHaveAttribute('data-kind', 'offsets.restore');
     await expect(page.getByTestId('action-confirm')).toContainText('Recréer le consumer group');
     await expect(page).not.toHaveURL(/plan=/);

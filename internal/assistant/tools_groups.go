@@ -20,45 +20,83 @@ func groupTools() []*Tool {
 			Name: "list_groups",
 			Description: "Consumer groups of a cluster sorted and filtered: lag (messages behind) and the topics most behind, whether " +
 				"it grows, read rate, members, state, health. Filters: min_lag, stopped (no member and a lag), growing, topic " +
-				"(the groups that read it), family, team, state, health, critical (the ones an operator marked critical in Koncierge). A group with a team says it, and one marked critical says critical. " +
+				"(the groups that read it), family, team, state, health, critical (the ones an operator marked critical in Koncierge). A group with a team says it, and one marked critical says critical. verdict is the one word of the Consumer groups screen (unknown: it could not be told; absent: not judged; neither is healthy). " +
 				"Live, each group carries activity: its last commit and last member seen, and since when Koncierge watches (a signal with no date was not seen since then).",
 			Params: object(nil, map[string]any{
-				"cluster":     argCluster,
-				"q":           prop("string", "Only the names that contain this."),
-				"sort":        enum("Criterion of the order, largest first (name, state: alphabetical). priority: the groups to deal with first (health warn or bad, lag rising or stable; critical ones, then rising, then the largest lag), then those that drain, then the others; trend: the lag that rises fastest first; retention: the retention nearest to deleting unread messages first; reprocess: the most messages to read again after a hard stop first, those whose window is not known last.", "lag", "rate", "members", "partitions", "topics", "name", "state", "priority", "trend", "retention", "reprocess"),
-				"min_lag":     prop("number", "Only the groups at least that many messages behind."),
-				"min_topics":  prop("number", "Only the groups that read at least that many topics."),
-				"topic":       prop("string", "Only the groups that read this topic."),
-				"family":      prop("string", "Only the groups of this family (group_families tool), such as the prefix of their names."),
-				"team":        prop("string", "Only the groups this team owns (teams tool); - for those no team owns."),
-				"critical":    prop("boolean", "Only the groups that an operator marked critical in Koncierge."),
-				"stopped":     prop("boolean", "Only the groups stopped with messages left to read: no member, a lag."),
-				"growing":     prop("boolean", "Only the groups whose lag grows on one of their topics at least."),
-				"state":       prop("string", "Only the groups in this state: "+groupStatesList+". Unknown is the state Kafka cannot name, and any state that Koncierge does not list (the group keeps the name Kafka gave)."),
-				"trend":       enum("Only the groups whose lag rises, stays (within 5 % of what is produced) or falls, or that are up to date.", groupTrends...),
-				"nature":      enum("Only the applications (app), the groups of the sinks of Connect and of its workers (connect) or the Kafka Streams applications (streams).", groupNatures...),
-				"health":      enum("Only the groups of this health: the level of the group, the one every screen shows (mute: not measured).", "ok", "warn", "bad", "mute"),
-				"host":        prop("string", "Only the groups that have a member on this address (a machine of the clients, as the coordinator saw it)."),
-				"net":         prop("string", "Only the groups that have a member on this subnet, a CIDR such as 10.20.3.0/24."),
-				"coordinator": prop("number", "Only the groups that this broker coordinates (its identifier)."),
-				"broker":      prop("string", "Only the groups that read a partition led by one of these brokers (identifiers separated by commas)."),
-				"balance":     enum("Only the groups by how evenly the load is shared between their members (balance_unmeasured: the rates are not known, which is never called balanced).", balanceStates...),
-				"limit":       argLimit,
-				"at":          argAt,
+				"cluster":      argCluster,
+				"q":            prop("string", "Only the groups whose name, or the name of a topic they read, contains this."),
+				"sort":         enum("Criterion of the order, largest first (name, state: alphabetical). priority: the groups to deal with first (health warn or bad, lag rising or stable; critical ones, then rising, then the largest lag), then those that drain, then the others; trend: the lag that rises fastest first; retention: the retention nearest to deleting unread messages first; reprocess: the most messages to read again after a hard stop first, those whose window is not known last.", "lag", "rate", "members", "partitions", "topics", "name", "state", "priority", "trend", "retention", "reprocess"),
+				"min_lag":      prop("number", "Only the groups at least that many messages behind."),
+				"min_topics":   prop("number", "Only the groups that read at least that many topics."),
+				"topic":        prop("string", "Only the groups that read this topic."),
+				"family":       prop("string", "Only the groups of this family (group_families tool), such as the prefix of their names."),
+				"topic_family": prop("string", "Only the consumer groups that read a topic of this family of topics (not family, that of the name of the consumer group)."),
+				"team":         prop("string", "Only the groups this team owns (teams tool); - for those no team owns."),
+				"critical":     prop("boolean", "Only the groups that an operator marked critical in Koncierge."),
+				"stopped":      prop("boolean", "Only the groups stopped with messages left to read: no member, a lag."),
+				"growing":      prop("boolean", "Only the groups whose lag grows on one of their topics at least."),
+				"state":        prop("string", "Only the groups in this state: "+groupStatesList+". Unknown is the state Kafka cannot name, and any state that Koncierge does not list (the group keeps the name Kafka gave)."),
+				"trend":        enum("Only the groups whose lag rises, stays (within 5 % of what is produced) or falls, or that are up to date.", groupTrends...),
+				"nature":       enum("Only the applications (app), the groups of the sinks of Connect and of its workers (connect) or the Kafka Streams applications (streams).", groupNatures...),
+				"health":       enum("Only the groups of this health: the level of the group, the one every screen shows (mute: not measured).", "ok", "warn", "bad", "mute"),
+				"host":         prop("string", "Only the groups that have a member on this address (a machine of the clients, as the coordinator saw it)."),
+				"net":          prop("string", "Only the groups that have a member on this subnet, a CIDR such as 10.20.3.0/24."),
+				"coordinator":  prop("number", "Only the groups that this broker coordinates (its identifier)."),
+				"broker":       prop("string", "Only the groups that read a partition led by one of these brokers (identifiers separated by commas)."),
+				"balance":      enum("Only the groups by how evenly the load is shared between their members (balance_unmeasured: the rates are not known, which is never called balanced).", balanceStates...),
+				"limit":        argLimit,
+				"at":           argAt,
 			}),
 			run: listGroups,
 		},
 		{
+			Name: "groups_board",
+			Description: "All the consumer groups of a cluster on one board, the late first, as the Consumer groups screen draws it: which are late (their oldest unread message has waited 60 s or more), " +
+				"since when, and what they have in common. summary and axes are of the whole cluster, whatever the filters: how many are late and lost to the retention, those without member, and on how many " +
+				"machines, subnets, brokers (the leaders) and topics the late partitions sit (by_topic: at a past date the age is kept by topic only). late_easing is how many of the late groups drain. groups: state, verdict, class (to deal with or draining, drains_at: when a draining group has read what waits), members (absent when not known, never 0), " +
+				"behind_s (age of the oldest unread message), lag, read_msg_s and produced_msg_s (absent when not known), late_hosts. by adds values, the late values of one axis for the groups the filters keep, " +
+				"with the groups late on each (of: the values of the axis the group has, late_of: those where it is late); an empty value is the partitions no member holds, or with manual those of the groups " +
+				"that assign theirs themselves; rest counts the values where none is late. Reads no message.",
+			Params: object(nil, map[string]any{
+				"cluster":      argCluster,
+				"by":           enum("Adds the late values of this axis.", "host", "subnet", "broker", "topic"),
+				"q":            prop("string", "Only the groups whose name, or the name of a topic they read, contains this."),
+				"topic":        prop("string", "Only the groups that read this topic."),
+				"family":       prop("string", "Only the groups of this family."),
+				"topic_family": prop("string", "Only the consumer groups that read a topic of this family of topics (not family, that of the name of the consumer group)."),
+				"team":         prop("string", "Only the groups this team owns; - for those no team owns."),
+				"critical":     prop("boolean", "Only the groups that an operator marked critical in Koncierge."),
+				"state":        prop("string", "Only the groups in this state: "+groupStatesList+"."),
+				"health":       enum("Only the groups of this level (mute: not measured).", "ok", "warn", "bad", "mute"),
+				"trend":        enum("Only the groups whose lag rises, stays or falls, or that are up to date.", groupTrends...),
+				"nature":       enum("Only the applications (app), the groups of Connect (connect) or the Kafka Streams applications (streams).", groupNatures...),
+				"min_lag":      prop("number", "Only the groups at least that many messages behind."),
+				"host":         prop("string", "Only the groups that have a member on this address."),
+				"net":          prop("string", "Only the groups that have a member on this subnet, a CIDR."),
+				"coordinator":  prop("number", "Only the groups that this broker coordinates."),
+				"broker":       prop("string", "Only the groups that read a partition led by one of these brokers (identifiers separated by commas)."),
+				"balance":      enum("Only the groups by how evenly the load is shared between their members.", balanceStates...),
+				"limit":        argLimit,
+				"at":           argAt,
+			}),
+			run: groupsBoard,
+		},
+		{
 			Name: "group_detail",
 			Description: "One consumer group: state, members, and for each topic it reads its lag in messages, its delay in seconds " +
-				"(how far behind in time, between two bounds), its read rate and health; the partitions most behind; its team when it has " +
-				"one; critical when an operator marked it so in Koncierge; the session timeout of each member when the stream of __consumer_offsets gives it. " +
+				"(the estimated age of its oldest unread message), its read rate and health; verdict (the one word the screens give the consumer group, with its proofs); " +
+				"load_balance (how the production is shared between members, not whether they keep up: members_behind counts those with a message waiting 60 s or more); the partitions most behind (commit is the position, end the end of the log, rate read and produced written, msg/s); its team when it has " +
+				"one; critical when an operator marked it so in Koncierge; notes: the notes of the organization that speak of it (3 at most: title, link, to_review; never the text); the session timeout of each member when the stream of __consumer_offsets gives it. " +
 				"For a group of the consumer protocol, lagging gives the members behind the epoch of the group, or holding what is no longer in their target, by member id with the date each was first seen so (live only; absent when none is; a member that only waits for partitions is never in it), and the member says its id; behind_epoch counts the members behind the epoch. A member behind also gives to_give_up, the partitions it must still give up by topic ({} for none), deduced from the last assignment Koncierge saw it hold while up to date, less its target; absent when Koncierge started during the move and never saw it up to date. " +
 				"Live, activity gives the last commit and the last member Koncierge saw, kept without a limit, and since when it watches the cluster (a signal with no date was not seen since then, not necessarily never). With topic, the verdict on that crossing. The first call to answer \"why is this group late?\". " +
 				"A group that reads two topics or more and is late has a flow: the lag by topic, from the topics to the group, a chart. " +
-				"where_is_the_lag says where the lag sits (or, without lag, where the reading is unbalanced): a sentence, then the leading value of the first axes with its share and its load, and the axes that have a single value." + chartHint,
+				"where_is_the_lag says where the lag sits (or, without lag, where the reading is unbalanced): a sentence, then the leading value of the first axes with its share and its load, and the axes that have a single value. " +
+				"late_by_axis lists the values of each axis, most involved first (10 at most, fewer when the answer is full; values_cut counts the rest; value \"\" is no member or unknown, broker -1 no leader): partitions, late and beyond (those whose oldest unread message has waited 60 s, 300 s or more; beyond is not about the end of the log), behind_s (the worst age, seconds). The three are absent when no partition of the value has an age, late_by_axis when no value has one. At a past date (at) the speeds are means over the 15 minutes before it, ages and lost are read from the stored series; what was not measured is absent, never 0. " +
+				"cross_rack: of the known partitions with both racks known, count are read from another rack than their leader's; absent when none is known. " +
+				"read_bytes_s (bytes/s read, of the group and of each topic) and lag_bytes (bytes not read) are estimates from mean message sizes, absent when not known; bytes_partial: they are floors. " +
+				"lost (of the group, and of a partition): messages of the lag deleted by the retention before they were read; absent when none or not known." + chartHint,
 			Params: object([]string{"group"}, map[string]any{"cluster": argCluster, "group": prop("string", "Name of the group."),
-				"topic":   prop("string", "One topic the group reads: adds its crossing, the verdict of Koncierge on the partition the group does not move on (kind blocked, hot, none, or unknown with its reason when it cannot tell: a group stopped, advances not known), what it ruled out, and the partitions that stand still with the date from which. Live only."),
+				"topic":   prop("string", "One topic the group reads: adds its crossing, the verdict of Koncierge on the partition the group does not move on (kind blocked, hot, few (several partitions hold most of the lag), none, or unknown with its reason when it cannot tell: a group stopped, advances not known), what it ruled out, and the partitions that stand still with the date from which. Live only."),
 				"holders": prop("boolean", "Adds holders: for each partition the member that holds it and since when (at most 100, the longest held first), with holders_total. since is the date of the handover when exact, towards it otherwise, a lower bound when at_least (the history cannot go further back: held longer, perhaps). A group that is not described has none. Read from the history, 7 days at most."),
 				"at":      argAt, "open": argOpen}),
 			run: groupDetail,
@@ -147,6 +185,9 @@ func listGroups(x *exec, a args) (any, error) {
 	if s := a.str("family"); s != "" {
 		q.Set("family", s)
 	}
+	if s := a.str("topic_family"); s != "" {
+		q.Set("topic_family", s)
+	}
 	if s := a.str("team"); s != "" {
 		q.Set("team", s)
 	}
@@ -173,8 +214,13 @@ func listGroups(x *exec, a args) (any, error) {
 			Lag        *int64   `json:"lag"`
 			Partitions int      `json:"partitions"`
 			Rate       float64  `json:"rate"`
-			Health     string   `json:"health"`
-			Level      *struct {
+			// RateUnknown says that no speed of reading is measured: Rate is then not a speed of 0.
+			RateUnknown bool   `json:"rate_unknown"`
+			Health      string `json:"health"`
+			Verdict     *struct {
+				Name string `json:"name"`
+			} `json:"verdict"`
+			Level *struct {
 				State string `json:"state"`
 			} `json:"level"`
 			Growing     bool             `json:"growing"`
@@ -204,18 +250,20 @@ func listGroups(x *exec, a args) (any, error) {
 	}
 	limit := a.limit(20, 50)
 	type out struct {
-		Name     string  `json:"name"`
-		State    string  `json:"state"`
-		Health   string  `json:"health,omitempty"`
-		Members  int     `json:"members"`
-		Topics   int     `json:"topics"`
-		Lag      *int64  `json:"lag,omitempty"`
-		Team     string  `json:"team,omitempty"`
-		Critical bool    `json:"critical,omitempty"`
-		Growing  bool    `json:"lag_growing,omitempty"`
-		Behind   []lagOn `json:"topics_most_behind,omitempty"`
-		Read     float64 `json:"read_msg_s"`
-		Link     string  `json:"link"`
+		Name     string   `json:"name"`
+		State    string   `json:"state"`
+		Health   string   `json:"health,omitempty"`
+		Members  int      `json:"members"`
+		Topics   int      `json:"topics"`
+		Lag      *int64   `json:"lag,omitempty"`
+		Team     string   `json:"team,omitempty"`
+		Critical bool     `json:"critical,omitempty"`
+		Growing  bool     `json:"lag_growing,omitempty"`
+		Behind   []lagOn  `json:"topics_most_behind,omitempty"`
+		Read     *float64 `json:"read_msg_s,omitempty"`
+		Link     string   `json:"link"`
+		// Verdict is the one word of the Consumer groups screen; absent when the group is not judged, which is not healthy.
+		Verdict string `json:"verdict,omitempty"`
 		// A group that assigns its partitions itself: it has no member, its commits say whether it runs.
 		Coordination string `json:"coordination,omitempty"`
 		Active       string `json:"active,omitempty"`
@@ -266,12 +314,22 @@ func listGroups(x *exec, a args) (any, error) {
 			if topic != "" {
 				path += "/t/" + esc(topic)
 			}
-			res = append(res, out{g.Name, g.State, g.Health, g.Members, len(g.Topics), g.Lag, g.Team, g.Critical, g.Growing, behind, round(g.Rate), x.link(path, link), g.Coordination, g.Active, x.groupActivity(g.Activity),
+			var read *float64
+			if !g.RateUnknown {
+				r := round(g.Rate)
+				read = &r
+			}
+			res = append(res, out{g.Name, g.State, g.Health, g.Members, len(g.Topics), g.Lag, g.Team, g.Critical, g.Growing, behind, read, x.link(path, link), "", g.Coordination, g.Active, x.groupActivity(g.Activity),
 				g.CatchUp.outAt(x, readingAt(list.At, list.Live, list.OffsetsAt)), classWord(g.Class), g.Context.out(), g.Retention.out(), g.Nature, g.Coordinator, g.Unreachable, g.Balance.state(), x.reprocessOut(g.Reprocess), reprocessWords[g.ReprocessReason]})
+			if g.Verdict != nil {
+				res[len(res)-1].Verdict = g.Verdict.Name
+			}
 		}
 	}
 	ans := map[string]any{"cluster": id, "sort": sortBy, "matched": matched}
-	if q.Get("q") == "" && q.Get("family") == "" && q.Get("team") == "" && topic == "" && q.Get("critical") == "" {
+	// The total of the list is that of its filters: of the cluster only without any of those it is given.
+	narrowed := slices.ContainsFunc([]string{"q", "family", "topic_family", "team", "topic", "critical", "state", "trend", "nature", "host", "net", "broker", "balance", "coordinator"}, q.Has)
+	if !narrowed {
 		ans["groups_in_cluster"] = list.Total
 	}
 	if matched > len(res) {
@@ -280,7 +338,129 @@ func listGroups(x *exec, a args) (any, error) {
 	if list.Total > len(list.Items) {
 		ans["warning"] = fmt.Sprintf("only the first %d of %d groups were read", len(list.Items), list.Total)
 	}
-	return fit(ans, "groups", res), nil
+	return fitClose(ans, "groups", res), nil
+}
+
+// boardValueGroups bounds the groups that a value of an axis names.
+const boardValueGroups = 5
+
+// groupsBoard is the route of the board, its ages in seconds and its speeds named by their unit.
+func groupsBoard(x *exec, a args) (any, error) {
+	id, err := x.cluster(a)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{}
+	if err := x.at(a, q); err != nil {
+		return nil, err
+	}
+	link := url.Values{"tab": {"groups"}}
+	if v := q.Get("at"); v != "" {
+		link.Set("at", v)
+	}
+	for _, f := range []string{"by", "q", "topic", "family", "topic_family", "team", "state", "trend", "nature", "host", "net", "broker", "balance"} {
+		if v := strings.TrimSpace(a.str(f)); v != "" {
+			q.Set(f, v)
+		}
+	}
+	for _, f := range []string{"min_lag", "coordinator"} {
+		if n, ok := a.num(f); ok {
+			q.Set(f, fmt.Sprint(int64(n)))
+		}
+	}
+	if a.flag("critical") {
+		q.Set("critical", "true")
+	}
+	var b struct {
+		At      int64            `json:"at"`
+		Total   int              `json:"total"`
+		Summary map[string]any   `json:"summary"`
+		Axes    map[string]any   `json:"axes"`
+		Rows    []map[string]any `json:"rows"`
+		Values  []map[string]any `json:"values"`
+		More    int              `json:"more"`
+		Rest    map[string]any   `json:"rest"`
+	}
+	if err := x.get("/clusters/"+esc(id)+"/consumers/board", q, &b); err != nil {
+		return nil, err
+	}
+	rename := func(m map[string]any, from, to string) {
+		if v, ok := m[from]; ok {
+			delete(m, from)
+			m[to] = v
+		}
+	}
+	speeds := func(m map[string]any) {
+		for _, side := range []string{"read", "produced"} {
+			rename(m, side, side+"_msg_s")
+			if v, ok := m[side+"_bytes"].(float64); ok {
+				m[side+"_bytes"] = math.Round(v)
+			}
+			rename(m, side+"_bytes", side+"_bytes_s")
+			rename(m, side+"_bytes_partial", side+"_bytes_s_partial")
+		}
+	}
+	speeds(b.Summary)
+	limit, health := a.limit(20, 50), a.str("health")
+	rows, matched := []map[string]any{}, 0
+	for _, row := range b.Rows {
+		level, _ := row["level"].(map[string]any)
+		if health != "" && (level == nil || level["state"] != health) {
+			continue
+		}
+		matched++
+		if len(rows) == limit {
+			continue
+		}
+		if level != nil {
+			row["level"] = level["state"]
+		}
+		if behind, ok := row["behind"].(map[string]any); ok {
+			age, _ := behind["age"].(float64)
+			row["behind_s"] = round(age / 1000)
+			delete(row, "behind")
+		}
+		if at, ok := row["last_advance"].(float64); ok {
+			row["last_advance"] = x.date(int64(at))
+		}
+		if at, ok := row["drains_at"].(float64); ok {
+			row["drains_at"] = x.date(int64(at))
+		}
+		speeds(row)
+		if hosts, ok := row["late_hosts"].([]any); ok {
+			for _, h := range hosts {
+				if m, ok := h.(map[string]any); ok {
+					speeds(m)
+				}
+			}
+		}
+		name, _ := row["name"].(string)
+		row["link"] = x.link("/c/"+esc(id)+"/g/"+esc(name), nil)
+		rows = append(rows, row)
+	}
+	ans := map[string]any{"cluster": id, "at": x.date(b.At), "matched": matched, "summary": b.Summary, "axes": b.Axes}
+	if by := q.Get("by"); by != "" {
+		link.Set("by", by)
+		values := b.Values[:min(len(b.Values), limit)]
+		for _, v := range values {
+			speeds(v)
+			groups, _ := v["groups"].([]any)
+			for _, g := range groups {
+				if m, ok := g.(map[string]any); ok {
+					speeds(m)
+				}
+			}
+			if len(groups) > boardValueGroups {
+				v["groups"], v["groups_total"] = groups[:boardValueGroups], len(groups)
+			}
+		}
+		ans["values"], ans["values_left_out"], ans["rest"] = values, b.More+len(b.Values)-len(values), b.Rest
+	}
+	ans["link"] = x.link("/c/"+esc(id)+"/org", link)
+	if matched > len(rows) {
+		ans["note"] = fmt.Sprintf("%d groups match, the first %d are listed", matched, len(rows))
+	}
+	return fit(ans, "groups", rows), nil
 }
 
 // classWord is the class of a group in the words of the tool: to deal with first, or draining.
@@ -328,12 +508,16 @@ func groupDetail(x *exec, a args) (any, error) {
 			Context         *lagContextIn    `json:"lag_context"`
 			Reprocess       *reprocessIn     `json:"reprocess"`
 			ReprocessReason string           `json:"reprocess_reason"`
-			Verdict         *struct {
-				Proofs []struct {
-					Code   string         `json:"code"`
-					Values map[string]any `json:"values"`
-				} `json:"proofs"`
-			} `json:"verdict"`
+			Verdict         *apiVerdict      `json:"verdict"`
+			// Lost: how many messages of Lag the retention deleted before they were read; nil when not known.
+			Lost *int64 `json:"lost"`
+			// Behind: the age of the oldest message not read; said for a share group, whose readings are not kept at a date.
+			Behind *ageIn `json:"behind"`
+			// ReadBytes (bytes/s) and LagBytes are estimates, nil when not known; BytesPartial says they are floors.
+			ReadBytes    *float64               `json:"read_bytes"`
+			LagBytes     *float64               `json:"lag_bytes"`
+			BytesPartial bool                   `json:"bytes_partial"`
+			Rebalances   *diag.RebalanceSummary `json:"rebalances"`
 			// The crossings whose verdict is blocked, one a topic: given without asking for a topic.
 			Blocked []struct {
 				Topic     string  `json:"topic"`
@@ -378,11 +562,26 @@ func groupDetail(x *exec, a args) (any, error) {
 			Partition int32  `json:"partition"`
 			Lag       *int64 `json:"lag"`
 			Member    string `json:"member"`
+			// Commit and End are offsets, Rate what is read of it and Produced what is written into it (msg/s): nil when not known.
+			Commit   *int64   `json:"commit"`
+			End      *int64   `json:"end"`
+			Rate     *float64 `json:"rate"`
+			Produced *float64 `json:"produced"`
+			Lost     *int64   `json:"lost"`
 			// RetentionLeftMs: the time before the retention deletes the message the position is about to read (absent when not known).
 			RetentionLeftMs *int64 `json:"retention_left_ms"`
 			RetentionOpen   bool   `json:"retention_left_open"`
 			RetentionBytes  bool   `json:"retention_bytes_too"`
+			// Behind (ms): 0 up to date, null not dated.
+			Behind *int64 `json:"behind"`
 		} `json:"positions"`
+		// Topics: at a date, the lag and the age of each topic of a share group; live, the mean size of the messages of each topic.
+		Topics []struct {
+			Topic    string `json:"topic"`
+			Lag      int64  `json:"lag"`
+			Behind   *int64 `json:"behind"`
+			MeanSize *int64 `json:"mean_size"`
+		} `json:"topics"`
 		PositionsTotal int `json:"positions_total"`
 		// What the page adds in the v32: the brokers the group reads from, the static members probably gone, the note on the assignor.
 		Brokers      []groupBrokerIn `json:"brokers"`
@@ -413,9 +612,9 @@ func groupDetail(x *exec, a args) (any, error) {
 			Health  string     `json:"health"`
 			Rate    float64    `json:"rate"`
 			Lag     int64      `json:"lag"`
-			Delay   float64    `json:"delay"`
+			Delay   *float64   `json:"delay"`
 			CatchUp *catchUpIn `json:"catchup"`
-			Behind  struct {
+			Behind  *struct {
 				Lo   int64 `json:"lo"`
 				Hi   int64 `json:"hi"`
 				Open bool  `json:"open"`
@@ -434,14 +633,17 @@ func groupDetail(x *exec, a args) (any, error) {
 		link.Set("at", v)
 	}
 	type reading struct {
-		Topic    string      `json:"topic"`
-		Health   string      `json:"health"`
-		Read     float64     `json:"read_msg_s"`
-		Lag      int64       `json:"lag"`
-		Delay    float64     `json:"delay_s"`
+		Topic  string  `json:"topic"`
+		Health string  `json:"health"`
+		Read   float64 `json:"read_msg_s"`
+		// ReadBytes is Read in bytes/s, an estimate from the mean size of the messages of the topic; left out when not known.
+		ReadBytes *float64 `json:"read_bytes_s,omitempty"`
+		Lag       int64    `json:"lag"`
+		// Delay is the estimated age of the oldest unread message; BehindLo and BehindHi are its bounds. Left out when not dated.
+		Delay    *float64    `json:"delay_s,omitempty"`
 		CatchUp  *catchUpOut `json:"catch_up,omitempty"`
-		BehindLo float64     `json:"behind_s_at_least"`
-		BehindHi float64     `json:"behind_s_at_most"`
+		BehindLo *float64    `json:"behind_s_at_least,omitempty"`
+		BehindHi *float64    `json:"behind_s_at_most,omitempty"`
 		// Open: the position is older than the marks kept, the delay is
 		// behind_s_at_least or more, with no known end.
 		Open bool   `json:"open,omitempty"`
@@ -458,13 +660,29 @@ func groupDetail(x *exec, a args) (any, error) {
 			late++
 		}
 	}
+	means := map[string]*int64{}
+	for _, t := range g.Topics {
+		means[t.Topic] = t.MeanSize
+	}
 	for _, r := range top(g.Readings, 20) {
-		hi := r.Behind.Hi
-		if r.Behind.Open {
-			hi = r.Behind.Lo // as the screens do: at least lo, no "at most 0"
+		e := reading{Topic: r.Topic, Health: r.Health, Read: round(r.Rate), Lag: r.Lag, CatchUp: r.CatchUp.out(),
+			Link: x.link("/c/"+esc(id)+"/g/"+esc(name)+"/t/"+esc(r.Topic), link)}
+		if mean := means[r.Topic]; mean != nil && r.Rate > 0 {
+			v := round(r.Rate * float64(*mean))
+			e.ReadBytes = &v
 		}
-		rs = append(rs, reading{r.Topic, r.Health, round(r.Rate), r.Lag, round(r.Delay), r.CatchUp.out(), float64(r.Behind.Lo) / 1000, float64(hi) / 1000, r.Behind.Open,
-			x.link("/c/"+esc(id)+"/g/"+esc(name)+"/t/"+esc(r.Topic), link)})
+		if r.Delay != nil {
+			d := round(*r.Delay)
+			e.Delay = &d
+		}
+		if b := r.Behind; b != nil {
+			lo, hi := float64(b.Lo)/1000, float64(b.Hi)/1000
+			if b.Open {
+				hi = lo // as the screens do: at least lo, no "at most 0"
+			}
+			e.BehindLo, e.BehindHi, e.Open = &lo, &hi, b.Open
+		}
+		rs = append(rs, e)
 	}
 	for _, r := range rs[:min(len(rs), maxFlowBands)] {
 		if r.Lag > 0 {
@@ -476,6 +694,13 @@ func groupDetail(x *exec, a args) (any, error) {
 		Partition int32  `json:"partition"`
 		Lag       int64  `json:"lag"`
 		Member    string `json:"member,omitempty"`
+		// Commit is the position, End the end of the log (offsets), Rate what is read and Produced what is written (msg/s).
+		Commit   *int64   `json:"commit,omitempty"`
+		End      *int64   `json:"end,omitempty"`
+		Rate     *float64 `json:"rate,omitempty"`
+		Produced *float64 `json:"produced,omitempty"`
+		// Lost: messages of Lag deleted by the retention before they were read; left out when none or not known.
+		Lost *int64 `json:"lost,omitempty"`
 		// RetentionLeftS is the time before the retention by time deletes the message this partition is about to read: at the earliest,
 		// except when RetentionLeftOpen (the message is older than anything remembered, so it is at most); absent when not known.
 		RetentionLeftS *float64 `json:"retention_left_s,omitempty"`
@@ -483,12 +708,22 @@ func groupDetail(x *exec, a args) (any, error) {
 		// also has a retention in bytes, which can delete before.
 		RetentionLeftOpen bool `json:"retention_left_open,omitempty"`
 		RetentionBytesToo bool `json:"retention_bytes_too,omitempty"`
+		// BehindS: the age of the oldest message not read, said for a share group.
+		BehindS *float64 `json:"behind_s,omitempty"`
 	}
 	var ps []position
+	share := g.Summary.Type == "share"
 	unassigned := 0
 	for _, p := range g.Positions {
 		if p.Lag != nil {
-			pos := position{Topic: p.Topic, Partition: p.Partition, Lag: *p.Lag, Member: p.Member}
+			pos := position{Topic: p.Topic, Partition: p.Partition, Lag: *p.Lag, Member: p.Member,
+				Commit: p.Commit, End: p.End, Rate: rounded(p.Rate), Produced: rounded(p.Produced)}
+			if share {
+				pos.BehindS = seconds(p.Behind)
+			}
+			if p.Lost != nil && *p.Lost > 0 {
+				pos.Lost = p.Lost
+			}
 			if p.RetentionLeftMs != nil {
 				left := float64(*p.RetentionLeftMs) / 1000
 				pos.RetentionLeftS, pos.RetentionLeftOpen, pos.RetentionBytesToo = &left, p.RetentionOpen, p.RetentionBytes
@@ -516,6 +751,13 @@ func groupDetail(x *exec, a args) (any, error) {
 		// MemberEpoch is the epoch the member has reached (consumer and share protocols); behind the one of the group, it has not
 		// taken the last assignment yet. Target is the assignment the group decided for it (consumer protocol): {} when it must give
 		// everything up. Both absent for a classic group.
+		// What it reads and what is produced into its partitions (msg/s), what waits on them and the age of the oldest
+		// message it has not read: left out when not measured.
+		ReadMsgS   *float64 `json:"read_msg_s,omitempty"`
+		ToReadMsgS *float64 `json:"to_read_msg_s,omitempty"`
+		Lag        *int64   `json:"lag,omitempty"`
+		BehindS    *float64 `json:"behind_s,omitempty"`
+
 		MemberEpoch *int32              `json:"member_epoch,omitempty"`
 		Target      *map[string][]int32 `json:"target,omitempty"`
 		// TargetPartitions is the total of the target, always said when the member has one; Target itself is said only for a member
@@ -541,9 +783,20 @@ func groupDetail(x *exec, a args) (any, error) {
 		}
 	}
 	sort.SliceStable(members, func(i, j int) bool { return isBehind(members[i].MemberEpoch) && !isBehind(members[j].MemberEpoch) })
+	shares := map[string]diag.BalanceMember{}
+	for _, m := range g.Balance.Members {
+		shares[m.ID] = m
+	}
 	for _, m := range top(members, 15) {
 		mb := member{ClientID: m.ClientID, Host: m.ClientHost, InstanceID: m.InstanceID, Partitions: len(m.Assigned), SessionTimeoutS: float64(g.SessionTimeouts[m.ID]) / 1000,
 			MemberEpoch: m.MemberEpoch, ToGiveUp: m.ToGiveUp}
+		if s, ok := shares[m.ID]; ok {
+			mb.ReadMsgS, mb.ToReadMsgS, mb.Lag = rounded(s.Read), rounded(s.Rate), s.Lag
+			if s.BehindMs != nil {
+				v := float64(*s.BehindMs) / 1000
+				mb.BehindS = &v
+			}
+		}
 		if _, ok := g.Lagging[m.ID]; ok {
 			mb.ID = m.ID
 		}
@@ -583,7 +836,7 @@ func groupDetail(x *exec, a args) (any, error) {
 		ms = append(ms, mb)
 	}
 	self := x.link("/c/"+esc(id)+"/g/"+esc(name), link)
-	note := "catch_up says when the group catches up, in one formula: the lag over what it reads less what is produced into the topic, for the longest of its topics (drain_s, with its base read_msg_s and produced_msg_s), when it reads at least 5% faster than the topic is written; within 5% of what is produced it keeps pace (state keeping_pace: the lag is stable, no time, no hypothesis); under it by more than 5% it does not catch up (state never: the lag rises). trend is the slope of the lag read in that same formula (rising, stable, falling) and net_pct (production less reading, over production, in %) is positive when the lag rises; drains_at is the hour it empties at: the date of the reading of the offsets plus drain_s (an old reading gives an old hour, nothing is extrapolated). class says whether the group is to deal with (health warn or bad, the lag rises or stays) or draining; coincides_with, for a group to deal with, says what coincides with its rise (production above its usual of the hour, reading below its own), a coincidence and never a cause, or why no habit is known; retention_left is the time before the retention deletes messages the group has not read, at the earliest; in partitions_most_behind, retention_left_s is the same for one partition (at the earliest, but a most when retention_left_open: the message is older than anything remembered; retention_bytes_too: a retention in bytes can delete before). For such a group, hypothesis says what it would take at its usual speed of reading (the 95th percentile over 7 days): a hypothesis, never an exact time. delay_s is another figure, the lag divided by the rate the group reads, which the state of health rests on: it is not a time to catch up. The age of the oldest unread message lies between behind_s_at_least and behind_s_at_most, or is behind_s_at_least or more when open."
+	note := "catch_up says when the group catches up, in one formula: the lag over what it reads less what is produced into the topic, for the longest of its topics (drain_s, with its base read_msg_s and produced_msg_s), when it reads at least 5% faster than the topic is written; within 5% of what is produced it keeps pace (state keeping_pace: the lag is stable, no time, no hypothesis); under it by more than 5% it does not catch up (state never: the lag rises). trend is the slope of the lag read in that same formula (rising, stable, falling) and net_pct (production less reading, over production, in %) is positive when the lag rises; drains_at is the hour it empties at: the date of the reading of the offsets plus drain_s (an old reading gives an old hour, nothing is extrapolated). class says whether the group is to deal with (health warn or bad, the lag rises or stays) or draining; coincides_with, for a group to deal with, says what coincides with its rise (production above its usual of the hour, reading below its own), a coincidence and never a cause, or why no habit is known; retention_left is the time before the retention deletes messages the group has not read, at the earliest; in partitions_most_behind, retention_left_s is the same for one partition (at the earliest, but a most when retention_left_open: the message is older than anything remembered; retention_bytes_too: a retention in bytes can delete before). For such a group, hypothesis says what it would take at its usual speed of reading (the 95th percentile over 7 days): a hypothesis, never an exact time. delay_s is another figure: the estimated age of the oldest unread message, which the state of health rests on, not a time to catch up; behind_s_at_least and behind_s_at_most are its bounds (behind_s_at_least or more when open)."
 	if g.PositionsTotal > len(g.Positions) {
 		// The route gives the most behind only: the count of those without a member is theirs.
 		note += fmt.Sprintf(" The group has a position on %d partitions: partitions_without_member counts among the %d most behind only.", g.PositionsTotal, len(g.Positions))
@@ -600,6 +853,22 @@ func groupDetail(x *exec, a args) (any, error) {
 	}
 	if flowID != "" {
 		ans["chart_id"] = flowID
+	}
+	if share {
+		ans["note"] = note + shareNote
+		g.Summary.Behind.into(ans)
+		if len(g.Readings) == 0 && len(g.Topics) > 0 {
+			type aged struct {
+				Topic   string   `json:"topic"`
+				Lag     int64    `json:"lag"`
+				BehindS *float64 `json:"behind_s,omitempty"`
+			}
+			ts := []aged{}
+			for _, t := range top(g.Topics, 20) {
+				ts = append(ts, aged{t.Topic, t.Lag, seconds(t.Behind)})
+			}
+			ans["topics"] = ts
+		}
 	}
 	if g.Group.Epoch > 0 {
 		ans["epoch"] = g.Group.Epoch
@@ -633,7 +902,28 @@ func groupDetail(x *exec, a args) (any, error) {
 	if w := whereIsTheLag(g.Axes, g.Summary.Members, x.env.Lang == "fr"); w != nil {
 		ans["where_is_the_lag"] = w
 	}
-	if g.Summary.Verdict != nil {
+	if g.Axes != nil && g.Axes.CrossRack != nil {
+		ans["cross_rack"] = g.Axes.CrossRack
+	}
+	if v := g.Summary.ReadBytes; v != nil {
+		ans["read_bytes_s"] = math.Round(*v)
+	}
+	if v := g.Summary.LagBytes; v != nil {
+		ans["lag_bytes"] = math.Round(*v)
+	}
+	if g.Summary.BytesPartial {
+		ans["bytes_partial"] = true
+	}
+	if v := g.Summary.Lost; v != nil && *v > 0 {
+		ans["lost"] = *v
+	}
+	if r := g.Summary.Rebalances; r != nil {
+		ans["rebalances"] = x.rebalancesOut(r)
+	}
+	if v := g.Summary.Verdict; v != nil {
+		v.erased(g.Summary.Lost)
+		v.atLeast(g.Summary.Rebalances)
+		ans["verdict"] = v.out(x, g.At)
 		for _, p := range g.Summary.Verdict.Proofs {
 			if p.Code == "hot_partition" && p.Values["member"] != nil {
 				ans["hot_partition_held_by"] = map[string]any{"member": p.Values["member"], "client_id": p.Values["client_id"], "host": p.Values["host"], "rack": p.Values["rack"],
@@ -715,8 +1005,55 @@ func groupDetail(x *exec, a args) (any, error) {
 		}
 		ans["crossing"] = c
 	}
+	x.putNotes(ans, id, "group", name, q)
 	putLevel(ans, g.Summary.Level)
-	return opening(a, ans, self), nil
+	ans = opening(a, ans, self)
+	putLateByAxis(ans, g.Axes)
+	return ans, nil
+}
+
+// maxAxisValues is how many values of an axis late_by_axis lists, the first as the route ranks them.
+const maxAxisValues = 10
+
+// putLateByAxis says the late partitions of each value of each axis, as the route counted them; nothing when no value has an
+// age. Put last: the ceiling of values goes down until the whole answer fits.
+func putLateByAxis(ans map[string]any, c *diag.Concentration) {
+	if c == nil || !slices.ContainsFunc(c.Axes, func(a diag.ConcentrationAxis) bool {
+		return slices.ContainsFunc(a.Values, func(v diag.ConcentrationValue) bool { return v.Behind != nil })
+	}) {
+		return
+	}
+	type value struct {
+		Value      string   `json:"value"`
+		Partitions int      `json:"partitions"`
+		Late       *int     `json:"late,omitempty"`
+		Beyond     *int     `json:"beyond,omitempty"`
+		BehindS    *float64 `json:"behind_s,omitempty"`
+	}
+	type axis struct {
+		Axis   string  `json:"axis"`
+		Values []value `json:"values"`
+		Cut    int     `json:"values_cut,omitempty"`
+	}
+	for n := maxAxisValues; ; n = n * 3 / 4 {
+		out := make([]axis, 0, len(c.Axes))
+		for _, a := range c.Axes {
+			e := axis{Axis: a.Axis, Values: []value{}, Cut: max(len(a.Values)-n, 0)}
+			for _, v := range top(a.Values, n) {
+				item := value{Value: v.Key, Partitions: v.Partitions, Late: v.Late, Beyond: v.Beyond}
+				if v.Behind != nil {
+					s := float64(*v.Behind) / 1000
+					item.BehindS = &s
+				}
+				e.Values = append(e.Values, item)
+			}
+			out = append(out, e)
+		}
+		ans["late_by_axis"] = out
+		if b, err := json.Marshal(ans); err != nil || len(b) <= MaxResult-256 || n == 0 {
+			return
+		}
+	}
 }
 
 // groupCrossing is the crossing of a group and a topic as the screen draws it: the verdict (the partition the group does not move on, what
@@ -734,7 +1071,12 @@ func groupCrossing(x *exec, id, name, topic string, q, link url.Values) (any, er
 			NoCommit  bool            `json:"no_commit"`
 			Blocked   int             `json:"blocked"`
 			RuledOut  json.RawMessage `json:"ruled_out"`
-			Others    *struct {
+
+			Partitions []int32 `json:"partitions"`
+			Share      float64 `json:"share"`
+			Host       string  `json:"host"`
+			Member     string  `json:"member"`
+			Others     *struct {
 				Partitions int   `json:"partitions"`
 				Min        int64 `json:"min"`
 				Max        int64 `json:"max"`
@@ -828,13 +1170,25 @@ func groupCrossing(x *exec, id, name, topic string, q, link url.Values) (any, er
 				}
 			}
 		}
+		if len(v.Partitions) > 0 {
+			verdict["partitions"], verdict["share_of_lag"] = top(v.Partitions, 20), v.Share
+			if len(v.Partitions) > 20 {
+				verdict["partitions_total"] = len(v.Partitions)
+			}
+			if v.Host != "" {
+				verdict["host"] = v.Host
+			}
+			if v.Member != "" {
+				verdict["member"] = v.Member
+			}
+		}
 		if o := v.Others; o != nil {
 			verdict["others"] = map[string]any{"partitions": o.Partitions, "lag_min": o.Min, "lag_max": o.Max}
 		}
 		if r := string(v.RuledOut); r != "" && r != "null" && r != "[]" {
 			verdict["ruled_out"] = v.RuledOut
 		}
-		verdict["note"] = "ruled_out says only what was checked and does not hold (stalled: every partition advances; hot: the lag is even; rebalance: none in the window); what could not be checked is not in it. kind unknown is no verdict, with its reason (stopped: nobody reads, so every partition stands still; no_activity: the advances are not known yet): it is never \"no partition in cause\". A correlation, not a cause."
+		verdict["note"] = "ruled_out says only what was checked and does not hold (stalled: every partition advances; hot: no single partition holds more than half of the lag; rebalance: none in the window); what could not be checked is not in it. kind few: the fewest partitions that hold 90% of the lag, share_of_lag from 0 to 1, host and member only when they read them all. kind unknown is no verdict, with its reason (stopped: nobody reads, so every partition stands still; no_activity: the advances are not known yet): it is never \"no partition in cause\". A correlation, not a cause."
 		out["verdict"] = verdict
 	}
 	return out, nil
@@ -886,16 +1240,21 @@ func groupCommits(x *exec, id, name string, q url.Values) any {
 
 // catchUpIn is the catch-up as the routes give it (diag.CatchUp).
 type catchUpIn struct {
-	State      string   `json:"state"`
-	ETA        int64    `json:"eta_ms"`
-	Topic      string   `json:"topic"`
-	Read       *float64 `json:"read"`
-	Produced   *float64 `json:"produced"`
-	Trend      string   `json:"trend"`
-	NetPct     *float64 `json:"net_pct"`
-	NetRate    *float64 `json:"net_rate"`
-	Since      int64    `json:"since"`
-	Hypothesis *struct {
+	State    string   `json:"state"`
+	ETA      int64    `json:"eta_ms"`
+	Topic    string   `json:"topic"`
+	Read     *float64 `json:"read"`
+	Produced *float64 `json:"produced"`
+	Trend    string   `json:"trend"`
+	NetPct   *float64 `json:"net_pct"`
+	NetRate  *float64 `json:"net_rate"`
+	Since    int64    `json:"since"`
+	// The speeds of the topic alone, for a group that reads several; Partial: the sums leave out a position whose speed is not measured.
+	TopicRead     *float64 `json:"topic_read"`
+	TopicProduced *float64 `json:"topic_produced"`
+	TopicNetRate  *float64 `json:"topic_net_rate"`
+	Partial       bool     `json:"partial"`
+	Hypothesis    *struct {
 		ETA      int64   `json:"eta_ms"`
 		ReadP95  float64 `json:"read_p95"`
 		Produced float64 `json:"produced"`
@@ -911,6 +1270,12 @@ type catchUpOut struct {
 	Topic    string   `json:"topic,omitempty"`
 	Read     *float64 `json:"read_msg_s,omitempty"`
 	Produced *float64 `json:"produced_msg_s,omitempty"`
+	// For a group that reads several topics, Read, Produced, NetPct, NetRate and Trend are those of all of them added up
+	// (Partial: without the positions whose speed is not measured); the topic that decides the state has its own speeds.
+	TopicRead     *float64 `json:"topic_read_msg_s,omitempty"`
+	TopicProduced *float64 `json:"topic_produced_msg_s,omitempty"`
+	TopicNetRate  *float64 `json:"topic_net_rate_msg_s,omitempty"`
+	Partial       bool     `json:"partial,omitempty"`
 	// Trend is the slope of the lag read in the same formula: rising, stable or falling; absent when up to date or a speed is
 	// not measured. NetPct is (production - reading) over production in %, positive when the lag rises; NetRate the same in
 	// msg/s; RisingSince when the rise began; DrainsAt (with DrainS) the hour it empties at, the date of the reading plus InS.
@@ -934,7 +1299,8 @@ func (c *catchUpIn) out() *catchUpOut {
 	if c == nil {
 		return nil
 	}
-	o := &catchUpOut{State: c.State, Topic: c.Topic, Read: c.Read, Produced: c.Produced, Trend: c.Trend, NetPct: c.NetPct, NetRate: c.NetRate}
+	o := &catchUpOut{State: c.State, Topic: c.Topic, Read: c.Read, Produced: c.Produced, Trend: c.Trend, NetPct: c.NetPct, NetRate: c.NetRate,
+		TopicRead: c.TopicRead, TopicProduced: c.TopicProduced, TopicNetRate: c.TopicNetRate, Partial: c.Partial}
 	if c.State == "eta" {
 		in := float64(c.ETA) / 1000
 		o.DrainS = &in
@@ -983,6 +1349,7 @@ type retentionLeftIn struct {
 	Lost        bool   `json:"lost"`
 	Reason      string `json:"reason"`
 	BytesToo    bool   `json:"bytes_too"`
+	Basis       string `json:"basis"`
 }
 
 // out says it in seconds, as a lower bound: "at the earliest".
@@ -1000,12 +1367,17 @@ func (r *retentionLeftIn) out() map[string]any {
 		if r.RetentionMs > 0 {
 			o["retention_s"] = r.RetentionMs / 1000
 		}
-		if r.Open {
+		if r.Basis != "" {
+			o["basis"] = r.Basis
+		}
+		if r.Basis == "size" {
+			o["note"] = "the purge by retention.bytes, projected from the last 24 h, reaches the messages not read before the retention by time does: a projection, not a guarantee"
+		} else if r.Open {
 			o["note"] = "the age of the oldest message not read has no known end: this is a most, not a least"
 		} else {
 			o["note"] = "a lower bound: retention less the age of the oldest message not read, on the worst partition; a group that reads grows older less fast than the clock; Kafka deletes a whole segment once its newest message is older than the retention, the segment being written too, so the deletion can come later, never sooner"
 		}
-		if r.BytesToo {
+		if r.BytesToo && r.Basis != "size" {
 			o["by_time_only"] = "retention.bytes is positive: it can delete before the retention by time"
 		}
 	default:
@@ -1034,7 +1406,7 @@ func (l *lagContextIn) out() map[string]any {
 	if l == nil {
 		return nil
 	}
-	o := map[string]any{"note": "a coincidence over the same hour of the 7 days before, not a cause"}
+	o := map[string]any{"note": "a coincidence over the same hour of the days of the same kind (working or weekend) of the 14 days before (the 7 days before when they are too few), not a cause"}
 	switch {
 	case l.Burst == nil && !l.BurstFromSilence && l.Slow == nil && l.UsualMissing != "":
 		o["usual_missing"] = l.UsualMissing
@@ -1162,6 +1534,8 @@ type balanceFullIn struct {
 		Partitions int   `json:"partitions"`
 		Members    []int `json:"members"`
 	} `json:"even"`
+	Members []diag.BalanceMember `json:"members"`
+	Behind  *int                 `json:"behind"`
 }
 
 type timeoutIn struct {
@@ -1206,6 +1580,27 @@ var leaderReasons = map[string]string{
 	"none":      "a share or a Streams group: no leader to name",
 }
 
+// rebalancesOut says the rebalances of the last hour.
+func (x *exec) rebalancesOut(r *diag.RebalanceSummary) map[string]any {
+	m := map[string]any{"window": "the last hour", "count": r.Count, "restarts": r.Restarts, "restarts_threshold": r.Threshold, "source": r.Source, "too_many_or_too_long": r.Over}
+	if r.AtLeast {
+		m["at_least"] = true
+	}
+	if r.Source == diag.RebalanceEpoch {
+		m["count_is"] = "changes of assignment, not rebalances: one restart of a member makes two"
+	}
+	if r.LongestMs > 0 {
+		m["longest_s"] = float64(r.LongestMs) / 1000
+	}
+	if r.Last > 0 {
+		m["last"] = x.date(r.Last)
+	}
+	if r.TopMember != "" {
+		m["top_member"], m["top_member_moves"] = r.TopMember, r.TopMemberMoves
+	}
+	return m
+}
+
 // balanceOut says how the load is shared between the members: the state, the busiest member against the fair share, why, and what would make it even.
 func (b balanceFullIn) out() map[string]any {
 	m := map[string]any{"state": b.State}
@@ -1217,6 +1612,9 @@ func (b balanceFullIn) out() map[string]any {
 		if b.BestApprox {
 			m["best_possible_is_approximate"] = true
 		}
+	}
+	if b.Behind != nil {
+		m["members_behind"] = *b.Behind
 	}
 	if b.Idle > 0 {
 		m["members_without_partition"] = b.Idle
@@ -1489,4 +1887,22 @@ func whereIsTheLag(c *diag.Concentration, members int, fr bool) map[string]any {
 		out["common_axes"] = common
 	}
 	return out
+}
+
+// rounded is round for a figure that may be unknown.
+func rounded(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	r := round(*v)
+	return &r
+}
+
+// seconds gives a duration in milliseconds in seconds; nil stays unknown.
+func seconds(ms *int64) *float64 {
+	if ms == nil {
+		return nil
+	}
+	v := float64(*ms) / 1000
+	return &v
 }

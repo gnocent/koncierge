@@ -11,6 +11,8 @@ func TestScrubReducesURLsToSchemeAndHost(t *testing.T) {
 		"post https://user:pw@hooks.example/services/T000/B000/XXXX failed":            "post https://hooks.example failed",
 		"connect http://10.0.0.5:8083/connectors, then more":                           "connect http://10.0.0.5:8083, then more",
 		"nothing here: broker 7 timed out":                                             "nothing here: broker 7 timed out",
+		"open /etc/koncierge/tls/key.pem: permission denied":                           "open ‹chemin›: permission denied",
+		`load "/var/lib/kc/a.db" (/run/x.sock): no, 3/4 done`:                          `load "‹chemin›" (‹chemin›): no, 3/4 done`,
 		"two https://a.example/x?y=1 and http://b.example/z#frag.":                     "two https://a.example and http://b.example.",
 		"get http://[fd00::8]:8083/x?token=T failed":                                   "get http://[fd00::8]:8083 failed",
 		`Get "http://[fd00::8]:8083/x?token=T": refused`:                               `Get "http://[fd00::8]:8083": refused`,
@@ -28,7 +30,7 @@ func TestScrubReducesURLsToSchemeAndHost(t *testing.T) {
 	if got := Scrub("x https://" + strings.Repeat("h", 400) + ".example/p"); len(got) > maxErrorText+4 {
 		t.Errorf("not cut: %d", len(got))
 	}
-	for _, leak := range []string{"SECRET", "XXXX", "pw@", "frag", "/connectors", "token=T", "Pa)", "ss@", "SECRETPATH", "w@h", "=V", "<>"} {
+	for _, leak := range []string{"SECRET", "XXXX", "pw@", "frag", "/connectors", "token=T", "Pa)", "ss@", "SECRETPATH", "w@h", "=V", "<>", "key.pem", "a.db"} {
 		for in := range cases {
 			if strings.Contains(Scrub(in), leak) {
 				t.Errorf("%q leaks %q", in, leak)

@@ -10,6 +10,83 @@ import (
 // familyKeys are the settings family_outlier compares, in report order.
 var familyKeys = []string{KeyRetentionMs, KeyCleanupPolicy, KeyReplication, KeyMinISR}
 
+// States of a Family. A family of fewer than 5 topics is never compared: small. Else the first that holds: a topic differs; a setting has no value held by enough topics; a topic was
+// not read; no setting applies to enough topics; all agree.
+const (
+	FamilyApart      = "apart"
+	FamilyNoMajority = "no_majority"
+	FamilyPartial    = "partial"
+	FamilySmall      = "small"
+	FamilySame       = "same"
+)
+
+// Family is what the comparison of one family found. Topics counts those compared, Unread those among them of which a
+// compared setting is not known; Excluded names the dead-letter and retry topics left out, MaxObjects at most.
+type Family struct {
+	Name          string     `json:"name"`
+	Declared      bool       `json:"declared"`
+	State         string     `json:"state"`
+	Topics        int        `json:"topics"`
+	Unread        int        `json:"unread"`
+	Excluded      []string   `json:"excluded"`
+	ExcludedTotal int        `json:"excluded_total"`
+	Compared      []Compared `json:"compared"`
+	// UnreadKeys counts, by setting compared, the topics where it was not read.
+	UnreadKeys map[string]int `json:"unread_keys,omitempty"`
+}
+
+// Compared is one setting that had enough topics to be judged: Count of the Of topics hold the most frequent value,
+// which is Value only when they are enough to be the norm.
+type Compared struct {
+	Key   string `json:"key"`
+	Value string `json:"value,omitempty"`
+	Count int    `json:"count"`
+	Of    int    `json:"of"`
+}
+
+// Uncompared lists the settings on which t is not compared with its family: not read, or without meaning for it.
+func Uncompared(t Topic, replicationUnread bool) []string {
+	var out []string
+	for _, key := range familyKeys {
+		if _, ok := familyValue(t, key); !ok || (replicationUnread && key == KeyReplication) {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// unreadKeys is Uncompared without what a topic has nothing to compare on: the retention of a compacted topic, the
+// factor of one under reassignment.
+func unreadKeys(t Topic, replicationUnread bool) []string {
+	return slices.DeleteFunc(Uncompared(t, replicationUnread), func(key string) bool {
+		compacted := key == KeyRetentionMs && !t.ConfigUnread && strings.Contains(t.Settings[KeyCleanupPolicy], "compact")
+		return compacted || (key == KeyReplication && t.Reassigning)
+	})
+}
+
+// TooFew says that the family has too few topics to ever be compared.
+func (f Family) TooFew() bool { return f.Topics < familyMinTopics }
+
+// UnreadOf says that a setting compared, and which applies to t, is not known.
+func UnreadOf(t Topic, replicationUnread bool) bool {
+	if t.ConfigUnread || replicationUnread || (t.Replication <= 0 && !t.Reassigning) {
+		return true
+	}
+	policy := t.Settings[KeyCleanupPolicy]
+	if policy == "" || t.Settings[KeyMinISR] == "" {
+		return true
+	}
+	return !strings.Contains(policy, "compact") && t.Settings[KeyRetentionMs] == ""
+}
+
+// IsDeadLetter says that the name is that of a dead-letter or retry topic, left out of its family.
+func IsDeadLetter(name string) bool { return deadLetter(name) }
+
+// ReadInFamily says that t is compared within a family and that all of its compared settings are known.
+func ReadInFamily(t Topic, replicationUnread bool) bool {
+	return t.Family != "" && !t.Skip && !deadLetter(t.Name) && !UnreadOf(t, replicationUnread)
+}
+
 // familyValue is the value of key for t, or ok false when t is not judged on it: unread, not known, a replication
 // factor during a reassignment, the retention of a compacted topic.
 func familyValue(t Topic, key string) (string, bool) {
@@ -73,6 +150,25 @@ func (r *Report) familyOutliers(in Input) {
 		r.skip(CheckFamilyOutlier, ReasonReplicationUnread, KeyReplication)
 	}
 	for _, fam := range names {
+		ex := slices.Clone(excluded[fam])
+		slices.Sort(ex)
+		out := Family{Name: fam, Declared: declared[fam], Topics: len(fams[fam]), ExcludedTotal: len(ex), Compared: []Compared{}}
+		out.Excluded = append([]string{}, ex[:min(len(ex), MaxObjects)]...)
+		size := map[string]*int64{}
+		for _, t := range fams[fam] {
+			size[t.Name] = t.Bytes
+			if UnreadOf(t, in.ReplicationUnread) {
+				out.Unread++
+			}
+			for _, key := range unreadKeys(t, in.ReplicationUnread) {
+				if out.UnreadKeys == nil {
+					out.UnreadKeys = map[string]int{}
+				}
+				out.UnreadKeys[key]++
+			}
+		}
+		apart, noMajority := false, false
+		odd := map[string]bool{}
 		for _, key := range familyKeys {
 			if in.ReplicationUnread && key == KeyReplication {
 				continue
@@ -94,10 +190,17 @@ func (r *Report) familyOutliers(in Input) {
 					major, majorN = v, len(ts)
 				}
 			}
+			norm := float64(majorN) >= familyShare*float64(n)
+			c := Compared{Key: key, Count: majorN, Of: n}
+			if norm {
+				c.Value = major
+			}
+			out.Compared = append(out.Compared, c)
 			if len(byValue) == 1 {
 				continue
 			}
-			if float64(majorN) < familyShare*float64(n) {
+			if !norm {
+				noMajority = true
 				r.skip(CheckFamilyOutlier, ReasonNoMajority, fam+" "+key)
 				continue
 			}
@@ -108,6 +211,10 @@ func (r *Report) familyOutliers(in Input) {
 			expected := fmt.Sprintf("%s=%s (%d of %d topics of %s)", key, display(key, major), majorN, n, fam)
 			for v, ts := range byValue {
 				if v != major {
+					apart = true
+					for _, name := range ts {
+						odd[name] = true
+					}
 					f := r.add(CheckFamilyOutlier, sev, ScopeFamily, slices.Clone(ts), expected,
 						fmt.Sprintf("%s=%s (%d of %d)", key, display(key, v), len(ts), n))
 					f.Key, f.Values = key, []Value{NewValue(v, false, ts)}
@@ -116,16 +223,35 @@ func (r *Report) familyOutliers(in Input) {
 					if key == KeyRetentionMs {
 						f.ValueMs, f.MajorityMs = ms(v), ms(major)
 					}
-					ex := slices.Clone(excluded[fam])
-					slices.Sort(ex)
 					f.ExcludedTotal = len(ex)
-					if len(ex) > MaxObjects {
-						ex = ex[:MaxObjects]
+					f.Excluded = slices.Clone(ex[:min(len(ex), MaxObjects)])
+					for _, name := range f.Objects {
+						if b := size[name]; b != nil {
+							if f.ObjectBytes == nil {
+								f.ObjectBytes = map[string]int64{}
+							}
+							f.ObjectBytes[name] = *b
+						}
 					}
-					f.Excluded = ex
 				}
 			}
 		}
+		r.TopicsApart += len(odd)
+		switch {
+		case out.TooFew():
+			out.State = FamilySmall
+		case apart:
+			out.State = FamilyApart
+		case noMajority:
+			out.State = FamilyNoMajority
+		case out.Unread > 0:
+			out.State = FamilyPartial
+		case len(out.Compared) == 0:
+			out.State = FamilySmall
+		default:
+			out.State = FamilySame
+		}
+		r.Families = append(r.Families, out)
 	}
 }
 

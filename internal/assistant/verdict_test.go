@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // verdictBodies are the answers of an API that says a group has a verdict, over positions that would
@@ -111,7 +112,7 @@ func TestDiagnoseGroupStartsFromTheVerdictOfTheAPI(t *testing.T) {
 		"retention_near":     {"topic": "a", "topics": 2, "age_ms": 20 * 3600 * 1000, "retention_ms": 24 * 3600 * 1000, "lag": 300},
 	} {
 		rv := map[string]any{"name": "retention", "proofs": proofs(map[string]any{"code": code, "values": vals, "text": "English of " + code})}
-		for lang, say := range map[string]string{"": "English of " + code, "fr": map[string]string{"retention_deadline": "Au rythme actuel, la rétention rejoint la position du groupe sur a partition 1 dans environ 3 h", "retention_near": "Le plus ancien message non lu sur a et 1 autre topic a 20 h 0 min, pour une rétention de 24 h 0 min"}[code]} {
+		for lang, say := range map[string]string{"": "English of " + code, "fr": map[string]string{"retention_deadline": "Au rythme actuel, la rétention rejoint la position du consumer group sur a partition 1 dans environ 3 h", "retention_near": "Le plus ancien message non lu sur a et 1 autre topic a 20 h 0 min, pour une rétention de 24 h 0 min"}[code]} {
 			c := causeNamed(diagnoseIn(t, verdictBodies(rv, 100, 100, 100), lang), "retention_risk")
 			if c == nil || c["plan_tool"] != "plan_offsets_reset" || !strings.Contains(c["evidence"].(string), say) {
 				t.Errorf("%s (%q): %v", code, lang, c)
@@ -134,11 +135,11 @@ func TestDiagnoseGroupStartsFromTheVerdictOfTheAPI(t *testing.T) {
 
 // The verdict that the assistant gives is the one of the API, for a group of each verdict.
 func TestTheVerdictOfTheAssistantIsThatOfTheAPI(t *testing.T) {
-	b := newBench(t, "clusters:\n  - id: prod\n    sim: verdicts\n")
+	b := newBench(t, "clusters:\n  - id: prod\n    sim: verdicts\n    collect: {consumer_offsets: true}\n")
 	b.collect(40) // ten minutes: the window of the stuck group has passed
 	want := map[string]string{
 		"archivage-sessions": "retention", "commandes-facturation": "stuck", "reporting-mensuel": "stopped", "signaux-fraude": "hot_partition",
-		"notifications-push": "slow", "paiements-svc": "healthy", "referentiel-clients": "idle", "ancien-chargeur": "unknown",
+		"notifications-push": "slow", "suivi-livraisons": "unsettled", "paiements-svc": "healthy", "referentiel-clients": "idle", "ancien-chargeur": "unknown",
 	}
 	for group, name := range want {
 		var api struct {
@@ -168,5 +169,61 @@ func TestTheVerdictOfTheAssistantIsThatOfTheAPI(t *testing.T) {
 	}
 	if c := b.run("diagnose_group", `{"group":"signaux-fraude"}`)["causes"].([]any)[0].(map[string]any); c["cause"] != "one_partition_behind" {
 		t.Errorf("hot partition: %v", c)
+	}
+}
+
+// The diagnosis says of a consumer group what the API says of it: that it does not settle, with its proofs, how many
+// messages the retention deleted, and an hour, not a length of time, after a "since" that would read as one.
+func TestDiagnoseGroupSaysAnUnsettledGroupTheErasedMessagesAndTheHourSinceWhen(t *testing.T) {
+	proof := func(code, text string, values map[string]any) map[string]any {
+		return map[string]any{"code": code, "text": text, "values": values}
+	}
+	bodies := verdictBodies(map[string]any{"name": "unsettled", "proofs": proofs(
+		proof("rebalancing_often", "The group does not settle: 60 rebalances in the last 60 min, the longest 48 s.", map[string]any{"count": 60, "longest_ms": 48000}),
+		proof("member_lagging", "2 members have not converged for 12 min; 1 partitions have no reader.", map[string]any{"members": 2, "since": t0.Add(-12 * time.Minute).UnixMilli(), "unread": 1}),
+	)}, 10)
+	for lang, want := range map[string][]string{
+		"fr": {"60 rééquilibrages sur la dernière heure, le plus long 48 s", "2 membres n’ont pas convergé depuis 12 min ; partitions sans lecteur : 1."},
+		"en": {"60 rebalances in the last 60 min", "2 members have not converged for 12 min"},
+	} {
+		m := diagnoseIn(t, bodies, lang)
+		for i, cause := range []string{"rebalancing", "member_lagging"} {
+			if c := causeNamed(m, cause); c == nil || !strings.Contains(c["evidence"].(string), want[i]) {
+				t.Errorf("%s %s: %v", lang, cause, m["causes"])
+			}
+		}
+		if causeNamed(m, "nothing_abnormal") != nil || m["verdict"].(map[string]any)["name"] != "unsettled" {
+			t.Errorf("%s: %v", lang, m)
+		}
+	}
+
+	lost := verdictBodies(map[string]any{"name": "retention", "proofs": proofs(
+		proof("retention_lost", "On a, the position stands before the start of the log: the retention deleted messages the group had not read.", map[string]any{"topics": 1, "topic": "a", "lag": 300}),
+	)}, 10)
+	summary := lost["/clusters/c/groups/g"].(map[string]any)["summary"].(map[string]any)
+	for lang, want := range map[string]string{"fr": "758\u202f378 messages effacés avant d’être lus.", "en": "758378 messages deleted before they were read."} {
+		summary["lost"] = 758378
+		m := diagnoseIn(t, lost, lang)
+		c := causeNamed(m, "messages_lost")
+		p := m["verdict"].(map[string]any)["proofs"].([]any)[0].(map[string]any)
+		if c == nil || !strings.HasSuffix(c["evidence"].(string), want) || p["text"] != c["evidence"] {
+			t.Errorf("%s: %v %v", lang, c, p)
+		}
+		delete(summary, "lost") // not known: no number, not 0
+		if c := causeNamed(diagnoseIn(t, lost, lang), "messages_lost"); c == nil || strings.Contains(c["evidence"].(string), "0 message") {
+			t.Errorf("%s without the number: %v", lang, c)
+		}
+	}
+
+	// Past the hour and a half, "depuis 10 h 04" reads as an hour of the day: the hour (the date too on another day) is said.
+	for ago, want := range map[time.Duration]string{
+		18 * time.Minute: " depuis 18 min",
+		10 * time.Hour:   " depuis " + t0.Add(-10*time.Hour).UTC().Format("15:04"),
+		50 * time.Hour:   " depuis le " + t0.Add(-50*time.Hour).UTC().Format("02/01 à 15:04"),
+	} {
+		p := apiProof{Code: "lag_growing", Values: map[string]any{"topic": "a", "since": float64(t0.Add(-ago).UnixMilli())}}
+		if got := p.french(t0.UnixMilli()); got != "Le retard de a croît"+want+"." {
+			t.Errorf("%s: %s", ago, got)
+		}
 	}
 }

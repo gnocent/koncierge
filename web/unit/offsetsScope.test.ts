@@ -1,7 +1,7 @@
 // The partitions an offsets gesture asks: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { namedPartitions, partitionLimit } from '../src/lib/offsetsScope.ts';
+import { namedPartitions, partitionLimit, targetState } from '../src/lib/offsetsScope.ts';
 
 test('partitions asked and the topic not read: a refusal, never the whole topic', () => {
   assert.deepEqual(partitionLimit([3], null, null), { refusal: 'unread' });
@@ -27,4 +27,19 @@ test('the title names the partitions, unless the whole topic was taken since', (
   assert.deepEqual(namedPartitions([1], [0, 1], [1]), [1]);
   assert.deepEqual(namedPartitions([1], [0, 1], [0, 1]), []);
   assert.deepEqual(namedPartitions(undefined, [0, 1], [1]), []);
+});
+
+test('a consumer group whose members are not read is neither active nor stopped', () => {
+  assert.equal(targetState({}), 'unknown');
+  assert.equal(targetState({ members: 0, active: 'unknown' }), 'unknown');
+  assert.equal(targetState({ members: 0 }), 'stopped');
+  assert.equal(targetState({ active: 'inactive' }), 'stopped');
+  assert.equal(targetState({ members: 2 }), 'active');
+  assert.equal(targetState({ active: 'active' }), 'active');
+});
+
+test('a plan that names a partition gone says it, even when the counts match', async () => {
+  const { goneParts } = await import('../src/lib/offsetsScope.ts');
+  assert.deepEqual(goneParts([{ name: 'orders', picked: [0, 1, 7], ids: [0, 1, 2] }]), [{ name: 'orders', missing: [7] }]);
+  assert.deepEqual(goneParts([{ name: 'orders', picked: [0, 1], ids: [0, 1, 2] }, { name: 'unread', picked: [3], ids: [] }]), []);
 });

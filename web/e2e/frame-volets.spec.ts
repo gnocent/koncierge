@@ -139,7 +139,6 @@ const PANES: Record<string, { prefix: string; rowTabs?: boolean; except?: string
   topic: { prefix: 'topic-tab-', rowTabs: true },
   broker: { prefix: 'broker-tab-' },
   groupe: { prefix: 'group-view-', rowTabs: true },
-  croisement: { prefix: 'group-view-', rowTabs: true },
   stream: { prefix: 'stream-tab-', rowTabs: true },
   connecteur: { prefix: 'connector-tab-' },
   operations: { prefix: 'operations-block-' },

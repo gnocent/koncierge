@@ -61,7 +61,7 @@ modèles, et avec un modèle local sur processeur seul ([essai](../4-use/assista
 topologie, les noms et les chiffres ; jamais le contenu des messages, jamais les mots de passe. Il n'exécute aucune
 action sur un cluster : il prépare un plan que vous confirmez vous-même. Il n'écrit que votre
 [tableau personnel](../4-use/dashboard.md), dont chaque écriture s'annule, et le commentaire qu'il ajoute à une alerte
-confirmée. Voir [assistant](../4-use/assistant.md). La [dictée](../4-use/voice-dictation.md) n'envoie le son qu'à votre serveur de transcription.
+confirmée. Voir [assistant](../4-use/assistant.md). La [dictée](../4-use/voice-dictation.md) n'envoie le son qu'à votre serveur de transcription ; la [voix du serveur](../4-use/read-aloud.md), facultative, reçoit les phrases à lire une à une ; Koncierge garde les derniers sons en mémoire, jamais le texte.
 
 ## Comment c'est vérifié
 

@@ -157,3 +157,56 @@ func TestOperationsToolAroundHidesTheJournalOfAuditFromAReader(t *testing.T) {
 		t.Fatalf("pending job: %v", pending)
 	}
 }
+
+// current gives what the screen In progress reads, the course summed up, and keeps the answer of before.
+func TestOperationsToolGivesTheWorkInProgress(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: atelier\n    sim: small\n    actions: {enabled: true}\n")
+	Register(b.srv, b.cat, config.Assistant{MCP: true})
+	b.collect(8)
+	body := map[string]any{"kind": "rolling_restart", "brokers": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, "unit": "machine", "parallel": 1, "hours": 2, "note": ""}
+	if code, raw, err := b.srv.Call(context.Background(), operator, "POST", "/api/v1/clusters/atelier/operations", body); err != nil || code != 201 {
+		t.Fatalf("declare: %d %s %v", code, raw, err)
+	}
+	b.collect(2)
+	out := b.run("operations", `{"cluster":"atelier","current":true}`)
+	for _, k := range []string{"current", "operation", "now", "every_ms", "ended"} {
+		if _, ok := out[k]; !ok {
+			t.Errorf("%s is missing: %v", k, out)
+		}
+	}
+	if c, ok := out["course"].(map[string]any); ok && c["points"] != nil {
+		t.Errorf("the points of the course are not summed up: %v", c)
+	}
+	op, _ := b.run("operations", `{"cluster":"atelier","operation":1}`)["expected"]
+	if op != nil {
+		t.Errorf("the alerts expected, brief ones included, are told beside held: %v", op)
+	}
+}
+
+// An answer too large loses its spare fields first, then the end of its lists, and says both.
+func TestOperationsToolBoundsItsAnswer(t *testing.T) {
+	long := make([]any, 400)
+	for i := range long {
+		long[i] = map[string]any{"start": float64(i), "note": strings.Repeat("x", 100)}
+	}
+	latestFirst(long, "start")
+	out := map[string]any{"operations": long, "before": strings.Repeat("y", MaxResult)}
+	got := bounded(out, func() []string { return drop(out, "", "before", "absent") })
+	raw, _ := json.Marshal(got)
+	l, _ := got["operations"].([]any)
+	if len(raw) > MaxResult || !reflect.DeepEqual(got["left_out"], []any{"before"}) || got["operations_total"] == nil {
+		t.Fatalf("%d bytes, left out %v, total %v", len(raw), got["left_out"], got["operations_total"])
+	}
+	if first, _ := l[0].(map[string]any); first["start"] == nil || len(l) >= 400 || first["start"] == float64(0) {
+		t.Fatalf("the latest is kept: %v", l[0])
+	}
+}
+
+func TestOperationsCourseIsSummedUp(t *testing.T) {
+	out := map[string]any{"course": map[string]any{"points": []any{[]any{1.0, 4.0, 1.0, 0.0}, []any{2.0, 2.0, 0.0, 3.0}}, "leaders": []any{}}}
+	sumCourse(out)
+	c := out["course"].(map[string]any)
+	if c["points"] != nil || !reflect.DeepEqual(c["most"], map[string]any{"under_replicated": 4.0, "under_min_isr": 1.0, "offline": 3.0}) || c["latest"] == nil {
+		t.Fatalf("%v", c)
+	}
+}

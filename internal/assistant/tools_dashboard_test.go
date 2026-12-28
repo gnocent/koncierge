@@ -500,19 +500,19 @@ func TestDashboardSetSchemaNewForms(t *testing.T) {
 	if top["block"].(map[string]any)["properties"].(map[string]any)["usual"] == nil {
 		t.Error("no usual field")
 	}
-	for _, k := range []string{"measure_y", "measure_size"} {
+	for _, k := range []string{"measure_y", "measure_size", "measures"} {
 		if top["block"].(map[string]any)["properties"].(map[string]any)[k] == nil {
 			t.Errorf("no %s field", k)
 		}
 	}
 	forms := top["block"].(map[string]any)["properties"].(map[string]any)["form"].(map[string]any)["enum"].([]string)
-	for _, f := range []string{"partitions", "matrix", "calendar", "quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon"} {
+	for _, f := range []string{"partitions", "matrix", "calendar", "quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon", "cumulative", "candles", "ridges", "parallel", "marimekko"} {
 		if !slices.Contains(forms, f) {
 			t.Errorf("form %s not offered", f)
 		}
 	}
 	d := dashboardSetDescription()
-	for _, w := range []string{"partitions is", "matrix is", "calendar is", "quadrant puts", "ranking is", "beforeafter is", "waterfall is", "deviation is", "balance is", "horizon is", "usual: true", "dry_run: true", "Measures by family", "lag: group_lag"} {
+	for _, w := range []string{"partitions is", "matrix is", "calendar is", "quadrant puts", "ranking is", "beforeafter is", "waterfall is", "deviation is", "balance is", "horizon is", "cumulative is", "candles is", "ridges is", "parallel is", "marimekko is", "usual: true", "dry_run: true", "Measures by family", "lag: group_lag"} {
 		if !strings.Contains(d, w) {
 			t.Errorf("description lacks %q", w)
 		}
@@ -521,5 +521,77 @@ func TestDashboardSetSchemaNewForms(t *testing.T) {
 		if m.Agent != "" && !strings.Contains(d, m.Name+" ("+m.Object+", in "+m.Unit+"; needs the "+m.Agent+" agent") {
 			t.Errorf("description lacks the agent of %s", m.Name)
 		}
+	}
+}
+
+const parallelBlock = `{"form":"parallel","clusters":["demo"],"object":"topic","selection":{"mode":"top","n":5,"by":"topic_size"},"measure":"topic_size","measures":["topic_rate","topic_bytes_in"],"reduce":"each","window":"now"}`
+
+// The five forms of one object or of several measures are set by the tool; measures is read back with the block.
+func TestDashboardSetFiveForms(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	b.collect(4)
+	one := func(form, object, name, measure, window string) string {
+		return fmt.Sprintf(`{"form":%q,"clusters":["demo"],"object":%q,"selection":{"mode":"names","names":[%q]},%s"reduce":"each","window":%q}`, form, object, name, measure, window)
+	}
+	for _, block := range []string{
+		one("cumulative", "group", "billing", `"measure":"group_lag",`, "24h"), // a measure given anyway is dropped
+		one("candles", "topic", "orders", `"measure":"topic_rate",`, "24h"),
+		one("ridges", "topic", "orders", `"measure":"topic_rate",`, "7d"),
+		parallelBlock,
+		`{"form":"marimekko","clusters":["demo"],"object":"topic","selection":{"mode":"top","n":5,"by":"topic_size"},"measure":"topic_size","reduce":"each","window":"now"}`,
+	} {
+		if id, _ := b.run("dashboard_set_block", `{"block":`+block+`}`)["block_id"].(string); id == "" {
+			t.Errorf("not placed: %s", block)
+		}
+	}
+	blocks := b.blocksOf("{}")
+	if len(blocks) != 5 {
+		t.Fatalf("%d blocks, want 5: %v", len(blocks), blocks)
+	}
+	for _, x := range blocks {
+		m := x.(map[string]any)
+		switch m["form"] {
+		case "cumulative":
+			if m["measure"] != nil && m["measure"] != "" {
+				t.Errorf("cumulative kept a measure: %v", m["measure"])
+			}
+		case "parallel":
+			if got := fmt.Sprint(m["measures"]); got != "[topic_rate topic_bytes_in]" {
+				t.Errorf("measures read back: %s", got)
+			}
+		}
+	}
+}
+
+// parallel without its other axes: the refusal lists the measures that are admitted.
+func TestDashboardParallelWithoutMeasures(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	_, err := b.try("dashboard_set_block", `{"block":`+strings.Replace(parallelBlock, `"measures":["topic_rate","topic_bytes_in"],`, "", 1)+`}`)
+	if err == nil {
+		t.Fatal("placed without measures")
+	}
+	for _, w := range []string{"measures", "topic_size", "topic_rate", "topic_bytes_in"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("the refusal lacks %q: %v", w, err)
+		}
+	}
+}
+
+// A block replaced changes of form: measures belongs to parallel alone and goes with it.
+func TestDashboardParallelChangesForm(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	b.collect(4)
+	id, _ := b.run("dashboard_set_block", `{"block":`+parallelBlock+`}`)["block_id"].(string)
+	bars := withCell(strings.Replace(parallelBlock, `"form":"parallel"`, `"form":"bars"`, 1), `"id":"`+id+`"`)
+	if _, err := b.try("dashboard_set_block", `{"block":`+bars+`}`); err == nil || !strings.Contains(err.Error(), "measures belongs to parallel only") {
+		t.Errorf("measures kept on bars: %v", err)
+	}
+	b.run("dashboard_set_block", `{"block":`+strings.Replace(bars, `"measures":["topic_rate","topic_bytes_in"],`, "", 1)+`}`)
+	blocks := b.blocksOf("{}")
+	if len(blocks) != 1 {
+		t.Fatalf("blocks: %v", blocks)
+	}
+	if m := blocks[0].(map[string]any); m["form"] != "bars" || m["measures"] != nil {
+		t.Errorf("after the change of form: %v", m)
 	}
 }

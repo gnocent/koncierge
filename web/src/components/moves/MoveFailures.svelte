@@ -15,7 +15,7 @@
       {@const told = itemTold(f.error)}
       <li data-testid="move-failure" data-error={f.error}>
         <div class="rh">
-          <button class="pick" aria-pressed={picked === f.error} title={t('refusal.failuresPick')} onclick={() => pick(picked === f.error ? undefined : f.error)} data-testid="move-failure-pick">{told.phrase}</button>
+          <button class="pick act" aria-pressed={picked === f.error} title={t('refusal.failuresPick')} onclick={() => pick(picked === f.error ? undefined : f.error)} data-testid="move-failure-pick">{told.phrase}</button>
           <span class="hb" aria-hidden="true"><i class="b" style:width={`${Math.max(4, (f.n / Math.max(total, 1)) * 100)}%`}></i></span>
           <span class="num">{num(f.n)}</span>
         </div>
@@ -51,18 +51,13 @@
     gap: var(--s1) var(--s2);
     align-items: center;
   }
+  /* A whole sentence of Kafka: the pill takes the lines it needs. */
   .pick {
-    all: unset;
-    cursor: pointer;
+    height: auto;
+    padding-block: var(--s1);
+    border-radius: var(--r1);
+    white-space: normal;
     text-align: left;
-  }
-  .pick:hover,
-  .pick[aria-pressed='true'] {
-    text-decoration: underline;
-  }
-  .pick:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
   }
   .hb {
     height: 0.5rem;

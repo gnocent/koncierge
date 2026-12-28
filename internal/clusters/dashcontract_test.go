@@ -104,7 +104,8 @@ func TestDashboardDataContract(t *testing.T) {
 	block := contractResolve(t, doc, schemaNode{"$ref": "#/components/schemas/DashboardBlockData"})
 	props := block["properties"].(schemaNode)
 	typ := reflect.TypeOf(blockData{})
-	for _, name := range []string{"quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon", "partitions", "saturation", "matrix"} {
+	for _, name := range []string{"quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon", "partitions", "saturation", "matrix",
+		"calendar", "cumulative", "candles", "parallel", "marimekko"} {
 		var f reflect.StructField
 		found := false
 		for i := 0; i < typ.NumField(); i++ {

@@ -35,6 +35,7 @@ type ruleCatalog struct {
 
 func registerRuleCatalog(s *api.Server, h *handlers) {
 	s.Handle("GET /api/v1/rules/catalog", api.Reader, h.ruleCatalog)
+	s.Handle("GET /api/v1/rules/limits", api.Reader, h.ruleLimits)
 }
 
 func (h *handlers) ruleCatalog(w http.ResponseWriter, _ *http.Request) {

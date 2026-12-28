@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { login } from './helpers';
+import { showColumns } from './frame-helpers';
 import { openFilters } from './conso-helpers';
 
 // The consumers by type (v17, A6): the cluster `kafka4` has the four types of Kafka 4 (9 classic, 2 consumer, 1 streams, 3 share),
@@ -13,12 +14,14 @@ test.beforeEach(async ({ page }) => {
 
 const LONG = 'logistics-parcel-tracking-enrichment-carrier-customs-status-projector-eu-west-prod-03';
 
-test('the blocks Type count the four types, and the one taken is kept in the address', async ({ page }) => {
+test('the options Type count the types, and the one taken is kept in the address', async ({ page }) => {
   await page.goto('/c/kafka4/org?tab=groups&as=table');
+  await showColumns(page, 'org-groups', 'type');
   await openFilters(page);
-  const blocks = page.getByTestId('org-type');
-  await expect(blocks.getByRole('button')).toHaveText([/^Tous \(15\) ?$/, /^classic \(9\) ?$/, /^consumer \(2\) ?$/, /^share \(3\) ?$/, /^streams \(1\) ?$/]);
-  await expect(page.getByTestId('org-type-all')).toHaveAttribute('aria-pressed', 'true');
+  const counted = async () => {
+    for (const [type, n] of [['classic', 9], ['consumer', 2], ['share', 3], ['streams', 1]] as const) await expect(page.getByTestId(`org-type-${type}`)).toContainText(`(${n})`);
+  };
+  await counted();
   const table = page.getByTestId('org-groups');
   await expect(table.locator('tbody tr')).toHaveCount(15);
 
@@ -26,48 +29,42 @@ test('the blocks Type count the four types, and the one taken is kept in the add
   await expect(page).toHaveURL(/[?&]type=share/);
   await expect(table.locator('tbody tr')).toHaveCount(3);
   await expect(table.locator('td[data-col="type"]')).toHaveText([/share/, /share/, /share/]);
-  // The other types stay counted with their own block off: they are not zero.
-  await expect(blocks.getByRole('button')).toHaveText([/^Tous \(15\) ?$/, /^classic \(9\) ?$/, /^consumer \(2\) ?$/, /^share \(3\) ?$/, /^streams \(1\) ?$/]);
-  await expect(page.getByTestId('org-chip-type')).toContainText('Type : share');
+  // The other types stay counted with their own option off: they are not zero.
+  await counted();
+  await expect(page.getByTestId('org-type-share-retirer')).toContainText('share');
 
   // The address holds it: the page read again shows the same.
   await page.reload();
-  await openFilters(page);
-  await expect(page.getByTestId('org-type-share')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('org-type-share-retirer')).toBeVisible();
   await expect(table.locator('tbody tr')).toHaveCount(3);
 
+  await openFilters(page);
   await page.getByTestId('org-type-streams').click();
   await expect(page).toHaveURL(/[?&]type=streams/);
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await expect(table.locator('tbody tr').first()).toContainText('prod-paiements-ordres-enrichment-app');
 
-  // The chip takes it off, and so does « Tous ».
-  await page.getByTestId('org-chip-type-remove').click();
-  await expect(page).not.toHaveURL(/type=/);
-  await expect(table.locator('tbody tr')).toHaveCount(15);
-  await page.getByTestId('org-type-consumer').click();
+  // The token takes it off.
+  await page.goto('/c/kafka4/org?tab=groups&as=table&type=consumer');
   await expect(table.locator('tbody tr')).toHaveCount(2);
-  await page.getByTestId('org-type-all').click();
+  await page.getByTestId('org-type-consumer-retirer').click();
   await expect(page).not.toHaveURL(/type=/);
   await expect(table.locator('tbody tr')).toHaveCount(15);
 });
 
-test('the filter is in the blocks view too, and a link with a type goes straight to it', async ({ page }) => {
+test('the filter is in the drawing too, and a link with a type goes straight to it', async ({ page }) => {
   await page.goto('/c/kafka4/org?tab=groups&type=share');
-  await openFilters(page);
-  await expect(page.getByTestId('org-type-share')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('org-blocks')).toBeVisible();
-  await expect(page.getByTestId('org-blocks-note')).toContainText('3');
-  await expect(page.getByTestId('org-group-notifications-mail-dispatch')).toBeVisible();
-  await expect(page.getByTestId('org-group-fraud-scorer')).toHaveCount(0);
+  await expect(page.getByTestId('org-type-share-retirer')).toBeVisible();
+  await expect(page.getByTestId('groups-row')).toHaveCount(3);
+  await expect(page.locator('[data-testid="groups-row"][aria-label="notifications-mail-dispatch"]')).toBeVisible();
+  await expect(page.locator('[data-testid="groups-row"][aria-label="fraud-scorer"]')).toHaveCount(0);
 });
 
 test('the column Type follows the name: the type as a badge, the protocol muted beside it, none for streams and for a manual assignment', async ({ page }) => {
   await page.goto('/c/kafka4/org?tab=groups&as=table');
+  await showColumns(page, 'org-groups', 'type', 'coordination');
   const table = page.getByTestId('org-groups');
-  await expect(table.locator('thead th').nth(0)).toContainText('Nom');
-  await expect(table.locator('thead th').nth(1)).toContainText('Type');
-  await expect(table.locator('thead th').nth(2)).toContainText('Coordination');
+  await expect(table.locator('thead th:visible')).toContainText(['Consumer group', 'Type', 'Coordination']);
   const cell = (name: string) => table.locator('tbody tr', { hasText: name }).locator('td[data-col="type"]');
   await expect(cell('notifications-mail-dispatch').getByTestId('org-group-type')).toHaveAttribute('data-type', 'share');
   await expect(cell('notifications-mail-dispatch').getByTestId('org-group-type-badge')).toHaveText('share');
@@ -85,29 +82,29 @@ test('the column Type follows the name: the type as a badge, the protocol muted 
   await expect(cell('flink-commandes-agregation').getByTestId('org-group-type-protocol')).toHaveCount(0);
 });
 
-test('a name of 86 characters is cut in the table, whole in its tooltip, and the table stays in the page', async ({ page }) => {
+test('a name of 86 characters is written whole in the table, and in its tooltip, and the table stays in the page', async ({ page }) => {
   await page.goto('/c/kafka4/org?tab=groups&as=table');
+  await showColumns(page, 'org-groups', 'type');
   const link = page.getByTestId('org-groups').getByRole('link', { name: LONG });
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute('title', LONG);
-  // Cut: it takes no more room than its limit (28 rem), and its text is wider than it.
-  const box = await link.boundingBox();
-  expect(box!.width).toBeLessThanOrEqual(28 * 16 + 2);
-  expect(await link.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-  // The name stays one line, and the page does not scroll sideways. The row itself may be taller: the
-  // cell of the catch-up (v25) can hold two lines (decision of 22/11).
-  expect(box!.height).toBeLessThan(40);
+  // Whole (0.59): a long name breaks over two lines instead of being cut, within the room of its cell.
+  await expect(link).toHaveText(LONG);
+  expect(await link.evaluate((el) => el.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
+  // The page does not scroll sideways. The row itself may be taller: the cell of the catch-up (v25) can
+  // hold two lines (decision of 22/11).
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test('at 1440 px the table of the consumers does not widen the page: it scrolls in its panel', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/c/kafka4/org?tab=groups&as=table');
+  await showColumns(page, 'org-groups', 'type');
   const table = page.getByTestId('org-groups');
   await expect(table.locator('tbody tr')).toHaveCount(15);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   // The last column is not cut off: the panel that holds the table scrolls to it.
-  const last = table.locator('th').last();
+  const last = table.locator('th:visible').last();
   await last.scrollIntoViewIfNeeded();
   const [box, view] = [await last.boundingBox(), page.viewportSize()!];
   expect(box!.x + box!.width).toBeLessThanOrEqual(view.width);
@@ -115,8 +112,10 @@ test('at 1440 px the table of the consumers does not widen the page: it scrolls 
 
 test('the lag that the broker did not give is a dash with its cause, never 0', async ({ page }) => {
   await page.goto('/c/kafka4/org?tab=groups&as=table&type=share');
+  await showColumns(page, 'org-groups', 'type', 'lag_max');
   const row = page.getByTestId('org-groups').locator('tbody tr', { hasText: 'securite-alertes-triage' });
-  await expect(row.locator('td[data-col="lag"]')).toHaveText('—');
+  // The boards of the groups write their dash short (lib/groupSay.ts).
+  await expect(row.locator('td[data-col="lag"]')).toHaveText('–');
   await expect(row.locator('td[data-col="lag_max"]')).toHaveText('—');
   await row.locator('td[data-col="lag"]').hover();
   await expect(page.locator('#tip-bubble')).toContainText('Retard non lu : le compte de Koncierge n’a pas le droit Describe sur ce groupe');
@@ -127,6 +126,7 @@ test('the lag that the broker did not give is a dash with its cause, never 0', a
 
 test('the sort by type, and the export at the filter, carry the type', async ({ page }) => {
   await page.goto('/c/kafka4/org?tab=groups&as=table');
+  await showColumns(page, 'org-groups', 'type');
   const table = page.getByTestId('org-groups');
   await page.getByTestId('sort-type').click();
   await expect(page).toHaveURL(/sort=type/);
@@ -137,6 +137,7 @@ test('the sort by type, and the export at the filter, carry the type', async ({ 
 
   // The file of the list at the filter of the screen: the type is a filter of the file, and a field of each line.
   await page.goto('/c/kafka4/org?tab=groups&as=table&type=share');
+  await showColumns(page, 'org-groups', 'type');
   await expect(table.locator('tbody tr')).toHaveCount(3);
   await page.getByTestId('export-button').click();
   await page.getByTestId('export-format-json').click();
@@ -159,11 +160,10 @@ test('the header of a group says its type and its protocol, whichever the type',
     ['prod-paiements-ordres-enrichment-app', 'streams', undefined],
   ] as const) {
     await page.goto(`/c/kafka4/g/${name}`);
-    await expect(page.getByTestId('group-state')).toBeVisible();
-    await expect(page.getByTestId('group-type')).toHaveAttribute('data-type', type);
-    await expect(page.getByTestId('group-type-badge')).toHaveText(type);
-    if (protocol) await expect(page.getByTestId('group-type-protocol')).toHaveText(protocol);
-    else await expect(page.getByTestId('group-type-protocol')).toHaveCount(0);
+    await expect(page.getByTestId('state-pill')).toBeVisible();
+    // The title of the name says both, between two « · »: a part with the type alone has no protocol.
+    const said = protocol ? `${type} ${protocol}` : type;
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAttribute('title', new RegExp(`(^| · )${said}( · |$)`));
   }
 });
 
@@ -176,6 +176,7 @@ test('a cluster with classic groups only has no block Type, and a type that it d
   await expect(page.getByTestId('org-type')).toHaveCount(0);
   await expect(page.getByTestId('org-type-share')).toHaveCount(0);
   await expect(page.getByTestId('org-type-streams')).toHaveCount(0);
+  await showColumns(page, 'org-groups', 'type');
   const rows = await page.getByTestId('org-groups').locator('tbody tr').count();
   await expect(page.getByTestId('org-groups').locator('td[data-col="type"] [data-type="classic"]')).toHaveCount(rows);
 

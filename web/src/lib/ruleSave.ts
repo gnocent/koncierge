@@ -115,15 +115,18 @@ function classifyError(e: unknown): Outcome {
   return { kind: 'error', why: failureWords(e) };
 }
 
-/** Saves the section with `next` as its value, from the version `doc` was read at. Never throws: the outcome says. */
-export async function writeAlerts(doc: AlertsDoc, next: Record<string, unknown>, comment: string): Promise<Outcome> {
+/** Saves a section of the settings with `value`, from the version `doc` was read at. Never throws: the outcome says. */
+export async function writeSection(key: string, doc: { section: SettingsSection; base: number }, value: unknown, comment: string): Promise<Outcome> {
   if (doc.section.read_only) return { kind: 'file' };
   try {
-    return classifyResult(await settingsApi.save('alerts', { base_version: doc.base, comment, value: next }));
+    return classifyResult(await settingsApi.save(key, { base_version: doc.base, comment, value }));
   } catch (e) {
     return classifyError(e);
   }
 }
+
+/** The same for the section `alerts`. */
+export const writeAlerts = (doc: AlertsDoc, next: Record<string, unknown>, comment: string): Promise<Outcome> => writeSection('alerts', doc, next, comment);
 
 /** What the server found wrong, in clear words: by the code of the field, never the raw text. */
 export function fieldMessage(field: string | undefined, code: string | undefined): string {

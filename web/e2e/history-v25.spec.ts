@@ -1,5 +1,8 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { showColumns } from './frame-helpers';
 import { prefs } from './frame-helpers';
+import { closeCompare, openCompare } from './foot-helpers';
+import { noTour } from './helpers';
 
 // What the v25 shows with days of history behind it, read on a DEMO SERVER that is already up and keeps a history of weeks: the gap to the
 // usual (pill, head sentence), the usual band and the week before on a curve, the catch-up hypothesis at the usual speed, the lag in the
@@ -121,6 +124,8 @@ function duration(ms: number): string {
   if (h < 24) return `${h} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
   return `${Math.floor(h / 24)} j ${h % 24} h`;
 }
+/** A figure as the screen writes it (« 1 234,5 »), as a number. */
+const num = (words: string | undefined) => Number((words ?? '').replace(/ /g, '').replace(',', '.'));
 /** A line of what a case measured, in the report of the run. */
 const say = (line: string) => console.log(`      ${line}`);
 const text = async (l: Locator) => flat(await l.textContent());
@@ -132,6 +137,7 @@ const skipNone = (what: string, p: Picks) => {
 };
 
 test.beforeEach(async ({ page }) => {
+  await noTour(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Connexion' })).toBeVisible();
   await page.getByLabel('Utilisateur').fill(USER);
@@ -151,7 +157,9 @@ test.describe('the history of the demo, on screen', () => {
     if (!p.topicOff) return skipNone('no topic whose last hour is 30 % or more away from its usual', p);
     const off = p.topicOff;
     await page.goto(`/c/${CL}/org?tab=topics&as=table&q=${encodeURIComponent(off.name)}`);
-    const cell = rowOf(page, 'org-topics', off.name).locator('td[data-col="produced"]');
+    // 0.59: the gap has a column of its own, folded at first.
+    await showColumns(page, 'org-topics', 'gap');
+    const cell = rowOf(page, 'org-topics', off.name).locator('td[data-col="gap"]');
     const pill = cell.getByTestId('usual-dev');
     await expect(pill, `${off.name}: API usual ${JSON.stringify(off.usual?.rate)}`).toBeVisible({ timeout: 30_000 });
     await expect(pill).toHaveAttribute('data-state', 'pct');
@@ -166,7 +174,7 @@ test.describe('the history of the demo, on screen', () => {
     // The tip carries the usual and the last hour.
     await pill.hover();
     const tip = page.locator('#tip-bubble');
-    await expect(tip).toContainText('par rapport à d’habitude');
+    await expect(tip).toContainText('par rapport à l’habitude');
     const f = off.usual!.rate!;
     expect(flat(await tip.textContent())).toContain(`${rate(f.value!)} msg/s`);
     expect(flat(await tip.textContent())).toContain(`${rate(f.now!)} msg/s`);
@@ -190,11 +198,15 @@ test.describe('the history of the demo, on screen', () => {
     const p = await pick(page);
     if (!p.topicOff) return skipNone('no topic whose last hour is 30 % or more away from its usual', p);
     const f = p.topicOff.usual!.rate!;
-    await page.goto(`/c/${CL}/t/${encodeURIComponent(p.topicOff.name)}?tab=placement`);
-    const head = page.getByTestId('topic-produced');
-    await expect(head.getByTestId('usual-dev'), `${p.topicOff.name}: API usual ${JSON.stringify(f)}`).toBeVisible({ timeout: 30_000 });
-    await expect(head.getByTestId('usual-words')).toHaveText(new RegExp(`^par rapport à d’habitude \\(${rate(f.value!).replace(/ /g, '\\s')} msg/s\\)$`));
-    expect(Math.abs((await pctOf(head.getByTestId('usual-dev'))) - change(f)!)).toBeLessThanOrEqual(1);
+    // 0.59: the first line of the tab Activity says the usual beside what is produced, and its verdict the gap.
+    await page.goto(`/c/${CL}/t/${encodeURIComponent(p.topicOff.name)}?tab=live`);
+    const head = page.getByTestId('topic-live-top');
+    await expect(head, `${p.topicOff.name}: API usual ${JSON.stringify(f)}`).toContainText('d’habitude', { timeout: 30_000 });
+    const said = await text(head);
+    expect(Math.abs(num(/produits, ([\d ,]+) d’habitude/.exec(said)?.[1]) - f.value!), said).toBeLessThanOrEqual(Math.max(0.1, f.value! * 0.01));
+    const pct = /produit, ([+−])(\d+)\s% sur 1 h/.exec(said);
+    if (pct) expect(Math.abs((pct[1] === '−' ? -1 : 1) * Number(pct[2]) - change(f)!), said).toBeLessThanOrEqual(1);
+    else expect(said).toMatch(/Loin de son habitude|Lu en retard|arrêté/);
   });
 
   test('2b. the head of a group says the gap of its lag and of what it reads, with the usual of each', async ({ page }) => {
@@ -203,19 +215,19 @@ test.describe('the history of the demo, on screen', () => {
     if (p.groupLagOff) {
       const f = p.groupLagOff.usual!.lag!;
       say(`group ${p.groupLagOff.name}: lag ${JSON.stringify(f)}`);
-      await page.goto(`/c/${CL}/g/${encodeURIComponent(p.groupLagOff.name)}`);
-      const head = page.getByTestId('group-lag');
-      await expect(head.getByTestId('usual-dev'), `${p.groupLagOff.name}: API usual lag ${JSON.stringify(f)}`).toBeVisible({ timeout: 30_000 });
-      expect(await text(head.getByTestId('usual-words'))).toContain(`par rapport à d’habitude (${nfr(Math.round(f.value!))} message`);
-      expect(Math.abs((await pctOf(head.getByTestId('usual-dev'))) - change(f)!)).toBeLessThanOrEqual(1);
+      // 0.59: the tab Lag says the usual beside what is not read, where its first line has the room.
+      await page.setViewportSize({ width: 1920, height: 1000 });
+      await page.goto(`/c/${CL}/g/${encodeURIComponent(p.groupLagOff.name)}?view=topics`);
+      await expect.poll(async () => text(page.getByTestId('group-lag-top')), { message: `API usual lag ${JSON.stringify(f)}`, timeout: 30_000 }).toMatch(new RegExp(`non lus?, ${nfr(Math.round(f.value!))} d’habitude`));
     }
     if (p.groupReadOff) {
       const f = p.groupReadOff.usual!.read!;
       await page.goto(`/c/${CL}/g/${encodeURIComponent(p.groupReadOff.name)}`);
-      const head = page.getByTestId('group-read');
-      await expect(head.getByTestId('usual-dev'), `${p.groupReadOff.name}: API usual read ${JSON.stringify(f)}`).toBeVisible({ timeout: 30_000 });
-      expect(await text(head.getByTestId('usual-words'))).toContain(`par rapport à d’habitude (${rate(f.value!)} msg/s)`);
-      expect(Math.abs((await pctOf(head.getByTestId('usual-dev'))) - change(f)!)).toBeLessThanOrEqual(1);
+      const read = page.getByTestId('group-activity-usual').getByTestId('usual-dev');
+      await expect(read, `${p.groupReadOff.name}: API usual read ${JSON.stringify(f)}`).toBeVisible({ timeout: 30_000 });
+      expect(Math.abs((await pctOf(read)) - change(f)!)).toBeLessThanOrEqual(1);
+      await read.hover();
+      expect(flat(await page.locator('#tip-bubble').textContent())).toContain(`${rate(f.value!)} msg/s`);
     }
     // One of the two only: say so, the case is half done.
     if (!p.groupLagOff || !p.groupReadOff) say(`partial: only the ${p.groupLagOff ? 'lag' : 'reading'} of a group could be checked (the set has no group whose ${p.groupLagOff ? 'reading' : 'lag'} is 30 % or more off its usual)`);
@@ -230,7 +242,10 @@ test.describe('the history of the demo, on screen', () => {
     ] as const) {
       if (!g || !figure) continue;
       await page.goto(`/c/${CL}/org?tab=groups&as=table&q=${encodeURIComponent(g.name)}`);
-      const pill = rowOf(page, 'org-groups', g.name).locator(`td[data-col="${col}"]`).getByTestId('usual-dev');
+      // The gaps of both figures are said in the column of the trend, the lag first.
+      await showColumns(page, 'org-groups', 'trend');
+      const pills = rowOf(page, 'org-groups', g.name).locator('td[data-col="trend"]').getByTestId('usual-dev');
+      const pill = col === 'lag' ? pills.first() : pills.last();
       await expect(pill, `${g.name}: API usual ${col} ${JSON.stringify(figure)}`).toBeVisible({ timeout: 30_000 });
       expect(Math.abs((await pctOf(pill)) - change(figure)!)).toBeLessThanOrEqual(1);
     }
@@ -243,14 +258,17 @@ test.describe('the history of the demo, on screen', () => {
     say(`topic ${name}`);
     await page.goto(`/c/${CL}/t/${encodeURIComponent(name)}?tab=curves&win=24h&usual=band&cmp=1w`);
     const curve = page.getByTestId('curve-topic_end');
-    await expect(curve.getByTestId('curve-usual')).toBeVisible({ timeout: 30_000 });
+    await expect(curve).toBeVisible({ timeout: 30_000 });
+    await openCompare(page);
+    await expect(page.getByTestId('foot-usual')).toBeVisible();
     // Not greyed: both blocks can be taken, and none says why not.
-    await expect(curve.getByTestId('curve-usual-band')).toBeEnabled();
-    await expect(curve.getByTestId('curve-usual-band')).toHaveAttribute('aria-pressed', 'true');
-    await expect(curve.getByTestId('curve-compare-1w')).toBeEnabled();
-    await expect(curve.getByTestId('curve-compare-1w')).toHaveAttribute('aria-pressed', 'true');
-    await expect(curve.getByTestId('curve-usual')).not.toContainText('Il faut 7 jours');
-    await expect(curve.getByTestId('curve-compare')).not.toContainText(/passé absent|hors historique|Le cluster n’a pas de relevé/);
+    await expect(page.getByTestId('foot-usual-band')).toBeEnabled();
+    await expect(page.getByTestId('foot-usual-band')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('foot-compare-1w')).toBeEnabled();
+    await expect(page.getByTestId('foot-compare-1w')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('foot-usual')).not.toContainText('Il faut 7 jours');
+    await expect(page.getByTestId('foot-compare')).not.toContainText(/passé absent|hors historique|Le cluster n’a pas de relevé/);
+    await closeCompare(page);
 
     // The band: hours drawn, the legend, the reading, which is the usual the API gives for the hour of the last point.
     const bands = curve.getByTestId('curve-band');
@@ -279,7 +297,7 @@ test.describe('the history of the demo, on screen', () => {
     const week = (await api<{ points: { t: number; v: number }[] }>(page, `/curve?kind=topic_end&key=${encodeURIComponent(name)}&from=${now - 86_400_000 - 7 * 86_400_000}&to=${now - 7 * 86_400_000}`)).points ?? [];
     say(`${name}: band of ${band.length} hours, week before of ${week.length} points, ${bandCount} band rects, dashed line of ${Math.max(...segments)} points`);
     expect(week.length, 'the week before, by the API').toBeGreaterThanOrEqual(144);
-    await expect(curve.getByTestId('curve-compare-1w')).toBeEnabled();
+    await expect(page.getByTestId('foot-compare-1w')).toBeEnabled();
   });
 
   test('4. a group that does not catch up and has a usual speed: the hypothesis and its base are the ones of the API', async ({ page }) => {
@@ -288,81 +306,60 @@ test.describe('the history of the demo, on screen', () => {
     const name = p.groupHyp.name;
     say(`group ${name}: ${JSON.stringify(p.groupHyp.catchup)}`);
     await page.goto(`/c/${CL}/g/${encodeURIComponent(name)}`);
-    const figure = page.getByTestId('group-catchup');
-    await expect(figure, `${name}: API catchup ${JSON.stringify(p.groupHyp.catchup)}`).toBeVisible({ timeout: 30_000 });
-    const hyp = page.getByTestId('group-catchup-hypothesis');
-    await expect(hyp).toBeVisible();
-    await expect(hyp).toContainText('hypothèse');
-    expect(await hyp.evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('dashed');
-    // The words are those of what the route of the group serves now (read again until the screen has it).
+    // 0.59: the reservoir of the tab Activity says it at its right: when it is caught up at that speed, or that even that speed is not enough.
+    const tank = page.getByTestId('activity-tank');
+    await expect(tank, `${name}: API catchup ${JSON.stringify(p.groupHyp.catchup)}`).toBeVisible({ timeout: 30_000 });
     await expect
       .poll(
         async () => {
           const c = (await api<{ summary: { catchup?: Catch } }>(page, `/groups/${encodeURIComponent(name)}`)).summary.catchup;
           const h = c?.hypothesis;
           if (c?.state !== 'never' || !h) return `the API no longer gives a hypothesis (${JSON.stringify(c)})`;
-          const line = h.eta_ms ? `à sa vitesse habituelle (p95 sur 7 j) : environ ${duration(h.eta_ms)}` : `même à sa vitesse habituelle (p95 sur 7 j : ${rate(h.read_p95)} msg/s lus), il ne rattrape pas`;
-          const base = `base : ${rate(h.read_p95)} msg/s lus (p95 sur 7 j), ${rate(h.produced)} msg/s produits`;
-          const [l, b] = [await text(page.getByTestId('group-catchup-hypothesis-line')), await text(hyp)];
-          return l === line && b.includes(base) ? 'ok' : `screen « ${l} » / « ${b} » vs API « ${line} » / « ${base} »`;
+          const said = await text(page.getByTestId('group-activity'));
+          const at = /(rattrapé vers [\d: ]+|ne rattrape pas,|pas rattrapé en 24 h,) ?(s’il lit|même à) ([\d ,]+) msg\/s/.exec(said);
+          if (!at) return `screen « ${said.slice(-300)} »`;
+          return Math.abs(num(at[3]) - h.read_p95) <= Math.max(0.1, h.read_p95 * 0.01) && at[1].startsWith('ne ') === (h.eta_ms === undefined) ? 'ok' : `screen « ${at[0]} » vs API ${JSON.stringify(h)}`;
         },
         { timeout: 30_000, intervals: [1000] },
       )
       .toBe('ok');
     // The list says it too.
     await page.goto(`/c/${CL}/org?tab=groups&as=table&q=${encodeURIComponent(name)}`);
+    await showColumns(page, 'org-groups', 'catchup');
     await expect(rowOf(page, 'org-groups', name).getByTestId('org-group-catchup')).toContainText('hypothèse', { timeout: 30_000 });
   });
 
-  test('5. the flow: the group nodes draw a curve of their lag, the three units switch', async ({ page }) => {
+  // The curves on the nodes and the three units are gone: the curves of the chosen consumer group are in its detail, and the column
+  // writes the messages, the bytes and the oldest unread together.
+  test('5. the flow: the detail of a group draws its curves and writes its unread', async ({ page }) => {
     const p = await pick(page);
     if (!p.busyTopic || !p.groupBusy) return skipNone('no group with a topic', p);
-    const flow = await api<{ groups?: { id: string }[]; lag_series?: Record<string, { v: unknown[] }> }>(page, `/flow?topic=${encodeURIComponent(p.busyTopic)}`);
-    const withSeries = (flow.groups ?? []).map((g) => g.id).filter((id) => id.startsWith('g:') && flow.lag_series?.[id]);
-    expect(withSeries.length, `the API serves lag_series for the group nodes of ${p.busyTopic}`).toBeGreaterThan(0);
-    await page.goto(`/c/${CL}/flow?topic=${encodeURIComponent(p.busyTopic)}`);
-    for (const id of withSeries) {
-      const curveEl = page.getByTestId(`flow-lag-curve-${id}`);
-      await expect(curveEl, `node ${id}`).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId(`flow-lag-${id}`)).toHaveAttribute('data-kind', 'curve');
-      expect(Number(await curveEl.getAttribute('data-points')), `points of ${id}`).toBeGreaterThanOrEqual(2);
-      await expect(curveEl.locator('path.ln')).toHaveAttribute('d', /^M[\d.]+ [\d.]+L[\d.]+ [\d.]+/);
-    }
-    const id = withSeries[0];
-    say(`flow of ${p.busyTopic}: ${withSeries.length} group node(s) with a curve`);
-    const value = page.getByTestId(`flow-lag-value-${id}`);
-    await expect(page.getByTestId('flow-lag-unit-msg')).toHaveAttribute('aria-pressed', 'true');
-    for (const unit of ['vol', 'time', 'msg']) {
-      await page.getByTestId(`flow-lag-unit-${unit}`).click();
-      await expect(page.getByTestId(`flow-lag-unit-${unit}`)).toHaveAttribute('aria-pressed', 'true');
-      await expect(value).toHaveAttribute('data-unit', unit);
-      if (unit === 'msg') await expect(page).not.toHaveURL(/lag=/);
-      else await expect(page).toHaveURL(new RegExp(`lag=${unit}`));
-      await expect(page.getByTestId(`flow-lag-curve-${id}`)).toBeVisible();
-    }
+    const flow = await api<{ groups?: { id: string; name: string }[]; lag_series?: Record<string, { cells?: unknown[] }> }>(page, `/flow?topic=${encodeURIComponent(p.busyTopic)}&series=1&cols=24`);
+    const g = (flow.groups ?? []).find((n) => n.id.startsWith('g:') && flow.lag_series?.[n.id]);
+    expect(g, `the API serves lag_series for the group nodes of ${p.busyTopic}`).toBeTruthy();
+    await page.goto(`/c/${CL}/flow?topic=${encodeURIComponent(p.busyTopic)}&lu=${encodeURIComponent(`group:${g!.name}`)}`);
+    const detail = page.getByTestId('flow-detail');
+    await expect(detail.locator('[data-testid^="flow-panel-curve-"]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(detail).toContainText('Non lus');
   });
 
-  test('6. the heatmap of the lag of a group by partition and column: one row per partition, the cells of the route', async ({ page }) => {
+  test('6. the lag of a group by partition: the 96 columns of the route, and its partitions drawn, those behind by name', async ({ page }) => {
     const p = await pick(page);
     if (!p.groupBusy) return skipNone('no group with a topic', p);
     const name = p.groupBusy.name;
-    // 0.57: the heatmap is the third band of the trajectory (TrajectoryHeat); the page asks for the period of its band (24 h, 96 columns).
-    const asked = page.waitForResponse((r) => r.url().includes('/lag-grid'), { timeout: 60_000 });
-    await page.goto(`/c/${CL}/g/${encodeURIComponent(name)}?view=topics&sub=trajectory`);
-    const heat = page.getByTestId('group-trajectory-heat');
-    await expect(heat, `${name}`).toBeVisible({ timeout: 60_000 });
-    const grid = (await (await asked).json()) as { hours: number; partitions: number; measured?: number; rows: { partition: number; cells: (number | null)[] }[] };
+    // 0.59: the band Partitions of the tab Activity, on the period of the foot (24 h, 96 columns).
+    const asked = page.waitForResponse((r) => /\/lag-grid\?.*cols=96/.test(r.url()), { timeout: 60_000 });
+    await page.goto(`/c/${CL}/g/${encodeURIComponent(name)}`);
+    const grid = (await (await asked).json()) as { partitions: number; rows: { partition: number; cells: (number | null)[] }[] };
     const cells = grid.rows.flatMap((r) => r.cells);
     const measured = cells.filter((c) => c !== null).length;
-    say(`grid of ${name}: ${grid.rows.length} rows, ${measured} measured cells of ${cells.length}`);
-    expect(grid.hours).toBe(96);
+    say(`grid of ${name}: ${grid.rows.length} rows of ${grid.partitions}, ${measured} measured cells of ${cells.length}`);
+    for (const r of grid.rows) expect(r.cells.length).toBe(96);
     expect(measured, 'measured cells in the API').toBeGreaterThan(0);
-    await expect(page.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
-    // Rows are the texts « p<partition> » of the drawing; every row of the route read first is drawn (the page draws up to its maximum, the most behind topics).
-    const labels = await heat.locator('svg text.ax').allTextContents();
-    expect(labels.length).toBeGreaterThan(0);
-    const drawn = await heat.locator('svg rect').evaluateAll((els) => els.filter((e) => !(e.getAttribute('fill') ?? '').startsWith('url')).length);
-    // One cell per column of the band, for every row drawn (a hole is drawn neutral, never as a zero).
-    expect(drawn).toBe(labels.length * 96);
+    const band = page.getByTestId('activity-partitions');
+    await expect(band, name).toBeVisible({ timeout: 60_000 });
+    // By partition, or by member when each of them is behind on all it holds.
+    await expect(band.getByTestId('activity-pick').first()).toBeAttached();
+    await expect(page.getByTestId('group-activity')).toContainText(/non lus?/);
   });
 });

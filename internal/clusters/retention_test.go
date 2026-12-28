@@ -55,8 +55,9 @@ type retOut struct {
 			Danger  int `json:"danger"`
 			Risk    int `json:"risk"`
 		} `json:"zones"`
-		Lost int64 `json:"lost"`
-		Next *struct {
+		Lost   int64 `json:"lost"`
+		Rising *int  `json:"rising"`
+		Next   *struct {
 			Topic     string `json:"topic"`
 			Partition int32  `json:"partition"`
 			At        int64  `json:"at"`
@@ -608,6 +609,14 @@ func TestTheRetentionGivesAtMostItsBoundAndNamesTheCaughtPartitions(t *testing.T
 	if all.Total != parts || len(all.Items) != retentionAllMax {
 		t.Errorf("all=1 stops at %d: total %d, %d items", retentionAllMax, all.Total, len(all.Items))
 	}
+	// Without the series every partition is given, with the same figures, and the memo keeps its own.
+	bare := r.retention(retRoute + "?all=1&series=0")
+	if len(bare.Items) != parts || bare.Items[0].Start != nil || bare.Items[0].Zone != all.Items[0].Zone || bare.Items[0].Eta != all.Items[0].Eta {
+		t.Errorf("series=0: %d items, first %+v, with the series %+v", len(bare.Items), bare.Items[0], all.Items[0])
+	}
+	if again := r.retention(retRoute); len(again.Items[0].Start) == 0 {
+		t.Error("the series are gone from the memo")
+	}
 	// Caught partitions are named in the summary, 12 at most, even though only 12 items come.
 	if names := summarizeRetention([]retentionPartition{{Topic: "a", Partition: 3, Zone: "overrun", Lost: 5}, {Topic: "a", Partition: 1, Zone: "overrun", Lost: 9}}).Overrun; len(names) != 2 || names[0].Partition != 3 {
 		t.Errorf("named as sorted: %+v", names)
@@ -618,5 +627,51 @@ func TestTheRetentionGivesAtMostItsBoundAndNamesTheCaughtPartitions(t *testing.T
 	}
 	if s := summarizeRetention(many); s.Zones.Overrun != 30 || len(s.Overrun) != retentionNamed {
 		t.Errorf("30 caught, %d named", len(s.Overrun))
+	}
+}
+
+// One partition is given whatever its rank, the 240 first or not, and the total and the summary count it alone.
+func TestTheRetentionOfOnePartitionOfTheGroup(t *testing.T) {
+	const parts = retentionAllMax + 20
+	r, to := retRig(t, parts, false)
+	for p := int32(0); p < parts; p++ {
+		r.seedRetention("rt", "rg", p, to-24*3600, to, retDanger)
+	}
+	given := map[int32]bool{}
+	for _, p := range r.retention(retRoute + "?all=1").Items {
+		given[p.Partition] = true
+	}
+	beyond := int32(-1)
+	for p := int32(0); p < parts; p++ {
+		if !given[p] {
+			beyond = p
+		}
+	}
+	// 1 is also the start of the names of the partitions 10 to 19 and 100 to 199: they are not it.
+	for _, want := range []int32{1, beyond} {
+		out := r.retention(fmt.Sprintf("%s?topic=rt&partition=%d", retRoute, want))
+		if out.Total != 1 || len(out.Items) != 1 || out.Items[0].Partition != want || out.Summary.Zones.Danger != 1 {
+			t.Fatalf("partition %d: total %d, %d items, zones %+v", want, out.Total, len(out.Items), out.Summary.Zones)
+		}
+		if len(out.Topics) != 1 || out.Topics[0].Partitions != 1 {
+			t.Errorf("partition %d: topics %+v", want, out.Topics)
+		}
+		if it := out.Items[0]; it.PurgeRate == nil || it.Start[len(it.Start)-1] < 0 || it.End[len(it.End)-1] < 0 || it.Commit[len(it.Commit)-1] < 0 {
+			t.Errorf("partition %d: its three series are read: %+v", want, it)
+		}
+	}
+	for query, status := range map[string]int{
+		"?partition=1":                    400,
+		"?topic=rt&partition=x":           400,
+		"?topic=rt&partition=":            400,
+		"?topic=rt&partition=9999":        404,
+		"?topic=rt&partition=-1":          404,
+		"?topic=other&partition=0":        404,
+		"?topic=rt&partition=99999999999": 400,
+	} {
+		var out retOut
+		if got := r.get(retRoute+query, &out); got != status {
+			t.Errorf("%s: %d, want %d", query, got, status)
+		}
 	}
 }

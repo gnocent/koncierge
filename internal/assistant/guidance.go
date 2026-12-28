@@ -74,8 +74,8 @@ var (
 	groupSubs = []string{"treemap", "machines", "time", "messages", "retention", "curves", "heatmap", "balance", "flow"}
 	// The values of before the tabs that the page no longer reads as an alias, with the pane and the sub-view of v34 where their content lives.
 	groupLegacyViews = map[string][2]string{"history": {"topics", "curves"}, "retention": {"topics", "retention"}, "rebalances": {"activity", ""}}
-	// The panes of a Kafka Streams application besides its summary (the one of office, no view).
-	streamViews = []string{"members", "activity"}
+	// The panes of a Kafka Streams application; its health is the one of office, which needs no view.
+	streamViews = []string{"summary", "members", "activity"}
 )
 
 func screenNames() []string { return sortedKeys(screens) }
@@ -87,7 +87,7 @@ func guidanceTool() *Tool {
 			"highlighted on the map of health cards), rack, machine, broker, moves (the reassignments), compare (two dates); " +
 			"data: topics (list), families (list), topic (on one of its tabs), messages, schemas; consumption: flow, groups (list), " +
 			"group (on one of its views), streams (list), stream (one application, app), connect (the list of the connectors), connector (one connector, on its flow, config or history); operations: alerts, events, " +
-			"operations, replays, approvals, cleanup (the topics and consumer groups that no longer serve), checks (the settings that differ or are risky), journal; organization: teams, acls, accounts, quotas (lists of the security), notes (the notes by keyword, subject or list), note (a note " +
+			"operations, replays, approvals, cleanup (the topics and consumer groups that no longer serve), checks (the settings that differ or are risky), journal; organization: teams, acls, accounts, quotas (lists of the security), notes (what is written of each topic and consumer group, or the notes by subject or keyword), note (a note " +
 			"of the organization, from the guide); outside any cluster: settings, audit, courriers, health (of Koncierge), rights. " +
 			"Use it when the person should look at " +
 			"something, after answering. For the consumer groups that read a topic: screen topic, highlight flow (its producers, the topic " +
@@ -103,14 +103,20 @@ func guidanceTool() *Tool {
 		Params: object([]string{"screen"}, openScreenParams(map[string]any{
 			"cluster":   argCluster,
 			"screen":    enum("The screen.", screenNames()...),
-			"topic":     prop("string", "The topic, for the screen topic, or to show only it on the flow, or with group for the reading of that topic by that consumer group; for the list groups, only the consumer groups that read it."),
-			"group":     prop("string", "The consumer group, for the screen group; with a topic (screen topic or group), the reading of that topic by that consumer group; or to show only it on the flow."),
-			"highlight": prop("string", "A zone of the screen to outline: problems or map on the overview; figures, disks or curves on a broker; flow on a topic, a consumer group, or the reading of a topic by a consumer group."),
+			"topic":     prop("string", "The topic, for the screen topic, or to show only it on the flow or on the replicas of a broker (screen broker, tab replicas), or with group for the reading of that topic by that consumer group; for the list groups, only the consumer groups that read it."),
+			"group":     prop("string", "The consumer group, for the screen group; with a topic (screen topic or group), the reading of that topic by that consumer group, or, on the screen topic with the tab consumers, that consumer group alone on that tab; or to show only it on the flow; on the list topics, only the topics that this consumer group has a position on."),
+			"highlight": prop("string", "A zone of the screen to outline: problems or map on the overview; figures, disks or curves on a broker; flow on a topic, a consumer group, or the reading of a topic by a consumer group; or a zone that explain_screen names."),
 			"at":        argAt,
+			"steps": map[string]any{"type": "array", "maxItems": maxSteps, "description": "To show the person the zones of the screen one after the other, once explain_screen gave them: one step per zone worth showing, in the order to read them (six at most). Not with highlight; the screen must have an explanation.",
+				"items": object([]string{"zone"}, map[string]any{
+					"zone":   prop("string", "A zone as explain_screen names it."),
+					"object": prop("string", "The whole name of one of the objects of the zone (a topic, a broker, a consumer group), when the zone has several and one is the point."),
+					"say":    prop("string", "One short sentence, with the figures you read, in the language of the person; the explanation of the zone when left out."),
+				})},
 			// The filters of the lists (guidance_lists.go): each is a parameter of the screen and of the API.
-			"q":         prop("string", "Lists topics, groups, families, accounts, quotas: only the names that hold this text. Screen connect: only the connectors whose name or class holds it. Screen notes: only the notes whose title, keywords or text hold it."),
-			"family":    prop("string", "Lists topics, groups: only those of this family."),
-			"team":      prop("string", "Lists topics, groups, acls, accounts, quotas: only those of this team (by principal for acls, accounts, quotas); - for those that no team owns. Screen teams: the drawing is narrowed to this team (- for what no team owns)."),
+			"q":         prop("string", "Lists topics, groups, families, accounts, quotas: only the names that hold this text. Screen connect: only the connectors whose name or class holds it. Screen notes: only the notes whose title, keywords or text hold it. Screen group: one topic, family, host or member shown alone, by its exact name (not with the view activity)."),
+			"family":    prop("string", "Lists topics, groups: only those of this family. Screen broker, tab replicas: the replicas of this family alone."),
+			"team":      prop("string", "Lists topics, groups, acls, accounts, quotas: only those of this team (by principal for acls, accounts, quotas); - for those that no team owns. Screen teams: the band of this team is opened, or with by=object only its objects (- for what no team owns)."),
 			"health":    enum("Lists topics (ok, under_replicated, under_min_isr, offline; by inclusion: under_replicated also keeps the topics with a partition under min ISR or offline, under_min_isr those also offline, ok those with none of the three), groups and families (ok, warn, bad): only that health.", healthValues()...),
 			"min_bytes": prop("integer", "Lists topics, families: at least this many bytes (1 Gio = 1073741824)."),
 			"min_lag":   prop("integer", "Lists topics, groups, families: at least this many messages behind."),
@@ -130,7 +136,32 @@ func listFiltersText() string {
 	return strings.Join(parts, "; ")
 }
 
+// openScreen builds the address of the screen; with steps, or a highlight that is a zone of the explanation of the screen, it
+// also checks the zones against that explanation and answers with the guide to give the panel (explain.go).
 func openScreen(x *exec, a args) (any, error) {
+	steps, err := parseSteps(a)
+	if err != nil {
+		return nil, err
+	}
+	if steps != nil && a.given("highlight") {
+		return nil, fmt.Errorf("steps does not go with highlight: steps outline each zone in turn")
+	}
+	res, err := openScreenAddress(x, a)
+	if err != nil {
+		return nil, err
+	}
+	out, _ := res.(map[string]any)
+	hl := a.str("highlight")
+	shown, _ := out["screen"].(string)
+	if out != nil && (steps != nil || (hl != "" && !slices.Contains(screens[shown].anchors, hl) && slices.Contains(zoneNames(shown), hl))) {
+		if err := withGuide(shown, steps, hl, x.env.page, out); err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func openScreenAddress(x *exec, a args) (any, error) {
 	name := a.str("screen")
 	sc, ok := screens[name]
 	if !ok {
@@ -142,6 +173,10 @@ func openScreen(x *exec, a args) (any, error) {
 			return nil, err
 		}
 		for _, f := range []string{"highlight", "problem", "at"} {
+			// A zone of the explanation of the screen (the fleet has one) is outlined, as on the other screens.
+			if f == "highlight" && slices.Contains(zoneNames(name), a.str(f)) {
+				continue
+			}
 			if a.given(f) {
 				return nil, fmt.Errorf("%s does not go with the screen %s, which is under no cluster", f, name)
 			}
@@ -178,9 +213,15 @@ func openScreen(x *exec, a args) (any, error) {
 			}
 		case "rights":
 			q = url.Values{}
-			if err := rightsAddress(x, a, q); err != nil {
+			if err := rightsViewAddress(x, a, q); err != nil {
 				return nil, err
 			}
+		}
+		if hl := a.str("highlight"); hl != "" {
+			if q == nil {
+				q = url.Values{}
+			}
+			q.Set("hl", hl)
 		}
 		return map[string]any{"screen": name, "link": x.link(sc.path, q), "opened": true}, nil
 	}
@@ -223,11 +264,14 @@ func openScreen(x *exec, a args) (any, error) {
 			if err := x.get(base+"/groups/"+esc(group), onePosition(q), nil); err != nil {
 				return nil, err
 			}
-			name = "group"
-			path = "/c/" + esc(id) + "/g/" + esc(group) + "/t/" + esc(topic)
-			break
+			// The tab Consumers asked for keeps the topic: that consumer group alone on it.
+			if a.str("tab") != "consumers" {
+				name = "group"
+				path = "/c/" + esc(id) + "/g/" + esc(group) + "/t/" + esc(topic)
+				break
+			}
 		}
-		if flow {
+		if flow && group == "" {
 			var readers struct {
 				Items []struct {
 					Group string `json:"group"`
@@ -240,20 +284,34 @@ func openScreen(x *exec, a args) (any, error) {
 				break
 			}
 		}
-		if tab := a.str("tab"); tab != "" {
-			rt, rv, err := topicAddress(tab, a.str("view"))
+		partition := -1
+		if p, ok := a.num("partition"); ok {
+			partition = int(p)
+		}
+		params, err := topicParams(a.str("tab"), a.str("view"), partition)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range params {
+			q[k] = v
+		}
+		if group != "" {
+			q.Set("group", group)
+			q.Set("lu", "group:"+group)
+		}
+		if a.given("broker") {
+			if q.Get("tab") != "partitions" {
+				return nil, fmt.Errorf("broker of the screen topic goes with the tab partitions")
+			}
+			broker, err := oneBroker(a)
 			if err != nil {
 				return nil, err
 			}
-			q.Set("tab", rt)
-			if rv != "" {
-				q.Set("view", rv)
+			q.Set("broker", broker)
+			// A partition asked for stays chosen.
+			if !q.Has("lu") {
+				q.Set("lu", "broker:"+broker)
 			}
-		} else if v := a.str("view"); v != "" {
-			return nil, fmt.Errorf("view %q of the screen topic needs a tab: one of %v", v, topicTabAccepted)
-		}
-		if p, ok := a.num("partition"); ok {
-			q.Set("partition", fmt.Sprint(int(p)))
 		}
 	case "group":
 		if group == "" {
@@ -315,22 +373,79 @@ func openScreen(x *exec, a args) (any, error) {
 				q.Set("view", "topics")
 			}
 		}
+		if a.given("q") {
+			if q.Get("view") == "activity" {
+				return nil, fmt.Errorf("q of the screen group does not go with the view activity, which shows nothing alone")
+			}
+			v, err := text(a, "q")
+			if err != nil {
+				return nil, err
+			}
+			q.Set("q", v)
+		}
 	case "broker":
 		n, ok := a.num("broker")
 		if !ok {
 			return nil, fmt.Errorf("broker is required for the screen broker")
 		}
-		if err := x.get(fmt.Sprintf("%s/brokers/%d", base, int(n)), q, nil); err != nil {
+		if strings.Contains(a.str("broker"), ",") {
+			return nil, fmt.Errorf("the screen broker shows one broker: several go with the list topics")
+		}
+		var b struct {
+			LogDirs []logDirOut `json:"log_dirs"`
+		}
+		if err := x.get(fmt.Sprintf("%s/brokers/%d", base, int(n)), q, &b); err != nil {
 			return nil, err
 		}
-		if err := brokerAddress(a.str("tab"), a.str("view")); err != nil {
+		tab, view, lu := a.str("tab"), a.str("view"), a.str("lu")
+		if err := brokerAddress(tab, view); err != nil {
 			return nil, err
 		}
-		if tab := a.str("tab"); tab != "" {
+		if tab != "" {
 			q.Set("tab", tab)
 		}
-		if v := a.str("view"); v != "" {
-			q.Set("view", v)
+		if tab != "activity" && (a.str("show") != "" || a.flag("near")) {
+			return nil, fmt.Errorf("show and near are of the tab activity of the screen broker")
+		}
+		switch tab {
+		case "health":
+			dirs := []string{}
+			for _, d := range b.LogDirs {
+				dirs = append(dirs, d.Dir)
+			}
+			if err := objectHealthAddress(name, view, lu, dirs, q); err != nil {
+				return nil, err
+			}
+		case "activity":
+			if err := historyAddress(a, q); err != nil {
+				return nil, err
+			}
+		default:
+			if lu != "" {
+				return nil, fmt.Errorf("lu of the screen broker goes with the tab health or activity")
+			}
+			if view != "" {
+				q.Set("view", view)
+			}
+		}
+		for _, kind := range []string{"family", "topic"} {
+			if !a.given(kind) {
+				continue
+			}
+			if tab != "replicas" {
+				return nil, fmt.Errorf("%s of the screen broker goes with the tab replicas", kind)
+			}
+			v, err := text(a, kind)
+			if err != nil {
+				return nil, err
+			}
+			if kind == "topic" {
+				if err := x.get(base+"/topics/"+esc(v), onePosition(q), nil); err != nil {
+					return nil, err
+				}
+			}
+			q.Set(kind, v)
+			q.Set("lu", kind+":"+v)
 		}
 		path += fmt.Sprintf("/b/%d", int(n))
 	case "rack", "machine":
@@ -375,6 +490,16 @@ func openScreen(x *exec, a args) (any, error) {
 			}
 			q.Set("pane", v)
 		}
+		view, lu := a.str("view"), a.str("lu")
+		health := name == "machine" && a.str("pane") == "health"
+		if view != "" && !health {
+			return nil, fmt.Errorf("view of the screen %s goes with the pane health of a machine", name)
+		}
+		if health && (view != "" || lu != "") {
+			if err := objectHealthAddress(name, view, lu, nil, q); err != nil {
+				return nil, err
+			}
+		}
 	case "flow":
 		path += "/flow"
 		if topic != "" {
@@ -383,8 +508,37 @@ func openScreen(x *exec, a args) (any, error) {
 		if group != "" {
 			q.Set("group", group)
 		}
-		if a.flag("physical") {
+		if a.given("broker") {
+			brokers, err := brokersOf(a)
+			if err != nil {
+				return nil, err
+			}
+			// Only the physical view reads the brokers; one alone stays chosen.
 			q.Set("view", "physical")
+			q.Set("broker", strings.Join(brokers, ","))
+			if len(brokers) == 1 {
+				q.Set("lu", "broker:"+brokers[0])
+			}
+		}
+		switch v := a.str("view"); {
+		case v == "path":
+			if a.flag("physical") {
+				return nil, fmt.Errorf("physical and view=path are two axes of the flow: give one")
+			}
+			q.Set("view", "path")
+		case v != "":
+			return nil, fmt.Errorf("view of the screen flow must be path (the end to end axis); omit it for the other axes")
+		case a.flag("physical"):
+			q.Set("view", "physical")
+		}
+		if m := a.str("member"); m != "" {
+			if q.Get("view") != "path" {
+				return nil, fmt.Errorf("member of the screen flow goes with view=path")
+			}
+			if !strings.Contains(m, "/") {
+				return nil, fmt.Errorf("member must be <consumer group>/<member id>")
+			}
+			q.Set("member", m)
 		}
 		if a.flag("members") {
 			q.Set("members", "1")
@@ -543,6 +697,15 @@ func openScreen(x *exec, a args) (any, error) {
 				q.Set("mode", m)
 			}
 		}
+		if v := a.str("view"); v != "" {
+			if !slices.Contains(messagesViews, v) {
+				return nil, fmt.Errorf("view must be one of %v for the screen messages (omit it to let the screen choose)", messagesViews)
+			}
+			if topic == "" || a.str("mode") == "produce" {
+				return nil, fmt.Errorf("view of the screen messages needs a topic, in mode read")
+			}
+			q.Set("view", v)
+		}
 	case "teams":
 		path += sc.path
 		q.Set("tab", "teams")
@@ -566,7 +729,7 @@ func openScreen(x *exec, a args) (any, error) {
 		path += "/streams/" + esc(app)
 		if v := a.str("view"); v != "" {
 			if !slices.Contains(streamViews, v) {
-				return nil, fmt.Errorf("view must be one of %v for the screen stream (omit it for the summary)", streamViews)
+				return nil, fmt.Errorf("view must be one of %v for the screen stream (omit it for the health)", streamViews)
 			}
 			q.Set("view", v)
 		}
@@ -582,44 +745,26 @@ func openScreen(x *exec, a args) (any, error) {
 		}
 		q.Set("focus", p)
 	}
-	alias := name == "overview" && a.str("map") == "spread"
-	for _, f := range []struct {
-		name   string
-		values []string
-	}{{"map", physicalMapViews}, {"layer", physicalLayers}} {
-		v := a.str(f.name)
-		if v == "" {
-			continue
-		}
-		if name != "overview" {
-			return nil, fmt.Errorf("%s goes with the screen overview", f.name)
-		}
-		if !slices.Contains(f.values, v) {
-			return nil, fmt.Errorf("%s must be one of %v", f.name, f.values)
-		}
-		// The v33 name of the gaps view still opens the screen spread: the map is not written, the screen has no layer.
-		if alias {
-			continue
-		}
-		q.Set(f.name, v)
+	if err := physicalAddress(name, a, q); err != nil {
+		return nil, err
 	}
-	if alias {
+	if name == "overview" && a.str("map") == "spread" {
 		path += "/spread"
 	}
 	if name != "spread" {
 		for _, n := range []string{"measure", "by"} {
-			if a.str(n) != "" {
+			if a.str(n) != "" && !(n == "by" && slices.Contains([]string{"moves", "compare", "teams", "notes", "overview", "rack", "machine"}, name)) {
 				return nil, fmt.Errorf("%s goes with the screen spread", n)
 			}
 		}
 	}
 	if hl := a.str("highlight"); hl != "" {
-		if !slices.Contains(sc.anchors, hl) {
-			return nil, fmt.Errorf("highlight on the screen %s: one of %v", name, sc.anchors)
+		if !slices.Contains(sc.anchors, hl) && !slices.Contains(zoneNames(name), hl) {
+			return nil, fmt.Errorf("highlight on the screen %s: one of %v", name, slices.Concat(sc.anchors, zoneNames(name)))
 		}
 		// The flow of a topic is on its consumers tab; that of a group, on its
 		// Description; that of its reading of one topic, on the crossing. A
-		// share group has no flow of members: no anchor, its first view is its Lag.
+		// share group has no flow of members: no anchor, its first view is its Activity.
 		switch {
 		case hl == "flow" && name == "topic":
 			q.Set("tab", "consumers")
@@ -630,6 +775,10 @@ func openScreen(x *exec, a args) (any, error) {
 			q.Set("view", "topics")
 		case hl == "flow" && name == "group":
 			q.Set("view", "description")
+		case hl == "curves" && name == "broker" && !q.Has("tab"):
+			// The curves of a broker are on its health, not on its Description.
+			q.Set("tab", "health")
+			q.Set("view", "curves")
 		}
 		q.Set("hl", hl)
 	}

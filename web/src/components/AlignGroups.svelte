@@ -6,13 +6,15 @@
   // stands, or pass the reading of the reference to another group. Each way is
   // an action of offsets that exists, with its preview, its confirmation and
   // its journal; Kafka changes no group that has members, which the preview
-  // says.
+  // says. Aligning is off when there is nothing to align, and no way is then
+  // chosen for the user: keeping one group only erases positions.
   import { api, type ActionBody, type TopicReader } from '../lib/api';
   import { catchView } from '../lib/catchup';
   import { behindWords, windowHelp } from '../lib/flow';
   import { duration, num } from '../lib/format';
   import { t, tn } from '../lib/i18n';
   import { activityOf } from '../lib/lag';
+  import { alignOff } from '../lib/topicAlign';
   import { tip } from '../lib/tip';
   import ActionPanel from './ActionPanel.svelte';
   import Blocks from './Blocks.svelte';
@@ -31,17 +33,21 @@
   let readers = $state.raw<TopicReader[] | null>(null);
   let failed = $state('');
   let chosen = $state<string | null>(null);
-  let mode = $state<Mode>('align');
+  let spread = $state.raw<{ spread_ms?: number; undated_readers?: number }>({});
+  let taken = $state<Mode | null>(null);
   let target = $state('');
   let erase = $state(false);
-  let groups = $state.raw<{ name: string; members: number; active?: string }[]>([]);
+  let groups = $state.raw<{ name: string; members?: number; active?: string }[]>([]);
   let q = $state('');
 
   $effect(() => {
     const ctrl = new AbortController();
     api
-      .topicGroups(cluster, topic, undefined, ctrl.signal)
-      .then((r) => (readers = r))
+      .topicReaders(cluster, topic, undefined, ctrl.signal)
+      .then((r) => {
+        spread = r;
+        readers = r.items ?? [];
+      })
       .catch((e) => {
         if (!ctrl.signal.aborted) failed = (e as Error).message;
       });
@@ -62,10 +68,13 @@
   const others = $derived(placed.filter((g) => g.group !== ref).map((g) => g.group));
   const found = $derived(q ? sorted.filter((g) => g.group.toLowerCase().includes(q.toLowerCase())) : sorted);
   // Marked active: with members, or, for a group that assigns its partitions itself, committing.
-  const busy = $derived(groups.filter((g) => g.members > 0 || g.active === 'active').map((g) => g.name));
+  const busy = $derived(groups.filter((g) => (g.members ?? 0) > 0 || g.active === 'active').map((g) => g.name));
+
+  const off = $derived(alignOff(placed.length, spread.spread_ms, spread.undated_readers));
+  const mode = $derived(taken ?? (off ? null : 'align'));
 
   const request = $derived.by((): ActionBody | null => {
-    if (!ref) return null;
+    if (!ref || !mode) return null;
     if (mode === 'transfer') return target && target !== ref ? { kind: 'offsets.transfer', group: target, source: ref, topic, ...(erase ? { erase } : {}) } : null;
     if (!others.length) return null;
     if (mode === 'keep') return { kind: 'offsets.delete', groups: others, topics: [topic] };
@@ -76,13 +85,18 @@
   const help = $derived.by(() => {
     if (!ref) return t('align.nobody', { topic });
     if (mode === 'transfer') return t('action.help.transfer', { group: ref, topic });
-    if (!others.length) return t('align.alone', { ref, topic });
+    if (off === 'alone') return t('align.alone', { ref, topic });
+    if (!mode) return t(`align.help.${off === 'close' ? 'close' : 'unknown'}`, { topic });
     const vars = { ref, topic, groups: tn('flow.groupCount', others.length) };
     return t(mode === 'keep' ? 'align.help.keep' : 'align.help.align', vars);
   });
   const label = $derived(t(mode === 'keep' ? 'align.confirm.keep' : mode === 'align' ? 'align.confirm.align' : 'action.confirm.transfer'));
   const choices = $derived(
-    (['keep', 'align', 'transfer'] as const).map((v) => ({ value: v, text: v === 'transfer' ? t('align.mode.transfer') : t(`align.mode.${v}`, { ref: ref ?? '…' }) })),
+    (['keep', 'align', 'transfer'] as const).map((v) => {
+      const shut = v === 'align' ? off : v === 'keep' && off === 'alone' ? off : null;
+      const text = v === 'transfer' ? t('align.mode.transfer') : t(`align.mode.${v}`, { ref: ref ?? '…' });
+      return { value: v, text, off: !!shut, why: shut ? t(`align.why.${shut}`) : undefined };
+    }),
   );
 
   /** How far behind, in messages. */
@@ -96,7 +110,7 @@
     if (g.lag === 0) return '';
     if (g.behind) return behindWords(g.behind);
     if (g.delay === undefined) return '';
-    return g.delay === 0 ? t('flow.upToDate') : t('flow.approx', { d: duration(Math.max(1, g.delay) * 1000) });
+    return g.delay === 0 ? t('flow.upToDate') : duration(Math.max(1, g.delay) * 1000);
   }
 
   /** When it catches up, in a word: nothing for a group up to date, or whose speed is not measured. */
@@ -164,12 +178,12 @@
   </div>
 
   {#if ref}
-    <Blocks label={t('align.mode')} {choices} value={mode} onchange={(v: Mode) => (mode = v)} name="align-mode" />
+    <Blocks label={t('align.mode')} {choices} value={mode} onchange={(v: Mode) => (taken = v)} name="align-mode" />
     {#if mode === 'transfer'}
       <NamePicker title={t('action.transfer.to')} names={groups.map((g) => g.name).filter((n) => n !== ref)} picked={target ? [target] : []} onchange={(v) => (target = v[0] ?? '')} single free marked={new Set(busy)} markWord={t('action.transfer.active')} name="align-target" />
       <p class="note">{t('action.transfer.stopped')}</p>
       <label class="check"><input type="checkbox" bind:checked={erase} data-testid="align-erase" /> {t('action.transfer.erase', { group: ref })}</label>
-    {:else if others.length}
+    {:else if mode && others.length}
       <p class="note" data-testid="align-others">{t('align.others', { groups: others.slice(0, 12).join(', ') + (others.length > 12 ? ` ${tn('issue.others', others.length - 12)}` : '') })}</p>
     {/if}
   {/if}

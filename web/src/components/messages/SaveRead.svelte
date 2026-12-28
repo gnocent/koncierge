@@ -32,7 +32,7 @@
     const formats = keep({ key_as: a.keyAs, value_as: a.valueAs });
     return {
       mode: modeOfAddress(a),
-      partition: a.everyPart ? 'all' : a.partition,
+      partition: a.parts ?? (a.everyPart ? 'all' : a.partition),
       ...(Object.keys(window).length ? { window } : {}),
       ...(Object.keys(filters).length ? { filters } : {}),
       ...(Object.keys(formats).length ? { formats } : {}),

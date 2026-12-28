@@ -6,7 +6,7 @@ import { eventsList } from './exploitation-helpers';
 // Midnight on purpose (v33, T0a step 2). The suite runs in a zone chosen to be far from midnight (zone.ts), so the format that dates
 // an hour that is not today's (timeOfDay: "29/11 23:59" against "23:59") would no longer be seen by the other specs. This one puts
 // the browser in the zone where it is 00:00 to 01:00 at the start of the test: the hours of yesterday must be dated, those of today
-// not, on the graduations of the frieze of the operations and on the note of a gap of the list of events. Everything is computed
+// not, on the restarts of the frieze of the operations and on the note of a gap of the list of events. Everything is computed
 // from the zone, never from the clock of the machine.
 // The zone is chosen once, at the load of the file: a pass of the UTC hour while the tests run would take them out of their first hour.
 // So the load waits for the next hour when fewer than two minutes of this one are left (the spec lasts seconds).
@@ -25,24 +25,27 @@ const parts = (ms: number) => {
 };
 const MIN = 60_000;
 
-test('the frieze of the operations dates the graduations of yesterday and not those of today', async ({ page }) => {
+test('the frieze of the operations dates a restart of yesterday and not one of today, its graduations being hours under 26 h', async ({ page }) => {
   const at = Date.now();
   const today = parts(at);
   expect(today.hm < '01:00' || today.hm.startsWith('00'), `the zone ${zone} is not in its first hour: ${today.hm}`).toBe(true);
-  const yesterday = parts(at - today.sinceMidnight - MIN).day;
   await login(page);
+  const read = page.waitForResponse((r) => /\/clusters\/maintenance\/operations\?/.test(r.url()));
   await page.goto('/c/maintenance/operations?block=history&win=24h');
-  const frieze = page.getByTestId('operation-gantt');
+  const seen: { from: number }[] = (await (await read).json()).seen ?? [];
+  expect(seen.length).toBeGreaterThanOrEqual(1);
+  const frieze = page.getByTestId('lanes');
   await expect(frieze).toBeVisible();
-  const labels = (await frieze.locator('g[text-anchor="middle"] text').allTextContents()).map((s) => s.trim());
-  expect(labels.length).toBeGreaterThanOrEqual(5);
-  const dated = labels.filter((l) => /^\d\d\/\d\d \d\d:\d\d$/.test(l));
-  const plain = labels.filter((l) => /^\d\d:\d\d$/.test(l));
-  expect(dated.length + plain.length, `unexpected graduations: ${labels.join(' | ')}`).toBe(labels.length);
-  // The window is the 24 hours that end now, 00:00 to 01:00 in the zone: all but at most one graduation (the one of the first hour) are yesterday's.
-  expect(dated.length).toBeGreaterThanOrEqual(labels.length - 1);
-  for (const l of dated) expect(l.startsWith(`${yesterday} `), l).toBe(true);
-  for (const l of plain) expect(l < '01:00', `${l} is not an hour of today`).toBe(true);
+  // The restarts the simulator ran: each says its hour, with its day when that day is not today's in the zone.
+  for (const { from } of seen) {
+    const when = parts(from);
+    const said = when.day === today.day ? when.hm : `le ${when.day} à ${when.hm}`;
+    await expect(frieze.getByRole('button', { name: new RegExp(`^Redémarrage, [^,]+, ${said},`) })).toBeVisible();
+  }
+  // A window of 24 hours writes its graduations as hours alone, midnight included (a date past 26 h only).
+  const labels = (await frieze.locator('text[text-anchor="middle"]').allTextContents()).map((s) => s.trim()).filter((l) => /\d\d:\d\d$/.test(l));
+  expect(labels.filter((l) => /^\d\d:\d\d$/.test(l)).length).toBeGreaterThanOrEqual(5);
+  expect(labels.filter((l) => /\d\d\/\d\d/.test(l))).toEqual([]);
 });
 
 test('a gap of the list of events dates yesterday’s hour and not today’s', async ({ page }) => {
@@ -59,7 +62,7 @@ test('a gap of the list of events dates yesterday’s hour and not today’s', a
   const notes = page.getByTestId('events-gap');
   await expect(notes).toHaveCount(2);
   const yesterday = parts(midnight - MIN).day;
-  const text = (g: { ts_lo: number; ts_hi: number }) => `de ${yesterday} ${parts(g.ts_lo).hms} à ${yesterday} ${parts(g.ts_hi).hms}`;
+  const text = (g: { ts_lo: number; ts_hi: number }) => `le ${yesterday} de ${parts(g.ts_lo).hms} à ${parts(g.ts_hi).hms}`;
   await expect(notes.nth(1)).toContainText(text(before));
   await expect(notes.nth(0)).toContainText(`de ${parts(after.ts_lo).hms} à ${parts(after.ts_hi).hms}`);
 });

@@ -87,3 +87,14 @@ func TestTheListAndThePageCarryWhatCoincides(t *testing.T) {
 		t.Errorf("the page of a group carries class, nature and retention: %+v", page.Summary)
 	}
 }
+
+func TestIsLagKind(t *testing.T) {
+	for _, kind := range []string{diag.KindGrowingLag, diag.KindGroupLate, diag.KindStoppedWithLag, diag.KindRetentionRisk} {
+		if !isLagKind(kind) {
+			t.Errorf("%s should be one of the lag", kind)
+		}
+	}
+	if isLagKind(diag.KindGroupStuck) {
+		t.Errorf("%s should not be one of the lag", diag.KindGroupStuck)
+	}
+}

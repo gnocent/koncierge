@@ -1,15 +1,19 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { login } from './helpers';
-import { openSilenceForm, replayTable, rulesTable } from './exploitation-helpers';
+import { openSilenceForm, replayTable } from './exploitation-helpers';
 import { checkRule, formToRule, ruleToForm, specOfApi } from '../src/lib/ruleEdit';
 import type { ClusterRule, RuleCatalog } from '../src/lib/api';
 
-// The v34, lot E1 (AL-10): the rules as cards, with the frieze of 7 days, or as the table of the v33. The rules of serve.sh all name
+// The rules of a cluster, one line each with its last 7 days, the rule chosen said on the right (v34 AL-10, redrawn in the v59). The rules of serve.sh all name
 // `thresholds`; the replay is forced into the answer of the route where a spec needs episodes at known dates (the server's side is proved
 // in internal/clusters/rules_test.go).
 const CLUSTER = 'thresholds';
 const LONG = 'a'.repeat(80);
 const URL = `/c/${CLUSTER}/alerts?view=rules`;
+const MINE = '[data-testid="rules-lane"][data-id^="rule:"]';
+const lane = (page: Page, name: string) => page.locator(`[data-testid="rules-lane"][data-id="rule:${name}"]`);
+// The name of a line is what chooses it; its switch is apart.
+const choose = (line: Locator) => line.locator('g.name').click();
 
 interface RuleAnswer {
   name: string;
@@ -31,39 +35,29 @@ const ok = (episodes: object[], count = episodes.length) => {
   return { state: 'ok', count, total_ms: 0, from: now - 15 * DAY, to: now, episodes };
 };
 
-test.describe('règles, cartes', () => {
-  test('the rules open as cards, one for each rule, and the switch leads to the table of the v33, whole', async ({ page }) => {
+test.describe('règles, lignes', () => {
+  test('one line for each rule, and the rule chosen says its severity, state, threshold and where it applies, and opens the editor', async ({ page }) => {
     test.setTimeout(90_000);
     await login(page, 'supa');
     await page.goto(URL);
-    await expect(page.getByTestId('rules-section')).toBeVisible();
-    await expect(page.getByTestId('rules-view-cards')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('rules-view-table')).toHaveAttribute('aria-pressed', 'false');
-    const cards = page.getByTestId('rule-card');
-    await expect(cards.first()).toBeVisible();
-    await expect(page.getByTestId('rules')).toHaveCount(0);
-    const n = await cards.count();
-    // The strip of the block is there in both views.
-    await expect(page.getByTestId('rules-strip')).toBeVisible();
-    // Each card says its name, severity, state, condition and where it applies.
-    const first = cards.first();
-    await expect(first.getByTestId('rule-edit')).not.toBeEmpty();
-    await expect(first.getByTestId('rule-severity')).not.toBeEmpty();
-    await expect(first.getByTestId('rule-condition')).not.toBeEmpty();
-    await expect(first.getByTestId('rule-state')).not.toBeEmpty();
-    await expect(first.getByTestId('rule-clusters')).not.toBeEmpty();
-
-    await page.getByTestId('rules-view-table').click();
-    await expect(page.getByTestId('rules-view-table')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('rule-card')).toHaveCount(0);
-    await expect(page.getByTestId('rules')).toBeVisible();
-    await expect(page.getByTestId('rule')).toHaveCount(n);
-    // The table keeps its commands: a line opens the editor.
-    await page.locator('[data-testid="rule"]').first().getByTestId('rule-edit').click();
+    await expect(page.getByTestId('rules-board')).toBeVisible();
+    await expect(page.getByTestId('rules-top')).toBeVisible();
+    const { items } = await (await page.request.get(`/api/v1/clusters/${CLUSTER}/rules`)).json();
+    await expect(page.locator(MINE)).toHaveCount(items.length);
+    for (const r of items as RuleAnswer[]) await expect(lane(page, r.name)).toContainText(r.name);
+    const hot = lane(page, 'cpu-hot');
+    await expect(hot).toHaveAttribute('data-tone', /^(calm|bad|past)$/);
+    await choose(hot);
+    const detail = page.getByTestId('rules-detail');
+    for (const said of ['cpu-hot', 'Gravité', 'à traiter', 'Portée']) await expect(detail).toContainText(said);
+    // A rule that rings says its state and its threshold on its lane, on the left; the column says them of the others.
+    if ((await hot.getAttribute('data-tone')) === 'bad') for (const said of ['sonne', '> 40']) await expect(hot).toContainText(said);
+    else for (const said of ['État', 'Seuil', '> 40']) await expect(detail).toContainText(said);
+    await page.getByTestId('rules-detail-edit').click();
     await expect(page.getByTestId('rule-editor')).toHaveAttribute('data-mode', 'edit');
   });
 
-  test('the frieze of a card draws the episodes of the last 7 days, an open one ends in an arrow, and a cut list leaves hatched days', async ({ page }) => {
+  test('the last 7 days of a line draw its episodes, an open one reaches now, and a cut list leaves hatched days', async ({ page }) => {
     test.setTimeout(90_000);
     await login(page, 'supa');
     const now = Date.now();
@@ -76,107 +70,91 @@ test.describe('règles, cartes', () => {
       }),
     );
     await page.goto(URL);
-    const hot = page.locator('[data-testid="rule-card"][data-name="cpu-hot"]');
+    const hot = lane(page, 'cpu-hot');
     // The episode of 9 days ago is outside the 7 days: two segments, the second still open.
-    await expect(hot.getByTestId('rule-frieze-episode')).toHaveCount(2);
-    await expect(hot.getByTestId('rule-count')).toHaveText('Rejeu 7 j : aurait ouvert 2 épisodes');
-    await expect(hot.getByTestId('rule-frieze-unknown')).toHaveCount(0);
-    await expect(hot.getByTestId('rule-frieze-episode').nth(1)).toHaveClass(/open/);
-    const cut = page.locator('[data-testid="rule-card"][data-name="rate-orders"]');
-    await expect(cut.getByTestId('rule-frieze-episode')).toHaveCount(1);
-    await expect(cut.getByTestId('rule-frieze-unknown')).toHaveCount(1);
+    const segments = hot.getByTestId('rules-week-episode');
+    await expect(segments).toHaveCount(2);
+    await expect(hot.getByTestId('rules-week-missing')).toHaveCount(0);
+    const right = (e: Element) => Number(e.getAttribute('x')) + Number(e.getAttribute('width'));
+    const end = await hot.getByTestId('rules-week').evaluate(right);
+    expect(await segments.nth(1).evaluate(right)).toBeCloseTo(end, 3);
+    expect(await segments.nth(0).evaluate(right)).toBeLessThan(end - 1);
+    await choose(hot);
+    await expect(page.getByTestId('rules-detail')).toContainText('2 fois');
+    const cut = lane(page, 'rate-orders');
+    await expect(cut.getByTestId('rules-week-episode')).toHaveCount(1);
+    await expect(cut.getByTestId('rules-week-missing')).toHaveCount(1);
   });
 
-  test('a rule with a name of 80 characters is cut in its card, which keeps its width, and the name stays whole in the bubble and the address', async ({ page }) => {
+  test('a rule with a name of 80 characters is cut in its line, which keeps its width, and the name stays whole in the bubble and the address', async ({ page }) => {
     test.setTimeout(90_000);
     await login(page, 'supa');
     await force(page, (items) => items.map((r, i) => (i === 0 ? { ...r, name: LONG } : r)));
     await page.goto(URL);
-    const card = page.locator(`[data-testid="rule-card"][data-name="${LONG}"]`);
-    await expect(card).toBeVisible();
-    const link = card.getByTestId('rule-edit');
-    await expect(link).toHaveAttribute('title', LONG);
-    const [cw, lw] = await Promise.all([card.evaluate((e) => e.getBoundingClientRect().width), link.evaluate((e) => e.getBoundingClientRect().width)]);
+    const line = lane(page, LONG);
+    await expect(line).toBeVisible();
+    await expect(line.locator('g.name > title')).toContainText(LONG);
+    await expect(line.locator('g.name > text').filter({ hasText: /a…a/ })).toHaveCount(1);
+    const [cw, lw] = await Promise.all([page.getByTestId('rules-card').evaluate((e) => e.getBoundingClientRect().width), line.evaluate((e) => e.getBoundingClientRect().width)]);
     expect(lw).toBeLessThanOrEqual(cw);
     // No horizontal scroll of the page for a long name.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await choose(line);
+    await expect(page).toHaveURL(new RegExp(LONG));
+    // The title of the detail is cut too: its bubble says the name whole.
+    await page.getByTestId('rules-detail').getByRole('heading').hover();
+    await expect(page.getByRole('tooltip')).toHaveText(LONG);
   });
 
-  test('without any rule there are no cards and no switch, and the empty state says so', async ({ page }) => {
+  test('without any rule of one’s own there is no line for one, and the empty state says so', async ({ page }) => {
     test.setTimeout(90_000);
     await login(page, 'supa');
     await force(page, () => []);
     await page.goto(URL);
     await expect(page.getByTestId('rules-empty')).toBeVisible();
-    await expect(page.getByTestId('rule-card')).toHaveCount(0);
-    await expect(page.getByTestId('rules-view-cards')).toHaveCount(0);
-    await expect(page.getByTestId('rules-view-table')).toHaveCount(0);
-    // The helper of the specs leaves it as it is.
-    await rulesTable(page);
-    await expect(page.getByTestId('rules-empty')).toBeVisible();
+    await expect(page.locator(MINE)).toHaveCount(0);
   });
 
-  test('a reader has the cards and the name that leads to the editor, and no « Modifier »; who writes has it, and it opens the same editor', async ({ page }) => {
+  test('a reader reads every rule and has no « Modifier »; who writes has it, and it opens the editor the reader reads by its address', async ({ page }) => {
     test.setTimeout(90_000);
     await login(page, 'supa');
     await page.goto(URL);
-    // Wait for the cards to be laid before counting them: count() does not wait.
-    await expect(page.getByTestId('rule-card').first()).toBeVisible();
-    await expect(page.getByTestId('rule-card-edit').first()).toBeVisible();
-    const total = await page.getByTestId('rule-card').count();
+    // Wait for the lines to be laid before counting them: count() does not wait.
+    await expect(page.locator(MINE).first()).toBeVisible();
+    const total = await page.locator(MINE).count();
     expect(total).toBeGreaterThan(0);
-    await expect(page.getByTestId('rule-card-edit')).toHaveCount(total);
-    await page.getByTestId('rule-card-edit').first().click();
+    const ids = await page.locator(MINE).evaluateAll((l) => l.map((e) => e.getAttribute('data-id')!.slice('rule:'.length)));
+    for (const name of ids) {
+      await choose(lane(page, name));
+      await expect(page.getByTestId('rules-detail')).toContainText(name);
+      await expect(page.getByTestId('rules-detail-edit')).toBeVisible();
+    }
+    await page.getByTestId('rules-detail-edit').click();
     await expect(page.getByTestId('rule-editor')).toHaveAttribute('data-mode', 'edit');
 
     await page.context().clearCookies();
     await login(page, 'lecteur');
     await page.goto(URL);
-    await expect(page.getByTestId('rule-card')).toHaveCount(total);
-    await expect(page.getByTestId('rule-card-edit')).toHaveCount(0);
-    await page.getByTestId('rule-card').first().getByTestId('rule-edit').click();
+    await expect(page.locator(MINE)).toHaveCount(total);
+    for (const name of ids) {
+      await choose(lane(page, name));
+      await expect(page.getByTestId('rules-detail')).toContainText(name);
+      await expect(page.getByTestId('rules-detail-edit')).toHaveCount(0);
+    }
+    await page.goto(`${URL}&edit=${ids[0]}`);
     await expect(page.getByTestId('rule-readonly')).toBeVisible();
   });
 });
-
-test.describe('règles, rejeu en frise', () => {
-  test('the episodes of a replay open as a frieze, the table of the objects is the other view and keeps its identifiers', async ({ page }) => {
-    test.setTimeout(90_000);
-    await login(page, 'supa');
-    const now = Date.now();
-    const episodes = [
-      { start: now - 2 * DAY, end: now - 2 * DAY + 600_000, duration_ms: 600_000, objects: 2, top: 'alpha.orders', worst: 12 },
-      { start: now - 5 * DAY, end: now - 5 * DAY + 300_000, duration_ms: 300_000, objects: 1, top: 'beta.payments', worst: 7 },
-    ];
-    await page.route('**/rules/replay', async (route) => route.fulfill({ status: 200, contentType: 'application/json', json: ok(episodes) }));
-    await page.goto(`/c/${CLUSTER}/alerts?view=rules&new=1&model=lag`);
-    await expect(page.getByTestId('rule-replay')).toHaveAttribute('data-state', 'ok', { timeout: 30_000 });
-    await expect(page.getByTestId('replay-view-frieze')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('replay-view-table')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByTestId('replay-bars')).toBeVisible();
-    await expect(page.getByTestId('replay-objects')).toHaveCount(0);
-    await replayTable(page);
-    await expect(page.getByTestId('replay-view-table')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('replay-objects')).toContainText('alpha.orders');
-    await expect(page.getByTestId('replay-objects')).toContainText('beta.payments');
-    await expect(page.getByTestId('replay-bars')).toHaveCount(0);
-    await expect(page.getByTestId('replay-verdict')).toBeVisible();
-    await page.getByTestId('replay-view-frieze').click();
-    await expect(page.getByTestId('replay-bars')).toBeVisible();
-    await expect(page.getByTestId('replay-objects')).toHaveCount(0);
-  });
-});
-
-// AL-7: the silences on a frieze of 7 days, in the pane of the rules. The silence is set by the API, as `alerts.spec.ts` does, with a name
-// of its own so that no other spec's silence is read by mistake.
+// AL-7: the silences, in the column of the alerts going on. The silence is set by the API, as `alerts.spec.ts` does, with a name of its
+// own so that no other spec's silence is read by mistake.
 test.describe('règles, silences en frise', () => {
-  const RULES = '/c/banc/alerts?view=rules';
+  const NOW_PANE = '/c/banc/alerts';
 
   test('a silence is a line of the frieze with its object and reason in words, and « Lever » takes it off', async ({ page }) => {
     test.setTimeout(90_000);
     await login(page);
-    await page.goto(RULES);
-    await expect(page.getByTestId('rules-section')).toBeVisible({ timeout: 45_000 });
+    await page.goto(NOW_PANE);
+    await expect(page.getByTestId('silence-open')).toBeVisible({ timeout: 45_000 });
     const { csrf } = await (await page.request.get('/api/v1/session')).json();
     const made = await page.request.post('/api/v1/alerts/silences', {
       data: { cluster: 'banc', object: 'frieze-object', minutes: 60, reason: 'frieze-reason' },
@@ -184,13 +162,15 @@ test.describe('règles, silences en frise', () => {
     });
     expect(made.ok()).toBe(true);
     await page.reload();
+    // The silences are folded until « Ajouter un silence » opens them with the form.
+    await expect(page.getByTestId('silence-open')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByTestId('silence-object')).toHaveCount(0);
+    await openSilenceForm(page);
     const line = page.getByTestId('silence').filter({ hasText: 'frieze-object' });
     await expect(line).toHaveCount(1);
     await expect(line).toContainText('frieze-reason');
     await expect(line.getByRole('img')).toBeVisible();
     await expect(page.getByTestId('silences-empty')).toHaveCount(0);
-    // The form is folded until « Ajouter un silence » opens it.
-    await expect(page.getByTestId('silence-object')).toHaveCount(0);
     await line.getByTestId('silence-end').click();
     await expect(line).toHaveCount(0);
   });
@@ -198,12 +178,14 @@ test.describe('règles, silences en frise', () => {
   test('« Mettre en sourdine 1 h » silences the whole cluster: a line of the frieze says so, with who and until when, and « Lever » takes it off', async ({ page }) => {
     test.setTimeout(90_000);
     await login(page);
-    await page.goto(RULES);
-    await expect(page.getByTestId('rules-section')).toBeVisible({ timeout: 45_000 });
-    const before = await page.getByTestId('silence').filter({ hasText: /Tout le cluster|whole cluster/i }).count();
+    await page.goto(NOW_PANE);
+    await openSilenceForm(page);
+    // The list is read once the lines or the empty line are drawn.
+    await expect(page.getByTestId('silence').or(page.getByTestId('silences-empty')).first()).toBeVisible({ timeout: 45_000 });
+    const line = page.getByTestId('silence').filter({ hasText: /Tout le cluster|whole cluster/i });
+    const before = await line.count();
     await page.getByTestId('action-bar').getByTestId('alerts-mute-hour').click();
     await page.getByTestId('mute-yes').click();
-    const line = page.getByTestId('silence').filter({ hasText: /Tout le cluster|whole cluster/i });
     await expect(line).toHaveCount(before + 1, { timeout: 15_000 });
     await expect(line.last()).toContainText('admin');
     await line.last().getByTestId('silence-end').click();
@@ -218,12 +200,13 @@ test.describe('règles, silences en frise', () => {
       const body = await res.json();
       await route.fulfill({ response: res, json: { ...body, silences: [] } });
     });
-    await page.goto(RULES);
-    await expect(page.getByTestId('silences-empty')).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByTestId('silence')).toHaveCount(0);
+    await page.goto(NOW_PANE);
+    await expect(page.getByTestId('silence-open')).toBeVisible({ timeout: 45_000 });
     await expect(page.getByTestId('silence-object')).toHaveCount(0);
     await expect(page.getByTestId('silence-add')).toHaveCount(0);
     await openSilenceForm(page);
+    await expect(page.getByTestId('silences-empty')).toBeVisible();
+    await expect(page.getByTestId('silence')).toHaveCount(0);
     await expect(page.getByTestId('silence-object')).toBeFocused();
     await expect(page.getByTestId('silence-reason')).toBeVisible();
     await expect(page.getByTestId('silence-add')).toBeVisible();
@@ -252,58 +235,66 @@ test.describe('canaux, cartes', () => {
     await expect(page.getByTestId('channel-try')).toHaveCount(0);
   });
 
-  test('a failing channel with a long name: the card says it in words and keeps inside its width; the bar of the day is marked', async ({ page }) => {
+  // What left is read apart from the settings; no channel is set on this server, so it is posed too.
+  const poseOut = (page: Page, channels: object[]) => page.route('**/api/v1/messages/outgoing*', (route) => route.fulfill({ json: { channels, mails: [], reserved: false } }));
+  const today = (sent: number): [number, number][] => [[new Date(Date.now()).setHours(0, 0, 0, 0), sent]];
+
+  test('a failing channel with a long name: drawing and column say it in words and keep inside their width; the table counts what left', async ({ page }) => {
     await login(page, 'supa');
     const name = `webhook-${'x'.repeat(90)}`;
     await poseList(page, [
-      {
-        channel: name, kind: 'webhook', destination: `${'h'.repeat(90)}.exemple.local`, min_severity: 'warn', reminder_ms: 900_000, type: 'generic', max_per_hour: 0, header_names: [],
-        failing: { since: Date.now() - 600_000, reason: 'timeout', not_reached: 2 }, days: days({ sent: 3, failing: true }),
-      },
-      { channel: 'mail', kind: 'mail', destination: 'exploitation@exemple.local', min_severity: 'info', reminder_ms: 0, type: 'generic', max_per_hour: 0, header_names: [], days: days({ sent: 0, failing: false }) },
+      { channel: name, kind: 'webhook', destination: `${'h'.repeat(90)}.exemple.local`, min_severity: 'warn', reminder_ms: 900_000, type: 'generic', max_per_hour: 0, header_names: [] },
+      { channel: 'mail', kind: 'mail', destination: 'exploitation@exemple.local', min_severity: 'info', reminder_ms: 0, type: 'generic', max_per_hour: 0, header_names: [] },
+    ]);
+    await poseOut(page, [
+      { id: name, kind: 'webhook', sent: 3, held: 0, days: today(3), state: 'failing', failing: { since: Date.now() - 600_000, reason: 'timeout', tries: 2, max: 5 }, undelivered: { waiting: 2, given_up: 0 } },
+      { id: 'mail', kind: 'mail', sent: 0, held: 0, days: [], state: 'ok' },
     ]);
     await page.goto(CHANNELS);
     const cards = page.getByTestId('alert-channel');
     await expect(cards).toHaveCount(2);
-    const card = page.locator(`[data-testid="alert-channel"][data-channel="${name}"]`);
-    await expect(card.getByTestId('channel-state')).toHaveAttribute('data-state', 'failing');
-    await expect(card.getByTestId('channel-state')).toContainText('En échec');
-    await expect(card.getByTestId('channel-failing')).toContainText('délai dépassé');
-    await expect(card.getByTestId('channel-sends-failing')).toContainText('échec en cours');
-    const today = card.locator('[data-testid="channel-sends-day"][data-ago="0"]');
-    await expect(today).toHaveAttribute('data-sent', '3');
-    await expect(today).toHaveAttribute('data-failing', 'true');
-    await expect(card.getByTestId('channel-sends-total')).toContainText('3 alertes');
-    // `supa` writes the settings and only reads the cluster: she previews the message, the trial is for who operates (alerts-v29.spec.ts).
+    const drawing = page.getByTestId('channels-drawing');
+    await expect(drawing.getByTestId('channel-failing')).toContainText('délai dépassé');
+    // The channel down is chosen first.
+    const card = page.getByTestId('object-detail');
+    await expect(card.getByTestId('channel-state')).toContainText(/panne/i);
+    await expect(card.getByTestId('channel-failing')).toBeVisible();
+    await expect(card).toContainText('délai dépassé');
+    // `supa` writes the settings and only reads the cluster: she sees an example of the message, the trial is for who operates (alerts-v29.spec.ts).
     await expect(card.getByTestId('channel-try')).toHaveCount(0);
-    await expect(card.getByTestId('channel-card-preview')).toBeVisible();
-    // Nothing sticks out of the card, and the card does not widen the page.
+    await expect(card.getByTestId('channel-paper')).toBeVisible();
+    // Nothing sticks out of the column, and the column does not widen the page.
     const over = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(over).toBeLessThanOrEqual(1);
     const page_ = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(page_).toBeLessThanOrEqual(1);
-    // The calm channel says its state and that it sent nothing.
-    const mail = page.locator('[data-testid="alert-channel"][data-channel="mail"]');
-    await expect(mail.getByTestId('channel-state')).toHaveAttribute('data-state', 'ok');
-    await expect(mail.getByTestId('channel-sends-failing')).toHaveCount(0);
-    await expect(mail.getByTestId('channel-sends-total')).toContainText('Aucune alerte');
-    await expect(mail.getByTestId('channel-card-preview')).toHaveCount(0);
+    // The calm channel says it sent nothing, has its week drawn and no example of a webhook.
+    await page.locator('[data-testid="alert-channel"][data-channel="mail"]').click();
+    await expect(card.getByTestId('channel-dest')).toContainText('exploitation@exemple.local');
+    await expect(card.getByTestId('channel-failing')).toHaveCount(0);
+    await expect(card.getByTestId('channel-paper')).toHaveCount(0);
+    await expect(drawing.getByTestId('channel-sends-day')).toHaveCount(7);
+    // The table says what left on each.
+    await page.getByTestId('channels-as-table').click();
+    await expect(page.locator(`[data-testid="alert-channel"][data-channel="${name}"]`)).toContainText('3');
   });
 
-  test('a reader: the card is read, no command of writing, no test of sending', async ({ page }) => {
+  test('a reader: the channel is read, no command of writing, no test of sending', async ({ page }) => {
     await login(page, 'lecteur');
     await poseList(page, [
-      { channel: 'webhook', kind: 'webhook', destination: 'hooks.exemple.local', min_severity: 'severe', reminder_ms: 900_000, type: 'generic', max_per_hour: 0, header_names: [], days: days({ sent: 2, failing: false }) },
+      { channel: 'webhook', kind: 'webhook', destination: 'hooks.exemple.local', min_severity: 'severe', reminder_ms: 900_000, type: 'generic', max_per_hour: 0, header_names: [] },
     ]);
+    await poseOut(page, [{ id: 'webhook', kind: 'webhook', sent: 2, held: 0, days: today(2), last: Date.now(), state: 'ok' }]);
     await page.goto(CHANNELS);
-    const card = page.getByTestId('alert-channel');
-    await expect(card).toHaveCount(1);
+    await expect(page.getByTestId('alert-channel')).toHaveCount(1);
     await expect(page.getByTestId('alert-channels-readonly')).toBeVisible();
+    const card = page.getByTestId('object-detail');
     await expect(card.getByTestId('channel-min-read')).toHaveText('à traiter');
     await expect(card.getByTestId('channel-every-read')).toHaveText('15 min');
-    await expect(card.getByTestId('channel-sends-total')).toContainText('2 alertes');
-    await expect(card.getByTestId('channel-try')).toHaveCount(0);
-    await expect(card.getByTestId('channel-card-preview')).toHaveCount(0);
+    await expect(page.getByTestId('channels-drawing')).toContainText(/2\s*messages/);
+    await expect(page.getByTestId('channel-try')).toHaveCount(0);
+    await expect(page.getByTestId('channel-min-webhook-info')).toHaveCount(0);
+    await expect(page.getByTestId('channels-public-set')).toHaveCount(0);
     await expect(page.getByTestId('channels-public-url')).toHaveCount(0);
   });
 });
@@ -403,8 +394,8 @@ test.describe('règles, conditions', () => {
   test('a reader opens a rule and has no command to add or take away a condition', async ({ page }) => {
     test.setTimeout(90_000);
     await login(page, 'lecteur');
-    await page.goto(URL);
-    await page.getByTestId('rule-card').first().getByTestId('rule-edit').click();
+    // A reader has no « Modifier »: the editor, read only, is read by its address.
+    await page.goto(`${URL}&edit=cpu-hot`);
     await expect(page.getByTestId('rule-readonly')).toBeVisible();
     await expect(page.getByTestId('rule-and-add')).toHaveCount(0);
     await expect(page.getByTestId('rule-and-remove-0')).toHaveCount(0);
@@ -455,7 +446,7 @@ test.describe('règles, rejeu des conditions', () => {
 
 // The sentence, the curve and the bubble of a rule with conditions (ALR-8, B18a): the rule is written by the route of the settings, as the editor does, and read back.
 test.describe('règles, phrases des conditions', () => {
-  test('a rule with a condition added says it on its card, in the key of the curve and in the bubble, which keeps the line of the main measure', async ({ page }) => {
+  test('a rule with a condition added says it where it is chosen, in the key of the curve and in the bubble, which keeps the line of the main measure', async ({ page }) => {
     test.setTimeout(120_000);
     await login(page, 'supa');
     const headers = async () => ({ 'X-Requested-With': 'koncierge', 'X-CSRF-Token': ((await (await page.request.get('/api/v1/session')).json()).csrf as string) ?? '' });
@@ -468,9 +459,8 @@ test.describe('règles, phrases des conditions', () => {
         headers: await headers(),
       });
       expect(put.ok()).toBe(true);
-      await page.goto(URL);
-      const card = page.locator('[data-testid="rule-card"][data-name="bruyant-et-gros"]');
-      await expect(card.getByTestId('rule-condition')).toContainText('topic.produced > 1 msg/s et topic.bytes > 1');
+      await page.goto(`${URL}&lu=rule:bruyant-et-gros`);
+      await expect(page.getByTestId('rules-detail')).toContainText('topic.produced > 1 msg/s et topic.bytes > 1');
       await page.goto(`/c/kafka4-replay/t/web.pages?tab=curves&win=24h`);
       const key = page.getByTestId('curve-topic_end').getByTestId('curve-rules').locator('li[data-rule="bruyant-et-gros"]');
       await expect(key).toContainText('et topic.bytes > 1');
@@ -509,13 +499,16 @@ test.describe('règles, alerte', () => {
           return Array.isArray(it?.items?.[0]?.added) && it.rule?.and?.length === 1;
         }, { timeout: 120_000 })
         .toBe(true);
-      await page.goto(`/c/${cl}/alerts`);
-      const card = page.locator('[data-testid="alert"]').filter({ hasText: 'gros-et-vivant' });
-      await expect(card.first().getByTestId('alert-conditions').first()).toBeVisible({ timeout: 120_000 });
-      const lines = card.first().getByTestId('alert-condition');
+      // The rule is searched for: the drawing folds the last alerts when the simulated cluster has more than it has room for.
+      await page.goto(`/c/${cl}/alerts?q=gros-et-vivant`);
+      // The conditions are read in the column, for the line of the alert chosen.
+      await page.locator('[data-testid="alert"][data-ids~="rule_crossed:gros-et-vivant"]').click({ timeout: 120_000 });
+      const conditions = page.getByTestId('alert-conditions').first();
+      await expect(conditions).toBeVisible({ timeout: 120_000 });
+      const lines = conditions.getByTestId('alert-condition');
       expect(await lines.count()).toBeGreaterThanOrEqual(2);
-      await expect(lines.nth(0)).toContainText('topic.bytes');
-      await expect(lines.nth(1)).toContainText('topic.produced');
+      await expect(lines.nth(0)).toContainText('Taille du topic');
+      await expect(lines.nth(1)).toContainText('Production du topic');
       await expect(lines.nth(1)).toContainText('(>= 0');
     } finally {
       const now = await section();

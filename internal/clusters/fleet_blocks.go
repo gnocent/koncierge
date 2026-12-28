@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -55,16 +56,20 @@ func (c *Cluster) band(ctx context.Context) []store.Bucket {
 // FleetBlock is the body of one block.
 type FleetBlock struct {
 	ID string `json:"id"`
-	// Lines are the problems and the risks to come of an ok cluster, as the diagnosis orders them. The operations
+	// Lines are the problems and the risks to come of an ok cluster, in the order of pointsOf: the first is the cause of the
+	// level. The operations
 	// (a reassignment) and the lags in resorption are not lines: they have their own list.
 	Lines []FleetIssue `json:"lines"`
 	// Operations are the reassignment under way and the throttles of the brokers.
 	Operations []FleetOperation `json:"operations"`
 	Summary    FleetSummary     `json:"summary"`
+	// SummaryAt is, for a cluster that is not ok, the date of the reading that summary comes from (Unix ms).
+	SummaryAt int64 `json:"summary_at,omitempty"`
 	// Band is the health of the last 24 hours, in half-hours, from the history.
 	Band []store.Bucket `json:"band"`
-	// Rates are the last 24 hours of the flow (msg/s, half-hours); absent without a history.
-	Rates *FleetRates `json:"rates,omitempty"`
+	// Rates are the flow over the span asked (msg/s); RatesState says why they are absent.
+	Rates      *FleetRates `json:"rates,omitempty"`
+	RatesState string      `json:"rates_state,omitempty"`
 	// Topology is the racks, hosts and brokers of the last reading; absent before a first one.
 	Topology *FleetTopology `json:"topology,omitempty"`
 }
@@ -86,24 +91,29 @@ func withoutLinePaths(lines []FleetIssue, operator bool) []FleetIssue {
 	return out
 }
 
-// blockOf is the body of a block; operator says whether the caller operates the cluster (the paths are for them).
+// blockOf is blockOver the 24 hours.
 func (c *Cluster) blockOf(ctx context.Context, operator bool) FleetBlock {
+	return c.blockOver(ctx, operator, "24h")
+}
+
+// blockOver is the body of a block, its rates over span; operator says whether the caller operates the cluster (the
+// paths are for them).
+func (c *Cluster) blockOver(ctx context.Context, operator bool, span string) FleetBlock {
 	b := FleetBlock{ID: c.Cfg.ID, Lines: []FleetIssue{}, Operations: []FleetOperation{}, Band: c.band(ctx)}
 	if b.Band == nil {
 		b.Band = []store.Bucket{}
 	}
 	if m := c.fleetNow(); m != nil && c.err == nil {
 		b.Summary = m.Summary.served()
+		if m.State != StateOK {
+			b.SummaryAt = m.SummaryAt
+		}
 		if m.Operations != nil {
 			b.Operations = m.Operations
 		}
-		for _, fi := range m.Issues {
-			if fi.Class == ClassProblem || fi.Class == ClassRisk {
-				b.Lines = append(b.Lines, fi)
-			}
-		}
+		b.Lines = append(b.Lines, pointsOf(m.Issues)...)
 		b.Lines = withoutLinePaths(b.Lines, operator)
-		b.Rates = c.ratesNow()
+		b.Rates, b.RatesState = c.ratesStated(span)
 		b.Topology = c.topologyWith(ctx)
 	}
 	return b
@@ -122,6 +132,11 @@ func (h *handlers) fleetBlocks(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.BadRequest("at most 60 blocks at once"))
 		return
 	}
+	span := cmp.Or(r.URL.Query().Get("span"), "24h")
+	if _, ok := levelSpans[span]; !ok {
+		h.s.Fail(w, r, api.BadRequest("span must be 24h or 7d"))
+		return
+	}
 	me := h.s.User(r)
 	out := make([]FleetBlock, 0, len(ids))
 	seen := map[string]bool{}
@@ -131,7 +146,7 @@ func (h *handlers) fleetBlocks(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[id] = true
-		out = append(out, c.blockOf(r.Context(), me.RoleOn(id) == auth.RoleOperator))
+		out = append(out, c.blockOver(r.Context(), me.RoleOn(id) == auth.RoleOperator, span))
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
 		Blocks []FleetBlock `json:"blocks"`

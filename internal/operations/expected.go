@@ -21,6 +21,58 @@ type ExpectedAlert struct {
 	Root string `json:"root,omitempty"`
 }
 
+// overlaps says that an episode ran while its alert was expected (To 0: no end kept).
+func (e ExpectedAlert) overlaps(ep store.Episode) bool {
+	return (e.To == 0 || ep.Opened <= e.To) && (ep.Closed == 0 || ep.Closed >= e.From)
+}
+
+// heldOf gives, of the episodes of the window, those of the alerts held back: expected while they ran and never sent. An
+// episode is only of an alert that lasted long enough to go out, so a brief one is not counted.
+func heldOf(expected []ExpectedAlert, episodes []store.Episode) []store.Episode {
+	byID := map[string]ExpectedAlert{}
+	for _, e := range expected {
+		byID[e.ID] = e
+	}
+	var out []store.Episode
+	for _, ep := range episodes {
+		if e, ok := byID[ep.Alert]; ok && ep.Notified == 0 && e.overlaps(ep) {
+			out = append(out, ep)
+		}
+	}
+	return out
+}
+
+// HeldOfReport gives the alerts an ended operation held back as its report froze them, with the units and the root it kept.
+func HeldOfReport(frozen []EpisodeRef, expected []ExpectedAlert) []ExpectedAlert {
+	var out []ExpectedAlert
+	for _, ref := range frozen {
+		x := ExpectedAlert{ID: ref.Alert, Kind: ref.Kind, Unit: []string{}, From: ref.From, To: ref.To}
+		if i := slices.IndexFunc(expected, func(e ExpectedAlert) bool { return e.ID == ref.Alert }); i >= 0 {
+			x.Unit, x.Root = expected[i].Unit, expected[i].Root
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// heldAlerts gives the alerts held back as the operation keeps them, one per episode, dated by the part of the episode that
+// was expected: as many as the report counts.
+func heldAlerts(expected []ExpectedAlert, episodes []store.Episode, started int64) []ExpectedAlert {
+	out := []ExpectedAlert{} // none held is not "not read"
+	for _, ep := range heldOf(expected, episodes) {
+		i := slices.IndexFunc(expected, func(e ExpectedAlert) bool { return e.ID == ep.Alert })
+		x := expected[i]
+		x.From = max(ep.Opened, x.From, started)
+		if x.To == 0 || ep.Closed == 0 {
+			x.To = ep.Closed
+		} else {
+			x.To = min(ep.Closed, x.To)
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
 // eventSlack is how far before the going down of a unit an event may be dated and still be its own: the journal dates an event by
 // its capture, which is up to a capture before the moment it was seen.
 const eventSlack = 60_000
@@ -32,7 +84,8 @@ var coveredKinds = []string{diag.KindMachineLost, diag.KindBrokerLost, diag.Kind
 // Expects says whether the operation in progress expects a problem, and the units it is about. It is the rule of what does not
 // go to the channels during a maintenance, and the rule is that of a safe operation: a problem is expected only if
 //   - its kind is one that the stop of a unit causes (broker_mute: only for a broker that leads nothing now);
-//   - every broker it names is in a unit in progress that the declared parallelism covers (those beyond it are not);
+//   - every broker it names is in a unit in progress that the declared parallelism covers (those beyond it are not), and that
+//     did not stay down too long (State.Overdue);
 //   - it puts no partition offline and none under its minimum: a loss that does is never expected.
 //
 // leaders_not_preferred is expected for the whole window. It never covers partitions_offline, under_min_isr, collection_failed,
@@ -68,6 +121,9 @@ func Expects(st State, iss *diag.Issue) ([]string, bool) {
 	for _, u := range st.Units {
 		overlap[u.Unit] = u.Overlap
 	}
+	for _, id := range st.Overdue { // no longer the stop that was planned
+		overlap[id] = true
+	}
 	units := map[int32]string{}
 	for _, id := range st.Within {
 		if overlap[id] { // beyond the parallelism for good: nothing is expected of it, whatever the other units do
@@ -102,7 +158,7 @@ func coveredUnits(st State, brokers []int32) ([]string, bool) {
 	for _, b := range brokers {
 		found := false
 		for _, d := range st.Defs {
-			if slices.Contains(d.Brokers, b) {
+			if slices.Contains(d.Brokers, b) && !slices.Contains(st.Overdue, d.ID) {
 				found = true
 				if !slices.Contains(ids, d.ID) {
 					ids = append(ids, d.ID)
@@ -158,8 +214,8 @@ func ExpectsEvent(st State, ev store.Event, now int64) bool {
 					continue
 				}
 				end := now
-				if u.Synced > 0 {
-					end = u.Synced
+				if over := overAt(u); over > 0 {
+					end = over
 				}
 				if ev.TsHi >= u.Down-eventSlack && ev.TsHi <= end+eventSlack {
 					return true

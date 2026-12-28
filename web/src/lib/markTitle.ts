@@ -1,5 +1,5 @@
 // The words that name a mark in its bubble and in the lines of Activity: the label of the event, of the alert, of the action of the journal.
-// A code the dictionaries do not know is not written as it comes: the name of the kind is.
+// A code the dictionaries do not know is not written as it comes: the name of the kind is. An operation is named by its kind, a job by the action it carries out.
 import { eventLabel } from './events';
 import { t, tk, type Key } from './i18n';
 import { leadersAway } from './actions';
@@ -19,8 +19,11 @@ export function markTitle(kind: MarkKind, code: string | undefined, details?: Re
       return g.outcome ? `${label} (${t(`marks.outcome.${g.outcome}` as Key)})` : label;
     }
     case 'operation':
-    case 'job':
-      return type && !type.includes('.') ? type : own;
+      return tk(`operation.kind.${type}`, {}, own);
+    case 'job': {
+      const g = gestureOf(type);
+      return tk(`journal.action.${g.kind}`, {}, own);
+    }
     default:
       return own;
   }

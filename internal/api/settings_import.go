@@ -71,7 +71,8 @@ func (s *Server) handleSettingsImport(w http.ResponseWriter, r *http.Request) {
 	}
 	// Where the answer of a dry run says it is.
 	answer := func(status int, extra map[string]any, problem *settingsProblem) {
-		out := map[string]any{"status": "dry_run", "base_version": v.cur.ID, "can_apply": problem == nil && extra["refused"] == nil}
+		// A document that could not be read has lists all the same, empty ones.
+		out := map[string]any{"status": "dry_run", "base_version": v.cur.ID, "can_apply": problem == nil && extra["refused"] == nil, "ignored": []string{}, "sections": []sectionImport{}}
 		for k, x := range extra {
 			out[k] = x
 		}

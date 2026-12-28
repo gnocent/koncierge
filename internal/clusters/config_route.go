@@ -6,19 +6,21 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/twmb/franz-go/pkg/kerr"
 
 	"koncierge/internal/api"
+	"koncierge/internal/diag"
 	"koncierge/internal/source"
 )
 
 // registerConfigRoutes adds the routes that give the whole configuration of a topic and of a broker, and the gaps between brokers.
 func registerConfigRoutes(s *api.Server, h *handlers) {
 	s.Handle("GET /api/v1/clusters/{id}/topics/{name}/config", api.Reader, h.topicConfig)
-	s.Handle("GET /api/v1/clusters/{id}/brokers/{broker}/config", api.Reader, h.brokerConfig)
 	// A literal segment next to {broker}: the mux prefers it, and it holds no cluster call (config_peers.go).
 	s.Handle("GET /api/v1/clusters/{id}/brokers/config-gaps", api.Reader, h.configGaps)
+	s.Handle("GET /api/v1/clusters/{id}/brokers/{broker}/settings", api.Reader, h.brokerSettings)
 }
 
 // configItem is one entry of the answer: what Kafka says of the key (with its type and the chain of its
@@ -37,6 +39,9 @@ type configItem struct {
 	// Inherited is the link that would apply if the override of this entry were removed: only for an entry that
 	// is set on the topic (or dynamically on the broker).
 	Inherited *configLink `json:"inherited,omitempty"`
+	// Effect is what the setting does on this topic (config_effects.go): absent for a key that is not judged, or
+	// when what it takes is not measured.
+	Effect *ConfigEffect `json:"effect,omitempty"`
 }
 
 // configLink is one link of the chain with its readable form, computed from the name it is read under.
@@ -120,10 +125,67 @@ func (h *handlers) topicConfig(w http.ResponseWriter, r *http.Request) {
 				a.Items, a.StaleAt = withOrigins(collectedTopicConfig(tp)), cmp.Or(tp.ConfigAt, topo.At)
 			}
 		}
+		c.setEffects(r.Context(), name, a.Items)
 		api.WriteJSON(w, http.StatusOK, a)
 		return
 	}
-	api.WriteJSON(w, http.StatusOK, configAnswer{Items: withOrigins(entries)})
+	items := withOrigins(entries)
+	c.setEffects(r.Context(), name, items)
+	api.WriteJSON(w, http.StatusOK, configAnswer{Items: items})
+}
+
+// setEffects says on each item what it does on the topic as the last collection measured it.
+func (c *Cluster) setEffects(ctx context.Context, name string, items []configItem) {
+	snap := c.coll.Latest()
+	if snap.Topology == nil {
+		return
+	}
+	tp := snap.Topology.Topic(name)
+	if tp == nil {
+		return
+	}
+	in := effectInput{Partitions: len(tp.Partitions), Erase: !isCompacted(tp)}
+	for i, p := range tp.Partitions {
+		if i == 0 || len(p.Replicas) < in.Replicas {
+			in.Replicas = len(p.Replicas)
+		}
+	}
+	for _, it := range items {
+		if it.Key == "cleanup.policy" {
+			in.Erase = strings.Contains(it.Value, "delete")
+		}
+	}
+	if snap.Offsets != nil {
+		in.Retention = c.effectiveRetentionOf(ctx, snap.Topology, tp, &snap)
+	}
+	v := &view{Live: true, At: snap.Topology.At, Topology: snap.Topology, Snapshot: snap}
+	if d, err := c.input(ctx, v); err != nil {
+		c.log.Warn("topic config: the readers could not be judged", "cluster", c.Cfg.ID, "err", err)
+	} else {
+		in.Eaten = eatenReader(d.Lags, name)
+	}
+	for i := range items {
+		items[i].Effect = configEffect(items[i].Key, items[i].Value, in)
+	}
+}
+
+// eatenReader is the reader of the topic that the retention has caught up with or is about to, the furthest behind
+// first; nil without one.
+func eatenReader(lags []diag.GroupLag, topic string) *effectReader {
+	var out *effectReader
+	for _, l := range lags {
+		if l.Topic != topic || !diag.AtRisk(l) {
+			continue
+		}
+		var behind int64
+		if l.Behind != nil {
+			behind = l.Behind.Age()
+		}
+		if out == nil || behind > out.BehindMs {
+			out = &effectReader{Group: l.Group, BehindMs: behind}
+		}
+	}
+	return out
 }
 
 // collectedTopicConfig is what the collection keeps of a topic's configuration: the keys set on it, then the
@@ -145,36 +207,4 @@ func collectedTopicConfig(tp *source.Topic) []source.ConfigEntry {
 	add("max.message.bytes", tp.MaxMessageBytes, tp.MaxMessageBytes != 0)
 	source.SortConfig(out)
 	return out
-}
-
-func (h *handlers) brokerConfig(w http.ResponseWriter, r *http.Request) {
-	c, ok := h.cluster(w, r)
-	if !ok {
-		return
-	}
-	id, err := strconv.ParseInt(r.PathValue("broker"), 10, 32)
-	if err != nil {
-		h.s.Fail(w, r, api.BadRequest("the broker is a number"))
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), readBudget)
-	defer cancel()
-	entries, err := c.src.BrokerConfig(ctx, int32(id))
-	if err != nil {
-		reason, right := configFailure(err)
-		a := configAnswer{Reason: reason, Right: right, Items: []configItem{}}
-		if topo := c.coll.Latest().Topology; topo != nil {
-			if b := topo.Broker(int32(id)); b != nil && len(b.Config) > 0 {
-				var kept []source.ConfigEntry
-				for k, v := range b.Config {
-					kept = append(kept, source.ConfigEntry{Key: k, Value: v})
-				}
-				source.SortConfig(kept)
-				a.Items, a.StaleAt = withOrigins(kept), cmp.Or(b.ConfigAt, topo.At)
-			}
-		}
-		api.WriteJSON(w, http.StatusOK, a)
-		return
-	}
-	api.WriteJSON(w, http.StatusOK, configAnswer{Items: withOrigins(entries)})
 }

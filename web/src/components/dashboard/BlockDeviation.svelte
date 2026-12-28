@@ -1,137 +1,126 @@
-<script lang="ts" module>
-  let seq = 0;
-</script>
-
 <script lang="ts">
-  // The form `deviation`: one row per object, one cell per step. A cell above its usual range is warm, below it cold, the more so as
-  // it is far from the range (gradients, never a flat fill); within the range it is hatched, neutral; no point, an empty dotted cell.
+  // The form `deviation`: a zero line by object; above the usual a bar goes up, below it goes down, within the range nothing. Amber from
+  // twice the usual or half of it, slate otherwise; a slot with no point is hatched.
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
   import { value as figure } from '../../lib/chart';
   import { chartUnit } from '../../lib/dashboardChart';
+  import { inkOf, paintOf } from '../../lib/dashboardInk';
+  import { commonPrefix, shortName } from '../../lib/dashboardNames';
   import { objectLabel, objectPath } from '../../lib/dashboardPage';
-  import { fitMiddle, textWidth } from '../../lib/fitText';
-  import { hourWhen } from '../../lib/heat';
-  import { wrapWords } from '../../lib/wrapWords';
-  import { t } from '../../lib/i18n';
+  import { titleOf } from '../../lib/dashboardDescribe';
+  import { cellKind, current, lastKnown, usualGap, widestFirst } from '../../lib/dashboardTimeRows';
+  import { span } from '../../lib/readout';
+  import { spanWords } from '../../lib/heat';
+  import { t, tn } from '../../lib/i18n';
+  import TimeRows, { type RowPlace, type TimeRow } from './TimeRows.svelte';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
 
-  const uid = `dv${++seq}`;
-  let w = $state(0);
-  let h = $state(0);
-  let box = $state<HTMLElement>();
-  let mono = $state('ui-monospace, monospace');
-  $effect(() => {
-    if (box) mono = getComputedStyle(box).getPropertyValue('--mono').trim() || mono;
-  });
-  const FONT = 12;
-  const GAP = 2;
-  const LEVELS = 4;
-  const font = $derived(`${FONT}px ${mono}`);
+  const tr = { t: (k: string, v?: Record<string, string | number>) => t(k as never, v) };
+  const uid = $props.id();
   const dv = $derived(data.deviation);
-  const rows = $derived(dv?.rows ?? []);
-  const cols = $derived(rows.reduce((n, r) => Math.max(n, r.cells.length), 0));
-  const small = $derived(h > 0 && (h < 130 || w < 240));
-  const nameW = $derived(small ? 0 : Math.min(Math.round(w / 3), 140));
+  const lines = $derived(dv?.rows ?? []);
+  const cols = $derived(lines.reduce((n, r) => Math.max(n, r.cells.length), 0));
   const cluster = $derived(block.clusters[0] ?? '');
   const unit = $derived(chartUnit(dv?.unit ?? data.unit));
-  const X0 = $derived(nameW > 0 ? nameW + 8 : 2);
-  const X1 = $derived(Math.max(X0 + 1, w - 2));
-  // The legend is written in the drawing, under the rows: its lines are measured first and their room is taken from the rows.
-  const LINE = FONT + 3;
-  const legendText = $derived(t('dashboard.deviation.legend') + (data.more > 0 ? ` · ${t('dashboard.deviation.more', { n: data.more })}` : ''));
-  const legendLines = $derived(small || w <= 0 ? [] : wrapWords(legendText, Math.max(1, w - 4), (s) => textWidth(s, font)));
-  const legendH = $derived(legendLines.length > 0 ? legendLines.length * LINE + 4 : 0);
-  const bodyH = $derived(Math.max(0, h - legendH));
-  const rowH = $derived(rows.length > 0 ? bodyH / rows.length : 0);
-  const rh = $derived(Math.max(1, rowH - GAP));
-  // A name is written only when its row is tall enough; otherwise one row in k, so that two names never touch.
-  const nameEvery = $derived(rowH > 0 ? Math.max(1, Math.ceil((FONT + 2) / rowH)) : 1);
-  const cw = $derived(cols > 0 ? (X1 - X0) / cols : 0);
-
-  type Cell = NonNullable<typeof dv>['rows'][number]['cells'][number];
-  // Intensity level 0..LEVELS-1 from the distance to the range, in widths of the range (or of the bound when it is a point).
-  const level = (c: Cell): number => {
-    if (c.v == null || c.lo == null || c.hi == null) return 0;
-    const d = c.s === 'above' ? c.v - c.hi : c.lo - c.v;
-    const scale = c.hi - c.lo > 0 ? c.hi - c.lo : Math.abs(c.hi) * 0.2 || 1;
-    return Math.min(LEVELS - 1, Math.floor(Math.max(0, d / scale) * 2));
-  };
-  const fill = (c: Cell) => (c.s === 'in' ? `url(#${uid}-in)` : c.s === 'none' ? 'none' : `url(#${uid}-${c.s}${level(c)})`);
-
-  let tip = $state<{ x: number; y: number; text: string } | null>(null);
-  const hover = (e: PointerEvent, name: string, cells: Cell[]) => {
-    if (cols <= 0 || cw <= 0) return;
-    const r = (e.currentTarget as Element).closest('svg')!.getBoundingClientRect();
-    const px = e.clientX - r.left;
-    const i = Math.min(cols - 1, Math.max(0, Math.floor((px - X0) / cw)));
-    const c = cells[i];
-    const when = hourWhen(dv?.from ?? 0, dv?.step ?? 3600, i);
-    const text =
-      !c || c.v == null
-        ? `${objectLabel(name)} · ${t('dashboard.noPoint')} · ${when}`
-        : `${objectLabel(name)} · ${figure(c.v, unit)}${c.lo != null && c.hi != null ? ` (${t('dashboard.deviation.range', { lo: figure(c.lo, unit), hi: figure(c.hi, unit) })})` : ''} · ${when}`;
-    tip = { x: px, y: e.clientY - r.top, text };
-  };
+  const prefix = $derived(commonPrefix(lines.map((r) => objectLabel(r.name)), titleOf(block, tr)));
+  const ink = $derived(paintOf(inkOf(block.measure)));
+  const amber = paintOf('late', 60);
+  const gaps = $derived(lines.map((r) => r.cells.map(usualGap)));
+  // One scale for the block: the widest gap fills half a row, at least half of the usual and at most the whole of it.
+  const scale = $derived(Math.min(1, Math.max(0.5, ...gaps.flat().map((g) => g.share))));
+  // When the rows are cut, the widest gaps come first.
+  const widest = $derived(widestFirst(gaps));
+  const rows = $derived<TimeRow[]>(
+    lines.map((r, i) => {
+      const full = objectLabel(r.name);
+      const values = r.cells.map((c) => c.v);
+      const at = current(values);
+      const old = at ? undefined : lastKnown(values);
+      const step = (dv?.step ?? 3600) * 1000;
+      return {
+        name: r.name,
+        label: shortName(full, prefix),
+        title: full,
+        href: cluster ? objectPath(cluster, block.object, r.name) : undefined,
+        value: at ? figure(at.v, unit) : '—',
+        valueTip: old && t('dashboard.horizon.last', { v: figure(old.v, unit), when: span((dv?.from ?? 0) * 1000 + old.i * step, step) }),
+        colour: at && gaps[i][at.i].far ? amber.text : undefined,
+      };
+    }),
+  );
+  function read(i: number, col: number) {
+    const c = lines[i].cells[col];
+    const step = (dv?.step ?? 3600) * 1000;
+    return {
+      when: span((dv?.from ?? 0) * 1000 + col * step, step),
+      lines: [{ colour: gaps[i][col]?.far ? amber.line : ink.line, name: objectLabel(lines[i].name), value: !c || c.v == null ? null : figure(c.v, unit) }],
+      more: c?.v != null && c.lo != null && c.hi != null ? t('dashboard.deviation.range', { lo: figure(c.lo, unit), hi: figure(c.hi, unit) }) : undefined,
+    };
+  }
+  // The result in a sentence: how many objects left their usual range at least once.
+  const verdict = $derived.by(() => {
+    const out = gaps.filter((g) => g.some((c) => c.side !== 0)).length;
+    // Only the rows that were held against a usual range at least once: without history nothing is said to be usual.
+    const held = lines.filter((r) => r.cells.some((c) => cellKind(c) === 'known')).length;
+    const vars = { m: held, span: spanWords(cols * (dv?.step ?? 3600)), objects: tr.t(`dashboard.object.${block.object}.plural`), object: tr.t(`dashboard.object.${block.object}`) };
+    const said = !held ? t('dashboard.deviation.unknown') : out ? tn('dashboard.deviation.out', out, vars) : t('dashboard.deviation.none', vars);
+    return data.more > 0 ? `${said} · ${t('dashboard.deviation.more', { n: data.more })}` : said;
+  });
+  const legend = $derived(t('dashboard.deviation.legend') + (data.more > 0 ? ` · ${t('dashboard.deviation.more', { n: data.more })}` : ''));
 </script>
 
+{#snippet gapBars(i: number, p: RowPlace)}
+  {@const zero = p.y + p.rh / 2}
+  {#each lines[i].cells as c, j (j)}
+    {@const g = gaps[i][j]}
+    {@const x = p.x0 + j * p.cw}
+    {@const bw = Math.max(1, p.cw - (p.cw > 5 ? 2 : p.cw > 2 ? 1 : 0))}
+    {@const kind = cellKind(c)}
+    <rect data-testid="deviation-cell" data-s={c.s} data-kind={kind} class:empty={c.s === 'none'} {x} y={p.y} width={bw} height={p.rh} fill={kind === 'known' ? 'transparent' : `url(#${uid}-${kind === 'nousual' ? 'nousual' : 'none'})`} />
+    {#if g.side}
+      {@const bh = Math.min(p.rh / 2, Math.max(5, Math.min(1, g.share / scale) * (p.rh / 2)))}
+      <rect {x} y={g.side > 0 ? zero - bh : zero} width={bw} height={bh} rx={Math.min(2, bw / 3)} fill={(g.far ? amber : ink).chip} stroke={(g.far ? amber : ink).line} stroke-width="0.8" />
+    {/if}
+  {/each}
+  <line class="zero" x1={p.x0} x2={p.x1} y1={zero} y2={zero} />
+{/snippet}
+
 <div class="wrap" data-testid="dashboard-deviation" data-block-form={block.form}>
-  {#if rows.length === 0}
+  {#if lines.length === 0}
     <p class="muted" data-testid="dashboard-empty-series">{t('dashboard.deviation.empty')}</p>
   {:else}
-    <div class="fill" bind:this={box} bind:clientWidth={w} bind:clientHeight={h}>
-      {#if w > 0 && h > 0}
-        <svg width={w} height={h} viewBox="0 0 {w} {h}" role="group" aria-label={t('dashboard.deviation.legend')}>
-          <defs>
-            <pattern id="{uid}-in" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <line x1="0" y1="0" x2="0" y2="5" stroke="var(--muted)" stroke-opacity="0.35" stroke-width="1" />
-            </pattern>
-            {#each [['above', 'var(--bad)'], ['below', 'var(--series-4)']] as [k, c]}
-              {#each Array(LEVELS) as _, l}
-                <linearGradient id="{uid}-{k}{l}" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" style="stop-color: {c}; stop-opacity: {0.3 + l * 0.18}" />
-                  <stop offset="1" style="stop-color: {c}; stop-opacity: {0.5 + l * 0.17}" />
-                </linearGradient>
-              {/each}
-            {/each}
-          </defs>
-          {#each rows as r, i}
-            {@const y = i * rowH + GAP / 2}
-            {#if nameW > 0 && i % nameEvery === 0}
-              {#snippet label()}
-                <text class="name" x="2" y={Math.max(FONT, y + rh / 2 + FONT / 3)} font-size={FONT} font-family={mono}>{fitMiddle(objectLabel(r.name), nameW, font)}</text>
-              {/snippet}
-              {#if cluster}
-                <a href={objectPath(cluster, block.object, r.name)} aria-label={objectLabel(r.name)} data-testid="deviation-link" data-name={r.name}>{@render label()}</a>
-              {:else}
-                {@render label()}
-              {/if}
-            {/if}
-            <g data-testid="deviation-row" data-name={r.name} aria-label={objectLabel(r.name)}>
-              {#each r.cells as c, j}
-                <rect
-                  data-testid="deviation-cell"
-                  data-s={c.s}
-                  class:empty={c.s === 'none'}
-                  x={X0 + j * cw}
-                  {y}
-                  width={Math.max(1, cw - (cw > 4 ? 1 : 0))}
-                  height={rh}
-                  fill={fill(c)}
-                />
-              {/each}
-              <rect class="hit" role="presentation" x={X0} y={i * rowH} width={Math.max(0, X1 - X0)} height={rowH} onpointermove={(e) => hover(e, r.name, r.cells)} onpointerleave={() => (tip = null)} />
-            </g>
-          {/each}
-          {#if legendLines.length > 0}
-            <text class="note" data-testid="deviation-legend" font-size={FONT} font-family={mono}>
-              {#each legendLines as l, k}<tspan x="2" y={bodyH + 4 + (k + 1) * LINE - 4}>{l}{k < legendLines.length - 1 ? ' ' : ''}</tspan>{/each}
-            </text>
-          {/if}
-        </svg>
-        {#if tip}<span class="tip" data-testid="deviation-tip" style:left="{Math.min(tip.x + 10, Math.max(0, w - 200))}px" style:top="{Math.max(0, tip.y - 28)}px">{tip.text}</span>{/if}
-      {/if}
-    </div>
+    <svg class="defs" width="0" height="0" aria-hidden="true">
+      <defs>
+        <pattern id="{uid}-none" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="5" stroke="var(--muted)" stroke-opacity="0.45" stroke-width="1" />
+        </pattern>
+        <pattern id="{uid}-nousual" width="5" height="5" patternUnits="userSpaceOnUse">
+          <circle cx="2.5" cy="2.5" r="1" fill="var(--muted)" fill-opacity="0.45" />
+        </pattern>
+      </defs>
+    </svg>
+    <TimeRows
+      {rows}
+      {cols}
+      span={cols * (dv?.step ?? 3600)}
+      draw={gapBars}
+      {read}
+      testid="deviation-rows"
+      label={legend}
+      rowTestid="deviation-row"
+      linkTestid="deviation-link"
+      head={verdict}
+      headTip={legend}
+      headTestid="deviation-verdict"
+      notes={[legend]}
+      noteFrom={200}
+      noteTestid="deviation-legend"
+      cut
+      minPitch={12}
+      order={widest}
+      gap={2}
+    />
   {/if}
 </div>
 
@@ -143,45 +132,11 @@
     height: 100%;
     min-height: 0;
   }
-  .fill {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-  }
-  svg {
-    display: block;
-  }
-  .name {
-    fill: var(--muted);
-    font-family: var(--mono);
-  }
-  .empty {
-    stroke: var(--muted);
-    stroke-opacity: 0.4;
-    stroke-dasharray: 2 2;
-  }
-  .hit {
-    fill: transparent;
-    cursor: default;
-  }
-  .tip {
+  .defs {
     position: absolute;
-    pointer-events: none;
-    max-width: 320px;
-    padding: var(--s1) var(--s2);
-    font-family: var(--mono);
-    font-size: var(--t1);
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
-    border-radius: var(--r1);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
-  .note {
-    fill: var(--muted);
-    font-family: var(--mono);
+  .zero {
+    stroke: var(--muted);
+    stroke-opacity: 0.55;
   }
 </style>

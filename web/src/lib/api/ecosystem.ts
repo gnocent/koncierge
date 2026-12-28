@@ -1,6 +1,7 @@
 // Types and calls of the domain "ecosystem" of the koncierge REST API (see web/src/lib/api.ts, the façade).
 import { enc, get, post } from './http';
-import type { SchemaCollected } from './schemas';
+import type { SchemaChangeKind, SchemaCollected, SchemaDiffOut, SchemaField, SchemaUsage } from './schemas';
+import type { TopicReader } from './topics';
 
 /** How a connector stands as one word: FAILED when it or one of its tasks failed. */
 export type ConnectHealth = 'FAILED' | 'PAUSED' | 'RUNNING' | 'OTHER';
@@ -120,6 +121,23 @@ export interface ConnectGates {
   offsets_write: boolean;
 }
 
+/** What is at the other end of a connector, told by its class and settings; `place` absent when the configuration does not say it. */
+export interface ConnectOutside {
+  system: 's3' | 'elasticsearch' | 'database' | 'other';
+  place?: string;
+}
+
+/** A task of a connector in a list. */
+export interface ConnectItemTask {
+  id: number;
+  state: string;
+  worker?: string;
+  /** Unix ms; absent when the task is not failed, or its failure was never kept. */
+  failed_since?: number;
+  /** It was failed already at the first reading. */
+  failed_since_at_least?: boolean;
+}
+
 /** A connector in a list. */
 export interface ConnectorItem {
   connect: string;
@@ -141,6 +159,21 @@ export interface ConnectorItem {
   lag?: number;
   /** The code of its probable cause, when its trace shows one. */
   cause?: ConnectCauseCode;
+  /** What the deepest `Caused by` of the trace says, secrets masked; absent without a trace. */
+  cause_text?: string;
+  /** The key of the configuration that the cause is about, never its value. */
+  setting?: string;
+  /** Its tasks, without their traces. */
+  tasks: ConnectItemTask[];
+  /** When the oldest of what is failed now was seen to fail, Unix ms; absent when nothing is failed, or it was never kept. */
+  failed_since?: number;
+  failed_since_at_least?: boolean;
+  /** Absent for a connector never read. */
+  outside?: ConnectOutside;
+  /** A sink: the estimated age of the oldest message not read, in ms, 0 when nothing waits; absent when not dated, never 0. */
+  behind_ms?: number;
+  /** The last 7 days, oldest first; only when asked (`week`) and wholly read. */
+  week?: Pick<ConnectSegment, 'from' | 'to' | 'kind' | 'state'>[];
   /** The dead letter queue of a sink that names one: its hours, for the list. */
   dlq?: ConnectorDLQ;
 }
@@ -148,7 +181,7 @@ export interface ConnectorItem {
 /** The causes that Koncierge recognises in a trace. */
 export type ConnectCauseCode =
   | 'unreadable_message' | 'schema_incompatible' | 'message_too_large' | 'plugin_missing' | 'topic_missing' | 'kafka_acl'
-  | 'timeout' | 'target_unreachable' | 'target_auth' | 'target_rejected' | 'invalid_config' | 'data_conversion';
+  | 'timeout' | 'target_unreachable' | 'target_auth' | 'target_rejected' | 'invalid_config' | 'data_conversion' | 'target_missing';
 
 export type ConnectGesture = 'restart_task' | 'edit_config' | 'read_message' | 'open_acls' | 'open_topic';
 
@@ -161,6 +194,8 @@ export interface ConnectCause {
   /** 1 is the deepest recognised. */
   rank: number;
   line: string;
+  /** The key of the configuration that the line is about, never its value. */
+  setting?: string;
   gestures: ConnectGesture[];
 }
 
@@ -204,6 +239,10 @@ export interface ConnectorSink {
   at: number;
   lag?: number;
   partitions: SinkPartition[];
+  /** How many members the consumer group has (0: it is empty); absent when the group is not read. */
+  members?: number;
+  /** As `behind_ms` of the connector. */
+  behind_ms?: number;
   /** value.converter as the connector sets it; absent when it takes the one of the workers. */
   converter?: string;
   subjects: { topic: string; subject: string; version?: number; type?: string }[];
@@ -253,13 +292,44 @@ export interface ConnectList {
   clusters: ConnectCluster[];
   /** The connectors by health under every filter but the state, and ALL. */
   counts: Record<string, number>;
+  /** Over every connector of every Connect cluster, before any filter, sort or page. */
+  totals: ConnectTotals;
 }
 
-export interface ConnectorTask {
-  id: number;
-  state: string;
-  worker?: string;
+export interface ConnectTotals {
+  connectors: number;
+  tasks: number;
+  tasks_running: number;
+  paused: number;
+  /** Those of health RUNNING: a stopped one is neither paused nor running. */
+  running: number;
+  /** Neither failed, paused nor stopped: those that wait for a worker (themselves or a task), and those that restart. */
+  unassigned?: number;
+  restarting?: number;
+  tasks_unassigned?: number;
+  tasks_restarting?: number;
+  /** Connectors said running that have no task. */
+  no_task?: number;
+  /** The worst age over the dated sinks, ms. */
+  behind_ms?: number;
+  /** Those of the group that run nothing included. */
+  workers: number;
+  /** Those that carry a task that failed. */
+  workers_failed: number;
+  /** Messages, over the sinks whose lag is known; absent when none is. */
+  lag?: number;
+  /** The sinks whose lag is not known. */
+  lag_unread: number;
+  /** The sink with the largest lag. */
+  worst?: { connect: string; name: string; lag: number; behind_ms?: number };
+  /** How many connectors failed, and the one that has for the longest. */
+  failed?: { n: number; connect: string; name: string; since?: number; since_at_least?: boolean; cause_text?: string; task?: number };
+}
+
+export interface ConnectorTask extends ConnectItemTask {
   trace?: string;
+  /** What the trace says in its own words, for a task that failed. */
+  cause_text?: string;
 }
 
 /** What the collection knows of one topic of a connector: the series of the topic, and for a sink those of its group. Rates in msg/s, absent under 2 points. */
@@ -271,6 +341,43 @@ export interface ConnectorFlow {
   at?: number;
   /** A sink: the consumption of the group on that topic. */
   sink?: { read: boolean; read_rate?: number; lag?: number; at: number };
+  /** A source, `true` only: nobody reads the topic. Absent is read, empty or not known: never « it has a reader ». */
+  no_reader?: boolean;
+  /** Who reads the topic, the worst first, 20 at most (with `readers=1`, as what follows). */
+  readers?: ConnectorReader[];
+  readers_total?: number;
+  /** Consumer groups may be missing: the list and its count are lower bounds. */
+  readers_partial?: boolean;
+  /** Messages kept, roughly. */
+  kept?: number;
+  partitions?: number;
+  /** Bytes; absent when not known. */
+  mean_size?: number;
+  /** -1: no limit of age. */
+  retention_ms?: number;
+  compacted?: boolean;
+}
+
+/** The time left before the retention reaches what waits to be read; absent: nothing waits. */
+export interface ConnectorLoss {
+  ms?: number;
+  /** `ms` is at most that. */
+  open?: boolean;
+  lost?: boolean;
+  topic?: string;
+  retention_ms?: number;
+  /** Why there is no date. */
+  reason?: 'compacted' | 'age_unknown' | 'no_retention' | 'unread';
+  /** A limit of size may erase earlier, at a date that cannot be known. */
+  bytes_too?: boolean;
+}
+
+export interface ConnectorReader extends Omit<TopicReader, 'rate'> {
+  /** Msg/s; absent: not measured, which is not 0. */
+  rate?: number;
+  /** The consumer group of this connector. */
+  own?: boolean;
+  loss?: ConnectorLoss;
 }
 
 /** One connector, read from its Connect cluster; the secrets of its configuration are masked. */
@@ -293,6 +400,14 @@ export interface Connector extends ConnectorItem {
   dlq?: ConnectorDLQ;
   /** The deepest recognised first. */
   causes?: ConnectCause[];
+  /** A sink, over all its topics (with `readers=1`, as what follows). */
+  first_loss?: ConnectorLoss;
+  /** The consumer groups that read its topics, without its own; absent is not known. */
+  others?: { total: number; late: number };
+  /** Distinct producers over all its topics; absent is not known, never 0. */
+  producers?: number;
+  /** Topics left without their readers. */
+  readers_cut?: number;
 }
 
 /** Who made a change of a connector. */
@@ -477,6 +592,32 @@ export interface SchemaItem {
   changed_at?: number;
   /** That change has no author: it was seen, not made by a gesture of Koncierge. Absent otherwise. */
   unsigned?: boolean;
+  /** What that change was. */
+  change?: SchemaChangeKind;
+  /** The version that change touched; absent for a level or a mode, or when not known. */
+  change_version?: number;
+  /** When the last version was registered (ms); absent: before the registry was followed. */
+  version_at?: number;
+  /** Its last versions, the oldest first, when `log` asks for them. */
+  log?: SchemaShape[];
+  /** The direction its level asks that the last version does not hold; absent: readable, or not judged. */
+  broken?: 'backward' | 'forward' | 'both';
+  /** Why no topic is tied to the name. */
+  no_topic?: SchemaUsage['no_topic'];
+  /** How many last versions of other subjects refer to it; absent: none. */
+  referenced_by?: number;
+}
+
+/** A version in numbers of fields. Without `fields` it is not counted yet; without `backward` and `forward` it is not judged. */
+export interface SchemaShape {
+  version: number;
+  fields?: number;
+  added?: number;
+  removed?: number;
+  changed?: number;
+  backward?: boolean;
+  forward?: boolean;
+  deleted?: boolean;
 }
 
 /** The whole registry of a cluster, whatever the filters; the period is the one of changed_since. */
@@ -484,10 +625,17 @@ export interface SchemaListSummary {
   versions: number;
   inherited: number;
   no_control: number;
-  changed: number;
-  unsigned: number;
-  registered: number;
+  /** changed, unsigned, registered and broken are absent when the history of changes could not be read. */
+  changed?: number;
+  unsigned?: number;
+  registered?: number;
   new: number;
+  /** Subjects whose name designates a topic the cluster does not have. */
+  topic_absent?: number;
+  /** Among those changed on the period, those whose last version does not hold what their level asks. */
+  broken?: number;
+  /** Among those changed on the period, those not judged: `broken` is then a lower bound, absent rather than 0. */
+  unjudged?: number;
 }
 
 /** A page of the subjects of the registry of a cluster. */
@@ -507,6 +655,8 @@ export interface SchemaPage extends SchemaCollected {
   mode?: string;
   /** The contexts of the registry, the default one "." first; absent for a registry without (Karapace). */
   contexts?: string[];
+  /** The start of the period (ms) that `changed`, `unsigned`, `registered` and `new` count. */
+  changed_since?: number;
 }
 
 /** A schema that another one imports. */
@@ -537,6 +687,8 @@ export interface SchemaSubject extends SchemaCollected {
     global: string;
     effective: string;
   };
+  /** Its versions in numbers of fields, the oldest first. */
+  log?: SchemaShape[];
 }
 
 /** One version of a subject: the schema as the registry holds it, and laid out for reading. */
@@ -552,6 +704,8 @@ export interface SchemaVersion {
   deleted?: boolean;
   /** For a Protobuf schema, its messages by their qualified names, the first of the file first. */
   messages?: string[];
+  /** In the order of the schema; absent: the text cannot be read. */
+  fields?: SchemaField[];
 }
 
 /** The subject of the key or of the value of a topic. */
@@ -568,6 +722,8 @@ export interface SchemaCompat {
   level: string;
   /** new_subject: the registry has no such subject, so nothing was compared. */
   note?: 'new_subject';
+  /** The version tested against beside the text given (`to` is 0); absent: a new subject, another type, or a text that cannot be read. */
+  diff?: SchemaDiffOut;
 }
 
 /** A connector and the tasks an action concerns, as a plan of Kafka Connect shows them, before and after. */
@@ -643,9 +799,11 @@ export interface StreamPresence {
   to: number;
   since: number;
   too_short: boolean;
-  instances: { id: string; spans: { from: number; to: number }[] }[];
+  instances: { id: string; /** The last machine seen; empty when not known. */ host: string; spans: { from: number; to: number }[] }[];
   /** `arrival` or `departure` when instances only came or only left, `rebalance` otherwise. */
   rebalances: { at: number; kind: 'arrival' | 'departure' | 'rebalance' }[];
+  /** Dates (ms) of the rebalances the journal of the group counts, the number to write; absent: `rebalances` are changes seen. */
+  counted_at?: number[];
 }
 
 export interface DeletionView {
@@ -667,6 +825,38 @@ export interface StreamAnomaly {
   lag: number;
 }
 
+/** Figures of a period in columns, `from` in ms and `step` in seconds; a null cell was not collected. `lag` in messages, `behind` in seconds. */
+export interface StreamSeries {
+  from: number;
+  step: number;
+  lag: (number | null)[];
+  behind: (number | null)[];
+}
+
+/** What is wrong with an application, as the server judges it, bad before warn. Fields without object are absent; `since` and the age in `value` are in ms. */
+export interface StreamFinding {
+  code: 'stopped' | 'behind' | 'rising' | 'one_copy' | 'instances_left' | 'foreign_reader' | 'repart_stuck' | 'not_compacted';
+  level: 'bad' | 'warn';
+  topic?: string;
+  group?: string;
+  step?: number;
+  count?: number;
+  before?: number;
+  since?: number;
+  value?: number;
+}
+
+/** A sub-topology of the list: `reads` is its repartition topic, empty for the first. A size or a number of copies is null where not known. */
+export interface StreamStep {
+  index: number;
+  partitions: number;
+  reads: string;
+  lag: number;
+  lag_known: boolean;
+  behind_ms: number | null;
+  stores: { name: string; bytes: number | null; copies: number | null; approx: boolean }[];
+}
+
 /** An application in the list. */
 export interface StreamItem {
   name: string;
@@ -682,20 +872,33 @@ export interface StreamItem {
   written_seen: boolean;
   lag: number;
   lag_known: boolean;
+  /** Messages behind on its abandoned internal topics, which `lag` leaves out (the consumer group counts them); 0 when none. */
+  lag_left_out: number;
+  /** How many abandoned topics hold `lag_left_out`. */
+  lag_left_out_topics: number;
+  /** Age of the oldest message not read, ms; null when not dated. */
+  behind_ms: number | null;
+  /** False: the delay is not known, which does not say the application is on time. */
+  behind_judged?: boolean;
+  /** Messages per second of the sources; null when one of them is not measured. */
+  read: number | null;
+  produced: number | null;
+  steps: StreamStep[];
+  /** Absent from an older server: then not judged. */
+  findings?: StreamFinding[];
+  /** The last 24 h and the last 15 days; null at a date and before the first pass. */
+  day?: StreamSeries | null;
+  hours?: StreamSeries | null;
   anomalies: StreamAnomaly[];
   /** The instances of the last pass, and the count of before; absent before the first pass. */
   instances?: { known: boolean; items: { id: string; host: string }[] | null; before: StreamBefore; /** Why `known` is false: describe_denied, coordinator_silent, describe_failed, unknown. */ why?: string };
   /** The state the application keeps, in bytes; absent when unknown. */
   kept_total?: number | null;
-  /** The size of each store (at most 12) as the last pass knows it; null before the pass. */
-  store_sizes?: { bytes: number | null }[] | null;
   /** The pass judged that the lag rises; null when it did not judge every step. */
   lag_rising?: boolean | null;
   /** Why `kept_total` is null: broker_silent, describe_denied, unknown. */
   kept_total_why?: string;
   checks?: StreamCheck[];
-  /** The lag of the last hour at the grain collected, oldest first; null under two points, and at a date. */
-  lag_hour?: number[] | null;
   /** The range of the return of an instance (ms); null when no estimate is known, and at a date. */
   back?: { lo_ms: number; hi_ms: number } | null;
 }
@@ -759,17 +962,25 @@ export interface StreamApp {
   state: string;
   members: number;
   subtopologies: { index: number; partitions: number; reads?: string; stores: string[] }[];
-  repartitions: { topic: string; name: string; partitions: number; from: number; to: number; certain: boolean; lag: number }[];
+  repartitions: { topic: string; name: string; partitions: number; from: number; to: number; certain: boolean; lag: number; lag_known: boolean; behind_ms: number | null }[];
   stores: { name: string; changelog: string; partitions: number; subtopology: number; approx: boolean }[];
-  sources: { topic: string; partitions: number; lag: number }[];
+  sources: { topic: string; partitions: number; lag: number; lag_known: boolean; behind_ms: number | null; read: number | null; produced: number | null }[];
   written: string[];
   written_seen: boolean;
   lag: number;
   lag_known: boolean;
+  behind_ms: number | null;
+  /** False: the delay is not known, which does not say the application is on time. */
+  behind_judged?: boolean;
+  read: number | null;
+  produced: number | null;
+  findings?: StreamFinding[];
+  day?: StreamSeries | null;
+  hours?: StreamSeries | null;
   anomalies: StreamAnomaly[];
   blind: StreamBlind[];
   computing?: boolean;
-  lags?: { index: number; known: boolean; now_known?: boolean; points: { at: number; lag: number }[]; first: number; now: number; rising: boolean; /** Set by the page: the ms the points cover. */ span?: number }[];
+  lags?: { index: number; known: boolean; now_known?: boolean; first: number; now: number; rising: boolean; day?: StreamSeries | null; hours?: StreamSeries | null }[];
   instances?: {
     known: boolean;
     /** Why `known` is false: describe_denied, coordinator_silent, describe_failed, unknown. */
@@ -790,14 +1001,14 @@ export interface StreamApp {
     }[] | null;
     before: StreamBefore;
     /** What each instance gone carried before the departure; null where the history does not say. */
-    carried: { read: number; rep: number }[] | null;
+    carried: { id: string; host: string; read: number; rep: number }[] | null;
   };
   changes?: { at: number; lo: number; appeared: string[]; disappeared: string[] }[];
   /** Null: not read; an empty list: none seen. */
   restores?: { receiver: string; from: number; bytes: number; partitions: number; verdict: string }[] | null;
   /** The time an instance needs to come back (id empty: the application). `known` false: `reason` says why (no_restore, all_approx, state_unknown, stateless, no_instance), no number. The whole list is null when it was not read, an empty list when no restoration was seen. `rate` is bytes a second; `min_ms` and `max_ms` the span. */
   estimates?: { id: string; host: string; known: boolean; reason?: string; rate?: number; min_ms?: number; max_ms?: number; range: boolean; others: number[]; excluded: Record<string, number> }[] | null;
-  kept_state?: { complete: boolean; all_approx: boolean; total: number | null; copies_min?: number; copies_max?: number; why?: string; stores: { name: string; changelog: string; bytes: number | null; why?: string; approx: boolean; subtopology: number }[]; by_instance: { id: string; host: string; floor: number; ceil: number }[] | null };
+  kept_state?: { complete: boolean; all_approx: boolean; total: number | null; copies_min?: number; copies_max?: number; why?: string; stores: { name: string; changelog: string; bytes: number | null; why?: string; approx: boolean; subtopology: number; copies: number | null }[]; by_instance: { id: string; host: string; floor: number; ceil: number }[] | null };
   lives?: { topic: string; repartition: boolean; status: string; appeared?: number; last_write?: number; open_since?: number }[];
   checks?: StreamCheck[];
   /** The date (ms) from which the history of the internal topics is told; 0 when not known. */
@@ -814,7 +1025,7 @@ export const ecosystemApi = {
   /** The workers of the Connect clusters of a cluster, as the readings kept them. */
   connectHealth: (c: string, s?: AbortSignal) => get<{ clusters: ConnectHealthCluster[]; risks?: ConnectRisk[]; risks_judged?: boolean }>(`/clusters/${enc(c)}/connect-health`, {}, s),
   /** The subjects of the Schema Registry of a cluster, filtered by name. */
-  schemas: (c: string, q: { q?: string; limit: number; offset: number; type?: SchemaType[]; level?: string[]; only?: string[]; sort?: 'name' | 'versions' | 'changed'; changed_since?: number }, s?: AbortSignal) => get<SchemaPage>(`/clusters/${enc(c)}/schemas`, { ...q }, s),
+  schemas: (c: string, q: { q?: string; limit: number; offset: number; type?: SchemaType[]; level?: string[]; only?: string[]; sort?: 'name' | 'versions' | 'changed'; changed_since?: number; log?: number }, s?: AbortSignal) => get<SchemaPage>(`/clusters/${enc(c)}/schemas`, { ...q }, s),
   schemaSubject: (c: string, subject: string, s?: AbortSignal) => get<SchemaSubject>(`/clusters/${enc(c)}/schemas/${enc(subject)}`, {}, s),
   schemaVersion: (c: string, subject: string, version: number | 'latest', s?: AbortSignal) =>
     get<SchemaVersion>(`/clusters/${enc(c)}/schemas/${enc(subject)}/versions/${version}`, {}, s),
@@ -826,11 +1037,11 @@ export const ecosystemApi = {
   topicSchemas: (c: string, topic: string, s?: AbortSignal) =>
     get<{ items: TopicSchema[] | null; reading?: boolean }>(`/clusters/${enc(c)}/topics/${enc(topic)}/schemas`, {}, s).then((r) => ({ items: r.items ?? [], reading: !!r.reading })),
   /** The Kafka Connect clusters of a cluster and a page of their connectors, as Koncierge last read them. */
-  connect: (c: string, q: { q?: string; state?: string; connect?: string; topic?: string; group?: string; type?: string; class?: string; sort?: ConnectSort; limit: number; offset: number }, s?: AbortSignal) =>
+  connect: (c: string, q: { q?: string; state?: string; connect?: string; topic?: string; group?: string; type?: string; class?: string; sort?: ConnectSort; week?: 1; limit: number; offset: number }, s?: AbortSignal) =>
     get<ConnectList>(`/clusters/${enc(c)}/connect`, { ...q }, s),
   /** One connector, as the last reading of Connect holds it; with settle (an operator's, after a gesture) it is read from Connect now. */
-  connector: (c: string, connect: string, name: string, s?: AbortSignal, settle = false) =>
-    get<Connector>(`/clusters/${enc(c)}/connect/${enc(connect)}/${enc(name)}`, settle ? { settle: '1' } : {}, s),
+  connector: (c: string, connect: string, name: string, s?: AbortSignal, settle = false, readers = false) =>
+    get<Connector>(`/clusters/${enc(c)}/connect/${enc(connect)}/${enc(name)}`, { ...(settle ? { settle: '1' } : {}), ...(readers ? { readers: '1' } : {}) }, s),
   /** The history of a connector over a window (7 days by default, 15 at most), from the journal and the audit trail. */
   connectorHistory: (c: string, connect: string, name: string, q: { from?: number; to?: number } = {}, s?: AbortSignal) =>
     get<ConnectHistory>(`/clusters/${enc(c)}/connect/${enc(connect)}/${enc(name)}/history`, { ...q }, s),

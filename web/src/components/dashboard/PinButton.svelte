@@ -1,13 +1,14 @@
 <script lang="ts">
   // « Épingler » under a chart of the assistant: writes the block to the dashboard of its cluster, then a bubble says where it went
   // (and « Voir » opens it), or shows the server's refusal (13th block, 17th row...).
+  import { PANEL, onEscape } from '../../lib/keys';
   import { dashboardApi, type DashboardBlock } from '../../lib/api';
   import { onLive, wrote } from '../../lib/dashboard.svelte';
   import { boardPath } from '../../lib/dashboardPage';
   import { newId } from '../../lib/dashboardDraft';
   import { t } from '../../lib/i18n';
 
-  let { block, testid = 'pin-button', compact = false }: { block: DashboardBlock; testid?: string; compact?: boolean } = $props();
+  let { block, testid = 'pin-button', compact = false, link = false, keep = false, name }: { block: DashboardBlock; testid?: string; compact?: boolean; link?: boolean; keep?: boolean; name?: string } = $props();
 
   const uid = $props.id();
   let busy = $state(false);
@@ -44,7 +45,7 @@
       await dashboardApi.dashboardPutBlock({ ...block, id }, cluster);
       // On the board of that cluster (the assistant open beside it), the board reads itself again and highlights the block.
       if (location.pathname === boardPath(cluster)) onLive({ scope: cluster, block: id });
-      else await wrote(cluster);
+      else wrote(cluster);
       done = true;
       bubble = { ok: true, cluster };
     } catch (e) {
@@ -53,15 +54,22 @@
       busy = false;
     }
   }
+  $effect(() =>
+    onEscape(PANEL, () => {
+      if (!bubble) return false;
+      bubble = null;
+      return true;
+    }),
+  );
+
 </script>
 
 <svelte:window
   onclick={(e) => bubble && !root?.contains(e.target as Node) && (bubble = null)}
-  onkeydown={(e) => e.key === 'Escape' && (bubble = null)}
 />
 
 <span class="pin" bind:this={root}>
-  <button type="button" class="pinb" class:compact bind:this={btn} data-testid={testid} disabled={busy || done} onclick={pin}>
+  <button type="button" class="pinb" class:compact class:link class:keep bind:this={btn} data-testid={testid} disabled={busy || done} aria-label={name ? `${t('dashboard.pin')} : ${name}` : undefined} title={name ? t('dashboard.pin') : undefined} onclick={pin}>
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
       <defs>
         <linearGradient id="{uid}-g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#ff8f8f" /><stop offset="1" stop-color="#d12f2f" /></linearGradient>
@@ -71,7 +79,7 @@
       <ellipse cx="15.6" cy="8.4" rx="6.2" ry="4" transform="rotate(45 15.6 8.4)" fill="url(#{uid}-g)" stroke="#9d1f1f" stroke-width="1" />
       <path d="M13.2 6.2l2 2" stroke="#fff" stroke-opacity=".75" stroke-width="1.4" stroke-linecap="round" fill="none" />
     </svg>
-    {t('dashboard.pin')}
+    {name ?? t('dashboard.pin')}
   </button>
   {#if bubble}
     <div class="bulle" class:warn={!bubble.ok} popover="manual" bind:this={pop} role="status" data-testid="pin-bubble">
@@ -102,6 +110,44 @@
   .pinb.compact {
     padding: 0 var(--s1);
   }
+  /* Among the links of the column on the right. */
+  .pinb.link {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font-size: var(--t2);
+    font-weight: 600;
+  }
+  .pinb.link:disabled {
+    color: var(--muted);
+  }
+  .link .ic {
+    display: none;
+  }
+  /* In the row that keeps an eye on a thing (see Keep): its drawing and its word, bare. */
+  .pinb.keep {
+    gap: var(--s1);
+    min-height: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text);
+    font-size: var(--t2);
+    font-weight: 500;
+  }
+  .pinb.keep:disabled {
+    color: var(--muted);
+  }
+  @media (max-width: 800px) {
+    .pinb.keep {
+      min-height: 40px;
+      height: 40px;
+    }
+  }
   .ic {
     width: 16px;
     height: 16px;
@@ -118,7 +164,7 @@
     color: var(--note-ink);
     border-radius: var(--r1);
     padding: var(--s1) var(--s2);
-    font-family: var(--mono);
+    font-family: var(--font);
     font-size: var(--t1);
     line-height: 1.35;
     box-shadow: var(--shadow-3);

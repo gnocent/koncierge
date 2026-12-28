@@ -2,7 +2,7 @@
   // The verdict on the number of partitions of a topic: under partitioned, over partitioned, adapted or not judged, with the reasons and the
   // thresholds in force, and the proposal that Koncierge prepares (it prepares, the person previews and approves). Correlation, never a cause.
   import type { Splitting } from '../lib/api';
-  import { bytes, num } from '../lib/format';
+  import { bytes, fullRate, num, written } from '../lib/format';
   import { t, tn, type Key } from '../lib/i18n';
   import Info from './Info.svelte';
 
@@ -23,7 +23,7 @@
 
   const th = $derived(verdict?.thresholds);
   const speed = (v: number) => `${bytes(v)}/s`;
-  const share = (x: number) => (x < 0.001 ? t('split.shareLess') : (x * 100).toLocaleString(undefined, { maximumFractionDigits: 1 }));
+  const share = (x: number) => (x < 0.001 ? t('split.shareLess') : written(x * 100, 1));
   const p = $derived(verdict?.proposal);
   const needs = $derived(verdict?.verdict === 'under' || verdict?.verdict === 'over');
   const words = (k: string) => (k === 'rate' || k === 'size' || k === 'group' || k === 'members' ? (`split.term.${k}` as Key) : (`split.term.rate` as Key));
@@ -80,7 +80,7 @@
               </li>
               <li>
                 <b>{t('split.step2')}</b> {t('split.step2.text')}
-                {#if rate !== undefined}<span data-testid="split-follow-rate">{rate > 0 ? t('split.step2.rate', { n: num(Math.round(rate * 10) / 10) }) : t('split.step2.silent')}</span>{/if}
+                {#if rate !== undefined}<span data-testid="split-follow-rate">{rate > 0 ? t('split.step2.rate', { n: fullRate(rate) }) : t('split.step2.silent')}</span>{/if}
               </li>
               <li>
                 <b>{t('split.step3')}</b>
@@ -118,6 +118,7 @@
 <style>
   .verdict {
     margin-bottom: var(--s3);
+    padding: var(--s2) var(--s3);
   }
   .verdict.under {
     border-left: 3px solid var(--warn);

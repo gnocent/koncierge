@@ -120,6 +120,34 @@ func TestDashDeviationSaysNoneForAnObjectWithoutUsualValue(t *testing.T) {
 	}
 }
 
+// The rate of a broker is a measure that no usual value is computed for: it still says what was measured, v,
+// without a band.
+func TestDashDeviationKeepsTheValueWhereNoUsualCanBeKnown(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 40)
+	r.c.usualZone = usualTestZone
+	for id, measure := range map[string]string{"d6": "broker_in", "d7": "broker_out"} {
+		b := deviationBlock([]string{"1"}, measure, "24h")
+		b["object"] = "broker"
+		rows := r.deviationAnswer(id, b).Deviation.Rows
+		if len(rows) != 1 {
+			t.Fatalf("%s: rows %+v", measure, rows)
+		}
+		n := 0
+		for i, c := range rows[0].Cells {
+			if c.S != "none" || c.Lo != nil || c.Hi != nil {
+				t.Errorf("%s: cell %d %+v", measure, i, c)
+			}
+			if c.V != nil {
+				n++
+			}
+		}
+		if n == 0 {
+			t.Errorf("%s: no value in any cell", measure)
+		}
+	}
+}
+
 func TestDashDeviationRefusesTheReadingOfAGroupAsASum(t *testing.T) {
 	r := newRig(t)
 	r.run(4)

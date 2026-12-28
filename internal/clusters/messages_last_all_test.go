@@ -144,6 +144,15 @@ func TestLastAllRefusesTooManyPartitions(t *testing.T) {
 	if status != 400 || !containsText(string(body), "too_many_partitions") {
 		t.Errorf("wide: %d %s", status, body)
 	}
+	// A subset too large says how many were asked, not how many the topic has.
+	if err := r.sim.TopicCreate(context.Background(), "wider", 1100, 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.run(2)
+	status, body = r.rawGet("/api/v1/clusters/demo/topics/wider/messages?last=50&partition=0-1000")
+	if status != 400 || !containsText(string(body), "1001 were asked") {
+		t.Errorf("subset of wider: %d %s", status, body)
+	}
 	// Up to the bound it reads.
 	if err := r.sim.TopicCreate(context.Background(), "narrow", 1000, 1, nil); err != nil {
 		t.Fatal(err)

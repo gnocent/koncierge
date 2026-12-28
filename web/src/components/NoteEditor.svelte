@@ -14,6 +14,7 @@
 
   let {
     note,
+    start,
     cluster,
     teams,
     draft = $bindable(),
@@ -22,6 +23,8 @@
   }: {
     /** The note to change; null for a new one. */
     note: Note | null;
+    /** What the form of a new note is filled with. */
+    start?: NoteBody;
     /** The cluster of the screen: the one a new note about a cluster starts with, when it may. */
     cluster: string;
     teams: string[];
@@ -36,12 +39,14 @@
   // The clusters a note may be about: those the person operates.
   const operable = $derived(clusters.list.filter((c) => c.role === 'operator'));
 
-  let title = $state(untrack(() => note?.title ?? ''));
-  let typed = $state(untrack(() => note?.keywords.join(', ') ?? ''));
-  untrack(() => (draft.body = note?.body ?? ''));
-  let about = $state<About>(untrack(() => (note?.team ? 'team' : note?.cluster ? 'cluster' : 'general')));
-  let team = $state(untrack(() => note?.team ?? teams[0] ?? ''));
-  let target = $state(untrack(() => note?.cluster ?? (clusters.operates(cluster) ? cluster : (operable[0]?.id ?? ''))));
+  // What the form opens with: the note to change, else the draft of the new one.
+  const from = untrack(() => note ?? start);
+  let title = $state(from?.title ?? '');
+  let typed = $state(from?.keywords.join(', ') ?? '');
+  untrack(() => (draft.body = from?.body ?? ''));
+  let about = $state<About>(from?.team ? 'team' : from?.cluster ? 'cluster' : 'general');
+  let team = $state(from?.team ?? untrack(() => teams[0] ?? ''));
+  let target = $state(untrack(() => from?.cluster ?? (clusters.operates(cluster) ? cluster : (operable[0]?.id ?? ''))));
   let busy = $state(false);
   let failure = $state<{ status: number; msg: string } | null>(null);
 

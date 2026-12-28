@@ -1,0 +1,23 @@
+[
+  { "ancre": "menus", "etat": "libre",
+    "fr": { "titre": "Les menus", "quoi": "Cinq domaines en haut, leurs écrans juste dessous.", "regarder": "Le souligné dit où vous êtes." },
+    "en": { "titre": "The menus", "quoi": "Five domains at the top, their screens just below.", "regarder": "The underline says where you are." } },
+  { "ancre": "dessin", "etat": "libre",
+    "fr": { "titre": "Le dessin", "quoi": "Un écran, un dessin.", "regarder": "Le rouge et l’orange d’abord.", "ensuite": "« Tableau » montre les mêmes données en lignes." },
+    "en": { "titre": "The drawing", "quoi": "One screen, one drawing.", "regarder": "Red and orange first.", "ensuite": "“Table” shows the same data in rows." } },
+  { "ancre": "ecrit", "premier": true, "clic": true, "etat": "libre",
+    "fr": { "titre": "Tout se clique", "quoi": "", "regarder": "", "ensuite": "Cliquez ce topic.", "ensuiteFamille": "Cliquez cette famille." },
+    "en": { "titre": "Everything can be clicked", "quoi": "", "regarder": "", "ensuite": "Click this topic.", "ensuiteFamille": "Click this family." } },
+  { "ancre": "colonne", "etat": "choisi",
+    "fr": { "titre": "La colonne de droite", "quoi": "Votre clic la remplit : ici, votre choix.", "regarder": "Le reste du dessin s’efface.", "ensuite": "En bas, ses autres vues." },
+    "en": { "titre": "The column on the right", "quoi": "Your click fills it: here, your choice.", "regarder": "The rest of the drawing fades.", "ensuite": "At the bottom, its other views." } },
+  { "ancre": "ecrit", "premier": true, "clic": true, "rang": 5, "etat": "choisi",
+    "fr": { "titre": "Le second clic", "quoi": "", "regarder": "", "ensuite": "Cliquez encore le même topic.", "ensuiteFamille": "Cliquez encore la même famille." },
+    "en": { "titre": "The second click", "quoi": "", "regarder": "", "ensuite": "Click the same topic again.", "ensuiteFamille": "Click the same family again." } },
+  { "ancre": "filtre", "rang": 5, "etat": "filtre",
+    "fr": { "titre": "Le second clic", "quoi": "L’écran ne garde que son chemin.", "regarder": "", "ensuite": "La croix du filtre remet tout." },
+    "en": { "titre": "The second click", "quoi": "The screen keeps only its path.", "regarder": "", "ensuite": "The cross of the filter brings all back." } },
+  { "ancre": "date", "rang": 6, "etat": "filtre",
+    "fr": { "titre": "La date", "quoi": "L’écran montre maintenant.", "regarder": "", "ensuite": "Cliquez cette barre pour revenir à une heure passée : tout l’écran la suit." },
+    "en": { "titre": "The date", "quoi": "The screen shows now.", "regarder": "", "ensuite": "Click this bar to go back to a past hour: the whole screen follows." } }
+]

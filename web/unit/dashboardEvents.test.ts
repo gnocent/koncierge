@@ -156,11 +156,14 @@ test('tip of a pile: capped, then « and N others »; the click asks for the ear
   assert.equal(markDate(items.slice().reverse()), FROM + HOUR);
 });
 
-test('mini: no line of graduations, lanes still fill the body', () => {
-  const l = layoutEvents(events({ notes: [item({})] }), { width: 400, height: 130, cols: 6, rows: 2 });
-  assert.equal(l.mode, 'mini');
-  assert.equal(l.axisY, 130);
-  assert.ok(l.lanes.every((x) => x.h > 0 && x.y + x.h <= 130));
+test('mini: the hours stay from 100 px of height, and leave under it; the lanes fill the body', () => {
+  for (const [height, timed, axisY] of [[130, true, 124], [90, false, 90]] as const) {
+    const l = layoutEvents(events({ notes: [item({})] }), { width: 400, height, cols: 6, rows: 2 });
+    assert.equal(l.mode, 'mini');
+    assert.equal(l.timed, timed);
+    assert.equal(l.axisY, axisY);
+    assert.ok(l.lanes.every((x) => x.h > 0 && x.y + x.h <= height - (timed ? 20 : 0)));
+  }
 });
 
 test('a short segment keeps its minimal width, against the right edge too', () => {

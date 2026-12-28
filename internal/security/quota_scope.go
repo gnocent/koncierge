@@ -9,17 +9,26 @@ const LevelIP = "ip"
 // exceptMax bounds the entries that a scope names; the others are counted.
 const exceptMax = 5
 
+// QuotaMask is the entry that Kafka reads in place of a limit, for all the connections that the limit covers.
+type QuotaMask struct {
+	Level  string        `json:"level"`
+	Entity []QuotaEntity `json:"entity"`
+}
+
 // QuotaScope says whom a quota applies to, given the other quotas of the cluster. Level is the entry of the precedence it
 // is; Default says that the entry is a default; Except are the entries placed before it in the precedence that cover a
 // part of the connections it covers and set at least one of its limits (so, for those connections, Kafka reads them
 // first, limit by limit), at most five, the others counted by ExceptMore; Nobody says that entries placed before it
-// cover all its connections for all its limits: it is never read.
+// cover all its connections for all its limits: it is never read. Masked names, by limit, the first of those that cover
+// all its connections for that limit.
 type QuotaScope struct {
 	Level      string          `json:"level"`
 	Default    bool            `json:"default"`
 	Except     [][]QuotaEntity `json:"except"`
 	ExceptMore int             `json:"except_more"`
 	Nobody     bool            `json:"nobody"`
+	// Masked is served limit by limit, not with the scope.
+	Masked map[string]QuotaMask `json:"-"`
 }
 
 // coverage is the connections that an entry would cover if no other were there: a user and a client-id, each one a name
@@ -83,8 +92,8 @@ func QuotaScopes(quotas []Quota) []QuotaScope {
 			continue
 		}
 		sc.Level, sc.Default = quotaLevels[cv.level].name, quotaLevels[cv.level].defaultOnly
-		// settled are the limits that an entry placed before covers wholly.
-		settled := map[string]bool{}
+		// settled are the limits that an entry placed before covers wholly, each with the first that does.
+		settled := map[string]QuotaMask{}
 		var before []int
 		for j, other := range quotas {
 			oc := covers[j]
@@ -94,11 +103,17 @@ func QuotaScopes(quotas []Quota) []QuotaScope {
 			before = append(before, j)
 			if oc.contains(cv) {
 				for key := range q.Values {
-					if _, ok := other.Values[key]; ok {
-						settled[key] = true
+					if _, ok := other.Values[key]; !ok {
+						continue
+					}
+					if m, ok := settled[key]; !ok || oc.level < rankOfLevel(m.Level) {
+						settled[key] = QuotaMask{Level: quotaLevels[oc.level].name, Entity: other.Entity}
 					}
 				}
 			}
+		}
+		if len(settled) > 0 {
+			sc.Masked = settled
 		}
 		if len(q.Values) > 0 && len(settled) == len(q.Values) {
 			sc.Nobody = true
@@ -115,6 +130,11 @@ func QuotaScopes(quotas []Quota) []QuotaScope {
 		out[i] = sc
 	}
 	return out
+}
+
+// rankOfLevel is the place of a level in the precedence.
+func rankOfLevel(name string) int {
+	return slices.IndexFunc(quotaLevels, func(lv quotaLevel) bool { return lv.name == name })
 }
 
 // setsOne says whether other sets at least one of the limits of q.

@@ -49,7 +49,7 @@
     <article class="restart" data-testid="operation-seen-restart" data-broker={r.broker} data-state={r.state}>
       <header>
         <h2>{t('operation.seen.title', { brokers: String(r.broker) })}</h2>
-        <span class="pill {r.state}" data-testid="operation-seen-state">{t(`operation.seen.state.${r.state}` as Key)}</span>
+        <span class="pill {r.state}" data-testid="operation-seen-state">{t(r.state === 'catching_up' && r.synced ? 'opb.back.judging' : (`operation.seen.state.${r.state}` as Key))}</span>
         {#if r.deduced}<span class="pill deduced" data-testid="operation-seen-deduced">{t('operation.unitState.deduced')}</span>{/if}
         <span class="muted small" data-testid="operation-seen-times">{times(r)}</span>
       </header>

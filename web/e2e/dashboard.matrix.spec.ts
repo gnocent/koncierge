@@ -125,6 +125,6 @@ test('a matrix in the lag in time: the bubbles and their tone are those of the r
   await expect(tip).toBeVisible();
   await expect(tip).toContainText(m.groups[first.g].name);
   await expect(tip).toContainText(m.topics[first.t]);
-  await expect(tip).toContainText(/\d+ (s|min|h)/);
+  await expect(tip).toContainText(/\d+ (s|min|h|j)/);
   await empty(page, tidy);
 });

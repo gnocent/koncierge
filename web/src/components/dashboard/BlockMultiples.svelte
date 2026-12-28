@@ -2,6 +2,7 @@
   // The body of a block of the form `multiples`: one small curve per object, in a flat grid or in one frame per rack, drawn in an svg at the
   // measured size of the body. The grid comes from `layout`, the scales from `scaleOf`. A tile is a link to the page of its object.
   import type { DashboardBlock, DashboardBlockData, DashboardObject } from '../../lib/api';
+  import { atLeast } from '../../lib/dashboardPartial';
   import { value as figure } from '../../lib/chart';
   import { chartUnit } from '../../lib/dashboardChart';
   import { commonPrefix, shortName } from '../../lib/dashboardNames';
@@ -10,8 +11,11 @@
   import { measureWord, nearest } from '../../lib/dashboardRead';
   import { timeOfDay } from '../../lib/format';
   import { hideTip, showTip } from '../../lib/tip';
+  import { reading, span, type Options, type Reading } from '../../lib/readout';
+  import { onHide } from './onHide';
   import { fitMiddle } from '../../lib/fitText';
   import { t } from '../../lib/i18n';
+  import { rackPaint } from '../../lib/groupDraw';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
 
@@ -21,12 +25,12 @@
   let h = $state(0);
   let box = $state<HTMLElement>();
   let family = $state('');
-  let mono = $state('');
+  let face = $state('');
   $effect(() => {
     if (!box) return;
     const cs = getComputedStyle(box);
     family = cs.fontFamily;
-    mono = cs.getPropertyValue('--mono').trim() || 'monospace';
+    face = cs.getPropertyValue('--font').trim() || 'sans-serif';
   });
 
   const objects = $derived(data.objects);
@@ -44,7 +48,8 @@
     });
     return out;
   });
-  const lay = $derived(layout(w, h, groups.map((g) => g.n), block.w, data.more));
+  // One pixel aside: the measured width is rounded, and the edge of the last frame fell outside.
+  const lay = $derived(layout(w - 1, h, groups.map((g) => g.n), block.w, data.more));
   const prefix = $derived(block.object === 'broker' ? '' : commonPrefix(objects.map((o) => objectLabel(o.name)), block.title ?? ''));
   const win = $derived(t(`dashboard.window.${block.window === 'now' ? '1h' : block.window}` as never));
   const legend = $derived(
@@ -98,23 +103,33 @@
         ? `${who(o)} · ${t('dashboard.multiples.noMeasure')}`
         : pt
           ? `${who(o)} · ${t('dashboard.read.value', { word, value: figure(pt.v, unit) })} · ${timeOfDay(pt.t * 1000)}`
-          : `${who(o)} · ${t('dashboard.read.value', { word, value: figure(o.value, unit) })}`;
+          : `${who(o)} · ${t('dashboard.read.value', { word, value: atLeast(o, figure(o.value, unit)) })}${o.value_partial ? ` · ${t('dashboard.partial.measured', { n: o.value_partial.measured, of: o.value_partial.of })}` : ''}`;
   // The point read under the pointer: the tile and the index of the point, one at a time.
   let read = $state<{ i: number; k: number } | undefined>();
-  function move(e: PointerEvent, tl: Tile) {
-    const el = e.currentTarget as SVGElement;
-    const r = room(tl);
-    const pts = tl.o.points ?? [];
-    const left = el.ownerSVGElement?.getBoundingClientRect().left ?? 0;
-    const pt = pts.length > 1 && !tl.o.gone ? nearest(pts, (e.clientX - left - r.x) / r.w) : undefined;
+  // A tile with a curve says the point under the pointer in the white bubble; the others keep the sentence of the tile.
+  const curved = (o: DashboardObject) => !o.gone && (o.points?.length ?? 0) > 1;
+  function move(e: Event, tl: Tile) {
+    if (curved(tl.o)) hideTip(e.currentTarget as Element);
+    else showTip(e.currentTarget as Element, exact(tl.o));
+  }
+  function readAt(ratio: number, tl: Tile): Reading | null {
+    const pt = nearest(tl.o.points ?? [], ratio);
     read = pt ? { i: tl.i, k: pt.i } : undefined;
-    showTip(el, exact(tl.o, pt));
+    const part = tl.o.value_partial;
+    // What the figure of the tile covers (its « ≥ ») stays readable under the point.
+    const more = part && t('dashboard.partial.measured', { n: part.measured, of: part.of });
+    return pt ? { when: span(pt.t * 1000, 0), lines: [{ colour: 'var(--series-1)', name: `${who(tl.o)} · ${word}`, value: figure(pt.v, unit) }], more } : null;
   }
-  function leave(e: Event, tl: Tile) {
-    if (read?.i === tl.i) read = undefined;
-    hideTip(e.currentTarget as Element);
-  }
-  const valueText = (o: DashboardObject) => (o.gone ? t('dashboard.multiples.gone') : o.value === undefined ? '' : figure(o.value, unit));
+  const readingOf = (tl: Tile): Options => {
+    const r = room(tl);
+    const n = curved(tl.o) ? Math.round(r.w) : 0;
+    return { n, x0: r.x, x1: r.x + r.w, read: (i) => readAt((i + 0.5) / n, tl) };
+  };
+  const unread = (tl: Tile) => () => void (read?.i === tl.i && (read = undefined));
+  const leave = (e: Event) => hideTip(e.currentTarget as Element);
+  const valueText = (o: DashboardObject) => (o.gone ? t('dashboard.multiples.gone') : o.value === undefined ? '' : atLeast(o, figure(o.value, unit)));
+  // The colour of a rack is its rank among the racks, as in the physical view.
+  const rackNames = $derived([...new Set(data.objects.map((o) => o.group ?? '').filter(Boolean))].sort());
   // The width of a text in a font, by the canvas (the same measure as fitMiddle).
   let ctx: CanvasRenderingContext2D | null | undefined;
   function textW(text: string, font: string): number {
@@ -126,11 +141,11 @@
   const valueW = (s: string) => textW(s, `${FS}px ${family}`);
   const NAME_MIN_W = 28; // the value shows only when the name keeps this much, or its whole width when it is shorter
   const showValue = (tl: Tile, vt: string) =>
-    tl.value && !!vt && tl.w - 12 - valueW(vt) - 6 >= Math.min(NAME_MIN_W, textW(label(tl.o), `600 ${FS}px ${family}`));
+    tl.value && !!vt && tl.w - 12 - valueW(vt) - 6 >= Math.min(NAME_MIN_W, textW(label(tl.o), `600 13px ${family}`));
   // Without frames (a small block), a broker says its rack in small where its value would be, when it fits beside its id.
   function rackOf(tl: Tile): string {
     if (lay.mode !== 'flat' || block.object !== 'broker' || !tl.o.group) return '';
-    const room = tl.w - 12 - textW(label(tl.o), `600 ${FS}px ${family}`) - 6;
+    const room = tl.w - 12 - textW(label(tl.o), `600 13px ${family}`) - 6;
     return textW(tl.o.group, `${FS}px ${family}`) <= room ? tl.o.group : '';
   }
   const nameAvail = (tl: Tile, vt: string) => tl.w - 12 - (showValue(tl, vt) ? valueW(vt) + 6 : 0);
@@ -149,7 +164,7 @@
   <!-- One group as the root: the snippet is then built in the SVG namespace (a <title> first would make it HTML, and nothing would show). -->
   <g>
   <rect class="tile" x={tl.x} y={tl.y} width={tl.w} height={tl.h} rx="4" fill={`url(#mt-bg-${uid})`} />
-  {#if nameAvail(tl, vt) > 0}<text class="name" x={tl.x + 6} y={tl.y + 14} font-size={FS}>{fitMiddle(label(o), nameAvail(tl, vt), `600 ${FS}px ${family}`)}</text>{/if}
+  {#if nameAvail(tl, vt) > 0}<text class="name" x={tl.x + 6} y={tl.y + 14} font-size={FS}>{fitMiddle(label(o), nameAvail(tl, vt), `600 13px ${family}`)}</text>{/if}
   {#if showValue(tl, vt)}
     <text class="val" class:gone={o.gone} x={tl.x + tl.w - 6} y={tl.y + 14} font-size={FS} text-anchor="end">{vt}</text>
   {:else if rackOf(tl)}
@@ -176,9 +191,9 @@
   <!-- Inside a group, so that the link is built in the SVG namespace (alone at the root of a snippet, <a> is HTML). -->
   <g>
   {#if o.name}
-    <a href={objectPath(cluster, block.object, o.name)} data-testid="multiples-tile" data-object={o.name} data-gone={o.gone ? '' : undefined} aria-label={exact(o)} onpointerenter={(e) => move(e, tl)} onpointermove={(e) => move(e, tl)} onpointerleave={(e) => leave(e, tl)} onfocus={(e) => showTip(e.currentTarget, exact(o))} onblur={(e) => leave(e, tl)}>{@render tileBody(tl)}</a>
+    <a href={objectPath(cluster, block.object, o.name)} data-testid="multiples-tile" data-object={o.name} data-gone={o.gone ? '' : undefined} aria-label={exact(o)} onpointerenter={(e) => move(e, tl)} onpointerleave={leave} onfocus={(e) => showTip(e.currentTarget, exact(o))} onblur={leave} use:reading={readingOf(tl)} use:onHide={unread(tl)}>{@render tileBody(tl)}</a>
   {:else}
-    <g role="group" data-testid="multiples-tile" data-object={o.name} data-gone={o.gone ? '' : undefined} aria-label={exact(o)} onpointerenter={(e) => move(e, tl)} onpointermove={(e) => move(e, tl)} onpointerleave={(e) => leave(e, tl)}>{@render tileBody(tl)}</g>
+    <g role="group" data-testid="multiples-tile" data-object={o.name} data-gone={o.gone ? '' : undefined} aria-label={exact(o)} onpointerenter={(e) => move(e, tl)} onpointerleave={leave} use:reading={readingOf(tl)} use:onHide={unread(tl)}>{@render tileBody(tl)}</g>
   {/if}
   </g>
 {/snippet}
@@ -195,12 +210,12 @@
         <linearGradient id={`mt-fr-${uid}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="f0" /><stop offset="1" class="f1" /></linearGradient>
         <pattern id={`mt-hatch-${uid}`} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" class="hl" /></pattern>
       </defs>
-      <text class="legend" data-testid="multiples-legend" x={w} y={11} font-size={FS} text-anchor="end">{fitMiddle(legend, w, `${FS}px ${family}`)}</text>
+      <text class="legend" data-testid="multiples-legend" x={w - 1} y={11} font-size={FS} text-anchor="end">{fitMiddle(legend, w, `${FS}px ${family}`)}</text>
       {#if lay.mode === 'frames'}
         {#each frames as fr}
           <g data-testid="multiples-frame" data-rack={fr.name}>
-            <rect class="frame" x={fr.x} y={fr.y} width={fr.w} height={fr.h} rx="6" fill={`url(#mt-fr-${uid})`} />
-            <text class="rack" x={fr.x + 8} y={fr.y + 16} font-size={FS} style:font-family={mono}>{fitMiddle(fr.name, fr.w - 16, `${FS}px ${mono}`)}</text>
+            <rect class="frame" x={fr.x} y={fr.y} width={fr.w} height={fr.h} rx="6" style="fill: color-mix(in srgb, {rackPaint(fr.name, rackNames)} 7%, var(--surface)); stroke: color-mix(in srgb, {rackPaint(fr.name, rackNames)} 35%, var(--surface))" />
+            <text class="rack" x={fr.x + 8} y={fr.y + 16} font-size={FS} style="fill: color-mix(in srgb, {rackPaint(fr.name, rackNames)} 75%, var(--text))">{fitMiddle(fr.name, fr.w - 16, `${FS}px ${face}`)}</text>
             {#each fr.tiles as tl (tl.i)}{@render tileView(tl)}{/each}
             {#if fr.more}{@render moreView(fr.more)}{/if}
           </g>
@@ -328,5 +343,9 @@
   .more,
   .nomeasure {
     fill: var(--muted);
+  }
+  .name,
+  .val {
+    font-size: var(--t2);
   }
 </style>

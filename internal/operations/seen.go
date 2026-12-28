@@ -151,6 +151,9 @@ func away(in diag.Input) map[int32]bool {
 	return out
 }
 
+// Away lists the brokers that a capture does not have in its metadata.
+func Away(in diag.Input) map[int32]bool { return away(in) }
+
 // beforeFor gives the state before of a departure at `at`: the latest snapshot taken 60 s before at least.
 func (w *Watch) beforeFor(at int64) Snapshot {
 	for i := len(w.snaps) - 1; i >= 0; i-- {
@@ -176,6 +179,15 @@ func (w *Watch) open(r store.SeenRestart) {
 	}
 }
 
+// Adopt follows a broker that is away already; false when a row follows it.
+func (w *Watch) Adopt(r store.SeenRestart) bool {
+	if w.followed(r.Broker) {
+		return false
+	}
+	w.open(r)
+	return true
+}
+
 // Step moves the restarts along one capture and gives the rows that changed (to write).
 func (w *Watch) Step(x SeenInput) []store.SeenRestart {
 	if w.befores == nil {
@@ -183,6 +195,16 @@ func (w *Watch) Step(x SeenInput) []store.SeenRestart {
 	}
 	old := slices.Clone(w.rows)
 	cur, now := away(x.In), x.Snap.At
+	// The map knows an absent broker by its replicas only: one emptied of them leaves it. A broker is back when the metadata lists it.
+	listed := map[int32]bool{}
+	for _, b := range x.In.Topology.Brokers {
+		listed[b.ID] = true
+	}
+	for _, r := range w.rows {
+		if r.Back == 0 && !listed[r.Broker] {
+			cur[r.Broker] = true
+		}
+	}
 	skip := func(b int32) bool { return x.Skip != nil && x.Skip(b) }
 	valid := w.prevAt > 0 && now-w.prevAt <= 3*max(x.Interval, 1)
 	prev := Snapshot{}
@@ -362,11 +384,15 @@ func (w *Watch) judge(cur Snapshot) {
 		}
 		before := w.befores[g[0].Down]
 		for _, m := range g {
-			if !ready || m.State != SeenCatching || before.At == 0 {
+			if m.State != SeenCatching || !ready && before.At != 0 {
 				continue
 			}
 			i := slices.IndexFunc(w.rows, func(r store.SeenRestart) bool { return r.Broker == m.Broker && r.Down == m.Down })
 			r := &w.rows[i]
+			if before.At == 0 { // nothing to compare with, ever
+				r.State = SeenNoBefore
+				continue
+			}
 			c := SeenCheck(before, cur, r.Broker, r.Back, synced)
 			var was Checks
 			if json.Unmarshal(r.Checks, &was) != nil || was.Verdict != c.Verdict || !slices.Equal(was.Points, c.Points) {

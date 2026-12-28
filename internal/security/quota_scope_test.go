@@ -131,3 +131,30 @@ func TestQuotaScopeCountsWhatBeyondFiveExceptions(t *testing.T) {
 		t.Errorf("%d exceptions, %d more", len(got.Except), got.ExceptMore)
 	}
 }
+
+// A limit is masked by the first entry before it that covers all its connections; the other limits of the entry are not.
+func TestQuotaMaskedByLimit(t *testing.T) {
+	userDefault := []QuotaEntity{u("")}
+	got := QuotaScopes([]Quota{
+		quotaOf([]QuotaEntity{c("app")}, rate(prod, cons)),
+		quotaOf(userDefault, rate(prod)),
+		quotaOf([]QuotaEntity{u("alice")}, rate(cons)), // a part of the connections of the client only
+	})
+	want := map[string]QuotaMask{prod: {Level: LevelUserDefault, Entity: userDefault}}
+	if !reflect.DeepEqual(got[0].Masked, want) || got[0].Nobody {
+		t.Errorf("client: %+v", got[0])
+	}
+	if len(got[1].Masked)+len(got[2].Masked) != 0 {
+		t.Errorf("read: %+v %+v", got[1].Masked, got[2].Masked)
+	}
+	// The first of the precedence is named, whatever the order of the list.
+	pairDefault := []QuotaEntity{u(""), c("app")}
+	got = QuotaScopes([]Quota{
+		quotaOf([]QuotaEntity{c("app")}, rate(prod)),
+		quotaOf(userDefault, rate(prod)),
+		quotaOf(pairDefault, rate(prod)),
+	})
+	if m := got[0].Masked[prod]; m.Level != LevelUserDefaultClient || !reflect.DeepEqual(m.Entity, pairDefault) || !got[0].Nobody {
+		t.Errorf("two entries before: %+v", got[0])
+	}
+}

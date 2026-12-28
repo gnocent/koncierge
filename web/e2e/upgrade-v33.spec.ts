@@ -38,44 +38,54 @@ test.describe('versions des brokers', () => {
     expect(v.groups.filter((g) => g.mixed).map((g) => g.host)).toContain('kafka-c2');
   });
 
-  test('the map colours the brokers by version, and the host that holds both is the one going', async ({ page }) => {
+  test('the drawing gives each broker its versions, and the machine that holds both shows one of each', async ({ page }) => {
     await login(page);
     await replayed(page);
     await page.goto('/c/upgrade/versions');
-    const map = page.getByTestId('versions-map');
-    await expect(map.getByTestId('versions-host')).toHaveCount(6);
-    await expect(map.getByTestId('versions-broker')).toHaveCount(12);
-    await expect(map.getByTestId('versions-headline')).toContainText('3.9');
-    await expect(map.getByTestId('versions-headline')).toContainText('4.0');
-    await expect(map.locator('[data-testid=versions-broker][data-broker="12"]')).toContainText('3.9');
-    await expect(map.locator('[data-testid=versions-broker][data-broker="11"]')).toContainText('4.0');
-    await expect(map.locator('[data-testid=versions-host][data-host="kafka-c2"]')).toHaveAttribute('data-state', 'going');
-    await expect(map.locator('[data-testid=versions-host][data-host="kafka-a1"]')).toHaveAttribute('data-state', 'done');
-    await expect(map.getByTestId('versions-legend')).toContainText('4.0');
-    // The machines are told by rack (figure 1a): one title per rack that the cluster gives.
-    const racks = new Set((await read(page)).groups.map((g) => (g as { rack?: string }).rack).filter(Boolean));
-    await expect(map.getByTestId('versions-rack')).toHaveCount(racks.size);
+    const draw = page.getByTestId('versions-block').locator('svg.draw');
+    const v = (await read(page)) as Versions & { groups: { host: string; rack?: string }[] };
+    await expect(draw.locator('[data-testid^="versions-broker-"]')).toHaveCount(12);
+    expect(v.groups).toHaveLength(6);
+    for (const g of v.groups) await expect(draw.locator('text.b').filter({ hasText: new RegExp(`^${g.host}$`) })).toHaveCount(1);
+    await expect(page.getByTestId('versions-indicators-verdict')).toContainText('4.0');
+    await expect(page.getByTestId('versions-figure-left')).toContainText('1 broker');
+    await expect(page.getByTestId('versions-figure-left')).toContainText('encore en 3.9');
+    const lane = (id: number) => page.getByTestId(`versions-broker-${id}`).locator('title');
+    await expect(lane(12).filter({ hasText: 'broker 12 : 4.0' })).toHaveCount(0);
+    await expect(lane(12).filter({ hasText: 'broker 12 : 3.9' })).toHaveCount(1);
+    await expect(lane(11).filter({ hasText: 'broker 11 : 4.0' })).toHaveCount(1);
+    // kafka-c2 holds the forgotten broker and one that climbed.
+    const c2 = v.groups.find((g) => g.host === 'kafka-c2')!;
+    expect(c2.brokers).toContain(12);
+    for (const id of c2.brokers.filter((b) => b !== 12)) await expect(lane(id).filter({ hasText: `broker ${id} : 4.0` })).toHaveCount(1);
+    // The legend: the version left and the target.
+    for (const line of ['3.9', '4.0']) await expect(draw.locator('g > text').filter({ hasText: new RegExp(`^${line.replace('.', '\\.')}$`) })).toHaveCount(1);
+    // The machines are told by rack: each rack the cluster gives is written on its machines.
+    const racks = [...new Set(v.groups.map((g) => g.rack).filter((r): r is string => !!r))];
+    expect(racks.length).toBeGreaterThan(0);
+    for (const rack of racks) await expect(draw.locator('text.m').filter({ hasText: new RegExp(`^${rack}$`) }).first()).toBeVisible();
   });
 
-  test('the timeline has a row per broker, and the machine that holds both is named', async ({ page }) => {
+  test('the climb is drawn in time, a line per broker with its stop, and the former history address opens it', async ({ page }) => {
     await login(page);
     await replayed(page);
     await page.goto('/c/upgrade/versions?view=history');
-    const tl = page.getByTestId('versions-timeline');
-    await expect(tl.getByTestId('versions-row').first()).toBeVisible();
-    await expect(tl.getByTestId('versions-seg').first()).toBeVisible();
-    await expect(tl.getByTestId('versions-mixed-host').filter({ hasText: 'kafka-c2' })).toHaveCount(1);
-    // The legend of the history (figure 1b): the versions, as the map says them.
-    await expect(tl.getByTestId('versions-timeline-legend')).toContainText('4.0');
+    await expect(page).not.toHaveURL(/view=/);
+    for (let id = 1; id <= 12; id++) {
+      const titles = page.getByTestId(`versions-broker-${id}`).locator('title');
+      await expect(titles.filter({ hasText: `broker ${id} : 3.9` })).toHaveCount(1);
+      await expect(titles.filter({ hasText: `broker ${id} : 4.0` })).toHaveCount(id < 12 ? 1 : 0);
+      await expect(titles.filter({ hasText: /arrêté (de|du|le \d\d\/\d\d de) / })).toHaveCount(id < 12 ? 1 : 0);
+    }
+    await expect(page.getByTestId('versions-block').locator('svg.draw > text.b').filter({ hasText: 'maintenant' })).toBeVisible();
   });
 
   test('the strip of the upgrade is on the pages of the cluster while two versions run', async ({ page }) => {
     await login(page);
     await replayed(page);
     await page.goto('/c/upgrade/org?tab=topics');
-    const strip = page.getByTestId('versions-strip');
-    await expect(strip).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId('versions-strip-line')).toContainText('3.9');
+    // The sentence of the strip: its pill gives way to the state of a screen that has one.
+    await expect(page.getByTestId('versions-strip-line')).toContainText('3.9', { timeout: 30_000 });
     await expect(page.getByTestId('versions-strip-line')).toContainText('4.0');
   });
 
@@ -85,10 +95,10 @@ test.describe('versions des brokers', () => {
     let calls = 0;
     await page.route('**/clusters/upgrade/versions*', (route) => (++calls > 1 ? route.abort() : route.continue()));
     await page.goto('/c/upgrade/versions');
-    await expect(page.getByTestId('versions-read-at')).toContainText('Lu à');
+    await expect(page.getByTestId('state-pill')).toHaveAttribute('title', /Lu à \d{2}:\d{2}/);
     // The second reading (the poll) fails: the first stays, dated.
     await expect(page.getByTestId('versions-refailed')).toContainText('La relecture a échoué', { timeout: 60_000 });
-    await expect(page.getByTestId('versions-map')).toBeVisible();
+    await expect(page.locator('[data-testid^="versions-broker-"]')).toHaveCount(12);
   });
 
   test('a cluster that does not answer says so, with the last reading, and does not stay on Loading', async ({ page }) => {

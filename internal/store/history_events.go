@@ -146,6 +146,16 @@ type Event struct {
 	// Week is the file that holds the event, as SearchEvents reads it: the key of its week, or ArchiveWeek. An id is only
 	// unique in its file, so the pair names an event. Not served.
 	Week string `json:"-"`
+	// ArchivedWeek is the key of the week an event of the archive comes from: ids repeat from a week to the next. Not served.
+	ArchivedWeek string `json:"-"`
+}
+
+// Ref names the event among all the weeks, those of the archive included.
+func (e Event) Ref() EventRef {
+	if e.ArchivedWeek != "" {
+		return EventRef{Week: e.ArchivedWeek, ID: e.ID}
+	}
+	return EventRef{Week: e.Week, ID: e.ID}
 }
 
 // ArchiveWeek is the Week of the events that the archive holds.

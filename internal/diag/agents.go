@@ -48,6 +48,17 @@ type HostFS struct {
 	Mount   string
 	Used    float64
 	Brokers []int32
+	// Limit is the share above which the file system is a problem, 0 for the default: a file system that holds a log directory
+	// takes the objective of filling of its cluster, as the broker's disk does.
+	Limit float64
+}
+
+// warn is the share above which the file system is a problem.
+func (f HostFS) warn() float64 {
+	if f.Limit > 0 {
+		return f.Limit
+	}
+	return hostDiskWarn
 }
 
 // AgentInput is what the problems of the agents are made of: the readings of the last
@@ -172,11 +183,17 @@ func threadsIssue(idle map[int32]float64) (Issue, bool) {
 		Counts: Counts{Brokers: total}, Items: items[:min(total, maxItems)], Total: total}, true
 }
 
+// HostDiskWarn is the share above which a file system of a host is a problem.
+const HostDiskWarn = hostDiskWarn
+
+// IdleWarn is the idle share of the request handler threads under which a broker is a problem.
+const IdleWarn = idleWarn
+
 func hostDiskIssue(fs []HostFS) (Issue, bool) {
 	var full []HostFS
 	severity := Warn
 	for _, f := range fs {
-		if f.Used <= hostDiskWarn {
+		if f.Used <= f.warn() {
 			continue
 		}
 		if f.Used > hostDiskSevere {
@@ -200,7 +217,7 @@ func hostDiskIssue(fs []HostFS) (Issue, bool) {
 		}
 		iss.Levels = append(iss.Levels, hostLevels(f.Host, f.Brokers, state)...)
 		if i < maxItems {
-			iss.Items = append(iss.Items, Item{Name: f.Host + " " + f.Mount, Value: int64(f.Used*100 + 0.5)})
+			iss.Items = append(iss.Items, Item{Name: f.Host + " " + f.Mount, Value: int64(Percent(f.Used, f.warn(), hostDiskSevere))})
 		}
 		ids = append(ids, f.Brokers...)
 		hosts[f.Host] = true

@@ -2,7 +2,7 @@
 // changes above it, the lines of the journal, the sentence that sums it up. Pure: it reads the answer of the history route and
 // nothing else. A date is Unix ms.
 import type { ConnectHistory, ConnectHistoryItem, ConnectRecurrence, ConnectSegment } from './api';
-import { dateTime, duration, shortDate } from './format';
+import { dateTime, duration, shortDate, timeOfDay } from './format';
 import { t, tk, type Key } from './i18n';
 import type { Band } from './period';
 
@@ -15,6 +15,8 @@ export interface FriseSeg {
   cls: SegClass;
   /** The state it says, for the bubble; empty for a stretch that is not known. */
   state?: string;
+  /** The connector's lane only: its own state, when `state` says that of a failed task. */
+  own?: string;
   worker?: string;
   reason?: string;
 }
@@ -53,7 +55,7 @@ export function lanesOf(h: Pick<ConnectHistory, 'segments'>, from: number, to: n
       case 'state':
         // The connector is failed when it or one of its tasks is: the line says how it stands, the lines of its tasks say which.
         const failed = s.state === 'FAILED' || !!s.tasks?.some((x) => x.state === 'FAILED');
-        connector.segs.push({ from: a, to: b, cls: failed ? 'FAILED' : s.state || 'unknown', state: failed ? 'FAILED' : s.state, worker: s.worker });
+        connector.segs.push({ from: a, to: b, cls: failed ? 'FAILED' : s.state || 'unknown', state: failed ? 'FAILED' : s.state, own: s.state, worker: s.worker });
         connector.worker = s.worker || connector.worker;
         for (const [id, lane] of tasks) {
           const x = s.tasks?.find((y) => y.id === id);
@@ -446,4 +448,10 @@ export function recurrenceSentence(r: ConnectRecurrence): string {
 export function journalAt(ms: number, now: number): number | null {
   const to = ms + 12 * HOUR;
   return to >= now ? null : to;
+}
+
+/** The bubble of the hour of an event that Koncierge did not see happen: the two readings that frame it. A gesture of Koncierge has its exact hour, and a gap is not an event. */
+export function seenBetween(l: Pick<JournalLine, 'between' | 'by' | 'type'>): string | undefined {
+  if (!l.between || l.by === 'koncierge' || l.type === 'connect.gap') return undefined;
+  return t('connect.j.between', { from: timeOfDay(l.between[0], true), to: timeOfDay(l.between[1], true) });
 }

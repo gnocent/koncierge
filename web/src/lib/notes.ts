@@ -105,3 +105,25 @@ export function markdown(md: string): string {
   flush();
   return out.join('');
 }
+
+/**
+ * The names a note speaks of, in the HTML that markdown() built: those of `links` become links, those of `dead` are struck.
+ * Whole words only, as the server reads them; neither a tag nor the text of a link is touched.
+ */
+export function markNames(html: string, links: ReadonlyMap<string, string>, dead: ReadonlySet<string>): string {
+  if (!links.size && !dead.size) return html;
+  let inLink = false;
+  return html.replace(/<[^>]*>|&#?\w+;|[^<&\s/\\,;:!?()[\]{}'"«»’|=+*`]+/g, (token) => {
+    if (token[0] === '<') {
+      if (/^<\/?a\b/.test(token)) inLink = token[1] !== '/';
+      return token;
+    }
+    if (inLink || token[0] === '&') return token;
+    const known = (w: string) => links.has(w) || dead.has(w);
+    const name = known(token) ? token : token.replace(/[._-]+$/, '');
+    const rest = token.slice(name.length);
+    if (dead.has(name)) return `<s class="name">${name}</s>${rest}`;
+    const href = links.get(name);
+    return href === undefined ? token : `<a class="name" href="${escape(href)}">${name}</a>${rest}`;
+  });
+}

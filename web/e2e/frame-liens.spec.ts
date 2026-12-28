@@ -3,7 +3,7 @@ import { screenPaths } from './frame-helpers';
 import { login } from './helpers';
 
 // The links of the frame keep what the person chose: the date (`at`) and the window (`win`) on every link of line 1 and of line 2, folded or not;
-// the display and the measure of a list (`as`, `by`) on the links to a list and on those of the domains, not on the others.
+// the display and the measure of a list (`as`, `by`) on the links to a list, not on the others nor on those of the domains (they do not mean the same from a domain to another).
 const LINKS = '[data-testid="menu-band"] a[href], [data-testid^="dom-"][href]';
 
 async function hrefs(page: import('@playwright/test').Page): Promise<string[]> {
@@ -34,9 +34,9 @@ test.describe('the links of the frame keep the date and the window', () => {
 test.describe('the links of the frame keep the display and the measure of a list', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  // The lists are opened with `as` and `by`: the domains and the links to a list (`/org`) keep them, the other links of line 2 do not.
+  // The lists are opened with `as` and `by`: the links to a list (`/org`) keep them, the domains and the other links of line 2 do not.
   for (const list of ['/c/atelier/org?tab=topics', '/c/atelier/org?tab=groups']) {
-    test(`${list} with as and by: the domains and the links to a list keep them, the others do not`, async ({ page }) => {
+    test(`${list} with as and by: the links to a list keep them, the domains and the others do not`, async ({ page }) => {
       await login(page);
       await page.goto(`${list}&as=table&by=size`);
       await expect(page.getByTestId('screen')).toHaveCount(1);
@@ -44,8 +44,8 @@ test.describe('the links of the frame keep the display and the measure of a list
       expect(doms.length).toBe(5);
       for (const h of doms) {
         const q = new URL(h, 'http://x').searchParams;
-        expect(q.get('as'), h).toBe('table');
-        expect(q.get('by'), h).toBe('size');
+        expect(q.has('as'), h).toBe(false);
+        expect(q.has('by'), h).toBe(false);
       }
       const own = await page.locator('[data-testid="menu-band"] a[href]').evaluateAll((els) => els.map((e) => e.getAttribute('href') ?? ''));
       expect(own.length).toBeGreaterThan(0);

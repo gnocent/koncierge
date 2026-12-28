@@ -66,3 +66,50 @@ func TestTheApproverDoesNotReadTheValueThatTheSchemaRefusesNow(t *testing.T) {
 		t.Errorf("approve: %d %s", status, out)
 	}
 }
+
+// The fields of a refusal cite the values that the author wrote, like its detail.
+func TestTheApproverReadsNoValueInTheFields(t *testing.T) {
+	r := newApprovalRig(t)
+	fr := fake.New()
+	_, _ = fr.Add("events-value", fake.Avro, eventSchema)
+	c := r.mustCluster("b")
+	client, err := registry.New(config.SchemaRegistry{URLs: []string{fake.SimURL}}, fr.Transport())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Cfg.SchemaRegistry = &config.SchemaRegistry{}
+	c.schemas, c.decoder = client, decode.New(client, nil)
+
+	req := r.accepted(r.alice, "b", actionBody{Kind: actProduce, Topic: "orders", Value: eventJSON,
+		ValueSchema: &producedSchema{Subject: "events-value", Latest: true}}, "")
+	fr.Add("events-value", fake.Avro, strings.Replace(eventSchema, `["null",{"type":"int","logicalType":"date"}]`, `"int"`, 1))
+
+	field := func(who *person) noteField {
+		t.Helper()
+		d := r.detail(who, "b", req.ID)
+		if d.PreviewNow != nil {
+			for _, b := range d.PreviewNow.Blockers {
+				if b.Fields != nil && len(*b.Fields) == 1 {
+					return (*b.Fields)[0]
+				}
+			}
+		}
+		t.Fatalf("no field refused: %+v", d.PreviewNow)
+		return noteField{}
+	}
+	if f := field(r.alice); f.Path != "customer.birth" || !strings.Contains(f.Detail, "1984-02-29") {
+		t.Errorf("the author reads: %+v", f)
+	}
+	if f := field(r.carol); f.Path != "customer.birth" || f.Expected != "int" || strings.Contains(f.Detail, "1984-02-29") || !strings.Contains(f.Detail, "(value hidden)") {
+		t.Errorf("the approver reads: %+v", f)
+	}
+}
+
+func TestTheFieldsOfAnApproverHideTheNamesOfTheAuthor(t *testing.T) {
+	n := note{Code: "encode_failed", safe: "value: hidden"}
+	n.listFields([]decode.Refusal{{Path: "tags.s3cr3t", SafePath: "tags.(value hidden)", Detail: "d", Safe: "s"}}, 2)
+	got := hideValues([]note{n})[0]
+	if f := (*got.Fields)[0]; f.Path != "tags.(value hidden)" || f.Detail != "s" || got.FieldsMore != 2 {
+		t.Errorf("%+v %+v", got, f)
+	}
+}

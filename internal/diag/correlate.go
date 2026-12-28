@@ -163,7 +163,7 @@ func (rs *rootSet) touch(iss Issue, connectors map[string][]string) Touching {
 			ok = rs.meets(rs.px.machineBrokers(name))
 		case KindProducerSilent, "topic":
 			ok = rs.topic(o)
-		case KindGroupStuck, KindGrowingLag, KindStoppedWithLag, KindRebalancing, KindGroupEmptied, KindGroupNoPosition, KindRetentionRisk, "group":
+		case KindGroupStuck, KindGrowingLag, KindGroupLate, KindStoppedWithLag, KindRebalancing, KindGroupEmptied, KindGroupNoPosition, KindRetentionRisk, "group":
 			ok = rs.group(o)
 		case KindConnectorFailed:
 			ok = slices.ContainsFunc(connectors[o], rs.topic)

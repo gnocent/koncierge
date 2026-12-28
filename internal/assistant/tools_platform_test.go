@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"koncierge/internal/buildinfo"
 	"log/slog"
 	"strings"
 	"testing"
@@ -64,6 +65,9 @@ func TestKonciergeHealthTool(t *testing.T) {
 	}
 	if got["verdict"] != "ok" || got["clusters_read"].(float64) != 2 || !strings.Contains(got["note"].(string), "never whether a cluster is well") {
 		t.Errorf("healthy: %v", got)
+	}
+	if got["version"] != buildinfo.Version {
+		t.Errorf("version: %v, want %s", got["version"], buildinfo.Version)
 	}
 	// Long after the last reading nothing came: the main sources are lost, said with their age.
 	clk.Advance(20 * time.Minute)
@@ -244,5 +248,86 @@ func TestKonciergeRightsTool(t *testing.T) {
 	}
 	if _, err := run(reader, `{"cluster":"limited"}`); err == nil {
 		t.Error("a cluster without a role is an error")
+	}
+}
+
+// The account of Koncierge and its super user flag are for the session of a super administrator: no tool gives them, whoever asks.
+func TestKonciergeRightsToolNeverGivesTheAccount(t *testing.T) {
+	ctx := context.Background()
+	clk := clock.NewManual(t0)
+	cfg, err := config.Parse([]byte("clusters:\n  - id: limited\n    name: Limited\n    sim: refuse\n    principal: svc-marker\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := clusters.New(cfg.Clusters)
+	if err := reg.Open(ctx, t.TempDir(), clk, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reg.Close)
+	if got := reg.RightsTargets()[0].Account; got != "User:svc-marker" {
+		t.Fatalf("the account of the test: %q", got)
+	}
+	w := selfwatch.New(clk, func() []selfwatch.ClusterInput {
+		return []selfwatch.ClusterInput{{ID: "limited", Name: "Limited", Started: true}}
+	})
+	w.SetRights(reg.RightsTargets)
+	w.Sample()
+	srv := api.New(api.Options{Clock: clk})
+	selfwatch.Register(srv, w)
+	out, err := New(srv).Run(ctx, Env{User: auth.User{Name: "s", Role: auth.RoleOperator, Super: true}, Now: clk.Now(), Loc: time.UTC}, "koncierge_rights", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"svc-marker", `"account"`, `"super_user"`} {
+		if strings.Contains(string(out), k) {
+			t.Errorf("a tool gives %s: %s", k, out)
+		}
+	}
+}
+
+// koncierge_health says what is written, what is kept and when the volume would be full, as the screen does.
+func TestKonciergeHealthToolTellsTheVolume(t *testing.T) {
+	ctx := context.Background()
+	clk := clock.NewManual(t0)
+	st, err := store.Open(ctx, t.TempDir(), clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	srv := api.New(api.Options{Clock: clk, Store: st})
+	watch := selfwatch.New(clk, func() []selfwatch.ClusterInput { return nil })
+	selfwatch.Register(srv, watch)
+	cat := New(srv)
+	const day = int64(86_400_000)
+	stored := selfwatch.ClusterStorage{ID: "demo", FirstMs: t0.UnixMilli() - day}
+	watch.SetStorage(selfwatch.StorageSource{DataDir: t.TempDir(), Storage: func() []selfwatch.ClusterStorage { return []selfwatch.ClusterStorage{stored} }})
+	read := func(bytes, keepMs int64) map[string]any {
+		t.Helper()
+		stored.KeepMs, stored.Weeks = keepMs, []selfwatch.WeekSize{{FromMs: stored.FirstMs, Bytes: bytes}}
+		clk.Advance(time.Minute)
+		watch.Sample()
+		out, err := cat.Run(ctx, Env{User: operator, Now: clk.Now(), Loc: time.UTC}, "koncierge_health", json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m struct {
+			Resources map[string]any `json:"resources"`
+		}
+		if err := json.Unmarshal(out, &m); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return m.Resources
+	}
+	// Nothing bounds a history without retention, and this one writes more in a day than any disk holds.
+	got := read(1<<60, 0)
+	if got["projection"] != "days" || got["volume_full_at"] == nil || got["volume_level"] != "bad" || got["scope"] != "all" || got["settles_bytes"] == nil {
+		t.Errorf("full: %v", got)
+	}
+	got = read(1000, day)
+	if got["projection"] != "never" || got["volume_full_at"] != nil || got["own_bytes"].(float64) < 1000 {
+		t.Errorf("never: %v", got)
+	}
+	if list := mustJSON(got["clusters"]); !strings.Contains(list, `"cluster":"demo"`) || !strings.Contains(list, `"written_per_day_bytes":`) || !strings.Contains(list, `"kept_bytes":1000`) {
+		t.Errorf("clusters: %s", list)
 	}
 }

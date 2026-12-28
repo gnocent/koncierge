@@ -105,7 +105,9 @@ test('onto another cluster: the target cluster in blocks, the topics of that clu
   await domain(page, 'exploitation');
   // The line of the screens may be folded under « Écran ▾ » at this width (v34): the entry is then there once the menu is open.
   const approvals = page.getByTestId('tab-approvals');
-  if (!(await approvals.isVisible())) await page.getByTestId('menu-band').locator('button[aria-haspopup]').first().click();
+  const folded = page.getByTestId('menu-band').locator('button[aria-haspopup]').first();
+  await expect(approvals.or(folded).first()).toBeVisible(); // the band of the domain is drawn after the click
+  if (!(await approvals.isVisible())) await folded.click();
   await expect(approvals).toBeVisible();
 
   // An operator of both decides: the replay starts, and the messages arrive on the topic of the other cluster.
@@ -131,9 +133,8 @@ test('onto another cluster: the target cluster in blocks, the topics of that clu
 
   // They read in the Messages tab of the other cluster.
   await page.goto(`/c/${into}/t/${to}?tab=messages&partition=0&offset=0`);
-  await expect(page.getByTestId('time-strip')).toBeVisible();
   await page.getByTestId('messages-read').click();
-  await expect(page.getByTestId('message-0')).toContainText('keep');
+  await expect(page.locator('[data-testid^="message-row-"]').first()).toContainText('keep');
 });
 
 test('the request of a replay onto another cluster says which family of which cluster asks for it, and to whom it falls; the warning is in both previews', async ({ page }) => {
@@ -213,9 +214,11 @@ test('a replay that cannot resume says in words which cluster refuses and why', 
     route.fulfill({ status: 409, json: { code: 'replay_target_cluster', error: `the cluster ${into}, which the replay writes to, is closed to actions` } }),
   );
   await page.goto(`/c/${source}/replays?job=9`);
+  // A paused replay is the current one, not a line of the past list: its target and its cluster are drawn, then said in the column.
+  await expect(page.getByTestId('replay-draw-target')).toContainText('orders.copy');
+  await expect(page.getByTestId('replay-draw-target')).toContainText(into);
   await view(page, 'replays-view-table');
   await expect(page.getByTestId('replay-target')).toHaveText(`${into}/orders.copy`);
-  await expect(page.getByTestId('replays-list')).toContainText(`${into}/orders.copy`);
   await page.getByTestId('replay-resume').click();
   await expect(page.getByTestId('replay-failure')).toContainText('le cluster relais, sur lequel il écrit, est fermé aux actions');
 });

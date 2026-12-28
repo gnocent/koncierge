@@ -491,3 +491,183 @@ func TestACleanDepartureByTheFetchIsWrittenAtOnceAtItsExactDateAndCompletedLater
 		})
 	}
 }
+
+// behind takes the broker 2 out of every ISR; its leaderships go to the next replica.
+func behind(t *source.Topology) {
+	for i := range t.Topics {
+		for j := range t.Topics[i].Partitions {
+			p := &t.Topics[i].Partitions[j]
+			p.ISR = slices.DeleteFunc(p.ISR, func(id int32) bool { return id == 2 })
+			if p.Leader == 2 && len(p.ISR) > 0 {
+				p.Leader, p.LeaderEpoch = p.ISR[0], p.LeaderEpoch+1
+			}
+		}
+	}
+}
+
+// inSync gives the broker 2 its place back in every ISR, its leaderships still elsewhere.
+func inSync(t *source.Topology) {
+	for i := range t.Topics {
+		for j := range t.Topics[i].Partitions {
+			p := &t.Topics[i].Partitions[j]
+			if slices.Contains(p.Replicas, 2) && !slices.Contains(p.ISR, 2) {
+				p.ISR = append(p.ISR, 2)
+			}
+		}
+	}
+}
+
+// leads gives the broker 2 back the partitions it is the preferred leader of.
+func leads(t *source.Topology) {
+	for i := range t.Topics {
+		for j := range t.Topics[i].Partitions {
+			p := &t.Topics[i].Partitions[j]
+			if p.Replicas[0] == 2 {
+				p.Leader, p.LeaderEpoch = 2, p.LeaderEpoch+1
+			}
+		}
+	}
+}
+
+// restarting is a history where the broker 2 just came back, out of the ISR.
+func restarting(t *testing.T) (*henv, *source.Topology) {
+	e, first := runsEnv(t)
+	second := next(first, 30*time.Second)
+	behind(second)
+	_, evs := e.ingestWith(second, facts(reg(first.At+20_000, 9, "inc-B", "d1")))
+	if !slices.ContainsFunc(evs, func(ev Event) bool { return ev.Type == EvBrokerRestarted }) {
+		t.Fatalf("no restart: %v", evs)
+	}
+	return e, second
+}
+
+// restarts are the details of the restarts stored, oldest first.
+func (e *henv) restarts() (out []map[string]any) {
+	e.t.Helper()
+	all, _ := e.readAll(EventCursor{}, 1000)
+	for _, ev := range all {
+		if ev.Type == EvBrokerRestarted {
+			out = append(out, detailsOf(e.t, ev))
+		}
+	}
+	return out
+}
+
+func TestARestartSaysWhenItsCopiesAreBack(t *testing.T) {
+	e, second := restarting(t)
+	if d := e.restarts()[0]; d["synced_at"] != nil || d["led_at"] != nil {
+		t.Fatalf("not caught up yet: %v", d)
+	}
+	e.reopen() // the open restart is kept
+	third := next(second, 30*time.Second)
+	inSync(third)
+	e.ingestWith(third, nil)
+	if d := e.restarts()[0]; d["synced_at"] != float64(third.At) || d["led_at"] != nil {
+		t.Errorf("%v, want synced_at %d and no led_at", d, third.At)
+	}
+
+	// The log of the metadata dates the last return in an ISR.
+	e, second = restarting(t)
+	third = next(second, 30*time.Second)
+	inSync(third)
+	meta := newFakeMeta()
+	for _, tp := range third.Topics {
+		for _, p := range tp.Partitions {
+			meta.set(EvISRExpanded, source.PartitionKey(tp.Name, p.ID), second.At+7000)
+		}
+	}
+	ex := &Exact{Meta: meta}
+	e.ingestWith(third, ex)
+	if d := e.restarts()[0]; d["synced_at"] != float64(second.At+7000) {
+		t.Errorf("%v, want synced_at %d", d, second.At+7000)
+	}
+
+	// It left again before it was back: never measured, and the next restart has its own.
+	e, second = restarting(t)
+	third = next(second, 30*time.Second)
+	behind(third)
+	e.ingestWith(third, facts(fence(third.At-1000, 9)))
+	fourth := next(third, 30*time.Second)
+	inSync(fourth)
+	e.ingestWith(fourth, nil)
+	if d := e.restarts()[0]; d["synced_at"] != nil {
+		t.Errorf("left again: %v", d)
+	}
+
+	// The week changed while it was catching up: not measured.
+	e, second = restarting(t)
+	third = next(second, 8*24*time.Hour)
+	inSync(third)
+	e.ingestWith(third, nil)
+	if d := e.restarts()[0]; d["synced_at"] != nil {
+		t.Errorf("another week: %v", d)
+	}
+}
+
+func TestARestartSaysWhenItLeadsAgain(t *testing.T) {
+	e, second := restarting(t)
+	third := next(second, 30*time.Second)
+	inSync(third)
+	e.ingestWith(third, nil)
+	fourth := next(third, 90*time.Second)
+	leads(fourth)
+	e.ingestWith(fourth, nil)
+	if d := e.restarts()[0]; d["synced_at"] != float64(third.At) || d["led_at"] != float64(fourth.At) {
+		t.Errorf("%v, want synced_at %d, led_at %d", d, third.At, fourth.At)
+	}
+}
+
+// A copy that a reassignment is adding to the broker does not hold its catch up.
+func TestARestartDoesNotWaitForACopyBeingAdded(t *testing.T) {
+	e, second := restarting(t)
+	third := next(second, 30*time.Second)
+	inSync(third)
+	p := &third.Topics[0].Partitions[0]
+	p.Replicas, p.Adding = append(slices.DeleteFunc(p.Replicas, func(id int32) bool { return id == 2 }), 2), []int32{2}
+	p.ISR = slices.DeleteFunc(p.ISR, func(id int32) bool { return id == 2 })
+	if p.Leader == 2 {
+		p.Leader = p.ISR[0]
+	}
+	e.ingestWith(third, nil)
+	if d := e.restarts()[0]; d["synced_at"] != float64(third.At) {
+		t.Errorf("%v, want synced_at %d", d, third.At)
+	}
+}
+
+// Without a dated event, a gap of the collection leaves the catch up not measured; an out and back of the ISR dates it.
+func TestARestartIsNotDatedByTheCaptureThatFollowsAHole(t *testing.T) {
+	e, second := restarting(t)
+	e.h.SetGapOver(time.Minute)
+	third := next(second, 10*time.Minute)
+	inSync(third)
+	e.ingestWith(third, nil)
+	fourth := next(third, 30*time.Second)
+	leads(fourth)
+	e.ingestWith(fourth, nil)
+	if d := e.restarts()[0]; d["synced_at"] != nil || d["led_at"] != float64(fourth.At) {
+		t.Errorf("after a hole: %v, want no synced_at, led_at %d", d, fourth.At)
+	}
+
+	e, first := runsEnv(t)
+	second = next(first, 30*time.Second)
+	ex := facts(reg(first.At+20_000, 9, "inc-B", "d1"))
+	ex.ISRFlaps = []ISRFlap{{Topic: second.Topics[0].Name, Partition: 0, Broker: 2, OutMs: first.At + 21_000, BackMs: first.At + 25_000}}
+	e.ingestWith(second, ex)
+	if d := e.restarts()[0]; d["synced_at"] != float64(first.At+25_000) {
+		t.Errorf("out and back: %v, want synced_at %d", d, first.At+25_000)
+	}
+}
+
+// A second departure that only the listing sees ends the wait: the second return does not date the first restart.
+func TestARestartIsNoLongerFollowedOnceTheBrokerLeavesTheListing(t *testing.T) {
+	e, second := restarting(t)
+	third := next(second, 30*time.Second)
+	withoutBroker2(third)
+	e.ingestWith(third, nil)
+	fourth := next(second, 60*time.Second)
+	inSync(fourth)
+	e.ingestWith(fourth, nil)
+	if d := e.restarts()[0]; d["synced_at"] != nil || d["led_at"] != nil {
+		t.Errorf("left again unseen: %v", d)
+	}
+}

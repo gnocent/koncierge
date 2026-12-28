@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, issue, login, putLang } from './helpers';
-import { connectorUrl, connectorHref, expectConnectorUrl } from './conso-helpers';
+import { connectorUrl, connectorHref } from './conso-helpers';
 
 // Kafka Connect, the sequel (v32, lot E3b). `rebut` is the preset cycle, whose topic dlq.shop takes 1 message a second, replayed over 30
 // minutes, with the simulated Connect; the sinks are made by the test through the action, the entries are those of the simulator and the
@@ -14,13 +14,18 @@ const SINK = 'org.apache.kafka.connect.file.FileStreamSinkConnector';
 const make = (page: Page, name: string, queue: string | null) =>
   act(page, { kind: 'connector.create', connect: 'main', plugin: SINK, connector: name, settings: { topics: 'orders', file: '/tmp/e2e-out.txt', ...(queue ? { 'errors.deadletterqueue.topic.name': queue } : {}) } }, 'rebut');
 const open = (page: Page, name: string) => page.goto(connectorUrl('rebut', 'main', name));
+/** Opens the dead letter queue of a sink, in the column on the right. */
+const openQueue = async (page: Page, name: string) => {
+  await open(page, name);
+  await page.getByTestId('connector-dlq-open').click();
+};
 
 test.describe('rebut', () => {
   test('the queue of a sink is counted from the series of its topic, shared and named, and the rejections open Messages', async ({ page }) => {
     test.setTimeout(150_000);
     await make(page, 'e2e-dlq-a', 'dlq.shop');
     await make(page, 'e2e-dlq-b', 'dlq.shop');
-    await open(page, 'e2e-dlq-a');
+    await openQueue(page, 'e2e-dlq-a');
     const zone = page.getByTestId('connector-dlq');
     await expect(zone).toBeVisible();
     // The background reads Connect every 30 s: the first reading counts the entries, which come at 1 a second.
@@ -39,7 +44,7 @@ test.describe('rebut', () => {
   test('a queue whose topic is absent counts nothing: no "none", no series', async ({ page }) => {
     test.setTimeout(150_000);
     await make(page, 'e2e-dlq-missing2', 'dlq.never-made-2');
-    await open(page, 'e2e-dlq-missing2');
+    await openQueue(page, 'e2e-dlq-missing2');
     await expect(page.getByTestId('dlq-absent')).toContainText('n’existe pas dans ce cluster', { timeout: 90_000 });
     await expect(page.getByTestId('dlq-counts')).toHaveCount(0);
     await expect(page.getByTestId('dlq-hours')).toHaveCount(0);
@@ -50,14 +55,15 @@ test.describe('rebut', () => {
     test.setTimeout(150_000);
     await make(page, 'e2e-dlq-missing', 'dlq.never-made');
     await make(page, 'e2e-dlq-none', null);
-    await open(page, 'e2e-dlq-missing');
+    await openQueue(page, 'e2e-dlq-missing');
     await expect(page.getByTestId('dlq-absent')).toContainText('n’existe pas dans ce cluster', { timeout: 90_000 });
     await expect(page.getByTestId('dlq-topology-unknown')).toHaveCount(0);
     await open(page, 'e2e-dlq-none');
-    await expect(page.getByTestId('dlq-none')).toContainText('pas de file de rebut');
-    await expect(page.getByTestId('dlq-read')).toHaveCount(0);
+    await expect(page.getByTestId('connector-top-dlq')).toContainText(/file de rebut|Aucune file/i);
+    await expect(page.getByTestId('connector-dlq-open')).toHaveCount(0);
     await open(page, 'orders-source');
     await expect(page.getByTestId('connector-name')).toHaveAttribute('data-state', /\w/);
+    await expect(page.getByTestId('connector-dlq-open')).toHaveCount(0);
     await expect(page.getByTestId('connector-dlq')).toHaveCount(0);
   });
 });
@@ -440,8 +446,10 @@ test.describe('suite v32, parcours', () => {
     });
     await page.route('**/api/**/connect-health', (r) => r.fulfill({ json: connectHealth() }));
     await page.goto(`/c/rebut?focus=${encodeURIComponent(item.id)}`);
-    await expect(issue(page, 'connect_worker_unusable')).toHaveAttribute('aria-expanded', 'true');
-    await page.getByTestId('issue-connect-link').click();
+    await expect(issue(page, 'connect_worker_unusable')).toHaveAttribute('aria-pressed', 'true');
+    // The way to the workers is a gesture of « Que faire ? » of the problem.
+    await page.getByTestId('issue-ask').click();
+    await page.locator('[data-testid="remedy-entry"][data-code="connect_worker_unusable.workers"]').getByTestId('remedy-link').click();
     await expect(page).toHaveURL(/health=main/);
     await expect(page.getByTestId('connect-health')).toBeVisible();
     await expect(page.getByTestId('connect-worker-suspect')).toBeVisible();
@@ -483,108 +491,69 @@ test.describe('suite v32, parcours', () => {
   });
 });
 
-// The map of recurrences, on the history seeded by the simulator (`histoire`: fifteen days of the journal, so a short retention).
+// The recurrence of the failures, on the history seeded by the simulator (`histoire`: fifteen days of the journal, so a short retention).
 test.describe('récurrences', () => {
-  const HISTORY = (connector: string, extra: Record<string, string> = {}) => connectorUrl('histoire', 'main', connector, 'history', { win: '15d', ...extra });
+  const HISTORY = (connector: string, extra: Record<string, string> = {}) => connectorUrl('histoire', 'main', connector, 'history', { win: '15d', by: 'habit', ...extra });
 
-  test('the map reads the journal: cells with dates, a short retention said, a date opens the journal at that day', async ({ page }) => {
+  test('13 weeks read from the journal, a short retention said, a day of failures opens the journal at that day', async ({ page }) => {
     await page.goto(HISTORY('audit-sink'));
-    const block = page.getByTestId('connector-recurrence');
-    await expect(block).toBeVisible();
-    await expect(page.getByTestId('recurrence-map')).toBeVisible();
-    await expect(page.getByTestId('recurrence-calendar')).toBeVisible();
-    await expect(page.getByTestId('recurrence-short')).toContainText('jours');
-    const cells = page.getByTestId('recurrence-cell');
-    expect(await cells.count()).toBeGreaterThan(0);
-    await cells.first().click();
-    const dates = page.getByTestId('recurrence-dates');
-    await expect(dates).toBeVisible();
-    const n = Number(await dates.getAttribute('data-n'));
-    expect(n).toBeGreaterThan(0);
-    expect(await page.getByTestId('recurrence-date').count()).toBeLessThanOrEqual(20);
+    await expect(page.getByTestId('connector-habit')).toBeVisible();
+    await expect(page.getByTestId('connector-habit')).toContainText(/jours? connus? sur 91/);
     await page.screenshot({ path: 'test-results/connect-suite/recurrence.png' });
-    // A date over 12 h old opens the journal at its day (`at=`); a more recent one opens it at the present (no `at=`): the hour of the pass
-    // must not decide, so the cells are walked until a date over 12 h old is found, and a recent one, when seen, is checked too.
-    const pick = async (c: number) => {
-      if ((await cells.nth(c).getAttribute('aria-pressed')) !== 'true') await cells.nth(c).click(); // a second click would unpick it
-      await expect(cells.nth(c)).toHaveAttribute('aria-pressed', 'true');
-      await expect(dates).toBeVisible();
-    };
-    const dateOf = async (i: number) => Number(await page.getByTestId('recurrence-date').nth(i).getAttribute('data-at'));
-    let old: { cell: number; date: number } | null = null;
-    let recent: { cell: number; date: number } | null = null;
-    const cellCount = await cells.count();
-    for (let c = 0; c < cellCount && !(old && recent); c++) {
-      await pick(c);
-      const k = await page.getByTestId('recurrence-date').count();
-      for (let i = 0; i < k; i++) {
-        const age = Date.now() - (await dateOf(i));
-        if (age > 13 * 3_600_000 && !old) old = { cell: c, date: i };
-        if (age < 11 * 3_600_000 && !recent) recent = { cell: c, date: i };
-      }
-    }
-    expect(old, 'a date over 12 h old on the map').not.toBeNull();
-    if (!recent) test.info().annotations.push({ type: 'not proved', description: 'no date under 11 h on the map: the branch "at the present" was not exercised' });
-    for (const [found, atPresent] of [[old!, false], ...(recent ? [[recent, true] as const] : [])] as const) {
-      await pick(found.cell);
-      await page.getByTestId('recurrence-date').nth(found.date).click();
-      await expectConnectorUrl(page, 'histoire', 'main', 'audit-sink', 'history');
-      if (atPresent) await expect(page).not.toHaveURL(/at=\d+/);
-      else await expect(page).toHaveURL(/at=\d+/);
-      await expect(page.getByTestId('connector-recurrence')).toBeVisible();
-    }
+    // The oldest day of failures: more than 12 h old, the journal opens at its instant (`at=`).
+    await page.locator('[data-testid="connector-habit-day"][role="button"]').first().click();
+    await expect(page).toHaveURL(/at=\d+/);
+    await expect(page).not.toHaveURL(/by=habit/);
+    await expect(page.getByTestId('connector-journal')).toBeVisible();
   });
 
-  test('the days before the journal are hatched "outside the journal", never counted as "no failure"', async ({ page }) => {
+  test('the days before the journal are "not followed", never counted as "no failure"', async ({ page }) => {
     await page.goto(HISTORY('audit-sink'));
-    await expect(page.getByTestId('recurrence-calendar')).toBeVisible();
-    const off = page.locator('[data-testid=recurrence-day][data-off=true]');
-    expect(await off.count()).toBeGreaterThan(0);
-    await expect(off.first()).toHaveAttribute('title', /hors journal/);
-    expect(await page.locator('[data-testid=recurrence-day][data-off=false]').count()).toBeGreaterThan(0);
+    await expect(page.getByTestId('connector-habit')).toContainText('pas suivi');
+    expect(await page.locator('[data-testid="connector-habit-day"][data-state="unseen"]').count()).toBeGreaterThan(0);
+    expect(await page.locator('[data-testid="connector-habit-day"][data-state="none"]').count()).toBeGreaterThan(0);
   });
 
-  test('a zone the browser does not know ("Local") does not break the history: the map is drawn in the zone of the browser', async ({ page }) => {
+  test('a zone the browser does not know ("Local") does not break the history: the weeks are drawn in the zone of the browser', async ({ page }) => {
     await page.route('**/recurrence', async (r) => {
       const res = await r.fetch();
       await r.fulfill({ response: res, json: { ...(await res.json()), zone: 'Local' } });
     });
     await page.goto(HISTORY('warehouse-sink'));
-    await expect(page.getByTestId('recurrence-map')).toBeVisible();
-    await expect(page.getByTestId('recurrence-calendar')).toBeVisible();
+    await expect(page.getByTestId('connector-habit')).toBeVisible();
     await expect(page.getByTestId('connector-history')).toBeVisible();
   });
 
-  // The answer of the server, with one cell added (the map of this history has none) and the habit it gives.
+  // The answer of the server, with one cell added (this history has none) and the habit it gives.
   const withCell = (page: Page, habit: boolean) =>
     page.route('**/recurrence', async (r) => {
       const res = await r.fetch();
       const j = await res.json();
       const at = Date.now() - 20 * 86_400_000;
-      await r.fulfill({ response: res, json: { ...j, zone: 'UTC', cells: [{ day: 1, hour: 9, n: 3, weeks: 3, at: [at, at - 7 * 86_400_000, at - 14 * 86_400_000], more: 0 }], strongest: habit ? { day: 1, hour: 9 } : null } });
+      const fails = [at, at - 7 * 86_400_000, at - 14 * 86_400_000];
+      // As the server does: the failures of a cell are also counted by date.
+      const dates = fails.map((ms) => ({ date: new Date(ms).toISOString().slice(0, 10), n: 1 })).reverse();
+      await r.fulfill({ response: res, json: { ...j, zone: 'UTC', dates, cells: [{ day: 1, hour: 9, n: 3, weeks: 3, at: fails, more: 0 }], strongest: habit ? { day: 1, hour: 9 } : null } });
     });
 
-  test('a date opens the journal at its day: the card stays, the cell stays picked, the filter of the journal is "all"', async ({ page }) => {
+  test('a cell of the table opens the journal at its day, the filter of the journal back on "all"', async ({ page }) => {
     await withCell(page, true);
-    await page.goto(HISTORY('warehouse-sink', { activity: 'journal' }));
+    await page.goto(connectorUrl('histoire', 'main', 'warehouse-sink', 'history', { win: '15d', form: 'table' }));
     await page.getByTestId('journal-filter-fail').click();
     await expect(page.getByTestId('journal-filter-fail')).toHaveAttribute('aria-pressed', 'true');
-    await page.getByTestId('recurrence-cell').first().click();
-    await page.getByTestId('recurrence-date').first().click();
+    await page.getByTestId('connector-activity-habit').click();
+    await page.getByTestId('connector-recurrence-cells').locator('tbody tr').first().click();
     await expect(page).toHaveURL(/at=\d+/);
-    await expect(page.getByTestId('recurrence-dates')).toBeVisible();
-    await expect(page.getByTestId('recurrence-cell').first()).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('journal-filter-all')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('"not yet a habit" is said only when the map has no strongest cell', async ({ page }) => {
+  test('"not yet a habit" is said only when there is no strongest cell', async ({ page }) => {
     await withCell(page, true);
     await page.goto(HISTORY('warehouse-sink'));
-    await expect(page.getByTestId('recurrence-sentence')).toContainText('lundi');
-    await expect(page.getByTestId('recurrence-short')).toHaveCount(0);
+    await expect(page.getByTestId('connector-habit-words').first()).toContainText('lundi');
   });
 
-  test('a failed read of the map is said', async ({ page }) => {
+  test('a failed read of the recurrence is said', async ({ page }) => {
     await page.route('**/recurrence', (r) => r.fulfill({ status: 500, json: { error: 'boom' } }));
     await page.goto(HISTORY('warehouse-sink'));
     await expect(page.getByTestId('recurrence-error')).toBeVisible();

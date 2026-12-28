@@ -15,7 +15,6 @@ import (
 	"cmp"
 	"encoding/base64"
 	"fmt"
-	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -69,6 +68,7 @@ type Cluster struct {
 	qLeader  int32
 	qEpoch   int32
 	mute     []int32         // brokers that say nothing to the collection, sorted: see Mute
+	cut      bool            // no reading is answered any more: see Cut
 	refused  map[string]bool // groups that the account may not describe nor read (Spec.RefusedGroups)
 	runs     *brokerRuns     // the runs of the brokers told as facts (Spec.Runs), nil: none (runs.go)
 	ctlDown  []int32         // dedicated controllers that do not answer: see ControllerDown
@@ -118,10 +118,11 @@ type broker struct {
 	total      int64
 	up         bool
 	downSince  time.Time
-	smallDir2  bool   // its second directory is 90 % of the first (Spec.SmallSecondDir)
-	sharedDisk bool   // its two directories are on one disk (Spec.SharedDisk)
-	throttle   int64  // bytes per second of a move, 0: none
-	release    string // the line of its software ("3.9", "4.0"), "" is the default (releases.go)
+	smallDir2  bool              // its second directory is 90 % of the first (Spec.SmallSecondDir)
+	sharedDisk bool              // its two directories are on one disk (Spec.SharedDisk)
+	throttle   int64             // bytes per second of a move, 0: none
+	release    string            // the line of its software ("3.9", "4.0"), "" is the default (releases.go)
+	apart      map[string]string // secrets and paths of key stores: in no reading of the topology
 }
 
 type topic struct {
@@ -156,6 +157,7 @@ type partition struct {
 	created  time.Time
 	base     int64   // messages already in the log at creation
 	rate     float64 // msgs/s
+	rate0    float64 // the rate it was made with, which its history before the first phase keeps (silent.go)
 	phase    float64 // of the deterministic noise
 	wobble   float64 // its amplitude, in seconds
 	catch    []catchup
@@ -186,6 +188,8 @@ type catchup struct {
 	share     float64
 	fresh     bool // a new replica, starting empty (otherwise a broker coming back)
 	paused    bool
+	// stalledFrom is the broker whose copies stopped (stall.go), 0 for none: nothing restarts the copy meanwhile.
+	stalledFrom int32
 }
 
 // move is a reassignment in progress: it ends once every target replica is
@@ -221,6 +225,7 @@ type group struct {
 	host        string
 	hosts       int  // machines of the members: addresses derived from host, no random draw
 	rackPerHost bool // the rack of a member follows its machine (GroupSpec.RackPerHost)
+	ranged      bool // the partitions are dealt as the range assignor does (GroupSpec.Range)
 	memberIDs   []string
 	instances   []string        // group.instance.id by rank of member, "" for a dynamic member
 	threads     int             // Kafka Streams threads by instance (streams33.go); 0: one consumer per member
@@ -321,6 +326,9 @@ func build(spec Spec, clk clock.Clock) (*Cluster, error) {
 			mach := &machine{name: machineName(rack, m, spec.MachinesPerRack)}
 			for k := 0; k < spec.BrokersPerMachine; k++ {
 				b := &broker{id: id, host: mach.name, port: int32(9092 + k), rack: rack, up: true, dir: defaultLogDir, total: spec.DiskPerBroker, release: spec.Releases[id]}
+				if spec.DirsByBroker {
+					b.dir = mountOf(b)
+				}
 				if spec.SecondLogDir {
 					b.dir2 = secondLogDir
 				}
@@ -331,8 +339,12 @@ func build(spec Spec, clk clock.Clock) (*Cluster, error) {
 				if spec.ReplicaSelector != "" {
 					b.config["replica.selector.class"] = spec.ReplicaSelector
 				}
-				maps.Copy(b.config, spec.BrokerConfig)
-				maps.Copy(b.config, spec.BrokerOverrides[id])
+				b.pose()
+				for _, keys := range []map[string]string{spec.BrokerConfig, spec.BrokerOverrides[id]} {
+					for k, v := range keys {
+						b.set(k, v)
+					}
+				}
 				mach.brokers = append(mach.brokers, b)
 				c.brokers = append(c.brokers, b)
 				c.byID[id] = b
@@ -504,6 +516,7 @@ func (c *Cluster) advance(now time.Time) {
 	if !now.After(c.advanced) {
 		return
 	}
+	c.reshare(now)
 	for _, tp := range c.topics {
 		for i := range tp.parts {
 			p := &tp.parts[i]
@@ -732,6 +745,7 @@ func topicConfig(ts TopicSpec) map[string]string {
 
 func (c *Cluster) initPartition(p *partition, id int32, replicas []int32, created time.Time, rate float64) {
 	p.id, p.replicas, p.created, p.rate = id, replicas, created, rate
+	p.rate0 = rate
 	p.phase = c.rng.Float64() * 2 * math.Pi
 	p.wobble = c.wobble
 	p.isr = make([]int32, 0, len(replicas))
@@ -782,7 +796,7 @@ func (c *Cluster) addGroup(gs GroupSpec, now time.Time) error {
 		host:    fmt.Sprintf("10.%d.%d.%d", 1+c.rng.IntN(250), c.rng.IntN(250), 1+c.rng.IntN(250)),
 		anchors: map[string][]anchor{}, generation: 1,
 		offPart: c.offsetsPartitionOf(gs.Name),
-		manual:  gs.Manual, frozen: frozenOf(topics, gs.Frozen, c.partitionsOfRanks(gs.Gone, max(1, gs.Members), topics, nil)), hosts: max(1, gs.Hosts), rackPerHost: gs.RackPerHost, instances: slices.Clone(gs.Instances), threads: max(0, gs.Threads), churn: gs.Churn, born: now.Add(-gs.Aged),
+		manual:  gs.Manual, frozen: frozenOf(topics, gs.Frozen, c.partitionsOfRanks(gs.Gone, max(1, gs.Members), gs.Range, topics, nil)), hosts: max(1, gs.Hosts), rackPerHost: gs.RackPerHost, ranged: gs.Range, instances: slices.Clone(gs.Instances), threads: max(0, gs.Threads), churn: gs.Churn, born: now.Add(-gs.Aged),
 	}
 	if gs.Host != "" {
 		g.host = gs.Host
@@ -880,6 +894,10 @@ func (g *group) commitAt(topic string, p *partition, a anchor, sum float64, now 
 	}
 	switch g.behaviour {
 	case CaughtUp:
+		// A classic group commits nothing while it rebalances.
+		if start, paused := g.rebal.pausedAt(now); paused && !g.rebal.consumer && !g.manual {
+			now = start
+		}
 		if g.every > 0 {
 			now = now.Truncate(g.every)
 		}
@@ -953,10 +971,10 @@ func (p *partition) generatedAt(t time.Time) int64 {
 		return p.base
 	}
 	if p.burst != nil {
-		return p.base + p.burst.messages(secs, p.rate)
+		return p.base + p.burst.messages(secs, p.rate0)
 	}
 	wobble := math.Sin(2*math.Pi*secs/noisePeriod+p.phase) - math.Sin(p.phase)
-	return p.base + int64(p.rate*(secs+p.wobble*wobble))
+	return p.base + int64(p.rate0*(secs+p.wobble*wobble))
 }
 
 // sizeLimitsOf reads retention.bytes (0 when none, or when the topic does not delete) and segment.bytes
@@ -1077,11 +1095,11 @@ func (cu *catchup) pause(now time.Time) {
 }
 
 // copyRate is the bytes per second a replica on b copies: a new one is held
-// by the throttle of its broker.
-func (c *Cluster) copyRate(b int32, fresh bool) int64 {
+// by the throttle of its broker, shared between its new replicas being copied.
+func (c *Cluster) copyRate(b int32, fresh bool, copies int64) int64 {
 	rate := defaultRecovery
 	if t := c.byID[b].throttle; fresh && t > 0 {
-		rate = min(rate, t)
+		rate = min(rate, max(1, t/copies))
 	}
 	return rate
 }
@@ -1095,7 +1113,7 @@ func (c *Cluster) startCatchup(tp *topic, p *partition, b int32, now time.Time, 
 	case i < 0:
 		p.catch = append(p.catch, catchup{broker: b, at: now, total: total, fresh: fresh, paused: true})
 		i = len(p.catch) - 1
-	case !p.catch[i].paused || p.leader < 0:
+	case !p.catch[i].paused || p.leader < 0 || p.catch[i].stalledFrom != 0:
 		return
 	default:
 		cu := &p.catch[i]
@@ -1108,7 +1126,7 @@ func (c *Cluster) startCatchup(tp *topic, p *partition, b int32, now time.Time, 
 	cu := &p.catch[i]
 	cu.from = now
 	if p.leader >= 0 {
-		cu.run(now, c.copyRate(b, cu.fresh))
+		cu.run(now, c.copyRate(b, cu.fresh, 1)) // shared with the others by rethrottle
 	}
 }
 

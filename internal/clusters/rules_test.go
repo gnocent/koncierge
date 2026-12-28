@@ -93,8 +93,10 @@ type ruleIssue struct {
 	Subject  string `json:"subject"`
 	Total    int    `json:"total"`
 	Items    []struct {
-		Name    string   `json:"name"`
-		Reading *float64 `json:"reading"`
+		Name       string   `json:"name"`
+		Reading    *float64 `json:"reading"`
+		Unmeasured bool     `json:"unmeasured"`
+		MeasuredAt int64    `json:"measured_at"`
 	} `json:"items"`
 	Focus struct {
 		Brokers []int32  `json:"brokers"`
@@ -196,7 +198,7 @@ func TestAThresholdOnABrokerMetricBecomesAnAlertThenEnds(t *testing.T) {
 }
 
 // A metric that an agent does not give is never a crossing, and one that stops being given does
-// not end the problem before the duration is over.
+// not end the problem: it stays with its last value, said not measured since.
 func TestAMetricThatIsNotThereIsNotACrossing(t *testing.T) {
 	r := rigRules(t, agentsYAML+`alerts:
   rules:
@@ -216,15 +218,16 @@ func TestAMetricThatIsNotThereIsNotACrossing(t *testing.T) {
 		t.Fatalf("broker 7 answers: %+v", iss)
 	}
 	// Its agent goes silent: its last value is kept for five minutes, as a value of now; then it is
-	// not a measure any more, and from that moment the object leaves after the duration.
+	// not a measure any more, and nothing says that the object is better: it stays, with the date of that value.
 	r.sim.SetAgentSilent(7, true)
 	r.runEvaluating(3)
 	if _, ok := r.ruleIssueOf("all-idle"); !ok {
 		t.Error("an agent that misses a few readings takes the object out")
 	}
 	r.runEvaluating(9)
-	if _, ok := r.ruleIssueOf("all-idle"); ok {
-		t.Error("an agent silent for good keeps the object in")
+	iss, ok = r.ruleIssueOf("all-idle")
+	if !ok || len(iss.Items) != 1 || !iss.Items[0].Unmeasured || iss.Items[0].MeasuredAt == 0 || iss.Items[0].Reading == nil {
+		t.Fatalf("an agent silent for good: %+v", iss)
 	}
 }
 
@@ -279,14 +282,14 @@ func TestAThresholdOnTheTopicsAndOnTheOldMeasures(t *testing.T) {
 	if !ok || big.Total != 2 || big.Rule.Unit != "bytes" {
 		t.Errorf("%+v", big)
 	}
-	// Nothing is read any more: after five minutes the measures are old, and a rule that has no
-	// duration drops its objects as soon as it has none.
+	// Nothing is read any more: after five minutes the measures are old. They are no crossing, but the topics still exist:
+	// the objects stay in the problem, not measured, with the value they had.
 	r.clk.Advance(6 * time.Minute)
-	if _, ok := r.ruleIssueOf("busy-topics"); ok {
-		t.Error("a produced rate of six minutes ago")
+	if again, ok := r.ruleIssueOf("busy-topics"); !ok || again.Total != 1 || *again.Items[0].Reading != *busy.Items[0].Reading {
+		t.Errorf("a produced rate of six minutes ago closes the alert: %+v", again)
 	}
-	if _, ok := r.ruleIssueOf("big-topics"); ok {
-		t.Error("a size of six minutes ago")
+	if again, ok := r.ruleIssueOf("big-topics"); !ok || again.Total != 2 {
+		t.Errorf("a size of six minutes ago closes the alert: %+v", again)
 	}
 }
 
@@ -444,8 +447,8 @@ func TestARestartWithoutFreshAgentsDoesNotEndTheAlert(t *testing.T) {
 		r.observe(eng)
 	}
 	r.restart(eng, ruleAgentsYAML)
-	// Nothing is read from the agents for the next eight minutes: after five, their last values are old.
-	for i := 0; i < 8; i++ {
+	// Nothing is read from the agents for the next six minutes: after two, their last values are not of now.
+	for i := 0; i < 6; i++ {
 		r.clk.Advance(time.Minute)
 		r.observe(eng)
 	}

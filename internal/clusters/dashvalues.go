@@ -3,6 +3,7 @@ package clusters
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -93,10 +94,10 @@ func objectReduce(m dashboard.Measure) string {
 func (h *handlers) latestOf(ctx context.Context, c *Cluster, m dashboard.Measure, keys []string) (map[string]float64, error) {
 	// The window is read back from the last reading of the collection, not from the clock: a cluster that has been out of
 	// reach for a long time still gives its last known values (the answer is dated by its own "at").
-	now := h.reg.clk.Now().Unix()
-	if snap := c.coll.Latest(); snap.Topology != nil && snap.Topology.At > 0 && snap.Topology.At/1000 < now {
-		now = snap.Topology.At/1000 + speedWindow
+	if m.Kind == KindBrokerRate {
+		return h.rateValues(ctx, c, keys)
 	}
+	now := h.valueClock(c)
 	step := h.gridStep(c, m.Kind, now-3*speedWindow)
 	from := now - 3*speedWindow
 	if m.Counter {
@@ -107,6 +108,8 @@ func (h *handlers) latestOf(ctx context.Context, c *Cluster, m dashboard.Measure
 		return nil, err
 	}
 	scale := curveScale(m.Kind)
+	// The age of an agent is counted from the clock, not from the last reading of the cluster that the window leans on.
+	agent, now0 := m.Kind == collector.KindBrokerMetric || m.Kind == collector.KindHostMetric, h.reg.clk.Now().Unix()
 	out := make(map[string]float64, len(keys))
 	dates := map[[2]int64]*relTimes{}
 	for key, b := range blocks {
@@ -115,6 +118,9 @@ func (h *handlers) latestOf(ctx context.Context, c *Cluster, m dashboard.Measure
 			continue
 		}
 		last := pts[len(pts)-1]
+		if agent && now0-last.T >= presentAgentWithin(int64(step)) {
+			continue // an agent that has said nothing for two minutes is not saying the present
+		}
 		if !m.Counter {
 			out[key] = float64(last.V) / scale
 			continue
@@ -125,6 +131,12 @@ func (h *handlers) latestOf(ctx context.Context, c *Cluster, m dashboard.Measure
 		}
 		if ok {
 			out[key] = v / scale
+		}
+	}
+	// A delay keeps the highest of its slice: its current value is the last measure.
+	for key, v := range c.coll.BehindNow(m.Kind, keys) {
+		if _, ok := out[key]; ok {
+			out[key] = float64(v)
 		}
 	}
 	return out, nil
@@ -163,7 +175,7 @@ func (h *handlers) counterSpeed(ctx context.Context, c *Cluster, pts []series.Po
 }
 
 // speedOf is the rise per second of a counter between its last point and the oldest one within 5 min of it (the one
-// before the last when it stands alone); not given for a counter that went back.
+// before the last when it stands alone); not given for a counter that went back, nor over a hole of the collection.
 func speedOf(pts []series.Point) (float64, bool) {
 	last := pts[len(pts)-1]
 	first := -1
@@ -180,7 +192,7 @@ func speedOf(pts []series.Point) (float64, bool) {
 		first = len(pts) - 2
 	}
 	a := pts[first]
-	if last.T <= a.T || last.V < a.V {
+	if last.T <= a.T || last.V < a.V || last.T-a.T > noHole(pts, speedWindow) {
 		return 0, false
 	}
 	return float64(last.V-a.V) / float64(last.T-a.T), true
@@ -380,46 +392,54 @@ func (h *handlers) hostValues(ctx context.Context, c *Cluster, m dashboard.Measu
 			if seen {
 				p = &cur
 			}
-			out[owner[k]] = foldOf(reduce, p, v)
+			out[owner[k]] = foldValue(reduce, p, v)
 		}
 	}
 	return out, nil
 }
 
+// brokersByRack are the ids of the brokers of each rack of the map: a stopped broker stays in its own, which still holds its data.
+func brokersByRack(c *Cluster) map[string][]int32 {
+	snap := c.coll.Latest()
+	if snap.Topology == nil {
+		return nil
+	}
+	in := diag.Input{Topology: snap.Topology, Hosts: c.Cfg.Hosts}
+	if c.hist != nil {
+		// On an error the stopped brokers are of no rack: the sum of a rack is that of the listed ones.
+		in.Known, _ = c.hist.KnownBrokers(context.Background(), snap.Topology.At)
+	}
+	return diag.BrokersByRack(in)
+}
+
 // rackMembers are the ids of the brokers of each of the racks (a rack that does not exist is not in the map).
 func rackMembers(c *Cluster, racks []string) map[string][]string {
-	snap := c.coll.Latest()
-	members := map[string][]string{}
-	if snap.Topology == nil {
-		return members
-	}
-	want := map[string]bool{}
+	members, byRack := map[string][]string{}, brokersByRack(c)
 	for _, r := range racks {
-		want[r] = true
-	}
-	for _, r := range layoutWith(snap.Topology, c.Cfg.Hosts, snap.Stale).Racks {
-		if !want[r.Name] {
+		if members[r] != nil {
 			continue
 		}
-		for _, mc := range r.Machines {
-			for _, b := range mc.Brokers {
-				members[r.Name] = append(members[r.Name], strconv.Itoa(int(b.ID)))
-			}
+		for _, id := range byRack[r] {
+			members[r] = append(members[r], strconv.Itoa(int(id)))
 		}
 	}
 	return members
 }
 
-// clusterMembers are the ids of all the brokers of the topology, for each of the names of a cluster.
+// clusterMembers are the ids of all the brokers of the cluster, those of its racks, for each of the names of a cluster.
 func clusterMembers(c *Cluster, names []string) map[string][]string {
-	members := map[string][]string{}
-	snap := c.coll.Latest()
-	if snap.Topology == nil {
-		return members
+	var all []int32
+	for _, ids := range brokersByRack(c) {
+		all = append(all, ids...)
 	}
+	slices.Sort(all)
+	members := map[string][]string{}
 	for _, n := range names {
-		for _, b := range snap.Topology.Brokers {
-			members[n] = append(members[n], strconv.Itoa(int(b.ID)))
+		if members[n] != nil {
+			continue
+		}
+		for _, id := range all {
+			members[n] = append(members[n], strconv.Itoa(int(id)))
 		}
 	}
 	return members
@@ -477,6 +497,11 @@ func (h *handlers) growthOf(ctx context.Context, c *Cluster, names []string, fro
 
 // rankNames puts the names in decreasing order of their value, equal ones (and those with no value, last) by name.
 func rankNames(names []string, vals map[string]float64) []string {
+	return rankNamesBy(names, vals, false)
+}
+
+// rankNamesBy is rankNames with the worst value first: the lowest when low says the measure is bad when it falls.
+func rankNamesBy(names []string, vals map[string]float64, low bool) []string {
 	out := append([]string{}, names...)
 	sort.SliceStable(out, func(i, j int) bool {
 		a, aok := vals[out[i]]
@@ -485,7 +510,7 @@ func rankNames(names []string, vals map[string]float64) []string {
 		case aok != bok:
 			return aok
 		case a != b:
-			return a > b
+			return (a > b) != low
 		}
 		return out[i] < out[j]
 	})
@@ -521,7 +546,7 @@ func (h *handlers) topOf(ctx context.Context, c *Cluster, snap collector.Snapsho
 	if err != nil {
 		return nil, err
 	}
-	ranked := rankNames(all, vals)
+	ranked := rankNamesBy(all, vals, dashboard.Peak(m.Name) == "down")
 	if b.Select.N > 0 && len(ranked) > b.Select.N {
 		ranked = ranked[:b.Select.N]
 	}
@@ -543,5 +568,5 @@ func (h *handlers) capNames(ctx context.Context, c *Cluster, b dashboard.Block, 
 	if err != nil {
 		return nil, 0, err
 	}
-	return rankNames(names, vals)[:f.MaxObjects], len(names) - f.MaxObjects, nil
+	return rankNamesBy(names, vals, dashboard.Peak(m.Name) == "down")[:f.MaxObjects], len(names) - f.MaxObjects, nil
 }

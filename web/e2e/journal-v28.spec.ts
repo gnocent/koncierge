@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { actionCall, login } from './helpers';
 import { view } from './frame-helpers';
 import { eventsList } from './exploitation-helpers';
+import { openFilters } from './organisation-helpers';
 
 // The journal, the events, the approvals and the security (v28, lot 6 bis, T18.29 to T18.31, C22.5, C22.7), on `atelier` (an ACL
 // written by the form is told as "par admin (Koncierge)", the reads of messages are audited), on `approvals` and on `banc`.
@@ -71,16 +72,23 @@ test('the journal shows the actions or the reads, and is exported as it is shown
   expect(all.some((a) => a.startsWith('messages.'))).toBe(true);
   expect(all.some((a) => a.startsWith('action.'))).toBe(true);
 
-  await page.getByTestId('journal-show-reads').click();
+  // On the table, the nature is chosen in the drawer of the filters.
+  const nature = async (id: string) => {
+    await openFilters(page);
+    await page.getByTestId(`audit-nature-${id}`).click();
+    await page.keyboard.press('Escape');
+  };
+  await nature('reads');
   await expect.poll(async () => (await actions()).length > 0 && (await actions()).every(isRead)).toBe(true);
-  await page.getByTestId('journal-show-actions').click();
+  await nature('actions');
   await expect.poll(async () => (await actions()).length > 0 && !(await actions()).some(isRead)).toBe(true);
   expect(await actions()).toContain('action.topic.create');
-  await page.getByTestId('journal-show-all').click();
+  await page.getByTestId('audit-nature-actions-retirer').click();
   await expect.poll(async () => (await actions()).length).toBeGreaterThanOrEqual(all.length);
 
   // The file is the whole journal, read by the id of the last line, with the filter of the screen.
-  await page.getByTestId('journal-show-reads').click();
+  await nature('reads');
+  await expect(page).toHaveURL(/show=reads/);
   await page.getByTestId('export-button').click();
   const file = await download(page);
   expect(file.name).toMatch(/^koncierge-atelier-journal-.*\.csv$/);
@@ -111,15 +119,19 @@ test('the approvals can be filtered on what is running, and are exported', async
   await page.goto('/c/approvals/approvals');
   await view(page, 'approvals-view-table');
   const mine = page.locator(`[data-testid^="approval-row-"][data-target$="${topic}"]`);
-  // Pending is the default view: the request is there. In progress is another state of the server: it is not.
+  // One's own request waits under the pill « yours », pending all the same (the default view holds what is to be decided, and all that
+  // waits only when there is nothing to decide). In progress is another state of the server: it is not there.
+  await page.getByTestId('approval-state-mine').click();
   await expect(mine).toHaveCount(1);
+  // A state with no request has no pill: it is asked by the address, and its pill is then there, pressed.
+  await page.goto('/c/approvals/approvals?state=running&as=table');
   await expect(page.getByTestId('approval-state-running')).toContainText('En cours');
-  await page.getByTestId('approval-state-running').click();
-  await expect(page).toHaveURL(/state=running/);
+  await expect(page.getByTestId('approval-state-running')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => states).toContain('running');
   await expect(mine).toHaveCount(0);
   await expect(page.getByTestId('approvals-empty')).toBeVisible();
-  await page.getByTestId('approval-state-all').click();
+  // Every state: asked by the address, no pill offers it.
+  await page.goto('/c/approvals/approvals?state=all&as=table');
   await expect(page.locator(`[data-testid^="approval-row-"][data-target$="${topic}"]`)).toHaveCount(1);
   await page.getByTestId('export-button').click();
   const file = await download(page);

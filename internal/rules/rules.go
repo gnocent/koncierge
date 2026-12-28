@@ -65,7 +65,7 @@ var others = []Metric{
 	{HostNetTransmit, ScopeHost, "bytes/s", "Bytes sent by the host: the sum of its interfaces, the loopback left out."},
 	{HostDiskRead, ScopeHost, "bytes/s", "Bytes read from a disk. One object per device, \"<host>:<device>\"."},
 	{HostDiskWritten, ScopeHost, "bytes/s", "Bytes written to a disk. One object per device, \"<host>:<device>\"."},
-	{GroupLagSeconds, ScopeGroup, "seconds", "How far behind the group is in time, on its worst partition: the upper bound of its delay, as the screens of the groups tell it. Absent while the delay is not known."},
+	{GroupLagSeconds, ScopeGroup, "seconds", "How far behind the group is in time, on its worst partition: the estimated age of its oldest unread message, as the screens of the groups tell it. Absent while the delay is not known."},
 	{GroupLagMessages, ScopeGroup, "messages", "Messages the group has yet to read, over all its topics."},
 	{TopicProduced, ScopeTopic, "messages/s", "Messages produced to the topic, as the last readings of its offsets say."},
 	{TopicBytes, ScopeTopic, "bytes", "Size of the topic on disk, all its replicas added."},

@@ -179,7 +179,7 @@ func rewindSpec() Spec {
 	return s
 }
 
-// verdictsSpec is small's topics and eight groups, one for each verdict of a group (preset verdicts):
+// verdictsSpec is small's topics and nine groups, one for each verdict of a group (preset verdicts):
 //   - archivage-sessions: retention. Stopped, on a topic kept 5 minutes, 4,000 messages a partition behind
 //     where 3,000 are kept: its position is before the start of the log from the first reading;
 //   - commandes-facturation: stuck. Three members commit and read, then 20 s after the creation they
@@ -193,7 +193,9 @@ func rewindSpec() Spec {
 //   - referentiel-clients: idle. No member and no position (a group Kafka still lists, whose offsets expired):
 //     nothing to read;
 //   - ancien-chargeur: unknown. Assigns its partitions itself and no commit was seen since Koncierge looks,
-//     with 120 messages a partition behind (never two advances: it stays unknown).
+//     with 120 messages a partition behind (never two advances: it stays unknown);
+//   - suivi-livraisons: unsettled. Three members, up to date, one of which leaves and comes back every minute,
+//     which only the stream of __consumer_offsets tells.
 func verdictsSpec() Spec {
 	s := smallSpec()
 	s.Topics = append(s.Topics,
@@ -210,6 +212,7 @@ func verdictsSpec() Spec {
 		{Name: "paiements-svc", Topics: []string{"payments"}, Members: 2},
 		{Name: "referentiel-clients", Behaviour: Stopped},
 		{Name: "ancien-chargeur", Topics: []string{"payments"}, Manual: true, Behaviour: Stopped, Lag: 120},
+		{Name: "suivi-livraisons", Topics: []string{"payments"}, Members: 3, RebalanceEvery: time.Minute, RebalanceTook: 2 * time.Second},
 	}
 	s.Script = Script{{20 * time.Second, func(c *Cluster) { _ = c.SetGroupBehaviour("commandes-facturation", Stuck) }}}
 	return s

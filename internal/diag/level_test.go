@@ -111,3 +111,32 @@ func TestLevelsOfClusterCauseIsStable(t *testing.T) {
 		}
 	}
 }
+
+// A partition left without a leader by a lost broker is explained by that loss, yet the other replicas out of its ISR
+// are still behind: their broker is not "nothing to report".
+func TestLevelsOfReplicaOutOfISRExplainedElsewhere(t *testing.T) {
+	in := levelInput()
+	in.Topology.Topics = []source.Topic{
+		{Name: "a", Partitions: []source.Partition{{ID: 0, Leader: -1, Replicas: []int32{1, 2}, ISR: []int32{1}}}},
+		{Name: "moving", Partitions: []source.Partition{{ID: 0, Leader: 1, Replicas: []int32{1, 3}, ISR: []int32{1}, Adding: []int32{3}}}},
+	}
+	lv := LevelsOf(in, []Issue{{Kind: KindBrokerLost, Severity: Severe, Focus: Focus{Brokers: []int32{1}}}}, nil)
+	if got := lv.Brokers[2]; got != (Level{State: LevelWarn, Cause: KindOutOfISR}) {
+		t.Fatalf("broker 2: %+v", got)
+	}
+	if got := lv.Brokers[1]; got.Cause != KindBrokerLost {
+		t.Fatalf("broker 1: %+v", got)
+	}
+	if got, ok := lv.Brokers[3]; ok {
+		t.Fatalf("broker 3 is being added: %+v", got)
+	}
+}
+
+// An ISR that is not read says nothing of the replicas: no broker, rack or machine is at fault.
+func TestLevelsOfUnreadISRBlamesNobody(t *testing.T) {
+	in := levelInput()
+	in.Topology.Topics = []source.Topic{{Name: "a", Partitions: []source.Partition{{ID: 0, Leader: 1, Replicas: []int32{1, 2, 3}}}}}
+	if lv := LevelsOf(in, nil, nil); len(lv.Brokers)+len(lv.Racks) != 0 || lv.Cluster.State != "" {
+		t.Fatalf("%+v", lv)
+	}
+}

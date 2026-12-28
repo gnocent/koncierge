@@ -74,6 +74,6 @@ test('the panel opens the screen the assistant chose', async ({ page }) => {
   await expect(page.getByTestId('assistant-assistant')).toContainText('Voici les disques du broker 1.');
   await expect(page.locator('[data-anchor="disks"].anchor-hl')).toBeVisible();
   // Outlined once: the parameter leaves the address.
-  await expect(page).toHaveURL(/\/c\/demo\/b\/1\?tab=health&view=disk$/);
+  await expect(page).toHaveURL(/\/c\/demo\/b\/1\?tab=health&lu=disk&view=disk$/);
   await expect(page.getByTestId('assistant-panel')).toBeVisible();
 });

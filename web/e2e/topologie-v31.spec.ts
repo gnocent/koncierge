@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { view } from './frame-helpers';
+import { showColumns, view } from './frame-helpers';
 import { login } from './helpers';
 import { openFilters, groupUrl } from './conso-helpers';
 import type { Balance } from '../src/lib/api';
-import { assignParts, balanceCell, balanceFigures, leaderView, netBlocks, timeoutFigures } from '../src/lib/topology';
+import { assignParts, balanceCell, balanceFigures, leaderView, timeoutFigures } from '../src/lib/topology';
+import { chosen } from './flow-panel';
 
 // Lot B3 of v31: the topology of the consumers, the coordinator and the leader, the share of the load between the members. One `describe` per
 // step of the interface. The cluster `topologie` (the preset of the same name, serve.sh).
@@ -62,21 +63,12 @@ test.describe('fonctions', () => {
     expect(leaderView({ coordinator, leader_reason: 'no_stream' })).toEqual({ kind: 'unknown', reason: 'no_stream' });
   });
 
-  test('la durée d’affectation, les délais d’un membre et les cartes par sous-réseau', () => {
+  test('la durée d’affectation et les délais d’un membre', () => {
     expect(assignParts(14_000)).toEqual({ unit: 's', value: 14 });
     expect(assignParts(400)).toEqual({ unit: 'ms', value: 400 });
     expect(assignParts(2_340)).toEqual({ unit: 's', value: 2.3 });
     expect(timeoutFigures({ session_ms: 45_000, rebalance_ms: 1_800_000, rebalance_high: true })).toEqual({ session: 45_000, rebalance: 1_800_000, sessionHigh: false, rebalanceHigh: true });
     expect(timeoutFigures({})).toBeUndefined();
-    const host = (h: string, net: string, act = 0) => ({ host: h, net, members: 1, groups: 1, topics: 1, lag: 0, lag_known: true, read_rate: 0, rate_known: true, leaders: 0, idle_members: 0, states: {}, classes: act ? { act } : {}, client_roots: [] });
-    const hosts = [host('10.20.3.1', '10.20.3.0/24', 1), host('2a01::1', ''), host('10.40.7.3', '10.40.7.0/24'), host('10.20.3.2', '10.20.3.0/24')];
-    const nets = [{ net: '', hosts: 1, members: 1, groups: 1, classes: {} }, { net: '10.20.3.0/24', hosts: 2, members: 2, groups: 2, classes: {} }, { net: '10.40.7.0/24', hosts: 1, members: 1, groups: 1, classes: {} }];
-    const blocks = netBlocks(nets, hosts, 1);
-    // The sub-networks in the order of their first machine, the addresses that are no IP address last; one card shown, one folded.
-    expect(blocks.map((b) => b.net?.net)).toEqual(['10.20.3.0/24', '10.40.7.0/24', '']);
-    expect(blocks[0].hosts.length).toBe(1);
-    expect(blocks[0].more).toBe(1);
-    expect(blocks[0].moreCalm).toBe(true);
   });
 });
 
@@ -97,11 +89,10 @@ test.describe('flux', () => {
     const counted = (cluster.brokers as { coordinates?: number }[]).reduce((n, b) => n + (b.coordinates ?? 0), 0);
     expect(counted).toBeGreaterThan(0);
 
+    // The star and its box are gone: the coordinator is a row of the detail; the crown is on the leader among its members.
     await page.goto('/c/topologie/flow?group=orders-enricher&view=physical&members=1');
-    await expect(page.getByTestId(`flow-coordinator-${coordinators[0].id}`)).toContainText('coordinateur');
-    await expect(page.getByTestId(`flow-leader-${leaders[0].id}`)).toContainText('leader');
-    await expect(page.getByTestId('flow-coordinator-icon')).toHaveCount(1);
-    await expect(page.getByTestId('flow-leader-icon')).toHaveCount(1);
+    await expect(chosen(page)).toContainText(new RegExp(`Coordinateur\\s*broker ${coordinators[0].id.replace('b:', '')}`));
+    await expect(chosen(page).getByTestId('flow-member').getByRole('img', { name: /leader/i })).toHaveCount(1);
   });
 });
 
@@ -110,36 +101,21 @@ test.describe('machines', () => {
     await login(page);
   });
 
-  test('la topologie marche sans filtre : des sous-réseaux, des cartes par adresse, la racine des client.id, l’adresse partagée par 37 membres', async ({ page }) => {
-    await page.goto('/c/topologie/org?tab=groups&as=topology');
-    await expect(page.getByTestId('org-as-topology')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('topo-nets')).toBeVisible();
-    // The sub-networks of the preset, as /24; the addresses that are no IPv4 address go under « Autres adresses ».
-    for (const net of ['10.10.1.0/24', '10.10.2.0/24', '10.20.1.0/24', '10.20.2.0/24', '172.16.4.0/24']) await expect(page.getByTestId(`topo-net-${net}`)).toBeVisible();
-    // The address that 37 members share: one card, 37 members, the root of their client.id under it.
-    const shared = page.getByTestId('topo-host-10.20.2.99');
-    await expect(shared).toContainText('37');
-    await expect(shared).toContainText('livraisons-sync');
-    // The leader of orders-enricher is on a machine of 10.10.1.x: its card carries a crown.
-    await expect(page.getByTestId('topo-host-10.10.1.22').getByTestId('topo-host-leaders')).toBeVisible();
-    await expect(page.getByTestId('topo-summary')).toContainText('adresses');
+  test('les machines marchent sans filtre : l’adresse partagée par 37 membres dit la racine de leurs client.id', async ({ page }) => {
+    await page.goto('/c/topologie/org?tab=groups&as=topology&pick=10.20.2.99');
+    await expect(page).toHaveURL(/by=host/);
+    await expect(page.getByTestId('groups-by-host')).toHaveAttribute('aria-pressed', 'true');
+    const panel = page.getByTestId('topo-panel');
+    await expect(panel).toContainText('37');
+    await expect(panel.getByTestId('topo-panel-clients')).toContainText('livraisons-sync');
   });
 
-  test('regrouper par /16 et trier par membres restent en Topologie ; un tri du tableau ouvre le Tableau', async ({ page }) => {
+  test('une ancienne adresse de la topologie ouvre l’axe Machine ; un tri du tableau ouvre le Tableau', async ({ page }) => {
     await page.goto('/c/topologie/org?tab=groups&as=topology&tsort=members&group_by=16');
-    await expect(page.getByTestId('topo')).toBeVisible();
-    await expect(page.getByTestId('org-as-topology')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('topo-net-10.20.0.0/16')).toBeVisible();
-    // Sorted by members: the shared address, with 37, comes first of its sub-network.
-    await expect(page.getByTestId('topo-net-10.20.0.0/16').locator('[data-testid^="topo-host-1"]').first()).toHaveAttribute('data-host', '10.20.2.99');
+    await expect(page).toHaveURL(/by=host/);
+    await expect(page).not.toHaveURL(/tsort=|group_by=/);
     await page.goto('/c/topologie/org?tab=groups&as=topology&sort=lag');
     await expect(page.getByTestId('org-groups')).toBeVisible();
-    await expect(page.getByTestId('topo')).toHaveCount(0);
-  });
-
-  test('regrouper par « Aucun » : une seule liste d’adresses', async ({ page }) => {
-    await page.goto('/c/topologie/org?tab=groups&as=topology&group_by=0');
-    await expect(page.getByTestId('topo-nets').locator('section')).toHaveCount(1);
   });
 });
 
@@ -148,24 +124,26 @@ test.describe('panneau d’une adresse', () => {
     await login(page);
   });
 
-  test('choisir une carte ouvre ses groupes avec le nombre de membres ici, le leader et les raccourcis', async ({ page }) => {
-    await page.goto('/c/topologie/org?tab=groups&as=topology');
-    await page.getByTestId('topo-host-10.20.2.99').click();
+  test('choisir une machine ouvre ses groupes avec le nombre de membres ici, le leader et les raccourcis', async ({ page }) => {
+    await page.goto('/c/topologie/org?tab=groups&by=host&lu=host:10.20.2.99');
     const panel = page.getByTestId('topo-panel');
     await expect(panel).toHaveAttribute('data-host', '10.20.2.99');
-    await expect(page).toHaveURL(/pick=10\.20\.2\.99/);
-    const row = panel.getByTestId('topo-panel-group');
+    // A line of the box of links, at the foot of the column, per consumer group; its bubble says how many members are here.
+    const around = page.getByTestId('around');
+    const row = around.locator('a.line:not(.more)');
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('livraisons-sync');
-    await expect(row).toContainText('37 membres sur 37 ici');
+    await expect(row).toHaveAttribute('aria-description', /37 membres sur 37 ici/);
     // The shortcuts: the groups of the machine in the table, filtered by it; the physical flow of its first group.
-    await expect(panel.getByTestId('topo-panel-table')).toHaveAttribute('href', /host=10\.20\.2\.99/);
-    await expect(panel.getByTestId('topo-panel-flow')).toHaveAttribute('href', /view=physical/);
-    // The leader of orders-enricher is on one of its three machines: the crown is on the row of that machine.
-    await page.getByTestId('topo-host-10.10.1.22').getByTestId('topo-host-leaders').click();
-    await expect(page.getByTestId('topo-panel-crown').first()).toBeVisible();
+    await expect(around.getByTestId('topo-panel-table')).toHaveAttribute('href', /host=10\.20\.2\.99/);
+    await expect(around.getByTestId('topo-panel-flow')).toHaveAttribute('href', /view=physical/);
+    // The leader of orders-enricher is on one of its three machines: the line « Leader » of that machine names it.
+    await page.goto('/c/topologie/org?tab=groups&by=host&lu=host:10.10.1.22');
+    await expect(page.getByTestId('topo-panel-leaders')).toHaveAttribute('aria-description', /orders-enricher/);
     await page.getByTestId('topo-panel-close').click();
+    // The machine is let go; one that the drawing folds gives its place back to the list of the fold.
     await expect(page.getByTestId('topo-panel')).toHaveCount(0);
+    await expect(page).not.toHaveURL(/lu=host/);
   });
 });
 
@@ -174,29 +152,19 @@ test.describe('brokers', () => {
     await login(page);
   });
 
-  test('chaque broker dit ce qu’il coordonne, les partitions de __consumer_offsets qu’il mène et ses validations ; le plus chargé est repérable', async ({ page }) => {
-    await page.goto('/c/topologie/org?tab=groups&as=topology&side=brokers');
-    await expect(page.getByTestId('topo-racks')).toBeVisible();
-    // Broker 7 leads 9 of the 50 partitions of __consumer_offsets; payments-ledger commits at every message through it.
-    const b7 = page.getByTestId('topo-broker-7');
-    await expect(b7).toContainText('9 / 50');
-    await expect(b7).toContainText('Coordonne');
-    await expect(b7.getByTestId('topo-broker-offsets')).toBeVisible();
-    await b7.click();
+  test('chaque broker dit ce qu’il coordonne, les partitions de __consumer_offsets qu’il mène et ses validations', async ({ page }) => {
+    await page.goto('/c/topologie/org?tab=groups&by=broker&lu=broker:7');
     const panel = page.getByTestId('topo-panel');
     await expect(panel).toHaveAttribute('data-broker', '7');
+    // Broker 7 leads 9 of the 50 partitions of __consumer_offsets; payments-ledger commits at every message through it.
+    await expect(panel).toContainText('9');
     await expect(panel.getByTestId('topo-panel-writers')).toContainText('payments-ledger');
     await expect(panel.getByTestId('topo-panel-writers')).toContainText('validations par seconde pour');
     await expect(panel.getByTestId('topo-panel-exposed')).toBeVisible();
     // The shortcuts filter the table of the groups by the broker.
     await expect(panel.getByTestId('topo-panel-coordinated-link')).toHaveAttribute('href', /coordinator=7/);
-    await expect(panel.getByTestId('topo-panel-exposed-link')).toHaveAttribute('href', /broker=7/);
-    await expect(panel.getByTestId('topo-panel-broker')).toHaveAttribute('href', /\/b\/7/);
-  });
-
-  test('le broker mis de côté se dit injoignable sur sa carte', async ({ page }) => {
-    await page.goto('/c/topologie/org?tab=groups&as=topology&side=brokers');
-    await expect(page.getByTestId('topo-broker-11').getByTestId('topo-broker-unreachable')).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByTestId('around').getByTestId('topo-panel-exposed-link')).toHaveAttribute('href', /broker=7/);
+    await expect(page.getByTestId('around').getByTestId('topo-panel-broker')).toHaveAttribute('href', /\/b\/7/);
   });
 });
 
@@ -207,29 +175,30 @@ test.describe('tableau', () => {
 
   test('la colonne Coordinateur : un clic pose la puce ; la puce s’efface ; la répartition est dite dans sa colonne', async ({ page }) => {
     await page.goto('/c/topologie/org?tab=groups&as=table');
+    await showColumns(page, 'org-groups', 'coordinator', 'balance');
     const row = page.locator('tr', { hasText: 'payments-ledger' }).first();
     await expect(row.getByTestId('org-group-coordinator')).toContainText('b7');
     await row.getByTestId('org-group-coordinator').click();
     await expect(page).toHaveURL(/coordinator=7/);
-    await expect(page.getByTestId('org-chip-coordinator')).toContainText('Coordonné par le broker 7');
+    await expect(page.getByTestId('critere')).toContainText('coordonnés par le broker 7');
     const rows = page.getByTestId('org-groups').locator('tbody tr');
     expect(await rows.count()).toBeGreaterThan(0);
     for (const co of await page.getByTestId('org-group-coordinator').all()) await expect(co).toContainText('b7');
-    await page.getByTestId('org-chip-coordinator-remove').click();
+    await page.getByTestId('critere-off-coordinator').click();
     await expect(page).not.toHaveURL(/coordinator=/);
     // orders-enricher: 3 members for 4 partitions, the busiest at ×1,5.
-    await expect(page.locator('tr', { hasText: 'orders-enricher' }).first()).toContainText(/déséquilibrée · ×1,[45]/);
+    await expect(page.locator('tr', { hasText: 'orders-enricher' }).first()).toContainText(/mal partagée · ×1,[45]/);
     await expect(page.locator('tr', { hasText: 'notifications-dispatcher' }).first()).toContainText('6 membres sans partition');
   });
 
   test('les puces machine, sous-réseau et broker viennent de l’adresse ; le bloc Répartition filtre', async ({ page }) => {
     await page.goto('/c/topologie/org?tab=groups&as=table&host=10.20.2.99');
-    await expect(page.getByTestId('org-chip-host')).toContainText('Machine : 10.20.2.99');
+    await expect(page.getByTestId('critere')).toContainText('sur la machine 10.20.2.99');
     await expect(page.getByTestId('org-groups').locator('tbody tr')).toHaveCount(1);
     await page.goto('/c/topologie/org?tab=groups&as=table&net=' + encodeURIComponent('10.20.2.0/24'));
-    await expect(page.getByTestId('org-chip-net')).toContainText('Sous-réseau : 10.20.2.0/24');
+    await expect(page.getByTestId('critere')).toContainText('du sous-réseau 10.20.2.0/24');
     await page.goto('/c/topologie/org?tab=groups&as=table&broker=7,8');
-    await expect(page.getByTestId('org-chip-broker')).toContainText('Exposé aux brokers 7, 8');
+    await expect(page.getByTestId('critere')).toContainText('sur les brokers 7, 8');
     // A value the server would refuse is left out of the request: the list still answers.
     await page.goto('/c/topologie/org?tab=groups&as=table&coordinator=x&net=abc&broker=1;2&balance=nope');
     await expect(page.getByTestId('org-groups').locator('tbody tr').first()).toBeVisible();
@@ -250,16 +219,18 @@ test.describe('rôles', () => {
   test('un groupe classique dit son coordinateur (un broker) et son leader (un membre) avec la durée de l’affectation', async ({ page }) => {
     await page.goto('/c/topologie/g/orders-enricher?view=description');
     const co = page.getByTestId('group-role-coordinator');
-    await expect(co).toContainText('Coordinateur');
+    await expect(co).toContainText('coordinateur');
     await expect(co.getByTestId('group-coordinator-name')).toContainText(/broker \d+/);
     await expect(co.getByTestId('group-coordinator-link')).toHaveAttribute('href', /\/b\/\d+/);
-    await expect(co.getByTestId('group-coordinator-topology')).toHaveAttribute('href', /side=brokers/);
+    await expect(co.getByTestId('group-coordinator-topology')).toHaveAttribute('href', /by=broker&lu=broker(%3A|:)\d+/);
     const lead = page.getByTestId('group-role-leader');
     await expect(lead).toHaveAttribute('data-kind', 'member');
-    await expect(lead.getByTestId('group-leader-name')).toContainText('orders-enricher');
+    // 0.59: the leader is named by its member in the drawing, cut in the middle where the room is short; the crown beside it says it whole.
+    await expect(page.getByTestId('group-leader-name')).toHaveText(/^enricher-\d+$/);
+    await expect(lead).toContainText('orders-enricher');
+    await expect(lead.getByTestId('group-leader-note')).toContainText('a réparti les partitions en 14 s');
     // 14 s to compute the assignment: past 10 s it is underlined.
-    await expect(lead.getByTestId('group-assign-slow')).toContainText('14 s');
-    await expect(lead.getByTestId('group-leader-note')).toContainText('A calculé l’affectation en 14 s');
+    await expect(page.getByTestId('group-assign-slow')).toContainText('14 s');
   });
 
   test('le protocole consumer n’a pas de leader (le broker calcule) ; un groupe share n’a pas de case Leader', async ({ page }) => {
@@ -267,8 +238,9 @@ test.describe('rôles', () => {
     await expect(page.getByTestId('group-role-leader')).toHaveAttribute('data-kind', 'consumer');
     await expect(page.getByTestId('group-leader-none')).toHaveText('Aucun');
     await expect(page.getByTestId('group-leader-note')).toContainText('KIP-848');
+    // A share group has no Description: its coordinator is said at the head of its Activity, with the way to the broker.
     await page.goto('/c/topologie/g/mail-queue');
-    await expect(page.getByTestId('group-role-coordinator')).toBeVisible();
+    await expect(page.getByRole('link', { name: /coordonné par le broker \d+/ })).toHaveAttribute('href', /\/b\/\d+/);
     await expect(page.getByTestId('group-role-leader')).toHaveCount(0);
   });
 
@@ -281,7 +253,7 @@ test.describe('rôles', () => {
       await route.fulfill({ response: res, json: body });
     });
     await page.goto('/c/topologie/g/orders-enricher?view=description');
-    await expect(page.getByTestId('group-leader-unknown')).toHaveText('Inconnu');
+    await expect(page.getByTestId('group-leader-unknown')).toHaveText('leader inconnu');
     await expect(page.getByTestId('group-leader-note')).toContainText('__consumer_offsets');
     await expect(page.getByTestId('group-leader-rights')).toHaveCount(0);
   });
@@ -295,8 +267,8 @@ test.describe('rôles', () => {
       await route.fulfill({ response: res, json: body });
     });
     await page.goto('/c/topologie/g/orders-enricher');
-    await page.getByTestId('group-state').hover();
-    await expect(page.locator('.tip-bubble')).toContainText('par le leader (orders-enricher');
+    // The bubble of the pill is its title.
+    await expect(page.getByTestId('state-pill')).toHaveAttribute('title', /par le leader \(orders-enricher/);
   });
 });
 
@@ -306,35 +278,41 @@ test.describe('répartition', () => {
   });
 
   test('le problème des membres qui se partagent mal les partitions : le facteur, la cause et le remède sont dits sur l’accueil', async ({ page }) => {
+    // The home is the map: with a broker chosen, « Ailleurs » brings back the list of the problems.
     await page.goto('/c/topologie');
-    const problem = page.getByTestId('issue-members_unbalanced');
+    await page.getByTestId('board-elsewhere').click();
+    const panel = page.getByTestId('issues-panel');
+    await expect(panel).toBeVisible();
+    const problem = panel.getByTestId('issue-members_unbalanced');
+    if (!(await problem.isVisible())) await panel.getByTestId('issues-lesser').click();
     await problem.click();
-    await expect(page.getByTestId('issue-unbalanced-line').first()).toContainText('fois sa part · le découpage ne permet pas mieux');
-    await page.locator(`[data-testid="issue-ask"][data-issue="${await problem.getAttribute('data-issue')}"]`).click();
-    await expect(page.getByTestId('issues-panel')).toContainText('Changer d’assignor ou le nombre d’instances');
+    await expect(panel).toContainText('fois sa part · le découpage ne permet pas mieux');
+    await panel.getByTestId('issue-ask').click();
+    await expect(panel).toContainText('Changer d’assignor ou le nombre d’instances');
   });
 
   test('orders-enricher : 4 partitions pour 3 membres, la cause est le découpage, pas l’assignor ; les options d’égalité sont dites', async ({ page }) => {
     await page.goto(groupUrl('topologie', 'orders-enricher', 'members', { sub: 'balance' }));
-    const banner = page.getByTestId('group-balance-banner');
-    await expect(banner).toContainText('Répartition entre membres déséquilibrée');
-    await expect(page.getByTestId('group-balance-head')).toContainText('fois sa part équitable');
-    await expect(page.getByTestId('group-balance-cause')).toContainText('4 partitions ne se répartissent pas également entre 3 membres');
-    await expect(page.getByTestId('group-balance-cause')).toContainText('pas un défaut de l’assignor');
-    await expect(page.getByTestId('group-balance-even')).toContainText('6 partitions sur le topic commandes');
-    await expect(page.getByTestId('group-balance-topic')).toHaveAttribute('href', /\/t\/commandes/);
-    // 0.57: the bars are those of the table by machine: a row per member, the rate bar of the busiest in the warning colour, and the dash of the fair share on each.
+    await expect(page.getByTestId('group-members-verdict')).toContainText('de plus que sa part');
+    const todo = page.getByTestId('group-advice-do-evenShare');
+    await expect(todo).toContainText('4 partitions ne se partagent pas également entre 3 membres');
+    await expect(todo).toContainText('6 partitions sur le topic commandes');
+    await expect(page.getByTestId('side-detail').locator('a[href*="/t/commandes"]').first()).toBeVisible();
+    // The table by machine: a row per member, and the mark of the fair share on each of its bars of partitions and of rate.
     await expect(page.getByTestId('balance-member')).toHaveCount(3);
-    await expect(page.locator('[data-testid="balance-bar-rate"] i.hi')).toHaveCount(1);
-    for (const k of ['partitions', 'rate', 'lag']) await expect(page.getByTestId(`balance-bar-${k}`).locator('.fair')).toHaveCount(3);
+    for (const k of ['partitions', 'rate']) await expect(page.getByTestId(`balance-bar-${k}`).locator('.fair')).toHaveCount(3);
+    // One bar goes beyond its share, on the drawing.
+    await page.getByTestId('group-sub-chain').click();
+    await expect(page.getByTestId('group-chain').locator('path.hook')).toHaveCount(1);
   });
 
   test('12 membres pour 6 partitions : six n’ont rien à lire ; un groupe équilibré le dit en une ligne', async ({ page }) => {
     await page.goto(groupUrl('topologie', 'notifications-dispatcher', 'members', { sub: 'balance' }));
-    await expect(page.getByTestId('group-balance-idle')).toContainText('6 membres sur 12 n’ont aucune partition');
+    await page.getByTestId('group-members-verdict').hover();
+    await expect(page.locator('#tip-bubble')).toContainText('6 membres sur 12 n’ont aucune partition');
     await page.goto(groupUrl('topologie', 'edge-gateway', 'members', { sub: 'balance' }));
-    await expect(page.getByTestId('group-balance-ok')).toBeVisible();
-    await expect(page.getByTestId('group-balance-banner')).toHaveCount(0);
+    await expect(page.getByTestId('group-members-verdict')).toContainText('Travail bien partagé');
+    await expect(page.getByTestId('group-members-verdict')).toHaveAttribute('data-niveau', 'ok');
   });
 });
 
@@ -377,22 +355,33 @@ test.describe('membres', () => {
     // Each partition leads to its leader broker: the last column of the chain.
     await page.goto('/c/topologie/g/orders-enricher?view=members&sub=chain');
     await expect(page.getByTestId('group-chain')).toBeVisible();
-    await expect(page.locator('[data-testid="group-chain-node"][data-col="broker"] a').first()).toHaveAttribute('href', /\/b\/\d+/);
+    await expect(page.getByTestId('group-chain').locator('a[href*="/b/"]').first()).toHaveAttribute('href', /\/b\/\d+/);
   });
 
   test('la preuve « partition chaude » nomme le membre qui la tient, sa machine et son rack, avec le chemin vers « Par machine »', async ({ page }) => {
+    // The partition 2 of commandes is made hot in the answer of the server: the verdict, and the position that goes with it.
+    let holder = { client_id: '', client_host: '', rack: '' };
     await page.route(/\/api\/v1\/clusters\/topologie\/groups\/orders-enricher(\?.*)?$/, async (route) => {
       const res = await route.fetch();
       const body = await res.json();
-      body.summary.verdict = {
-        name: 'hot_partition',
-        proofs: [{ code: 'hot_partition', text: '', values: { topic: 'commandes', partition: 2, lag: 15500, total: 18900, share: 82, partitions: 4, member: 'm-1', client_id: 'orders-enricher-2', host: '10.10.1.22', rack: 'dc2' } }],
-      };
+      const position = (body.positions as { topic: string; partition: number; member?: string; lag?: number; behind?: number }[]).find((p) => p.topic === 'commandes' && p.partition === 2)!;
+      Object.assign(position, { lag: 15_500, behind: 3_600_000 });
+      holder = (body.group.members as { id: string; client_id: string; client_host: string; rack: string }[]).find((m) => m.id === position.member)!;
+      body.summary.verdict = { name: 'hot_partition', proofs: [{ code: 'hot_partition', text: '', values: { topic: 'commandes', partition: 2, lag: 15_500, member: position.member, client_id: holder.client_id, host: holder.client_host, rack: holder.rack } }] };
       await route.fulfill({ response: res, json: body });
     });
     await page.goto('/c/topologie/g/orders-enricher?view=topics');
-    await expect(page.getByTestId('group-verdict-holder')).toContainText('Elle est lue par orders-enricher-2 sur 10.10.1.22 (rack dc2)');
-    await expect(page.getByTestId('group-verdict-holder-link')).toHaveAttribute('href', /sub=machines/);
+    await expect(page.getByTestId('group-part-sheet')).toHaveAttribute('data-partition', '2');
+    // The member is named without what all the names share.
+    const named = (await page.getByTestId('group-part-sheet-holder').innerText()).split('\n').at(-1)!.trim();
+    expect(named.length).toBeGreaterThan(0);
+    expect(holder.client_id.endsWith(named), `${named} ends ${holder.client_id}`).toBe(true);
+    await expect(page.getByTestId('group-part-sheet-machine')).toContainText(holder.client_host);
+    // Its rack is a value of the axis by rack of the clients, its machine one of the axis by machine.
+    for (const [by, value] of [['client_rack', holder.rack], ['host', holder.client_host]]) {
+      await page.goto(`/c/topologie/g/orders-enricher?view=topics&by=${by}`);
+      await expect(page.locator(`[data-testid="group-lag-value"][data-key="${value}"]`)).toHaveCount(1);
+    }
   });
 });
 
@@ -414,15 +403,24 @@ test.describe('rééquilibrages', () => {
     });
     await page.goto('/c/topologie/g/orders-enricher?view=rebalances');
     await view(page, 'group-rebalances-view-table');
-    const lines = page.getByTestId('group-rebalance-assign');
+    const lines = page.getByTestId('group-rebalance');
     await expect(lines).toHaveCount(3);
-    await expect(lines.nth(0)).toContainText('leader orders-enricher-1 (10.10.1.21) · affectation 14 s');
-    await expect(lines.nth(0)).toHaveAttribute('data-slow', 'true');
-    await expect(lines.nth(1)).toContainText('affectation 400 ms');
-    await expect(lines.nth(1)).toHaveAttribute('data-slow', 'false');
-    await expect(lines.nth(2)).toContainText('leader inconnu · affectation inconnue');
-    // The length that existed is left alone, in its own element.
-    await expect(page.getByTestId('group-rebalance-took').first()).toContainText('durée 22 s');
+    const body = page.getByTestId('group-rebalance-body');
+    const assign = body.getByTestId('group-rebalance-assign');
+    // The length that existed is told in its own column.
+    await expect(page.getByTestId('group-rebalance-took').first()).toContainText('22 s');
+    await lines.nth(0).click();
+    // The leader is named without what the names of the members share.
+    await expect(body).toContainText('Répartie par enricher-1');
+    await expect(assign).toContainText('14 s');
+    await expect(assign).toHaveAttribute('data-slow', 'true');
+    await lines.nth(1).click();
+    await expect(assign).toContainText('400 ms');
+    await expect(assign).toHaveAttribute('data-slow', 'false');
+    await lines.nth(2).click();
+    // Neither the leader nor the time of the assignment is known: two dashes, never 0.
+    await expect(assign).toHaveText('–');
+    await expect(body).not.toContainText(/Répartie par (orders-)?enricher-1/);
   });
 });
 
@@ -441,42 +439,19 @@ test.describe('états', () => {
   };
   const TOPOLOGY = /\/api\/v1\/clusters\/topologie\/consumers\/topology\?.*/;
 
-  test('aucun membre connecté : la vue le dit et renvoie au tableau', async ({ page }) => {
-    await answering(page, TOPOLOGY, (b) => Object.assign(b, { hosts: [], nets: [], hosts_total: 0, no_member_groups: 5 }));
-    await page.goto('/c/topologie/org?tab=groups&as=topology');
-    await expect(page.getByTestId('topo-empty-members')).toContainText('Aucun consumer group n’a de membre connecté');
-    await expect(page.getByTestId('topo-empty-members')).toContainText('Les 5 consumer groups sans membre restent dans la vue Tableau');
-  });
-
   test('un filtre sans résultat le dit et s’efface', async ({ page }) => {
-    await page.goto('/c/topologie/org?tab=groups&as=topology&type=share&balance=unbalanced');
-    await expect(page.getByTestId('topo-empty-filtered')).toContainText('Aucune machine ne porte de consumer group avec ces filtres');
-    await page.getByTestId('topo-empty-clear').click();
+    await page.goto('/c/topologie/org?tab=groups&by=host&type=share&balance=unbalanced');
+    await expect(page.getByTestId('groups-empty')).toBeVisible();
+    await page.getByTestId('groups-empty-clear').click();
     await expect(page).not.toHaveURL(/balance=/);
-    await expect(page.getByTestId('topo-nets')).toBeVisible();
+    await expect(page.getByTestId('groups-empty')).toHaveCount(0);
   });
 
   test('l’adresse que 37 membres partagent est dite probablement un relais ; les noms longs tiennent dans la page', async ({ page }) => {
-    await page.goto('/c/topologie/org?tab=groups&as=topology');
-    await expect(page.getByTestId('topo-state-shared').first()).toContainText('Les 37 membres de 1 consumer group arrivent de la même adresse 10.20.2.99');
-    await expect(page.getByTestId('topo-host-10.20.2.99').getByTestId('topo-host-shared')).toBeVisible();
-    // The address that is no IPv4 one, and the name of 80 characters of the group, do not widen the page.
-    await expect(page.getByTestId('topo-host-fd00:10:5::17')).toBeVisible();
+    await page.goto('/c/topologie/org?tab=groups&by=host&lu=host:10.20.2.99');
+    await expect(page.getByTestId('topo-panel-shared')).toContainText('37');
     const wide = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(wide).toBe(false);
-  });
-
-  test('un relevé ancien, des droits qui manquent, une date passée : chacun est dit, rien n’est extrapolé', async ({ page }) => {
-    // The reading and the counts now come with the topology itself (no second request to the list).
-    await answering(page, TOPOLOGY, (b) => {
-      b.now = (b.offsets_at ?? Date.now()) + 12 * 60_000;
-      b.undescribed = 7;
-      b.live = false;
-    });
-    await page.goto('/c/topologie/org?tab=groups&as=topology');
-    await expect(page.getByTestId('topo-state-stale')).toContainText('le cluster ne répond plus depuis 12 min');
-    await expect(page.getByTestId('topo-state-rights')).toContainText('Les membres de 7 consumer groups ne sont pas lisibles');
-    await expect(page.getByTestId('topo-state-date')).toContainText('ne sont données qu’en direct');
   });
 
   test('un coordinateur injoignable est dit sur la page du groupe et dans le tableau', async ({ page }) => {
@@ -491,17 +466,17 @@ test.describe('états', () => {
       for (const g of b.items ?? []) if (g.name === 'orders-enricher') g.coordinator_unreachable = true;
     });
     await page.goto('/c/topologie/org?tab=groups&as=table');
+    await showColumns(page, 'org-groups', 'coordinator');
     await expect(page.locator('tr', { hasText: 'orders-enricher' }).first().getByTestId('org-group-coordinator-unreachable')).toBeVisible();
   });
 
-  test('l’échec de la lecture : la dernière vue reste, grisée', async ({ page }) => {
+  test('l’échec de la lecture : la dernière vue reste', async ({ page }) => {
     let fail = false;
-    await page.route(TOPOLOGY, async (route) => (fail ? route.fulfill({ status: 500, json: { error: 'down' } }) : route.continue()));
-    await page.goto('/c/topologie/org?tab=groups&as=topology');
-    await expect(page.getByTestId('topo-nets')).toBeVisible();
+    await page.route(/\/api\/v1\/clusters\/topologie\/consumers\/board/, async (route) => (fail ? route.fulfill({ status: 500, json: { error: 'down' } }) : route.continue()));
+    await page.goto('/c/topologie/org?tab=groups');
+    await expect(page.getByTestId('groups-row').first()).toBeVisible();
     fail = true;
-    await page.getByTestId('topo-sort-members').click();
-    await expect(page.getByTestId('topo-failed')).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId('topo-nets')).toBeVisible();
+    await expect(page.getByTestId('org-list-retry')).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByTestId('groups-row').first()).toBeVisible();
   });
 });

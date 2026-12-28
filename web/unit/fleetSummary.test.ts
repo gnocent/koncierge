@@ -1,7 +1,7 @@
 // Unit tests of the summary band of the home (sentence, counters, line of the fleet): `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fleetCounters, fleetLine, fleetSentence, stripLabel, type Tr } from '../src/lib/fleetSummary.ts';
+import { currentSummary, fleetCounters, fleetLine, fleetSentence, stripLabel, type Tr } from '../src/lib/fleetSummary.ts';
 import { fr } from '../src/lib/i18n/home.ts';
 import type { Fleet, FleetItem, FleetLevelSlot } from '../src/lib/api/home.ts';
 
@@ -57,4 +57,11 @@ test('the label of the strip names the first run of high slots, even with a long
   const hour = (ms: number) => `${ms / 1800_000}h`;
   assert.equal(stripLabel([item('b'), a], '24h', tr, hour), `Santé des clusters · 24 dernières heures : élevé de 1h à 3h sur ${long}`);
   assert.equal(stripLabel([item('b')], '24h', tr, hour), 'Santé des clusters · 24 dernières heures : aucun incident de service');
+});
+
+test('a summary that the server dates is not shown as the state of now', () => {
+  const lost = { summary: { produce: 12, replication: 3 }, summary_at: 1000 };
+  assert.deepEqual(currentSummary(lost).summary, {});
+  const ok = { summary: { produce: 12 } };
+  assert.equal(currentSummary(ok), ok);
 });

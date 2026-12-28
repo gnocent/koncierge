@@ -1,44 +1,62 @@
 package clusters
 
 import (
+	"slices"
 	"testing"
 
 	"koncierge/internal/diag"
+	"koncierge/internal/source"
 )
 
-func levelOfIssues(state string, issues ...diag.Issue) diag.Level {
-	lv := diag.LevelsOf(diag.Input{}, issues, nil)
-	return clusterLevel(state, &lv)
-}
-
-// The level of a cluster is the worst of its objects; a problem that only informs colors nothing; a cluster still being
-// read is mute; one that cannot be reached is bad, with the reason.
-func TestTheClusterLevelIsTheWorstOfItsObjects(t *testing.T) {
-	lost := diag.Issue{Kind: "broker_lost", Severity: diag.Severe, Focus: diag.Focus{Brokers: []int32{2}}}
-	info := diag.Issue{Kind: "topic_unread", Severity: diag.Info, Focus: diag.Focus{Topics: []string{"t"}}}
+// The level of a cluster is the worst of its points of attention, a deadline to come included; a problem that only
+// informs colors nothing; a cluster still being read is mute; one never joined is to watch.
+func TestTheClusterLevelIsTheWorstOfItsPoints(t *testing.T) {
+	point := func(kind, severity, class string) FleetIssue {
+		return FleetIssue{Issue: diag.Issue{Kind: kind, Severity: severity}, Class: class}
+	}
+	lost := point("broker_lost", diag.Severe, ClassProblem)
+	stopped := point("stopped_with_lag", diag.Warn, ClassProblem)
+	deadline := point("cert_expiring", diag.Severe, ClassRisk)
 	for name, tc := range map[string]struct {
 		state  string
-		issues []diag.Issue
-		want   string
+		points []FleetIssue
+		want   diag.Level
 	}{
-		"healthy":             {StateOK, nil, diag.LevelOK},
-		"a lost broker":       {StateOK, []diag.Issue{lost}, diag.LevelBad},
-		"only an info":        {StateOK, []diag.Issue{info}, diag.LevelOK},
-		"being read":          {StateReading, nil, diag.LevelMute},
-		"unreachable":         {StateUnreachable, nil, diag.LevelBad},
-		"never joined":        {StateNever, nil, diag.LevelBad},
-		"did not start":       {StateFailed, nil, diag.LevelBad},
-		"a lost broker, read": {StateReading, []diag.Issue{lost}, diag.LevelMute},
+		"healthy":                   {StateOK, nil, diag.Level{State: diag.LevelOK}},
+		"a lost broker":             {StateOK, []FleetIssue{stopped, lost}, diag.Level{State: diag.LevelBad, Cause: "broker_lost"}},
+		"a red group, a warn point": {StateOK, []FleetIssue{stopped}, diag.Level{State: diag.LevelWarn, Cause: "stopped_with_lag"}},
+		"a severe deadline":         {StateOK, []FleetIssue{deadline}, diag.Level{State: diag.LevelBad, Cause: "cert_expiring"}},
+		"a severe deadline, a warn": {StateOK, []FleetIssue{stopped, deadline}, diag.Level{State: diag.LevelBad, Cause: "cert_expiring"}},
+		"only an info":              {StateOK, []FleetIssue{point("no_reader", diag.Info, ClassProblem)}, diag.Level{State: diag.LevelOK}},
+		"only an operation":         {StateOK, []FleetIssue{point("reassignment", diag.Warn, ClassOperation)}, diag.Level{State: diag.LevelOK}},
+		"an exposed machine":        {StateOK, []FleetIssue{point("exposed_machine", diag.Warn, ClassProblem)}, diag.Level{State: diag.LevelWarn, Cause: "exposed_machine"}},
+		"a late group":              {StateOK, []FleetIssue{point("group_late", diag.Warn, ClassProblem)}, diag.Level{State: diag.LevelWarn, Cause: "group_late"}},
+		"being read":                {StateReading, []FleetIssue{lost}, diag.Level{State: diag.LevelMute, Cause: StateReading}},
+		"unreachable":               {StateUnreachable, nil, diag.Level{State: diag.LevelBad, Cause: StateUnreachable}},
+		"never joined":              {StateNever, nil, diag.Level{State: diag.LevelWarn, Cause: StateNever}},
+		"did not start":             {StateFailed, nil, diag.Level{State: diag.LevelBad, Cause: StateFailed}},
 	} {
-		if got := levelOfIssues(tc.state, tc.issues...); got.State != tc.want {
-			t.Errorf("%s: %+v, want %s", name, got, tc.want)
+		if got := clusterLevel(tc.state, tc.points); got != tc.want {
+			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
 		}
 	}
-	if got := levelOfIssues(StateUnreachable); got.Cause != StateUnreachable {
-		t.Errorf("unreachable cause: %+v", got)
+}
+
+// A stopped group that the retention has caught is red, its cluster only to watch: the point is a medium one.
+func TestAStoppedGroupPastItsRetentionLeavesTheClusterToWatch(t *testing.T) {
+	in := diag.Input{
+		Topology: &source.Topology{
+			Topics: []source.Topic{{Name: "orders"}},
+			Groups: []source.Group{{Name: "app", Type: "classic", ProtocolType: "consumer", State: "Empty"}},
+		},
+		Lags: []diag.GroupLag{{Group: "app", Topic: "orders", Lag: 10, Lost: true}},
 	}
-	if got := levelOfIssues(StateOK, lost); got.Cause != "broker_lost" {
-		t.Errorf("cause of a lost broker: %+v", got)
+	if st := diag.GroupStates(in)["app"]; st != diag.LevelBad {
+		t.Fatalf("group: %s", st)
+	}
+	points, _ := classify(diag.Issues(in), 0)
+	if got := clusterLevel(StateOK, points); got.State != diag.LevelWarn {
+		t.Errorf("cluster: %+v %+v", got, points)
 	}
 }
 
@@ -76,5 +94,32 @@ func TestTheFleetAndTheBrokerDetailCarryTheirLevel(t *testing.T) {
 	}
 	if status := r.get("/api/v1/fleet", &fl); status != 200 || len(fl.Items) == 0 || fl.Items[0].Level == nil || fl.Items[0].Level.State != "bad" {
 		t.Errorf("fleet %d %+v", status, fl.Items)
+	}
+}
+
+func TestTheFirstLineIsTheCauseOfTheLevel(t *testing.T) {
+	point := func(kind, severity, class string) FleetIssue {
+		return FleetIssue{Issue: diag.Issue{Kind: kind, Severity: severity}, Class: class}
+	}
+	r := newRig(t)
+	memo := &fleetMemo{State: StateOK, Issues: []FleetIssue{
+		point("no_reader", diag.Info, ClassProblem),
+		point("reassignment", diag.Warn, ClassOperation),
+		point("cert_expiring", diag.Warn, ClassRisk),
+		point("stopped_with_lag", diag.Warn, ClassProblem),
+		point("disk_saturation", diag.Severe, ClassRisk),
+		point("growing_lag", diag.Warn, ClassProblem),
+	}}
+	r.c.fleet.Store(memo)
+	var got []string
+	for _, l := range r.c.blockOf(r.ctx, true).Lines {
+		got = append(got, l.Kind)
+	}
+	want := []string{"disk_saturation", "stopped_with_lag", "growing_lag", "cert_expiring", "no_reader"}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines %v, want %v", got, want)
+	}
+	if lv := clusterLevel(StateOK, memo.Issues); lv.Cause != want[0] {
+		t.Errorf("cause %+v", lv)
 	}
 }

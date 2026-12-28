@@ -172,3 +172,34 @@ func TestComposeDraftTellsTheFailureOfItsPhotos(t *testing.T) {
 		t.Errorf("draft %d without its table of photos: %d %s", d.ID, status, out)
 	}
 }
+
+// A photo of a screen carries lines, never a bar nor an image, and is never of a screen of messages.
+func TestComposePieceOfAScreenCarriesLinesOnly(t *testing.T) {
+	_, alice, _ := composeRig(t)
+	_, base := reviewDraft(t, alice)
+	screen := func(extra map[string]any) (int, string) {
+		b := photo("screen", "a")
+		b["link"] = "/c/a/streams?at=5"
+		for k, v := range extra {
+			b[k] = v
+		}
+		return alice.do("POST", base+"/pieces", b)
+	}
+	if status, out := screen(nil); status != 201 || !strings.Contains(out, `"lines":["partition 7 stuck"]`) {
+		t.Fatalf("screen with lines: %d %s", status, out)
+	}
+	for name, c := range map[string]struct {
+		extra  map[string]any
+		status int
+	}{
+		"image":              {map[string]any{"image": pngBytes(t)}, 400},
+		"bar":                {map[string]any{"bars": []map[string]any{{"label": "x", "value": 1}}}, 400},
+		"screen of messages": {map[string]any{"link": "/c/a/messages?at=5"}, 400},
+		"tab of messages":    {map[string]any{"link": "/c/a/t/x?tab=messages"}, 400},
+		"cluster not seen":   {map[string]any{"clusters": []string{"zz"}, "link": "/c/zz/streams"}, 404},
+	} {
+		if status, out := screen(c.extra); status != c.status {
+			t.Errorf("screen with %s: %d %s", name, status, out)
+		}
+	}
+}

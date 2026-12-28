@@ -117,6 +117,8 @@ export interface ActionBody {
   kind: string;
   /** A preview that tries nothing on the cluster: the panel asks one without a click. */
   no_try?: boolean;
+  /** A message.produce still being typed: previewed on the last reading, with no execution_token, and neither run nor submitted. */
+  draft?: boolean;
   topic?: string;
   topics?: string[];
   group?: string;
@@ -261,6 +263,22 @@ export interface ActionNote {
   /** On `offsets_refused` and `offsets_warning`: the cause (`no_offsets`), and `names` what it names (`['billing']`); `detail` is the English sentence. */
   reason?: string;
   names?: string[];
+  /** On a note about the schema of the key or of the value of a message.produce: which of the two. */
+  part?: 'key' | 'value';
+  /** On `encode_failed`: the fields refused (50 at most), of the side `part`. Absent: a refusal of no field. */
+  fields?: ActionNoteField[];
+  /** How many more fields are refused than `fields` lists. */
+  fields_more?: number;
+}
+
+export interface ActionNoteField {
+  /** Where the field is in the JSON (`lines[1].sku`); empty for the value itself, and for Protobuf. */
+  path: string;
+  code: 'missing' | 'unknown' | 'value';
+  /** A type (`int`), or the values taken, each written as JSON (`"EUR", "GBP"`). Absent when not known. */
+  expected?: string;
+  /** In English; cites what was written. For an approver who is not the author, it and `path` say `(value hidden)` in place of what was written. */
+  detail: string;
 }
 
 export interface OffsetChange {
@@ -603,6 +621,8 @@ export interface MoveETA {
   end_ms?: number;
   end_low_ms?: number;
   end_high_ms?: number;
+  /** A receiver with work left has no end: `end_ms` is the earliest one. */
+  at_least?: boolean;
 }
 
 /** A reading of a job, one for each reading of the sizes of the replicas. */
@@ -621,6 +641,8 @@ export interface MoveProgress {
   to_copy: number;
   /** False when no size of replica was read: `copied` counts only the done partitions. */
   bytes_known: boolean;
+  /** A partition in progress is not read: `copied` is a minimum. */
+  copied_at_least?: boolean;
   capture_at?: number;
   sizes_at?: number;
   throttle: number;
@@ -632,6 +654,75 @@ export interface MoveProgress {
   send_unknown_bytes?: number;
   /** What a pause for the health of the cluster says; absent for any other job or pause. */
   pause?: MovePause;
+  /** Each broker that replicas of the job arrive on, and each one they leave. */
+  receivers?: MoveReceiver[];
+  givers?: MoveGiver[];
+  /** Every slow broker is on this machine, and a receiver of another one is at the throttle. */
+  slow_host?: { host: string; brokers: number[]; rate: number };
+  /** The next notch of the throttle, and the earliest end it would give. */
+  faster?: { rate: number; broker: number; end_ms: number };
+  /** Bytes copied by each receiving broker at each date; only when asked with `series`. */
+  series?: { at: number[]; brokers: Record<string, number[]> };
+  /** A job of leaders: the leaders of each broker before and after it. */
+  leaders?: { broker: number; before: number; after: number }[];
+}
+
+/** The disks of a broker, in bytes; `after` once the job is done. */
+export interface MoveDisk {
+  used: number;
+  total: number;
+  after: number;
+}
+
+export interface MoveReceiver {
+  broker: number;
+  host: string;
+  rack: string;
+  partitions: number;
+  moving: number;
+  pending: number;
+  done: number;
+  failed: number;
+  total_bytes: number;
+  copied_bytes: number;
+  /** The sizes of this broker are not read: `copied_bytes` is a minimum. */
+  copied_at_least?: boolean;
+  /** It holds no replica outside this job. */
+  fresh: boolean;
+  /** Absent from the last capture. */
+  lost: boolean;
+  rate?: number;
+  state?: MoveETAState | 'waiting';
+  end_ms?: number;
+  /** When it had nothing more to receive (ms). */
+  ended_ms?: number;
+  /** Face to the throttle: at it, well under it, or between. */
+  pace?: 'capped' | 'slow' | 'free';
+  disk?: MoveDisk;
+}
+
+export interface MoveGiver {
+  broker: number;
+  host: string;
+  rack: string;
+  partitions: number;
+  done: number;
+  bytes: number;
+  /** What it serves as the leader, which is not what leaves it. */
+  serve_bytes: number;
+  disk?: MoveDisk;
+}
+
+/** A line of a job asked with `rows=short`: the replicas in full and in order. */
+export interface MoveRow {
+  t: string;
+  p: number;
+  before: number[];
+  after: number[];
+  bytes: number;
+  copied?: number;
+  state: MoveItemState;
+  error?: string;
 }
 
 /** What a job still asks of one broker. */
@@ -724,7 +815,7 @@ export interface MoveSummary {
   /** The part of the throttle held, between 0.2 and 1; absent when it cannot be said. */
   held_share?: number;
   /** A rebalance: the spread of each criterion on the last capture, face to its tolerance, in percent. */
-  criteria?: { name: CriterionName; tolerance: number; spread: number }[];
+  criteria?: { name: CriterionName; tolerance: number; spread: number; /** The spread had the job been undone. */ before?: number }[];
   /** When the spreads were measured (ms): at the end of the job. With `criteria_today`, the last capture's. */
   criteria_at?: number;
   /** The spreads are those of the last capture, not of the end of the job (the job kept none). */
@@ -779,7 +870,7 @@ export interface ReplayJob {
   target: string;
   /** The cluster that `target` is on, when it is not `cluster`; absent for a replay on the same cluster. */
   target_cluster?: string;
-  spec: { key?: string; value?: string; keep_partitions: boolean; limit?: number; rate?: number };
+  spec: { key?: string; value?: string; keep_partitions: boolean; limit?: number; rate?: number; since?: number; until?: number };
   state: ReplayState;
   /** In pause, why (operator, restart, error:<text>); running, the last error. */
   reason?: string;
@@ -794,6 +885,32 @@ export interface ReplayJob {
   done_bytes: number;
   /** Offsets that the retention of the topic took before they were read, all partitions. */
   lost: number;
+  /** The key or the value filters, also for a reader who does not see them. */
+  filtered?: boolean;
+  /** What the partitions still to finish have not produced. */
+  left_messages?: number;
+  /** Until when (Unix ms) the retention keeps what is left to replay, -1 with no limit; absent when not known. */
+  kept_until?: number;
+  /** Messages per second over the last minute; absent when not known. */
+  rate_now?: number;
+  /** When what is left would be produced (Unix ms); absent when not known. */
+  ends_at?: number;
+}
+
+export interface ReplayRows {
+  partitions: number;
+  messages: number;
+  done: number;
+}
+
+export interface ReplayDetail {
+  job: ReplayJob;
+  items: ReplayItem[];
+  /** Past 14 partitions: those before the one being read, that one, those after. */
+  progress?: { before: ReplayRows; current: ReplayRows; after: ReplayRows };
+  /** Absent when not known. */
+  target_partitions?: number;
+  target_readers?: string[];
 }
 
 /** One partition of a replay. */
@@ -852,8 +969,26 @@ export interface ApprovalRequest {
   /** The answer of the plan when the request was made: the detail only. */
   preview?: ActionPlan;
   can_decide: boolean;
+  /** Why `can_decide` is false for a request that waits. */
+  cannot?: 'own' | 'target_role';
+  cannot_cluster?: string;
+  /** What the preview kept with the request says it does. */
+  summary?: { code: string; before?: unknown; after?: unknown; n?: number }[];
   /** A removal of leaders: the brokers it takes them from. */
   away?: number[];
+}
+
+/** How a waiting request stands now (`check=1`). */
+export type ApprovalCheck = 'ok' | 'moved' | 'blocked';
+
+/** The requests that a second operator decided over the last days. */
+export interface ApprovalStats {
+  days: number;
+  decided: number;
+  /** Absent under 5 decisions. */
+  median_ms?: number;
+  /** Failed over the `days` of the window, not since ever. */
+  failed: number;
 }
 
 /** A request with its preview of now (the one that is approved), for a request that waits. */
@@ -879,6 +1014,8 @@ export interface ActionRun {
   approval?: ApprovalRequest;
   /** On the answer to a message.produce whose token was consumed (the same two fields are on its errors): the plan is over, only a new preview goes on. */
   plan_finished?: boolean;
+  /** With `plan_finished`: the entry of the journal of the gesture. */
+  audit_id?: number;
   /** `true`: the answer is the result of the first call, read again (nothing was sent to Kafka this time); `false`: it is the result of this call. */
   replayed?: boolean;
   /** A scram.upsert submitted with no password given: the one made for it, shown once. */
@@ -892,8 +1029,10 @@ export const actionsApi = {
   actionPlan: (c: string, body: ActionBody) => post<ActionPlan>(`/clusters/${enc(c)}/actions/plan`, body),
   /** Runs what the preview showed. The answer comes after a new reading of the cluster. */
   /** The requests for approval of a cluster in a state, the latest first, and how many there are in each state. */
-  approvals: (c: string, state: string, s?: AbortSignal) => get<{ items: ApprovalRequest[] | null; counts: Record<string, number> | null }>(`/clusters/${enc(c)}/approvals`, { state, limit: 200 }, s),
-  approval: (c: string, id: number, s?: AbortSignal) => get<ApprovalDetail>(`/clusters/${enc(c)}/approvals/${id}`, {}, s),
+  approvals: (c: string, state: string, s?: AbortSignal, before?: number) => get<{ items: ApprovalRequest[] | null; counts: Record<string, number> | null; stats?: ApprovalStats }>(`/clusters/${enc(c)}/approvals`, { state, limit: 200, before }, s),
+  /** How the waiting requests that the caller may decide stand now: a slower reading, apart from the list. */
+  approvalsCheck: (c: string) => get<{ items: { id: number; check: ApprovalCheck }[] | null }>(`/clusters/${enc(c)}/approvals`, { check: 1 }),
+  approval: (c: string, id: number, s?: AbortSignal, stored?: boolean) => get<ApprovalDetail>(`/clusters/${enc(c)}/approvals/${id}`, stored ? { stored: 1 } : {}, s),
   /** Runs the action under the name of the caller, on the preview of now. */
   approve: (c: string, id: number, fingerprint: string, confirm?: string) => post<{ approval: ApprovalRequest }>(`/clusters/${enc(c)}/approvals/${id}/approve`, { fingerprint, confirm }),
   refuse: (c: string, id: number, reason: string) => post<{ approval: ApprovalRequest }>(`/clusters/${enc(c)}/approvals/${id}/refuse`, { reason }),
@@ -904,8 +1043,10 @@ export const actionsApi = {
   /** The jobs of moves of a cluster, the latest first, 50 at most. */
   moves: (c: string, s?: AbortSignal) => get<{ items: MoveJob[] }>(`/clusters/${enc(c)}/moves`, {}, s).then((r) => r.items),
   /** A job and one page of its partitions. */
-  moveJob: (c: string, id: number, q: { state?: string; error?: string; limit: number; offset: number }, s?: AbortSignal) => get<{ job: MoveJob; items: MoveItem[]; failures?: { error: string; n: number }[]; progress?: MoveProgress; summary?: MoveSummary; scope?: MoveScope }>(`/clusters/${enc(c)}/moves/${id}`, { ...q }, s),
+  moveJob: (c: string, id: number, q: { state?: string; error?: string; limit: number; offset: number; broker?: number; series?: 1 }, s?: AbortSignal) => get<{ job: MoveJob; items: MoveItem[]; failures?: { error: string; n: number }[]; progress?: MoveProgress; summary?: MoveSummary; scope?: MoveScope }>(`/clusters/${enc(c)}/moves/${id}`, { ...q }, s),
   /** What an undo can take back of a job, by topic, and which of those partitions moved since. */
+  moveRows: (c: string, id: number, q: { limit: number; offset?: number; broker?: number }, s?: AbortSignal) =>
+    get<{ job: MoveJob; items: MoveRow[]; progress?: MoveProgress }>(`/clusters/${enc(c)}/moves/${id}`, { ...q, rows: 'short' }, s),
   undoable: (c: string, id: number, s?: AbortSignal) => get<{ topics: { topic: string; partitions: number[]; moved?: number[] }[] }>(`/clusters/${enc(c)}/moves/${id}/undoable`, undefined, s),
   /** What a job moves from one broker to another, from its partitions and the last capture: no call to the cluster. */
   movePairs: (c: string, id: number, s?: AbortSignal) => get<{ pairs: MovePair[]; dropped: number }>(`/clusters/${enc(c)}/moves/${id}/pairs`, undefined, s),
@@ -915,6 +1056,6 @@ export const actionsApi = {
   /** The replays of messages of a cluster, the latest first, 50 at most. */
   replays: (c: string, s?: AbortSignal) => get<{ items: ReplayJob[] }>(`/clusters/${enc(c)}/replays`, {}, s).then((r) => r.items),
   /** A replay and one page of its partitions. */
-  replayJob: (c: string, id: number, q: { limit: number; offset: number }, s?: AbortSignal) => get<{ job: ReplayJob; items: ReplayItem[] }>(`/clusters/${enc(c)}/replays/${id}`, { ...q }, s),
+  replayJob: (c: string, id: number, q: { limit: number; offset: number }, s?: AbortSignal) => get<ReplayDetail>(`/clusters/${enc(c)}/replays/${id}`, { ...q }, s),
   replayCommand: (c: string, id: number, what: 'pause' | 'resume' | 'cancel') => post<void>(`/clusters/${enc(c)}/replays/${id}/${what}`),
 };

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"koncierge/internal/auth"
+	"koncierge/internal/collector"
 )
 
 type blocksOut struct {
@@ -94,4 +95,28 @@ func TestFleetBandIsKeptForAMinute(t *testing.T) {
 	if c.bands.at == first {
 		t.Error("not read again after a minute")
 	}
+}
+
+// The body of a lost cluster dates the summary it keeps; that of a cluster read now has no date.
+func TestTheFleetBlockOfALostClusterDatesItsSummary(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	if _, _, err := r.c.liveIssues(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	read := r.clk.Now().UnixMilli()
+	if b := r.c.blockOf(r.ctx, true); b.SummaryAt != 0 {
+		t.Errorf("ok: %d", b.SummaryAt)
+	}
+	r.clk.Advance(time.Minute)
+	r.c.health = func() collector.Health {
+		return collector.Health{LastTopologyAt: r.clk.Now().UnixMilli(), TopologyError: "dial tcp: refused", LastOffsetsAt: 1}
+	}
+	if _, _, err := r.c.liveIssues(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if b := r.c.blockOf(r.ctx, true); b.SummaryAt != read || b.Summary.Produce == nil {
+		t.Errorf("lost: %d %+v", b.SummaryAt, b.Summary)
+	}
+	r.c.SettleRates()
 }

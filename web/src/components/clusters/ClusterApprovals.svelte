@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The group Approbations: the families of actions that wait for the agreement of a second operator instead of running, as blocks to tick.
+  // The group Approbations: the families of actions that wait for the agreement of a second operator instead of running, as chips to tick.
   import FormMulti from '../form/FormMulti.svelte';
   import { t } from '../../lib/i18n';
   import { APPROVAL_FAMILIES } from '../../lib/clusterForm';
@@ -9,4 +9,4 @@
   const choices = $derived(APPROVAL_FAMILIES.map((f) => ({ value: f, key: f, text: t(`settings.form.clusters.family.${f}`), hint: t(`settings.form.clusters.family.${f}.hint`) })));
 </script>
 
-<FormMulti {form} path="{at}.actions.approval" label={t('settings.form.clusters.families')} yamlKey="actions.approval" hint={t('settings.form.clusters.familiesHint')} {choices} />
+<FormMulti {form} path="{at}.actions.approval" compact label={t('settingsForms.approval')} yamlKey="actions.approval" hint={t('settings.form.clusters.familiesHint')} {choices} />

@@ -43,7 +43,7 @@ func (h *handlers) dashRanking(ctx context.Context, c *Cluster, b dashboard.Bloc
 			if len(keysOf[n]) == 0 {
 				continue
 			}
-			got, err := h.blockSeriesScaled(ctx, c, kind, keysOf[n], objectReduce(m), from, to, false, m.Scale)
+			got, err := h.blockSeriesFine(ctx, c, kind, keysOf[n], objectReduce(m), from, to, m.Scale, nil)
 			if err != nil {
 				return out, err
 			}
@@ -54,7 +54,7 @@ func (h *handlers) dashRanking(ctx context.Context, c *Cluster, b dashboard.Bloc
 		for i, n := range names {
 			keys[i] = keysOf[n][0]
 		}
-		got, err := h.blockSeriesScaled(ctx, c, kind, keys, "each", from, to, false, m.Scale)
+		got, err := h.blockSeriesFine(ctx, c, kind, keys, "each", from, to, m.Scale, nil)
 		if err != nil {
 			return out, err
 		}

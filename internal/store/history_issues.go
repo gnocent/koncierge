@@ -166,6 +166,13 @@ func (h *History) issueMarks(ctx context.Context) (since int64, gaps []issueGap,
 	return since, gaps, nil
 }
 
+// RunStartedIn tells whether a run of the server, after a stop, began after from and by to (ms): what is counted
+// since the start of a run has started again from zero in between.
+func (h *History) RunStartedIn(ctx context.Context, from, to int64) (bool, error) {
+	_, gaps, err := h.issueMarks(ctx)
+	return slices.ContainsFunc(gaps, func(g issueGap) bool { return g.to > from && g.to <= to }), err
+}
+
 // MarkIssueRun notes that the tracking of the problems runs from now (ms): the first call ever marks the start of
 // the tracking, later ones note the stretch from lastKnown (the last pass known before this run, 0 if none) to
 // now as a gap, which the display shows as without history rather than quiet. The marks live in the file of the

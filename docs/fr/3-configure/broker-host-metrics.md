@@ -27,7 +27,7 @@ clusters:
 
 ## Les 28 métriques
 
-Mêmes noms quel que soit l'agent : débits d'octets et de messages, requêtes en échec et totales, changements d'ISR, élections de leader, part de repos des threads de requêtes et réseau, taille de file, partitions sous-répliquées et hors ligne, contrôleur actif, latences p99 et moyennes, CPU et tas de la JVM, descripteurs de fichiers. La liste avec les unités est dans le [catalogue des seuils](thresholds-catalogue.md). Certaines sont facultatives : avec le jmx_exporter, elles demandent le fichier de règles de Koncierge et sont dites « absentes » sans lui. Pour une machine : CPU, mémoire, chaque système de fichiers, disque et interface réseau (Docker, tmpfs, loop et interfaces virtuelles sont écartés).
+Mêmes noms quel que soit l'agent : débits d'octets et de messages, requêtes en échec et totales, changements d'ISR, élections de leader, part de repos des threads de requêtes et réseau, taille de file, partitions sous-répliquées et hors ligne, contrôleur actif, latences p99 et moyennes, CPU (part des processeurs que le broker peut utiliser : ceux de son conteneur, quota ou cpuset, sinon ceux de toute la machine) et tas de la JVM, descripteurs de fichiers. La liste avec les unités est dans le [catalogue des seuils](thresholds-catalogue.md). Certaines sont facultatives : avec le jmx_exporter, elles demandent le fichier de règles de Koncierge et sont dites « absentes » sans lui. Pour une machine : CPU, mémoire, chaque système de fichiers, disque et interface réseau (Docker, tmpfs, loop et interfaces virtuelles sont écartés).
 
 ## Où on les voit
 
@@ -37,7 +37,7 @@ La page d'un broker a une section *Métriques internes* : état de l'agent, pui
 
 - `agent_silent`, `host_agent_silent` (avertissement).
 - `request_threads_saturated` : threads au repos sous 20 % sur 5 minutes (avertissement, sévère sous 10 %).
-- `host_disk_full` : un système de fichiers à plus de 85 % (avertissement, sévère au-delà de 95 %).
+- `host_disk_full` : un système de fichiers à plus de 85 % (avertissement, sévère au-delà de 95 %). Le système de fichiers d'un répertoire de logs dont le broker dit la taille est laissé au problème du broker (`disk_full`, `disk_saturation`) : un disque compte une fois. Il reste un problème de la machine si le broker ne dit pas sa taille, et pour tout autre système de fichiers (`/`, `/var`).
 
 Ils passent par les [alertes](alerts-and-thresholds.md). Vous pouvez aussi écrire des [seuils](thresholds-catalogue.md) sur chacune de ces métriques.
 

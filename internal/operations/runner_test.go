@@ -112,6 +112,7 @@ func TestRunnerEndsAWindowThatWentBy(t *testing.T) {
 // Units move with a new capture only; the check is written once; a restart of Koncierge resumes without a duplicate.
 func TestRunnerFollowsUnitsAndResumes(t *testing.T) {
 	g := newRig(t)
+	g.f.spread()
 	g.declare(1000, 100_000, "machine")
 	g.step() // starts, with the capture before
 	must(t, g.op().Active() && len(g.op().Before) > 0, "%+v", g.op())
@@ -250,4 +251,17 @@ func TestRunnerStartsAnOperationDeclaredBetweenReadAndLockAtTheNextStep(t *testi
 	must(t, g.op().Programmed(), "started at the step that did not read the input: %+v", g.op())
 	g.step()
 	must(t, g.op().Active() && len(g.op().Before) > 0, "%+v", g.op())
+}
+
+// A collection that slowed down is judged by its own rhythm, not by the configured one.
+func TestRunnerAdviceFollowsThePaceInForce(t *testing.T) {
+	g := newRig(t)
+	g.r = New(Deps{Cluster: "c", Store: g.st, Clock: g.clk, EveryMs: 30_000, Interval: func() int64 { return 120_000 },
+		Input: func(context.Context) (diag.Input, bool) { return g.f.input(), g.ok }})
+	g.declare(1000, 1_000_000, "machine")
+	g.f.at = 2000
+	g.clk.Set(time.UnixMilli(2000 + 100_000))
+	g.step()
+	st, _ := g.r.Current()
+	must(t, st.Advice.Kind != AdviceStale, "%+v", st.Advice)
 }

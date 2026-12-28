@@ -10,8 +10,8 @@ import (
 func topologyTools() []*Tool {
 	return []*Tool{{
 		Name: "consumer_topology",
-		Description: "Where the consumers run and who coordinates their consumer groups, as the Topology view of the Consumers tab draws it. side=machines (default): the machines " +
-			"(a machine is the address of a client, as the coordinator saw it: Kafka gives no name), grouped by subnet (group_by 24, 16 or 0 for none; /64 and /48 for IPv6), with for each its members, " +
+		Description: "Where the consumers run and who coordinates their consumer groups, as the axes Machine and Broker of the screen Consumer groups draw them. side=machines (default): the machines " +
+			"(a machine is the address of a client, as the coordinator saw it: Kafka gives no name), grouped by subnet (group_by 24 or 0 for none; /64 for IPv6), with for each its members, " +
 			"groups, topics, lag, the longest delay, what its members read, the consumer groups it leads, its idle members, the states and classes of its consumer groups and the three most frequent roots of the client.id of its members. " +
 			"An address that is shared by 20 members or more is said (a NAT or a network of pods). Live, it also says the addresses new in the last 24 hours (new_since on a machine) and gone (gone_hosts, with its total), since when the follow runs and from when new and gone are told, unread or churning when none can be told. side=brokers: for each broker the consumer groups it coordinates, the partitions of __consumer_offsets it leads " +
 			"(where the validations of those consumer groups arrive), the validations per second that reach it and its share (live, with the stream of __consumer_offsets read; at a date there is none), " +
@@ -19,25 +19,26 @@ func topologyTools() []*Tool {
 			"The filters are those of list_groups (state, health, trend, nature, topic, family, team, min_lag, host, net, coordinator, broker, balance). " +
 			"A coordinator is a broker, a leader a member of the consumer group: the topology counts both. Reads no message.",
 		Params: object(nil, map[string]any{
-			"cluster":     argCluster,
-			"side":        enum("The machines where the members run (default) or the brokers that coordinate.", "machines", "brokers"),
-			"group_by":    enum("The width of the subnets of the machines: 24 (a /24), 16 (a /16) or 0 (none).", "24", "16", "0"),
-			"sort":        enum("How the machines are ordered, the most first: lag (default), members, groups, leaders.", "lag", "members", "groups", "leaders"),
-			"state":       prop("string", "Only the consumer groups in this state: "+groupStatesList+"."),
-			"health":      enum("Only the consumer groups of this health.", "ok", "warn", "bad"),
-			"trend":       enum("Only the consumer groups whose lag rises, stays or falls, or that are up to date.", groupTrends...),
-			"nature":      enum("Only the applications (app), the consumer groups of the sinks of Connect (connect) or the Kafka Streams applications (streams).", groupNatures...),
-			"topic":       prop("string", "Only the consumer groups that read this topic."),
-			"family":      prop("string", "Only the consumer groups of this family."),
-			"team":        prop("string", "Only the consumer groups this team owns; - for those no team owns."),
-			"min_lag":     prop("number", "Only the consumer groups at least that many messages behind."),
-			"host":        prop("string", "Only the consumer groups that have a member on this address."),
-			"net":         prop("string", "Only the consumer groups that have a member on this subnet, a CIDR such as 10.20.3.0/24."),
-			"coordinator": prop("number", "Only the consumer groups that this broker coordinates."),
-			"broker":      prop("string", "Only the consumer groups that read a partition led by one of these brokers (identifiers separated by commas)."),
-			"balance":     enum("Only the consumer groups by how evenly the load is shared between their members.", balanceStates...),
-			"limit":       prop("integer", "How many machines at most (20 by default, 100 at most)."),
-			"at":          argAt,
+			"cluster":      argCluster,
+			"side":         enum("The machines where the members run (default) or the brokers that coordinate.", "machines", "brokers"),
+			"group_by":     enum("The width of the subnets of the machines: 24 (a /24) or 0 (none).", "24", "0"),
+			"sort":         enum("How the machines are ordered, the most first: lag (default), members, groups, leaders.", "lag", "members", "groups", "leaders"),
+			"state":        prop("string", "Only the consumer groups in this state: "+groupStatesList+"."),
+			"health":       enum("Only the consumer groups of this health.", "ok", "warn", "bad"),
+			"trend":        enum("Only the consumer groups whose lag rises, stays or falls, or that are up to date.", groupTrends...),
+			"nature":       enum("Only the applications (app), the consumer groups of the sinks of Connect (connect) or the Kafka Streams applications (streams).", groupNatures...),
+			"topic":        prop("string", "Only the consumer groups that read this topic."),
+			"family":       prop("string", "Only the consumer groups of this family."),
+			"topic_family": prop("string", "Only the consumer groups that read a topic of this family of topics."),
+			"team":         prop("string", "Only the consumer groups this team owns; - for those no team owns."),
+			"min_lag":      prop("number", "Only the consumer groups at least that many messages behind."),
+			"host":         prop("string", "Only the consumer groups that have a member on this address."),
+			"net":          prop("string", "Only the consumer groups that have a member on this subnet, a CIDR such as 10.20.3.0/24."),
+			"coordinator":  prop("number", "Only the consumer groups that this broker coordinates."),
+			"broker":       prop("string", "Only the consumer groups that read a partition led by one of these brokers (identifiers separated by commas)."),
+			"balance":      enum("Only the consumer groups by how evenly the load is shared between their members.", balanceStates...),
+			"limit":        prop("integer", "How many machines at most (20 by default, 100 at most)."),
+			"at":           argAt,
 		}),
 		run: consumerTopology,
 	}}
@@ -63,7 +64,7 @@ func consumerTopology(x *exec, a args) (any, error) {
 	if v := a.str("sort"); v != "" {
 		q.Set("tsort", v)
 	}
-	for _, f := range []string{"state", "health", "trend", "nature", "topic", "family", "team", "host", "net", "broker", "balance"} {
+	for _, f := range []string{"state", "health", "trend", "nature", "topic", "family", "topic_family", "team", "host", "net", "broker", "balance"} {
 		if v := strings.TrimSpace(a.str(f)); v != "" {
 			q.Set(f, v)
 		}
@@ -74,7 +75,11 @@ func consumerTopology(x *exec, a args) (any, error) {
 	if n, ok := a.num("coordinator"); ok {
 		q.Set("coordinator", fmt.Sprint(int64(n)))
 	}
-	link := url.Values{"tab": {"groups"}, "as": {"topology"}, "side": {side}}
+	by := "host"
+	if side == "brokers" {
+		by = "broker"
+	}
+	link := url.Values{"tab": {"groups"}, "by": {by}}
 	if v := q.Get("at"); v != "" {
 		link.Set("at", v)
 	}
@@ -99,23 +104,26 @@ func topologyMachines(x *exec, id string, q url.Values, limit int, link url.Valu
 			Members int            `json:"members"`
 			Groups  int            `json:"groups"`
 			Classes map[string]int `json:"classes"`
+			Late    *bool          `json:"late,omitempty"`
 		} `json:"nets"`
 		Hosts []struct {
-			Host        string         `json:"host"`
-			Net         string         `json:"net"`
-			Members     int            `json:"members"`
-			Groups      int            `json:"groups"`
-			Topics      int            `json:"topics"`
-			Lag         int64          `json:"lag"`
-			LagKnown    bool           `json:"lag_known"`
-			DelayHiMs   int64          `json:"delay_hi_ms"`
-			ReadRate    float64        `json:"read_rate"`
-			Leaders     int            `json:"leaders"`
-			IdleMembers int            `json:"idle_members"`
-			States      map[string]int `json:"states"`
-			Classes     map[string]int `json:"classes"`
-			ClientRoots []rootIn       `json:"client_roots"`
-			Seen        *struct {
+			Host         string         `json:"host"`
+			Net          string         `json:"net"`
+			Members      int            `json:"members"`
+			Groups       int            `json:"groups"`
+			Topics       int            `json:"topics"`
+			Lag          int64          `json:"lag"`
+			LagKnown     bool           `json:"lag_known"`
+			DelayHiMs    int64          `json:"delay_hi_ms"`
+			Late         *bool          `json:"late"`
+			ReadRate     float64        `json:"read_rate"`
+			ProducedRate float64        `json:"produced_rate"`
+			Leaders      int            `json:"leaders"`
+			IdleMembers  int            `json:"idle_members"`
+			States       map[string]int `json:"states"`
+			Classes      map[string]int `json:"classes"`
+			ClientRoots  []rootIn       `json:"client_roots"`
+			Seen         *struct {
 				NewSince int64 `json:"new_since"`
 			} `json:"seen"`
 		} `json:"hosts"`
@@ -136,7 +144,9 @@ func topologyMachines(x *exec, id string, q url.Values, limit int, link url.Valu
 		Topics        int            `json:"topics"`
 		Lag           *int64         `json:"lag,omitempty"`
 		LongestDelayS float64        `json:"longest_delay_s,omitempty"`
+		Late          *bool          `json:"late,omitempty"`
 		ReadMsgS      float64        `json:"read_msg_s"`
+		ProducedMsgS  float64        `json:"produced_msg_s"`
 		Leaders       int            `json:"groups_it_leads"`
 		IdleMembers   int            `json:"idle_members,omitempty"`
 		States        map[string]int `json:"states"`
@@ -151,8 +161,8 @@ func topologyMachines(x *exec, id string, q url.Values, limit int, link url.Valu
 		if len(hs) == limit {
 			break
 		}
-		o := host{Host: h.Host, Net: h.Net, Members: h.Members, Groups: h.Groups, Topics: h.Topics, ReadMsgS: round(h.ReadRate), Leaders: h.Leaders, IdleMembers: h.IdleMembers,
-			States: h.States, Classes: h.Classes, Shared: h.Members >= 20, LongestDelayS: round(float64(h.DelayHiMs) / 1000)}
+		o := host{Host: h.Host, Net: h.Net, Members: h.Members, Groups: h.Groups, Topics: h.Topics, ReadMsgS: round(h.ReadRate), ProducedMsgS: round(h.ProducedRate), Leaders: h.Leaders, IdleMembers: h.IdleMembers,
+			States: h.States, Classes: h.Classes, Shared: h.Members >= 20, LongestDelayS: round(float64(h.DelayHiMs) / 1000), Late: h.Late}
 		if h.Seen != nil && h.Seen.NewSince > 0 && !t.Unread && !t.Churning {
 			o.NewSince = x.date(h.Seen.NewSince)
 		}

@@ -1,0 +1,78 @@
+{
+  "id": "topic-description",
+  "ecran": "topic",
+  "quand": {
+    "tab": "description"
+  },
+  "essai": "/c/demo/t/orders?tab=description",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Sa carte d’identité, en une ligne.",
+        "regarder": "La case des copies : combien de brokers peuvent tomber."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "Its identity card, in one line.",
+        "regarder": "The box of the copies: how many brokers may go down."
+      }
+    },
+    {
+      "ancre": "ecrit",
+      "fr": {
+        "titre": "Qui écrit",
+        "quoi": "Ses producteurs, puis le broker qui reçoit.",
+        "regarder": "L’épaisseur du ruban : un broker qui reçoit bien plus que les autres."
+      },
+      "en": {
+        "titre": "Who writes",
+        "quoi": "Its producers, then the broker that receives.",
+        "regarder": "The width of the ribbon: a broker that receives much more than the others."
+      }
+    },
+    {
+      "ancre": "pose",
+      "fr": {
+        "titre": "Où il est posé",
+        "quoi": "Rangé par rack, broker par broker. Rempli : on y écrit ; vide : une copie.",
+        "regarder": "Orange : trop chargé, ou pas à sa place."
+      },
+      "en": {
+        "titre": "Where it is laid",
+        "quoi": "Sorted by rack, broker by broker. Filled: written there; empty: a copy.",
+        "regarder": "Orange: too loaded, or out of its place."
+      }
+    },
+    {
+      "ancre": "lisent",
+      "objet": "consumer group",
+      "fr": {
+        "titre": "Qui lit",
+        "quoi": "Chaque consumer group : ce qui est produit pour lui, ce qu’il lit.",
+        "regarder": "Un cadre rouge : il est en retard.",
+        "ensuite": "Cliquez-le."
+      },
+      "en": {
+        "titre": "Who reads",
+        "quoi": "Each consumer group: what is produced for it, what it reads.",
+        "regarder": "A red frame: it is late.",
+        "ensuite": "Click it."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Ce que vous cliquez : un consumer group, un broker, une partition.",
+        "regarder": "« Que faire ? » : par où commencer."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "What you click: a consumer group, a broker, a partition.",
+        "regarder": "“What to do?”: where to start."
+      }
+    }
+  ]
+}

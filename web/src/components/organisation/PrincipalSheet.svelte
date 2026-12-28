@@ -1,7 +1,7 @@
 <script lang="ts">
   // The sheet of a principal, in the column of the right of Security: what the principal may do, or the search that asks which one.
   import ObjectMenu, { type Entree } from '../frame/ObjectMenu.svelte';
-  import Info from '../Info.svelte';
+  import Touches from '../../pages/security/acl/Touches.svelte';
   import ViewSwitch from '../frame/ViewSwitch.svelte';
   import PrincipalPiles from './PrincipalPiles.svelte';
   import Rights from '../Rights.svelte';
@@ -32,15 +32,15 @@
 
   // The shortcuts: the filter stays on the screen (« In this screen »), the others leave it (« Open »).
   const who = $derived(access?.principal?.principal ?? '');
-  const ici = $derived<Entree[]>(access?.principal ? [{ key: 'filter', picto: 'filter', label: t('security.principal.filter'), href: href(`${base}/security`, { as: 'table', principal: who }), testid: 'principal-sheet-filter' }] : []);
+  const ici = $derived<Entree[]>(access?.principal ? [{ key: 'filter', picto: 'filter', label: t('security.principal.filter'), href: href(`${base}/security`, { as: 'table', account: who }), testid: 'principal-sheet-filter' }] : []);
   const ouvrir = $derived<Entree[]>(
     access?.principal
       ? [
-          ...(access?.principal?.team ? [{ key: 'team', picto: 'team' as const, label: t('security.principal.team'), href: href(`${base}/org`, { tab: 'teams' }), testid: 'principal-sheet-team' }] : []),
-          { key: 'topics', picto: 'cylinder', label: t('security.resource.topics'), href: href(`${base}/org`, { tab: 'topics' }), testid: 'principal-sheet-topics' },
-          { key: 'groups', picto: 'people', label: t('security.resource.groups'), href: href(`${base}/org`, { tab: 'groups' }), testid: 'principal-sheet-groups' },
-          { key: 'notes', picto: 'note', label: t('org.notes'), href: href(`${base}/org`, { tab: 'notes', q: who }), testid: 'principal-sheet-notes' },
-          { key: 'journal', picto: 'journal', label: t('security.sheet.journal'), href: `${base}/journal`, testid: 'principal-sheet-journal' },
+          ...(access?.principal?.team ? [{ key: 'team', picto: 'team' as const, label: `${t('security.principal.team')} ↗`, href: href(`${base}/org`, { tab: 'teams' }), testid: 'principal-sheet-team' }] : []),
+          { key: 'topics', picto: 'cylinder', label: `${t('security.resource.topics')} ↗`, href: href(`${base}/org`, { tab: 'topics' }), testid: 'principal-sheet-topics' },
+          { key: 'groups', picto: 'people', label: `${t('security.resource.groups')} ↗`, href: href(`${base}/org`, { tab: 'groups' }), testid: 'principal-sheet-groups' },
+          { key: 'notes', picto: 'note', label: `${t('org.notes')} ↗`, href: href(`${base}/org`, { tab: 'notes', q: who }), testid: 'principal-sheet-notes' },
+          { key: 'journal', picto: 'journal', label: `${t('security.sheet.journal')} ↗`, href: `${base}/journal`, testid: 'principal-sheet-journal' },
         ]
       : [],
   );
@@ -49,7 +49,7 @@
   let view = $state('piles');
   const views = $derived([
     { id: 'piles', titre: t('security.principal.view.piles'), picto: 'copies' as const, testid: 'security-principal-view-piles' },
-    { id: 'table', titre: t('security.principal.view.table'), picto: 'configuration' as const, testid: 'security-principal-view-table' },
+    { id: 'table', titre: t('security.principal.view.table'), picto: 'table' as const, testid: 'security-principal-view-table' },
   ]);
 
   // What it may do, counted: the ACLs that name it (each once), the denials among them, the split of its patterns by type.
@@ -64,24 +64,6 @@
   const coversWords = (p: PatternAccess) => (p.resource_type === 'group' ? tn('security.covers.group', p.covers?.count ?? 0) : tn('security.covers.topic', p.covers?.count ?? 0));
 </script>
 
-{#snippet touchLine(a: SecurityAccess)}
-  {#if a.touches || a.touches_absent}
-    <div class="touch" data-testid="principal-touches" data-absent={a.touches_absent ?? ''}>
-      <span class="small"><b>{t('security.touch.title')}</b> <span class="muted">{t('security.touch.period')}</span><Info text={t('security.touch.help')} /></span>
-      {#if a.touches}
-        {#each [{ id: 'topics', v: a.touches.topics, words: 'security.touch.topics', none: 'security.touch.noTopics' }, { id: 'groups', v: a.touches.groups, words: 'security.touch.groups', none: 'security.touch.noGroups' }] as g (g.id)}
-          {@const words = g.v.covered ? t(g.words as 'security.touch.topics', { used: num(g.v.used), covered: num(g.v.covered) }) : t(g.none as 'security.touch.noTopics')}
-          <div class="meter" role="meter" aria-valuemin="0" aria-valuemax={g.v.covered} aria-valuenow={g.v.used} aria-label={words} data-testid="principal-touch-{g.id}" data-used={g.v.used} data-covered={g.v.covered}>
-            <i style:width="{g.v.covered ? Math.round((g.v.used / g.v.covered) * 100) : 0}%"></i>
-          </div>
-          <span class="muted small" data-testid="principal-touch-{g.id}-words">{words}</span>
-        {/each}
-      {:else if a.touches_absent}
-        <span class="muted small" data-testid="principal-touches-absent">{t(`security.touch.${a.touches_absent}` as 'security.touch.no_collection')}</span>
-      {/if}
-    </div>
-  {/if}
-{/snippet}
 
   <form class="who" onsubmit={onchoose}>
     {#key principal}
@@ -93,7 +75,7 @@
     <p class="muted" data-testid="security-principal-hint">{t('security.principal.hint')}</p>
   {:else if access}
     <SecurityState state={access.state} message={access.message} />
-    {#if !access.principal}{@render touchLine(access)}{/if}
+    {#if !access.principal}<Touches {access} />{/if}
     {#if access.principal}
       {@const report = access.principal}
       <h2 class="mono who-name" data-testid="security-principal-name">{report.principal}</h2>
@@ -116,7 +98,7 @@
           </span>
           <p class="muted small">{can.byType.map((s) => `${s.type} ${s.piles}`).join(' · ')}</p>
         {/if}
-        {@render touchLine(access)}
+        <Touches {access} />
         <div class="go"><ObjectMenu {ici} {ouvrir} cle={`p:${report.principal}`} titre={`${report.principal} · ${t('security.menu.principal')}`} testid="principal-sheet-menu" /></div>
       {/if}
       <p class="views"><ViewSwitch items={views} valeur={view} onchange={(id) => (view = id)} /></p>
@@ -195,23 +177,6 @@
   }
   .split i.cut {
     background: var(--bad);
-  }
-  .touch {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1);
-    margin-top: var(--s2);
-  }
-  .meter {
-    height: var(--s2);
-    border-radius: var(--r1);
-    background: var(--border);
-    overflow: hidden;
-  }
-  .meter i {
-    display: block;
-    height: 100%;
-    background: var(--series-1);
   }
   .go {
     display: flex;

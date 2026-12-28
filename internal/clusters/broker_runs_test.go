@@ -2,9 +2,12 @@ package clusters
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	"koncierge/internal/config"
+	"koncierge/internal/source"
 	"koncierge/internal/store"
 )
 
@@ -52,6 +55,34 @@ func TestBrokerRunsOnJbod(t *testing.T) {
 	}
 	if st := r.get("/api/v1/clusters/demo/brokers/x/runs", nil); st != 400 {
 		t.Errorf("a broker that is not a number: %d", st)
+	}
+}
+
+// The departures are listed over 90 days, past the weeks of the topology, and `from` says where what is known starts.
+func TestBrokerRunsOverNinetyDays(t *testing.T) {
+	const day = 24 * time.Hour
+	r := newRig(t)
+	r.run(6)
+	r.c.src = quietSource{r.c.src}
+	left := []store.NewEvent{{Type: store.EvBrokerLeft, Severity: store.SevWarn, Subject: "1", Details: map[string]any{"how": store.HowClean}}}
+	if ok, err := r.c.hist.RecordEvents(context.Background(), 0, left); err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	read := func() (got runsOut) {
+		if st := r.get("/api/v1/clusters/demo/brokers/1/runs", &got); st != 200 {
+			t.Fatalf("status %d", st)
+		}
+		return got
+	}
+	r.clk.Advance(40 * day)
+	r.run(2)
+	if got := read(); len(got.Items) != 1 || got.From < t0.UnixMilli() || got.From > t0.Add(time.Hour).UnixMilli() {
+		t.Errorf("40 days later: %+v", got)
+	}
+	r.clk.Advance(60 * day)
+	r.run(2)
+	if got := read(); len(got.Items) != 0 || got.From != got.At-(90*day).Milliseconds() {
+		t.Errorf("100 days later: %+v", got)
 	}
 }
 
@@ -153,5 +184,188 @@ func TestTheGapOfTheLogIsTheLatestOneWithBounds(t *testing.T) {
 	}
 	if from, to := latestMetaGap(evs[:2]); from != 0 || to != 0 {
 		t.Errorf("%d %d, want none", from, to)
+	}
+}
+
+func TestBrokerRunsUsual(t *testing.T) {
+	r := newRig(t)
+	r.run(6)
+	r.c.src = quietSource{r.c.src}
+	// A return of `down` ms, its copies back `sync` ms after it and its leaderships `lead` ms after it (0: not measured).
+	back := func(broker, how string, down, sync, lead int64) {
+		r.run(2)
+		d := map[string]any{"how": how, "down_ms": down}
+		r.run(2)
+		ev := []store.NewEvent{{Type: store.EvBrokerRestarted, Severity: store.SevInfo, Subject: broker, Details: d}}
+		last := r.c.coll.Latest().Topology.At
+		if sync > 0 {
+			d["synced_at"] = last + sync
+		}
+		if lead > 0 {
+			d["led_at"] = last + lead
+		}
+		if ok, err := r.c.hist.RecordEvents(context.Background(), 0, ev); err != nil || !ok {
+			t.Fatalf("%v %v", ok, err)
+		}
+	}
+	read := func(broker string) (got runsOut) {
+		r.run(2)
+		if st := r.get("/api/v1/clusters/demo/brokers/"+broker+"/runs", &got); st != 200 {
+			t.Fatalf("status %d", st)
+		}
+		return got
+	}
+	if got := read("2"); got.Usual != nil || got.Now != nil {
+		t.Errorf("no stop known: %+v", got)
+	}
+	back("1", store.HowClean, 10_000, 4_000, 0)
+	back("1", store.HowAbrupt, 900_000, 900_000, 900_000)
+	back("1", store.HowClean, 30_000, 8_000, 0)
+	r.run(2)
+	now := r.clk.Now().UnixMilli()
+	release := []store.NewEvent{{Type: store.EvBrokerReleaseChanged, Severity: store.SevInfo, Subject: "1",
+		Details: map[string]any{"line_before": "3.9", "line": "4.0", "patch": "4.0.1", "at": now}}}
+	if ok, err := r.c.hist.RecordEvents(context.Background(), 0, release); err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	got := read("1")
+	if u := got.Usual; u == nil || *u != (runUsual{DownMs: 20_000, SyncMs: 6_000, Runs: 2, Of: "self"}) {
+		t.Errorf("own: %+v", u)
+	}
+	if len(got.Items) != 3 || got.Items[0].Release == nil || *got.Items[0].Release != (runRelease{From: "3.9", To: "4.0.1"}) ||
+		got.Items[1].Release != nil || got.Items[0].SyncedAt == 0 || got.Items[0].LedAt != 0 {
+		t.Errorf("lines: %+v", got.Items)
+	}
+	if u := read("2").Usual; u == nil || u.Of != "others" || u.Runs != 2 || u.DownMs != 20_000 {
+		t.Errorf("others: %+v", u)
+	}
+}
+
+func TestBrokerRunsNow(t *testing.T) {
+	topo := &source.Topology{Brokers: []source.Broker{{ID: 1}, {ID: 2}}, Topics: []source.Topic{{Name: "t", Partitions: []source.Partition{
+		{ID: 0, Leader: 1, Replicas: []int32{1, 2}, ISR: []int32{1}},
+		{ID: 1, Leader: 1, Replicas: []int32{1, 2}, ISR: []int32{1, 2}},
+	}}}}
+	sizes := []source.ReplicaSize{{Topic: "t", Partition: 0, Broker: 1, Size: 500}, {Topic: "t", Partition: 0, Broker: 2, Size: 200}}
+	back := []runLine{{LeftAt: 10, BackAt: 20}}
+	got := nowOf(topo, sizes, nil, 100, 0, 2, back)
+	if got == nil || got.Phase != "catching" || got.InSync != 1 || got.Partitions != 2 || got.BackAt != 20 || got.MissingBytes == nil || *got.MissingBytes != 300 {
+		t.Fatalf("catching: %+v", got)
+	}
+	if got := nowOf(topo, nil, nil, 0, 0, 2, back); got == nil || got.MissingBytes != nil {
+		t.Errorf("sizes not read: %+v", got)
+	}
+	if got := nowOf(topo, sizes, nil, 100, 0, 1, back); got != nil {
+		t.Errorf("in place: %+v", got)
+	}
+	if got := nowOf(topo, sizes, nil, 100, 0, 2, []runLine{{BackAt: 20, SyncedAt: 30}}); got != nil {
+		t.Errorf("caught up once: %+v", got)
+	}
+	topo.Brokers = topo.Brokers[:1]
+	if got := nowOf(topo, sizes, nil, 100, 0, 2, []runLine{{LeftAt: 40}}); got == nil || got.Phase != "away" || got.LeftAt != 40 || got.MissingBytes != nil {
+		t.Errorf("away: %+v", got)
+	}
+}
+
+// takeOut takes the broker out of the ISR of one partition it follows, in the reading that is served.
+func takeOut(t *testing.T, topo *source.Topology, id int32) {
+	for i := range topo.Topics {
+		for j := range topo.Topics[i].Partitions {
+			p := &topo.Topics[i].Partitions[j]
+			if p.Leader != id && slices.Contains(p.ISR, id) {
+				p.ISR = slices.DeleteFunc(slices.Clone(p.ISR), func(x int32) bool { return x == id })
+				return
+			}
+		}
+	}
+	t.Fatal("no partition to take out of")
+}
+
+// A return that nothing follows any more and never measured says nothing of a copy that is out today; one measured after the date
+// seen was still catching at that date.
+func TestBrokerRunsCatchingOnlyWhileFollowedAtTheDateSeen(t *testing.T) {
+	for _, after := range []int64{0, 600_000} {
+		r := newRig(t)
+		r.run(6)
+		r.c.src = quietSource{r.c.src}
+		d := map[string]any{"how": store.HowClean}
+		if after > 0 {
+			d["synced_at"] = r.clk.Now().UnixMilli() + after
+			d["led_at"] = r.clk.Now().UnixMilli() + after
+		}
+		ev := []store.NewEvent{{Type: store.EvBrokerRestarted, Severity: store.SevInfo, Subject: "1", Details: d}}
+		if ok, err := r.c.hist.RecordEvents(context.Background(), 0, ev); err != nil || !ok {
+			t.Fatalf("%v %v", ok, err)
+		}
+		r.run(2)
+		takeOut(t, r.c.coll.Latest().Topology, 1)
+		var got runsOut
+		if st := r.get("/api/v1/clusters/demo/brokers/1/runs", &got); st != 200 || len(got.Items) != 1 {
+			t.Fatalf("status %d, %+v", st, got)
+		}
+		if after == 0 && got.Now != nil {
+			t.Errorf("not followed: %+v", got.Now)
+		}
+		if after > 0 && (got.Now == nil || got.Now.Phase != "catching" || got.Items[0].SyncedAt != 0 || got.Items[0].LedAt != 0 || got.Usual.SyncMs != 0 || got.Usual.LeadMs != 0) {
+			t.Errorf("measured later: %+v %+v %+v", got.Now, got.Items[0], got.Usual)
+		}
+	}
+}
+
+// The bytes missing are those of every copy out of the ISR or nothing; a copy being added is neither late nor missing.
+func TestBrokerRunsNowCopiesWithoutLeaderOrBeingAdded(t *testing.T) {
+	topo := &source.Topology{Brokers: []source.Broker{{ID: 1}, {ID: 2}}, Topics: []source.Topic{{Name: "t", Partitions: []source.Partition{
+		{ID: 0, Leader: 1, Replicas: []int32{1, 2}, ISR: []int32{1}},
+		{ID: 1, Leader: 1, Replicas: []int32{1, 2}, ISR: []int32{1}, Adding: []int32{2}},
+	}}}}
+	sizes := []source.ReplicaSize{{Topic: "t", Partition: 0, Broker: 1, Size: 500}, {Topic: "t", Partition: 0, Broker: 2, Size: 200}}
+	back := []runLine{{LeftAt: 10, BackAt: 20}}
+	got := nowOf(topo, sizes, nil, 100, 0, 2, back)
+	if got == nil || got.Partitions != 1 || got.InSync != 0 || got.MissingBytes == nil || *got.MissingBytes != 300 {
+		t.Fatalf("being added: %+v", got)
+	}
+	topo.Topics[0].Partitions = append(topo.Topics[0].Partitions, source.Partition{ID: 2, Leader: -1, Replicas: []int32{2, 1}, ISR: []int32{1}})
+	if got := nowOf(topo, sizes, nil, 100, 0, 2, back); got == nil || got.Partitions != 2 || got.MissingBytes != nil {
+		t.Errorf("one without leader: %+v", got)
+	}
+}
+
+// A return written at the bounds of a capture is paired and measured from its true date.
+func TestRunLinesDateAReturnByItsTrueDate(t *testing.T) {
+	lines := runLines([]store.Event{
+		{Type: store.EvBrokerRestarted, TsHi: 1_000_000, Details: []byte(`{"down_ms":60000,"at":400000}`)},
+		{Type: store.EvBrokerLeft, TsHi: 340_000, Details: []byte(`{}`)},
+	})
+	if len(lines) != 1 || lines[0].BackAt != 400_000 || lines[0].LeftAt != 340_000 {
+		t.Fatalf("%+v", lines)
+	}
+}
+
+// A broker listed whose latest departure has no return is judged on its copies, its return not dated.
+func TestBrokerRunsNowListedAfterADepartureWithoutReturn(t *testing.T) {
+	topo := &source.Topology{Brokers: []source.Broker{{ID: 1}, {ID: 2}}, Topics: []source.Topic{{Name: "t", Partitions: []source.Partition{
+		{ID: 0, Leader: 1, Replicas: []int32{1, 2}, ISR: []int32{1}},
+	}}}}
+	got := nowOf(topo, nil, nil, 0, 0, 2, []runLine{{LeftAt: 40}})
+	if got == nil || got.Phase != "catching" || got.LeftAt != 40 || got.BackAt != 0 {
+		t.Fatalf("%+v", got)
+	}
+	// The return was lost: after a day the departure says nothing of a copy out today. A dated return has no such bound.
+	topo.At = 40 + 24*time.Hour.Milliseconds()
+	if got := nowOf(topo, nil, nil, 0, 0, 2, []runLine{{LeftAt: 40}}); got != nil {
+		t.Errorf("a day later: %+v", got)
+	}
+	if got := nowOf(topo, nil, nil, 0, 0, 2, []runLine{{LeftAt: 40, BackAt: 50}}); got == nil || got.Phase != "catching" {
+		t.Errorf("dated return: %+v", got)
+	}
+}
+
+func TestBrokerRunsUsualCountsMeasuredAbsences(t *testing.T) {
+	back := func(down int64) runLine { return runLine{How: store.HowClean, BackAt: 100, DownMs: down} }
+	if u := runUsualOf([]runLine{back(10), back(0), back(30), back(0)}, "self"); u == nil || u.Runs != 2 || u.DownMs != 20 {
+		t.Errorf("two measured: %+v", u)
+	}
+	if u := runUsualOf([]runLine{back(0)}, "self"); u == nil || u.Runs != 1 || u.DownMs != 0 {
+		t.Errorf("none measured: %+v", u)
 	}
 }

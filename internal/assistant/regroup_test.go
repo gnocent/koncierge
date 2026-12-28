@@ -15,8 +15,8 @@ func TestGroupRacksKeepsTheBrokersWithoutARackApart(t *testing.T) {
 	racks := []mapRack{
 		{Name: "", Machines: []mapMachine{{Name: "m9", Brokers: []mapBroker{{ID: 9, Leaders: 3, Replicas: 6}}}}},
 		{Name: "dc1", Machines: []mapMachine{
-			{Name: "m1", Brokers: []mapBroker{{ID: 1, Leaders: 4, Replicas: 8, DiskTotal: 100, DiskUsable: 60}}},
-			{Name: "m2", Brokers: []mapBroker{{ID: 2, Leaders: 5, Replicas: 9, Lost: true, DiskTotal: 100, DiskUsable: 80}}},
+			{Name: "m1", Brokers: []mapBroker{{ID: 1, Leaders: 4, Replicas: 8, DiskTotal: 100, DiskUsable: 60, DiskSize: 100, DiskUsed: 40}}},
+			{Name: "m2", Brokers: []mapBroker{{ID: 2, Leaders: 5, Replicas: 9, Lost: true, DiskTotal: 50, DiskUsable: 40, DiskSize: 100, DiskUsed: 20}}},
 		}},
 		{Name: "dc2", Machines: []mapMachine{{Name: "m3", Brokers: []mapBroker{{ID: 3, Leaders: 1, Replicas: 2}}}}},
 	}
@@ -191,5 +191,47 @@ func TestFamiliesOfATeam(t *testing.T) {
 	}
 	if ans, _, err := b.runCharts(operator, "families", `{"team":"nobody","sort":"rate"}`); err != nil || ans["families_of_team"] != float64(0) || ans["chart_id"] != nil {
 		t.Errorf("unknown team: %v, %v", err, ans)
+	}
+}
+
+// families says what the topics of each family are and who reads them, and keeps the states asked for.
+func TestFamiliesSayTheStateTheReadersAndTheTeam(t *testing.T) {
+	b := newBench(t, teamsFamiliesConfig)
+	b.collect(24)
+	ans, _, err := b.runCharts(operator, "families", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	read := false
+	for _, f := range ans["families"].([]any) {
+		m := f.(map[string]any)
+		s, _ := m["topic_state"].(string)
+		if s == "" || m["states"] == nil {
+			t.Errorf("%v: %v", m["name"], m)
+		}
+		state = s
+		if m["name"] == "orders" && m["team"] != "sales" {
+			t.Errorf("orders: team %v", m["team"])
+		}
+		if list, ok := m["readers"].([]any); ok && len(list) > 0 {
+			r := list[0].(map[string]any)
+			read = r["group"] != "" && r["read_msg_s"] != nil
+		}
+	}
+	if !read {
+		t.Errorf("no reader: %v", ans)
+	}
+	some, _, err := b.runCharts(operator, "families", `{"state":"`+state+`"}`)
+	if err != nil || len(some["families"].([]any)) == 0 {
+		t.Fatalf("state %s: %v, %v", state, err, some)
+	}
+	for _, f := range some["families"].([]any) {
+		if got := f.(map[string]any)["topic_state"]; got != state {
+			t.Errorf("state %s keeps %v", state, got)
+		}
+	}
+	if _, _, err := b.runCharts(operator, "families", `{"state":"nothing"}`); err == nil {
+		t.Error("an unknown state is accepted")
 	}
 }

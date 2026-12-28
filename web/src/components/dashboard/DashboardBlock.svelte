@@ -22,6 +22,7 @@
     onadd,
     onedit,
     tick = 0,
+    wall = false,
   }: {
     block: DashboardBlock | InaccessibleBlock;
     /** "global" or a cluster id. */
@@ -38,16 +39,16 @@
     onedit?: () => void;
     /** Counts the refreshes asked from outside (the wall): a change reads the data again, the drawing stays. */
     tick?: number;
+    /** On the wall, read from afar: the sizes grow with it. */
+    wall?: boolean;
   } = $props();
 
   const uid = $props.id();
   const tr = { t: (k: string, v?: Record<string, string | number>) => t(k as never, v) };
   const cluster = $derived(scope === 'global' ? undefined : scope);
   const full = $derived('inaccessible' in block ? undefined : block);
-  const title = $derived(full ? titleOf(full, tr) : '');
-  const desc = $derived(full ? describe(full, tr) : '');
   // What the data depends on: when it changes the block is read again.
-  const content = $derived(full ? JSON.stringify([full.id, full.object, full.selection, full.measure, full.reduce, full.window, full.clusters]) : '');
+  const content = $derived(full ? JSON.stringify([full.id, full.object, full.selection, full.measure, full.reduce, full.window, full.clusters, full.form, full.measure_y, full.measure_size, full.measures]) : '');
   const key = $derived(full ? JSON.stringify([content, tick]) : '');
   let lastContent: string | undefined;
 
@@ -55,6 +56,9 @@
   let failure = $state('');
   let busy = $state(false);
   const data = $derived(given ?? read);
+  const desc = $derived(full ? describe(full, tr, !!data?.worst) : '');
+  // Over too many brokers the parts of a marimekko are the racks, which only its answer says.
+  const title = $derived(!full ? '' : full.form === 'marimekko' && !full.title && data?.marimekko?.by === 'rack' ? tr.t('dashboard.marimekko.title.rack') : titleOf(full, tr));
 
   $effect(() => {
     void key;
@@ -122,7 +126,11 @@
   $effect(() => {
     if (!bt) return;
     const el = bt;
-    const read = () => (font = getComputedStyle(el).font);
+    // Not the shorthand: it reads « » under tabular figures, and the title is then measured with the last font of another text.
+    const read = () => {
+      const g = getComputedStyle(el);
+      font = `${g.fontWeight} ${g.fontSize} ${g.fontFamily}`;
+    };
     read();
     let live = true;
     void document.fonts?.ready.then(() => live && read());
@@ -207,7 +215,7 @@
       {#if gone.length}
         <p class="muted gone" data-testid="dashboard-gone" use:tip={goneTip}>{tn('dashboard.goneN', gone.length)}</p>
       {/if}
-      {#if full}<BlockBody block={full} {data} />{/if}
+      {#if full}<BlockBody block={full} {data} {wall} />{/if}
     {:else}
       <p class="muted">{t('common.loading')}</p>
     {/if}
@@ -224,6 +232,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
+    font-variant-numeric: tabular-nums;
   }
   header {
     position: relative;
@@ -243,8 +252,8 @@
   .pc,
   .fresh {
     flex: none;
-    font-size: var(--t2);
-    opacity: 0.8;
+    font-size: var(--t1);
+    color: var(--muted);
     margin: 0;
     white-space: nowrap;
   }
@@ -262,7 +271,6 @@
   }
   .late {
     color: var(--bad-ink);
-    opacity: 1;
   }
   .sr {
     position: absolute;

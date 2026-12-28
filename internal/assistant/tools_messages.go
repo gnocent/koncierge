@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 )
@@ -21,12 +22,13 @@ func messageTools() []*Tool {
 				"{\"and\":[{\"on\":\"key|value|field|header|message\",\"name\":\"path or header\",\"op\":\"eq|ne|contains|null|fields_contain|gt|absent|present|size_ge|schema_id|undecodable|tombstone\",\"value\":\"...\"}],\"or\":[...]} " +
 				"(8 blocks in and, 4 in or at most). Kafka does not filter on the broker: a filter goes through the whole window. " +
 				"key_as sets the format that the key is read in (auto, text, long, uuid, hex); with one block key eq on a key read as text, the answer gives key_partition, the partition of that key, and its reserve. " +
+				"partition also takes a list such as 5,8-15: these partitions, merged by date (mode last or date). With one partition number, readers says where each consumer group stands on it: offset, unread messages, date of the message it has reached, wait_ms to read what waits, and the member (client.id) and machine that hold the partition; what is not known is left out; readers_incomplete says that some consumer groups did not answer, so that readers may be missing. unknown_partitions names the partitions whose end is not known: held leaves them out, and the cost in messages and bytes is not told. " +
 				"Same rights and same refusals as the screen. The link opens the reading when it names a partition and an offset with no filter (around, from_offset); any other link fills the form, and the person clicks Lire.",
 			Params: object([]string{"topic", "mode"}, map[string]any{
 				"cluster":        argCluster,
 				"topic":          prop("string", "Name of the topic."),
 				"mode":           enum("How the reading is asked.", "last", "date", "around", "from_offset", "tail"),
-				"partition":      prop("string", "A partition number, or all (the default). around and from_offset need one."),
+				"partition":      prop("string", "A partition number, a list such as 5,8-15 (mode last or date), or all (the default). around and from_offset need one number."),
 				"last":           map[string]any{"type": "integer", "description": "With last: N offsets, one of 50, 100, 500 or 1000 (100 by default): the values that the screen offers.", "enum": []int{50, 100, 500, 1000}},
 				"from":           prop("string", "With date: the start, RFC 3339 with its offset, epoch milliseconds, or a duration before now such as -2h."),
 				"until":          prop("string", "With date: the end (now when left out), as from."),
@@ -63,9 +65,15 @@ func messageReading(x *exec, a args) (any, error) {
 	if partition == "" {
 		partition = "all"
 	}
-	if partition != "all" {
-		if n, err := strconv.Atoi(partition); err != nil || n < 0 {
-			return nil, fmt.Errorf("partition is a number, or all")
+	number, err := strconv.Atoi(partition)
+	single := err == nil && number >= 0
+	if partition != "all" && !single {
+		if !subsetOfPartitions.MatchString(partition) {
+			return nil, fmt.Errorf("partition is a number, a list such as 5,8-15, or all")
+		}
+		// An offset means a message on one partition, and the follow of the new messages takes one or every one.
+		if mode != "last" && mode != "date" {
+			return nil, fmt.Errorf("a list of partitions goes with the mode last or date; %s takes one partition number%s", mode, map[bool]string{true: " or all"}[mode == "tail"])
 		}
 	}
 	q.Set("partition", partition)
@@ -89,7 +97,7 @@ func messageReading(x *exec, a args) (any, error) {
 		q.Set("key_as", k)
 		screen.Set("key_as", k)
 	}
-	opens := partition != "all" && where == "" && (mode == "around" || mode == "from_offset")
+	opens := single && where == "" && (mode == "around" || mode == "from_offset")
 	switch mode {
 	case "last":
 		n := "100"
@@ -152,6 +160,16 @@ func messageReading(x *exec, a args) (any, error) {
 		// The same reserve as the screen: the partition is that of the default partitioner, for the key as typed.
 		est["key_partition_reserve"] = "key_partition is the partition of the key with the default partitioner of Java clients (murmur2), for the number of partitions the topic has now, the key as typed (the block ignores the case); key_partition_crc32, when it is there, is the partition for librdkafka (CRC32 of the key, to be verified) and means that the two clients do not agree; a producer with a partitioner of its own writes elsewhere"
 	}
+	if single {
+		readers, incomplete, err := x.readersOf(id, topic, partition)
+		if err != nil {
+			return nil, err
+		}
+		est["readers"] = readers
+		if incomplete {
+			est["readers_incomplete"] = true
+		}
+	}
 	est["reads_on_open"] = opens
 	if opens {
 		est["how"] = "the link reads when the person opens it: a partition and an offset, with no filter"
@@ -159,6 +177,59 @@ func messageReading(x *exec, a args) (any, error) {
 		est["how"] = "the link fills the form of the reading and waits: the person clicks Lire"
 	}
 	return est, nil
+}
+
+// subsetOfPartitions is the form of a list of partitions, "5,8-15"; the API says whether the topic has them.
+var subsetOfPartitions = regexp.MustCompile(`^\d+(-\d+)?(,\d+(-\d+)?)*$`)
+
+// reader is where a consumer group stands on a partition: positions and dates, never a content.
+type reader struct {
+	Group  string `json:"group"`
+	Offset int64  `json:"offset"`
+	// Unread is left out when the end of the partition is not known.
+	Unread *int64 `json:"unread,omitempty"`
+	// Date is that of the message the group has reached, when something waits and it can be dated.
+	Date   string `json:"date,omitempty"`
+	WaitMs *int64 `json:"wait_ms,omitempty"`
+	Member string `json:"member,omitempty"`
+	Host   string `json:"host,omitempty"`
+}
+
+// readersOf reads from the log of a partition where every group stands on it: from the collection, no call to the cluster.
+func (x *exec) readersOf(id, topic, partition string) ([]reader, bool, error) {
+	var log struct {
+		OffsetsAt        int64 `json:"offsets_at"`
+		GroupsIncomplete bool  `json:"groups_incomplete"`
+		Partitions       []struct {
+			End    *int64 `json:"end"`
+			Groups []struct {
+				Group  string `json:"group"`
+				Offset int64  `json:"offset"`
+				Lag    int64  `json:"lag"`
+				Behind *int64 `json:"behind"`
+				WaitMs *int64 `json:"wait_ms"`
+				Member string `json:"member"`
+				Host   string `json:"host"`
+			} `json:"groups"`
+		} `json:"partitions"`
+	}
+	if err := x.get("/clusters/"+esc(id)+"/topics/"+esc(topic)+"/log", url.Values{"partition": {partition}}, &log); err != nil {
+		return nil, false, err
+	}
+	out := []reader{}
+	for _, p := range log.Partitions {
+		for _, g := range p.Groups {
+			r := reader{Group: g.Group, Offset: g.Offset, WaitMs: g.WaitMs, Member: g.Member, Host: g.Host}
+			if p.End != nil {
+				r.Unread = &g.Lag
+				if g.Lag > 0 && g.Behind != nil {
+					r.Date = x.date(log.OffsetsAt - *g.Behind)
+				}
+			}
+			out = append(out, r)
+		}
+	}
+	return out, log.GroupsIncomplete, nil
 }
 
 // comparison adds to the detail of a topic what the comparison of messages keeps: forms, keys and readings. None of them reads the cluster

@@ -1,49 +1,68 @@
 <script lang="ts">
+  import { ApiError } from '../lib/api/http';
   // The page of one connector, at /c/:cl/connect/:connect/:connector. It reads the connector from the collection (never Connect
   // at render) and, of its Connect cluster, the line of the list that says its version, its gestures and whether it answers.
+  import { absentState } from '../lib/absent';
   import { untrack, type Snippet } from 'svelte';
   import Blocks from '../components/Blocks.svelte';
   import Curve from '../components/Curve.svelte';
   import MarksPick from '../components/MarksPick.svelte';
-  import ConnectorRecurrence from '../components/connect/ConnectorRecurrence.svelte';
-  import ConnectorJournal from '../components/connect/ConnectorJournal.svelte';
-  import ConnectorTimeline from '../components/connect/ConnectorTimeline.svelte';
-  import ConnectorCauses from '../components/connect/ConnectorCauses.svelte';
   import ConnectorEventPanel from '../components/connect/ConnectorEventPanel.svelte';
-  import ConnectorNodePanel from '../components/connect/ConnectorNodePanel.svelte';
-  import ConfigReadable from '../components/connect/ConfigReadable.svelte';
+  import FlowPane from './connector/flow/FlowPane.svelte';
+  import { keepReaders } from './connector/flow/facts';
+  import Chosen from './connector/flow/Chosen.svelte';
+  import { chosenOf } from './connector/flow/table';
+  import { menuOuvert } from '../lib/menu';
+  import { flowTop } from './connector/flow/top';
   import ConnectorDLQ from '../components/connect/ConnectorDLQ.svelte';
-  import ConnectorRejects from '../components/connect/ConnectorRejects.svelte';
-  import ConnectorSankey from '../components/connect/ConnectorSankey.svelte';
-  import ConnectorSink from '../components/connect/ConnectorSink.svelte';
-  import ConnectorTopics from '../components/connect/ConnectorTopics.svelte';
-  import OffsetBars from '../components/connect/OffsetBars.svelte';
-  import ManagedLine from '../components/connect/ManagedLine.svelte';
-  import TaskBars from '../components/connect/TaskBars.svelte';
+  import DataTable, { type Column } from '../components/frame/DataTable.svelte';
+  import Card from '../components/frame/Card.svelte';
+  import ChoiceLine from '../components/frame/ChoiceLine.svelte';
   import ViewSwitch from '../components/frame/ViewSwitch.svelte';
-  import Indicators, { type Indicateur } from '../components/frame/Indicators.svelte';
+  import Indicators from '../components/frame/Indicators.svelte';
   import PanelTabs from '../components/frame/PanelTabs.svelte';
   import ActionBar, { type ActionItem } from '../components/frame/ActionBar.svelte';
   import Screen from '../components/frame/Screen.svelte';
   import Icon from '../components/Icon.svelte';
   import ConnectorAction, { type Mode } from '../components/ConnectorAction.svelte';
   import ConnectorConfig from '../components/ConnectorConfig.svelte';
+  import ExportButton from '../components/ExportButton.svelte';
+  import { EXPORT_PAGE, listJob, offsetPages, type Format } from '../lib/export';
   import ConnectorOffsetsForm from '../components/connect/ConnectorOffsetsForm.svelte';
+  import Activity from './connector/Activity.svelte';
+  import { activity } from './connector/activity';
+  import ObjectActs from '../components/ObjectActs.svelte';
+  import { GroupCompare } from '../lib/groupCompare.svelte';
+  import { periodColumns } from '../lib/period';
+  import { screenPhoto } from '../lib/photoObjects';
+  import Config from './connector/Config.svelte';
+  import Detail from './connector/Detail.svelte';
+  import Habit from './connector/Habit.svelte';
+  import { asOf } from './connector/past';
+  import { dayEnd, habit, type HabitDay } from './connector/habit';
+  import Journal from './connector/Journal.svelte';
+  import Summary from './connector/Summary.svelte';
+  import { idle, pace, topline } from './connector/top';
+  import { fitMiddle } from '../lib/fitText';
+  import { lineFits } from '../lib/topFit';
   import { windowMs } from '../components/TimeBand.svelte';
-  import { closed } from '../lib/actions';
+  import { closed, closedWhy } from '../lib/actions';
+  import { clusters } from '../lib/clusters.svelte';
   import { copyText } from '../lib/clipboard';
-  import { api, type ActionPlan, type ConnectHistory, type ConnectView, type ConnectList, type ConnectRecurrence, type Connector, type Issues } from '../lib/api';
-  import { firstLine, isMasked, isReference, middleCut, reasonOf } from '../lib/connect';
-  import { authorOf, bandsOf, journalOf, lanesOf, lastFailure, marksOf, ranThroughout, recurrenceSentence, sinceText, stateWord as historyState, type JournalKind } from '../lib/connectHistory';
-  import { connectorSankey } from '../lib/connectorSankey';
-  import { connectorConfigGroups } from '../lib/connectorConfigGroups';
-  import { connectorFigures } from '../lib/connectorSummary';
+  import { api, type ActionPlan, type ConnectHistory, type ConnectView, type ConnectList, type ConnectRecurrence, type Connector, type CurvePoint, type Issues } from '../lib/api';
+  import { isMasked, isReference, reasonOf } from '../lib/connect';
+  import { authorOf, bandsOf, journalOf, lanesOf, marksOf, ranThroughout, recurrenceView, stateWord as historyState, type JournalKind } from '../lib/connectHistory';
   import { dateTime, num, rate as shortRate, shortDate } from '../lib/format';
+  import { session } from '../lib/session.svelte';
   import { tip } from '../lib/tip';
   import { t, tk, tn, type Key } from '../lib/i18n';
   import { pageMarks } from '../lib/marksRead.svelte';
   import { Poll } from '../lib/poll.svelte';
   import { enc, router } from '../lib/router.svelte';
+  import See from '../components/frame/See.svelte';
+  import Around from '../components/frame/Around.svelte';
+  import { escapes, inVoid } from '../lib/zoomOn';
+  import type { Way } from '../lib/ways';
 
   let {
     cluster,
@@ -75,6 +94,7 @@
   const SETTLE_MS = 1000;
   const SETTLE_MAX_MS = 15_000;
   const detailPoll = new Poll();
+  let noConnect = $state(false);
   const listPoll = new Poll();
   const histPoll = new Poll();
   const issuesPoll = new Poll();
@@ -98,7 +118,12 @@
     });
     untrack(() =>
       detailPoll.start(async (signal) => {
-        const d = await api.connector(c, cn, name, signal);
+        // The readers of the topics are read for the Flow tab only.
+        // A cluster with no Kafka Connect has no such connector: the page of an absent object, not an error.
+        const d = await api.connector(c, cn, name, signal, false, untrack(() => pane === 'flow')).catch((e: unknown) => {
+          noConnect = e instanceof ApiError && e.code === 'no_connect';
+          throw noConnect ? new ApiError(404, 'not_found', '') : e;
+        });
         if (!signal.aborted) detail = d;
       }, true, FOLLOW_MS),
     );
@@ -134,7 +159,18 @@
   let hist = $state.raw<ConnectHistory | null>(null);
   let histRange = $state.raw<{ from: number; to: number } | null>(null);
   const win = $derived(router.query.get('win'));
-  const onActivity = $derived(router.query.get('view') === 'history');
+  // Activity opens the page: it has no `view` (an older `view=history` opens it too).
+  const PANES = ['history', 'summary', 'flow', 'config'] as const;
+  type Pane = (typeof PANES)[number];
+  const pane = $derived<Pane>(PANES.find((p) => p === router.query.get('view')) ?? 'history');
+  const onActivity = $derived(pane === 'history');
+  // Entering the Flow tab: what is shown stays while the readers are read.
+  $effect(() => {
+    if (pane === 'flow') untrack(() => { if (detail) detailPoll.reload(); });
+  });
+  const byHabit = $derived(router.query.get('by') === 'habit');
+  /** The table of v33's journal is read as the table of today. */
+  const asTable = $derived(router.query.get('form') === 'table' || router.query.get('activity') === 'journal');
   $effect(() => {
     const [c, cn, name, w, instant] = [cluster, connect, connector, win, at];
     untrack(() => {
@@ -158,11 +194,16 @@
     return () => histPoll.stop();
   });
   const deletedBy = $derived(hist?.deleted ? authorOf({ by: hist.deleted.by, actor: hist.deleted.actor, type: 'connector.deleted' }) : undefined);
-  const lastFail = $derived(hist ? lastFailure(hist, here?.state ?? '') : undefined);
-  const failures7 = $derived(hist && histRange ? hist.items.filter((i) => i.type === 'connector.failed' && i.at > histRange!.to - 7 * DAY && i.at <= histRange!.to).length : 0);
   const lanes = $derived(hist && histRange ? lanesOf(hist, histRange.from, histRange.to) : []);
   const lines = $derived(hist && histRange ? journalOf(hist, histRange.from, histRange.to) : []);
   const marks = $derived(marksOf(lines));
+  const past = $derived(at !== undefined);
+  /** The connector at the date of the view: at a past one, its states come from the history and the rest is not known. */
+  const shown = $derived(here && at !== undefined ? asOf(here, lanes, at) : here);
+  // The reading that followed failed, or has nothing to give (a server started again): the last one stays, with nothing green.
+  const lost = $derived(detailPoll.status === 'failed' || detailPoll.status === 'nodata' || detailPoll.status === 'waiting');
+  /** When what is shown was read, ms, if the present is not had: Connect does not answer, or the reading of the page was lost. */
+  const stale = $derived(!here || past ? undefined : home && !home.reachable ? home.at || here.at : lost ? here.at : undefined);
   /** Whether the connector ran, with all its tasks, all through the period: the journal may then say that nothing happened to it. */
   const quiet = $derived(hist && histRange ? ranThroughout(hist, histRange.from, histRange.to) : false);
   const chron = pageMarks(() => ({ cluster, kind: 'connector', name: `${connect}/${connector}`, at, win, on: true }));
@@ -183,14 +224,10 @@
   let recur = $state.raw<ConnectRecurrence | null>(null);
   const recurPoll = new Poll();
   untrack(() => register(recurPoll));
-  let pickedCell = $state<string | null>(null);
   const recurFailed = $derived(!recur && recurPoll.status === 'failed' ? recurPoll.message : '');
   $effect(() => {
-    const [c, cn, name, shown] = [cluster, connect, connector, onActivity];
-    untrack(() => {
-      recur = null;
-      pickedCell = null;
-    });
+    const [c, cn, name, shown] = [cluster, connect, connector, onActivity && byHabit];
+    untrack(() => (recur = null));
     if (!shown) return;
     untrack(() =>
       recurPoll.start(async (signal) => {
@@ -200,8 +237,22 @@
     );
     return () => recurPoll.stop();
   });
-  /** A failure date of the map: the journal opens at that day (the band of dates at its instant, 24 h), or at the present. */
-  const openJournalAt = (instant: number | null) => (jfilter = 'all', router.set({ activity: 'journal', at: instant === null ? null : String(instant), win: instant === null ? null : '24h' }));
+  /** A failure date: the journal opens at that day (the band of dates at its instant, 24 h). */
+  const openJournalAt = (end: number) => ((jfilter = 'all'), router.set({ by: null, form: 'table', activity: null, at: String(end), win: '24h' }));
+  const cal = $derived(recur ? habit({ recurrence: recur, weeks: recurrenceView(recur).weeks, words: { t, tn } }) : undefined);
+  type Cell = ConnectRecurrence['cells'][number];
+  const cellColumns: Column<Cell>[] = [
+    { id: 'day', label: t('csheet.tab.day'), text: (c) => tk(`connect.rec.day.${c.day}`) },
+    { id: 'hour', label: t('csheet.tab.hour'), text: (c) => `${String(c.hour).padStart(2, '0')}:00` },
+    { id: 'n', label: t('csheet.tab.n'), text: (c) => num(c.n), num: true },
+    { id: 'weeks', label: t('csheet.tab.weeks'), text: (c) => num(c.weeks), num: true },
+    { id: 'dates', label: t('csheet.tab.dates'), text: (c) => c.at.map((a) => dateTime(a)).join(', ') },
+  ];
+  const cellKey = (c: Cell) => `${c.day}-${c.hour}`;
+  const openCell = (key: string) => {
+    const c = recur?.cells.find((x) => cellKey(x) === key);
+    if (c?.at.length) openJournalAt(Math.min(Math.max(...c.at) + 1, Date.now()));
+  };
   const notWritten = $derived((issues?.items ?? []).find((i) => i.kind === 'storage_failed'));
   /** The states of the connector over the period, drawn behind the curve. */
   const curveBands = $derived(lanes[0] && histRange ? bandsOf(lanes[0], histRange.to, historyState) : []);
@@ -222,79 +273,157 @@
   });
   let curveTopic = $state('');
   const rateTopic = $derived(topicsHere.includes(curveTopic) ? curveTopic : (topicsHere[0] ?? ''));
-  /** The frise (the default, never in the address) or the journal, last view (`activity=journal`). */
-  const journalView = $derived(router.query.get('activity') === 'journal');
-  const activityViews = [
-    { id: 'frise', titre: t('connector.act.frise'), picto: 'stopwatch' as const, testid: 'connector-activity-frise-view' },
-    { id: 'journal', titre: t('connector.act.journal'), picto: 'note' as const, testid: 'connector-activity-journal-view' },
-  ];
+  // The mean size of its messages, which gives the bytes beside the rate.
+  let sized = $state.raw<{ topic: string; mean?: number }>({ topic: '' });
+  $effect(() => {
+    const [c, topic, when] = [cluster, onActivity ? rateTopic : '', at];
+    if (!topic) return;
+    const stop = new AbortController();
+    api.topic(c, topic, when, stop.signal).then((r) => (sized = { topic, mean: r.summary.mean_size }), () => {});
+    return () => stop.abort();
+  });
   let jfilter = $state<JournalKind>('all');
   /** The event chosen, on the frise or in the journal (`event=<line>` in the address): its detail opens on the right, in the view that was clicked. */
   const pickedEvent = $derived(onActivity ? (lines.find((l) => l.key === router.query.get('event')) ?? null) : null);
-  const pickEvent = (key: string) => router.set({ event: pickedEvent?.key === key ? null : key });
+  const pickEvent = (key: string) => router.set({ event: key });
 
-  // The panes (the table of the tree): the summary opens the page, so it has no `view` in the address.
-  const PANES = ['summary', 'flow', 'config', 'history'] as const;
-  type Pane = (typeof PANES)[number];
-  const pane = $derived<Pane>(PANES.find((p) => p !== 'summary' && p === router.query.get('view')) ?? 'summary');
-  const paneHref = (v: Pane) => keep(`${base}/connect/${enc(connect)}/${enc(connector)}`, { view: v === 'summary' ? undefined : v });
-
-  /** The tasks as bars (the default, never in the address) or as the table of v33 (`tasks=table`). */
-  const tasksTable = $derived(router.query.get('tasks') === 'table');
+  const paneHref = (v: Pane) => keep(`${base}/connect/${enc(connect)}/${enc(connector)}`, { view: v === 'history' ? undefined : v });
 
   /** The flow as a sankey (the default, never in the address) or as the table of the topics (`flow=table`). */
   const flowTable = $derived(router.query.get('flow') === 'table');
-  const flowViews = [
-    { id: 'sankey', titre: t('connector.flow.sankey'), picto: 'overview' as const, testid: 'connector-flow-sankey-view' },
-    { id: 'table', titre: t('connector.flow.table'), picto: 'configuration' as const, testid: 'connector-flow-table-view' },
-  ];
-  /** The configuration readable by families (the default, never in the address) or raw, key and value (`config=raw`). */
+  /** The configuration readable by families (the default, never in the address) or raw (`config=raw`). */
   const configRaw = $derived(router.query.get('config') === 'raw');
   const configViews = [
     { id: 'readable', titre: t('connector.cfg.readable'), picto: 'overview' as const, testid: 'connector-config-readable-view' },
     { id: 'raw', titre: t('connector.cfg.raw'), picto: 'note' as const, testid: 'connector-config-raw-view' },
   ];
-  /** The positions as bars (the default, never in the address) or as a table (`offsets=table`). */
-  const offsetsTable = $derived(router.query.get('offsets') === 'table');
-  const offsetViews = [
-    { id: 'bars', titre: t('connector.off.bars'), picto: 'overview' as const, testid: 'connector-offsets-bars-view' },
-    { id: 'table', titre: t('connector.off.table'), picto: 'configuration' as const, testid: 'connector-offsets-table-view' },
-  ];
-  const configGroups = $derived(connectorConfigGroups(here?.config));
-  const configKeys = $derived(Object.keys(here?.config ?? {}).sort());
-  const sankey = $derived(here ? connectorSankey(here) : undefined);
-  /** The topic chosen in the drawing (`node=<topic>` in the address), shown in the column on the right. */
-  const picked = $derived(pane === 'flow' && !flowTable ? (sankey?.topics.find((x) => x.name === router.query.get('node')) ?? null) : null);
-  const pick = (name: string) => router.set({ node: picked?.name === name ? null : name });
-  /** The topics the collection holds no series for (the old ones among them), folded under the drawing. */
-  const unmeasured = $derived((here?.flows ?? []).filter((f) => !f.read).map((f) => f.topic));
+  const configKeys = $derived(Object.keys(here?.config ?? {}));
+  /** What the column tells on the Flow tab: the topic or the reader that `node=` names, else the one that waits. */
+  const node = $derived(router.query.get('node'));
+  const chosen = $derived(pane === 'flow' && here ? chosenOf(here, flowTable ? null : node) : null);
+  /** What `node=` names, when it is what is told: the drawing marks it; Escape or a click in the empty drops it. */
+  const picked = $derived(chosen && node === ('rest' in chosen ? '+rest' : 'topic' in chosen ? chosen.topic : `group:${chosen.group}`) ? node : undefined);
+  const pick = (name: string) => router.set({ node: name });
+  const unpick = (e: KeyboardEvent) => {
+    if ((picked || pickedEvent) && escapes(e) && !menuOuvert()) router.set({ node: null, event: null });
+  };
+  /** A sink: the alert on its delay, for one who may write rules. */
+  const alertHere = $derived(session.info?.super && at === undefined && here?.type === 'sink' && here.group ? keep(`${base}/alerts`, { view: 'rules', new: '1', metric: 'group.lag_seconds', scope: 'group', object: here.group }) : undefined);
+
+  // What the box of the connector does not lead to: its queue of rejects, the rule on its delay unless the node chosen offers it.
+  const extra = $derived<Way[]>([
+    ...(here?.dlq?.topic && !past ? [{ icon: 'queue' as const, name: t('csheet.top.queue'), onclick: () => (dlqOpen = !dlqOpen), testid: 'connector-dlq-open' }] : []),
+    ...(alertHere && !(chosen && 'topic' in chosen) ? [{ href: alertHere, testid: 'connector-side-alert' }] : []),
+  ]);
+  /** A sink's consumer group, when the cluster has it: at a past date its delay is not that of the moment. */
+  const itsGroup = $derived(here?.group ? { name: here.group, ...(past ? {} : { late: here.sink?.behind_ms ?? here.behind_ms, lag: here.sink?.read ? here.sink.lag : undefined }) } : undefined);
 
   // The state of the page, from the reading already there: a failed connector, tasks that failed under a connector that runs, a pause.
   const etat = $derived.by(() => {
-    if (!here) return undefined;
-    const failedTasks = here.task_states?.FAILED ?? 0;
-    const word = tk(`connect.state.${here.state}`, {}, here.state);
-    if (here.state === 'FAILED') return { niveau: 'bad' as const, texte: t('connector.etat.failed'), court: t('connector.etat.failed.short') };
-    if (failedTasks > 0) return { niveau: 'bad' as const, texte: tn('connector.etat.tasks', failedTasks), court: tn('connector.etat.tasks.short', failedTasks) };
-    if (here.state === 'PAUSED') return { niveau: 'warn' as const, texte: t('connector.etat.paused'), court: t('connector.etat.paused.short') };
-    if (here.state === 'RUNNING') return { niveau: 'ok' as const, texte: t('connector.etat.running'), court: t('connector.etat.running.short') };
-    return { niveau: 'warn' as const, texte: t('connector.etat.other', { state: word }), court: word };
+    if (!shown) return undefined;
+    // A past date, or an old reading: no gesture is advised, and nothing is green.
+    const conseils = past || stale !== undefined ? [] : [{ texte: '', suite: advised }];
+    const failedTasks = shown.task_states?.FAILED ?? 0;
+    const word = tk(`connect.state.${shown.state}`, {}, shown.state);
+    const lost = idle(shown);
+    if (past && (!shown.state || shown.tasks.some((x) => !x.state))) return undefined;
+    if (shown.state === 'FAILED') return { niveau: 'bad' as const, texte: t('connector.etat.failed'), conseils, court: t('connector.etat.failed.short') };
+    if (failedTasks > 0) return { niveau: 'bad' as const, texte: tn('connector.etat.tasks', failedTasks), conseils, court: tn('connector.etat.tasks.short', failedTasks) };
+    if (shown.state === 'PAUSED') return { niveau: 'warn' as const, texte: t('connector.etat.paused'), conseils, court: t('connector.etat.paused.short') };
+    if (lost) return { niveau: 'warn' as const, texte: t('csheet.top.stalled'), conseils, court: t('csheet.top.stalled') };
+    if (shown.state === 'RUNNING' && stale !== undefined) return undefined;
+    if (shown.state === 'RUNNING') {
+      const is = past ? 'ok' : pace(shown);
+      const late = is === 'warn' || is === 'bad';
+      return { niveau: is, texte: t(late ? 'csheet.top.late' : 'connector.etat.running'), conseils, court: t(late ? 'csheet.top.late' : 'connector.etat.running.short') };
+    }
+    return { niveau: 'warn' as const, texte: t('connector.etat.other', { state: word }), conseils, court: word };
   });
 
-  // The band, over the four panes: the figures of the sheet, a dash where the sheet does not carry them (the flows come with C5.9).
-  const DASH = '–';
-  const band = $derived.by<Indicateur[]>(() => {
-    if (!here) return [];
-    return connectorFigures(here).map((f): Indicateur => {
-      const common = { id: f.id, niveau: f.niveau, libelle: t(`connector.ind.${f.id}` as Key), bulle: t(`connector.ind.${f.id}Tip` as Key), href: paneHref(f.pane), testid: `connector-sheet-ind-${f.id}` };
-      if (f.value === null) return { ...common, valeur: DASH, detail: f.noQueue ? t('connector.ind.dlqNone') : t('connector.ind.noData') };
-      if (f.id === 'tasks') return { ...common, valeur: `${num(f.value)} / ${num(f.of ?? 0)}`, detail: t('connector.ind.tasksDetail'), picto: 'plug' };
-      if (f.id === 'failed') return { ...common, valeur: num(f.value), detail: f.value > 0 ? tn('connector.ind.failedDetail', f.value) : t('connector.ind.failedNone'), picto: 'caution' };
-      if (f.id === 'rate') return { ...common, valeur: shortRate(f.value), detail: t('connector.ind.rateDetail'), picto: 'gauge' };
-      if (f.id === 'lag') return { ...common, valeur: num(f.value), detail: t('connector.ind.lagDetail'), picto: 'hourglass' };
-      return { ...common, valeur: num(f.value), detail: t('connector.ind.dlqDetail'), picto: 'note' };
+  // What waits for a sink over the period, and the age of the oldest message.
+  let lag = $state.raw<CurvePoint[]>([]);
+  let behind = $state.raw<CurvePoint[]>([]);
+  const group = $derived(here?.type === 'sink' ? here.group : hist?.deleted?.type === 'sink' ? hist.deleted.group : undefined);
+  const lagPoll = new Poll();
+  untrack(() => register(lagPoll));
+  $effect(() => {
+    const [c, g, w, instant, shown] = [cluster, group, win, at, onActivity && !byHabit && !asTable];
+    untrack(() => {
+      lag = [];
+      behind = [];
+    });
+    if (!g || !shown) return;
+    untrack(() =>
+      lagPoll.start(
+        async (signal) => {
+          const to = instant ?? Date.now();
+          const [a, b] = await Promise.all((['group_total', 'group_behind'] as const).map((k) => api.curve(c, k, g, to - windowMs(w), to, instant, signal)));
+          if (!signal.aborted) [lag, behind] = [a, b];
+        },
+        instant === undefined,
+        FOLLOW_MS,
+      ),
+    );
+    return () => lagPoll.stop();
+  });
+  // The columns of the period: finer than the collection, what waits would be drawn in sticks.
+  const cols = $derived(periodColumns(win).cols);
+  const acted = $derived(hist && histRange ? activity({ lanes, marks, lag, behind, from: histRange.from, to: histRange.to, cols, deletedAt: hist.deleted?.at }) : undefined);
+  // « Comparer à », at the foot of the page, for what waits.
+  const compare = new GroupCompare({
+    get cluster() { return cluster; },
+    get name() { return onActivity && !byHabit && !asTable ? (group ?? '') : ''; },
+    get at() { return at; },
+    get win() { return win; },
+    what: 'lag',
+    topics: [],
+    marks: false,
+    get columns() { return histRange ? { from: histRange.from / 1000, step: (histRange.to - histRange.from) / 1000 / cols, cols } : null; },
+  });
+  const refs = $derived([
+    ...(compare.cmp && compare.choice ? [{ kind: 'cmp' as const, label: t(`gactivity.cmp.${compare.choice}`), cells: compare.cmp }] : []),
+    ...(compare.usual ? [{ kind: 'usual' as const, label: t('gactivity.cmp.usual'), cells: compare.usual }] : []),
+  ]);
+  let noteHost = $state<HTMLElement>();
+  const quotes = $derived(Object.fromEntries((shown?.tasks ?? []).filter((x) => 'cause_text' in x && x.cause_text).map((x) => [x.id, x.cause_text!])));
+  // A date that is only a lower bound is left to the lane.
+  const failedAt = $derived(Object.fromEntries((shown?.tasks ?? []).filter((x) => x.failed_since !== undefined && !x.failed_since_at_least).map((x) => [x.id, x.failed_since!])));
+  const running = $derived((shown?.tasks.filter((x) => x.state === 'FAILED').length ?? 0) || (shown?.state === 'FAILED' ? 1 : 0));
+
+  // --- the figures, and what the column on the right holds --------------------------------
+  const now = $derived((at ?? Date.now()) / 1000);
+  // The short words as soon as the long ones would be cut.
+  let width = $state(0);
+  const top = $derived.by(() => {
+    if (!shown) return undefined;
+    const read = stale === undefined ? undefined : stale / 1000;
+    const of = (narrow: boolean) => (pane === 'flow' ? flowTop : topline)({ connector: shown, now, narrow, past, read, words: { t, tn } });
+    const long = of(false);
+    return lineFits(long.verdict, long.items, width) ? long : of(true);
+  });
+  // A name too long for the header keeps both its ends.
+  const fullName = $derived(here?.name ?? connector ?? '');
+  let nameEl = $state<HTMLElement | null>(null);
+  let nameWidth = $state(0);
+  const shownName = $derived.by(() => {
+    if (!nameEl || !nameWidth) return fullName;
+    // The whole name holds the box open (`.name::before`): what does not overflow is read whole, whatever the measure of a text says.
+    if (nameEl.scrollWidth <= nameEl.clientWidth) return fullName;
+    const css = getComputedStyle(nameEl);
+    return fitMiddle(fullName, nameWidth, `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`);
+  });
+  /** The task whose whole trace is shown (-1: the connector), and whether the dead letter queue is open. */
+  let traceOf = $state<number | null>(null);
+  let dlqOpen = $state(false);
+  $effect(() => {
+    // A date too: what was open says the present.
+    void [cluster, connect, connector, at];
+    untrack(() => {
+      traceOf = null;
+      dlqOpen = false;
     });
   });
+  const trace = $derived(traceOf === null ? undefined : traceOf < 0 ? shown?.trace : shown?.tasks.find((x) => 'trace' in x && x.id === traceOf)?.trace);
   /** Who drives the connectors of its Connect cluster, as the Connect cluster says it. */
   const managed = $derived(here?.managed ?? home?.managed);
 
@@ -351,6 +480,22 @@
   }
   /** The connector is gone: back to the list of the connectors, the instant and the band of dates kept. */
   const removed = () => router.go(keep(`${base}/connect`));
+  /** The line of this connector, as the export of the list serves it. */
+  function exportJob(format: Format, when: number) {
+    const [q, cn] = [connector, connect];
+    return listJob({
+      cluster,
+      view: 'connectors',
+      at: when,
+      filters: { q, in: cn },
+      format: format === 'json' ? 'json' : 'csv',
+      first: 0,
+      read: offsetPages(async (from, _at, signal) => {
+        const l = await api.connect(cluster, { q, connect: cn, limit: EXPORT_PAGE, offset: from }, signal);
+        return { items: l.items.map((c) => ({ ...c, topics: c.topics.join(' ') })), total: l.total };
+      }),
+    });
+  }
   /** Reads the connector, and the list with it, every second until it is where the plan said, 15 s at most. */
   async function follow(plan?: ActionPlan) {
     // Only a pause, a resume and a restart leave a state to wait for.
@@ -367,7 +512,7 @@
         const d = await api.connector(cluster, want.connect, want.connector, undefined, true).catch(() => null);
         if (token !== followed) return;
         if (!d) continue;
-        detail = d;
+        detail = keepReaders(detail ?? undefined, d);
         listPoll.reload();
         if (reached(d, want)) return;
       }
@@ -383,11 +528,11 @@
     else out.push({ id: 'pause', libelle: t('connect.act.pause'), icone: 'pause', presse: acting === 'pause', onclick: () => toggle('pause'), testid: 'connector-action-pause' });
     if (state !== 'STOPPED') out.push({ id: 'stop', libelle: t('connect.act.stop'), icone: 'stop', ferme: gates.stop === false ? t('connect.act.tooOld', { v: home?.version ?? '' }) : undefined, presse: acting === 'stop', onclick: () => toggle('stop'), testid: 'connector-action-stop' });
     out.push({ id: 'config', libelle: t('connector.config.act'), court: t('connector.act.edit'), presse: acting === 'config', onclick: () => toggle('config'), testid: 'connector-action-edit' });
-    // The old panel offers the offsets of a stopped connector that has some, and greys them on a Connect that cannot change them.
-    out.push({
+    // The positions of a source; a sink has its consumer group, linked on the right.
+    if (here.type !== 'sink') out.push({
       id: 'offsets',
       libelle: t('connector.off.title'),
-      ferme: here.type === 'sink' ? `${t('connect.offsets.sink')} ${here.sink?.group ?? ''}`.trim() : !gates.offsets_read || here.offsets?.unsupported ? t('connect.offsets.unsupported', { v: home?.version ?? '?' }) : state !== 'STOPPED' ? t('connect.offsets.needStop') : !off ? t('connect.offsets.empty') : gates.offsets_write === false ? t('connect.offsets.gate', { v: home?.version ?? '?' }) : undefined,
+      ferme: !gates.offsets_read || here.offsets?.unsupported ? t('connect.offsets.unsupported', { v: home?.version ?? '?' }) : state !== 'STOPPED' ? t('connect.offsets.needStop') : !off ? t('connect.offsets.empty') : gates.offsets_write === false ? t('connect.offsets.gate', { v: home?.version ?? '?' }) : undefined,
       presse: acting === 'offsets',
       onclick: () => toggle('offsets'),
       testid: 'connector-action-offsets',
@@ -397,89 +542,96 @@
   });
 </script>
 
-{#snippet summary()}
-  <div class="sumln" data-testid="connector-summary">
-    {#if etat}<span data-testid="summary-state" data-niveau={etat.niveau}>{etat.texte}</span>{/if}
-    {#if hist && histRange}
-      <b data-testid="summary-failures" data-n={failures7}>{tn('connect.sum.failures', failures7)}</b>
-      {#if lastFail}
-        <span data-testid="summary-last">{t('connect.sum.last', { date: dateTime(lastFail.at), what: lastFail.what, issue: lastFail.issue ? `, ${lastFail.issue}` : '' })}</span>
-      {/if}
-      <span class="muted" data-testid="summary-since">{sinceText(hist)}</span>
-      {#if recur && recur.strongest}<span data-testid="summary-recurrence">{recurrenceSentence(recur)}</span>{/if}
-    {:else}
-      <span class="muted">{t('common.loading')}</span>
+{#snippet historyBanners()}
+  {#if hist && histRange}
+    {#if home && !home.reachable && !hist.deleted}
+      <div class="banner warn" data-testid="history-unreachable">
+        {t('connect.hist.unreachable', { name: home.name, why: t(`connect.reason.${reasonOf(home)}` as Key), when: home.at ? t('connect.hist.lastKnown', { date: dateTime(home.at, true) }) : '' })}
+      </div>
     {/if}
-  </div>
+    {#if hist.deleted}
+      <div class="banner warn" data-testid="history-deleted">
+        {t('connect.hist.deleted', { date: dateTime(hist.deleted.at, true), who: deletedBy ? `, ${deletedBy}` : '' })}
+        {#if hist.deleted.readable_until}{t('connect.hist.readable', { date: shortDate(hist.deleted.readable_until) })}{/if}
+        {#if hist.deleted.first_ms}{t('connect.hist.deletedFirst', { date: dateTime(hist.deleted.first_ms) })}{/if}
+        {#if hist.deleted.group}<a class="mono" href={`${base}/g/${enc(hist.deleted.group)}`} data-testid="history-deleted-group">{hist.deleted.group} ↗</a>{/if}
+      </div>
+    {/if}
+    {#if notWritten}
+      <div class="banner warn" data-testid="history-not-written">
+        {t('connect.hist.notWritten', { when: notWritten.since ? t('connect.hist.since', { date: dateTime(notWritten.since) }) : '' })}
+        <a href="/koncierge/health" data-testid="history-not-written-link">{t('connect.hist.health')} ↗</a>
+      </div>
+    {/if}
+    {#if hist.truncated}<div class="banner warn" data-testid="history-truncated">{t('connect.hist.truncated', { date: dateTime(hist.loaded_from) })}</div>{/if}
+    {#if !hist.audit_readable}<div class="banner warn" data-testid="history-audit-unreadable">{t('connect.hist.auditUnreadable')}</div>{/if}
+    {#if earlier}<div class="banner note" data-testid="history-earlier" data-kind={earlier.kind}>{earlier.text}</div>{/if}
+  {/if}
 {/snippet}
 
+{#snippet cellName(c: ConnectRecurrence['cells'][number])}{tk(`connect.rec.day.${c.day}`)}{/snippet}
+
+{#snippet question()}<span data-testid="history-source" use:tip={t('connect.hist.source')}>{t('csheet.view.question')}</span>{/snippet}
+
 {#snippet historySection()}
-  <section class="flow" aria-label={t('connector.pane.history')} data-testid="connector-history" data-truncated={hist?.truncated ?? false} data-view={journalView ? 'journal' : 'frise'}>
-    <header>
-      <h3>{t('connector.pane.history')} <a data-go class="act sm" href={keep(`${base}/alerts`)} title={t('connect.j.alertsHelp')} data-testid="history-alerts">{t('connect.j.alerts')} ↗</a></h3>
-      <ViewSwitch items={activityViews} valeur={journalView ? 'journal' : 'frise'} onchange={(v) => router.set({ activity: v === 'journal' ? 'journal' : null })} />
-    </header>
-    {#if hist && histRange}
-      <p class="muted small" data-testid="history-window">{t('connect.hist.window', { from: dateTime(histRange.from), to: at === undefined ? t('connect.hist.now') : dateTime(histRange.to) })}</p>
-      {#if home && !home.reachable && !hist.deleted}
-        <div class="banner warn" data-testid="history-unreachable">
-          {t('connect.hist.unreachable', { name: home.name, why: t(`connect.reason.${reasonOf(home)}` as Key), when: home.at ? t('connect.hist.lastKnown', { date: dateTime(home.at, true) }) : '' })}
-        </div>
-      {/if}
-      {#if hist.deleted}
-        <div class="banner warn" data-testid="history-deleted">
-          {t('connect.hist.deleted', { date: dateTime(hist.deleted.at, true), who: deletedBy ? `, ${deletedBy}` : '' })}
-          {#if hist.deleted.readable_until}{t('connect.hist.readable', { date: shortDate(hist.deleted.readable_until) })}{/if}
-          {#if hist.deleted.first_ms}{t('connect.hist.deletedFirst', { date: dateTime(hist.deleted.first_ms) })}{/if}
-          {#if hist.deleted.group}<a class="mono" href={`${base}/g/${enc(hist.deleted.group)}`} data-testid="history-deleted-group">{hist.deleted.group} ↗</a>{/if}
-        </div>
-      {/if}
-      {#if notWritten}
-        <div class="banner warn" data-testid="history-not-written">
-          {t('connect.hist.notWritten', { when: notWritten.since ? t('connect.hist.since', { date: dateTime(notWritten.since) }) : '' })}
-          <a href="/koncierge/health" data-testid="history-not-written-link">{t('connect.hist.health')} ↗</a>
-        </div>
-      {/if}
-      {#if hist.truncated}
-        <div class="banner warn" data-testid="history-truncated">{t('connect.hist.truncated', { date: dateTime(hist.loaded_from) })}</div>
-      {/if}
-      {#if !hist.audit_readable}
-        <div class="banner warn" data-testid="history-audit-unreadable">{t('connect.hist.auditUnreadable')}</div>
-      {/if}
-      {#if earlier}
-        <div class="banner note" data-testid="history-earlier" data-kind={earlier.kind}>{earlier.text}</div>
-      {/if}
-      {#if journalView}
-        <ConnectorJournal {lines} {base} {quiet} filter={jfilter} onfilter={(k) => (jfilter = k)} focus={pickedEvent?.key} onpick={pickEvent} />
+  <section class="pane" aria-label={t('connector.pane.history')} data-testid="connector-history" data-truncated={hist?.truncated ?? false} data-view={byHabit ? 'habit' : asTable ? 'journal' : 'frise'} data-from={histRange?.from} data-to={histRange?.to}>
+    {@render historyBanners()}
+    <ChoiceLine
+      name="connector-axis"
+      question={question}
+      axes={[
+        { value: 'period', testid: 'connector-activity-period', text: t('csheet.view.period'), tag: running ? t('csheet.view.running', { n: num(running) }) : undefined },
+        { value: 'habit', testid: 'connector-activity-habit', text: t('csheet.view.habit'), tag: t('csheet.view.weeks') },
+      ]}
+      axe={byHabit ? 'habit' : 'period'}
+      onaxe={(v) => router.set({ by: v === 'habit' ? 'habit' : null, event: null })}
+      vues={[
+        { forme: 'drawing', id: 'drawing', testid: 'connector-activity-frise-view' },
+        { forme: 'table', id: 'table', testid: 'connector-activity-journal-view' },
+      ]}
+      vue={asTable ? 'table' : 'drawing'}
+      onvue={(v) => router.set({ form: v === 'table' ? 'table' : null, activity: null }, false)}
+    />
+    {#if byHabit}
+      {#if recur && cal}
+        {#if asTable}
+          <Card testid="connector-habit-table">
+            <DataTable columns={cellColumns} rows={recur.cells} cle={cellKey} name={cellName} sort="" down={false} onsort={() => {}} testid="connector-recurrence-cells" onchoisi={openCell} />
+          </Card>
+        {:else}
+          <Habit h={cal} onday={(d: HabitDay) => openJournalAt(dayEnd(d.at, Date.now()))} />
+        {/if}
+      {:else if recurFailed}
+        <p data-testid="recurrence-error"><strong>{t('common.error', { msg: recurFailed })}</strong></p>
       {:else}
-        <ConnectorTimeline {lanes} {marks} from={histRange.from} to={histRange.to} observed={hist.complete_from || undefined} observedSay={t('connect.hist.observedSay', { date: dateTime(hist.complete_from) })} onmark={pickEvent}>
-          {#snippet curve()}
-            <MarksPick scope={chron.scope} read={chron.read} onchange={chron.set} />
-            {#if here?.type === 'source' || (!here && hist?.deleted?.type === 'source')}
-              {#if topicsHere.length > 1}
-                <Blocks label={t('connect.curve.topic')} choices={topicsHere.map((x) => ({ value: x, text: x }))} value={rateTopic} onchange={(v) => (curveTopic = v)} name="connector-curve-topic" />
-              {/if}
-              {#if rateTopic}
-                <Curve {cluster} kind="topic_end" key={rateTopic} title={t('connect.curve.rate')} {at} {win} bands={curveBands} format={shortRate} icon="messages" />
-              {:else}
-                <p class="muted small" data-testid="connector-curve-none">{t('connect.curve.noTopic')}</p>
-              {/if}
-            {:else if here?.group || hist?.deleted?.group}
-              <Curve {cluster} kind="group_total" key={here?.group ?? hist?.deleted?.group ?? ''} title={t('connect.curve.lag')} {at} {win} bands={curveBands} format={num} icon="people" />
-            {:else}
-              <p class="muted small" data-testid="connector-curve-none">{t('connect.curve.noGroup')}</p>
+        <p class="muted loading">{t('common.loading')}</p>
+      {/if}
+    {:else if hist && histRange && acted}
+      {#if asTable}
+        <Journal {lines} {quiet} failing={Object.values(failedAt ?? {}).filter((x) => x < histRange!.from).sort((a, b) => a - b)[0]} filter={jfilter} onfilter={(k) => (jfilter = k)} picked={pickedEvent?.key} onpick={pickEvent} />
+      {:else}
+        <Activity a={acted} from={histRange.from} to={histRange.to} sink={(here?.type ?? hist.deleted?.type) === 'sink'} waiting={past ? { lag: undefined, behind: undefined } : { lag: here?.sink?.read ? here.sink.lag : undefined, behind: here?.sink?.behind_ms ?? here?.behind_ms }} {quotes} since={failedAt} idle={!past && !!group && here?.sink?.members === 0} {past} observed={hist.complete_from > 0 ? hist.complete_from : undefined} {refs} picked={pickedEvent?.key} onpick={pickEvent} />
+        {#if here?.type === 'source' || (!here && hist.deleted?.type === 'source')}
+          <Card testid="connector-curve">
+            <div class="rate">
+            <MarksPick scope={chron.scope} read={chron.read} />
+            {#if topicsHere.length > 1}
+              <Blocks label={t('connect.curve.topic')} choices={topicsHere.map((x) => ({ value: x, text: x }))} value={rateTopic} onchange={(v) => (curveTopic = v)} name="connector-curve-topic" />
             {/if}
-          {/snippet}
-        </ConnectorTimeline>
+            {#if rateTopic}
+              <Curve {cluster} kind="topic_end" key={rateTopic} title={t('connect.curve.rate')} {at} {win} bands={curveBands} format={shortRate} msgBytes={sized.topic === rateTopic ? sized.mean : undefined} icon="messages" />
+            {:else}
+              <p class="muted small" data-testid="connector-curve-none">{t('connect.curve.noTopic')}</p>
+            {/if}
+            </div>
+          </Card>
+        {/if}
       {/if}
     {:else if histPoll.status === 'failed'}
       <p data-testid="history-error"><strong>{t('common.error', { msg: histPoll.message })}</strong></p>
     {:else}
       <p class="muted loading">{t('common.loading')}</p>
     {/if}
-    <ConnectorRecurrence rec={recur} failed={recurFailed} onopen={openJournalAt} picked={pickedCell} onpick={(k) => (pickedCell = k)} />
-    <p class="muted small" data-testid="history-source">{t('connect.hist.source')}</p>
-    <p class="muted small" data-testid="recurrence-fixed">{t('connector.ev.fixed')}</p>
   </section>
 {/snippet}
 
@@ -487,13 +639,15 @@
   <ActionBar {items}>
     {#if shut === 'readonly'}<span class="muted small" data-testid="connect-readonly">{t('connect.readonly')}</span>{/if}
     {#if shut === 'past'}<span class="muted" data-testid="actions-past">{t('action.past')}</span>{/if}
-    {#if shut === null}<button type="button" class="act" onclick={copyConfig} data-testid="connector-copy" use:tip={copied ? t('connect.copy.done') : t('connect.copy')}><Icon name="copy" size={14} /><span class="copylabel">{copied ? t('connect.copy.done') : t('connect.copy')}</span></button>{/if}
     {#if following}<span class="muted small" role="status" data-testid="connector-following">{t('connect.following')}</span>{/if}
   </ActionBar>
 {/snippet}
 
 {#snippet title()}
-  <h1 class="mono" data-testid="connector-name" data-state={here?.state ?? (detailPoll.status === 'notfound' ? 'gone' : undefined)} use:tip={(here?.name ?? connector ?? '').length > 48 ? (here?.name ?? connector) : undefined}><Icon name="plug" size={20} /> {middleCut(here?.name ?? connector ?? '')}</h1>
+  <h1 use:tip={shownName === fullName ? '' : fullName} data-testid="connector-name" data-state={(shown?.state || undefined) ?? (detailPoll.status === 'notfound' ? 'gone' : undefined)}>
+    <Icon name="plug" size={20} />
+    <span class="name" data-full={fullName} bind:this={nameEl} bind:clientWidth={nameWidth}><span>{shownName}</span></span>
+  </h1>
 {/snippet}
 
 {#snippet panes()}
@@ -502,43 +656,113 @@
 
 {#snippet side()}
   {#if pickedEvent && here}
-    <ConnectorEventPanel
-      line={pickedEvent}
-      taskHref={paneHref('summary')}
-      workerHref={keep(`${base}/connect`, { connect, as: 'workers' })}
-      onclose={() => router.set({ event: null })} />
-  {:else if picked && here}
-    <ConnectorNodePanel
-      topic={picked}
-      type={here.type}
-      topicHref={keep(`${base}/t/${enc(picked.name)}`)}
-      messagesHref={keep(`${base}/messages`, { topic: picked.name })}
-      groupHref={here.group ? keep(`${base}/g/${enc(here.group)}`) : undefined}
-      onclose={() => router.set({ node: null })} />
+    <ConnectorEventPanel line={pickedEvent} taskHref={paneHref('summary')} workerHref={keep(`${base}/connect`, { connect, as: 'workers' })} onclose={() => router.set({ event: null })} />
+    {#if pickedEvent.audit}<See href={keep(`${base}/journal`, { entry: String(pickedEvent.audit) })} testid="journal-audit" />{/if}
+    {#if pickedEvent.changes?.length || pickedEvent.added?.length || pickedEvent.removed?.length}
+      <table class="data dense" data-testid="journal-config">
+        <caption>{t('connect.j.keys')}</caption>
+        <tbody>
+          {#each pickedEvent.changes ?? [] as c (c.key)}
+            <tr data-key={c.key}>
+              <td class="mono key">{c.key}</td>
+              {#if c.masked}<td class="muted" data-testid="journal-masked">{t('connect.j.masked')}</td>{:else}<td class="mono value">{c.before} → {c.after}</td>{/if}
+            </tr>
+          {/each}
+          {#each pickedEvent.added ?? [] as k (k)}<tr><td class="mono key">{k}</td><td class="muted">{t('connect.j.added')}</td></tr>{/each}
+          {#each pickedEvent.removed ?? [] as k (k)}<tr><td class="mono key">{k}</td><td class="muted">{t('connect.j.removed')}</td></tr>{/each}
+        </tbody>
+      </table>
+      {#if pickedEvent.more}<p class="muted small">{t('connect.j.more', { n: num(pickedEvent.more) })}</p>{/if}
+    {/if}
+  {:else if here}
+    {#if dlqOpen}<ConnectorDLQ connector={here} {base} />{/if}
+    {#if trace}<pre class="code mono trace" data-testid="connector-sheet-trace" data-trace={traceOf! < 0 ? 'connector' : `task-${traceOf}`}>{trace}</pre>{/if}
+    {#if chosen}
+      <Chosen connector={here} {chosen} {base} reads={clusters.readsMasking(cluster)} alerthref={alertHere} />
+      <details class="about">
+        <summary>{here.name}</summary>
+        {@render column('object')}
+      </details>
+    {:else}
+      {@render column('object')}
+    {/if}
+  {/if}
+  {#if here && pane === 'config'}{@render configFoot()}{/if}
+  {#if here}
+    <Around {cluster} target={{ kind: 'connector', connect, name: connector, group: itsGroup, topics: here.all_topics }} {keep} {at} titled {extra} testids={{ groupsTestid: 'connector-side-group', alertsTestid: 'history-alerts' }} />
   {/if}
 {/snippet}
 
-<Screen id={screenId} {fil} {etat} titre={title} actions={here && shut !== 'reader' ? bar : undefined} volets={detailPoll.status === 'notfound' || ((detailPoll.status === 'nodata' || detailPoll.status === 'failed') && !here) ? undefined : panes} droite={picked || pickedEvent ? side : undefined}>
+{#snippet column(part: 'todo' | 'object')}
+  {#if here && shown}
+    <Detail
+      {part}
+      connector={shown}
+      noAdvice={past ? t('csheet.side.past') : stale !== undefined ? t('csheet.side.stale') : undefined}
+      {now}
+      {managed}
+      ontrace={(task) => (traceOf = traceOf === task ? null : task)}
+      onrestart={(id) => toggle(id < 0 ? 'restart' : `task:${id}`)}
+      onconfig={() => toggle('config')}
+      shut={closedWhy(shut)}
+      reads={clusters.readsMasking(cluster)}
+      href={(path, query) => keep(`${base}${path}`, query)} />
+  {/if}
+{/snippet}
+
+{#snippet advised()}
+  {@render column('todo')}
+{/snippet}
+
+{#snippet foot()}
+  {#if at === undefined && here && top}
+    <ObjectActs {cluster} object={{ kind: 'connector', name: `${connect}/${connector}` }} photo={() => screenPhoto(cluster, `/connect/${enc(connect)}/${enc(connector)}`, `${connect}/${connector}`, here!.at ?? Date.now(), top!.verdict, top!.items)} host={noteHost} onposted={() => chron.read.reload()} />
+  {/if}
+  <ExportButton {cluster} view="connectors" title={t('export.title.list')} at={undefined} filters={{ q: connector, in: connect }} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportJob} what={t('export.what.connectors')} />
+{/snippet}
+
+{#snippet configFoot()}
+  <!-- Connect gives no date of change: the date is that of the reading. -->
+  <dl class="foot muted small" data-testid="connector-config-foot">
+    <dt>{t('connector.cfg.version')}</dt>
+    <dd data-testid="connector-config-foot-version">{home?.version ?? t('connector.cfg.unknown')}</dd>
+    <dt>{t('connector.sum.managed')}</dt>
+    <dd data-testid="connector-config-foot-managed">{managed ? t(`connector.cfg.managed.${managed}` as Key) : t('connector.cfg.unknown')}</dd>
+    <dt>{t('connector.cfg.read')}</dt>
+    <dd data-testid="connector-config-foot-read">{here?.at ? dateTime(here.at) : t('connector.cfg.unknown')}</dd>
+  </dl>
+{/snippet}
+
+<svelte:window onkeydown={unpick} />
+
+<Screen id={screenId} {fil} etat={detailPoll.status === 'notfound' ? absentState(keep(`${base}/connect`)) : etat} titre={title} ongletsAuTitre actions={here && shut !== 'reader' ? bar : undefined} volets={detailPoll.status === 'notfound' || ((detailPoll.status === 'nodata' || detailPoll.status === 'failed') && !here) ? undefined : panes} tient={!!here && !acting} conseilsEnTete={!!here} droiteSansTitre droite={here ? side : undefined} pied={here ? foot : undefined}>
   {@render banners?.()}
   {#if detailPoll.status === 'notfound'}
-    <p class="muted" data-testid="connector-gone">{hist?.deleted ? t('connect.deleted', { date: dateTime(hist.deleted.at) }) : t('connect.gone')}</p>
-    {#if hist}{@render summary()}{/if}
-    {@render historySection()}
+    <p class="banner warn" data-testid="connector-gone">{noConnect ? t('connect.none') : hist?.deleted ? t('connect.deleted', { date: dateTime(hist.deleted.at) }) : t('connect.gone')} <a href={keep(`${base}/connect`)} data-testid="connector-gone-list">{t('absent.list')}</a></p>
+    {#if hist}{@render historySection()}{/if}
   {:else if detailPoll.status === 'failed' && !here}
     <p data-testid="connector-error"><strong>{t('common.error', { msg: detailPoll.message })}</strong></p>
-  {:else if !here}
+  {:else if !here || !top}
     <p class="muted loading">{detailPoll.status === 'waiting' ? t('panel.firstReading') : t('common.loading')}</p>
   {:else}
-    <Indicators items={band} testid="connector-sheet-band" />
-    {#if home && !home.reachable && shut === null}
+    <div class="figures" bind:clientWidth={width}><Indicators testid="connector-sheet-band" verdict={top.verdict} items={top.items} /></div>
+    {#if home && !home.reachable && !past}
       <p class="banner warn" data-testid="connect-down" data-reason={reasonOf(home)}>{t('connect.down', { why: t(`connect.reason.${reasonOf(home)}` as Key), at: home.at ? dateTime(home.at, true) : t('connect.silentNever') })}</p>
     {/if}
+    {#if lost && !past}
+      <p class="banner warn" data-testid="connector-stale">
+        {t('csheet.stale', { date: here.at ? dateTime(here.at, true) : '–', why: detailPoll.status === 'failed' ? detailPoll.message : t(detailPoll.status === 'nodata' ? 'panel.noData' : 'panel.firstReading') })}
+        <button type="button" class="act" onclick={() => detailPoll.reload()}>{t('act.retry')}</button>
+      </p>
+    {/if}
+    {#if past}<p class="banner note" data-testid="connector-past">{t('csheet.past')}</p>{/if}
     {#if managed === 'repository'}
       <p class="banner warn" data-testid="connector-managed">
         {t('action.warning.managed_elsewhere')}
         <button type="button" class="act" onclick={copyConfig} data-testid="connector-managed-copy"><Icon name="copy" size={14} /> {copied ? t('connect.copy.done') : t('connect.copy.masked')}</button>
       </p>
     {/if}
+    <div bind:this={noteHost} data-testid="note-host"></div>
     {#if acting && shut === null}
       {#key acting}
         {#if acting === 'config'}
@@ -550,158 +774,71 @@
         {/if}
       {/key}
     {/if}
-    {@render summary()}
-    <div data-testid="connector-pane-{pane}" data-ready={home?.reachable === false ? 'silent' : 'ok'} data-gates={gates.stop ? 'stop' : ''}>
-      {#if pane === 'summary'}
-        <div class="summary">
-          <div class="col">
-            <section class="identity" aria-label={t('connector.sum.identity')} data-testid="connector-summary-identity">
-              <dl>
-                <dt>{t('connector.sum.type')}</dt>
-                <dd><span class="badge" data-type={here.type} data-testid="connector-summary-type">{t(`connect.type.${here.type}` as Key)}</span></dd>
-                <dt>{t('connector.sum.class')}</dt>
-                <dd class="mono" data-testid="connector-summary-class">{here.class}</dd>
-                <dt>{t('connector.sum.worker')}</dt>
-                <dd class="mono" data-testid="connector-summary-worker">{here.worker ?? t('connector.sum.noWorker')}</dd>
-                <dt>{t('connector.sum.managed')}</dt>
-                <dd data-testid="connector-summary-managed" data-managed={managed ?? ''}>
-                  {#if managed}{t(`connector.sum.managed.${managed}` as Key)}{:else}<ManagedLine {managed} />{/if}
-                </dd>
-              </dl>
-            </section>
-            <ConnectorCauses connector={here} {base} canAct={shut === null} onrestart={(id) => (acting = `task:${id}`)} onconfig={() => (acting = 'config')} />
-            {#each [{ key: 'connector', trace: here.trace, title: t('connect.trace.connector') }, ...here.tasks.filter((x) => x.trace).map((x) => ({ key: `task-${x.id}`, trace: x.trace, title: t('connect.trace.task', { id: x.id }) }))] as tr (tr.key)}
-              {#if tr.trace}
-                <details class="trace" data-testid="connector-sheet-trace" data-trace={tr.key}>
-                  <summary>{tr.title} <span class="mono muted">{firstLine(tr.trace)}</span></summary>
-                  <pre class="code mono">{tr.trace}</pre>
-                </details>
-              {/if}
-            {/each}
-          </div>
-          <div class="col">
-            <TaskBars tasks={here.tasks} table={tasksTable} canAct={shut === null} acting={actingTask} onrestart={(id) => toggle(`task:${id}`)} onview={(v) => router.set({ tasks: v === 'table' ? 'table' : null })} />
-            {#if here.sink || here.dlq}
-              <ConnectorSink connector={here} {base} />
-              <ConnectorDLQ connector={here} {base} />
-              <ConnectorRejects dlq={here.dlq} href={paneHref('flow')} />
-            {:else}
-              <p class="muted small" data-testid="connector-sheet-nosink">{t('connector.sink.none')}</p>
-            {/if}
-          </div>
-        </div>
+    <div class="body" data-testid="connector-pane-{pane}" data-ready={home?.reachable === false ? 'silent' : 'ok'} data-gates={gates.stop ? 'stop' : ''}>
+      {#if pane === 'history'}
+        {@render historySection()}
+      {:else if pane === 'summary'}
+        {#if here.type === 'source' && (!gates.offsets_read || here.offsets?.unsupported)}
+          <p class="banner note" data-testid="offsets-unsupported">{t('connect.offsets.unsupported', { v: home?.version ?? '?' })}</p>
+        {/if}
+        <Summary connector={here.type === 'source' && !gates.offsets_read ? { ...here, offsets: { ...here.offsets!, unsupported: true, items: [] } } : here} {now} onrestart={shut === null ? (id: number) => toggle(`task:${id}`) : undefined} restarting={acting?.startsWith('task:') ? actingTask : undefined} onsetting={() => router.set({ view: 'config' })} />
       {:else if pane === 'flow'}
-        <section class="flow" aria-label={t('connector.pane.flow')} data-testid="connector-flow">
+        <FlowPane connector={here} {base} table={flowTable} picked={picked} onpick={pick} stale={stale !== undefined} />
+      {:else}
+        <section class="pane" aria-label={t('connector.pane.config')} data-testid="connector-configuration">
           <header>
-            <h3>{t('connector.pane.flow')}</h3>
-            <ViewSwitch items={flowViews} valeur={flowTable ? 'table' : 'sankey'} onchange={(v) => router.set({ flow: v === 'table' ? 'table' : null })} />
+            <h3 use:tip={t('connect.configHelp')}>{t('csheet.cfg.title')}</h3>
+            <ViewSwitch noms items={configViews} valeur={configRaw ? 'raw' : 'readable'} onchange={(v) => router.set({ config: v === 'raw' ? 'raw' : null })} />
           </header>
-          {#if flowTable}
-            <ConnectorTopics topics={topicsHere} {base} />
-          {:else if sankey}
-            <ConnectorSankey {sankey} picked={picked?.name} onpick={pick} />
-            {#if unmeasured.length > 0}
-              <details class="others" data-testid="connector-flow-others">
-                <summary>{tn('connector.flow.others', unmeasured.length)}</summary>
-                <ConnectorTopics topics={unmeasured} {base} />
-              </details>
-            {/if}
-          {/if}
-        </section>
-      {:else if pane === 'config'}
-        <section class="flow" aria-label={t('connector.pane.config')} data-testid="connector-configuration">
-          <header>
-            <h3>{t('connector.pane.config')}</h3>
-            <ViewSwitch items={configViews} valeur={configRaw ? 'raw' : 'readable'} onchange={(v) => router.set({ config: v === 'raw' ? 'raw' : null })} />
-          </header>
-          <p class="muted small">{t('connect.configHelp')}</p>
           {#if configKeys.length === 0}
             <p class="muted" data-testid="connector-config-empty">{t('connector.cfg.empty')}</p>
-          {:else if configRaw}
-            <table class="data dense" data-testid="connector-config">
-              <tbody>
-                {#each configKeys as key (key)}
-                  {@const value = here.config[key]}
-                  <tr data-key={key}>
-                    <td class="mono key">{key}</td>
-                    <td class="mono value" class:masked={isMasked(value)} class:reference={isReference(value)} data-testid="connector-config-value">{value}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
           {:else}
-            <ConfigReadable groups={configGroups} />
+            <Config connector={here} raw={configRaw} {base} />
           {/if}
-          <section class="offsets" aria-label={t('connector.off.title')} data-testid="connector-positions">
-            <header>
-              <h3>{t('connector.off.title')}</h3>
-              <ViewSwitch items={offsetViews} valeur={offsetsTable ? 'table' : 'bars'} onchange={(v) => router.set({ offsets: v === 'table' ? 'table' : null })} />
-            </header>
-            {#if here.type === 'source' && (!gates.offsets_read || here.offsets?.unsupported)}
-              <p class="banner note" data-testid="offsets-unsupported">{t('connect.offsets.unsupported', { v: home?.version ?? '?' })}</p>
-            {:else}
-              <OffsetBars connector={here} table={offsetsTable} />
-            {/if}
-          </section>
-          <!-- C5.16: the foot of the settings, from what the page has read already. Connect gives no date of change: the date is that of the reading. -->
-          <dl class="foot muted small" data-testid="connector-config-foot">
-            <dt>{t('connector.cfg.version')}</dt>
-            <dd data-testid="connector-config-foot-version">{home?.version ?? t('connector.cfg.unknown')}</dd>
-            <dt>{t('connector.sum.managed')}</dt>
-            <dd data-testid="connector-config-foot-managed">{managed ? t(`connector.cfg.managed.${managed}` as Key) : t('connector.cfg.unknown')}</dd>
-            <dt>{t('connector.cfg.read')}</dt>
-            <dd data-testid="connector-config-foot-read">{here?.at ? dateTime(here.at) : t('connector.cfg.unknown')}</dd>
-          </dl>
         </section>
-      {:else if pane === 'history'}
-        {@render historySection()}
       {/if}
     </div>
   {/if}
 </Screen>
 
 <style>
-  /* The title of a sheet is read whole up to 40 characters (20 on a narrower line): the zoom and the crumbs give way first. */
+  .about {
+    margin-top: var(--s2);
+  }
+  .about summary {
+    cursor: pointer;
+    color: var(--accent);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  /* The curve's small print, at the size of the rest of the screen. */
+  .rate :global(:is(figcaption, .alert-here, .when, .max, .tick, .ends, .limit-label)) {
+    font-size: var(--t1);
+  }
+  /* The title gives way to the line: the name is cut in its middle to the width that is left. */
   h1[data-testid='connector-name'] {
-    flex: 0 1 auto;
-    min-width: min(calc(20ch + 2rem), 100%);
-    max-width: calc(40ch + 2rem);
-  }
-  @media (min-width: 1500px) {
-    h1[data-testid='connector-name'] {
-      flex-shrink: 0;
-    }
-  }
-  /* Under 1440 px the header of the sheet has no room for the words of this button: its icon stays, the words stay for the readers and the bubble. */
-  @media (max-width: 1440px) {
-    .copylabel {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-  }
-  .sumln {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s1) var(--s3);
-    margin: var(--s2) 0;
-  }
-  .offsets {
-    display: grid;
-    gap: var(--s3);
-    margin-top: var(--s4);
-    min-width: 0;
-  }
-  .offsets header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--s3);
+    gap: var(--s2);
+    max-width: calc(40ch + 2rem);
+    /* A name of 20 characters is read whole: the crumbs and the words of the bar give way first. */
+    min-width: min(calc(20ch + 2rem), 100%) !important;
   }
-  .offsets h3 {
-    margin: 0;
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  /* The whole name, unseen, holds the width the title asks for, whatever is shown of it. */
+  .name::before {
+    content: attr(data-full);
+    display: block;
+    height: 0;
+    visibility: hidden;
+  }
+  .figures {
+    flex: none;
+    min-width: 0;
   }
   .banner {
     margin: 0;
@@ -711,81 +848,49 @@
     background: var(--note);
     color: var(--note-ink);
   }
-  .foot { display: grid; grid-template-columns: max-content 1fr; gap: var(--s2) var(--s5); margin: var(--s5) 0 0; }
-  .foot dd { margin: 0; }
-  .summary {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--s4) var(--s5);
-    margin-top: var(--s4);
-    align-items: start;
-  }
-  .col {
-    display: grid;
-    gap: var(--s4);
-    min-width: 0;
-  }
-  @media (min-width: 1200px) {
-    .summary {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-  }
-  .flow {
-    display: grid;
+  /* The screen holds in the window: the card of the pane takes what is left. */
+  .body,
+  .pane {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     gap: var(--s3);
-    margin-top: var(--s4);
     min-width: 0;
+    min-height: 0;
   }
-  .flow header {
+  .body > :global(:last-child),
+  .pane > :global(:last-child) {
+    flex: 1;
+  }
+  .pane header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--s3);
   }
-  .flow h3 {
+  .pane h3 {
     margin: 0;
+    font-size: var(--t3);
   }
   .small {
     font-size: var(--t1);
     margin: 0;
   }
-  .key {
-    width: 40%;
-    word-break: break-all;
-  }
-  .value {
-    word-break: break-all;
-  }
-  .value.masked,
-  .value.reference {
-    color: var(--muted);
-  }
-  .others summary {
-    cursor: pointer;
-  }
-  .trace pre {
-    max-height: 14rem;
-    overflow: auto;
-    margin: var(--s2) 0 0;
-  }
-  .trace summary {
-    cursor: pointer;
-    overflow-wrap: anywhere;
-  }
-  .identity dl {
+  .foot {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: var(--s2) var(--s4);
+    gap: var(--s1) var(--s3);
     margin: 0;
-    max-width: 44rem;
   }
-  .identity dt {
-    color: var(--muted);
-    font-size: var(--t2);
-  }
-  .identity dd {
+  .foot dd {
     margin: 0;
-    min-width: 0;
-    overflow-wrap: anywhere;
+  }
+  .trace {
+    max-height: 18rem;
+    overflow: auto;
+  }
+  .key,
+  .value {
+    word-break: break-all;
   }
 </style>

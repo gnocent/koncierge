@@ -31,6 +31,8 @@ type Block struct {
 
 	MeasureY    string `json:"measure_y,omitempty"`    // quadrant only: the measure of the vertical axis (Measure is the horizontal one)
 	MeasureSize string `json:"measure_size,omitempty"` // quadrant only: the measure of the size of the points, optional
+
+	Measures []string `json:"measures,omitempty"` // parallel only: the measures of the axes after the first one (Measure), 2 to 5
 }
 
 // Selection says which objects a block is about.

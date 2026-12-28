@@ -2,12 +2,17 @@
   // The text of a note, in Markdown, as it is read. The HTML written in it is not
   // interpreted: markdown() escapes all of the text before it builds anything, so
   // that what is inserted below holds nothing but the few tags of the Markdown.
-  import { markdown } from '../lib/notes';
+  import { markdown, markNames } from '../lib/notes';
 
-  let { text, testid = 'note-text' }: { text: string; testid?: string } = $props();
+  let {
+    text,
+    testid = 'note-text',
+    links = new Map(),
+    dead = new Set(),
+  }: { text: string; testid?: string; /** Names to link, and names to strike: those of what no longer exists. */ links?: ReadonlyMap<string, string>; dead?: ReadonlySet<string> } = $props();
 </script>
 
-<div class="md" data-testid={testid}>{@html markdown(text)}</div>
+<div class="md" data-testid={testid}>{@html markNames(markdown(text), links, dead)}</div>
 
 <style>
   .md {

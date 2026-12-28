@@ -5,9 +5,11 @@
 <script lang="ts">
   // The form `quadrant`: one point per object placed by two measures, the medians in dashes cutting four named quadrants, the area of a
   // point following a third measure, a point in trouble in red. A log axis says so; the zero of a linear axis sits on its edge.
+  import { inkOf, paintOf } from '../../lib/dashboardInk';
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
   import { niceTop, short, value as figure } from '../../lib/chart';
   import { chartUnit } from '../../lib/dashboardChart';
+  import { agreement, lowerFirst } from '../../lib/dashboardDescribe';
   import { objectLabel, objectPath } from '../../lib/dashboardPage';
   import { boxesOverlap, insideAnchor, thinLabels } from '../../lib/dashboardLabels';
   import { fitLines, fitMiddle, textWidth } from '../../lib/fitText';
@@ -19,16 +21,16 @@
   let w = $state(0);
   let h = $state(0);
   let box = $state<HTMLElement>();
-  let mono = $state('ui-monospace, monospace');
+  let face = $state('sans-serif');
   $effect(() => {
-    if (box) mono = getComputedStyle(box).getPropertyValue('--mono').trim() || mono;
+    if (box) face = getComputedStyle(box).getPropertyValue('--font').trim() || face;
   });
   const PX = 12; // the smallest size of the charter
   const LINE = 15;
   const RMIN = 5;
   const RMAX = 18;
   const MARK = 3; // the most extreme points that carry their name, besides the hot ones
-  const font = $derived(`${PX}px ${mono}`);
+  const font = $derived(`${PX}px ${face}`);
 
   const q = $derived(data.quadrant);
   const cluster = $derived(block.clusters[0] ?? '');
@@ -36,7 +38,6 @@
   const uy = $derived(chartUnit(q?.y_unit ?? ''));
   // The noun of a measure: its name without the unit in parentheses, in lower case.
   const noun = (m: string) => t(`dashboard.measure.${m}` as never).replace(/\s*\(.*\)$/, '');
-  const low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
   const pts = $derived((q?.points ?? []).filter((p): p is typeof p & { x: number; y: number } => p.x != null && p.y != null));
   // The left margin holds the widest tick of the vertical axis, measured with the font it is written in.
@@ -86,33 +87,48 @@
 
   // The two halves of the name of a quarter (the part of X, the part of Y), cut in the template and not in the text, for a measure can hold a comma.
   const quadParts = (hx: boolean, hy: boolean) => {
-    const vals = [low(noun(q?.x ?? '')), t(hx ? 'dashboard.quadrant.hi' : 'dashboard.quadrant.lo'), low(noun(q?.y ?? '')), t(hy ? 'dashboard.quadrant.hi' : 'dashboard.quadrant.lo')];
+    const grade = (m: string, hi: boolean) => t(`dashboard.quadrant.${hi ? 'hi' : 'lo'}${agreement(noun(m))}` as never);
+    const vals = [lowerFirst(noun(q?.x ?? '')), grade(q?.x ?? '', hx), lowerFirst(noun(q?.y ?? '')), grade(q?.y ?? '', hy)];
     const tpl = t('dashboard.quadrant.quad', { x: '\u0001', xv: '\u0002', y: '\u0003', yv: '\u0004' });
     return tpl.split(', ').map((half) => half.replace(/[\u0001-\u0004]/g, (c) => vals[c.charCodeAt(0) - 1]));
   };
   const xmid = $derived(mx ?? (plot.l + plot.r) / 2);
   const ymid = $derived(my ?? (plot.t + plot.b) / 2);
-  const cell = (halves: string[], hx: boolean, hy: boolean) => {
+  /** A text on two lines when it does not hold on one, cut at its end when it does not hold on two. */
+  const wrapped = (text: string, avail: number): string[] => {
+    const words = text.split(' ');
+    const holds = (n: number) => textWidth(words.slice(0, n).join(' '), font) <= avail && textWidth(words.slice(n).join(' '), font) <= avail;
+    if (holds(words.length)) return [text];
+    const n = words.map((_, i) => words.length - 1 - i).find((k) => k > 0 && holds(k));
+    return n ? [words.slice(0, n).join(' '), words.slice(n).join(' ')] : [fitLines(text, avail, font, 1)];
+  };
+  // In the corner of the quarter, or `near` the median.
+  const cell = (halves: string[], hx: boolean, hy: boolean, near: boolean) => {
     const name = halves.join(', ');
     const x0 = hx ? xmid : plot.l;
     const x1 = hx ? plot.r : xmid;
-    // On one line when it fits the quarter, else on two (the part of X, the part of Y), each cut at its end only if it still does not fit.
+    // On one line when it fits the quarter, else the part of X then the part of Y.
     const avail = Math.max(20, x1 - x0 - 12);
     const parts = textWidth(name, font) <= avail ? [name] : halves;
-    const lines = parts.map((l) => fitLines(l, avail, font, 1));
-    return { lines, full: name, x: hx ? plot.r - 6 : plot.l + 6, y: (hy ? plot.t + PX + 2 : plot.b - 6 - (lines.length - 1) * LINE), anchor: hx ? 'end' : 'start' };
+    const lines = parts.flatMap((l) => wrapped(l, avail));
+    const more = (lines.length - 1) * LINE;
+    const y = near ? (hy ? ymid - 6 - more : ymid + PX + 4) : hy ? plot.t + PX + 2 : plot.b - 6 - more;
+    return { lines, full: name, x: hx ? plot.r - 6 : plot.l + 6, y, anchor: hx ? 'end' : 'start' };
   };
-  // The name of a point has priority: a quarter whose text would be under one of them is left out.
-  const cells = $derived(
-    [cell(quadParts(true, true), true, true), cell(quadParts(false, true), false, true), cell(quadParts(true, false), true, false), cell(quadParts(false, false), false, false)].filter((c) => {
+  // The points and their names have priority: the text of a quarter goes near the median when its corner is taken, and is left out when both are.
+  const cells = $derived.by(() => {
+    const free = (c: ReturnType<typeof cell>) => {
       const wd = Math.max(...c.lines.map((l) => textWidth(l, font)));
       const box = { x0: c.anchor === 'end' ? c.x - wd : c.x, x1: c.anchor === 'end' ? c.x : c.x + wd, y0: c.y - PX, y1: c.y + (c.lines.length - 1) * LINE + 3 };
+      if (box.y0 < plot.t || box.y1 > plot.b) return false;
+      if (pts.some((p) => boxesOverlap(box, { x0: px(p.x) - radius(p.size), x1: px(p.x) + radius(p.size), y0: py(p.y) - radius(p.size), y1: py(p.y) + radius(p.size) }))) return false;
       return !labels.some((l) => {
         const lw = textWidth(l.text, font);
         return boxesOverlap(box, { x0: l.right ? l.x : l.x - lw, x1: l.right ? l.x + lw : l.x, y0: l.y - PX, y1: l.y + 3 });
       });
-    }),
-  );
+    };
+    return [[true, true], [false, true], [true, false], [false, false]].flatMap(([hx, hy]) => [false, true].map((near) => cell(quadParts(hx, hy), hx, hy, near)).find(free) ?? []);
+  });
   // thinned on the baselines they are drawn at (the bottom one sits on the axis, the others 4 px lower than their tick)
   const yShown = $derived(thinLabels(ay.ticks.map((k) => plot.b - k.f * (plot.b - plot.t) + (k.f === 0 ? 0 : 4)), PX + 2));
 
@@ -144,7 +160,7 @@
   const anyHot = $derived(pts.some((p) => p.hot));
   const foot = $derived.by(() => {
     const parts: string[] = [];
-    if (q?.size) parts.push(t('dashboard.quadrant.sizeFoot', { size: low(noun(q.size)) }));
+    if (q?.size) parts.push(t('dashboard.quadrant.sizeFoot', { size: lowerFirst(noun(q.size)) }));
     if (anyHot) parts.push(t('dashboard.quadrant.hot'));
     return parts.join(' · ');
   });
@@ -158,7 +174,7 @@
   {:else if w > 0 && h > 0}
     <svg width={w} height={h} viewBox="0 0 {w} {h}" role="group" aria-label={t('dashboard.quadrant.desc')}>
       <defs>
-        {#each [['ok', 'var(--series-1)'], ['bad', 'var(--bad)']] as [k, c]}
+        {#each [['ok', paintOf(inkOf(block.measure ?? '')).line], ['bad', 'var(--bad)']] as [k, c]}
           <radialGradient id="{uid}-{k}" cx=".35" cy=".3" r=".75">
             <stop offset="0" style:stop-color="color-mix(in srgb, {c} 45%, #fff)" />
             <stop offset="1" style:stop-color={c} />
@@ -174,15 +190,15 @@
       <line class="axis" x1={plot.l} y1={plot.t} x2={plot.l} y2={plot.b} />
       {#each ax.ticks as k}
         {@const tk = insideAnchor(plot.l + k.f * (plot.r - plot.l), textWidth(short(k.v, ux), font), w)}
-        <text class="mu" x={k.f === 0 ? plot.l : tk.x} y={plot.b + 14} text-anchor={k.f === 0 ? 'start' : tk.anchor} font-size={PX} font-family={mono}>{short(k.v, ux)}</text>
+        <text class="mu" x={k.f === 0 ? plot.l : tk.x} y={plot.b + 14} text-anchor={k.f === 0 ? 'start' : tk.anchor} font-size={PX}>{short(k.v, ux)}</text>
       {/each}
       {#each ay.ticks as k, i}
-        {#if yShown[i]}<text class="mu" x={plot.l - 5} y={plot.b - k.f * (plot.b - plot.t) + (k.f === 0 ? 0 : 4)} text-anchor="end" font-size={PX} font-family={mono}>{short(k.v, uy)}</text>{/if}
+        {#if yShown[i]}<text class="mu" x={plot.l - 5} y={plot.b - k.f * (plot.b - plot.t) + (k.f === 0 ? 0 : 4)} text-anchor="end" font-size={PX}>{short(k.v, uy)}</text>{/if}
       {/each}
       {#if mx != null}<line class="med" data-testid="quadrant-median-x" x1={mx} y1={plot.t} x2={mx} y2={plot.b} />{/if}
       {#if my != null}<line class="med" data-testid="quadrant-median-y" x1={plot.l} y1={my} x2={plot.r} y2={my} />{/if}
       {#each tiny ? [] : cells as c}
-        <text class="mu quad" data-testid="quadrant-name" x={c.x} y={c.y} text-anchor={c.anchor} font-size={PX} font-family={mono}>{#each c.lines as line, i}<tspan x={c.x} dy={i === 0 ? 0 : LINE}>{line}</tspan>{/each}<title>{c.full}</title></text>
+        <text class="mu quad" data-testid="quadrant-name" x={c.x} y={c.y} text-anchor={c.anchor} font-size={PX}>{#each c.lines as line, i}<tspan x={c.x} dy={i === 0 ? 0 : LINE}>{line}</tspan>{/each}<title>{c.full}</title></text>
       {/each}
       {#each pts as p (p.name)}
         {#snippet dot()}
@@ -198,11 +214,11 @@
         </g>
       {/each}
       {#each labels as l (l.name)}
-        <text class="name" data-testid="quadrant-label" x={l.x} y={l.y} text-anchor={l.right ? 'start' : 'end'} font-size={PX} font-family={mono} pointer-events="none">{l.text}</text>
+        <text class="name" data-testid="quadrant-label" x={l.x} y={l.y} text-anchor={l.right ? 'start' : 'end'} font-size={PX} pointer-events="none">{l.text}</text>
       {/each}
-      <text class="mu" x={plot.r} y={h - 22} text-anchor="end" font-size={PX} font-family={mono}>{fitMiddle(xTitle, Math.max(20, plot.r - plot.l), font)}</text>
-      <text class="mu" x={2} y={PX + 1} font-size={PX} font-family={mono} data-testid="quadrant-ytitle">{fitMiddle(yTitle, Math.max(20, w - 4), font)}</text>
-      {#if foot}<text class="mu" x={plot.l} y={h - 5} font-size={PX} font-family={mono} data-testid="quadrant-foot">{fitMiddle(foot, Math.max(20, w - plot.l), font)}<title>{foot}</title></text>{/if}
+      <text class="mu" x={plot.r} y={h - 22} text-anchor="end" font-size={PX}>{fitMiddle(xTitle, Math.max(20, plot.r - plot.l), font)}</text>
+      <text class="mu" x={2} y={PX + 1} font-size={PX} data-testid="quadrant-ytitle">{fitMiddle(yTitle, Math.max(20, w - 4), font)}</text>
+      {#if foot}<text class="mu" x={plot.l} y={h - 5} font-size={PX} data-testid="quadrant-foot">{fitMiddle(foot, Math.max(20, w - plot.l), font)}<title>{foot}</title></text>{/if}
     </svg>
   {/if}
 </div>

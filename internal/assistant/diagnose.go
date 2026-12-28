@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -9,6 +10,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"koncierge/internal/diag"
+
+	"koncierge/internal/source"
 )
 
 // The diagnostic tools answer in one call "why is this group late, since
@@ -24,7 +29,7 @@ func diagnoseTools() []*Tool {
 			Description: "Why a consumer group is late, since when, and what to do, in one call: its state and members, its lag " +
 				"and how it moved over 6 hours, produced against read rate on each topic with the time to catch up, partitions " +
 				"without member or holding most of the lag, recent rebalances, the problems that name it; first the verdict of " +
-				"the consumer group, the one word the screens give it (retention, stuck, stopped, hot_partition, slow, healthy, idle, unknown) " +
+				"the consumer group, the one word the screens give it (retention, stuck, stopped, hot_partition, slow, unsettled, healthy, idle, unknown) " +
 				"with its proofs; then the causes deduced, each with its remedy, the plan tool that fits and its sheet of the guide, given in full. The first call " +
 				"for \"why is this consumer group late?\", \"since when?\", \"what can I do about it?\".",
 			Params: object([]string{"group"}, map[string]any{"cluster": argCluster, "group": prop("string", "Name of the consumer group."), "at": argAt,
@@ -84,10 +89,23 @@ func withSheets(fs []finding) []map[string]string {
 	return out
 }
 
+// fitGuide leaves out the text of the sheets that a diagnosis has no room for, the last first: its causes come before them,
+// each names its sheet, and the tool guide gives it.
+func fitGuide(ans map[string]any) map[string]any {
+	guide, _ := ans["guide"].([]map[string]string)
+	for i := len(guide) - 1; i >= 0; i-- {
+		if b, err := json.Marshal(ans); err != nil || len(b) <= MaxResult {
+			break
+		}
+		guide[i] = map[string]string{"title": guide[i]["title"], "text": "Left out for want of room: ask the tool guide for it."}
+	}
+	return ans
+}
+
 // groupKinds are the problems about consumer groups; brokerKinds those
 // about brokers or Koncierge itself: neither names a topic.
 var (
-	groupKinds  = []string{"stopped_with_lag", "growing_lag", "retention_risk", "group_stuck", "group_no_position", "group_rebalancing", "group_emptied", "group_coordinator_lost", "members_unbalanced", "eager_rebalances", "group_member_lagging"}
+	groupKinds  = []string{"stopped_with_lag", "growing_lag", "group_late", "retention_risk", "group_stuck", "group_no_position", "group_rebalancing", "group_emptied", "group_coordinator_lost", "members_unbalanced", "eager_rebalances", "group_member_lagging"}
 	brokerKinds = []string{"broker_mute", "log_dir_offline", "disk_full", "disk_imbalance", "collection_failed", "collection_partial", "cluster_changed", "reading_incomplete", "storage_failed", "move_paused", "replay_paused", "connector_failed", "connect_unreachable", "connector_dlq", "connect_worker_unusable", "connect_tasks_unassigned", "metadata_log_unreadable", "quorum_unreadable",
 		"agent_silent", "host_agent_silent", "request_threads_saturated", "host_disk_full", "disk_saturation", "host_disk_saturation", "cert_expiring", "controllers_active"}
 )
@@ -184,14 +202,22 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 			Type    string `json:"type"`
 			Members int    `json:"members"`
 			Lag     *int64 `json:"lag"`
+			// Lost: how many messages of Lag the retention deleted before they were read; nil when not known.
+			Lost *int64 `json:"lost"`
 			// LagUnreadable: a share group whose lag the broker did not give; its lag is then unknown, not 0.
 			LagUnreadable string `json:"lag_unreadable"`
+			// Behind: the age of the oldest message not read; said here for a share group, which has no other figure of it.
+			Behind *ageIn `json:"behind"`
 			// CatchUp is when the page says the group catches up (diag.CatchUp), said as it is.
 			CatchUp *catchUpIn `json:"catchup"`
 			coordination
 			// Verdict is what the API says of the group; the diagnosis begins with it. Absent from an API that
 			// does not give one, which the diagnosis then deduces its causes for as it always did.
 			Verdict *apiVerdict `json:"verdict"`
+			// Rebalances says whether the count of the proof of the rebalances is a minimum.
+			Rebalances *diag.RebalanceSummary `json:"rebalances"`
+			Stops      bool                   `json:"stops"`
+			Protocol   string                 `json:"protocol"`
 		} `json:"summary"`
 		// One page of the positions, the most behind: the lag of each topic is that of its readings.
 		Positions []struct {
@@ -252,7 +278,7 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 	if err := x.get("/clusters/"+esc(id)+"/series", sq, &s); err == nil && len(s.Points) > 0 {
 		pts := s.Points
 		last := pts[len(pts)-1]
-		// The value an hour before the last point, or the first one.
+		// The value an hour before the last point, or the first one (said as a fact: the direction is not read from it).
 		hourAgo := pts[0]
 		for _, p := range pts {
 			if p.T <= last.T-3600 {
@@ -265,15 +291,7 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 				low = p
 			}
 		}
-		change := last.V - hourAgo.V
-		switch noise := max(last.V, hourAgo.V) / 20; {
-		case change > noise && change > 0:
-			direction = "growing"
-		case -change > noise && change < 0:
-			direction = "shrinking"
-		default:
-			direction = "steady"
-		}
+		direction = lagDirection(g.Summary.CatchUp, pts[0].V, last.V, (last.T-pts[0].T)*1000)
 		trend["lag_6h_ago"] = point{x.date(pts[0].T * 1000), pts[0].V}
 		trend["lag_1h_ago"] = point{x.date(hourAgo.T * 1000), hourAgo.V}
 		trend["lowest"] = point{x.date(low.T * 1000), low.V}
@@ -332,13 +350,19 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 		return s
 	}
 	v := g.Summary.Verdict // the causes it covers are its proofs, not deduced again
+	v.erased(g.Summary.Lost)
+	v.atLeast(g.Summary.Rebalances)
 	if len(lost) > 0 && v == nil {
-		fs = append(fs, x.fr(finding{"messages_lost", fmt.Sprintf("On %d topics (%s), its position stands before the start of the log: the retention deleted messages it had not read.", len(lost), some(lost)),
+		erased, erasedInFR := "", ""
+		if n := g.Summary.Lost; n != nil && *n > 0 {
+			erased, erasedInFR = " "+erasedEN(*n), " "+erasedFR(*n)
+		}
+		fs = append(fs, x.fr(finding{"messages_lost", fmt.Sprintf("On %d topics (%s), its position stands before the start of the log: the retention deleted messages it had not read.", len(lost), some(lost)) + erased,
 			"Those messages are gone. To read what is left, a reset to earliest (the consumer group stopped); then catch up faster than the retention.", "plan_offsets_reset", sheetLag},
-			fmt.Sprintf("Sur %s %s (%s), sa position est avant le début du log : la rétention a supprimé des messages qu’il n’avait pas lus.", frInt(len(lost)), frPlural(len(lost), "topic", "topics"), someFR(lost)),
-			"Ces messages sont perdus. Pour lire ce qui reste, remettre le groupe au début du log (groupe arrêté) ; puis rattraper le retard plus vite que la rétention."))
+			fmt.Sprintf("Sur %s %s (%s), sa position est avant le début du log : la rétention a supprimé des messages qu’il n’avait pas lus.", frInt(len(lost)), frPlural(len(lost), "topic", "topics"), someFR(lost))+erasedInFR,
+			"Ces messages sont perdus. Pour lire ce qui reste, remettre le consumer group au début du log (consumer group arrêté) ; puis rattraper le retard plus vite que la rétention."))
 	}
-	partitions := map[string]int{} // of the topics read, for the remedy of a slow group
+	var slow memberAdvice // what the page of a topic advises for the group
 	for i, r := range g.Readings {
 		if i == 5 {
 			break
@@ -353,22 +377,22 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 			read, p = *c.Read, *c.Produced
 			o.Produced = c.Produced
 		}
-		var t struct {
-			Summary struct {
-				Partitions int `json:"partitions"`
-			} `json:"summary"`
+		if slow.Code == "" {
+			var t struct {
+				Advice []memberAdvice `json:"advice"`
+			}
+			x.get("/clusters/"+esc(id)+"/topics/"+esc(r.Topic), q, &t)
+			slow = adviceOfMembers(t.Advice, name)
 		}
-		x.get("/clusters/"+esc(id)+"/topics/"+esc(r.Topic), q, &t)
-		partitions[r.Topic] = t.Summary.Partitions
 		if c := r.CatchUp; !stopped && !share && c != nil && c.State == "never" && c.Read != nil && c.Produced != nil && read < p*0.95 {
 			d := round(p - read)
 			o.Behind = &d
 			fs = append(fs, x.fr(finding{"slower_than_producers",
 				fmt.Sprintf("On %s, %.1f msg/s produced and %.1f read: the consumer group falls %.1f msg/s further behind.", r.Topic, p, read, d),
-				fmt.Sprintf("Speed up the processing, or add consumers up to the %d partitions of %s; beyond, add partitions.", t.Summary.Partitions, r.Topic),
+				slow.remedy(false),
 				"", sheetLag},
-				fmt.Sprintf("Sur %s, %s msg/s produits et %s lus : le groupe prend %s msg/s de retard de plus.", r.Topic, frDec(p), frDec(read), frDec(d)),
-				fmt.Sprintf("Accélérer le traitement, ou ajouter des consommateurs jusqu’aux %s partitions de %s ; au-delà, ajouter des partitions.", frInt(t.Summary.Partitions), r.Topic)))
+				fmt.Sprintf("Sur %s, %s msg/s produits et %s lus : le consumer group prend %s msg/s de retard de plus.", r.Topic, frDec(p), frDec(read), frDec(d)),
+				slow.remedy(true)))
 		}
 		readings = append(readings, o)
 	}
@@ -403,6 +427,10 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 		Items []struct {
 			Type    string `json:"type"`
 			Subject string `json:"subject"`
+			// Counted: the server's own rule says whether it is a rebalance to count (never a baseline).
+			Details struct {
+				Counted *bool `json:"counted"`
+			} `json:"details"`
 		} `json:"items"`
 	}
 	changes, rebalanced := 0, 0
@@ -417,7 +445,9 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 			case "group_state_changed", "group_members_changed":
 				changes++
 			case "group_rebalanced":
-				rebalanced++
+				if e.Details.Counted != nil && *e.Details.Counted {
+					rebalanced++
+				}
 			}
 		}
 	}
@@ -440,7 +470,7 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 		if q.Get("at") != "" {
 			evidence = fmt.Sprintf("It assigns its partitions itself (no member in Kafka) and %d messages wait, but whether it ran is not judged at this date: the history does not keep the instants of its commits.", lag)
 			evidenceFR = fmt.Sprintf("Il affecte lui-même ses partitions (aucun membre dans Kafka) et %s messages attendent, mais on ne juge pas à cette date s’il tournait : l’historique ne garde pas les instants de ses commits.", frInt(lag))
-			remedy, remedyFR = "Ask for the consumer group now (without a date) to see whether it runs; at this date its lag is all there is to say.", "Interroger le groupe maintenant (sans date) pour savoir s’il tourne ; à cette date, seul son retard est connu."
+			remedy, remedyFR = "Ask for the consumer group now (without a date) to see whether it runs; at this date its lag is all there is to say.", "Interroger le consumer group maintenant (sans date) pour savoir s’il tourne ; à cette date, seul son retard est connu."
 		}
 		fs = append([]finding{x.fr(finding{"manual_not_judged", evidence, remedy, "", sheetLag}, evidenceFR, remedyFR)}, fs...)
 	case stopped && lag > 0 && g.Summary.manual():
@@ -461,14 +491,28 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 			"Start the consumers again. If the messages waiting are not needed, a reset to latest (or to a date) skips them; the consumer group must stay stopped while it runs.",
 			"plan_offsets_reset", sheetLag},
 			fmt.Sprintf("Aucun membre n’est connecté et %s messages attendent : rien ne lit, le retard ne peut que croître.", frInt(lag)),
-			"Relancer les consommateurs. Si les messages en attente sont inutiles, remettre le groupe à la fin du log (ou à une date) les saute ; le groupe doit rester arrêté pendant l’opération.")}, fs...)
-	case g.Summary.State == "PreparingRebalance" || g.Summary.State == "CompletingRebalance" || changes >= 3 || rebalanced >= 2:
+			"Relancer les consommateurs. Si les messages en attente sont inutiles, remettre le consumer group à la fin du log (ou à une date) les saute ; le consumer group doit rester arrêté pendant l’opération.")}, fs...)
+	case v.has("rebalancing_often"): // the verdict says it, with the count the API makes
+	case g.Summary.State == "PreparingRebalance" || g.Summary.State == "CompletingRebalance" || changes >= 3 || (g.Summary.Rebalances != nil && g.Summary.Rebalances.Over):
 		evidence, evidenceFR := fmt.Sprintf("State %s, %d changes of state or members in 6 hours: while it rebalances, the consumer group reads nothing.", g.Summary.State, changes),
-			fmt.Sprintf("État %s, %s %s d’état ou de membres en 6 heures : pendant qu’il se rééquilibre, le groupe ne lit rien.", frState(g.Summary.State), frInt(changes), frPlural(changes, "changement", "changements"))
+			fmt.Sprintf("État %s, %s %s d’état ou de membres en 6 heures : pendant qu’il se rééquilibre, le consumer group ne lit rien.", frState(g.Summary.State), frInt(changes), frPlural(changes, "changement", "changements"))
 		if rebalanced > 0 { // read in the stream: each one is a rebalance, with its date
 			evidence = fmt.Sprintf("State %s, %d rebalances in 6 hours: while it rebalances, the consumer group reads nothing.", g.Summary.State, rebalanced)
-			evidenceFR = fmt.Sprintf("État %s, %s %s en 6 heures : pendant qu’il se rééquilibre, le groupe ne lit rien.", frState(g.Summary.State), frInt(rebalanced), frPlural(rebalanced, "rééquilibrage", "rééquilibrages"))
+			evidenceFR = fmt.Sprintf("État %s, %s %s en 6 heures : pendant qu’il se rééquilibre, le consumer group ne lit rien.", frState(g.Summary.State), frInt(rebalanced), frPlural(rebalanced, "rééquilibrage", "rééquilibrages"))
 		}
+		// Kafka gives no protocol outside the state Stable: Stops false then says nothing. A group is said to move partitions
+		// without stopping everyone only when its assignor is known cooperative or its protocol is the one of KIP-848; with none
+		// known, nothing is said of whether it keeps reading.
+		switch cooperative := g.Summary.Protocol == "cooperative-sticky" || g.Summary.Type == "consumer"; {
+		case g.Summary.Stops:
+		case cooperative:
+			evidence = strings.Replace(evidence, ": while it rebalances, the consumer group reads nothing.", ": the consumer group moves partitions without stopping everyone.", 1)
+			evidenceFR = strings.Replace(evidenceFR, " : pendant qu’il se rééquilibre, le consumer group ne lit rien.", " : le consumer group déplace des partitions sans arrêter tout le monde.", 1)
+		default:
+			evidence = strings.Replace(evidence, ": while it rebalances, the consumer group reads nothing.", ".", 1)
+			evidenceFR = strings.Replace(evidenceFR, " : pendant qu’il se rééquilibre, le consumer group ne lit rien.", ".", 1)
+		}
+
 		fs = append(fs, x.fr(finding{"rebalancing", evidence,
 			"Look for consumers that restart or leave (crashes, deployments, processing longer than max.poll.interval.ms).", "", sheetGroups},
 			evidenceFR,
@@ -499,12 +543,12 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 		fs = append(fs, x.fr(finding{"retention_risk", fmt.Sprintf("On %d topics (%s), its delay comes close to the retention: messages may be deleted before being read.", len(atRisk), some(atRisk)),
 			"Catch up quickly. If those messages are not needed, a reset to latest or to a date skips them (the consumer group stopped).", "plan_offsets_reset", sheetLag},
 			fmt.Sprintf("Sur %s %s (%s), son retard approche de la rétention : des messages peuvent être supprimés avant d’être lus.", frInt(len(atRisk)), frPlural(len(atRisk), "topic", "topics"), someFR(atRisk)),
-			"Rattraper vite le retard. Si ces messages sont inutiles, remettre le groupe à la fin du log ou à une date les saute (groupe arrêté)."))
+			"Rattraper vite le retard. Si ces messages sont inutiles, remettre le consumer group à la fin du log ou à une date les saute (consumer group arrêté)."))
 	}
 	if direction == "shrinking" && !stopped {
 		fs = append(fs, x.fr(finding{"catching_up", fmt.Sprintf("The lag went from %d to %d in the last hour: the consumer group reads faster than produced.", trend["lag_1h_ago"].(point).Lag, lag),
 			"Nothing to do but let it catch up, unless the retention is at risk.", "", sheetLag},
-			fmt.Sprintf("Le retard est passé de %s à %s en une heure : le groupe lit plus vite qu’il n’est produit.", frInt(trend["lag_1h_ago"].(point).Lag), frInt(lag)),
+			fmt.Sprintf("Le retard est passé de %s à %s en une heure : le consumer group lit plus vite qu’il n’est produit.", frInt(trend["lag_1h_ago"].(point).Lag), frInt(lag)),
 			"Rien à faire que le laisser rattraper son retard, sauf si la rétention est menacée."))
 	}
 	if v != nil {
@@ -523,12 +567,20 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 		for _, f := range fs {
 			told[f.Cause] = true
 		}
-		fs = append(v.findings(x, end, q.Get("at") != "", partitions, readBy, told), fs...)
+		fs = append(v.findings(x, end, q.Get("at") != "", readBy, slow, told), fs...)
+	}
+	// The age is the only sign of a share group whose lag does not grow: its verdict is not "nothing abnormal".
+	if share && v.has("oldest_unread") && !slices.ContainsFunc(fs, func(f finding) bool { return f.Cause == "slower_than_producers" }) {
+		i := slices.IndexFunc(v.Proofs, func(p apiProof) bool { return p.Code == "oldest_unread" })
+		fs = append([]finding{x.fr(finding{"share_oldest_unread", x.sentence(v.Proofs[i], end),
+			"Add members: several members of a share group read the same partition. Or look at why the application acknowledges late.", "", sheetGroups},
+			x.sentence(v.Proofs[i], end),
+			"Ajouter des membres : plusieurs membres d’un share group lisent la même partition. Ou chercher pourquoi l’application acquitte tard.")}, fs...)
 	}
 	if len(fs) == 0 {
 		nothing := x.fr(finding{"nothing_abnormal", fmt.Sprintf("Lag %d, %s, and the consumer group keeps up with what is produced.", lag, direction),
 			"Nothing to do.", "", sheetLag},
-			fmt.Sprintf("Retard %s, tendance %s, et le groupe suit ce qui est produit.", frInt(lag), frTrend(direction)),
+			fmt.Sprintf("Retard %s, tendance %s, et le consumer group suit ce qui est produit.", frInt(lag), frTrend(direction)),
 			"Rien à faire.")
 		if v != nil {
 			if said := v.quiet(x, end); said != "" {
@@ -538,7 +590,7 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 		fs = append(fs, nothing)
 	}
 	if share {
-		fs = withoutOffsetsActions(x, fs)
+		fs = withoutOffsetsActions(x, fs, g.Summary.Members)
 	}
 	guide := withSheets(fs)
 	flow := url.Values{"view": {"flow"}}
@@ -570,6 +622,10 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 		"link": x.link("/c/"+esc(id)+"/g/"+esc(name), link), "flow_link": flowLink,
 	}
 	g.Summary.into(ans)
+	// The count the page of the group serves, and its own threshold: below it a rebalance is a fact, never a cause.
+	if rb := g.Summary.Rebalances; rb != nil {
+		ans["rebalances_1h"] = map[string]any{"count": rb.Count, "restarts": rb.Restarts, "at_least": rb.AtLeast, "over_threshold": rb.Over}
+	}
 	if c := g.Summary.CatchUp.out(); c != nil {
 		ans["catch_up"] = c
 	}
@@ -578,6 +634,7 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 	}
 	if share {
 		ans["note"] = ans["note"].(string) + shareNote
+		g.Summary.Behind.into(ans)
 		if g.Summary.LagUnreadable != "" {
 			ans["lag"], ans["lag_unreadable"] = nil, g.Summary.LagUnreadable
 		}
@@ -585,7 +642,7 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 	if v != nil {
 		ans["verdict"] = v.out(x, end)
 	}
-	return opening(a, ans, x.link(screen, flow)), nil
+	return fitGuide(opening(a, ans, x.link(screen, flow))), nil
 }
 
 func diagnoseTopic(x *exec, a args) (any, error) {
@@ -607,6 +664,7 @@ func diagnoseTopic(x *exec, a args) (any, error) {
 			Partitions  int      `json:"partitions"`
 			Replication int      `json:"replication"`
 			MinISR      int      `json:"min_isr"`
+			Unreachable bool     `json:"min_unreachable"` // the minimum is above the copies on brokers that bound it to them (3.7 and later)
 			Internal    bool     `json:"internal"`
 			Rate        *float64 `json:"rate"`
 			End         *int64   `json:"end"`
@@ -616,6 +674,7 @@ func diagnoseTopic(x *exec, a args) (any, error) {
 			Leader   int32   `json:"leader"`
 			Replicas []int32 `json:"replicas"`
 			ISR      []int32 `json:"isr"`
+			Need     int32   `json:"need"` // what the partition needs in sync, as the server judges it
 			Size     int64   `json:"size"`
 			Adding   []int32 `json:"adding"`
 			Removing []int32 `json:"removing"`
@@ -654,7 +713,7 @@ func diagnoseTopic(x *exec, a args) (any, error) {
 		Replicas  []int32 `json:"replicas"`
 		ISR       []int32 `json:"isr"`
 	}
-	var offline, underMin, outOfSync, notPreferred int
+	var offline, underMin, outOfSync, notPreferred, waiting int
 	bad := []trouble{}
 	leaders := map[int32]int{}
 	brokers := map[int32]bool{}
@@ -662,23 +721,28 @@ func diagnoseTopic(x *exec, a args) (any, error) {
 		for _, r := range p.Replicas {
 			brokers[r] = true
 		}
+		short := (source.Partition{Replicas: p.Replicas, ISR: p.ISR, Adding: p.Adding}).UnderReplicated()
 		switch {
 		case p.Leader < 0:
 			offline++
-		case len(p.ISR) < minISR:
+		case int32(len(p.ISR)) < cmp.Or(p.Need, int32(minISR)):
 			underMin++
-		case len(p.ISR) < len(p.Replicas):
+		case short:
 			outOfSync++
 		}
-		if p.Leader < 0 || len(p.ISR) < len(p.Replicas) {
+		if p.Leader < 0 || short {
 			if len(bad) < 10 {
 				bad = append(bad, trouble{p.ID, p.Leader, p.Replicas, p.ISR})
 			}
 		}
 		if p.Leader >= 0 {
 			leaders[p.Leader]++
-			if len(p.Replicas) > 0 && p.Leader != p.Replicas[0] {
+			switch (source.Partition{Leader: p.Leader, Replicas: p.Replicas, ISR: p.ISR, Adding: p.Adding, Removing: p.Removing}).Away() {
+			case source.AwayFixable:
 				notPreferred++
+			case source.AwayWaiting:
+				notPreferred++
+				waiting++
 			}
 		}
 	}
@@ -757,8 +821,14 @@ func diagnoseTopic(x *exec, a args) (any, error) {
 			fmt.Sprintf("Partitions sans leader : %s ; l’écriture et la lecture y échouent.", frInt(offline)),
 			"Remettre en service les brokers qui portent leurs réplicas ; une élection non propre perdrait les messages non copiés."))
 	}
+	if t.Summary.Unreachable {
+		fs = append(fs, x.fr(finding{"min_unreachable", fmt.Sprintf("min.insync.replicas (%d) is above its replication factor (%d): the brokers bound it to its copies, so no write is refused for it, but the setting cannot be held as it is.", minISR, t.Summary.Replication),
+			"Bring min.insync.replicas back to the number of copies it can hold, or raise the replication factor, from the topic screen.", "", sheetISR},
+			fmt.Sprintf("min.insync.replicas (%s) est supérieur à son facteur de réplication (%s) : les brokers le ramènent au nombre de copies, aucune écriture n’est refusée pour cela, mais le réglage ne peut pas être tenu tel quel.", frInt(minISR), frInt(t.Summary.Replication)),
+			"Ramener min.insync.replicas au nombre de copies qu’il peut tenir, ou augmenter le facteur de réplication, depuis l’écran du topic."))
+	}
 	switch {
-	case underMin > 0 && t.Summary.Replication < minISR:
+	case underMin > 0 && t.Summary.Replication < minISR && !t.Summary.Unreachable:
 		fs = append(fs, x.fr(finding{"under_min_isr", fmt.Sprintf("Its replication factor (%d) is below min.insync.replicas (%d): producers with acks=all are always refused, on its %d partitions.", t.Summary.Replication, minISR, underMin),
 			"Raise the replication factor to at least min.insync.replicas from the topic screen (action Replication), or lower min.insync.replicas in its configuration.", "", sheetISR},
 			fmt.Sprintf("Son facteur de réplication (%s) est inférieur à min.insync.replicas (%s) : les producteurs en acks=all sont toujours refusés (partitions touchées : %s).", frInt(t.Summary.Replication), frInt(minISR), frInt(underMin)),
@@ -804,10 +874,20 @@ func diagnoseTopic(x *exec, a args) (any, error) {
 				fmt.Sprintf("Le broker %d est leader de %s des %s partitions, pour une part équitable de %s : il porte l’essentiel du trafic.", hot, frInt(most), frInt(n), frDec(fair)),
 				"Répartir les leaders entre les brokers (rien n’est copié)."))
 		} else if notPreferred*5 >= n && notPreferred >= 2 {
-			fs = append(fs, x.fr(finding{"leaders_not_preferred", fmt.Sprintf("%d of the %d partitions are led by another broker than their preferred one.", notPreferred, n),
-				"Elect the preferred leaders again.", "plan_leaders", sheetPlacement},
-				fmt.Sprintf("%s des %s partitions ne sont pas menées par leur broker préféré.", frInt(notPreferred), frInt(n)),
-				"Relancer l’élection des leaders préférés."))
+			en, fr := "", ""
+			if waiting > 0 {
+				en = fmt.Sprintf(", of which %d wait for their preferred broker", waiting)
+				fr = fmt.Sprintf(", dont %s attendent leur broker", frInt(waiting))
+			}
+			fixable := notPreferred - waiting
+			find := finding{"leaders_not_preferred", fmt.Sprintf("%d of the %d partitions are led by another broker than their preferred one%s.", notPreferred, n, en),
+				"Elect the preferred leaders again.", "plan_leaders", sheetPlacement}
+			frAdvice := "Relancer l’élection des leaders préférés."
+			if fixable == 0 { // an election has no effect before the preferred brokers are back in sync
+				find.Remedy, find.Plan, frAdvice = "Wait for the preferred brokers to be back in sync: an election would change nothing.", "", "Attendre que les brokers préférés soient de nouveau synchronisés : une élection ne changerait rien."
+			}
+			fs = append(fs, x.fr(find,
+				fmt.Sprintf("%s des %s partitions ne sont pas menées par leur broker préféré%s.", frInt(notPreferred), frInt(n), fr), frAdvice))
 		}
 	}
 	type reader struct {
@@ -831,7 +911,7 @@ func diagnoseTopic(x *exec, a args) (any, error) {
 			}
 			fs = append(fs, x.fr(finding{"reader_late", fmt.Sprintf("Group %s is %d messages behind and %s.", r.Group, r.Lag, state),
 				"diagnose_group says why and what to do.", "", sheetLag},
-				fmt.Sprintf("Le groupe %s a %s %s de retard et %s.", r.Group, frInt(r.Lag), frPlural(r.Lag, "message", "messages"), stateFR),
+				fmt.Sprintf("Le consumer group %s a %s %s de retard et %s.", r.Group, frInt(r.Lag), frPlural(r.Lag, "message", "messages"), stateFR),
 				"diagnose_group dit pourquoi et que faire."))
 		}
 	}
@@ -842,7 +922,7 @@ func diagnoseTopic(x *exec, a args) (any, error) {
 	// As the problem judges it: a topic ever written, its end known live only.
 	if len(readers.Items) == 0 && !t.Summary.Internal && (t.Summary.End == nil || *t.Summary.End > 0) {
 		fs = append(fs, x.fr(finding{"no_reader", "It holds data that no consumer group reads.", "If nothing should read it any more, it may be deleted from the topic screen; otherwise check its consumers.", "", sheetGroups},
-			"Il contient des données qu’aucun groupe ne lit.", "Si plus rien ne doit le lire, il peut être supprimé depuis l’écran du topic ; sinon, vérifier ses consommateurs."))
+			"Il contient des données qu’aucun consumer group ne lit.", "Si plus rien ne doit le lire, il peut être supprimé depuis l’écran du topic ; sinon, vérifier ses consommateurs."))
 	}
 	if len(fs) == 0 {
 		fs = append(fs, x.fr(finding{"nothing_abnormal", fmt.Sprintf("Every partition has its leader and its %d replicas in sync, and no problem names it.", t.Summary.Replication),
@@ -865,7 +945,7 @@ func diagnoseTopic(x *exec, a args) (any, error) {
 	if t.Summary.Rate != nil {
 		ans["produced_msg_s"] = round(*t.Summary.Rate)
 	}
-	return opening(a, ans, ans["link"].(string)), nil
+	return fitGuide(opening(a, ans, ans["link"].(string))), nil
 }
 
 // frActive words what the commits of a manual group say of it.
@@ -883,13 +963,39 @@ func frActive(a string) string {
 
 // shareNote says what a share group is to whoever diagnoses it: the broker holds its positions.
 const shareNote = " This is a share group (type share): the broker holds its positions and counts its lag (the messages not acknowledged); " +
-	"Koncierge does not change them, so no reset, alignment, transfer, deletion, cleaning or restoration is proposed or prepared for it."
+	"Koncierge does not change them, so no reset, alignment, transfer, deletion, cleaning or restoration is proposed or prepared for it." +
+	" The age of its oldest message is an estimate, acknowledgements arriving in any order."
+
+// ageIn is the age of the oldest message not read, as the page of a group serves it (ms).
+type ageIn struct {
+	Age  int64 `json:"age"`
+	Open bool  `json:"open"`
+}
+
+// into says the age in an answer; nothing when it is not dated, which is not 0.
+func (a *ageIn) into(ans map[string]any) {
+	if a == nil {
+		return
+	}
+	ans["oldest_unread_s"] = float64(a.Age) / 1000
+	if a.Open {
+		ans["oldest_unread_at_least"] = true
+	}
+}
 
 // withoutOffsetsActions takes the actions on offsets out of the causes of a share group, whose positions Koncierge does
 // not change: no plan tool, and the remedy that told of a reset is that of a group that has no position to reset.
-func withoutOffsetsActions(x *exec, fs []finding) []finding {
+func withoutOffsetsActions(x *exec, fs []finding, members int) []finding {
 	out := make([]finding, len(fs))
 	for i, f := range fs {
+		if f.Plan == "plan_offsets_reset" && f.Cause == "retention_risk" && members > 0 {
+			// Its members run: what is left is to acknowledge faster.
+			f.Plan = ""
+			f.Remedy = "Acknowledge faster, by adding members, or lengthen the retention of the topic. Koncierge does not reset a share group: the broker holds its positions."
+			if x.env.Lang == "fr" {
+				f.Remedy = "Acquitter plus vite, en ajoutant des membres, ou allonger la rétention du topic. Koncierge ne remet pas à zéro un share group : le broker tient ses positions."
+			}
+		}
 		if f.Plan == "plan_offsets_reset" {
 			f.Plan = ""
 			switch {
@@ -902,4 +1008,32 @@ func withoutOffsetsActions(x *exec, fs []finding) []finding {
 		out[i] = f
 	}
 	return out
+}
+
+// lagDirection is the direction of the lag of a group: the slope its page serves (catch-up), the same words as the screens;
+// without one (a date, a share group), the change of the series over the window of 6 hours against what is produced, 5 % of
+// it being noise, and against the lag when the production is not known.
+func lagDirection(c *catchUpIn, first, last, spanMs int64) string {
+	if c != nil {
+		switch c.Trend {
+		case "rising":
+			return "growing"
+		case "falling":
+			return "shrinking"
+		case "stable":
+			return "steady"
+		}
+	}
+	change := float64(last - first)
+	noise := float64(max(last, first)) / 20
+	if c != nil && c.Produced != nil && *c.Produced > 0 && spanMs > 0 {
+		change, noise = change/(float64(spanMs)/1000), *c.Produced/20
+	}
+	switch {
+	case change > noise && change > 0:
+		return "growing"
+	case -change > noise && change < 0:
+		return "shrinking"
+	}
+	return "steady"
 }

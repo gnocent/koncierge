@@ -1,34 +1,32 @@
 # Events
 
-This page answers: what happened on the cluster, in which order?
+This page answers: what happened on the cluster, and in what order?
 
 ## What it shows
 
-The events of the period read, over up to 15 days: brokers, consumer groups, topics, rights, alerts, configuration and
-leaders, one line per capture and type. Indicators: events, severe, to watch, objects touched, notified, gaps.
+At the top, the main fact of the period (a stopped broker, an alert), the alerts that followed, the partitions touched and the
+time not collected.
 
-Two views: **Frieze** (one row per object over the period, marks sized by how many events they sum up) and **List**.
+The **Drawing** is a timeline: alerts, events (brokers, partitions, consumer groups, topics, access, schemas), operations and
+gestures, on one scale. The moment of the fact is enlarged, and a "follows the cause" line ties what comes from it. A hatched
+stretch was not collected: a gap, not a calm. The **Table** lists the same facts.
 
-## How to read it
-
-- A hatched stretch is a gap: the log of the metadata saw nothing there. It is a hole, not a calm.
-- A dashed line is a landmark (first incident, reassignment); annotations are listed under the frieze.
-- Click a mark: its sheet opens on the right with the object, the before and after, and who was notified
-  ("nobody: information only" when no rule fired).
-
-Advice under the title: start with the oldest severe event, then read what follows it.
+**What to do?** says where to look, for instance when no gesture and no declared operation explains a stop.
 
 ## What you can do
 
-- Filter by gravity, kind or object; search an object by name.
-- From a sheet: see the object, or compare before and after (it opens [Compare two dates](../physical/compare.md)).
-- Annotate the cluster, so a note shows on the frieze.
-- Export the journal as the screen shows it.
+- Search an object or an account, filter by severity under the drawing.
+- Click a mark: the right column describes the fact.
+- **Declare an operation** or **Elect the preferred leaders**.
+- At the foot of the column: photo, annotation, export.
 
-An alert, or the trail of a crossing, opens this screen on the hour around the fact.
+## Shortcuts
+
+Depending on the fact chosen: **Open the broker**, **Just before**, **Compare before and after**
+([Compare two dates](../physical/compare.md)), **Its alerts**.
 
 ## See also
 
 - [Time travel](../time-travel.md)
 - [Alerts](alerts.md)
-- [Broker down](../../5-journeys/broker-down.md)
+- [A broker is down](../../5-journeys/broker-down.md)

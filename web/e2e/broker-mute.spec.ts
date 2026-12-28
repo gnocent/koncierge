@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
-import { brokerAct } from './physique-helpers';
+import { brokerAct, problems } from './physique-helpers';
 
 // A broker that says nothing within a step is set aside by the collection, and the screens say so
 // (v11, step 5, sections 1 and 2). `mute` is `small` whose broker 7 falls
@@ -56,50 +56,45 @@ test('the API gives its two dates to the broker that says nothing, and to it alo
   expect((banc.brokers as Broker[]).filter((b) => b.stale_since)).toEqual([]);
 });
 
-test('the map hatches the tile of the broker that says nothing, and says since when, the others bearing no mark', async ({ page }) => {
+test('the map says how old the figures of the broker that says nothing are, and since when, the others bearing no mark', async ({ page }) => {
   const at = await silent(page);
   await page.goto('/c/mute');
-  const tile = page.getByTestId('map-broker-7');
-  await expect(tile).toHaveAttribute('data-stale', 'true');
-  await expect(tile).toContainText(`périmé depuis ${hm(at.stale_since)}`);
-  // Its figures stay, the last ones.
-  await expect(tile).toContainText('leaders');
-  // Hatched and dashed: not on the colour alone.
-  await expect(tile).toHaveCSS('border-top-style', 'dashed');
-  expect(await tile.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('repeating-linear-gradient');
-
-  await tile.locator('a.body').hover();
-  await expect(page.locator('#tip-bubble')).toContainText(
-    `Périmé depuis ${hm(at.stale_since)} : muet au cycle de ${hms(at.stale_since)}, réinterrogé au prochain cycle ; valeurs de ${hms(at.values_at)}`,
-  );
-  await shot(page, 'carte-claire'); // with its tooltip
-  await page.mouse.move(0, 0);
+  const tile = page.getByTestId('board-broker-7');
+  await expect(tile).toContainText(`lu à ${hm(at.values_at)}`);
+  // Its figures stay, the last ones: leaders over replicas.
+  await expect(tile).toContainText(/\d+\/\d+/);
+  await shot(page, 'carte-claire');
 
   for (const id of [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12]) {
-    const other = page.getByTestId(`map-broker-${id}`);
-    await expect(other).toHaveAttribute('data-stale', 'false');
-    await expect(other).not.toContainText('périmé');
+    await expect(page.getByTestId(`board-broker-${id}`)).not.toContainText('lu à');
   }
-  // The line under the map counts them.
-  await expect(page.getByTestId('map-mute')).toHaveText('1 broker muet écarté de la collecte jusqu’au prochain cycle.');
+  // The head of the map counts them.
+  await expect(page.getByTestId('summary-band')).toContainText('1 broker pas lu');
+
+  await tile.click();
+  await expect(page.getByTestId('board-chosen')).toHaveText('broker 7');
+  await expect(page.getByText(`muet depuis ${hm(at.stale_since)}, lu à ${hm(at.values_at)}`)).toBeVisible();
 });
 
 test('the problem of the silent broker is in the panel, and a cluster that answers has no line under its map', async ({ page }) => {
   await silent(page);
   await page.goto('/c/mute');
+  await problems(page, 'broker_mute');
   await expect(page.getByTestId('issue-broker_mute')).toHaveCount(1);
   await page.goto('/c/banc');
-  await expect(page.getByTestId('cluster-map')).toBeVisible();
-  await expect(page.getByTestId('map-mute')).toHaveCount(0);
-  await expect(page.locator('[data-stale="true"]')).toHaveCount(0);
+  await expect(page.getByTestId('board-broker-1')).toBeVisible();
+  await expect(page.getByTestId('summary-band')).not.toContainText('pas lu');
+  await expect(page.locator('[data-testid^="board-broker-"]').filter({ hasText: 'lu à' })).toHaveCount(0);
 });
 
 test('the problem of the silent broker says since when, and the age of its figures, in the words of the mock-up', async ({ page }) => {
   const at = await silent(page);
   await page.goto('/c/mute');
+  await problems(page, 'broker_mute');
   const issue = page.getByTestId('issue-broker_mute');
   await expect(issue).toContainText('Broker 7 muet');
-  await expect(issue.locator('.facts')).toHaveText(
+  await issue.click();
+  await expect(page.getByTestId('issues-panel')).toContainText(
     `il ne répond plus depuis ${hms(at.stale_since)}, ses valeurs datent de ${hms(at.values_at)} ; il reste dans les métadonnées`,
   );
   await shot(page, 'probleme-muet');
@@ -107,36 +102,40 @@ test('the problem of the silent broker says since when, and the age of its figur
 
 test('the banner of the page tells how long the silence has lasted once it is long, and not before', async ({ page }) => {
   const at = await silent(page);
-  // A short silence has no length, only its date.
+  // The advice dates the silence; the verdict of the head dates the values.
+  // The rates of the verdict are dated by the last pass that computed them, which the reading of the flow gives.
+  const rates = (await (await page.request.get('/api/v1/clusters/mute/brokers/7/flow')).json() as { rates_at: number }).rates_at;
   await page.goto('/c/mute/b/7');
-  await expect(page.getByTestId('broker-mute-banner')).toContainText(`depuis ${hms(at.stale_since)}, valeurs du`);
-  await expect(page.getByTestId('broker-mute-banner')).not.toContainText('(depuis');
+  await expect(page.getByTestId('broker-mute-banner')).toContainText(`ne le joint plus depuis ${hm(at.stale_since)}`);
+  await expect(page.getByTestId('broker-description-top-verdict')).toContainText(`depuis ${hm(at.stale_since)} : débits de ${hm(rates)}`);
 
   // The same broker, silent for 3 h 12: the live answer is moved back in time.
   const since = Date.now() - ((3 * 60 + 12) * 60 + 10) * 1000;
-  await page.route('**/api/v1/clusters/mute/brokers/7', async (route) => {
+  await page.route(/\/api\/v1\/clusters\/mute\/brokers\/7(\?.*)?$/, async (route) => {
     const r = await route.fetch();
     const body = await r.json();
-    await route.fulfill({ response: r, json: { ...body, stale_since: since, values_at: since - 30_000 } });
+    // The dates are also those of the advice the server joins to the broker.
+    const moved = JSON.stringify(body).replaceAll(String(body.stale_since), String(since)).replaceAll(String(body.values_at), String(since - 30_000));
+    await route.fulfill({ response: r, json: JSON.parse(moved) });
   });
   await page.goto('/c/mute/b/7');
   const banner = page.getByTestId('broker-mute-banner');
   // (the date comes before the time when it is not today's)
-  await expect(banner).toContainText(
-    new RegExp(`écarté de la collecte depuis (\\d\\d/\\d\\d )?${hms(since)} \\(depuis 3 h 12\\), valeurs du (\\d\\d/\\d\\d )?${hms(since - 30_000)}`),
-  );
+  await expect(banner).toContainText(new RegExp(`ne le joint plus depuis (\\S+ )?(à )?${hm(since)}`));
+  await expect(page.getByTestId('broker-description-top-verdict')).toContainText(hm(rates));
   await shot(page, 'broker-7-longtemps');
 });
 
 test('the page of the broker has its badge and its banner, and the figures hatched', async ({ page }) => {
   const at = await silent(page);
+  const rates = (await (await page.request.get('/api/v1/clusters/mute/brokers/7/flow')).json() as { rates_at: number }).rates_at;
   await page.goto('/c/mute/b/7');
   await expect(page.getByRole('heading', { name: 'Broker 7' })).toBeVisible();
-  await expect(page.getByTestId('broker-stale')).toHaveText(`périmé depuis ${hm(at.stale_since)}`);
+  // The advice says the silence: the badge « périmé » would say it twice.
+  await expect(page.getByTestId('broker-stale')).toHaveCount(0);
   const banner = page.getByTestId('broker-mute-banner');
-  await expect(banner).toContainText('Ce broker ne répond plus');
-  await expect(banner).toContainText(`écarté de la collecte depuis ${hms(at.stale_since)}, valeurs du ${hms(at.values_at)}`);
-  await expect(banner).toContainText('Il sera réinterrogé au prochain cycle');
+  await expect(banner).toContainText(`Koncierge ne le joint plus depuis ${hm(at.stale_since)}`);
+  await expect(page.getByTestId('broker-description-top-verdict')).toContainText(`Ne répond plus depuis ${hm(at.stale_since)} : débits de ${hm(rates)}`);
   await shot(page, 'broker-7');
 
   // A broker that answers has neither.
@@ -170,10 +169,10 @@ test('the preview of an action that touches it says that it is silent, and the o
   await expect(page.getByTestId('plan-mute-6')).toHaveCount(0);
 });
 
-test('the dark theme keeps the hatching readable', async ({ page }) => {
-  await silent(page);
+test('the dark theme keeps the silent broker marked', async ({ page }) => {
+  const at = await silent(page);
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/c/mute');
-  await expect(page.getByTestId('map-broker-7')).toHaveAttribute('data-stale', 'true');
+  await expect(page.getByTestId('board-broker-7')).toContainText(`lu à ${hm(at.values_at)}`);
   await shot(page, 'carte-sombre');
 });

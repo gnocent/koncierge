@@ -268,3 +268,78 @@ func TestPartitionHistoryAcrossWeeks(t *testing.T) {
 		t.Errorf("unknown partition: %+v %v", got, err)
 	}
 }
+
+// Across two weeks: a partition that changed, one left degraded and one
+// leaderless are told, a calm one is not.
+func TestTopicPartitionHistoryAcrossWeeks(t *testing.T) {
+	e := newHEnv(t)
+	begin := time.Date(2026, 11, 1, 23, 0, 0, 0, time.UTC) // a Sunday, 2026-W44
+	e.clk.Set(begin)
+	cur := baseTopo(begin.UnixMilli())
+	p := partitionOf(cur, "orders", 2)
+	p.ISR = p.ISR[:2]
+	partitionOf(cur, "clickstream", 3).Leader = -1
+	e.ingest(cur, CaptureOK)
+	cur = next(cur, 30*time.Minute)
+	changedAt := cur.At
+	p = partitionOf(cur, "orders", 1)
+	p.Leader, p.LeaderEpoch = p.Replicas[1], p.LeaderEpoch+1
+	e.ingest(cur, CaptureOK)
+	cur = next(cur, 2*time.Hour) // Monday: a keyframe
+	e.ingest(cur, CaptureOK)
+
+	got, truncated, err := e.h.TopicPartitionHistory(e.ctx, "orders", begin.UnixMilli(), cur.At)
+	if err != nil || truncated {
+		t.Fatalf("truncated %v, %v", truncated, err)
+	}
+	if len(got) != 2 || got[0].Partition != 1 || got[1].Partition != 2 {
+		t.Fatalf("partitions: %+v", got)
+	}
+	if s := got[0].States; len(s) != 2 || s[0].To != changedAt || s[1].From != changedAt || s[1].To != 0 {
+		t.Errorf("changed: %+v", s)
+	}
+	if s := got[1].States; len(s) != 1 || s[0].From != begin.UnixMilli() || len(s[0].ISR) != 2 {
+		t.Errorf("degraded: %+v", s)
+	}
+	got, _, err = e.h.TopicPartitionHistory(e.ctx, "clickstream", begin.UnixMilli(), cur.At)
+	if err != nil || len(got) != 1 || got[0].Partition != 3 || got[0].States[0].Leader != -1 {
+		t.Errorf("leaderless: %+v %v", got, err)
+	}
+	if got, _, err := e.h.TopicPartitionHistory(e.ctx, "audit-log", begin.UnixMilli(), cur.At); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("calm topic: %+v %v", got, err)
+	}
+}
+
+func TestTopicPartitionHistoryKeepsTheLatestStates(t *testing.T) {
+	e := newHEnv(t)
+	cur := baseTopo(e.clk.Now().UnixMilli())
+	addTopic(cur, "big", "id-big", 100, nil)
+	cur.Sort()
+	const captures = 52 // 5 200 states, 200 more than are kept
+	var third int64
+	for i := range captures {
+		cur = next(cur, 30*time.Second)
+		for id := range int32(100) {
+			p := partitionOf(cur, "big", id)
+			p.ISR = p.Replicas[:2+i%2]
+		}
+		if i == 2 {
+			third = cur.At
+		}
+		e.ingest(cur, CaptureOK)
+	}
+	got, truncated, err := e.h.TopicPartitionHistory(e.ctx, "big", 0, cur.At)
+	if err != nil || !truncated || len(got) != 100 {
+		t.Fatalf("truncated %v, %d partitions, %v", truncated, len(got), err)
+	}
+	n := 0
+	for _, it := range got {
+		n += len(it.States)
+		if it.States[0].From != third {
+			t.Fatalf("partition %d starts at %d, want %d", it.Partition, it.States[0].From, third)
+		}
+	}
+	if n != maxPartitionStates {
+		t.Errorf("%d states", n)
+	}
+}

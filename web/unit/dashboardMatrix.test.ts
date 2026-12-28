@@ -50,11 +50,11 @@ test('bubbles stay in their cell, rows and columns follow the indices', () => {
 
 test('long names are cut to the room they have', () => {
   assert.equal(cutName('abc', 5), 'abc');
-  assert.equal(cutName('abcdefgh', 5), 'abcd…');
+  assert.equal(cutName('abcdefgh', 5), 'ab…gh');
   assert.equal(cutName('abc', 0), '');
   const l = layoutMatrix(data({ groups: [{ name: 'g'.repeat(80), state: 'Stable' }], topics: ['t'.repeat(80)], pairs: [] }), size);
-  assert.ok(l.groups[0].text.endsWith('…') && l.groups[0].text.length < 20);
-  assert.ok(l.topics[0].text.endsWith('…') && l.topics[0].full.length === 80);
+  assert.ok(l.groups[0].text.includes('…') && l.groups[0].text.length < 20);
+  assert.ok(l.topics[0].text.includes('…') && l.topics[0].full.length === 80);
 });
 
 test('the counts of what is left out are passed on, and make room', () => {

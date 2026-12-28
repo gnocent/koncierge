@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"slices"
 	"sort"
 
 	"koncierge/internal/diag"
@@ -18,6 +19,8 @@ const flowTop = 5
 type flowRead struct {
 	Topic string  `json:"topic"`
 	Rate  float64 `json:"rate"`
+	// RateUnknown says that the rate is not measured: the 0 of Rate means nothing.
+	RateUnknown bool `json:"rate_unknown,omitempty"`
 }
 
 // flowGroup is a group that reads the topics of a team.
@@ -27,22 +30,27 @@ type flowGroup struct {
 	Team  string  `json:"team,omitempty"`
 	Other bool    `json:"other,omitempty"`
 	Rate  float64 `json:"rate"`
+	// RateUnknown says that none of its reads is measured.
+	RateUnknown bool `json:"rate_unknown,omitempty"`
 	// Reads is the rate read on each topic drawn.
 	Reads []flowRead `json:"reads"`
 }
 
 // flowTopic is a topic of a team and what is written to it.
 type flowTopic struct {
-	Name string  `json:"name"`
-	Rate float64 `json:"rate"`
+	Name        string  `json:"name"`
+	Rate        float64 `json:"rate"`
+	RateUnknown bool    `json:"rate_unknown,omitempty"`
 }
 
 // teamFlow is the flow of one team; Name is empty for what no team owns.
 type teamFlow struct {
 	Name string `json:"name"`
 	// Written is the rate written to all its topics, the drawn or not.
-	Written float64     `json:"written"`
-	Topics  []flowTopic `json:"topics"`
+	Written float64 `json:"written"`
+	// WrittenUnknown says that it has topics and that the rate of none is measured.
+	WrittenUnknown bool        `json:"written_unknown,omitempty"`
+	Topics         []flowTopic `json:"topics"`
 	// MoreTopics counts the topics beyond the drawn ones.
 	MoreTopics int         `json:"more_topics"`
 	Groups     []flowGroup `json:"groups"`
@@ -52,7 +60,7 @@ type teamFlow struct {
 
 // teamsFlow draws the teams of the configuration, then what no team owns. topics are the names that count (the
 // internal ones are not in them). It is nil when the written rates are not known.
-func teamsFlow(teams *model.Teams, topics []string, lags []diag.GroupLag, rates map[string]float64) []teamFlow {
+func teamsFlow(teams *model.Teams, topics []string, lags []diag.GroupLag, rates map[string]float64, unknown map[string]bool) []teamFlow {
 	if rates == nil {
 		return nil
 	}
@@ -60,7 +68,8 @@ func teamsFlow(teams *model.Teams, topics []string, lags []diag.GroupLag, rates 
 	byTeam := map[string][]flowTopic{}
 	for _, tp := range topics {
 		o := teams.Topic(tp)
-		byTeam[o] = append(byTeam[o], flowTopic{tp, rates[tp]})
+		rate, ok := rates[tp]
+		byTeam[o] = append(byTeam[o], flowTopic{tp, rate, !ok || unknown[tp]})
 	}
 	out := make([]teamFlow, 0, len(names))
 	for _, name := range names {
@@ -70,6 +79,7 @@ func teamsFlow(teams *model.Teams, topics []string, lags []diag.GroupLag, rates 
 		for _, tp := range all {
 			f.Written += tp.Rate
 		}
+		f.WrittenUnknown = len(all) > 0 && !slices.ContainsFunc(all, func(tp flowTopic) bool { return !tp.RateUnknown })
 		f.Topics = append(f.Topics, all[:min(len(all), flowTop)]...)
 		f.MoreTopics = len(all) - len(f.Topics)
 		drawn := map[string]bool{}
@@ -88,7 +98,7 @@ func teamsFlow(teams *model.Teams, topics []string, lags []diag.GroupLag, rates 
 			g := groups[l.Group]
 			if g == nil {
 				team := teams.Group(l.Group)
-				g = &flowGroup{Name: l.Group, Team: team, Other: team != name, Reads: []flowRead{}}
+				g = &flowGroup{Name: l.Group, Team: team, Other: team != name, RateUnknown: true, Reads: []flowRead{}}
 				groups[l.Group] = g
 			}
 			rate := 0.0
@@ -96,8 +106,9 @@ func teamsFlow(teams *model.Teams, topics []string, lags []diag.GroupLag, rates 
 				rate = l.Rate
 			}
 			g.Rate += rate
+			g.RateUnknown = g.RateUnknown && l.RateUnknown
 			if drawn[l.Topic] {
-				g.Reads = append(g.Reads, flowRead{l.Topic, rate})
+				g.Reads = append(g.Reads, flowRead{l.Topic, rate, l.RateUnknown})
 			}
 		}
 		list := make([]flowGroup, 0, len(groups))

@@ -41,6 +41,8 @@ export interface Stroke {
   kind: CauseKind;
   cause: string;
   open: boolean;
+  /** Counts as a rebalance by the rule of the server; a stroke that does not is drawn all the same. */
+  counted: boolean;
   /** Read in the stream (the date is exact and the duration known when `durMs` is set), not seen between two captures. */
   exact: boolean;
   durMs?: number;
@@ -95,15 +97,15 @@ export function rebalanceRibbon({ events, from, to, open, now, cut = false, caus
     const dur = typeof e.details.duration_ms === 'number' && e.details.duration_ms > 0 ? e.details.duration_ms : undefined;
     const begin = exact ? end - (dur ?? UNSEEN_MS) : Math.min(e.ts_lo, end - UNSEEN_MS);
     const p = place(begin, end);
-    if (p) all.push({ id: e.id, ...p, from: begin, to: end, kind: causeKind(e), cause: causeOf(e), open: false, exact, durMs: exact ? dur : undefined });
+    if (p) all.push({ id: e.id, ...p, from: begin, to: end, kind: causeKind(e), cause: causeOf(e), open: false, counted: !exact || e.details.counted === true, exact, durMs: exact ? dur : undefined });
   }
   if (open) {
     const begin = open.since ?? now - UNSEEN_MS;
     const p = place(begin, now);
-    if (p) all.push({ ...p, from: begin, to: now, kind: 'moved', cause: open.cause, open: true, exact: false });
+    if (p) all.push({ ...p, from: begin, to: now, kind: 'moved', cause: open.cause, open: true, counted: true, exact: false });
   }
   all.sort((a, b) => a.from - b.from || a.to - b.to);
   const latest = all.reduce<Stroke | undefined>((m, s) => (!m || s.to > m.to || (s.to === m.to && s.from > m.from) ? s : m), undefined);
   const last: Last | undefined = latest && { from: latest.from, to: latest.to, durMs: latest.durMs, kind: latest.kind, cause: latest.cause, open: latest.open, exact: latest.exact };
-  return { strokes: all, last, total: all.length, cut };
+  return { strokes: all, last, total: all.filter((s) => s.counted).length, cut };
 }

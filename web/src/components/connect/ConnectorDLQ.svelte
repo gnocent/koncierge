@@ -21,7 +21,9 @@
   <section class="dlq" data-testid="connector-dlq" aria-label={t('connect.dlq.title')}>
     <h3>
       {t('connect.dlq.title')}
-      {#if dlq.topic}
+      {#if dlq.topic && dlq.exists === false}
+        <span class="mono" data-testid="dlq-topic"><CurveIcon name="cylinder" size={14} testid="dlq-topic-icon" /> {dlq.topic}</span>
+      {:else if dlq.topic}
         <a class="mono go" href={keep(`${base}/t/${enc(dlq.topic)}`)} title={t('connect.dlq.page')} data-testid="dlq-topic"><CurveIcon name="cylinder" size={14} testid="dlq-topic-icon" /> {dlq.topic} ↗</a>
       {/if}
       {#if entering}<span class="pill warn" data-testid="dlq-entering"><i></i>{t('connect.dlq.entering')}</span>{/if}

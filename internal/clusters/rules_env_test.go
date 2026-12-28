@@ -53,7 +53,27 @@ func TestRulesEnvDropsTheRulesThatAreOffInTheEnvironmentOfTheCluster(t *testing.
 	if err := r.reg.SetRules([]rules.Spec{ruleOf(t, "x", "development")}); err != nil {
 		t.Fatal(err)
 	}
-	if r.c.rules.Load() != nil {
-		t.Error("a set of rules for a cluster where all are off")
+	if set := r.c.rules.Load(); set != nil && len(set.rules) > 0 {
+		t.Error("rules followed on a cluster where all are off")
+	}
+}
+
+func TestARuleCutHereIsListedAndNeverStepped(t *testing.T) {
+	r := rigRules(t, ruleAgentsYAML)
+	r.c.Cfg.Environment = "development"
+	if err := r.reg.SetRules([]rules.Spec{ruleOf(t, "off-here", "development")}); err != nil {
+		t.Fatal(err)
+	}
+	r.runAgents(1)
+	if _, _, err := r.c.liveIssues(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := r.rulesNow()["off-here"]
+	if !ok || got.Active || got.StateNow != nil || got.Replay != nil {
+		t.Fatalf("listed %v: %+v", ok, got)
+	}
+	set := r.c.rules.Load()
+	if _, at, _ := set.track.Last(set.cut[0]); at != 0 {
+		t.Error("a cut rule was stepped")
 	}
 }

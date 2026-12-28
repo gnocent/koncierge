@@ -210,3 +210,34 @@ func TestThreadColsCoverTheWindows(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadMeanSizeForTheBytesBesideTheRate(t *testing.T) {
+	r := threadRig(t)
+	h := &handlers{s: r.server, reg: r.reg}
+	b := threadBlock("thr", "1h")
+	out, err := h.threadData(r.ctx, r.c, b, false, blockData{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.withMeans(b, &out)
+	if out.Thread.MeanSize == nil || *out.Thread.MeanSize <= 0 {
+		t.Errorf("a topic with a rate and a size has a mean size: %v", out.Thread.MeanSize)
+	}
+	cal := threadBlock("thr", "7d")
+	cal.Form, cal.Measure = "calendar", "topic_size"
+	out.Thread.MeanSize = nil
+	h.withMeans(cal, &out)
+	if out.Thread.MeanSize != nil {
+		t.Errorf("a block that is not a thread, nor a rate of messages, has none: %v", *out.Thread.MeanSize)
+	}
+}
+
+func TestGroupMeanNeedsEveryTopicSized(t *testing.T) {
+	means, rows := map[string]int64{"a": 1000}, []diag.GroupLag{{Group: "g", Topic: "a", Rate: 10}}
+	if m := groupMean(rows, means); m == nil || *m != 1000 {
+		t.Errorf("one sized topic: %v", m)
+	}
+	if m := groupMean(append(rows, diag.GroupLag{Group: "g", Topic: "b", Rate: 5}), means); m != nil {
+		t.Errorf("a topic without size makes the mean unknown, not a guess: %v", *m)
+	}
+}

@@ -342,3 +342,68 @@ func TestCancelRefusesAnUncleanRevertAndNothingMoving(t *testing.T) {
 		t.Errorf("%v", out)
 	}
 }
+
+// The throttle is that of a broker: the new replicas it copies share it, and
+// the others take back what one of them leaves.
+func TestThrottleIsSharedByTheCopiesOfABroker(t *testing.T) {
+	ctx := context.Background()
+	clk := clock.NewManual(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC))
+	c := NewSpec(Spec{Racks: []string{"a"}, MachinesPerRack: 1, BrokersPerMachine: 2, Topics: []TopicSpec{{Name: "t", Partitions: 2, RF: 1, RateMsgsPerSec: 1000, MsgBytes: 1000, Age: time.Hour}}}, clk)
+	topo := read(t, c)
+	first := topo.Topic("t").Partitions[0].Replicas[0]
+	var to int32
+	for _, b := range topo.Brokers {
+		if b.ID != first {
+			to = b.ID
+		}
+	}
+	// Both partitions on the broker that does not take them.
+	if _, err := c.ReplicasMove(ctx, []source.Move{{PartitionRef: source.PartitionRef{Topic: "t", Partition: 1}, Replicas: []int32{first}}}); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Hour)
+	const rate = 1 << 20
+	must(t, c.ThrottleBrokers(ctx, []int32{to}, rate))
+	var size [2]float64 // bytes to copy: the size of the partition when it was moved
+	move := func(p int32) {
+		t.Helper()
+		for _, r := range read(t, c).ReplicaSizes {
+			if r.Partition == p {
+				size[p] = float64(r.Size)
+			}
+		}
+		refused, err := c.ReplicasMove(ctx, []source.Move{{PartitionRef: source.PartitionRef{Topic: "t", Partition: p}, Replicas: []int32{to}}})
+		if err != nil || len(refused) != 0 {
+			t.Fatal(err, refused)
+		}
+	}
+	// A copy is reported as its share of a partition that goes on growing.
+	copied := func() (n float64) {
+		var arriving, full [2]float64
+		for _, r := range read(t, c).ReplicaSizes {
+			if r.Broker == to {
+				arriving[r.Partition] = float64(r.Size)
+			} else {
+				full[r.Partition] = float64(r.Size)
+			}
+		}
+		return arriving[0]/full[0]*size[0] + arriving[1]/full[1]*size[1]
+	}
+	move(0)
+	clk.Advance(10 * time.Minute)
+	move(1)
+	clk.Advance(10 * time.Minute)
+	if got, want := copied(), float64(rate*1200); got < 0.99*want || got > 1.01*want {
+		t.Errorf("copied %.0f in 20 minutes, want %.0f", got, want)
+	}
+	// Both are done once their bytes went through at the rate of the broker, the second one alone after the first.
+	total := time.Duration((size[0] + size[1]) / rate * float64(time.Second))
+	clk.Advance(total - 20*time.Minute - time.Minute)
+	if moving, _ := c.ReplicasMoving(ctx); len(moving) != 1 {
+		t.Errorf("a minute early: %v", moving)
+	}
+	clk.Advance(2 * time.Minute)
+	if moving, _ := c.ReplicasMoving(ctx); len(moving) != 0 {
+		t.Errorf("still moving: %v", moving)
+	}
+}

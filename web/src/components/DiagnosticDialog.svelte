@@ -97,6 +97,7 @@
     padding: var(--s4);
   }
   .box {
+    padding: var(--s4);
     width: min(46rem, 100%);
     max-height: 90vh;
     overflow: auto;

@@ -16,11 +16,13 @@ func chronicleTools() []*Tool {
 			"the alerts, the operations and jobs, the gestures of people that made a change, the annotations, and the holes of the collection, each with its distance in time and its relation to the object. " +
 			"With near: also what happened to its neighbours (a topic: its consumer groups, schema, connectors, brokers, the ACLs that cover it). With before (a date) and back (30m, 2h or 24h): what happened just before that moment, " +
 			"to read an alert or a change \"near in time\" (never \"caused by\"). partial says that the answer is bounded or incomplete; pending, that the first capture is not made; " +
-			"gestures false, that the person does not read the journal of audit, so no gesture is in it. Answers \"what changed on this topic yesterday\", \"what happened just before this alert\".",
+			"gestures false, that the person does not read the journal of audit, so no gesture is in it. With lanes (object cluster only): instead, the counts of the events of the cluster by level and kind, " +
+			"its gravest moment (a broker lost, a disk, partitions), the alerts with the cause each follows (how: time means at the same moment, never \"caused by\"), the operations and the holes of the collection; dates in ms. Answers \"what changed on this topic yesterday\", \"what happened just before this alert\".",
 		Params: object([]string{"object"}, map[string]any{
 			"cluster": argCluster,
 			"object":  enum("The kind of object.", "cluster", "broker", "topic", "group", "connector"),
 			"name":    prop("string", "Its name (the number of a broker); not for the cluster."),
+			"lanes":   prop("boolean", "True, with object cluster: the lanes of the screen events; only from and to apply."),
 			"near":    prop("boolean", "True: add the neighbours of the object, one hop."),
 			"from":    prop("string", "Period start: RFC 3339 with its offset, or a duration before now such as -6h; 24 hours before the end when left out."),
 			"to":      prop("string", "Period end, same forms; now when left out."),
@@ -66,6 +68,13 @@ func chronicleRead(x *exec, a args) (any, error) {
 	}
 	if b := a.str("back"); b != "" {
 		q.Set("back", b)
+	}
+	if a.flag("lanes") {
+		if kind != "cluster" {
+			return nil, fmt.Errorf("lanes are those of the cluster: object is cluster")
+		}
+		q.Del("kind")
+		return chronicleLanes(x, id, q)
 	}
 	var out map[string]any
 	if err := x.get("/clusters/"+esc(id)+"/chronicle", q, &out); err != nil {

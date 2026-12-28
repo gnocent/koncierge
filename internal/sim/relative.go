@@ -56,7 +56,8 @@ type Kafka4Episode struct {
 
 // Kafka4Episodes are the episodes of the preset, in date order. The first ones fall in the first
 // three days (the replay of the test server); the others only in a replay of 15 days (360h).
-//   - 30h and 46h: two drops of 30 and 20 minutes of a topic of prod, against the day before;
+//   - 30h and 46h: two drops of an hour of a topic of prod, against the day before. The test server reads its history up to 5 min 38 s apart,
+//     so that one slice of 5 minutes in eight is empty: a drop of 20 minutes rang or not by the minute at which the server started;
 //   - 40h: a peak of web.pages, four times the rate for 40 minutes, against the hour before;
 //   - 52h: a drop of prod.audit, whose reference is under the floor: the rule ignores it;
 //   - 66h to 78h: prod.stocks falls to a fifth for half a day (a producer that is down): it is
@@ -69,14 +70,14 @@ type Kafka4Episode struct {
 // crossings of the peak rule. A day after an episode the same hour is compared with it, which can
 // only make a rise for the drops of prod, and a fall for the peaks of web: no crossing either.
 var Kafka4Episodes = []Kafka4Episode{
-	{"drop", "prod.commandes", 30 * time.Hour, 30*time.Hour + 30*time.Minute, 0.2},
+	{"drop", "prod.commandes", 30 * time.Hour, 31 * time.Hour, 0.2},
 	{"peak", "web.pages", 40 * time.Hour, 40*time.Hour + 40*time.Minute, 4},
-	{"drop", "prod.paiements", 46 * time.Hour, 46*time.Hour + 20*time.Minute, 0.25},
+	{"drop", "prod.paiements", 46 * time.Hour, 47 * time.Hour, 0.25},
 	{"drop", "prod.audit", 52 * time.Hour, 52*time.Hour + 30*time.Minute, 0.2},
 	{"drop", "prod.stocks", 66 * time.Hour, 78 * time.Hour, 0.2},
-	{"drop", "prod.commandes", 130 * time.Hour, 130*time.Hour + 40*time.Minute, 0.3},
+	{"drop", "prod.commandes", 130 * time.Hour, 131 * time.Hour, 0.3},
 	{"peak", "web.pages", 200 * time.Hour, 200*time.Hour + 30*time.Minute, 3},
-	{"drop", "prod.paiements", 250 * time.Hour, 250*time.Hour + 30*time.Minute, 0.1},
+	{"drop", "prod.paiements", 250 * time.Hour, 251 * time.Hour, 0.1},
 	{"drop", "prod.paiements", 355 * time.Hour, 370 * time.Hour, 0.2},
 }
 

@@ -1,5 +1,6 @@
 <script lang="ts" module>
-  import { menuOuvert } from '../lib/menu';
+  import { BAND, onEscape } from '../lib/keys';
+  import { bandDefault } from '../lib/bandDefault.svelte';
   const minute = 60_000;
   const hour = 60 * minute;
   const day = 24 * hour;
@@ -14,13 +15,17 @@
   ];
   const DEFAULT_WINDOW = windows[2];
 
+  // The window of an id; without one, that of the screen when it declares its own, else that of the band.
+  const windowOf = (id: string | null) => windows.find((w) => w.id === (id ?? bandDefault.on)) ?? DEFAULT_WINDOW;
+
   /** Length of a window, in ms; the default one when unknown. */
   export function windowMs(id: string | null): number {
-    return (windows.find((w) => w.id === id) ?? DEFAULT_WINDOW).ms;
+    return windowOf(id).ms;
   }
 
   // A slice stays readable under the pointer, whatever the width of the band.
   const SLICE_PX = 7;
+
 </script>
 
 <script lang="ts">
@@ -39,6 +44,8 @@
   import { prefs } from '../lib/prefs.svelte';
   import { t, type Key } from '../lib/i18n';
   import type { PlayState } from '../lib/player.svelte';
+  import CompareFoot from './frame/CompareFoot.svelte';
+  import UnitFoot from './frame/UnitFoot.svelte';
   import HealthBand from './HealthBand.svelte';
   import TimeRail from './TimeRail.svelte';
 
@@ -58,7 +65,8 @@
     at: number | undefined;
     /** Id of the window; the default one when unknown. */
     win: string | null;
-    onwin: (id: string) => void;
+    /** Null for the period the screen opens on by itself (`lib/bandDefault`): it stays out of the address. */
+    onwin: (id: string | null) => void;
     onchange: (at: number | undefined) => void;
     /** Fetches the slices of the window; without it the band stays empty. */
     load?: (from: number, to: number, buckets: number, signal: AbortSignal) => Promise<Bucket[]>;
@@ -77,7 +85,7 @@
   let open = $state(false);
   const folded = $derived(foldable && !open);
 
-  const span = $derived(windows.find((w) => w.id === win) ?? DEFAULT_WINDOW);
+  const span = $derived(windowOf(win));
 
   // Now, taken again when T changes, at each action and regularly in live: as
   // often as the window can show it, so as not to fetch the band for nothing.
@@ -232,14 +240,26 @@
   const playing = $derived(play?.state === 'playing');
   const paused = $derived(play?.state === 'paused');
   const pill = $derived(at === undefined ? `${t('common.now')} · ${t(`band.win.${span.id}` as Key)}` : dateTime(at, true));
+
+  // A field or a dialog that is not the band's keeps its own Escape.
+  let card = $state<HTMLDivElement>();
+  $effect(() =>
+    onEscape(BAND, (e) => {
+      const at = e.target as Element;
+      // A list open over the screen closes first, by itself.
+      if (!open || document.querySelector('[popover]:not([popover="manual"]):popover-open') || (at.closest?.('input, textarea, select, dialog, [role="dialog"]') && !card?.contains(at))) return false;
+      open = false;
+      return true;
+    }),
+  );
 </script>
 
-<svelte:window onkeydown={(e) => { if (open && e.key === 'Escape' && !menuOuvert()) open = false; }} />
-
-<div class="timeband card" class:off={!!off} class:foldable class:folded data-testid="time-band" data-off={off ? 'true' : 'false'}>
+<div class="timeband card" data-anchor="date" bind:this={card} class:off={!!off} class:foldable class:folded data-testid="time-band" data-off={off ? 'true' : 'false'}>
   {#if foldable}
     <div class="pillrow">
       <button class="pill" data-testid="band-pill" aria-expanded={open} use:tip={t('frame.time.toggle')} onclick={() => (open = !open)}>{pill}</button>
+      <CompareFoot />
+      <UnitFoot />
       {#if off}<span class="pilloff muted" data-testid="time-band-off">{off}</span>{/if}
       {#if folded}<div class="mini" bind:this={mini} data-testid="band-mini"><HealthBand {buckets} height={12} /></div>{/if}
     </div>
@@ -264,7 +284,7 @@
     {/if}
     <div class="row tabs win" role="group" aria-label={t('band.window')} use:tip={t('band.window')}>
       {#each windows as w (w.id)}
-        <button data-testid={`win-${w.id}`} aria-pressed={w === span} onclick={() => onwin(w.id)}>{t(`band.win.${w.id}` as Key)}</button>
+        <button data-testid={`win-${w.id}`} aria-pressed={w === span} onclick={() => onwin(w.id === bandDefault.on ? null : w.id)}>{t(`band.win.${w.id}` as Key)}</button>
       {/each}
     </div>
     <span class="spacer"></span>

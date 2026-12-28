@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"koncierge/internal/diag"
 	"koncierge/internal/placement"
 )
 
@@ -24,16 +25,20 @@ func (c *Cluster) diskPercents() []DiskPercent {
 	if topo == nil {
 		return nil
 	}
-	by := map[int32]int{}
+	by := map[int32]float64{}
 	for _, d := range topo.LogDirs {
 		if d.Total <= 0 || d.Usable < 0 {
 			continue
 		}
-		by[d.Broker] = max(by[d.Broker], int((d.Total-d.Usable)*100/d.Total))
+		by[d.Broker] = max(by[d.Broker], float64(d.Total-d.Usable)/float64(d.Total))
 	}
 	out := make([]DiskPercent, 0, len(by))
+	warn := diag.DiskFullWarn
+	if t := c.DiskTarget(); t > 0 {
+		warn = float64(t) / 100
+	}
 	for id, p := range by {
-		out = append(out, DiskPercent{Broker: id, Percent: p, At: topo.At})
+		out = append(out, DiskPercent{Broker: id, Percent: diag.Percent(p, warn, diag.DiskFullSevere), At: topo.At})
 	}
 	slices.SortFunc(out, func(a, b DiskPercent) int { return int(a.Broker) - int(b.Broker) })
 	return out

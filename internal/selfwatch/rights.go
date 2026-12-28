@@ -1,6 +1,7 @@
 package selfwatch
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -73,6 +74,10 @@ type RightsInput struct {
 	GesturesShut bool
 	// Reading is nil when the brokers were not asked (a simulator that does not answer, a cluster that did not start).
 	Reading *AuthorizedReading
+	// Account is the Kafka account of Koncierge ("" when not known), SuperUser whether it is in super.users (nil: the brokers do not say).
+	// Both are for the session of a super administrator alone: see Rights.ForReader.
+	Account   string
+	SuperUser *bool
 	// Refused are the rights that the collection met a refusal for (the cells of the health).
 	Refused []Right
 	// Cells give the state of the services that need no ACL (Connect, the registry).
@@ -103,6 +108,44 @@ type FunctionRights struct {
 	Needs []NeedView    `json:"needs"`
 	// Copy are the lines of kafka-acls that grant what is missing or partial, to copy: the account of Koncierge is a placeholder.
 	Copy []string `json:"copy,omitempty"`
+}
+
+// RightView is one distinct right of a cluster, with the functions that ask it.
+type RightView struct {
+	NeedView
+	// Functions are the ids of the functions that ask this right, in the order of the table.
+	Functions []string `json:"functions"`
+	// Copy are the lines of kafka-acls that grant it, when it is among the rights that are missing on the cluster.
+	Copy []string `json:"copy,omitempty"`
+}
+
+// needOrder ranks the states: what is lacking first, what is held last.
+var needOrder = map[NeedState]int{NeedMissing: 0, NeedPartial: 1, NeedUnknown: 2, NeedGranted: 3}
+
+// distinctRights turns the rights of the functions round: each right once, with its functions, what is lacking first and then what
+// touches the most functions. missing are the rights that get a line to copy (those of a gesture shut on purpose are not among them).
+func distinctRights(functions []FunctionRights, missing []Need) []RightView {
+	out := []RightView{}
+	at := map[Need]int{}
+	for _, f := range functions {
+		for _, n := range f.Needs {
+			i, seen := at[n.Need]
+			if !seen {
+				i = len(out)
+				at[n.Need] = i
+				v := RightView{NeedView: n, Functions: []string{}}
+				if slices.Contains(missing, n.Need) {
+					v.Copy = ACLLines([]Need{n.Need})
+				}
+				out = append(out, v)
+			}
+			out[i].Functions = append(out[i].Functions, f.ID)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b RightView) int {
+		return cmp.Or(cmp.Compare(needOrder[a.State], needOrder[b.State]), cmp.Compare(len(b.Functions), len(a.Functions)))
+	})
+	return out
 }
 
 // RightsCounts counts the functions of a cluster by state.
@@ -142,11 +185,19 @@ type ClusterRights struct {
 	// Missing lists, once each, the rights that are missing or partial on the cluster; Copy the lines of kafka-acls that grant all of them.
 	Missing []Need   `json:"missing"`
 	Copy    []string `json:"copy"`
+	// Rights are the same rights the other way round: each distinct one with the functions that ask it, sorted for the screen.
+	Rights []RightView `json:"rights"`
+	// Account and SuperUser are set by Rights.ForReader only, from what is kept out of the JSON: nothing else that writes these rights
+	// (the diagnostic bundle) can tell them.
+	Account   string `json:"account,omitempty"`
+	SuperUser *bool  `json:"super_user,omitempty"`
+	account   string
+	superUser *bool
 }
 
 // ComputeRights says, from what the brokers and the collection said, the state of every function of Koncierge on a cluster.
 func ComputeRights(in RightsInput) ClusterRights {
-	out := ClusterRights{ID: in.ID, Name: in.Name, Sim: in.Sim, Actions: in.Actions, Functions: []FunctionRights{}, Missing: []Need{}, Copy: []string{}}
+	out := ClusterRights{ID: in.ID, Name: in.Name, Sim: in.Sim, Actions: in.Actions, Functions: []FunctionRights{}, Missing: []Need{}, Copy: []string{}, Rights: []RightView{}, account: in.Account, superUser: in.SuperUser}
 	rd := in.Reading
 	if rd != nil {
 		out.ReadAt, out.Err = rd.At, rd.Err
@@ -218,6 +269,7 @@ func ComputeRights(in RightsInput) ClusterRights {
 			out.Missing = append(out.Missing, n)
 		}
 	}
+	out.Rights = distinctRights(out.Functions, out.Missing)
 	out.Copy = ACLLines(out.Missing)
 	if out.Copy == nil {
 		out.Copy = []string{}

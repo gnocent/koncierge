@@ -5,6 +5,13 @@ import { login } from './helpers';
 // on that): the list of the channels and the section alerts are posed by the page, as alerts-v29.spec.ts does. What the engine does with a
 // type or a cap is proved in Go (internal/alerts, internal/store).
 
+// A click on a channel of the drawing opens it in the column on the right.
+async function choose(page: Page, channel: string) {
+  await page.locator(`[data-testid="alert-channel"][data-channel="${channel}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`[?&]ch=${channel}`));
+  return page.getByTestId('object-detail');
+}
+
 type Entry = { channel: string; min_severity?: string; reminder?: string; type?: string; max_per_hour?: number };
 
 test.describe('canaux', () => {
@@ -24,10 +31,12 @@ test.describe('canaux', () => {
     await login(page);
     await poseList(page);
     await page.goto('/c/banc/alerts');
-    await page.getByTestId('alerts-set').click();
-    const hook = page.locator('[data-testid="alert-channel"][data-channel="webhook"]');
+    await page.getByTestId('alerts-tab-channels').click();
+    const hook = await choose(page, 'webhook');
     await expect(hook.getByTestId('channel-type-read')).toHaveText('Teams');
-    await expect(page.locator('[data-testid="alert-channel"][data-channel="mail"]').getByTestId('channel-type-read')).toHaveCount(0);
+    const mail = await choose(page, 'mail');
+    await expect(mail.getByTestId('channel-dest')).toContainText('exploitation@exemple.local');
+    await expect(mail.getByTestId('channel-type-read')).toHaveCount(0);
   });
 
   test('a super administrator changes the type, and a change of severity keeps the type and the cap', async ({ page }) => {
@@ -44,14 +53,13 @@ test.describe('canaux', () => {
       await route.fulfill({ json: { section: { key: 'alerts' }, text: '', base_version: 3, value: { notify: current } } });
     });
     await page.goto('/c/banc/alerts');
-    await page.getByTestId('alerts-set').click();
-    const hook = page.locator('[data-testid="alert-channel"][data-channel="webhook"]');
-    await hook.getByTestId('channel-detail').locator('summary').click();
+    await page.getByTestId('alerts-tab-channels').click();
+    const hook = await choose(page, 'webhook');
     await expect(hook.getByTestId('channel-type-webhook-teams')).toHaveAttribute('aria-pressed', 'true');
     await hook.getByTestId('channel-type-webhook-mattermost').click();
     await expect(page.getByTestId('alert-channels-saved')).toBeVisible();
     expect(saved?.channels).toEqual([{ channel: 'webhook', min_severity: 'warn', reminder: '15m', type: 'mattermost', max_per_hour: 20 }]);
-    await hook.getByTestId('channel-min-webhook-severe').click();
+    await page.getByTestId('channel-min-webhook-severe').click();
     await expect.poll(() => saved?.channels[0].min_severity).toBe('severe');
     expect(saved?.channels).toEqual([{ channel: 'webhook', min_severity: 'severe', reminder: '15m', type: 'mattermost', max_per_hour: 20 }]);
   });
@@ -80,14 +88,15 @@ test.describe('plafond', () => {
     await login(page);
     await pose(page);
     await page.goto('/c/banc/alerts');
-    await page.getByTestId('alerts-set').click();
-    const hook = page.locator('[data-testid="alert-channel"][data-channel="webhook"]');
+    await page.getByTestId('alerts-tab-channels').click();
+    const hook = await choose(page, 'webhook');
     await expect(hook.getByTestId('channel-cap-read')).toHaveText('20');
     await expect(hook.getByTestId('channel-headers')).toContainText('Authorization');
     await expect(hook.getByTestId('channel-header-file')).toHaveCount(0);
     await expect(hook.getByTestId('channel-headers')).not.toContainText('/run/secrets');
-    await expect(hook.getByTestId('channel-capped')).toHaveText(/^37 messages retenus, synthèse à \d\d:\d\d$/);
-    const mail = page.locator('[data-testid="alert-channel"][data-channel="mail"]');
+    await expect(hook.getByTestId('channel-capped')).toHaveText(/^37\smessages retenus, synthèse à\s\d\d:\d\d$/);
+    const mail = await choose(page, 'mail');
+    await expect(mail.getByTestId('channel-dest')).toContainText('exploitation@exemple.local');
     await expect(mail.getByTestId('channel-capped')).toHaveCount(0);
     await expect(mail.getByTestId('channel-headers')).toHaveCount(0);
   });
@@ -106,9 +115,8 @@ test.describe('plafond', () => {
       await route.fulfill({ json: { section: { key: 'alerts' }, text: '', base_version: 3, value: { notify: current } } });
     });
     await page.goto('/c/banc/alerts');
-    await page.getByTestId('alerts-set').click();
-    const hook = page.locator('[data-testid="alert-channel"][data-channel="webhook"]');
-    await hook.getByTestId('channel-detail').locator('summary').click();
+    await page.getByTestId('alerts-tab-channels').click();
+    const hook = await choose(page, 'webhook');
     await expect(hook.getByTestId('channel-header-file')).toHaveText('Authorization lu dans le fichier /run/secrets/itsm-token');
     await hook.getByTestId('channel-cap-webhook-50').click();
     await expect.poll(() => saved?.channels[0].max_per_hour).toBe(50);
@@ -118,7 +126,7 @@ test.describe('plafond', () => {
     await expect(hook.getByTestId('channel-cap-set')).toBeDisabled();
     await hook.getByTestId('channel-cap-input').fill('');
     await expect(hook.getByTestId('channel-cap-set')).toBeDisabled();
-    await expect(hook.getByTestId('channel-cap-empty')).toContainText('choisis Aucun');
+    await expect(hook.getByTestId('channel-cap-empty')).toContainText('choisissez Aucun');
     await hook.getByTestId('channel-cap-input').press('Enter');
     expect(saved?.channels[0].max_per_hour).toBe(50);
     await hook.getByTestId('channel-cap-input').fill('35');
@@ -142,9 +150,11 @@ test.describe('gabarit', () => {
     });
   const open = async (page: Page) => {
     await page.goto('/c/banc/alerts');
-    await page.getByTestId('alerts-set').click();
-    const hook = page.locator('[data-testid="alert-channel"][data-channel="webhook"]');
-    await hook.getByTestId('channel-detail').locator('summary').click();
+    await page.getByTestId('alerts-tab-channels').click();
+    const hook = await choose(page, 'webhook');
+    // The shape of the message is folded, for who writes.
+    const shape = hook.locator('details summary');
+    if (await shape.count()) await shape.click();
     return hook;
   };
 
@@ -161,8 +171,9 @@ test.describe('gabarit', () => {
       await route.fulfill({ json: { section: { key: 'alerts' }, text: '', base_version: 3, value: { notify: { channels: [{ channel: 'webhook', min_severity: 'warn', reminder: '0' }] } } } });
     });
     await page.route('**/api/v1/alerts/channels/preview', async (route) => {
-      previews++;
       const body = JSON.parse(route.request().postData() ?? '{}');
+      // The column shows an example of the webhook as it is set: only the previews of a template are counted.
+      if (body.template !== undefined) previews++;
       if (String(body.template).includes('Objets}}'))
         return route.fulfill({ json: { field: 'template', line: 3, code: 'unknown_variable', variable: 'Objets', known: ['Titre', 'Gravite', 'Cluster'] } });
       await route.fulfill({ json: { body: '{"titre": "Rétention proche"}' } });
@@ -170,7 +181,7 @@ test.describe('gabarit', () => {
     const hook = await open(page);
     await hook.getByTestId('channel-type-webhook-template').click();
     await expect(hook.getByTestId('channel-template-text')).toBeVisible();
-    await expect(hook.getByTestId('channel-sum-type')).toHaveText('Gabarit');
+    await expect(hook.getByTestId('channel-type-webhook-template')).toHaveAttribute('aria-pressed', 'true');
     expect(saved).toBeUndefined();
     expect(previews).toBe(0);
     await hook.getByTestId('channel-template-text').fill('{"titre": "{{.Titre}}",\n "gravite": "{{.Gravite}}",\n "objets": "{{.Objets}}"}');
@@ -224,13 +235,18 @@ test.describe('gabarit', () => {
     await login(page, 'supa');
     await poseList(page, [hookOf('teams', { channel: 'webhook', destination: 'itsm-' + 'très-long-'.repeat(12) + 'exemple.local', failing: { since: Date.UTC(2026, 10, 30, 2, 0), reason: 'status', not_reached: 3 } })]);
     await page.route('**/api/v1/settings/sections/alerts', (route) => route.fulfill({ json: { section: { key: 'alerts' }, text: '', base_version: 3, value: { notify: {} } } }));
-    let calls = 0;
+    // What did not leave is read apart from the settings.
+    const failing = { since: Date.UTC(2026, 10, 30, 2, 0), reason: 'timeout', tries: 2, max: 5 };
+    await page.route('**/api/v1/messages/outgoing*', (route) => route.fulfill({ json: { channels: [{ id: 'webhook', kind: 'webhook', sent: 0, held: 0, days: [], state: 'failing', failing }], mails: [], reserved: false } }));
+    // The first preview asked by the button fails; the example of the column, asked before, does not.
+    let fail = false;
     await page.route('**/api/v1/alerts/channels/preview', async (route) => {
-      if (++calls === 1) return route.fulfill({ status: 500, json: { error: 'x' } });
+      if (fail && !(fail = false)) return route.fulfill({ status: 500, json: { error: 'x' } });
       await route.fulfill({ json: { body: 'Rétention proche · kafka-prod-par1 (grave)' } });
     });
     const hook = await open(page);
     await expect(hook.getByTestId('channel-failing')).toBeVisible();
+    fail = true;
     await hook.getByTestId('channel-preview').click();
     await expect(hook.getByTestId('channel-preview-failed')).toBeVisible();
     await hook.getByTestId('channel-preview-failed').getByRole('button').click();

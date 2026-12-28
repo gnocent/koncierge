@@ -1,7 +1,7 @@
 // The comparison of the flow with an older date, in words: what is new, gone, started from zero, changed of rate. The server says it
 // (`compare`, from the history of both sides); this only writes it. A couple that stopped is -100 %, not gone.
 import type { FlowChange, FlowCompare, FlowLink } from './api';
-import { rate } from './format';
+import { rate, written } from './format';
 import { t, tn } from './i18n';
 
 type Kinds = { topics: number; groups: number; pairs: number };
@@ -65,7 +65,7 @@ export interface Mark {
 }
 
 const signed = (pct: number): string => {
-  const n = Math.round(Math.abs(pct)).toLocaleString();
+  const n = written(Math.round(Math.abs(pct)));
   return pct < 0 ? `−${n} %` : `+${n} %`;
 };
 

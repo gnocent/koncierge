@@ -20,6 +20,7 @@ type gridOut struct {
 	Rows  []struct {
 		Key   string     `json:"key"`
 		Cells []*float64 `json:"cells"`
+		Now   *float64   `json:"now"`
 	} `json:"rows"`
 }
 
@@ -220,6 +221,91 @@ func TestGridAtADateIsTheCurveAtThatDate(t *testing.T) {
 	}
 }
 
+// Now is the last measure of the series, not the column it falls in: 10 msg/s then 20 give a column of 15 and 20 now.
+func TestGridRowNow(t *testing.T) {
+	r := newRig(t)
+	for _, rate := range []float64{10, 20} {
+		if err := r.sim.SetTopicRate("clickstream", rate); err != nil {
+			t.Fatal(err)
+		}
+		n := 4 * 10
+		if rate == 20 {
+			n = 4 * 5
+		}
+		r.run(n)
+	}
+	var g gridOut
+	path := fmt.Sprintf("/api/v1/clusters/demo/grid?kind=topic_end&key=clickstream&cols=1&from=%d&to=%d", t0.Add(5*time.Minute).UnixMilli(), t0.Add(15*time.Minute).UnixMilli())
+	if status := r.get(path, &g); status != 200 || len(g.Rows) != 1 {
+		t.Fatalf("%d %+v", status, g)
+	}
+	row := g.Rows[0]
+	if row.Cells[0] == nil || math.Abs(*row.Cells[0]-15) > 1.5 {
+		t.Errorf("the column is the mean of 10 and 20, not %v", deref(row.Cells[0]))
+	}
+	if row.Now == nil || math.Abs(*row.Now-20) > 1.5 {
+		t.Errorf("now is 20 msg/s, not %v", deref(row.Now))
+	}
+}
+
+// The map asks for whole columns: its window ends after the present, by up to a column. Now stays the last measure, at the present
+// as at a date, and never one that follows the date.
+func TestGridRowNowOfAWindowThatEndsLater(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 20)
+	ask := func(at string, end time.Time) *float64 {
+		t.Helper()
+		var g gridOut
+		path := fmt.Sprintf("/api/v1/clusters/demo/grid?kind=topic_end&key=clickstream&cols=4&from=%d&to=%d%s", t0.UnixMilli(), end.UnixMilli(), at)
+		if status := r.get(path, &g); status != 200 || len(g.Rows) != 1 {
+			t.Fatalf("%d %+v", status, g)
+		}
+		return g.Rows[0].Now
+	}
+	now := r.clk.Now()
+	want := ask("", now)
+	if want == nil {
+		t.Fatal("no value now over a window that ends now")
+	}
+	for _, later := range []time.Duration{5 * time.Minute, 15 * time.Minute, 2 * time.Hour} {
+		if got := ask("", now.Add(later)); got == nil || *got != *want {
+			t.Errorf("a window that ends %v later: now is %v, not %v", later, deref(got), *want)
+		}
+	}
+	date := now.Add(-6 * time.Minute)
+	at := fmt.Sprintf("&at=%d", date.UnixMilli())
+	want = ask(at, date)
+	if want == nil {
+		t.Fatal("no value now at a date")
+	}
+	if got := ask(at, date.Add(20*time.Minute)); got == nil || *got != *want {
+		t.Errorf("at a date, a window that ends later: now is %v, not %v", deref(got), *want)
+	}
+}
+
+// A last measure older than 15 minutes says nothing about now.
+func TestGridRowNowSilent(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 20)
+	r.clk.Advance(2 * time.Hour)
+	var g gridOut
+	path := fmt.Sprintf("/api/v1/clusters/demo/grid?kind=topic_end&key=clickstream&cols=4&from=%d&to=%d", t0.UnixMilli(), r.clk.Now().UnixMilli())
+	if status := r.get(path, &g); status != 200 || len(g.Rows) != 1 {
+		t.Fatalf("%d %+v", status, g)
+	}
+	if g.Rows[0].Cells[0] == nil || g.Rows[0].Now != nil {
+		t.Errorf("cells %v, now %v: want a measured column and no now", g.Rows[0].Cells, deref(g.Rows[0].Now))
+	}
+}
+
+// deref prints a value that may be unknown.
+func deref(v *float64) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+
 func TestGridRefusals(t *testing.T) {
 	r := newRig(t)
 	r.run(4 * 10)
@@ -323,10 +409,10 @@ func TestAMeasureThatIsUnknownEndsTheHold(t *testing.T) {
 // The lowest value of a column is kept for the readers of a partition, the peak for the others.
 func TestTheReadersOfAColumnAreTheLowestAndNotThePeak(t *testing.T) {
 	pts := []CurvePoint{{T: 0, V: 1}, {T: 300, V: 0}, {T: 600, V: 1}, {T: 900, V: 1}}
-	if low, peak := gridCells(pts, 0, 1200, 2, false, true), gridCells(pts, 0, 1200, 2, false, false); *low[0] != 0 || *low[1] != 1 || *peak[0] != 1 {
+	if low, peak := gridCells(pts, 0, 1200, 2, foldLow), gridCells(pts, 0, 1200, 2, foldPeak); *low[0] != 0 || *low[1] != 1 || *peak[0] != 1 {
 		t.Errorf("low %v %v, peak %v", *low[0], *low[1], *peak[0])
 	}
-	got := curveOf([]series.Point{{T: 0, V: 1}, {T: 300, V: 0}, {T: 600, V: 1}, {T: 900, V: 1}}, false, true, 2)
+	got := curveOf([]series.Point{{T: 0, V: 1}, {T: 300, V: 0}, {T: 600, V: 1}, {T: 900, V: 1}}, foldLow, 0, 2)
 	if len(got) != 2 || got[0].V != 0 || got[1].V != 1 {
 		t.Errorf("curve %+v, want the trough in the first half", got)
 	}

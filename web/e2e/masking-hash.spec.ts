@@ -57,11 +57,14 @@ test('the same address gives the same fingerprint in two messages and in two top
 
   // On the screen: the fingerprint is the marked field, the tooltip names the method.
   await page.goto(`/c/atelier/t/${first}?tab=messages&partition=0&offset=0`);
-  await expect(page.getByTestId('message-2')).toBeVisible();
-  await expect(page.getByTestId('message-0').getByTestId('masked-field')).toHaveText(a.email);
-  await expect(page.getByTestId('message-2').getByTestId('masked-field')).toHaveText(a.email);
-  await page.getByTestId('message-0').getByRole('button').first().click();
-  await page.getByTestId('message-0').getByTestId('message-json').getByTestId('masked-field').hover();
+  const line = (offset: number) => page.getByTestId(`message-row-0-${offset}`);
+  await expect(line(2)).toBeVisible();
+  await expect(line(0).getByTestId('masked-field')).toHaveText(a.email);
+  await expect(line(2).getByTestId('masked-field')).toHaveText(a.email);
+  await line(0).click();
+  const detail = page.getByTestId('message-detail');
+  await expect(detail.getByTestId('message-partition')).toHaveText('offset 0');
+  await detail.getByTestId('message-json').getByTestId('masked-field').hover();
   await expect(page.locator('#tip-bubble')).toHaveText('masqué : hash, règle pii-email-hash, catégorie PII');
   await page.screenshot({ path: 'test-results/masking-hash/messages.png' });
 });
@@ -85,6 +88,6 @@ test('an exempted account reads the address, not the fingerprint', async ({ page
   expect(a.email).toBe(EMAIL);
   expect(a.item.masked).toBeUndefined();
   await page.goto(`/c/atelier/t/${first}?tab=messages&partition=0&offset=0`);
-  await expect(page.getByTestId('message-2')).toBeVisible();
+  await expect(page.getByTestId('message-row-0-2')).toBeVisible();
   await expect(page.getByTestId('masked-field')).toHaveCount(0);
 });

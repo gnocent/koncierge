@@ -6,7 +6,7 @@
   import { api, type TopicSchema } from '../lib/api';
   import { t, type Key } from '../lib/i18n';
   import { Poll } from '../lib/poll.svelte';
-  import { href } from '../lib/router.svelte';
+  import { href, router } from '../lib/router.svelte';
   import ViewSwitch from './frame/ViewSwitch.svelte';
 
   let { cluster, base, name }: { cluster: string; base: string; name: string } = $props();
@@ -30,7 +30,7 @@
   });
 
   // The map of the subjects is the way in; the lines (the table of v33) are the last view.
-  let shape = $state<'cards' | 'lines'>('cards');
+  const shape = $derived(router.query.get('as') === 'table' ? 'lines' : 'cards');
   const shapes = $derived([
     { id: 'cards', titre: t('donnees.schemas.view.cards'), picto: 'schema' as const, testid: 'topic-schemas-view-cards' },
     { id: 'lines', titre: t('donnees.schemas.view.lines'), picto: 'configuration' as const, testid: 'topic-schemas-view-lines' },
@@ -44,7 +44,7 @@
     <h2>{t('topic.tab.schemas')}</h2>
     <a href={`${base}/schemas`} data-testid="topic-schemas-all">{t('topic.schemas.all')}</a>
     <span class="spacer"></span>
-    {#if items?.length && !reading}<ViewSwitch items={shapes} valeur={shape} onchange={(id) => (shape = id === 'lines' ? 'lines' : 'cards')} />{/if}
+    {#if items?.length && !reading}<ViewSwitch items={shapes} valeur={shape} onchange={(id) => router.set({ as: id === 'lines' ? 'table' : null })} />{/if}
   </header>
   <p class="muted small">{t('topic.schemas.help')}</p>
   {#if poll.status === 'failed' && !items}

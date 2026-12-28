@@ -85,10 +85,10 @@ test('the hover reads the object and the click leads to the page of its topic', 
   expect(href).toMatch(new RegExp(`^/c/${cluster}/t/.+`));
   const name = decodeURIComponent(href.split('/').pop() as string);
   expect(name).toBe(names[0]);
-  await expect(cell.getByTestId('horizon-tip')).toHaveCount(0);
+  await expect(page.getByTestId('readout')).toBeHidden();
   await row.locator('rect.hit').hover();
-  await expect(cell.getByTestId('horizon-tip')).toBeVisible();
-  await expect(cell.getByTestId('horizon-tip')).toContainText(name);
+  await expect(page.getByTestId('readout')).toBeVisible();
+  await expect(page.getByTestId('readout')).toContainText(name);
   await row.locator('rect.hit').click();
   await expect(page).toHaveURL(new RegExp(`${href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
 });

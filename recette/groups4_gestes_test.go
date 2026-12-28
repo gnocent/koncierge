@@ -116,7 +116,9 @@ func TestGesteStaticLeftOn4(t *testing.T) {
 	}
 
 	// A static member of the consumer protocol, alone in its group; it commits (auto-commit every 5 s).
-	g4Shell(fmt.Sprintf("echo $$ > /tmp/g4s.pid; exec /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server %s:9092 --topic %s --group %s --from-beginning --consumer-property group.protocol=consumer --consumer-property group.instance.id=%s --consumer-property client.id=g4s-k > /dev/null 2>&1 &", g4Name, g4sTopic, g4sGroup, g4sInst))
+	// The shell that notes its pid is the one that becomes the consumer: `echo $$; exec consumer &` notes the pid of the
+	// parent, already gone, and the consumer would never be stopped.
+	g4Shell(fmt.Sprintf("sh -c 'echo $$ > /tmp/g4s.pid; exec /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server %s:9092 --topic %s --group %s --from-beginning --consumer-property group.protocol=consumer --consumer-property group.instance.id=%s --consumer-property client.id=g4s-k' > /dev/null 2>&1 &", g4Name, g4sTopic, g4sGroup, g4sInst))
 	waitFor(t, "the static member and its commits", 2*time.Minute, func() bool {
 		out := g4Tool(t, "kafka-consumer-groups.sh", "--describe", "--group", g4sGroup, "--members")
 		pos := g4Tool(t, "kafka-consumer-groups.sh", "--describe", "--group", g4sGroup)
@@ -151,7 +153,9 @@ func TestGesteStaticLeftOn4(t *testing.T) {
 	before := g4Tool(t, "kafka-consumer-groups.sh", "--describe", "--group", g4sGroup)
 
 	// The member goes (the consumer stops): what Kafka says of the group, and what Koncierge says, must agree whenever they are asked.
-	g4Shell("kill -TERM $(cat /tmp/g4s.pid)")
+	if out := g4Shell("kill -TERM $(cat /tmp/g4s.pid) && echo stopped"); !strings.Contains(out, "stopped") {
+		t.Fatalf("the consumer was not stopped: %s", out)
+	}
 	reset := action{"kind": "offsets.reset", "group": g4sGroup, "to": "earliest"}
 	var mismatch int
 	var states []string

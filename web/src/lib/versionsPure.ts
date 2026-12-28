@@ -97,7 +97,7 @@ export function sinceKey(t0: Tally, now: number, upgrade = false): string {
 }
 
 /** The key of the sentence that says where the quorum stands in the verdict of a restart (`ready.quorum`): « out of subject » when it is not at stake. */
-export const quorumSubKey = (quorum: 'kept' | 'lost' | 'not_applicable' | undefined): string =>
+export const quorumSubKey = (quorum: 'kept' | 'lost' | 'unknown' | 'not_applicable' | undefined): string =>
   quorum === 'lost' ? 'ready.sub.no_quorum' : quorum === 'kept' ? 'ready.sub.yes' : 'ready.sub.yes.noquorum';
 /** The colour class of a version by its rank (0 = the newest): four distinct ones, the older ones share the last. */
 export const rankClass = (rank: number): string => `r${Math.min(Math.max(rank, 0), 3)}`;

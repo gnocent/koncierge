@@ -1,10 +1,10 @@
 package clusters
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -31,7 +31,11 @@ type operationBody struct {
 	Start    int64   `json:"start"`
 	Hours    int     `json:"hours"`
 	Note     string  `json:"note"`
+	// Version is the one an upgrade goes to ("4.0" or "4.0.1"); optional.
+	Version string `json:"version,omitempty"`
 }
+
+var kafkaVersion = regexp.MustCompile(`^\d{1,3}\.\d{1,3}(\.\d{1,3})?$`)
 
 // operationPlan is a declaration checked against the latest capture: its units and its window.
 type operationPlan struct {
@@ -48,6 +52,9 @@ func (h *handlers) operationPlan(r *http.Request, c *Cluster, b operationBody) (
 	case store.OperationRollingRestart, store.OperationSystemPatches, store.OperationVersionUpgrade:
 	default:
 		return p, api.BadRequest("an operation is a rolling restart, patches of the systems or an upgrade")
+	}
+	if b.Version != "" && (b.Kind != store.OperationVersionUpgrade || !kafkaVersion.MatchString(b.Version)) {
+		return p, api.BadRequest("the version is that of an upgrade, such as 4.0 or 4.0.1")
 	}
 	switch b.Unit {
 	case diag.ScopeBroker, diag.ScopeMachine, diag.ScopeRack:
@@ -107,7 +114,10 @@ type previewUnit struct {
 	Offline     int     `json:"offline"`
 	UnderMinISR int     `json:"under_min_isr"`
 	Structural  int     `json:"structural"`
+	AtMercy     int     `json:"at_mercy"` // partitions that have, or would be left with, one replica in sync
 	Safe        bool    `json:"safe"`
+	// QuorumUnplaced: safe with a reserve, controllers nobody can place (Candidate).
+	QuorumUnplaced bool `json:"quorum_unplaced,omitempty"`
 }
 
 type structuralTopic struct {
@@ -124,8 +134,10 @@ type operationPreviewOut struct {
 	Structural []structuralTopic       `json:"structural"`
 	Safe       bool                    `json:"safe"`
 	Before     operations.ClusterState `json:"before"`
-	// UsualMs is the usual time of a unit from its stop to its replicas back in the ISR, from the operations that ended; 0: none yet.
-	UsualMs int64 `json:"usual_ms"`
+	// UsualMs is the usual time of a unit from its stop to its replicas back in the ISR, from the clean stops of the journal; 0:
+	// not known.
+	UsualMs  int64                      `json:"usual_ms"`
+	Forecast *operations.ForecastResult `json:"forecast,omitempty"`
 	// Overlap is the operation whose window this one meets; the declaration would be refused (409).
 	Overlap *store.Operation `json:"overlap,omitempty"`
 	From    int64            `json:"from"`
@@ -152,7 +164,7 @@ func (h *handlers) operationPreview(w http.ResponseWriter, r *http.Request) {
 	for i, cand := range operations.Evaluate(p.In, p.Defs) {
 		d := p.Defs[i]
 		out.Units = append(out.Units, previewUnit{Unit: d.ID, Brokers: d.Brokers, Rack: d.Rack, Machine: d.Machine,
-			Expected: cand.Offline == 0 && cand.UnderMinISR == 0, Offline: cand.Offline, UnderMinISR: cand.UnderMinISR, Structural: cand.Structural, Safe: cand.Safe})
+			Expected: cand.Offline == 0 && cand.UnderMinISR == 0, Offline: cand.Offline, UnderMinISR: cand.UnderMinISR, Structural: cand.Structural, AtMercy: cand.AtMercy, Safe: cand.Safe, QuorumUnplaced: cand.QuorumUnplaced})
 		out.Safe = out.Safe && cand.Safe
 	}
 	for i := range p.In.Topology.Topics {
@@ -169,36 +181,26 @@ func (h *handlers) operationPreview(w http.ResponseWriter, r *http.Request) {
 		o.Before, o.Expected, o.Report = nil, nil, nil
 		out.Overlap = &o
 	}
-	out.UsualMs = h.usualUnitTime(ctx, c.Cfg.ID)
-	api.WriteJSON(w, http.StatusOK, out)
-}
-
-// usualUnitTime is the mean time a unit took, from its stop to its replicas back in the ISR, in the operations of the cluster that
-// ended (0: none).
-func (h *handlers) usualUnitTime(ctx context.Context, cluster string) int64 {
-	ops, err := h.s.Store().Operations(ctx, cluster, 0, 0)
+	usualOf, err := c.usualStops(ctx)
 	if err != nil {
-		return 0
+		h.s.Fail(w, r, err)
+		return
 	}
-	var sum, n int64
-	for _, o := range ops {
-		if o.Ended == 0 {
-			continue
-		}
-		us, err := h.s.Store().OperationUnits(ctx, o.ID)
-		if err != nil {
-			continue
-		}
-		for _, u := range us {
-			if u.Down > 0 && u.Synced > u.Down && !u.Deduced {
-				sum, n = sum+u.Synced-u.Down, n+1
-			}
-		}
+	usual := usualOf(p.Brokers)
+	if usual != nil {
+		out.UsualMs = usual.DownMs + usual.SyncMs
 	}
-	if n == 0 {
-		return 0
+	now := c.clk.Now().UnixMilli()
+	f := operations.ForecastInput{Now: now, Start: p.Start, Parallel: body.Parallel, ByUnit: map[string]*operations.Usual{},
+		Frozen: now-p.In.Topology.At > staleCaptures*c.seenEvery()}
+	for _, d := range operations.Order(p.Defs, nil, p.In.Topology.Quorum) {
+		f.Left = append(f.Left, d.ID)
+		f.ByUnit[d.ID] = usualOf(d.Brokers)
 	}
-	return sum / n
+	if res := operations.Forecast(f); len(res.Units) > 0 {
+		out.Forecast = &res
+	}
+	api.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *handlers) operationDeclare(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +226,7 @@ func (h *handlers) operationDeclare(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.Error(http.StatusConflict, "operation_overlap", "an operation is already declared on this cluster for that period (number "+strconv.FormatInt(o.ID, 10)+"): end it or cancel it first"))
 		return
 	}
-	scope, _ := json.Marshal(operations.Scope{Brokers: p.Brokers, Rack: body.Rack, Machine: body.Machine})
+	scope, _ := json.Marshal(operations.Scope{Brokers: p.Brokers, Rack: body.Rack, Machine: body.Machine, Version: body.Version})
 	var ids []string
 	for _, d := range p.Defs {
 		ids = append(ids, d.ID)

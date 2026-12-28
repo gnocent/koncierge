@@ -134,6 +134,17 @@ func TestBrokerWriteCountsTheLeadersAndSaysUnknownNeverZero(t *testing.T) {
 	if by["b"].Change == InsideArrived || !by["b"].LedArrived {
 		t.Errorf("b should be a leader that arrives: %+v", by["b"])
 	}
+	// A partition led without a rate at either of the two dates is counted, once.
+	if w.Unknown != 0 {
+		t.Errorf("all measured: %d", w.Unknown)
+	}
+	gap := []PartitionLoad{load("a", 0, 1, -1, -1, 1, 2), load("b", 0, 1, -1, -1, 1, 2), load("c", 0, 2, -1, -1, 2, 1)}
+	if n := BrokerWrite(now, gap, 1, false, true).Unknown; n != 2 {
+		t.Errorf("unknown before: %d", n)
+	}
+	if n := BrokerWrite(now, gap, 1, true, true).Unknown; n != 2 {
+		t.Errorf("unknown at either date: %d", n)
+	}
 	bw := BrokerWrite(now, nil, 1, true, false)
 	if bw.Total != 300 {
 		t.Fatalf("bytes: %+v", bw)

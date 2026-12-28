@@ -60,4 +60,5 @@ sound (2 MiB at most) is relayed as is to the transcription server and is not ke
 
 - [The assistant with a local model](assistant-local-model.md)
 - [The assistant](assistant.md)
+- [Read aloud](read-aloud.md)
 - [Configuration](../3-configure/yaml-and-database.md)

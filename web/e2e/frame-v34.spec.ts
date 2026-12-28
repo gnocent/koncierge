@@ -126,6 +126,15 @@ test.describe('the template of the frame on every screen', () => {
     test(`${p.path} (${p.id}, ${p.compte}): the screen of its line, one line 2 at most, one h1, the column or the rail, no horizontal scroll`, async ({ page }) => {
       await login(page, p.compte);
       await page.goto(p.path);
+      // The assistant to add a cluster is a full-screen page with its rail of steps (v0.58): no screen of the frame, no line 2, no column.
+      if (p.id === 'assistant-cluster') {
+        await expect(page.getByTestId('wizard-page')).toHaveCount(1);
+        await expect(page.getByTestId('wizard-rail')).toHaveCount(1);
+        await expect(page.getByTestId('menu-band')).toHaveCount(0);
+        await expect(page.locator('main h1')).toHaveCount(1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+        return;
+      }
       await expect(page.getByTestId('screen')).toHaveCount(1);
       await expect(page.getByTestId('screen')).toHaveAttribute('data-screen', p.id);
       await expect(page.getByTestId('menu-band')).toHaveCount(hasLine2(p) ? 1 : 0);

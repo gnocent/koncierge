@@ -4,23 +4,23 @@ The Operations menu answers: what is going wrong, what happened, what is being d
 
 | Screen | It answers |
 |---|---|
-| [Alerts](alerts.md) | Which problems are open now, and what to do about them? |
-| [Events](events.md) | What happened on the cluster, in order? |
-| [Operations](operations.md) | Which maintenance is declared or running, and how did it go? |
-| [Replays](replays.md) | Which replays of a topic range are running, paused or done? |
-| [Cleanup](cleanup.md) | Which topics and groups no longer serve? Read on the screen, by MCP and by the API. |
+| [Alerts](alerts.md) | What is ringing, and who is on it? |
+| [Events](events.md) | What happened on the cluster? |
+| [Operations](operations.md) | Which maintenance is running, and which interventions took place? |
+| [Replays](replays.md) | Where does the copy of a topic to another stand? |
+| [Cleanup](cleanup.md) | What no longer serves, and what holds it back? |
 | [Approvals](approvals.md) | Which requests wait for a second operator? |
-| [Journal](journal.md) | Who did what on this cluster? |
+| [Checks](config-checks.md) | Which configuration differs from the rest of the cluster? |
+| [Journal](journal.md) | What was done on this cluster? |
 
-Replays and Approvals appear only when the cluster is open to actions; Approvals only when it asks for a second operator;
-the Journal only when the cluster is operated from Koncierge.
+Replays appears only when the cluster is open to actions; Approvals only if you operate a cluster that asks for a second
+operator; the Journal only if you operate it.
 
-Every screen follows the date of the time bar (see [time travel](../time-travel.md)), except Alerts, Replays and Approvals,
-which follow the present, and the Journal, which lists every action.
+Events, Operations and Journal follow the date of the time bar (see [time travel](../time-travel.md)). Alerts, Replays,
+Cleanup, Approvals and Checks are read at the present.
 
 ## See also
 
-- [Configuration checks](config-checks.md)
 - [Organization](../organization/README.md)
 - [Alerts and thresholds](../../3-configure/alerts-and-thresholds.md)
 - [Journeys](../../5-journeys/README.md)

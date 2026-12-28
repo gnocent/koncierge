@@ -637,7 +637,7 @@ func TestAccountsTool(t *testing.T) {
 			}
 		}
 		for key := range got {
-			if !slices.Contains([]string{"name", "mechanisms", "team", "acls", "quotas"}, key) {
+			if !slices.Contains([]string{"name", "mechanisms", "team", "acls", "quotas", "super_user", "admin", "reads", "reads_more", "writes", "writes_more", "review"}, key) {
 				t.Errorf("account %s carries %q", want.Name, key)
 			}
 		}
@@ -819,5 +819,217 @@ func TestTheQuotasToolSaysNobodyAndTheExceptionsLeftOut(t *testing.T) {
 	}
 	if a := rows[1].(map[string]any)["applies"].(map[string]any); a["except_more"] != 4.0 || fmt.Sprint(a["except"]) != "[user a]" || a["default"] != true {
 		t.Errorf("more: %v", a)
+	}
+}
+
+// The facts of each team reach the tool as the API serves them.
+func TestTheTeamsToolSaysTheFacts(t *testing.T) {
+	b := newBench(t, governanceYAML)
+	b.collect(4)
+	out := b.run("teams", `{"cluster":"atelier","objects":"all","team":"sales,payments","limit":100}`)
+	sales := out["teams"].([]any)[0].(map[string]any)
+	if _, there := sales["bytes"]; !there || sales["late"] == nil || out["summary"].(map[string]any)["topics"] == nil {
+		t.Errorf("sales %v, summary %v", sales, out["summary"])
+	}
+	seen := map[string]bool{}
+	for _, it := range out["objects"].(map[string]any)["items"].([]any) {
+		o := it.(map[string]any)
+		seen[o["team"].(string)] = true
+		if o["rule"] == nil || (o["type"] == "topic" && o["bytes"] == nil) {
+			t.Errorf("an object: %v", o)
+		}
+	}
+	if !seen["sales"] || !seen["payments"] {
+		t.Errorf("several teams: %v", seen)
+	}
+}
+
+// The tool proposes a rule and the screen to save it on, and writes nothing, whoever asks.
+func TestTheTeamsToolProposesAndNeverWrites(t *testing.T) {
+	b := newBench(t, governanceYAML)
+	b.collect(4)
+	for _, tool := range b.cat.Tools() {
+		if tool.Name == "teams" && tool.writes {
+			t.Fatal("teams writes")
+		}
+	}
+	for _, u := range []auth.User{{Name: "rita", Role: auth.RoleReader}, {Name: "root", Role: auth.RoleOperator, Super: true}} {
+		run := func(args string) string {
+			out, err := b.cat.Run(context.Background(), b.env(u), "teams", json.RawMessage(args))
+			if err != nil {
+				t.Fatalf("%s %s: %v", u.Name, args, err)
+			}
+			raw := out
+			return strings.ReplaceAll(string(raw), `\u0026`, "&")
+		}
+		list := run(`{"cluster":"atelier","objects":"topic","team":"-"}`)
+		if !strings.Contains(list, `"proposed":{`) || !strings.Contains(list, "give=topic%3A") || !strings.Contains(list, "rule=%5E") || !strings.Contains(list, "super administrator") {
+			t.Errorf("%s: %s", u.Name, list)
+		}
+		one := run(`{"cluster":"atelier","give":"topic:audit-log","team":"sales"}`)
+		if !strings.Contains(one, `"takes":[`) || !strings.Contains(one, `"gains":[`) || !strings.Contains(one, "give=topic%3Aaudit-log&rule=%5Eaudit-") || !strings.Contains(one, "super administrator") {
+			t.Errorf("%s: %s", u.Name, one)
+		}
+	}
+	if _, err := b.cat.Run(context.Background(), b.env(operator), "teams", json.RawMessage(`{"cluster":"atelier","pattern":"^a"}`)); err == nil {
+		t.Errorf("a pattern without an object")
+	}
+}
+
+// A rate that is not measured is absent from the flow, not 0.
+func TestTheTeamsToolLeavesOutTheFlowRatesItDoesNotKnow(t *testing.T) {
+	empty := []any{}
+	bodies := map[string]any{"/clusters/x/teams": map[string]any{"items": empty, "none": map[string]any{}, "principals": "ok", "flow_state": "ok",
+		"flow": []any{map[string]any{"name": "sales", "written": 0, "written_unknown": true,
+			"topics": []any{map[string]any{"name": "a", "rate": 0, "rate_unknown": true}},
+			"groups": []any{map[string]any{"name": "g", "rate": 0, "rate_unknown": true, "reads": []any{map[string]any{"topic": "a", "rate": 0, "rate_unknown": true}}}}},
+			map[string]any{"name": "pay", "written": 0, "topics": []any{map[string]any{"name": "b", "rate": 0}}, "groups": empty}}}}
+	flow, _ := json.Marshal(runFake(t, bodies, "teams", `{"cluster":"x"}`)["flow"])
+	want := `[{"groups":[{"name":"g","reads":[{"topic":"a"}]}],"more_groups":0,"more_topics":0,"name":"sales","topics":[{"name":"a"}]},` +
+		`{"groups":[],"more_groups":0,"more_topics":0,"name":"pay","topics":[{"name":"b","rate":0}],"written":0}]`
+	if string(flow) != want {
+		t.Errorf("flow: %s", flow)
+	}
+}
+
+func TestTheTeamsToolSaysWhatAProposalDoesNotCount(t *testing.T) {
+	bodies := map[string]any{"/clusters/x/teams": map[string]any{"items": []any{}, "none": map[string]any{}, "principals": "ok", "flow_state": "no_rates"},
+		"/clusters/x/teams/objects": map[string]any{"total": 0, "items": []any{}, "partial": true, "unread": []any{"y"}, "groups_incomplete": []any{"z"}}}
+	out := runFake(t, bodies, "teams", `{"cluster":"x","objects":"all","team":"-"}`)
+	objs := out["objects"].(map[string]any)
+	if objs["partial"] != true || fmt.Sprint(objs["unread"], objs["groups_incomplete"]) != "[y] [z]" || !strings.Contains(out["give_note"].(string), "give") {
+		t.Errorf("objects: %v, %v", objs, out["give_note"])
+	}
+}
+
+// The ACLs come with what the screen draws of them, by row of topics, asked with the same filters; what is not read is not zero.
+func TestACLsToolTellsTheRightsByTopic(t *testing.T) {
+	b := newBench(t, governanceYAML)
+	b.collect(4)
+	var screen struct {
+		Rows   []security.TopicRow
+		Beyond security.Beyond
+	}
+	b.apiGet("/clusters/atelier/security/rights", &screen)
+	out := b.run("acls", `{"cluster":"atelier"}`)
+	rows, _ := out["by_topic"].([]any)
+	if len(rows) != min(len(screen.Rows), 20) || len(rows) == 0 {
+		t.Fatalf("by_topic: %d rows, screen %d", len(rows), len(screen.Rows))
+	}
+	first := rows[0].(map[string]any)
+	if !strings.HasPrefix(first["resource"].(string), screen.Rows[0].Name) {
+		t.Errorf("first row %v, screen %v", first, screen.Rows[0].Name)
+	}
+	if out["open_to_everyone"] == nil || screen.Beyond.Uncovered == nil ||
+		out["topics_without_acl"].(map[string]any)["count"] != float64(screen.Beyond.Uncovered.Count) {
+		t.Errorf("open %v, without %v, screen %+v", out["open_to_everyone"], out["topics_without_acl"], screen.Beyond.Uncovered)
+	}
+	if g, _ := out["consumer_groups_named"].(map[string]any); g == nil || g["count"] != float64(screen.Beyond.Groups.Named.Count) || len(g["sample"].([]any)) != len(screen.Beyond.Groups.Named.Sample) {
+		t.Errorf("consumer groups named: %v, screen %+v", out["consumer_groups_named"], screen.Beyond.Groups)
+	}
+	if other := b.run("acls", `{"cluster":"atelier","type":"group"}`); other["by_topic"] != nil {
+		t.Errorf("rows of topics on the ACLs of consumer groups: %v", other["by_topic"])
+	}
+
+	// 48 rows of long names, the topics not read: the answer fits and nothing is counted.
+	var rowsIn []any
+	for i := 0; i < 48; i++ {
+		var parties []any
+		for j := 0; j < 60; j++ {
+			parties = append(parties, map[string]any{"principal": long("User:app", j, 120), "effect": "allow"})
+		}
+		rowsIn = append(rowsIn, map[string]any{"pattern": "literal", "name": long("topic", i, 200), "writers": parties, "readers": parties})
+	}
+	ok := map[string]any{"state": "ok", "at": t0.UnixMilli(), "total": 0, "items": []any{}}
+	cut := runFake(t, map[string]any{"/clusters/x/security/acls": ok,
+		"/clusters/x/security/rights": map[string]any{"state": "ok", "at": t0.UnixMilli(), "rows": rowsIn, "rows_more": map[string]any{"rows": 5}}}, "acls", `{"cluster":"x"}`)
+	shown := len(cut["by_topic"].([]any))
+	if shown == 0 || cut["by_topic_more"] != float64(53-shown) || cut["topics_without_acl"] != nil || cut["topics_not_read"] == nil {
+		t.Errorf("cut: %d shown, more %v, %v", shown, cut["by_topic_more"], cut["topics_without_acl"])
+	}
+	if open := cut["open_to_everyone"].(map[string]any); open["topics_read"] != nil {
+		t.Errorf("topics counted without being read: %v", open)
+	}
+}
+
+// What the screen Accounts says of each account, and nothing of it when the ACLs are not read.
+func TestTheAccountsToolSaysWhatTheScreenSays(t *testing.T) {
+	ok := map[string]any{"state": "ok", "at": t0.UnixMilli()}
+	app := map[string]any{"name": "app", "mechanisms": []any{}, "super_user": nil, "admin": false, "reads": []any{map[string]any{"pattern": "prefixed", "name": "orders."}},
+		"reads_more": 2, "writes": []any{}, "review": []any{map[string]any{"reason": "gone_topic", "topic": "old", "more": 1}}}
+	idle := map[string]any{"name": "idle", "mechanisms": []any{}, "super_user": false, "reads": []any{}, "writes": []any{}, "review": []any{map[string]any{"reason": "no_acl"}}}
+	body := map[string]any{"state": "ok", "at": t0.UnixMilli(), "acls": ok, "total": 2, "items": []any{app, idle},
+		"summary": map[string]any{"accounts": 2, "review": map[string]any{"no_acl": 1, "all_rights": 0}}}
+	bodies := map[string]any{"/clusters/x/security/users": body}
+	out := runFake(t, bodies, "accounts", `{"cluster":"x"}`)
+	got := out["accounts"].([]any)[0].(map[string]any)
+	if v, there := got["super_user"]; !there || v != nil || fmt.Sprint(got["reads"], got["reads_more"], got["writes"], got["review"]) != "[orders.*] 2 [] [gone_topic: old (and 1 more)]" {
+		t.Errorf("account: %v", got)
+	}
+	if out["all_accounts"] == nil || out["gone_topics_not_told"] == nil {
+		t.Errorf("summary: %v, %v", out["all_accounts"], out["gone_topics_not_told"])
+	}
+	kept := runFake(t, bodies, "accounts", `{"cluster":"x","review":"no_acl"}`)
+	if list := kept["accounts"].([]any); len(list) != 1 || kept["accounts_matched"] != 1.0 || list[0].(map[string]any)["name"] != "idle" || !strings.Contains(kept["link"].(string), "review=no_acl") {
+		t.Errorf("review filter: %v", kept)
+	}
+
+	refused := map[string]any{"state": "ok", "at": t0.UnixMilli(), "acls": map[string]any{"state": "denied", "at": t0.UnixMilli()}, "total": 1,
+		"items": []any{map[string]any{"name": "app", "mechanisms": []any{}}}}
+	bodies = map[string]any{"/clusters/x/security/users": refused}
+	out = runFake(t, bodies, "accounts", `{"cluster":"x"}`)
+	got = out["accounts"].([]any)[0].(map[string]any)
+	if got["reads"] != nil || got["writes"] != nil || got["review"] != nil || !strings.Contains(fmt.Sprint(out["acls_not_read"]), "may not read") {
+		t.Errorf("ACLs refused: %v", out)
+	}
+	if out = runFake(t, bodies, "accounts", `{"cluster":"x","review":"no_acl"}`); out["accounts"] != nil || out["accounts_matched"] != nil || out["acls_not_read"] == nil {
+		t.Errorf("review without the ACLs: %v", out)
+	}
+}
+
+// Each limit says what hides it, what applies in its absence and whether it depends on the account, as the screen Quotas does.
+func TestTheQuotasToolSaysWhatBecomesOfEachLimit(t *testing.T) {
+	entity := func(kind, name string) []any { return []any{map[string]any{"type": kind, "name": name}} }
+	items := []any{map[string]any{"entity": entity("client-id", "etl"), "values": map[string]any{"producer_byte_rate": 10}, "applies": map[string]any{}, "limits": map[string]any{
+		"producer_byte_rate": map[string]any{"value": 10, "masked": map[string]any{"level": "user", "entity": entity("user", "bob")}},
+		"consumer_byte_rate": map[string]any{"fallback": map[string]any{"value": 20, "level": "client_default", "entity": entity("client-id", "")}},
+		"request_percentage": map[string]any{"by_account": true}}}}
+	out := runFake(t, map[string]any{"/clusters/x/security/quotas": map[string]any{"state": "ok", "at": t0.UnixMilli(), "total": 1, "items": items,
+		"summary": map[string]any{"quotas": 1, "masked": 1}}}, "quotas", `{"cluster":"x"}`)
+	got := out["quotas"].([]any)[0].(map[string]any)
+	raw, _ := json.Marshal([]any{got["limits"], got["masked"], got["fallback"], got["by_account"]})
+	want := `[{"producer_byte_rate":10},{"producer_byte_rate":{"entity":"user bob","level":"user"}},{"consumer_byte_rate":{"entity":"client-id (default)","level":"client_default","value":20}},["request_percentage"]]`
+	if string(raw) != want || out["all_quotas"] == nil {
+		t.Errorf("quota: %s, %v", raw, out["all_quotas"])
+	}
+}
+
+// A thousand accounts with long names: 16 KiB at most, and the cut is said.
+func TestTheAccountsToolFits(t *testing.T) {
+	var items []any
+	for i := 0; i < 400; i++ {
+		var rows []any
+		for j := 0; j < 5; j++ {
+			rows = append(rows, map[string]any{"pattern": "literal", "name": long("topic", j, 240)})
+		}
+		items = append(items, map[string]any{"name": long("app", i, 200), "mechanisms": []any{}, "reads": rows, "writes": rows, "review": []any{}})
+	}
+	out := runFake(t, map[string]any{"/clusters/x/security/users": map[string]any{"state": "ok", "at": t0.UnixMilli(), "acls": map[string]any{"state": "ok"}, "total": 400, "items": items}},
+		"accounts", `{"cluster":"x","limit":100}`)
+	raw, _ := json.Marshal(out)
+	if len(raw) > MaxResult || out["cut"] == nil || len(out["accounts"].([]any)) == 0 {
+		t.Errorf("%d bytes, cut %v", len(raw), out["cut"])
+	}
+}
+
+// A principal of super.users keeps its mark: a deny that names it does not apply.
+func TestAccessToolSaysWhichPrincipalsAreSuperUsers(t *testing.T) {
+	bodies := map[string]any{"/clusters/x/security/access": map[string]any{"state": "ok", "at": t0.UnixMilli(), "settings": map[string]any{"super_users_known": true},
+		"total": 1, "resource": map[string]any{"resource_type": "topic", "name": "t", "acls": 1, "principals": []any{map[string]any{"principal": "User:root", "super": true,
+			"rights": []any{map[string]any{"operation": "Read", "effect": "deny", "acls": []any{}}}}}}}}
+	out := runFake(t, bodies, "access", `{"cluster":"x","resource":"topic:t"}`)
+	p := out["principals"].([]any)[0].(map[string]any)
+	if p["super"] != true || !strings.Contains(out["note"].(string), "super: named by super.users") {
+		t.Errorf("super user: %v, note %v", p, out["note"])
 	}
 }

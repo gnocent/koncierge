@@ -10,12 +10,18 @@ const SHOTS = process.env.CHECKS_SHOTS ? 'captures/v052-controles' : '';
 
 async function open(page: Page, cluster: string, query = '') {
   await page.goto(`/c/${cluster}/checks${query}`);
-  await expect(page.getByTestId('checks-tiles')).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByTestId('checks-summary')).toBeVisible();
+  await expect(page.getByTestId('checks-drawing')).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByTestId('checks-side')).toBeVisible();
 }
 
+// The row of a check is pressed by a click on its name, at the left of the drawing.
+const row = (page: Page, id: string) => page.getByTestId(`checks-row-${id}`);
+const head = (page: Page, id: string) => row(page, id).getByRole('button').first();
+const NAMES: Record<string, string> = { broker_config_differs: 'Réglages des brokers', listeners_differ: 'Listeners', auto_create: 'Création automatique', unclean_election: 'Élection non propre', min_isr_one: 'Une seule copie exigée', family_outlier: 'Écart dans une famille' };
+const sideTitle = (page: Page) => page.getByTestId('checks-side').getByRole('heading');
+
 async function report(page: Page, cluster: string) {
-  const r = await (await page.request.get(`/api/v1/clusters/${cluster}/checks`)).json();
+  const r = await (await page.request.get(`/api/v1/clusters/${cluster}/checks?population=1`)).json();
   console.log(`CHECKS ${cluster}: ${JSON.stringify({ at: r.at, live: r.live, skipped: r.skipped, n: (r.findings ?? []).length, findings: (r.findings ?? []).slice(0, 3) })}`);
   return r;
 }
@@ -33,153 +39,148 @@ test.describe('contrôles', () => {
     await login(page);
   });
 
-  test('suite: six tiles, the first one at fault is chosen, a click on another tile moves the address and the mark', async ({ page }) => {
+  test('suite: six rows, the gravest finding is read on the right, a click on a row moves the address and the mark', async ({ page }) => {
     await open(page, 'suite');
     const r = await report(page, 'suite');
-    for (const id of IDS) await expect(page.getByTestId(`checks-tile-${id}`)).toBeVisible();
-    await expect(page.locator('[data-testid^="checks-tile-"][data-testid$="-detail"]')).toHaveCount(6);
-    const first = IDS.find((id) => (r.findings ?? []).some((f: { check: string }) => f.check === id));
-    expect(first).toBeTruthy();
-    await expect(page.getByTestId('checks-detail')).toHaveAttribute('data-check', first!);
-    await expect(page.getByTestId(`checks-tile-${first}`)).toHaveAttribute('data-chosen', 'true');
-    await expect(page.getByTestId(`checks-tile-${first}-detail`)).not.toHaveText('');
-    await expect(page.getByTestId('checks-legend')).toContainText('à traiter');
-    await expect(page.getByTestId('checks-legend')).toContainText('non jugé');
-    await expect(page.getByTestId('checks-legend').locator('[data-level]')).toHaveCount(5);
-    // No action button in « Que faire ? »: the remediation is told for later.
-    const todo = page.getByTestId('checks-todo');
-    await expect(todo).toContainText('Que faire ?');
-    await expect(todo.getByRole('button')).toHaveCount(0);
-    await expect(page.getByTestId('checks-remedy')).toContainText('plus tard');
+    for (const id of IDS) await expect(row(page, id)).toContainText(NAMES[id]);
+    await expect(page.locator('[data-testid^="checks-row-"]')).toHaveCount(6);
+    // What is read without a choice is the finding the drawing puts first: its name is in the column.
+    const f = (r.findings ?? []).find((v: { check: string }) => v.check === 'min_isr_one') as { scope: string; objects: string[] };
+    expect(f).toBeTruthy();
+    await expect(page.getByTestId('checks-side')).toContainText(f.scope === 'topic' ? f.objects[0] : NAMES.min_isr_one);
+    // The legend names the levels that are drawn, and only those.
+    await expect(page.getByTestId('checks')).toContainText((f as { severity?: string }).severity === 'severe' ? 'à traiter' : 'à surveiller');
+    await expect(page.getByTestId('checks')).toContainText('contrôlé et passé');
+    // No action button in « Que faire ? »: it says what to do and nothing writes.
+    await expect(page.getByTestId('checks-advice')).not.toBeEmpty();
+    await expect(page.getByTestId('side-todo').getByRole('button')).toHaveCount(0);
     await shot(page, 'nominal');
-    const other = IDS.find((id) => id !== first)!;
-    await page.getByTestId(`checks-tile-${other}`).click();
-    await expect(page).toHaveURL(new RegExp(`control=${other}`));
-    await expect(page.getByTestId('checks-detail')).toHaveAttribute('data-check', other);
-    await expect(page.getByTestId(`checks-tile-${other}`)).toHaveAttribute('data-chosen', 'true');
-    await expect(page.getByTestId(`checks-tile-${first}`)).not.toHaveAttribute('data-chosen', 'true');
+    for (const id of ['auto_create', 'min_isr_one']) {
+      await head(page, id).click();
+      await expect(page).toHaveURL(new RegExp(`control=${id}`));
+      await expect(sideTitle(page)).toContainText(NAMES[id]);
+      await expect(head(page, id)).toHaveAttribute('aria-pressed', 'true');
+    }
+    await expect(head(page, 'auto_create')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('the links of the box leave the date of the address: the controls are of the present', async ({ page }) => {
+    await open(page, 'suite', `?control=min_isr_one&at=${Date.now() - 3_600_000}`);
+    await page.getByTestId('checks-side-list').locator('button').first().click();
+    // The box of the links stands at the foot of the column, out of the sheet.
+    const links = page.getByTestId('side-panel').getByTestId('around').locator('a');
+    await expect(links.first()).toBeVisible();
+    for (const href of await links.evaluateAll((els) => els.map((e) => e.getAttribute('href')!))) expect(href).not.toContain('at=');
   });
 
   test('the address alone opens a check', async ({ page }) => {
     await open(page, 'suite', '?control=auto_create');
-    await expect(page.getByTestId('checks-detail')).toHaveAttribute('data-check', 'auto_create');
-    await expect(page.getByTestId('checks-tile-auto_create')).toHaveAttribute('data-chosen', 'true');
+    await expect(sideTitle(page)).toContainText(NAMES.auto_create);
+    await expect(head(page, 'auto_create')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('dense: the family outliers list their findings and the cards of « Que faire ? » are capped', async ({ page }) => {
+  test('dense: each family apart is a box, its topics apart are listed on the right, no button writes', async ({ page }) => {
     await open(page, 'dense');
     const r = await report(page, 'dense');
-    const n = (r.findings ?? []).filter((f: { check: string }) => f.check === 'family_outlier').length;
-    expect(n).toBeGreaterThan(0);
-    await expect(page.getByTestId('checks-detail')).toHaveAttribute('data-check', /.+/);
-    await page.getByTestId('checks-tile-family_outlier').click();
-    await expect(page.getByTestId('checks-detail')).toHaveAttribute('data-check', 'family_outlier');
-    await expect(page.getByTestId('checks-findings').locator('li')).toHaveCount(n);
-    await expect(page.getByTestId('checks-card')).toHaveCount(Math.min(n, 6));
-    if (n > 6) await expect(page.getByTestId('checks-more')).toBeVisible();
-    await expect(page.getByTestId('checks-todo').getByRole('button')).toHaveCount(0);
-    // The axis: one card per family and setting (at most 4 drawn, the rest counted), each with its dots or its bands.
-    const groups = new Set<string>(((r.findings ?? []) as { check: string; family: string; key: string }[]).filter((f) => f.check === 'family_outlier').map((f) => `${f.family}|${f.key}`));
-    const cardsN = page.getByTestId('checks-family');
-    await expect(cardsN).toHaveCount(Math.min(groups.size, 4));
-    if (groups.size > 4) await expect(page.getByTestId('checks-family-more')).toBeVisible();
-    await expect(page.getByTestId('checks-family-axis')).toBeVisible();
-    // A retention is drawn on the axis (dots, one cluster of the majority); another setting as bands.
-    const retention = cardsN.filter({ has: page.locator('[data-testid="checks-family-majority"]') });
-    const bandsN = cardsN.filter({ has: page.locator('[data-testid="checks-family-band"]') });
-    expect((await retention.count()) + (await bandsN.count())).toBe(await cardsN.count());
-    if ((await retention.count()) > 0) expect(await page.getByTestId('checks-family-dot').count()).toBeGreaterThan(0);
-    if ((await bandsN.count()) > 0) await expect(bandsN.first().locator('[data-majority="true"]')).toHaveCount(1);
+    const fs = ((r.findings ?? []) as { check: string; family: string; key: string; objects: string[] }[]).filter((f) => f.check === 'family_outlier');
+    expect(fs.length).toBeGreaterThan(0);
+    const boxes = page.getByTestId('checks-family');
+    await expect(boxes.first()).toBeVisible();
+    // One box per family and setting; what does not fit is counted in one last box.
+    const groups = new Set(fs.map((f) => `${f.family}|${f.key}`));
+    const shown = await boxes.count();
+    if (shown < groups.size) await expect(page.getByTestId('checks-families-more').first()).toBeVisible();
+    else expect(shown).toBe(groups.size);
+    await boxes.first().click();
+    await expect(page).toHaveURL(/[?&]lu=family(%3A|:)/);
+    const family = decodeURIComponent(new URL(page.url()).searchParams.get('lu')!).replace('family:', '');
+    const apart = fs.filter((f) => f.family === family).flatMap((f) => f.objects);
+    await expect(sideTitle(page)).toContainText(family);
+    await expect(page.getByTestId('checks-side-list').locator('li')).toHaveCount(apart.length);
+    await expect(page.getByTestId('checks-side-list')).toContainText(apart[0]);
+    await expect(page.getByTestId('side-todo').getByRole('button')).toHaveCount(0);
     await shot(page, 'familles');
   });
 
-  test('large: the points past the cap are counted, not drawn', async ({ page }) => {
+  test('large: the families past the room are counted, and the row lists them all', async ({ page }) => {
     await open(page, 'large');
     const r = await report(page, 'large');
-    const fs = ((r.findings ?? []) as { check: string; key: string; total: number; objects: string[] }[]).filter((f) => f.check === 'family_outlier');
+    const fs = ((r.findings ?? []) as { check: string; family: string; key: string }[]).filter((f) => f.check === 'family_outlier');
     expect(fs.length).toBeGreaterThan(0);
-    await page.getByTestId('checks-tile-family_outlier').click();
-    await expect(page.getByTestId('checks-detail')).toHaveAttribute('data-check', 'family_outlier');
-    await expect(page.getByTestId('checks-family')).toHaveCount(Math.min(new Set(fs.map((f) => `${(f as { family?: string }).family}|${f.key}`)).size, 4));
-    // No cluster of dots draws more than 30 points; what is over is counted in a block, never drawn.
-    const clusters = page.getByTestId('checks-family-outlier');
-    for (let i = 0; i < (await clusters.count()); i++) {
-      const c = clusters.nth(i);
-      const dots = await c.getByTestId('checks-family-dot').count();
-      const total = Number(await c.getAttribute('data-total'));
-      expect(dots).toBeLessThanOrEqual(30);
-      const hidden = c.getByTestId('checks-family-hidden');
-      if (total > dots) await expect(hidden).toHaveAttribute('data-hidden', String(total - dots));
-      else await expect(hidden).toHaveCount(0);
-    }
+    const groups = new Set(fs.map((f) => `${f.family}|${f.key}`));
+    const boxes = page.getByTestId('checks-family');
+    await expect(boxes.first()).toBeVisible();
+    expect(await boxes.count()).toBeLessThanOrEqual(Math.min(groups.size, 12));
+    if ((await boxes.count()) < groups.size) await expect(page.getByTestId('checks-families-more').first()).toBeVisible();
+    await head(page, 'family_outlier').click();
+    await expect(page.getByTestId('checks-side-list').locator('li')).toHaveCount(r.population.families.length);
     await shot(page, 'familles-large');
   });
 
-  // Not run by the agent that wrote it (the machine was saturated): to be run with the e2e passes.
-  test('suite: min_isr_one draws a triad for __consumer_offsets with its 50 partitions', async ({ page }) => {
+  test('suite: min_isr_one names __consumer_offsets with its 50 partitions', async ({ page }) => {
     await open(page, 'suite', '?control=min_isr_one');
-    await expect(page.getByTestId('checks-detail')).toHaveAttribute('data-check', 'min_isr_one');
-    const triad = page.locator('[data-testid="checks-triad"][data-topic="__consumer_offsets"]');
-    await expect(triad).toBeVisible();
-    await expect(triad).toHaveAttribute('data-partitions', '50');
-    await expect(triad).toContainText('50 partitions');
+    await expect(sideTitle(page)).toContainText(NAMES.min_isr_one);
+    await expect(page.getByTestId('checks-copies')).toContainText('__consumer_offsets');
+    await expect(page.getByTestId('checks-copies')).toContainText('50 partitions');
+    await expect(page.getByTestId('checks-side-list')).toContainText('__consumer_offsets');
     await shot(page, 'triades');
   });
 
   test('wide: all is well, the six names and the sentence', async ({ page }) => {
     await open(page, 'wide');
-    await report(page, 'wide');
-    await expect(page.getByTestId('checks-clear')).toContainText('Les six contrôles ont été jugés');
-    await expect(page.getByTestId('checks-detail')).toHaveCount(0);
+    const r = await report(page, 'wide');
+    expect(r.findings ?? []).toHaveLength(0);
+    for (const id of IDS) await expect(row(page, id)).toContainText(NAMES[id]);
+    await expect(page.getByTestId('checks-band')).toContainText('Rien ne s’écarte');
+    await expect(page.getByTestId('checks-band')).toContainText(/6\s*contrôles passés/);
     await shot(page, 'tout-va-bien');
   });
 
-  test('drift: the settings that differ and the listener of one broker, each in the grid of the brokers', async ({ page }) => {
+  test('drift: the settings that differ and the listener of one broker, each in the row of the brokers', async ({ page }) => {
     await open(page, 'drift');
     const r = await report(page, 'drift');
-    const n = (check: string) => (r.findings ?? []).filter((f: { check: string }) => f.check === check).length;
-    expect(n('broker_config_differs')).toBeGreaterThan(0);
-    expect(n('listeners_differ')).toBe(1);
-    await expect(page.getByTestId('checks-tile-broker_config_differs')).toContainText(String(n('broker_config_differs')));
-    await page.getByTestId('checks-tile-broker_config_differs').click();
-    await expect(page.getByTestId('checks-detail')).toHaveAttribute('data-check', 'broker_config_differs');
-    await expect(page.getByTestId('checks-broker-grid')).toBeVisible();
-    await expect(page.getByTestId('checks-grid-row').filter({ has: page.locator('xpath=self::*[@data-key="log.retention.hours"]') })).toHaveCount(1);
-    await expect(page.getByTestId('checks-grid-broker')).toHaveCount(12);
-    await shot(page, 'brokers');
-    await page.getByTestId('checks-tile-listeners_differ').click();
-    await expect(page.getByTestId('checks-detail')).toHaveAttribute('data-check', 'listeners_differ');
-    await expect(page.getByTestId('checks-tile-listeners_differ')).toContainText('1');
-    await expect(page.getByTestId('checks-broker-grid')).toBeVisible();
-    await shot(page, 'listeners');
+    const found = (check: string) => ((r.findings ?? []) as { check: string; key: string; objects: string[] }[]).filter((f) => f.check === check);
+    expect(found('broker_config_differs').length).toBeGreaterThan(0);
+    expect(found('listeners_differ')).toHaveLength(1);
+    for (const id of ['broker_config_differs', 'listeners_differ']) {
+      const apart = new Set(found(id).flatMap((f) => f.objects));
+      const brokers = page.getByTestId(`checks-brokers-${id}`);
+      await expect(brokers.locator('[data-tile]')).toHaveCount(12);
+      await expect(brokers.locator('[data-tile="bad"], [data-tile="warn"], [data-tile="info"]')).toHaveCount(apart.size);
+      await head(page, id).click();
+      await expect(page).toHaveURL(new RegExp(`control=${id}`));
+      for (const f of found(id)) await expect(page.getByTestId('checks-side-list')).toContainText(f.key);
+      await shot(page, id);
+    }
   });
 
-  test('topics32: a check not judged says so in its tile and in the detail', async ({ page }) => {
+  test('topics32: a check not judged says so in its row and in the column', async ({ page }) => {
     await open(page, 'topics32');
     const r = await report(page, 'topics32');
     expect((r.skipped ?? []).length).toBeGreaterThan(0);
-    const tile = page.locator('[data-testid^="checks-tile-"][data-niveau="mute"]').first();
-    await expect(tile).toBeVisible();
-    await expect(tile).toContainText('non jugé');
-    const id = ((await tile.getAttribute('data-testid')) ?? '').replace('checks-tile-', '');
-    await tile.click();
-    await expect(page.getByTestId('checks-unjudged')).toBeVisible();
-    await expect(page.getByTestId('checks-unjudged')).toContainText('non jugé');
+    const id: string = r.skipped[0].check;
     expect(IDS).toContain(id);
+    await expect(row(page, id)).toContainText(/non (jugé|lu)/i);
+    await head(page, id).click();
+    await expect(page.getByTestId('checks-side')).toContainText(/non (jugé|lu)/i);
     await shot(page, 'non-juge');
   });
 
   // Nothing read and an old reading are produced by no cluster: the route of the checks is answered by a changed copy of the real answer.
-  test('nothing read: the six names hatched, and an old reading says its age', async ({ page }) => {
-    await page.route('**/api/v1/clusters/wide/checks', async (route) => {
+  test('nothing read: no check is judged, the six names stay, and an old reading says its hour', async ({ page }) => {
+    await page.route('**/api/v1/clusters/wide/checks?*', async (route) => {
       const res = await route.fetch();
       const body = await res.json();
-      await route.fulfill({ response: res, json: { ...body, findings: [], skipped: IDS.map((check) => ({ check, reason: 'config_unread', detail: '' })), live: false } });
+      const checks = body.checks.map((c: object) => ({ ...c, state: 'unjudged', judged: 0 }));
+      const population = { ...body.population, brokers: body.population.brokers.map((b: object) => ({ ...b, config: 'unread', apart: [] })) };
+      await route.fulfill({ response: res, json: { ...body, checks, population, findings: [], skipped: IDS.map((check) => ({ check, reason: 'config_unread', detail: '' })), live: false } });
     });
-    await page.route('**/api/v1/clusters/wide/config/gaps*', (route) => route.fulfill({ status: 404, json: {} }));
     await open(page, 'wide');
-    await expect(page.getByTestId('checks-nothing')).toContainText('aucun contrôle n’est jugé');
-    await expect(page.getByTestId('checks-old')).toContainText('Relevé ancien');
-    await expect(page.locator('[data-testid^="checks-tile-"][data-niveau="mute"]')).toHaveCount(6);
+    for (const id of IDS) await expect(row(page, id)).toContainText(NAMES[id]);
+    await expect(page.getByTestId('checks-band')).toContainText('Aucun contrôle jugé');
+    await expect(page.getByTestId('checks-band')).not.toContainText('Rien ne s’écarte');
+    await expect(page.getByTestId('state-pill')).toContainText('Relevé ancien');
+    await expect(page.getByTestId('checks-figure-read')).toContainText(/\d\d:\d\d/);
+    await expect(page.locator('[data-tile="good"]')).toHaveCount(0);
   });
 });

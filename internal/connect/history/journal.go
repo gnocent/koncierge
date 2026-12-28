@@ -393,9 +393,10 @@ func restarted(p *Prior, cn *connect.Connector, t *auditRead, since int64) *Prio
 	}
 	cp := *p
 	cp.After.Tasks = slices.Clone(p.After.Tasks)
-	cp.FailedAt = maps.Clone(p.FailedAt)
+	cp.FailedAt, cp.FailedGap = maps.Clone(p.FailedAt), maps.Clone(p.FailedGap)
 	for _, u := range again {
 		delete(cp.FailedAt, u)
+		delete(cp.FailedGap, u)
 		if u == SelfUnit {
 			cp.After.State = connect.Running
 			continue

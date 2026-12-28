@@ -155,7 +155,8 @@
           </div>
         </div>
       </div>
-      {#each late as l (`${l.source}:${l.ref ?? l.ts}`)}
+      <!-- No key: two changes of one source may have the same date. -->
+      {#each late as l}
         {#if l.ts_lo && l.ts_lo < l.ts}<p class="muted small" data-testid="jb-interval">{t('before.interval', { from: timeOfDay(l.ts_lo), to: timeOfDay(l.ts), late: duration(Math.max(0, l.ts - b.at)), at: timeOfDay(b.at) })}</p>{/if}
       {/each}
       {#if aclN}<p class="muted small" data-testid="jb-acl">{t('before.acl', { what: worded('this'), n: aclN })}</p>{/if}
@@ -172,6 +173,8 @@
 
 <style>
   .jb {
+    /* In a narrow column (the detail of a sheet) the name of a lane takes its own line: its track keeps the whole width. */
+    container-type: inline-size;
     display: grid;
     gap: var(--s2);
     padding: var(--s3) var(--s3);
@@ -273,5 +276,12 @@
   }
   .small {
     font-size: var(--t1);
+  }
+  @container (max-width: 34rem) {
+    .axis,
+    .lane {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--s1);
+    }
   }
 </style>

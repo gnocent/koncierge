@@ -1,51 +1,28 @@
 package clusters
 
 import (
-	"strings"
 	"sync/atomic"
 
 	"koncierge/internal/config"
+	"koncierge/internal/diag"
 	"koncierge/internal/source"
 )
 
-// The nature of a topic, from its name and its drapeau alone, by the patterns Kafka documents:
-//   - kafka: the internal topics of Kafka (__consumer_offsets, __transaction_state, __share_group_state), the flag IsInternal;
-//   - streams: the suffixes -changelog and -repartition of Kafka Streams;
-//   - connect: connect-configs, connect-offsets and connect-status (the names of the example configuration of Kafka
-//     Connect), and the internal topics of MirrorMaker 2 (a name that starts with mm2 and ends with .internal, or ends with
-//     .checkpoints.internal). No other name is guessed: a suffix .internal alone is not a pattern (metrics.internal is
-//     an application topic), and an installation that names its Connect topics otherwise stays "user";
-//   - other: a name that starts with _ (_schemas, _confluent-…);
-//   - user: every other topic.
+// The natures of a topic are those of diag.NatureOf; NatureAll is a filter value, never the nature of a topic.
 const (
-	NatureUser    = "user"
-	NatureKafka   = "kafka"
-	NatureStreams = "streams"
-	NatureConnect = "connect"
-	NatureOther   = "other"
-	NatureAll     = "all" // a filter value, never the nature of a topic
+	NatureUser    = diag.NatureUser
+	NatureKafka   = diag.NatureKafka
+	NatureStreams = diag.NatureStreams
+	NatureConnect = diag.NatureConnect
+	NatureOther   = diag.NatureOther
+	NatureAll     = "all"
 )
 
 // topicNatures are the values of the parameter nature of the list of topics.
 var topicNatures = []string{NatureUser, NatureKafka, NatureStreams, NatureConnect, NatureOther, NatureAll}
 
 // topicNatureOf gives the nature of a topic.
-func topicNatureOf(tp *source.Topic) string {
-	n := tp.Name
-	switch {
-	case tp.Internal:
-		return NatureKafka
-	case strings.HasSuffix(n, "-changelog") || strings.HasSuffix(n, "-repartition"):
-		return NatureStreams
-	case n == "connect-configs" || n == "connect-offsets" || n == "connect-status",
-		strings.HasPrefix(n, "mm2") && strings.HasSuffix(n, ".internal"),
-		strings.HasSuffix(n, ".checkpoints.internal"):
-		return NatureConnect
-	case strings.HasPrefix(n, "_"):
-		return NatureOther
-	}
-	return NatureUser
-}
+func topicNatureOf(tp *source.Topic) string { return diag.NatureOf(tp) }
 
 // declaredRuns counts the sets of declared topics computed: a test asserts one per request, never one per topic.
 var declaredRuns atomic.Int64

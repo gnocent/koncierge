@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
-import { prefs, view } from './frame-helpers';
+import { prefs } from './frame-helpers';
 
 // The commits and the rebalances read in __consumer_offsets (v9, point 5), as a person sees them. The
 // cluster `offsets` plays the stream (the scenario of `demo`, replayed in about 30 s: a machine is lost and
@@ -73,17 +73,21 @@ test('a rebalance of the stream is in the journal at its exact time, once, and t
   expect(await events(page, 'demo', 'subject=analytics&types=group_rebalanced')).toHaveLength(0);
 
   // On the page of the group.
-  await page.goto('/c/offsets/g/analytics?view=activity');
-  const line = page.locator('[data-testid="group-change"][data-type="group_rebalanced"]');
+  await page.goto('/c/offsets/g/analytics?view=activity&rbview=table');
+  const line = page.locator('[data-testid="group-rebalance"][data-type="group_rebalanced"]');
   await expect(line).toHaveCount(1);
-  await expect(line).toContainText('Consumer group rééquilibré');
-  // The line says the short cause and leads to its detail (v28 lot 5); the generation is in the tab of the rebalances.
-  await expect(line).toContainText('un membre est arrivé');
-  await expect(line.getByTestId('group-change-detail')).toBeVisible();
-  await expect(line.locator('span.muted').last()).toHaveAttribute('title', /^\+ analytics-/);
-  // The explanation is a bubble since v34 C4a.5: it is read in the attribute of its « i ».
-  await expect(page.getByTestId('group-changes').locator('[role="note"]')).toHaveAttribute('aria-label', /à leur heure exacte/);
+  // To the second.
+  await expect(line).toContainText(/\d{2}:\d{2}:\d{2}/);
+  // Choosing the line tells the rebalance: its cause and the generation.
+  await line.click();
+  const body = page.getByTestId('group-rebalance-body');
+  await expect(body).toContainText('un membre est arrivé');
+  await expect(body).toContainText('1 → 2');
+  await expect(body.getByTestId('group-rebalance-member').first()).toContainText('analytics-');
 });
+
+/** The commits are told on the right once their band is chosen. */
+const openCommits = (page: Page) => page.getByTestId('group-history').getByRole('button', { name: /Voir les commits par partition|See the commits of each partition/ }).click();
 
 test('the commits of a group come from the stream: when it committed last on each partition, and how many a minute', async ({ page }) => {
   test.setTimeout(90_000);
@@ -105,23 +109,19 @@ test('the commits of a group come from the stream: when it committed last on eac
   expect(b.last_commit!).toBeGreaterThan(a.last_commit!);
   // On the page, in the history of the group.
   await page.goto('/c/offsets/g/billing?view=activity');
+  await openCommits(page);
   const panel = page.getByTestId('group-commits');
   await expect(panel).toHaveAttribute('data-source', 'stream');
   await expect(page.getByTestId('group-commits-source')).toContainText('flux de __consumer_offsets');
   await expect(page.getByTestId('group-commits-last')).toContainText(/\d{2}:\d{2}:\d{2}/);
-  await expect(page.getByTestId('group-commits-rate')).toContainText(/\d+ commits par minute/);
-  // The commits are a curve like the others, under the title that says its unit, with its axis and a value under the pointer.
-  const curve = page.getByTestId('curve-group_commits');
-  await expect(curve).toBeVisible();
-  await expect(curve.locator('figcaption')).toContainText('Commits par 30 s');
-  await expect.poll(async () => Number(await curve.getAttribute('data-points')), { timeout: 40_000, intervals: [1000] }).toBeGreaterThan(1);
-  await expect(curve.locator('rect.bar').nth(1)).toBeVisible(); // bars, a curve of several points (see the test of the bars below)
-  await curve.locator('svg[role="img"]').hover();
-  await expect(curve.getByTestId('curve-value')).toHaveText(/^\d+$/);
-  await expect(page.getByTestId('group-commits-minutes')).toHaveCount(0);
-  // The rows of the oldest commits are the Table view of the block (the bars come first).
-  await expect(page.getByTestId('group-commit-row')).toHaveCount(0);
-  await view(page, 'group-commits-view-table');
+  await expect(page.getByTestId('group-history-top').getByTestId('group-commits-rate')).toContainText(/\d+ commits\s*(par min|\/min)/);
+  // The commits are a band of the drawing, that says its unit, and a value under the pointer.
+  await expect(page.getByTestId('group-history')).toContainText('par minute');
+  const slices = page.getByTestId('history-commit-slice');
+  await expect.poll(() => slices.count(), { timeout: 40_000, intervals: [1000] }).toBeGreaterThan(1);
+  await slices.nth(1).hover();
+  await expect(page.locator('.tip-bubble')).toContainText(/\d+ par min/);
+  // The commit of each partition, the oldest first.
   await expect(page.getByTestId('group-commit-row')).toHaveCount(6);
   // The oracle is the scenario: billing commits to the 6 partitions of orders every 5 s, so 36 commits in a slice of 30 s.
   const now = await clock(page);
@@ -141,7 +141,7 @@ test('the commits of a group come from the stream: when it committed last on eac
   expect(summary.collection.offset_stream.groups).toBeGreaterThan(0);
 });
 
-test('the commits are a bar chart: a bar per slice on the band of the time, lower than the lines, a hole where a slice was not read', async ({ page }) => {
+test('the commits are a band of the drawing: a value per slice on the axis of the time, a hole where a slice was not read', async ({ page }) => {
   test.setTimeout(60_000);
   // The series as the API gives it, with the slice that ends at the fourth boundary not read: no point, which is not a zero.
   const base = Math.floor((await clock(page)) / 30_000) * 30;
@@ -155,67 +155,37 @@ test('the commits are a bar chart: a bar per slice on the band of the time, lowe
   ];
   await page.route(/\/curve\?.*kind=group_commits/, (route) => route.fulfill({ json: { speed: false, points: read } }));
   await page.goto('/c/offsets/g/billing?view=activity&win=1h');
-  await expect(page.getByTestId('group-commits')).toHaveAttribute('data-source', 'stream');
-  const curve = page.getByTestId('curve-group_commits');
-  const bars = curve.locator('rect.bar');
-  await expect(bars).toHaveCount(read.length);
-  // Bars, not a line under an area.
-  await expect(curve.locator('path.line')).toHaveCount(0);
-  await expect(curve.locator('polygon.area')).toHaveCount(0);
-
-  // (0.57: the lines of the group, `curve-group_total`, are no longer drawn: the « about 60 % of the height of the lines » check has no reference left.)
-  const plot = (c: typeof curve) => c.locator('svg[role="img"]').boundingBox();
-  await curve.scrollIntoViewIfNeeded();
-  const low = await plot(curve);
-  expect(low).toBeTruthy();
-
-  // The same band as the lines: the last five minutes are at the right end of the plot, and every bar is inside it.
-  // (A bar at zero has no height: its box is read from the page, not from the layout of the test.)
-  const boxes = await bars.evaluateAll((all) =>
+  const slices = page.getByTestId('history-commit-slice');
+  await expect(slices).toHaveCount(read.length);
+  // Per minute: twice the count of 30 s.
+  expect(await slices.evaluateAll((all) => all.map((e) => Number(e.getAttribute('data-v'))))).toEqual(read.map((p) => p.v * 2));
+  await expect(page.getByTestId('group-history')).toContainText('80 au plus');
+  const boxes = await slices.evaluateAll((all) =>
     all.map((b) => {
       const r = b.getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
+      return { x: r.x, width: r.width };
     }),
   );
+  const plot = (await page.getByTestId('group-ribbon').boundingBox())!;
   for (const b of boxes) {
-    expect(b.x).toBeGreaterThanOrEqual(low!.x - 0.5);
-    expect(b.x + b.width).toBeLessThanOrEqual(low!.x + low!.width + 0.5);
-    expect(b.width).toBeGreaterThan(1);
-    expect(Math.abs(b.width - boxes[0].width)).toBeLessThan(1); // a slice is a slice
+    expect(b.x).toBeGreaterThanOrEqual(plot.x - 0.5);
+    expect(b.x + b.width).toBeLessThanOrEqual(plot.x + plot.width + 0.5);
+    expect(b.width).toBeGreaterThan(0);
   }
-  expect(boxes[0].x).toBeGreaterThan(low!.x + 0.88 * low!.width);
-  // A slice after the other leaves a thin gap; the slice that was not read leaves a hole of a bar at least.
+  // A slice after the other touches it; the slice that was not read leaves a hole of a slice at least.
   const gap = (i: number) => boxes[i + 1].x - (boxes[i].x + boxes[i].width);
-  for (const i of [0, 1, 3, 4]) expect(gap(i), `bars ${i} and ${i + 1}`).toBeLessThan(boxes[0].width * 0.5);
-  expect(gap(2)).toBeGreaterThan(boxes[0].width);
-  // The bar of a slice with no commit is a hairline on the floor (it was read: it is not a hole), and the highest is the fifth.
-  const heights = boxes.map((b) => b.height);
-  expect(heights[2]).toBeGreaterThan(0);
-  expect(heights[2]).toBeLessThan(3);
-  expect(heights[4]).toBe(Math.max(...heights));
-
-  // The pointer reads the value and the date of the bar under it, and the bar shows it.
-  const value = curve.getByTestId('curve-value');
-  await expect(value).toHaveText('24'); // the last slice, until the pointer reads another
-  await expect(curve.getByTestId('curve-when')).toHaveCount(0);
-  const middle = (b: { x: number; width: number }) => b.x + b.width / 2;
-  await page.mouse.move(middle(boxes[4]), low!.y + low!.height / 2);
-  await expect(value).toHaveText('40');
-  await expect(curve.getByTestId('curve-when')).toContainText(/\d{2}:\d{2}/);
-  await expect(curve.locator('rect.bar.on')).toHaveCount(1);
-  expect(await bars.nth(4).evaluate((b) => b.classList.contains('on'))).toBe(true);
-  await page.mouse.move(middle(boxes[2]), low!.y + low!.height / 2);
-  await expect(value).toHaveText('0');
-  // Off the plot the curve goes back to its last slice, and no date is written.
-  await page.mouse.move(low!.x + low!.width / 2, low!.y - 40);
-  await expect(value).toHaveText('24');
-  await expect(curve.getByTestId('curve-when')).toHaveCount(0);
-
-  // The axis and its graduation are those of the lines: the top of the scale, the highest bar reaching it.
-  await expect(curve.getByTestId('curve-max')).toHaveText('40');
-  // The trajectory of the group (0.57) draws its own bands, not the bars of the commits.
+  for (const i of [0, 1, 3, 4]) expect(gap(i), `slices ${i} and ${i + 1}`).toBeLessThan(boxes[0].width * 0.5);
+  expect(gap(2)).toBeGreaterThan(boxes[0].width * 0.5);
+  // The pointer reads the value and the date of the slice under it.
+  const bubble = page.locator('.tip-bubble');
+  await slices.nth(4).hover();
+  await expect(bubble).toContainText(/\d{2}:\d{2}.* 80 par min/);
+  await slices.nth(2).hover();
+  await expect(bubble).toContainText(/ 0 par min/);
+  // The Lag tab (where the former address of the trajectory arrives) does not draw the bars of the commits.
   await page.goto('/c/offsets/g/billing?view=topics&sub=trajectory&win=1h');
-  await expect(page.getByTestId('group-trajectory')).toBeVisible();
+  await expect(page.getByTestId('group-lag-card')).toBeVisible();
+  await expect(page.getByTestId('history-commit-slice')).toHaveCount(0);
   await expect(page.getByTestId('curve-group_commits')).toHaveCount(0);
 });
 
@@ -223,13 +193,14 @@ test('without the stream the page says that the commits are those of the capture
   const c = await commitsOf(page, 'banc', 'billing');
   expect(c).toMatchObject({ source: 'captures', stream: 'off' });
   await page.goto('/c/banc/g/billing?view=activity');
+  await openCommits(page);
   await expect(page.getByTestId('group-commits')).toHaveAttribute('data-source', 'captures');
   await expect(page.getByTestId('group-commits-source')).toContainText('captures');
   await expect(page.getByTestId('group-commits-why')).toContainText('ne lit pas __consumer_offsets');
   await expect(page.getByTestId('group-commit-row')).toHaveCount(0);
-  // No series, so no curve: the page says it in a sentence rather than draw an empty one.
-  await expect(page.getByTestId('group-commits-nocurve')).toContainText('Pas de courbe des commits');
-  await expect(page.getByTestId('curve-group_commits')).toHaveCount(0);
+  // No series, so no histogram: the band says why in a sentence rather than draw an empty one.
+  await expect(page.getByTestId('group-commits-nocurve')).toContainText('ne lit pas __consumer_offsets');
+  await expect(page.getByTestId('history-commit-slice')).toHaveCount(0);
   const summary = await (await page.request.get('/api/v1/clusters/banc/summary')).json();
   expect(summary.collection.offset_stream).toBeUndefined();
 });
@@ -239,30 +210,28 @@ test('at a past date the commits keep their curve, which follows the time band, 
   await expect.poll(async () => (await commitsOf(page, 'offsets', 'billing')).commits_total, { timeout: 60_000, intervals: [1000] }).toBeGreaterThan(0);
   const at = (await clock(page)) - 120_000;
   await page.goto(`/c/offsets/g/billing?view=activity&at=${at}&win=1h`);
-  const panel = page.getByTestId('group-commits');
-  await expect(panel).toBeVisible();
-  const curve = panel.getByTestId('curve-group_commits');
-  await expect.poll(async () => Number(await curve.getAttribute('data-points')), { timeout: 30_000, intervals: [1000] }).toBeGreaterThan(1);
+  const slices = page.getByTestId('history-commit-slice');
+  await expect.poll(() => slices.count(), { timeout: 30_000, intervals: [1000] }).toBeGreaterThan(1);
   // What is live is not shown at a date, and the page says so.
+  await openCommits(page);
   await expect(page.getByTestId('group-commits-past')).toContainText('direct');
   await expect(page.getByTestId('group-commits-last')).toHaveCount(0);
-  await expect(page.getByTestId('group-commits-rate')).toHaveCount(0);
+  await expect(page.getByTestId('group-history-detail').getByTestId('group-commits-rate')).toHaveCount(0);
   await expect(page.getByTestId('group-commit-row')).toHaveCount(0);
-  // The curve follows the band: 6 hours is still at 30 s (72 h of them are kept), and the unit does not change.
+  // The band follows the time band: 6 hours is still read at 30 s (72 h of them are kept), and the unit does not change.
   await page.goto(`/c/offsets/g/billing?view=activity&at=${at}&win=6h`);
-  const wide = page.getByTestId('group-commits').getByTestId('curve-group_commits');
-  await expect.poll(async () => Number(await wide.getAttribute('data-points')), { timeout: 30_000, intervals: [1000] }).toBeGreaterThan(0);
-  await wide.locator('svg[role="img"]').hover();
-  await expect(wide.getByTestId('curve-value')).toHaveText(/^(2[4-9]|3\d|4[0-8])(,\d)?$/);
+  await expect.poll(() => slices.count(), { timeout: 30_000, intervals: [1000] }).toBeGreaterThan(0);
+  await expect(page.getByTestId('group-history')).toContainText('par minute');
+  for (const v of await slices.evaluateAll((all) => all.map((e) => Number(e.getAttribute('data-v'))))) expect(v).toBeLessThanOrEqual(96);
 });
 
 test('at a past date a cluster that does not read the stream shows an empty curve, not a made-up one', async ({ page }) => {
   // `banc` is not replayed: it has been read since the start of the server, so a date a few seconds ago has a capture.
   await expect.poll(async () => (await page.request.get(`/api/v1/clusters/banc/groups/billing?at=${(await clock(page)) - 10_000}`)).status(), { timeout: 60_000, intervals: [1000] }).toBe(200);
   await page.goto(`/c/banc/g/billing?view=activity&at=${(await clock(page)) - 10_000}`);
-  const panel = page.getByTestId('group-commits');
-  await expect(panel).toBeVisible();
-  await expect(panel.getByTestId('curve-group_commits')).toContainText('Pas encore de mesure');
+  await expect(page.getByTestId('group-commits-nocurve')).toContainText('date passée');
+  await expect(page.getByTestId('history-commit-slice')).toHaveCount(0);
+  await openCommits(page);
   await expect(page.getByTestId('group-commits-past')).toBeVisible();
 });
 
@@ -272,15 +241,17 @@ test('a stream that is denied says what is missing, and the page goes on with th
     route.fulfill({ json: { source: 'captures', stream: 'denied', error: '__consumer_offsets/3: TOPIC_AUTHORIZATION_FAILED', commits_total: 0, partitions_total: 0 } }),
   );
   await page.goto('/c/banc/g/billing?view=activity');
+  await openCommits(page);
   await expect(page.getByTestId('group-commits')).toHaveAttribute('data-stream', 'denied');
   await expect(page.getByTestId('group-commits-why')).toContainText('Read');
   await expect(page.getByTestId('group-commits-why')).toContainText('koncierge check');
   await expect(page.getByTestId('group-commits-source')).toContainText('captures');
   await expect(page.getByTestId('group-commits-nocurve')).toBeVisible();
-  await expect(page.getByTestId('curve-group_commits')).toHaveCount(0);
-  // The rest of the page stands (v34 L2.11, M5: the curves of the group are under Retard).
-  await page.goto('/c/banc/g/billing?view=topics&sub=trajectory');
-  await expect(page.getByTestId('group-trajectory')).toBeVisible();
+  await expect(page.getByTestId('history-commit-slice')).toHaveCount(0);
+  // The rest of the page stands: the Lag tab of the group, its figures and its card.
+  await page.goto('/c/banc/g/billing?view=topics');
+  await expect(page.getByTestId('group-lag-top')).toBeVisible();
+  await expect(page.getByTestId('group-lag-card')).toBeVisible();
 });
 
 test('a stream that has no room for every group says that this one may be among the others', async ({ page }) => {
@@ -289,6 +260,7 @@ test('a stream that has no room for every group says that this one may be among 
     route.fulfill({ json: { source: 'captures', stream: 'live', dropped: true, since: Date.now() - 600_000, commits_total: 0, partitions_total: 0 } }),
   );
   await page.goto('/c/banc/g/billing?view=activity');
+  await openCommits(page);
   await expect(page.getByTestId('group-commits')).toHaveAttribute('data-source', 'captures');
   await expect(page.getByTestId('group-commits-why')).toContainText('plus de place');
   await expect(page.getByTestId('group-commits-why')).not.toContainText('group.commits.why');
@@ -297,11 +269,12 @@ test('a stream that has no room for every group says that this one may be among 
 
 test('the page of a group in English says the same', async ({ page }) => {
   await page.goto('/c/offsets/g/billing?view=activity');
+  await openCommits(page);
   await expect(page.getByTestId('group-commits')).toHaveAttribute('data-source', 'stream');
   await prefs(page).lang('en');
   await expect(page.getByTestId('group-commits-source')).toContainText('the stream of __consumer_offsets, exact times');
-  await expect(page.getByTestId('group-commits-rate')).toContainText(/commits per minute|not yet/);
-  await expect(page.getByTestId('curve-group_commits').locator('figcaption')).toContainText('Commits per 30 s');
+  await expect(page.getByTestId('group-history-top').getByTestId('group-commits-rate')).toContainText(/commits?\s*(per min|\/min)/);
+  await expect(page.getByTestId('group-history')).toContainText('per minute');
   // Back to French, which the account keeps.
   const saved = page.waitForResponse((r) => r.url().endsWith('/me/prefs') && r.request().method() === 'PUT');
   await prefs(page).lang('fr');

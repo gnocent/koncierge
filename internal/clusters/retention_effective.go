@@ -97,6 +97,8 @@ type EffectiveRetention struct {
 	LongestMs  *int64 `json:"longest_ms,omitempty"`
 	// FillMax is the highest fill of its partitions.
 	FillMax *float64 `json:"fill_max,omitempty"`
+	// Early counts the partitions that the size erases before the time set.
+	Early int `json:"early,omitempty"`
 	// RemoteStorage says the fill is not calculated (tiered storage).
 	RemoteStorage bool                 `json:"remote_storage,omitempty"`
 	Proposal      *RetentionProposal   `json:"proposal,omitempty"`
@@ -199,7 +201,7 @@ func (in retentionInput) judge(part *RetentionPartition, id int32, size, limit i
 	tp := in.Topic
 	// The write rate in bytes: messages per second times the mean size of a message of the log as it is.
 	var rate float64
-	if w, ok := in.WriteRate[id]; ok {
+	if w, ok := in.WriteRate[id]; ok && !tp.RemoteStorage { // tiered: the start counts the remote segments the local size lacks
 		if held := in.End[id] - in.Start[id]; held > 0 && size > 0 {
 			rate = w * float64(size) / float64(held)
 		}
@@ -243,6 +245,11 @@ func (in retentionInput) judge(part *RetentionPartition, id int32, size, limit i
 	}
 }
 
+// early says that the size erases from a partition before the time set (setMs, -1 for none).
+func early(p RetentionPartition, setMs int64) bool {
+	return p.Verdict == RetSize && p.KeptMs != nil && *p.KeptMs < setMs
+}
+
 // summarise fills the verdict of the topic, the durations and the proposal.
 func (out *EffectiveRetention) summarise(busiest float64, replicas int, limit int64) {
 	var kept []int64
@@ -252,6 +259,9 @@ func (out *EffectiveRetention) summarise(busiest float64, replicas int, limit in
 			continue
 		}
 		out.Counts[p.Verdict]++
+		if early(p, out.SetMs) {
+			out.Early++
+		}
 		if p.KeptMs != nil {
 			kept = append(kept, *p.KeptMs)
 		}
@@ -332,16 +342,22 @@ func (c *Cluster) effectiveRetentionOf(ctx context.Context, topo *source.Topolog
 	return c.effectiveRetentionWith(d, topo, tp, snap)
 }
 
+// unresolvedRetentionMs stands for the retention of a topic whose source does not resolve it (the simulator): the key set on the
+// topic, else Kafka's default.
+func unresolvedRetentionMs(tp *source.Topic) int64 {
+	if n, err := strconv.ParseInt(tp.Config["retention.ms"], 10, 64); err == nil {
+		return n
+	}
+	return 7 * 24 * 3600 * 1000
+}
+
 // effectiveRetentionWith is effectiveRetentionOf over the data already read.
 func (c *Cluster) effectiveRetentionWith(d *retentionData, topo *source.Topology, tp *source.Topic, snap *collector.Snapshot) *EffectiveRetention {
 	off := snap.Offsets
 	purge, write := d.purge, d.write
-	if tp.RetentionMs == 0 && !tp.RetentionRead { // a source that does not resolve it (the simulator): the key set on the topic, else Kafka's default
+	if tp.RetentionMs == 0 && !tp.RetentionRead {
 		cp := *tp
-		cp.RetentionMs = 7 * 24 * 3600 * 1000
-		if n, err := strconv.ParseInt(tp.Config["retention.ms"], 10, 64); err == nil {
-			cp.RetentionMs = n
-		}
+		cp.RetentionMs = unresolvedRetentionMs(tp)
 		tp = &cp
 	}
 	in := retentionInput{Topic: tp, Now: off.At, Sizes: map[int32]int64{}, Start: map[int32]int64{}, End: map[int32]int64{},

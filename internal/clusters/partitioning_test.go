@@ -164,3 +164,16 @@ func TestPartitioningFollowsTheThresholdsInForce(t *testing.T) {
 func partConfig(underRate float64) config.Partitioning {
 	return config.Partitioning{UnderRate: &underRate}
 }
+
+// The share of a disk of the heaviest partition is said even under the threshold, and left out when no disk is known.
+func TestPartitioningSaysTheShareOfADisk(t *testing.T) {
+	tp, loads := partTopic("a.b", 4, func(int) float64 { return 100 }, 5<<20)
+	in := partBase(tp, loads)
+	if got := partitioningOf(in); got.LargestDiskShare == nil || *got.LargestDiskShare <= 0 {
+		t.Errorf("share: %+v", got.LargestDiskShare)
+	}
+	in.DiskOf = nil
+	if got := partitioningOf(in); got.LargestDiskShare != nil {
+		t.Errorf("no disk known: %v", *got.LargestDiskShare)
+	}
+}

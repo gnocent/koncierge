@@ -37,6 +37,15 @@ export function shortDate(ms: number): string {
   return new Date(ms).toLocaleDateString(locale(), { month: '2-digit', day: '2-digit', ...tz() });
 }
 
+/** What follows « depuis »: the hour on the day of `now`, the date then the hour before it. `now` is the date of the view, not the clock. */
+export function sinceClock(ms: number, now: number): string {
+  return fullDate(ms) === fullDate(now) ? shortTime(ms) : `${shortDate(ms)} ${shortTime(ms)}`;
+}
+
+/** `sinceClock` inside a sentence, where the day and the hour need their words: « le 23/12 à 23:25 ». */
+export const sinceSaid = (ms: number, now: number, dated: (day: string, time: string) => string): string =>
+  fullDate(ms) === fullDate(now) ? shortTime(ms) : dated(shortDate(ms), shortTime(ms));
+
 /** A date with its year, without the time of day: 21/11/2026. */
 export function fullDate(ms: number): string {
   return new Date(ms).toLocaleDateString(locale(), { year: 'numeric', month: '2-digit', day: '2-digit', ...tz() });
@@ -48,17 +57,35 @@ export function utc(ms: number | undefined | null): string {
   return new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
 }
 
+const BYTE_UNITS = { 'fr-FR': ['o', 'Kio', 'Mio', 'Gio', 'Tio', 'Pio'], 'en-GB': ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'] };
+
+/** The `i`th binary unit (0: the octet) in the language of the screen. */
+export const byteUnit = (i: number): string => BYTE_UNITS[locale() as keyof typeof BYTE_UNITS][i];
+
+// `toLocaleString` with options builds a formatter at each call, a tenth of a millisecond that a map of 2 000 topics pays thousands of times.
+const formats = new Map<string, Intl.NumberFormat>();
+
+/** `n` in the language of the screen, with at most `max` and at least `min` decimals: what `toLocaleString` writes, the formatter kept. */
+export function written(n: number, max?: number, min?: number): string {
+  const lang = locale();
+  const key = `${lang} ${max} ${min}`;
+  let f = formats.get(key);
+  if (!f) formats.set(key, (f = new Intl.NumberFormat(lang, { maximumFractionDigits: max, minimumFractionDigits: min })));
+  return f.format(n);
+}
+
 export function bytes(n: number | undefined | null): string {
   if (n === undefined || n === null || n < 0) return '—';
+  // A rate can be less than an octet a second: « 0 o/s » would say that nothing goes through.
+  if (n > 0 && n < 0.5) return `< 1 ${byteUnit(0)}`;
   // Divided by 1024: binary units, as the throttles say MiB/s.
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
   let i = 0;
   let v = n;
-  while (v >= 1024 && i < units.length - 1) {
+  while (v >= 1024 && i < 5) {
     v /= 1024;
     i++;
   }
-  return `${v.toLocaleString(locale(), { maximumFractionDigits: v < 10 && i > 0 ? 1 : 0 })} ${units[i]}`;
+  return `${written(v, v < 10 && i > 0 ? 1 : 0)} ${byteUnit(i)}`;
 }
 
 /**
@@ -67,20 +94,19 @@ export function bytes(n: number | undefined | null): string {
  * added to the unit (« /s »). The unit is not chosen figure by figure as `bytes` does: 7,5 GiB, 4,4 MiB and 900 KiB side by side cannot be read.
  */
 export function bytesFit(values: (number | undefined | null)[], suffix = ''): (n: number | undefined | null) => string {
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
   let top = 0;
   for (const v of values) if (v !== undefined && v !== null && v > top) top = v;
   let i = 0;
   let scaled = top;
-  while (scaled >= 1024 && i < units.length - 1) {
+  while (scaled >= 1024 && i < 5) {
     scaled /= 1024;
     i++;
   }
   const digits = i === 0 ? 0 : scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
-  const unit = `${units[i]}${suffix}`;
-  const fixed = (x: number) => x.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const fixed = (x: number) => written(x, digits, digits);
   return (n) => {
     if (n === undefined || n === null || n < 0) return '—';
+    const unit = `${byteUnit(i)}${suffix}`;
     if (n === 0) return `0 ${unit}`;
     const x = n / 1024 ** i;
     return Number(x.toFixed(digits)) === 0 ? `< ${fixed(10 ** -digits)} ${unit}` : `${fixed(x)} ${unit}`;
@@ -89,30 +115,42 @@ export function bytesFit(values: (number | undefined | null)[], suffix = ''): (n
 
 export function num(n: number | undefined | null): string {
   if (n === undefined || n === null || n < 0) return '—';
-  return n.toLocaleString(locale());
+  return written(n);
 }
 
-/** A count, short: 9 800, 41,9 M, 1,2 G. */
+/** The unit of 10⁹ of a count. */
+export const billion = () => (prefs.lang === 'fr' ? 'Md' : 'bn');
+
+/** A count, short: 9 800, 41,9 M, 1,2 Md. */
 export function shortCount(n: number): string {
-  const f = (v: number, unit: string) => `${v.toLocaleString(locale(), { maximumFractionDigits: v < 100 ? 1 : 0 })} ${unit}`;
-  if (n >= 1e9) return f(n / 1e9, 'G');
+  const f = (v: number, unit: string) => `${written(v, v < 100 ? 1 : 0)} ${unit}`;
+  if (n >= 1e9) return f(n / 1e9, billion());
   if (n >= 1e6) return f(n / 1e6, 'M');
   return num(n);
 }
 
+/** Words quoted as they are, in the quotes of the language. */
+export const quoted = (text: string): string => (prefs.lang === 'fr' ? `«\u00a0${text}\u00a0»` : `“${text}”`);
+
 export function pct(n: number | undefined | null): string {
   if (n === undefined || n === null || n < 0) return '—';
   if (n > 0 && n < 1) return '< 1 %';
-  return `${n.toLocaleString(locale(), { maximumFractionDigits: 0 })} %`;
+  if (n >= 99.5 && n < 100) return '> 99 %';
+  return `${written(n, 0)} %`;
 }
 
 /** A rate, short: 0, 0,4, 60, 1 234, 3,2 k. */
 export function rate(n: number | undefined | null): string {
   if (n === undefined || n === null || n < 0) return '—';
-  if (n >= 10_000) return `${(n / 1000).toLocaleString(locale(), { maximumFractionDigits: 0 })} k`;
-  if (n >= 1000) return `${(n / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} k`;
-  return n.toLocaleString(locale(), { maximumFractionDigits: n < 10 ? 1 : 0 });
+  if (n >= 1_000_000) return `${written(n / 1_000_000, n >= 100_000_000 ? 0 : 1)} M`;
+  if (n >= 10_000) return `${written(n / 1000, 0)} k`;
+  if (n >= 1000) return `${written(n / 1000, 1)} k`;
+  if (n > 0 && n < 0.05) return `< ${written(0.1)}`;
+  return written(n, n < 10 ? 1 : 0);
 }
+
+/** A rate in full, « 12 345 »: under 10 it keeps a decimal, as a slow one is not 0. */
+export const fullRate = (n: number): string => (n > 0 && n < 10 ? rate(n) : num(Math.round(n)));
 
 /** Readable length of a period: 45 s, 12 min, 3 h 05, 2 d 4 h. */
 export function duration(ms: number): string {
@@ -122,7 +160,7 @@ export function duration(ms: number): string {
   if (s < 3600) return `${Math.floor(s / 60)} min`;
   const h = Math.floor(s / 3600);
   if (h < 24) return `${h} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
-  return `${Math.floor(h / 24)} ${d} ${h % 24} h`;
+  return `${Math.floor(h / 24)} ${d}${h % 24 ? ` ${h % 24} h` : ''}`;
 }
 
 /**
@@ -130,14 +168,17 @@ export function duration(ms: number): string {
  * date of the reading (`at`), never the clock of the screen, and nothing is extrapolated: an old reading gives an old hour. Another day
  * than the reading's says its date first. Shared by the catch-up of a group and the end of a reassignment (the first branch merged writes it).
  */
-export function aboutClock(at: number, durationMs: number): string {
-  const end = at + durationMs;
-  const clock = fullDate(end) === fullDate(at) ? shortTime(end) : `${shortDate(end)} ${shortTime(end)}`;
-  return `${prefs.lang === 'fr' ? 'vers' : 'around'} ${clock}`;
+export const aboutClock = (at: number, durationMs: number): string => aroundClock(at + durationMs, at);
+
+/** The date a thing is expected to end at, when that date is what is known: « vers 11:02 », « vers le 27/12 à 03:00 » on another day than `now`. */
+export function aroundClock(end: number, now = Date.now()): string {
+  const fr = prefs.lang === 'fr';
+  const clock = fullDate(end) === fullDate(now) ? shortTime(end) : fr ? `le ${shortDate(end)} à ${shortTime(end)}` : `${shortDate(end)} at ${shortTime(end)}`;
+  return `${fr ? 'vers' : 'around'} ${clock}`;
 }
 
 /** A ratio of unevenness: ×1,1 ; ×6,2 ; ×41. */
 export function times(n: number | undefined | null): string {
   if (n === undefined || n === null || !Number.isFinite(n) || n < 0) return '—';
-  return `×${n.toLocaleString(locale(), { minimumFractionDigits: n < 10 ? 1 : 0, maximumFractionDigits: n < 10 ? 1 : 0 })}`;
+  return `×${written(n, n < 10 ? 1 : 0, n < 10 ? 1 : 0)}`;
 }

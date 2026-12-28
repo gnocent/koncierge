@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -171,5 +173,38 @@ func TestAddOperationRefusesTwoSimultaneousOverlaps(t *testing.T) {
 	}
 	if ops, _ := st.Operations(ctx, "c", 0, 0); len(ops) != 1 {
 		t.Fatalf("%d operations", len(ops))
+	}
+}
+
+// The date of a marking made before it was kept is read back from the audit; without an entry it stays unknown.
+func TestOperationMarkingDateOnAnOlderBase(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := OpenDB(filepath.Join(dir, "meta.db"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := slices.IndexFunc(metaSchema, func(s string) bool { return strings.Contains(s, "operation_unit ADD COLUMN marked_at") })
+	if err := Migrate(ctx, db, metaSchema[:before]); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO operation_unit(operation, unit, state) VALUES (7, '1', 'marked'), (7, '2', 'marked'), (7, '3', 'checked')`,
+		`INSERT INTO audit(ts, actor, action, target) VALUES (1234, 'a', 'operation.mark', 'c/7/1'), (99, 'a', 'operation.mark', 'c/7/3')`,
+		`INSERT INTO operation(id, cluster, kind, scope, unit, parallel, start_ms, end_ms, author, note, created_ms) VALUES (7, 'c', 'rolling_restart', '', 'broker', 1, 1, 2, 'a', '', 1)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	st, err := Open(ctx, dir, clock.NewManual(time.UnixMilli(5000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	us, err := st.OperationUnits(ctx, 7)
+	if err != nil || len(us) != 3 || us[0].MarkedAt != 1234 || us[1].MarkedAt != 0 || us[2].MarkedAt != 0 {
+		t.Fatalf("%+v %v", us, err)
 	}
 }

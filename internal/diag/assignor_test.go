@@ -30,3 +30,16 @@ func TestAssignorsThatStopEveryone(t *testing.T) {
 		t.Error("thresholds: 5 rebalances, 2 members")
 	}
 }
+
+// A cooperative assignor never stops everyone, whatever the number of rebalances: the group is not said to stop.
+func TestStopsEveryoneByAssignor(t *testing.T) {
+	for _, c := range []struct {
+		typ, proto, assignor string
+		want                 bool
+	}{{"classic", "consumer", "range", true}, {"classic", "consumer", "sticky", true}, {"classic", "consumer", "cooperative-sticky", false},
+		{"consumer", "consumer", "uniform", false}, {"classic", "connect", "default", true}, {"classic", "connect", "sessioned", false}} {
+		if got := StopsEveryone(c.typ, c.proto, c.assignor); got != c.want {
+			t.Errorf("%v: %v", c, got)
+		}
+	}
+}

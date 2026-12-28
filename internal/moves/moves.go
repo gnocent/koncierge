@@ -123,6 +123,7 @@ func Health(t *source.Topology) (brokers []int32, low []string) {
 	for _, b := range t.Brokers {
 		brokers = append(brokers, b.ID)
 	}
+	bounded := t.MinBounded()
 	for i := range t.Topics {
 		tp := &t.Topics[i]
 		for j := range tp.Partitions {
@@ -131,7 +132,7 @@ func Health(t *source.Topology) (brokers []int32, low []string) {
 			if need == 0 {
 				need = min(2, int32(len(p.Replicas)))
 			}
-			if int32(len(p.ISR)) < need {
+			if int32(len(p.ISR)) < p.Need(need, bounded) {
 				low = append(low, source.PartitionKey(tp.Name, p.ID))
 			}
 		}
@@ -345,10 +346,19 @@ func (r *Runner) sample(ctx context.Context, job *store.MoveJob, moving []store.
 		return
 	}
 	done, err := r.st.DoneBytes(ctx, job.ID)
+	var finished []store.MoveItem
+	if err == nil {
+		finished, err = r.st.MoveItems(ctx, job.ID, store.ItemDone, 1<<30, 0)
+	}
 	if err == nil {
 		copied, _, _ := Copied(done, moving, t.ReplicaSizes)
+		var brokers []store.MoveBrokerSample
+		receiving := Receivers(moving)
+		for id, n := range CopiedByReceiver(finished, moving, t.ReplicaSizes) {
+			brokers = append(brokers, store.MoveBrokerSample{Broker: id, Copied: n, Muted: silent(t, id), Idle: !slices.Contains(receiving, id)})
+		}
 		err = r.st.AddMoveSample(ctx, job.ID, store.MoveSample{At: t.LogDirsAt, Copied: copied, Running: job.State == store.MoveRunning,
-			Receivers: len(Receivers(moving)), Muted: len(mutedReceivers(moving, t.LogDirsKept)), Rate: job.Rate})
+			Receivers: len(Receivers(moving)), Muted: len(mutedReceivers(moving, silentOf(t, receiving))), Rate: job.Rate}, brokers...)
 	}
 	if err != nil {
 		r.log.Warn("moves: reading not written", "cluster", r.cluster, "job", job.ID, "err", err)

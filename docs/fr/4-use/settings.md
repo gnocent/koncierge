@@ -4,18 +4,23 @@ Cette page répond à : que puis-je changer depuis l'interface, et que reste-t-
 
 ## Ce qu'elle contient
 
-L'écran est réservé aux super administrateurs. Une liste de **Sections** à gauche, chacune avec l'état de son contenu (vide,
-nombre d'éléments) et le moment où un changement s'applique, à chaud ou au redémarrage : **Clusters**, **Équipes**,
-**Masquage**, **Alertes**, **Annuaire**, **Assistant**, **Export**. En dessous, **Amorçage (fichier YAML)** est en lecture
-seule, et **Accès plateforme** dit s'il est disponible. **Historique** liste les versions enregistrées ; **Export et import**
-déplace une configuration entière.
+L'écran est réservé aux super administrateurs. En haut, l'état (ce qui est appliqué, ce qui attend) et cinq chiffres. À
+gauche, les rubriques en trois groupes : ce qui est **réglé**, ce qui est **encore au défaut**, ce qui est **dans le
+fichier** ; chacune dit quand un changement s'applique, tout de suite ou au redémarrage. Les rubriques : **Clusters**,
+**Équipes**, **Alertes**, **Masquage**, **Annuaire**, **Assistant**, **Export**, puis **Amorçage** (le fichier de
+configuration, en lecture seule) et **Accès plateforme**. La colonne de droite dit que faire, détaille ce qui est
+choisi, et porte **Photo** et **Exporter**.
+
+**Historique** range les versions enregistrées côte à côte, avec ce que chacune a changé, et permet de revenir à l'une
+d'elles. **Export et import** déplace une configuration entière ; un import s'essaie avant d'être enregistré.
 
 ## Comment modifier
 
-Chaque section a un onglet **Formulaire** et un onglet **YAML (expert)**. Un cluster s'ajoute avec **+ Ajouter**, qui ouvre
-l'[assistant « Ajouter un cluster »](../2-install/add-a-cluster.md), ou se change avec **Modifier**. Les réglages que le
-formulaire ne porte pas sont conservés tels quels à l'enregistrement. **Voir le diff** montre ce qui va changer ; **Annuler
-les modifications** l'abandonne. Chaque enregistrement crée une nouvelle version.
+Chaque rubrique s'ouvre sur son **Dessin** ; l'onglet **YAML** donne son texte. Un cluster s'ajoute avec **Ajouter un
+cluster**, qui ouvre l'[assistant](../2-install/add-a-cluster.md), ou se change avec **Modifier**. Une rubrique encore au
+défaut se règle avec **Commencer**. Les réglages que le formulaire ne porte pas sont conservés tels quels à
+l'enregistrement. **Voir les différences** montre ce qui va changer, et il faut l'avoir vu pour enregistrer ;
+**Annuler les modifications** abandonne le brouillon. Chaque enregistrement crée une nouvelle version.
 
 Où s'arrête le fichier et où commence la base, ce qui s'applique quand, et ce qui demande une confirmation : voir
 [YAML et base de données](../3-configure/yaml-and-database.md).

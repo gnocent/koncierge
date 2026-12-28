@@ -1,16 +1,21 @@
 paths:
   /api/v1/clusters/{id}/cleanup:
     get:
-      summary: The topics and the consumer groups that no longer serve
+      summary: The topics, the consumer groups and the ACLs that no longer serve
       description: >-
-        Read-only, from the collection alone (nothing is asked of the cluster). Each candidate says why, since when
-        and what removing it would give back. A topic is `never_written`, `empty` (no message kept any more),
-        `idle` (no write for `idle_days`, messages remain) or `no_reader` (written, read by no group, with the
-        safeguards of the problem of that name; a reader that uses no consumer group, with manual assignment, Flink or
-        Spark, is invisible to Koncierge, so a `no_reader` is to be confirmed before any deletion); the first reason that applies is kept. A group is `no_members`
-        (no member and no commit for `idle_days`). Nothing is judged on an unknown fact: offsets not read, a write
-        date not settled, an observation shorter than `idle_days` with no write seen. Only the topics of the user
-        nature are judged. Largest disk first, unknown sizes last, then by name.
+        Read-only, from the collection alone (nothing is asked of the cluster). A candidate passes three gates: nobody
+        reads it (no consumer group that still lives), nobody writes it, nothing depends on it (Kafka Connect, a replay
+        running or in pause, the mark "critical"). A gate that is not known (`unknown`) holds the object. A topic is
+        `never_written`, `empty` (no message kept any more) or `idle` (no write for `idle_days`, messages remain); a
+        group is `no_members` (no member and no commit for `idle_days`). `held` lists the objects that pass the read or
+        the written gate and are stopped by another; `no_reader` is the reason of a held topic that nobody is known to
+        read and that does not pass the written gate. A reader that uses no consumer group, with manual assignment,
+        Flink or Spark, is invisible to Koncierge: confirm before any deletion. While the collection has watched for
+        less than `idle_days` there is no candidate (`context.too_short`). Only the topics of the user nature are
+        judged. Largest disk first, unknown sizes last, then by name.
+        An ACL (kind `acl`) has the gate `used` only: it allows something on a literal or prefixed topic name, never
+        `*`, that no existing topic answers to, and covers a topic that the history saw deleted `idle_days` ago or
+        more; a more recent deletion holds it. `context.acls` says why none is judged.
       tags: [clusters]
       security:
         - session: []
@@ -37,17 +42,17 @@ components:
   schemas:
     CleanupCandidate:
       type: object
-      required: [kind, name, reason, partitions]
+      required: [kind, name, reason, partitions, gates]
       properties:
-        kind: {type: string, enum: [topic, group]}
-        name: {type: string}
+        kind: {type: string, enum: [topic, group, acl]}
+        name: {type: string, description: "For an ACL, for display only."}
         reason:
           type: string
-          enum: [never_written, empty, idle, no_reader, no_members]
+          enum: [never_written, empty, idle, no_reader, no_members, topic_deleted]
         since:
           type: string
           format: date-time
-          description: Last activity known; absent when none was observed.
+          description: Last activity known, the deletion of its topic for an ACL; absent when none was observed.
         since_at_least_days:
           type: integer
           description: When no activity was observed, the days since Koncierge watches the cluster.
@@ -58,6 +63,64 @@ components:
           type: integer
           format: int64
           description: Disk given back, replicas included; absent when the sizes are not collected.
+        family: {type: string, description: "Family of the name, by the rules of the cluster."}
+        gates:
+          type: object
+          description: The checks of the object; a gate that has no meaning for its kind is absent (no written gate for a group).
+          properties:
+            read: {$ref: "#/components/schemas/CleanupGate"}
+            written: {$ref: "#/components/schemas/CleanupGate"}
+            used: {$ref: "#/components/schemas/CleanupGate"}
+        messages: {type: integer, format: int64, description: "Messages a topic keeps; absent when the offsets were not read."}
+        acl:
+          type: object
+          description: "Kind `acl` only: the whole ACL, the one the action `acl.delete` takes."
+          required: [resource_type, pattern, name, principal, host, operation, permission]
+          properties:
+            resource_type: {type: string}
+            pattern: {type: string, enum: [literal, prefixed]}
+            name: {type: string}
+            principal: {type: string}
+            host: {type: string}
+            operation: {type: string}
+            permission: {type: string, enum: [allow, deny]}
+        last_reader:
+          type: object
+          description: The latest of the consumer groups that read the topic and no longer live; absent when no reader is known.
+          required: [group]
+          properties:
+            group: {type: string}
+            at: {type: integer, format: int64, description: "Its last sign, Unix ms; absent when none was observed."}
+    CleanupGate:
+      type: object
+      required: [state]
+      properties:
+        state: {type: string, enum: [passed, held, unknown]}
+        code:
+          type: string
+          description: >-
+            Why the gate holds (members, active, reader, new, written, compacted, connector, replay, critical, deleted) or is not
+            known (readers, reader, group, offsets, policy, write_date, first_seen, observation, connect, connector,
+            replay, critical); absent when passed.
+        name: {type: string, description: "The consumer group, the connector, the Kafka Connect cluster or the number of the replay; absent when none is meant."}
+        at: {type: integer, format: int64, description: "Unix ms of the last sign, write or creation; absent when not known."}
+    CleanupFamily:
+      type: object
+      required: [kind, name, count, ready, held, bytes, ready_bytes, partitions]
+      properties:
+        kind: {type: string, enum: [topic, group, acl]}
+        name: {type: string}
+        count: {type: integer, description: "Candidates and held objects."}
+        ready: {type: integer, description: "Candidates."}
+        held:
+          type: array
+          description: Held objects by the first gate that stops them, in the order read, written, used.
+          minItems: 3
+          maxItems: 3
+          items: {type: integer}
+        bytes: {type: integer, format: int64, description: "Disk of the `count` objects, known sizes only."}
+        ready_bytes: {type: integer, format: int64, description: "Disk of the candidates, known sizes only."}
+        partitions: {type: integer, description: "Partitions of the `count` objects."}
     CleanupTotal:
       type: object
       required: [candidates, partitions, bytes]
@@ -67,7 +130,7 @@ components:
         bytes: {type: integer, format: int64, description: Known sizes only.}
     CleanupReport:
       type: object
-      required: [candidates, totals, context, kept, kept_total]
+      required: [candidates, totals, context, kept, kept_total, held, held_total, families]
       properties:
         candidates:
           type: array
@@ -77,8 +140,11 @@ components:
           allOf:
             - $ref: "#/components/schemas/CleanupTotal"
             - type: object
-              required: [by_reason]
+              required: [by_reason, topic_partitions]
               properties:
+                topic_partitions:
+                  type: integer
+                  description: Partitions of the candidate topics, which giving them back frees; the partitions of a group are offsets and not counted. Always present, 0 when no topic is a candidate.
                 by_reason:
                   type: object
                   additionalProperties:
@@ -97,6 +163,12 @@ components:
             topics_partitions: {type: integer, description: Partitions of those topics, not those of the consumer groups.}
             groups_total: {type: integer, description: Consumer groups that the search judges (not the undescribed ones, nor all of them when the reading is incomplete).}
             groups_incomplete: {type: boolean, description: The reading of the consumer groups missed some of them.}
+            acls:
+              type: string
+              enum: [pending, no_authorizer, denied, unsupported, error, reading_incomplete, history, topics_unseen]
+              description: Why no ACL is judged, the state of their tracking, a reading of the topics that is incomplete, a history that cannot be read or an account of Koncierge that is not known to have Describe on all topics (`topics_unseen`). Absent when they are.
+            too_short: {type: boolean, description: "The collection has not watched for `idle_days` yet; there is then no candidate. Absent when it has, or when the start is unknown."}
+            judgeable_from: {type: integer, format: int64, description: "With `too_short`, when the collection will have watched for `idle_days`, Unix ms."}
         kept:
           type: array
           description: The largest topics of the user nature that are not candidates, the largest first then by name; 50 at most.
@@ -107,4 +179,17 @@ components:
               name: {type: string}
               partitions: {type: integer}
               bytes: {type: integer, format: int64, description: Absent when the size is not collected.}
-        kept_total: {type: integer, description: All the topics that are not candidates, listed or not.}
+              reader: {type: string, description: "A consumer group that reads it; absent when none is known."}
+              written: {type: integer, format: int64, description: "Its last write, Unix ms; absent when not known."}
+        kept_total: {type: integer, description: "Topics that serve: neither a candidate nor held (`held_total` counts those held), listed or not. Candidate topics + `held_total` topics + `kept_total` = `context.topics_total`."}
+        held:
+          type: array
+          description: Objects that pass the read or the written gate and are stopped by another, the largest first; 200 at most.
+          items:
+            $ref: "#/components/schemas/CleanupCandidate"
+        held_total: {type: integer, description: "All the held objects, listed or not."}
+        families:
+          type: array
+          description: The candidates and the held objects by kind and family, all of them, the most to give back first.
+          items:
+            $ref: "#/components/schemas/CleanupFamily"

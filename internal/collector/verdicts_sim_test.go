@@ -8,7 +8,7 @@ import (
 	"koncierge/internal/sim"
 )
 
-// The preset verdicts has a group for each of the eight verdicts: a collection of it, with the stream of
+// The preset verdicts has a group for each of the nine verdicts: a collection of it, with the stream of
 // the simulator, gives every one of them (criterion 6 of the frame of v16), the stuck one only once the
 // window of 5 minutes of its advances has passed.
 func TestEveryVerdictComesFromThePresetVerdicts(t *testing.T) {
@@ -21,7 +21,7 @@ func TestEveryVerdictComesFromThePresetVerdicts(t *testing.T) {
 	r.coll = New(r.cfg, r.sim, r.hist, Options{Clock: r.clk, OffsetStream: r.sim.OffsetStream()})
 	verdicts := func() map[string]diag.Verdict {
 		a := r.coll.Live()
-		in := diag.Input{Topology: r.coll.Latest().Topology, Lags: a.Lags, Rates: a.Rates, Ends: a.Ends, Manual: a.Manual, Activity: a.Activity}
+		in := diag.Input{Topology: r.coll.Latest().Topology, Lags: a.Lags, Rates: a.Rates, Ends: a.Ends, Manual: a.Manual, Activity: a.Activity, Rebalancing: a.Rebalancing}
 		return diag.Verdicts(in, r.clk.Now().UnixMilli())
 	}
 
@@ -36,6 +36,7 @@ func TestEveryVerdictComesFromThePresetVerdicts(t *testing.T) {
 		"reporting-mensuel":     diag.VerdictStopped,
 		"signaux-fraude":        diag.VerdictHotPartition,
 		"notifications-push":    diag.VerdictSlow,
+		"suivi-livraisons":      diag.VerdictUnsettled,
 		"paiements-svc":         diag.VerdictHealthy,
 		"referentiel-clients":   diag.VerdictIdle,
 		"ancien-chargeur":       diag.VerdictUnknown,

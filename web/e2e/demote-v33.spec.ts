@@ -41,7 +41,6 @@ async function confirmDone(page: Page) {
 
 async function openAway(page: Page, id: number) {
   await page.goto(`/c/demote/b/${id}?tab=restarts`);
-  await brokerAct(page, 'broker-ready-action');
   await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-verdict', /^(yes|wait|no|unknown)/);
   await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-verdict', /^yes/, { timeout: 1000 });
   await page.getByTestId('restart-ready-away').click();
@@ -75,10 +74,10 @@ test.describe.serial('retirer les leaders, puis les rendre', () => {
     await expect(page.getByTestId('approval-note')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/demote-v33/away-preview.png' });
     await confirmDone(page);
-    // The band reads the last collection: it shows the broker set aside once the capture has come.
-    await page.goto('/c/demote/operations');
+    // The band reads the last collection: it shows the broker set aside once the capture has come, on the work chosen in In progress.
     await expect.poll(async () => (await away(page)).demotions?.some((d) => d.away.includes(id)), { timeout: 120_000, intervals: [3000] }).toBe(true);
     job = (await away(page)).demotions.find((d) => d.away.includes(id))!.job;
+    await page.goto(`/c/demote/operations?lu=job:${job}`);
     const band = page.getByTestId(`leadership-away-${job}`);
     await expect(band).toBeVisible({ timeout: 60_000 });
     await expect(band.locator(`[data-broker="${id}"]`)).toBeVisible();
@@ -149,8 +148,8 @@ test.describe.serial('retirer les leaders, puis les rendre', () => {
       const j = await r.json();
       await route.fulfill({ response: r, json: { ...j, demotions: (j.demotions ?? []).map((d: Record<string, unknown>) => ({ ...d, ...patch })) } });
     });
-    await page.goto('/c/demote/operations');
     const real = (await away(page)).demotions.find((d) => d.away.includes(id)) as unknown as { job: number; open: number; ready: number; not_ready: number };
+    await page.goto(`/c/demote/operations?lu=job:${real.job}`);
     const row = page.getByTestId(`leadership-away-${real.job}`);
     const back = row.getByTestId('leadership-away-back');
     const ready = row.getByTestId('leadership-away-back-ready');
@@ -173,13 +172,12 @@ test.describe.serial('retirer les leaders, puis les rendre', () => {
 
   test('the way back: the band gives the leaders back and goes away', async ({ page }) => {
     await login(page);
-    await page.goto('/c/demote/operations');
     await expect.poll(async () => (await away(page)).demotions?.some((d) => d.away.includes(id)), { timeout: 120_000, intervals: [3000] }).toBe(true);
     // The leaders are given back once the removal is done and captured: while its job runs, nothing of it is « on the cluster » yet.
     await expect
       .poll(async () => (await away(page)).demotions?.some((d) => d.away.includes(id) && d.state === 'done' && d.open > 0), { timeout: 120_000, intervals: [3000] })
       .toBe(true);
-    await page.reload();
+    await page.goto(`/c/demote/operations?lu=job:${(await away(page)).demotions.find((d) => d.away.includes(id))!.job}`);
     // Review 4: « give back what is ready » stays the whole work with ready_only even when a partition moved since (never a list of parts).
     const sent: Record<string, unknown>[] = [];
     page.on('request', (req) => {
@@ -236,17 +234,18 @@ test.describe.serial('retirer les leaders, puis les rendre', () => {
     const { dest, body } = found!;
     // The panel is open on the destination before the move starts: the screen follows the answer as it changes.
     await page.goto(`/c/demote/b/${dest}?tab=restarts`);
-    await brokerAct(page, 'broker-ready-action');
     await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-verdict', /^(yes|wait|no|unknown)/);
     await act(page, body, 'demote');
     const ready = page.getByTestId('restart-ready');
     await expect(ready).toHaveAttribute('data-verdict', 'wait', { timeout: 120_000 });
     await expect(ready.locator('[data-fact="reassigning"]')).toContainText('en réassignation');
-    await expect(ready.getByTestId('restart-ready-leaders')).toBeVisible();
-    // The coordinators are told as partitions of coordination, not as groups; the application speaks to « vous ».
-    await expect(ready.getByTestId('restart-ready-leaders')).toContainText('de coordination des consumer groups');
-    await expect(ready.getByTestId('restart-ready-verdict')).toHaveText('Attendez');
-    await expect(ready.getByTestId('restart-ready-away')).toHaveCount(0);
+    // What it leads is at the head; the coordinators to move are among the checks; the application speaks to « vous ».
+    await expect(page.getByTestId('broker-restarts-leaders')).toBeVisible();
+    await expect(ready.locator('[data-check="coordinators"]')).toContainText('de consumer groups');
+    await expect(page.getByTestId('broker-restarts-indicators')).toContainText(/Attendez|Attendre le broker \d+/);
+    // The removal stays in place, shut, its reason in the bubble.
+    await expect(page.getByTestId('restart-ready-away')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByTestId('restart-ready-away')).toHaveAttribute('title', /attendre/);
     for (const width of [1280, 1500]) {
       await page.setViewportSize({ width, height: 900 });
       await page.screenshot({ path: test.info().outputPath(`wait-${width}.png`) });
@@ -263,6 +262,7 @@ test('a count that does not cover everything says so, in both languages', async 
     const r = await route.fetch();
     await route.fulfill({ response: r, json: { ...(await r.json()), partial: true } });
   });
+  // No work of removal is needed: the column of In progress says it on its own.
   await page.goto('/c/demote/operations');
   await expect(page.getByTestId('leadership-away-partial')).toContainText('ne couvre pas tout', { timeout: 60_000 });
   // The language of the account wins over the one of the browser, and the account is shared with the other specs: only this page reads English.
@@ -280,11 +280,13 @@ test('a reader reads the answer without the removal, and the past offers nothing
   test.setTimeout(240_000);
   await login(page, 'lecteur');
   await page.goto('/c/demote/b/1?tab=restarts');
-  await brokerAct(page, 'broker-ready-action');
   await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-verdict', /^(yes|yes_but|wait|no|unknown)$/, { timeout: 60_000 });
+  // The step stays in place, shut, and says why.
+  await expect(page.getByTestId('restart-ready-away')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('restart-ready-away')).toHaveAttribute('title', /opérateur/i);
+  await page.goto(`/c/demote/b/1?tab=restarts&at=${Date.now() - 300_000}`);
+  await expect(page.getByTestId('restart-ready-past')).toBeVisible();
   await expect(page.getByTestId('restart-ready-away')).toHaveCount(0);
-  await page.goto(`/c/demote/b/1?at=${Date.now() - 3600_000}`);
-  await expect(page.getByTestId('broker-ready-action')).toHaveCount(0);
 });
 
 // Review 2 and 7: a reading that fails after a first one does not leave the last answer in place, nor the cells green.
@@ -292,13 +294,13 @@ test('a reading that fails replaces the answer with « unknown »', async ({ pag
   test.setTimeout(240_000);
   await login(page);
   await page.goto('/c/demote/b/1?tab=restarts');
-  await brokerAct(page, 'broker-ready-action');
   await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-verdict', /^(yes|yes_but|wait|no)$/, { timeout: 60_000 });
   await page.route('**/clusters/demote/restart-ready*', (route) => route.fulfill({ status: 503, json: { error: { code: 'no_reading', message: 'no reading' } } }));
   await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-verdict', 'unknown', { timeout: 60_000 });
   await expect(page.getByTestId('restart-ready-failed')).toBeVisible();
   await expect(page.getByTestId('restart-ready-away')).toHaveCount(0);
-  await expect(page.locator('[data-testid=restart-ready-map] .cell.unk').first()).toBeVisible();
+  // No broker stays drawn as safe under an answer that is no longer read.
+  await expect(page.getByTestId('restart-ready').locator('[data-row]')).toHaveCount(0);
 });
 
 // Review 11: another scope of the answer gives another form (the broker, then its machine), never the first one kept.
@@ -328,7 +330,6 @@ test('changing the scope of the answer changes the form of the removal', async (
     .toBe(true);
   const { brokers } = found!;
   await page.goto(`/c/demote/b/${brokers[0]}?tab=restarts`);
-  await brokerAct(page, 'broker-ready-action');
   await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-verdict', /^yes/, { timeout: 60_000 });
   await page.getByTestId('restart-ready-away').click();
   await expect(page.getByTestId(`away-broker-${brokers[0]}`)).toHaveAttribute('aria-pressed', 'true');
@@ -351,17 +352,18 @@ test('the answer of a machine names its brokers, says the quorum is not concerne
     const j = await r.json();
     await route.fulfill({ response: r, json: { ...j, brokers: [1, 5, 9], ready: { ...j.ready, verdict: 'yes', reasons: [], quorum: 'not_applicable' } } });
   });
-  await page.goto('/c/demote');
+  await page.goto(`/c/demote?lu=machine:${encodeURIComponent(machine)}`);
+  // The button is on the detail of the machine, which names it.
+  await expect(page.getByTestId('board-chosen')).toContainText(machine);
   const button = page.getByTestId(`ready-machine-${machine}`);
-  await expect(button).toHaveAttribute('aria-label', new RegExp(machine));
-  await expect(button).toHaveAttribute('aria-pressed', 'false');
   await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
   const ready = page.getByTestId('restart-ready');
   await expect(ready).toContainText('1, 5, 9', { timeout: 60_000 });
   await expect(ready).toContainText('hors sujet');
   await expect(ready).not.toContainText('garde sa majorité');
   await expect(ready).toBeFocused();
+  // It says it is pressed while its answer is open.
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
 });
 
 // Review 14: a reading of the band that fails is said, with the hour, even at the very first one (no band at all hid it).

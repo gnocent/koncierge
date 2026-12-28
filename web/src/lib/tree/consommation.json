@@ -5,7 +5,9 @@
     "route": "flow",
     "quand": {},
     "chemin": "/c/:cluster/flow",
-    "requete": {},
+    "requete": {
+      "view": "path"
+    },
     "parent": null,
     "menu": true,
     "si": null,
@@ -96,10 +98,10 @@
       "connector"
     ],
     "volets": [
+      "history",
       "summary",
       "flow",
-      "config",
-      "history"
+      "config"
     ],
     "redirige": [
       {
@@ -170,98 +172,6 @@
     ]
   },
   {
-    "id": "croisement",
-    "titre": "compose.kind.group",
-    "route": "group",
-    "quand": {
-      "present": "topic"
-    },
-    "chemin": "/c/:cluster/g/:group/t/:topic",
-    "requete": {},
-    "parent": "groupes",
-    "menu": false,
-    "si": null,
-    "testid": null,
-    "picto": "group",
-    "compteur": null,
-    "mcp": [],
-    "sans_mcp": "ouvert par ses deux objets, le groupe et le topic",
-    "volets": [
-      "flow",
-      "topics",
-      "members",
-      "access",
-      "activity"
-    ],
-    "redirige": [
-      {
-        "route": "group",
-        "quand": {
-          "view": "partitions",
-          "present": "topic"
-        },
-        "vers": {
-          "view": "topics",
-          "sub": "messages"
-        }
-      },
-      {
-        "route": "group",
-        "quand": {
-          "view": "flow",
-          "present": "topic"
-        },
-        "vers": {
-          "view": "topics",
-          "sub": "flow"
-        }
-      },
-      {
-        "route": "group",
-        "quand": {
-          "view": "timeline",
-          "present": "topic"
-        },
-        "vers": {
-          "view": "topics",
-          "sub": "time"
-        }
-      },
-      {
-        "route": "group",
-        "quand": {
-          "view": "retention",
-          "present": "topic"
-        },
-        "vers": {
-          "view": "topics",
-          "sub": "retention"
-        }
-      },
-      {
-        "route": "group",
-        "quand": {
-          "view": "history",
-          "present": "topic"
-        },
-        "vers": {
-          "view": "topics",
-          "sub": "curves"
-        }
-      },
-      {
-        "route": "group",
-        "quand": {
-          "view": "rebalances",
-          "present": "topic"
-        },
-        "vers": {
-          "view": "activity"
-        }
-      }
-    ]
-  },
-  {
     "id": "stream",
     "titre": "tab.streams",
     "route": "stream",
@@ -278,9 +188,9 @@
       "stream"
     ],
     "volets": [
+      "activity",
       "summary",
-      "members",
-      "activity"
+      "members"
     ],
     "redirige": []
   }

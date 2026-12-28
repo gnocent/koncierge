@@ -40,7 +40,7 @@ func allIDs(n int) []string {
 
 func TestTopologyObjectsOrderAndShares(t *testing.T) {
 	mp := twelve()
-	objs, racks := topologyObjects(mp, unmeasuredLevels(""), allIDs(12), map[string]float64{"1": 10, "2": 20, "3": 40}, false)
+	objs, racks := topologyObjects(mp, unmeasuredLevels(""), allIDs(12), map[string]float64{"1": 10, "2": 20, "3": 40}, dashboard.Measure{Name: "broker_in", Additive: true})
 	if len(objs) != 12 || len(racks) != 3 {
 		t.Fatalf("%d objects, %d racks", len(objs), len(racks))
 	}
@@ -83,7 +83,7 @@ func TestTopologyObjectsDiskShareAndLost(t *testing.T) {
 	mp.Racks[0].Machines[0].Brokers[0].DiskTotal = -1 // broker 1: the disk is unknown
 	mp.Racks[0].Machines[0].Brokers[1].Lost = true    // broker 2 stopped
 	lv := diag.Levels{Topics: map[string]diag.Level{}}
-	objs, racks := topologyObjects(mp, lv, allIDs(12), map[string]float64{"1": 5, "2": 20, "3": 30}, true)
+	objs, racks := topologyObjects(mp, lv, allIDs(12), map[string]float64{"1": 5, "2": 20, "3": 30}, dashboard.Measure{Name: "broker_disk", Additive: true})
 	byName := map[string]dataObject{}
 	for _, o := range objs {
 		byName[o.Name] = o
@@ -108,7 +108,7 @@ func TestTopologyObjectsDiskShareAndLost(t *testing.T) {
 }
 
 func TestTopologyObjectsOnlyTheNames(t *testing.T) {
-	objs, racks := topologyObjects(twelve(), unmeasuredLevels(""), []string{"1", "5", "99"}, nil, false)
+	objs, racks := topologyObjects(twelve(), unmeasuredLevels(""), []string{"1", "5", "99"}, nil, dashboard.Measure{Name: "broker_in", Additive: true})
 	if len(objs) != 2 || len(racks) != 2 || racks[0].Name != "b" || racks[1].Name != "" {
 		t.Errorf("%+v %+v", objs, racks)
 	}
@@ -204,5 +204,17 @@ func TestTopologyDataRouteAndCurves(t *testing.T) {
 	}
 	if d, _ := r.topologyOf("t5", "broker_disk", "now", 12); len(d.Objects) == 0 || d.Objects[0].Share == nil {
 		t.Errorf("disk: the share of the disk of the map")
+	}
+}
+
+func TestTopologyRackOfAShareIsItsWorstBroker(t *testing.T) {
+	vals := map[string]float64{"1": 9.6, "2": 19.2, "3": 32.2, "4": 11}
+	_, racks := topologyObjects(twelve(), unmeasuredLevels(""), allIDs(12), vals, dashboard.Measure{Name: "broker_disk_ratio"})
+	if len(racks) != 3 || racks[2].Name != "" || racks[2].Value == nil || *racks[2].Value != 32.2 {
+		t.Fatalf("racks = %+v, want the rack with no name last, at its worst broker, 32.2", racks)
+	}
+	_, racks = topologyObjects(twelve(), unmeasuredLevels(""), allIDs(12), map[string]float64{"1": 90, "2": 5}, dashboard.Measure{Name: "broker_request_handler_idle"})
+	if racks[2].Value == nil || *racks[2].Value != 5 {
+		t.Errorf("idle rack value = %v, want the lowest, 5", racks[2].Value)
 	}
 }

@@ -142,3 +142,30 @@ func TestGroupDetailSaysTheBrokersAndListGroupsSortsOnReprocess(t *testing.T) {
 		t.Errorf("sort reprocess: %d groups", len(gs))
 	}
 }
+
+// groups_board: every group the late first, what the cluster says whatever the filters, and the values of an axis.
+func TestGroupsBoardTool(t *testing.T) {
+	b := newBench(t, topologieYAML)
+	b.collect(12)
+	whole := b.run("groups_board", `{"limit":50}`)
+	rows, _ := whole["groups"].([]any)
+	summary, _ := whole["summary"].(map[string]any)
+	if len(rows) == 0 || summary["total"] != float64(len(rows)) || whole["axes"] == nil || whole["values"] != nil {
+		t.Fatalf("board: %v", whole)
+	}
+	if summary["read_bytes_s"] == nil || summary["produced_bytes_s"] == nil || summary["read_bytes"] != nil {
+		t.Errorf("the summary gives its rates in bytes, and says their unit: %v", summary)
+	}
+	one := b.run("groups_board", `{"q":"payments-ledger","by":"topic"}`)
+	got, _ := one["groups"].([]any)
+	if len(got) == 0 || one["matched"].(float64) >= whole["matched"].(float64) || one["values"] == nil || one["rest"] == nil {
+		t.Fatalf("filtered: %v", one)
+	}
+	first := got[0].(map[string]any)
+	if first["read"] != nil || first["behind"] != nil || first["link"] == nil {
+		t.Errorf("a row says its units: %v", first)
+	}
+	if s := one["summary"].(map[string]any); s["total"] != summary["total"] {
+		t.Errorf("the summary follows the filters: %v", s)
+	}
+}

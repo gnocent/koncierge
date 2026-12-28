@@ -2,10 +2,13 @@ package clusters
 
 import (
 	"context"
+	"slices"
 	"strings"
+	"time"
 
 	"koncierge/internal/collector"
 	"koncierge/internal/connect"
+	"koncierge/internal/diag"
 	"koncierge/internal/series"
 )
 
@@ -45,6 +48,19 @@ type connectFlowOut struct {
 	// At is the last point, Unix ms; 0 without series.
 	At   int64               `json:"at,omitempty"`
 	Sink *connectFlowSinkOut `json:"sink,omitempty"`
+	// NoReader is said only when true, for a source: the topic holds data that no group reads. Absent is not "it has a reader".
+	NoReader bool `json:"no_reader,omitempty"`
+	// Readers are those of the topic (readers=1), what is wrong first, ReadersTotal how many there are.
+	Readers      []connectReaderOut `json:"readers,omitempty"`
+	ReadersTotal *int               `json:"readers_total,omitempty"`
+	// ReadersPartial: groups may be missing, so the list and its count are lower bounds.
+	ReadersPartial bool `json:"readers_partial,omitempty"`
+	// The topic itself (readers=1, connect_readers.go): messages kept, mean size in bytes, retention by age in ms (-1: none). Absent: not known.
+	Kept        *int64 `json:"kept,omitempty"`
+	Partitions  int    `json:"partitions,omitempty"`
+	MeanSize    *int64 `json:"mean_size,omitempty"`
+	RetentionMs int64  `json:"retention_ms,omitempty"`
+	Compacted   bool   `json:"compacted,omitempty"`
 }
 
 // connectFlowSinkOut is the group of a sink on a topic. Read false: the collection has neither its commits nor its lag.
@@ -53,6 +69,14 @@ type connectFlowSinkOut struct {
 	ReadRate *float64 `json:"read_rate,omitempty"`
 	Lag      *int64   `json:"lag,omitempty"`
 	At       int64    `json:"at,omitempty"`
+}
+
+// markNoReader says which topics of a source nobody reads, by the rule of the flows (diag.ReadersUnknown).
+func markNoReader(flows []connectFlowOut, in diag.Input) {
+	none := diag.NoReaderTopics(in)
+	for i := range flows {
+		flows[i].NoReader = none[flows[i].Topic]
+	}
 }
 
 // flowRateOf is the speed of a counter between the last two points of a pair.
@@ -105,6 +129,18 @@ func lastPoints(b series.Block) flowPair {
 	return p
 }
 
+// flowTopics are the topics whose flow is told: those of the connector, and the one a source names in `topic`, which Connect lists
+// only once something was written to it. A reference (${file:…}) names none.
+func flowTopics(cn connect.Connector, topics []string) []string {
+	t := strings.TrimSpace(cn.Config["topic"])
+	if cn.Type != connect.Source || t == "" || strings.Contains(t, "${") || slices.Contains(topics, t) {
+		return topics
+	}
+	out := append(slices.Clone(topics), t)
+	slices.Sort(out)
+	return out
+}
+
 // flowsOf is the flow of the topics of a connector, from the series of the collection (topic_end, and for a sink group_commit and
 // group_lag of its group): nothing is asked of Connect or of the cluster. A series that cannot be read is a series that is not there.
 func (c *Cluster) flowsOf(ctx context.Context, cn connect.Connector, topics []string) []connectFlowOut {
@@ -138,5 +174,36 @@ func (c *Cluster) flowsOf(ctx context.Context, cn connect.Connector, topics []st
 			}
 		}
 	}
-	return connectFlow(in)
+	out := connectFlow(in)
+	// The series keep one reading per five minutes: while the offsets are read, the rates are not taken from them.
+	if c.coll != nil {
+		if last := c.coll.Latest().Offsets; last != nil && c.clk.Now().Sub(time.UnixMilli(last.At)) < time.Duration(collector.StepAgg)*time.Second {
+			liveSpeeds(out, cn.Group(), c.coll.Live())
+		}
+	}
+	return out
+}
+
+// liveSpeeds gives the flows the rates of the page of the topic, taken between two readings at their own hour.
+func liveSpeeds(flows []connectFlowOut, group string, a collector.Aggregates) {
+	read := map[string]float64{}
+	for _, l := range a.Lags {
+		if l.Group == group && !l.RateUnknown {
+			read[l.Topic] = l.Rate
+		}
+	}
+	for i := range flows {
+		f := &flows[i]
+		f.Rate = nil
+		if r, ok := a.Rates[f.Topic]; ok && !a.RateUnknown[f.Topic] {
+			f.Rate = &r
+		}
+		if f.Sink == nil {
+			continue
+		}
+		f.Sink.ReadRate = nil
+		if r, ok := read[f.Topic]; ok {
+			f.Sink.ReadRate = &r
+		}
+	}
 }

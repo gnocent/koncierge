@@ -6,6 +6,8 @@ import { t } from './i18n';
 const enc = encodeURIComponent;
 
 /** One section of the settings: in the database, or in the configuration file (the bootstrap, or a secret written inline). */
+import type { SectionChange } from '../pages/settings/facts';
+
 export interface SettingsSection {
   key: string;
   where: 'database' | 'file';
@@ -16,6 +18,8 @@ export interface SettingsSection {
   present: boolean;
   /** The clusters, the teams or the masking rules it holds. */
   count?: number;
+  /** Alerts: the thresholds the text writes; none means the defaults. */
+  thresholds_set?: string[];
   /** How a save of it is put in force: at once (`hot`), at the next start (`restart`), or the thresholds of the alerts at once and the rest at the next start (`partial`). */
   apply: Apply;
   /** Where the saved text stands: in force, waiting for a restart, partly in force (alerts), its application at once failed (the one before stays in force), or the start refused it (see `fallback`: a restart refuses it again). */
@@ -46,6 +50,8 @@ export interface SettingVersion {
   sections: string[];
   applied: boolean;
   current: boolean;
+  /** What it changed, by names; absent when its text cannot be read by this program. */
+  changes?: SectionChange[];
 }
 
 /** A version that the start refused: who saved it, when, and what the analysis said (a field and a file, never a secret). */
@@ -77,6 +83,8 @@ export interface SettingsOverview {
   saved: number;
   applied: number;
   started_with?: number;
+  /** The last version that was confirmed, the one a start goes back to; 0 or absent: none. */
+  confirmed?: number;
   fallback?: SettingsFallback;
   from_yaml: boolean;
   /** The masking rules are not in force (the database owns them and the start did not load them): the messages and the actions answer 503 masking_unavailable. */
@@ -138,6 +146,8 @@ export interface WriteResult {
   sections_state?: SettingsSection[];
   /** A dry run: how each section that it changes would be put in force. */
   would_apply?: { key: string; apply: Apply }[];
+  /** A check only: what each section changes by name. */
+  changes?: { section: string; reordered?: { count: number; names: string[] } }[] | null;
   /** `failed`: why. */
   apply_error?: string;
   /** In the words of the server: when the exemption of a group of the masking stops. */
@@ -332,3 +342,18 @@ export const maskingHot = (diff: SectionDiff[] | undefined) => !!diff?.some((d) 
 /** The lines of the masking that change speak of its groups (the exemptions of a group take effect when the directory is next asked). */
 export const groupsTouched = (diff: SectionDiff[] | undefined) =>
   !!diff?.some((d) => d.section === 'masking' && d.hunks.some((h) => h.lines.some((l) => l.op !== ' ' && /\bgroups\b/.test(l.text))));
+
+/** The conflict of a draft that was started from a version that is no longer the current one: who saved it, and when, if the history says. */
+export async function staleConflict(theirs: SectionText): Promise<SettingsProblem> {
+  const p: SettingsProblem = { code: 'version_conflict', error: '', current: theirs.base_version };
+  try {
+    const v = (await settingsApi.versions(1)).versions[0];
+    if (v && v.id === theirs.base_version) {
+      p.by = v.actor;
+      p.ts = v.ts;
+    }
+  } catch {
+    /* said without it */
+  }
+  return p;
+}

@@ -159,6 +159,9 @@ type SchemaRegistry struct {
 	// SimContexts (simulator only, not a production option) gives the simulated registry two contexts besides the default one (.paris and .reprise-2025), for the choice of the context
 	// of the schema of a reading. Only with sim.
 	SimContexts bool `yaml:"sim_contexts"`
+	// SimSubjects (simulator only, not a production option) gives the simulated registry that many subjects, named after the topics of
+	// the cluster, two a topic and three more at most; 0 or absent: the few of the demonstration. It wants sim_history, which dates them.
+	SimSubjects int `yaml:"sim_subjects"`
 	// HistoryTopic is the topic where the registry keeps its schemas, which Koncierge reads to date the versions
 	// (_schemas for Confluent, Karapace and Redpanda). Absent: _schemas; empty: none is read, the dates come from what
 	// Koncierge sees of the registry between two readings.

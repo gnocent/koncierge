@@ -7,6 +7,7 @@ import (
 	"koncierge/internal/store"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The tool prepares a reading and gives its cost and its link: never the content of a message.
@@ -77,6 +78,58 @@ func TestMessageReading(t *testing.T) {
 		`{"topic":"orders","mode":"last","partition":"x"}`:                                      "partition",
 		`{"topic":"orders","mode":"last","last":75}`:                                            "last is 50, 100, 500 or 1000",
 		`{"topic":"orders","mode":"last","last":1500}`:                                          "last is 50",
+	} {
+		_, err := b.cat.Run(context.Background(), b.env(operator), "message_reading", json.RawMessage(args))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want a refusal that says %q", args, err, want)
+		}
+	}
+}
+
+// A list of partitions is costed and linked as such; one partition number also says who reads it, never a content.
+func TestMessageReadingSubsetAndReaders(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
+	b.collect(40)
+
+	some := b.run("message_reading", `{"topic":"clickstream","mode":"last","last":50,"partition":"5,8-9"}`)
+	if some["partitions"] != float64(3) || some["readers"] != nil || some["reads_on_open"] != false || !strings.Contains(some["link"].(string), "partition=5%2C8-9") {
+		t.Errorf("subset: %v", some)
+	}
+	one := b.run("message_reading", `{"topic":"clickstream","mode":"last","partition":"2"}`)
+	readers, _ := one["readers"].([]any)
+	if len(readers) != 1 {
+		t.Fatalf("readers: %v", one["readers"])
+	}
+	r := readers[0].(map[string]any)
+	if r["group"] != "clickstream-agg" || r["unread"].(float64) <= 0 || r["offset"] == nil || r["date"] == nil || r["wait_ms"] == nil || r["member"] == nil || r["host"] == nil {
+		t.Errorf("reader: %v", r)
+	}
+	// Nobody holds the partition: no member, no wait, and the group is still said.
+	stopped := b.run("message_reading", `{"topic":"orders","mode":"last","partition":"0"}`)
+	seen := false
+	for _, v := range stopped["readers"].([]any) {
+		g := v.(map[string]any)
+		if g["group"] != "analytics" {
+			continue
+		}
+		seen = true
+		if g["member"] != nil || g["wait_ms"] != nil {
+			t.Errorf("analytics: %v", g)
+		}
+	}
+	if !seen {
+		t.Errorf("analytics is not among the readers: %v", stopped["readers"])
+	}
+	if all := b.run("message_reading", `{"topic":"orders","mode":"last"}`); all["readers"] != nil {
+		t.Errorf("every partition: %v", all["readers"])
+	}
+	for args, want := range map[string]string{
+		`{"topic":"clickstream","mode":"last","partition":"5,99"}`:                  "unknown partition",
+		`{"topic":"clickstream","mode":"last","partition":"9-5"}`:                   "partition",
+		`{"topic":"clickstream","mode":"last","partition":"5,"}`:                    "partition",
+		`{"topic":"clickstream","mode":"tail","partition":"5,8"}`:                   "one partition number or all",
+		`{"topic":"clickstream","mode":"around","partition":"5,8","around":3}`:      "one partition number",
+		`{"topic":"clickstream","mode":"from_offset","partition":"5-8","offset":3}`: "one partition number",
 	} {
 		_, err := b.cat.Run(context.Background(), b.env(operator), "message_reading", json.RawMessage(args))
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -239,5 +292,30 @@ func TestMessageReadingSchemaContext(t *testing.T) {
 	}
 	if _, err := b.cat.Run(context.Background(), b.env(operator), "message_reading", json.RawMessage(`{"topic":"orders","mode":"last","schema_context":"paris"}`)); err == nil || !strings.Contains(err.Error(), "schema_context") {
 		t.Errorf("a name that is not a context: %v", err)
+	}
+}
+
+// The date of a reader is counted from the reading of the offsets, and a short list of readers says so.
+func TestMessageReadingDatesReadersFromTheOffsets(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
+	b.collect(40)
+	const args = `{"topic":"clickstream","mode":"last","partition":"2"}`
+	read := func() (string, any) {
+		ans := b.run("message_reading", args)
+		return ans["readers"].([]any)[0].(map[string]any)["date"].(string), ans["readers_incomplete"]
+	}
+	date, incomplete := read()
+	if incomplete != nil {
+		t.Errorf("incomplete: %v", incomplete)
+	}
+	c := b.reg.List()[0].Collector()
+	b.clk.Advance(20 * time.Second)
+	c.CollectTopology(context.Background()) // the topology alone is newer than the offsets
+	if again, _ := read(); again != date {
+		t.Errorf("date moved with the topology: %s, then %s", date, again)
+	}
+	c.Latest().Offsets.GroupErrors = map[string]string{"other": "coordinator not available"}
+	if _, incomplete := read(); incomplete != true {
+		t.Errorf("incomplete: %v", incomplete)
 	}
 }

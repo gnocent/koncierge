@@ -142,6 +142,12 @@ var demoDays = map[string]int{
 // was deleted softly.
 func DemoHistory() *Registry {
 	r := Demo()
+	addLegacy(r)
+	return r
+}
+
+// addLegacy registers legacy-events-value: three versions, the second one deleted softly.
+func addLegacy(r *Registry) {
 	const legacy = `{"type":"record","name":"LegacyEvent","namespace":"shop.legacy","fields":[{"name":"id","type":"string"}`
 	r.Add("legacy-events-value", Avro, legacy+`]}`)
 	r.Add("legacy-events-value", Avro, legacy+`,{"name":"origin","type":"string","default":"unknown"}]}`)
@@ -153,7 +159,6 @@ func DemoHistory() *Registry {
 		}
 	}
 	r.mu.Unlock()
-	return r
 }
 
 // History gives the records that a registry would have written to get where this one is, dated back from now, the
@@ -163,7 +168,10 @@ func (r *Registry) History(now time.Time) []Dated {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	at := func(name string, fallback int) time.Time {
-		d, ok := demoDays[name]
+		d, ok := r.days[name]
+		if !ok {
+			d, ok = demoDays[name]
+		}
 		if !ok {
 			d = fallback
 		}

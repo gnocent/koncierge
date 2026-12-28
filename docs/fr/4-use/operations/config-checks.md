@@ -6,17 +6,23 @@ Ils se lisent sur l'écran Contrôles (voir plus bas), par l'API REST (`GET /api
 
 ## L'écran
 
-![L'écran Contrôles : six tuiles, et la grille des brokers par rack avec les trois valeurs qui diffèrent de la majorité](../../../assets/config-checks-fr.png)
+![L'écran Contrôles : une ligne par contrôle, les brokers rangés par rack, trois brokers à part avec le réglage qui les distingue](../../../assets/config-checks-fr.png)
 
-**Exploitation › Contrôles** montre six tuiles, une par contrôle : Réglages des brokers, Listeners, Élection non propre, Une seule copie exigée, Création automatique, Écart dans une famille. Chacune dit son nombre de constats et son niveau : sain, à surveiller, à traiter, pour information, ou non jugé. Un clic sur une tuile montre son dessin :
+**Exploitation › Contrôles** montre une ligne par contrôle : à gauche son nom et ce qu'il évite, au milieu ce qui a été regardé, à droite le constaté.
 
-- la grille des brokers par rack : une case par broker et par réglage qui diffère, la valeur de la majorité dite à gauche, « absent » quand la clé n'est pas posée ;
-- l'axe des familles : la majorité et les écarts ;
-- les triades de copies : une copie exigée sur trois.
+- Réglages des brokers, Listeners, Création automatique, Élection non propre : les brokers, une colonne par rack. Sous un broker à part, ce qui le distingue ; un topic qui autorise lui-même l'élection non propre est nommé à part.
+- Une seule copie exigée : les topics, un nom ou un carré chacun ; le premier à risque est sorti au-dessus, avec ses copies.
+- Écart dans une famille : les familles ; pour celles qui sont à part, le topic, sa valeur et sa taille.
 
-À droite, **Que faire ?** donne pour chaque constat l'objet, le réglage, **Attendu** et **Trouvé**. Le serveur ne propose pas encore de correction : l'écran est en lecture seule.
+**Coché** : contrôlé et passé (en gris, à un relevé ancien). **Croix** : s'écarte, à traiter ou à surveiller ; un carré plein signale une information. **Hachuré** : non lu ou sans majorité, donc non jugé, jamais compté sain. **Rien à comparer** : par exemple une famille de moins de 5 topics ; ce n'est ni bon ni mauvais.
 
-**Non jugé** veut dire qu'un contrôle n'a pas de relevé de configuration : il n'est pas compté sain. Les contrôles lisent le dernier relevé ; la date choisie dans la barre du temps ne s'y applique pas.
+À droite, **Que faire ?** dit par quoi commencer. Choisir un broker montre ses réglages en cause, la valeur attendue et les liens vers ses réglages et vers Écarts ; un topic, ses copies exigées, ses réplicas, sa famille, sa taille, ses consumer groups et sa configuration ; une famille, les réglages comparés, leur majorité et les topics à part. Un clic sur le nom d'un contrôle donne sa liste entière. Au clavier, Entrée ou Espace choisit et Échap lâche. L'écran est en lecture seule et ne propose pas encore de correction.
+
+Rien n'est dit « passé » tant qu'un contrôle a trouvé quelque chose ou n'a pas pu tout regarder : le verdict compte les contrôles incomplets. Ce qu'un contrôle laisse de côté est écrit sous son constat : topics de moins de 3 réplicas, réaffectations en cours, brokers sans adresse à comparer. Au-delà de 200 familles, le nombre de familles listées est dit.
+
+**Que faire ?** ne conseille jamais d'aligner un broker ou un topic sur la valeur risquée (création automatique, élection non propre, moins de copies) : il dit alors de corriger les autres. Quand l'alignement raccourcirait une rétention ou changerait `cleanup.policy`, il prévient de ce qui serait effacé. Un constat à traiter ou à surveiller passe avant un relevé ancien.
+
+Les contrôles lisent le dernier relevé ; la date choisie dans la barre du temps ne s'y applique pas.
 
 Dans [Vue physique › Écarts](../physical/gaps.md), la section « Configurations qui diffèrent » est un raccourci vers Contrôles, comme la tuile de la bande. Sur l'[accueil](../home.md), la vue Contrôle ajoute à chaque carte de cluster une ligne **Configuration** : les comptes du contrôle du matin par niveau ; un clic ouvre les contrôles du cluster, et « la configuration n'est pas lue » s'affiche quand ce contrôle échoue.
 

@@ -1,6 +1,6 @@
 // What the screens of the versions say of the brokers: the version of each one at a date, the count by version, the mix. Pure:
 // nothing is read here (the page reads `GET …/versions` from the collection).
-import { duration, timeOfDay } from './format';
+import { duration, sinceSaid } from './format';
 import { t, tn, type Key, type PluralKey } from './i18n';
 import { sinceKey, type Tally } from './versionsPure';
 export * from './versionsPure';
@@ -21,7 +21,7 @@ export function stripLine(t0: Tally): string {
 }
 export const headline = (t0: Tally) => t('versions.headline', { parts: tallyParts(t0, ', ') });
 /** « Depuis 01:19 (1 h 28). … » (the key says « at least » and the alert, see `sinceKey`). */
-export const sinceLine = (t0: Tally, now: number, upgrade = false): string => t(sinceKey(t0, now, upgrade) as Key, { at: timeOfDay(t0.since), age: duration(Math.max(0, now - t0.since)) });
+export const sinceLine = (t0: Tally, now: number, upgrade = false): string => t(sinceKey(t0, now, upgrade) as Key, { at: sinceSaid(t0.since, now, (day, time) => t('versions.since.on', { day, time })), age: duration(Math.max(0, now - t0.since)) });
 
 /** The sentence of a note of a demotion or a return (`code`, and its `detail` when it has one: « job:count » for an overlap). */
 export function noteText(code: string, detail?: string): string {

@@ -373,11 +373,10 @@ export function catchWord(c: CatchUp | undefined, beyondEnd = false): string {
 }
 
 /**
- * The time a rate is computed over, which differs by screen: the last two readings of the offsets (the list and the
- * head of a topic, live), a sliding window of 24 readings (the flow, live, and what the groups read), a slice of 5
- * minutes (a past date, the head of a curve, the card of a relative rule).
+ * The time a rate is computed over: live, one window everywhere, the last 24 readings (6 minutes); a slice of 5
+ * minutes for a past date, the head of a curve and the card of a relative rule.
  */
-export type RateWindow = 'last' | 'flux' | 'slice';
+export type RateWindow = 'flux' | 'slice';
 
 /** The window of a rate in a few words, to write beside it. */
 export const windowWords = (w: RateWindow): string => t(`rate.win.${w}`);
@@ -402,12 +401,13 @@ export function readWords(n: number, groups?: number): string {
 export const groupsOf = (n: FlowNode, side: 'topic' | 'group'): number | undefined =>
   side === 'group' && (n.kind === 'group_family' || n.id === 'others:groups') ? n.count : undefined;
 
-/** The bounds of a delay, one value when both read the same; `beyondEnd` as for `catchWord`. */
+/** A delay in one duration, the age the server estimates; the bounds only where it serves no age. `beyondEnd` as for `catchWord`. */
 export function behindWords(b: Behind, beyondEnd = false): string {
-  if (b.open) return t('group.behindOpen', { d: duration(b.lo) });
+  if (b.open) return t('group.behindOpen', { d: duration(b.age ?? b.lo) });
   if (b.hi === 0) return beyondEnd ? t('gravity.beyondEnd') : t('flow.upToDate');
+  if (b.age !== undefined) return duration(b.age);
   const [lo, hi] = [duration(b.lo), duration(b.hi ?? b.lo)];
-  return lo === hi ? t('group.behindAbout', { d: lo }) : t('group.behind', { lo, hi });
+  return lo === hi ? lo : t('group.behind', { lo, hi });
 }
 
 /** A count of pairs in trouble is worth showing on what gathers several: one pair has its exact state. */
@@ -497,8 +497,13 @@ export interface PanelCurve {
   na?: string;
   partial?: { n: number; of: number };
   fmt: (v: number) => string;
+  /** The mean size of its messages, for the bytes beside a rate; `bytesFloor`: some of them are counted without being weighed. */
+  msgBytes?: number;
+  bytesFloor?: boolean;
   /** The `read` curve of a group: what the topics of its pairs produce, on the same columns, to draw against what it reads. */
   intake?: (number | null)[];
+  /** The mean size of the messages of `intake`; null: not known (the topics of a group have each their own). */
+  intakeBytes?: number | null;
   /** The `read` curve of a group that has no room for the production: why, in words. */
   intakeNa?: string;
 }

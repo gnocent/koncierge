@@ -1,37 +1,50 @@
 # Alertes
 
-Cette page répond à : quels problèmes sont ouverts sur ce cluster, et que regarder en premier ?
+Cette page répond à : qu'est-ce qui sonne sur ce cluster, et qui s'en occupe ?
 
 ## Ce que l'écran montre
 
 Une alerte s'ouvre quand un problème dure plus longtemps que le délai réglé, et se ferme quand le problème disparaît. Il y a
-une alerte par problème, jamais une par partition. L'écran a quatre volets :
+une alerte par problème, jamais une par partition. Quatre onglets :
 
-- **En cours** : les alertes ouvertes, les plus graves d'abord. Indicateurs en haut : En cours (avec combien sont graves),
-  Non vues, Prises en charge, Closes depuis ma dernière visite, Résorbées seules, Sous silence, Canaux en échec.
-- **Historique** : les alertes qui se sont fermées.
-- **Règles** : les seuils, durées et silences de ce cluster. Ici on suit les alertes, on ne les définit pas.
-- **Canaux** : où vont les notifications (webhook, mail), et si elles aboutissent.
+- **En cours** : les alertes ouvertes, les plus graves d'abord, avec l'objet, ce qui est mesuré, l'heure d'ouverture et qui
+  s'en occupe. La ligne **Envois** dit où elles partent.
+- **Historique** : ce qui a sonné sur la période, sur une frise avec les événements, les opérations et les gestes du même moment.
+- **Règles** : chaque règle face à son seuil, calme ou sonnante, à toi ou livrée, et celles qui n'alertent pas.
+- **Canaux** : qui est prévenu, de quoi, et est-ce que ça part (voir plus bas).
 
-## Comment lire
+En cours et Historique se lisent en **Dessin** ou en **Tableau**.
 
-Chaque carte se déplie : le diagnostic (la cause probable en une phrase et les chiffres qui la fondent, avec des liens vers
-les écrans qui les montrent), le déroulé (qui a été prévenu, qui l'a vue ou prise en charge) et « Que faire ? » (quoi vérifier,
-le contournement, le correctif durable). Une alerte qui suit la perte d'un broker, d'un hôte ou d'un rack est rangée sous celle
-qui est venue en premier : le lien est une coïncidence de temps et de lieu, jamais une cause prouvée. Si un modèle d'assistant
-est réglé, un court commentaire suit le diagnostic.
+Dans la colonne de droite, l'alerte choisie donne sa mesure, sa gravité, ses objets, puis **Diagnostic et remède** : la cause
+probable, ce qu'il faut vérifier et le correctif. Une alerte qui suit la perte d'un broker, d'une machine ou d'un rack est liée
+à celle venue en premier : c'est une coïncidence de temps et de lieu, pas une cause prouvée.
 
-Vues : **Frise** (cartes) ou **Tableau**. Filtres : statut (Non vues, Vues, Prises en charge), gravité (Graves, À surveiller),
-objet (Topics, Consumer groups, Brokers).
+## Canaux
+
+Chaque canal (courriel ou webhook, commun ou d'une équipe) montre la gravité à partir de laquelle il entend, son rappel, son
+adresse et ce qui est parti en 7 jours. Au-delà de cinq canaux, chacun tient sur une ligne. Un canal en panne dit la cause,
+les alertes qui attendent et, à part, celles qui sont abandonnées. Un canal n'est en service que si quelque chose en est parti
+ou si un essai a réussi. Les envois sont ceux de tous les clusters que tu opères ; sans aucun, seuls les réglages se lisent.
+Quand leur relecture échoue, l'écran garde la dernière lecture, la date, et ne montre plus de vert. Sans canal, l'écran donne les trois façons d'en ouvrir un.
+
+La colonne de droite décrit le canal choisi : son état, **Envoyer un essai** (opérateurs), le dernier essai, la forme d'un
+webhook, ses en-têtes et son plafond par heure. Seul un super administrateur change la gravité, le rappel, la forme, le
+plafond et l'adresse publique ; c'est appliqué sans redémarrage. Sous le dessin : le délai au pire, d'un seuil franchi au
+message, avec la règle la plus longue quand elle le fait. Ce qui dépasse le plafond d'un canal attend la fin de l'heure. **Tableau** met les canaux en lignes.
 
 ## Ce que tu peux faire
 
-- Ouvrir une carte, puis la prendre avec **Je m’en occupe** et un mot : elle reste ouverte tant que le problème dure.
-- Ouvrir l'écran de l'objet concerné avec les liens du diagnostic.
-- Opérateurs : écrire une règle, ou ouvrir un silence, depuis le volet Règles ; « Régler les canaux » ouvre le volet Canaux.
-- Exporter le volet.
+- Prendre une alerte avec **Je m’en occupe** et un mot : elle reste ouverte tant que le problème dure.
+- Couper les envois : **Sourdine 1 h** sur tout le cluster, ou **Ajouter un silence**. **Tout vu** marque les alertes comme lues.
+- Opérateurs : **Nouvelle règle**, **Modifier** une règle, l'éteindre, ou la **Mettre en silence**.
+- Filtrer par objet ou règle, et par gravité ou prise en charge sous le dessin.
 
 Rien n'est écrit sur le cluster sans ton clic sur une action préparée.
+
+## Raccourcis
+
+La colonne de droite ouvre l'objet, le déroulé de l'alerte, sa règle, les [événements](events.md) au même moment et
+**Régler les canaux**.
 
 ## Voir aussi
 

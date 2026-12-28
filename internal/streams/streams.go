@@ -124,9 +124,21 @@ type Application struct {
 	WrittenSeen bool     `json:"written_seen"`
 	// Lag is the lag of the group on all its topics; LagKnown is false when no lag could be
 	// told.
-	Lag       int64     `json:"lag"`
-	LagKnown  bool      `json:"lag_known"`
-	Anomalies []Anomaly `json:"anomalies"`
+	Lag      int64 `json:"lag"`
+	LagKnown bool  `json:"lag_known"`
+	// LagLeftOut is the lag that the group has on the internal topics judged abandoned, which Lag leaves out (the
+	// consumer group counts it, the application does not); LagLeftOutTopics is how many topics hold it. Both are 0 when
+	// nothing is left out, and mean nothing when LagKnown is false.
+	LagLeftOut       int64 `json:"lag_left_out"`
+	LagLeftOutTopics int   `json:"lag_left_out_topics"`
+	// BehindMs is the largest age of its sources and repartitions, Read and Produced the sums over its sources alone;
+	// nil when not dated, and for a sum when a source is missing from it.
+	BehindMs *int64 `json:"behind_ms"`
+	// BehindJudged is false when a topic with unread messages has no age and no other is late: the delay is not known.
+	BehindJudged bool      `json:"behind_judged"`
+	Read         *float64  `json:"read"`
+	Produced     *float64  `json:"produced"`
+	Anomalies    []Anomaly `json:"anomalies"`
 	// Blind says what is not seen (the Blind codes).
 	Blind []string `json:"blind"`
 	// Supposed are the internal topics attached by their prefix alone, while another group seen could own them.
@@ -154,8 +166,12 @@ type Repartition struct {
 	// Certain says that the group has positions on it: someone reads it. Otherwise the reader
 	// is supposed.
 	Certain bool `json:"certain"`
-	// Lag is that of the group on it, the lag of the sub-topology To.
-	Lag int64 `json:"lag"`
+	// Lag is that of the group on it, the lag of the sub-topology To; it means nothing when LagKnown is false (no
+	// position of the group read on the topic).
+	Lag      int64 `json:"lag"`
+	LagKnown bool  `json:"lag_known"`
+	// BehindMs is the age of the oldest message not read, nil when not dated.
+	BehindMs *int64 `json:"behind_ms"`
 }
 
 // Store is a state store, known by its changelog.
@@ -173,7 +189,13 @@ type Store struct {
 type Source struct {
 	Topic      string `json:"topic"`
 	Partitions int    `json:"partitions"`
-	Lag        int64  `json:"lag"`
+	// Lag, LagKnown and BehindMs as in Repartition.
+	Lag      int64  `json:"lag"`
+	LagKnown bool   `json:"lag_known"`
+	BehindMs *int64 `json:"behind_ms"`
+	// Read and Produced are what the group reads and what is written to the topic, in msg/s; nil when not measured.
+	Read     *float64 `json:"read"`
+	Produced *float64 `json:"produced"`
 }
 
 // Anomaly is a topic repartition, private to its application, that another group reads.
@@ -250,7 +272,7 @@ func Deduce(in Input) []Application {
 	for i := range in.Groups {
 		g := &in.Groups[i]
 		for _, t := range g.Reads {
-			if app, ok := owner[t]; ok && app != g.Name && strings.HasSuffix(t, repartitionSuffix) {
+			if app, ok := owner[t]; ok && app != g.Name && IsRepartition(t) {
 				anomalies[app] = append(anomalies[app], Anomaly{Topic: t, Group: g.Name})
 				strangers[g.Name] = true
 			}
@@ -259,9 +281,19 @@ func Deduce(in Input) []Application {
 
 	// The lags of the applications, and of the groups that read what they should not.
 	lags := map[string]map[string]int64{}
+	leftOut := map[string]map[string]int64{} // by group: the lag of the abandoned topics, which the lags above leave out
 	if in.LagsKnown {
 		for _, l := range in.Lags {
-			if (cands[l.Group] == nil && !strangers[l.Group]) || in.Abandoned[l.Topic] {
+			if cands[l.Group] == nil && !strangers[l.Group] {
+				continue
+			}
+			if in.Abandoned[l.Topic] {
+				if cands[l.Group] != nil && l.Lag > 0 {
+					if leftOut[l.Group] == nil {
+						leftOut[l.Group] = map[string]int64{}
+					}
+					leftOut[l.Group][l.Topic] += l.Lag
+				}
 				continue
 			}
 			m := lags[l.Group]
@@ -280,7 +312,12 @@ func Deduce(in Input) []Application {
 
 	out := make([]Application, 0, len(cands))
 	for _, c := range cands {
-		out = append(out, build(c, in, lags, anomalies[c.group.Name], topics))
+		app := build(c, in, lags, anomalies[c.group.Name], topics)
+		for _, l := range leftOut[app.Name] {
+			app.LagLeftOut += l
+			app.LagLeftOutTopics++
+		}
+		out = append(out, app)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -338,7 +375,8 @@ func build(c *candidate, in Input, lags map[string]map[string]int64, strange []A
 	proven := 0
 	for i, t := range c.repartitions {
 		r := Repartition{Topic: t, Name: short(t, g.Name, repartitionSuffix), Partitions: topics.partitions(t),
-			From: i, To: i + 1, Certain: reads[t], Lag: lagOf[t]}
+			From: i, To: i + 1, Certain: reads[t]}
+		r.Lag, r.LagKnown = lagOf[t]
 		if r.Certain {
 			proven++
 		}
@@ -359,7 +397,9 @@ func build(c *candidate, in Input, lags map[string]map[string]int64, strange []A
 		if own[t] || in.Abandoned[t] || topics.kafkaInternal(t) {
 			continue
 		}
-		app.Sources = append(app.Sources, Source{Topic: t, Partitions: topics.partitions(t), Lag: lagOf[t]})
+		s := Source{Topic: t, Partitions: topics.partitions(t)}
+		s.Lag, s.LagKnown = lagOf[t]
+		app.Sources = append(app.Sources, s)
 		app.Subtopologies[0].Partitions = max(app.Subtopologies[0].Partitions, topics.partitions(t))
 	}
 	slices.SortFunc(app.Sources, func(a, b Source) int { return strings.Compare(a.Topic, b.Topic) })

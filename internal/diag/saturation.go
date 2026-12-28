@@ -12,9 +12,9 @@ const (
 	// MinHistory is the span the readings must cover, in seconds, for a line to say
 	// anything: a day, so that the rhythm of a day is in it.
 	MinHistory = 24 * 3600
-	// horizonDays is how far a date is announced: a disk that fills in more than a year
-	// is as good as flat.
-	horizonDays = 365
+	// horizonSpans bounds a date by what was measured: a date is never announced beyond
+	// that many times the span of the readings, whatever the line says.
+	horizonSpans = 5
 	// saturationSevere is the delay under which a disk about to be full is severe, in days.
 	saturationSevere = 2
 )
@@ -44,19 +44,21 @@ type Projection struct {
 	Days   float64
 	FullAt int64
 	PerDay float64
-	// Level is the share (0 to 1) that the line gives for now.
+	// Level is the share (0 to 1) of the last reading, carried to now at the pace of the line when it is older: never the line's own level.
 	Level float64
 }
 
 // Project follows the line of least squares through the samples (in time order) up to the
-// day it reaches 1, counted from now (seconds). The line is the answer, not the last
-// reading: a day of cleaning does not turn the trend.
+// day it reaches 1, counted from now (seconds). The line gives the pace, not the level: the
+// level is the last reading (a day of cleaning does not turn the pace, but a disk is where it
+// was measured). A date is announced within paceHorizonDays and within horizonSpans times the
+// span of the readings only.
 func Project(samples []Sample, now int64) Projection {
 	n := len(samples)
 	if n < 2 || samples[n-1].T-samples[0].T < MinHistory {
 		return Projection{State: StateTooShort}
 	}
-	slope, level := fit(samples, now)
+	slope, _ := fit(samples, now)
 	// A disk that levels off: a topic with a retention in time fills over its retention then stays
 	// at its plateau, and the knee keeps the line of the whole window climbing for days after.
 	// When the last half climbs at less than half the pace of the whole line, and so does each
@@ -66,16 +68,18 @@ func Project(samples []Sample, now int64) Projection {
 	// (noise, a missed reading) does not move the line.
 	if mid := samples[0].T + (samples[n-1].T-samples[0].T)/2; samples[n-1].T-samples[0].T >= 2*MinHistory {
 		if i := sortIndex(samples, mid); n-i >= 2 {
-			if s2, l2 := fit(samples[i:], now); s2 < slope/2 && quartersLevel(samples[i:], slope/2) {
-				slope, level = s2, l2
+			if s2, _ := fit(samples[i:], now); s2 < slope/2 && quartersLevel(samples[i:], slope/2) {
+				slope = s2
 			}
 		}
 	}
 	if slope <= 0 {
 		return Projection{State: StateFlat}
 	}
+	// The last reading, carried on at the pace of the line if it is not of this moment.
+	level := samples[n-1].V + slope*float64(max(now-samples[n-1].T, 0))
 	days := max((1-level)/slope/86400, 0)
-	if days > horizonDays {
+	if days > paceHorizonDays || days > horizonSpans*float64(samples[n-1].T-samples[0].T)/86400 {
 		return Projection{State: StateFlat}
 	}
 	return Projection{State: StateFull, Days: days, FullAt: now*1000 + int64(days*86400*1000), PerDay: slope * 86400, Level: level}
@@ -125,6 +129,63 @@ func fit(samples []Sample, now int64) (slope, level float64) {
 func sortIndex(samples []Sample, t int64) int {
 	i, _ := slices.BinarySearchFunc(samples, t, func(s Sample, t int64) int { return cmp.Compare(s.T, t) })
 	return i
+}
+
+// paceHorizonDays is how far the day a disk is full is told from the pace of its last day.
+const paceHorizonDays = 60
+
+// paceStale is the age in seconds past which the last reading says no pace any more.
+const paceStale = 3600
+
+// Pace is what the last day of a disk says, beside the trend of Project.
+type Pace struct {
+	// Used is the share of the last reading, 0 to 1; nil when there is none.
+	Used *float64
+	// At is the date (ms) of that reading; 0 when there is none.
+	At int64
+	// TakenDay is the share taken in a day, negative when the disk empties; nil while the readings do not cover a day.
+	TakenDay *float64
+	// FullAtDay is the day (ms) the disk is full if that pace holds; 0 when it does not fill within paceHorizonDays.
+	FullAtDay int64
+	// OverSince is the date (ms) of the last passage to the limit or above; 0 under it, or with OverBefore.
+	OverSince int64
+	// OverBefore: at the limit or above since the first reading, so the passage was not seen.
+	OverBefore bool
+}
+
+// DiskPace reads the samples (in time order) of a disk at now (seconds). The disk is over at limit and above:
+// a strict limit is given as the next float.
+func DiskPace(samples []Sample, now int64, limit float64) Pace {
+	var p Pace
+	n := len(samples)
+	if n == 0 {
+		return p
+	}
+	last := samples[n-1]
+	used := last.V
+	p.Used, p.At = &used, last.T*1000
+	// The reading a day before the last one, or the one before it over a gap: the pace is brought back to a day.
+	if i := sortIndex(samples, last.T-MinHistory+1); i > 0 && now-last.T <= paceStale {
+		then := samples[i-1]
+		taken := (used - then.V) * MinHistory / float64(last.T-then.T)
+		p.TakenDay = &taken
+		if days := max((1-used)/taken, 0); taken > 0 && days <= paceHorizonDays {
+			p.FullAtDay = max(last.T*1000+int64(days*MinHistory*1000), now*1000)
+		}
+	}
+	if used < limit {
+		return p
+	}
+	first := n - 1
+	for first > 0 && samples[first-1].V >= limit {
+		first--
+	}
+	if first == 0 {
+		p.OverBefore = true
+	} else {
+		p.OverSince = samples[first].T * 1000
+	}
+	return p
 }
 
 // DiskFill is the projection of the fullest log directory of a broker, with a date.

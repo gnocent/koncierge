@@ -71,6 +71,11 @@ test('hourTicks: positions and labels follow the given offset, not the machine',
   assert.equal(days[0].col, 23);
 });
 
+test('hourTicks: past one day, midnight is written as its date', () => {
+  const l = hourTicks({ from: 86400, step: 3600, cols: 72 }, 0, 72).map((t) => t.label);
+  assert.deepEqual(l, ['02/01', '12:00', '03/01', '12:00', '04/01', '12:00']);
+});
+
 test('band: one closed path per run of the upper edge, between the two edges; a null lower counts as zero', () => {
   const d = band([null, 1, 1, 1], [2, 2, null, 4], 1, win, 400, 100, 50, 4);
   assert.equal(d.length, 2);

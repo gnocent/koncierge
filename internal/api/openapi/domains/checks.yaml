@@ -8,6 +8,7 @@ paths:
         - session: []
       parameters:
         - $ref: "#/components/parameters/ClusterID"
+        - {name: population, in: query, schema: {type: string, enum: ["1"]}, description: "1 adds `population`: the brokers, families and topics that the checks look at."}
       responses:
         "200":
           description: The findings and the checks not judged.
@@ -17,6 +18,7 @@ paths:
                 allOf:
                   - $ref: "#/components/schemas/Dated"
                   - $ref: "#/components/schemas/ChecksReport"
+                  - $ref: "#/components/schemas/ChecksStates"
         "400":
           $ref: "#/components/responses/Error"
         "404":
@@ -94,6 +96,129 @@ paths:
           $ref: "#/components/responses/Error"
 components:
   schemas:
+    ChecksStates:
+      type: object
+      required: [answered_at, checks]
+      properties:
+        answered_at: {type: integer, format: int64, description: "The clock of the server when the answer was made (epoch ms): the age of the reading (`at`) is taken against it."}
+        checks:
+          type: array
+          description: "The six checks, one each, in this order: broker_config_differs, listeners_differ, auto_create, unclean_election, min_isr_one, family_outlier."
+          items:
+            type: object
+            required: [check, state, unit, judged, unread, old, of]
+            properties:
+              check: {type: string, enum: [broker_config_differs, listeners_differ, auto_create, unclean_election, min_isr_one, family_outlier]}
+              state:
+                type: string
+                enum: [found, unjudged, partial, nothing, passed]
+                description: "The first that holds. `found`: a finding, or a broker that permits against the others. `unjudged`: no broker read for it, or nothing judged and something unread. `partial`: nothing found, but something unread or old, no majority between brokers, or a family without one. `nothing`: nothing to compare, all read. `passed`: the rest, so never with something unread or old."
+              level: {type: string, enum: [severe, warn, info], description: "With `found` only: the worst severity."}
+              unit: {type: string, enum: [brokers, topics], description: "What judged, unread, old and of count."}
+              judged: {type: integer, description: "How many were judged, the old ones included. family_outlier counts only the topics of the families of 5 topics or more, as unread, old and of do."}
+              unread: {type: integer, description: "How many were not read (a broker read without the setting is unread, never false)."}
+              old: {type: integer, description: "How many are judged on values kept from a past reading."}
+              old_at: {type: integer, format: int64, description: "The date of the oldest of them (epoch ms), topics of unclean_election included; absent when nothing is old or the date is not known."}
+              of: {type: integer, description: How many there are.}
+              apart: {type: integer, description: "The distinct brokers (checks of the brokers) or topics (family_outlier) that depart from the others, not bounded as the objects of a finding are. Absent when none, and for min_isr_one."}
+              few: {type: integer, description: "min_isr_one only: the topics under 3 replicas, which the check does not look at; in `of`, not in `judged`. Absent when none."}
+              moving: {type: integer, description: "min_isr_one only: the topics under reassignment, not judged until it ends; while there is one the check is not `passed`. Absent when none."}
+              no_address: {type: integer, description: "listeners_differ only: the brokers read, counted in `judged`, whose announced address has no host: nothing to compare. Absent when none."}
+              topics:
+                type: object
+                description: "unclean_election only: the topics, which may set the key themselves."
+                required: [judged, unread, old, of]
+                properties:
+                  judged: {type: integer}
+                  unread: {type: integer}
+                  old: {type: integer}
+                  of: {type: integer}
+              key: {type: string, description: The setting judged; absent for broker_config_differs and family_outlier.}
+              value: {type: string, description: "The value found, with `passed` only: `false`, the names of the listeners joined by commas, the smallest min.insync.replicas of the topics replicated 3 times or more."}
+              allowed_by: {type: integer, description: "auto_create and unclean_election: how many brokers permit it; absent when no broker carries the key."}
+              tracked: {type: integer, description: "broker_config_differs only: how many settings are compared; absent when no broker was read."}
+              families:
+                type: object
+                description: "family_outlier only: how many families are in each state."
+                required: [same, apart, no_majority, partial, small]
+                properties:
+                  same: {type: integer}
+                  apart: {type: integer}
+                  no_majority: {type: integer}
+                  partial: {type: integer}
+                  small: {type: integer}
+        population:
+          type: object
+          description: "With population=1 only."
+          required: [brokers, families, families_total, topics, copies, topics_total]
+          properties:
+            families_total: {type: integer, description: "How many families there are. `families` lists 200 at most, those apart, without majority or read in part first; a topic of a family left out has no `family`."}
+            brokers:
+              type: array
+              description: Every broker of the reading, by rack then id.
+              items:
+                type: object
+                required: [id, rack, config, apart]
+                properties:
+                  id: {type: integer}
+                  rack: {type: string}
+                  config: {type: string, enum: [read, old, unread], description: "`old`: the last reading failed and the values of an earlier one are kept."}
+                  config_at: {type: integer, format: int64, description: "The date of the values (epoch ms); absent when never read or when the source does not date them."}
+                  reason: {type: string, enum: [denied, unreachable], description: "Why the last reading failed; absent when it did not."}
+                  unjudged: {type: array, items: {type: string}, description: "The checks of the brokers that could not look at this one: a configuration or a key not read, or for listeners_differ no address to compare. Absent when it was looked at by all."}
+                  apart: {type: array, items: {type: string}, description: "The checks where this broker departs from the others, empty on a tie. Unlike the objects of the findings it is not bounded."}
+            families:
+              type: array
+              description: Every family judged, by name.
+              items:
+                type: object
+                required: [name, declared, state, topics, unread, excluded, excluded_total, compared]
+                properties:
+                  name: {type: string}
+                  declared: {type: boolean, description: True when a rule gave the family.}
+                  state: {type: string, enum: [apart, no_majority, partial, small, same]}
+                  topics: {type: integer, description: Topics compared.}
+                  unread: {type: integer, description: Those of which a compared setting is not known.}
+                  excluded: {type: array, items: {type: string}, description: "Dead-letter and retry topics left out, 50 at most."}
+                  excluded_total: {type: integer}
+                  unread_keys: {type: object, additionalProperties: {type: integer}, description: "By setting compared, how many topics of the family did not give it. Absent when all did."}
+                  compared:
+                    type: array
+                    description: Only the settings that had enough topics (5) to be judged.
+                    items:
+                      type: object
+                      required: [key, count, of]
+                      properties:
+                        key: {type: string}
+                        value: {type: string, description: "The value held by 80 % at least (a retention in ms); absent without such a majority."}
+                        count: {type: integer, description: Topics that hold the most frequent value.}
+                        of: {type: integer}
+            topics:
+              type: array
+              description: "By name. Past 3000 topics, only those with `copies` or `unclean`, 3000 at most (unclean and weak first)."
+              items:
+                type: object
+                required: [name]
+                properties:
+                  name: {type: string}
+                  family: {type: integer, description: Rank in families; absent without one.}
+                  left_out: {type: string, enum: [internal, streams, dead_letter], description: Why it is not compared in a family.}
+                  uncompared: {type: array, items: {type: string}, description: "The settings on which the topic is not compared with its family: not read, or without meaning for it (retention of a compacted topic). Absent when compared on all, and without a family."}
+                  min_isr: {type: integer, description: "min.insync.replicas in force; absent when not read."}
+                  replicas: {type: integer, description: "Replication factor; absent when not known."}
+                  copies: {type: string, enum: [weak, few, moving, unread], description: "`weak`: 3 replicas or more and min.insync.replicas=1; `few`: under 3 replicas; `moving`: reassignment going on; `unread`: configuration or factor not read. Absent when good."}
+                  unclean: {type: boolean, description: "True when the topic sets unclean.leader.election.enable=true; absent otherwise, and also when its configuration was not read (see copies)."}
+            copies:
+              type: object
+              description: The topics by copies, all of them.
+              required: [ok, weak, few, moving, unread]
+              properties:
+                ok: {type: integer}
+                weak: {type: integer}
+                few: {type: integer}
+                moving: {type: integer}
+                unread: {type: integer}
+            topics_total: {type: integer}
     ChecksReport:
       type: object
       required: [findings, skipped]
@@ -135,6 +260,7 @@ components:
               majority_ms: {type: integer, format: int64, description: "family_outlier on a retention: the majority's retention in ms; absent when without limit."}
               excluded: {type: array, items: {type: string}, description: "family_outlier only: the topics of the family left out of the comparison (dead letter, retry), 50 at most."}
               excluded_total: {type: integer, description: How many topics were left out.}
+              object_bytes: {type: object, additionalProperties: {type: integer, format: int64}, description: "family_outlier only: the size in bytes of each topic of objects on the disks, by name; a topic whose size was not read has no entry."}
               object_partitions: {type: object, additionalProperties: {type: integer}, description: "min_isr_one only: the number of partitions of each topic of objects."}
         skipped:
           type: array

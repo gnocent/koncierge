@@ -297,3 +297,14 @@ func (c *Cluster) Releases() []store.BrokerRelease {
 	}
 	return out
 }
+
+// oldestLine is the oldest line of the brokers of a reading, from the versions last read; "" when one of them was not read yet.
+func (c *Cluster) oldestLine(topo *source.Topology) string {
+	c.rel.mu.Lock()
+	defer c.rel.mu.Unlock()
+	lines := make([]string, 0, len(topo.Brokers))
+	for _, b := range topo.Brokers {
+		lines = append(lines, c.rel.last[b.ID].Line)
+	}
+	return source.OldestLine(lines)
+}

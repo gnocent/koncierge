@@ -40,5 +40,15 @@ func (h *handlers) distribution(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.NotFound("unknown topic"))
 		return
 	}
-	api.WriteJSON(w, http.StatusOK, h.distributionAt(r, c, v, tp))
+	d := h.distributionAt(r, c, v, tp)
+	// Added here and not in distributionAt: the page of the topic reads that one and has no use for it.
+	if v.Live {
+		in, err := c.input(r.Context(), v)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		d.Late = latePartitions(tp, diag.LateReaders(in, tp.Name), v.Snapshot.Lag, c.behindOf(v))
+	}
+	api.WriteJSON(w, http.StatusOK, d)
 }

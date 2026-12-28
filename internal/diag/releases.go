@@ -158,3 +158,19 @@ func MixedSince(all []BrokerTimeline, now int64) MixStart {
 	}
 	return out
 }
+
+// CompareVersions orders two versions, by what both of them say: "4.0" and "4.0.1" are equal, the fix of one is not read.
+func CompareVersions(a, b string) int {
+	x, y := numbers(a), numbers(b)
+	n := min(len(x), len(y))
+	return slices.Compare(x[:n], y[:n])
+}
+
+// LineOfVersion is the line of a version: "4.0" for "4.0.1".
+func LineOfVersion(v string) string {
+	n := numbers(v)
+	if len(n) < 2 {
+		return v
+	}
+	return strconv.Itoa(n[0]) + "." + strconv.Itoa(n[1])
+}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"koncierge/internal/api"
@@ -14,6 +15,7 @@ import (
 	"koncierge/internal/diag"
 	"koncierge/internal/hostmetrics"
 	"koncierge/internal/series"
+	"koncierge/internal/source"
 )
 
 // registerAgents adds the routes of the metrics of the agents of the brokers and of the
@@ -42,19 +44,31 @@ func (c *Cluster) agentIssues(ctx context.Context, keepObjects bool) []diag.Issu
 			in.Idle[int32(id)] = b.Idle
 		}
 	}
+	var topo *source.Topology
+	if c.coll != nil {
+		topo = c.coll.Latest().Topology
+	}
+	objective := float64(c.DiskTarget()) / 100
 	for _, h := range a.Hosts {
 		if h.Tried && !h.OK {
 			in.SilentHosts = append(in.SilentHosts, diag.SilentAgent{Name: h.Name, Brokers: h.Brokers, Since: h.Since, Detail: h.Address + ": " + h.Error})
 			continue
 		}
 		for k, v := range h.Values {
-			if k.Metric == collector.HostFSUsed {
-				in.Filesystems = append(in.Filesystems, diag.HostFS{Host: h.Name, Mount: k.Item, Used: v, Brokers: h.Brokers})
+			if k.Metric == collector.HostFSUsed && !brokerHoldsFS(topo, h, k.Item) {
+				in.Filesystems = append(in.Filesystems, diag.HostFS{Host: h.Name, Mount: k.Item, Used: v, Brokers: h.Brokers, Limit: logDirLimit(topo, h, k.Item, objective)})
 			}
 		}
 	}
 	if items, _ := c.saturation(ctx); items != nil {
-		in.Fills, in.SaturationDays = hostFills(items), int(c.satDays.Load())
+		in.Fills, in.SaturationDays = hostFills(items, func(host, mount string) bool {
+			for _, h := range a.Hosts {
+				if h.Name == host {
+					return brokerHoldsFS(topo, h, mount)
+				}
+			}
+			return false
+		}), int(c.satDays.Load())
 	}
 	return diag.AgentIssues(in)
 }
@@ -108,7 +122,8 @@ func (h *handlers) agents(w http.ResponseWriter, r *http.Request) {
 // Trends: what the last 15 minutes did against the 15 before.
 const (
 	trendSpan = 15 * time.Minute
-	// A value that is not within staleAfter of the date asked is not the value of that date.
+	// A capture of the topology that is not within staleAfter of the date asked is not the cluster of that date (the values
+	// of an agent are judged on presentFor).
 	staleAfter = 5 * time.Minute
 	// trendShare is how much of the greater mean a change must be to be a trend.
 	trendShare = 0.10
@@ -171,12 +186,13 @@ func (c *Cluster) metricAt(ctx context.Context, kind, key string, to int64, live
 		return nil
 	}
 	last := pts[len(pts)-1]
-	if to/1000-last.T <= int64(staleAfter/time.Second) {
+	if to/1000-last.T <= presentSecs {
 		v := float64(last.V) / collector.MetricScale
 		out.Value, out.At = &v, last.T*1000
 	}
 	recent, before := meanOf(pts, to/1000-int64(trendSpan/time.Second), to/1000+1), meanOf(pts, to/1000-int64(2*trendSpan/time.Second), to/1000-int64(trendSpan/time.Second))
-	if recent != nil {
+	// A mean of percentiles is no percentile: a p99 has no mean over 15 minutes.
+	if recent != nil && !brokermetrics.IsPercentile(brokermetrics.Metric(out.Metric)) {
 		out.Avg = recent
 	}
 	if recent != nil && before != nil {
@@ -397,4 +413,73 @@ func (h *handlers) hostMetrics(w http.ResponseWriter, r *http.Request) {
 		Items  []metricOut `json:"items"`
 		Lacked []metricOut `json:"lacking"`
 	}{to, live, name, liveState(state, live), items, lacking})
+}
+
+// logDirLimit is the objective of filling of the cluster for a file system of a host that holds a log directory of a broker of
+// the host (the mount is the longest one that starts the path of the directory); 0, the default of a machine, for the others.
+func logDirLimit(topo *source.Topology, h collector.HostAgent, mount string, objective float64) float64 {
+	if topo == nil || objective <= 0 {
+		return 0
+	}
+	mounts := map[string]bool{}
+	for k := range h.Values {
+		if k.Metric == collector.HostFSUsed {
+			mounts[k.Item] = true
+		}
+	}
+	for _, d := range topo.LogDirs {
+		if !slices.Contains(h.Brokers, d.Broker) {
+			continue
+		}
+		best := ""
+		for m := range mounts {
+			if (d.Dir == m || strings.HasPrefix(d.Dir, strings.TrimSuffix(m, "/")+"/")) && len(m) > len(best) {
+				best = m
+			}
+		}
+		if best == mount {
+			return objective
+		}
+	}
+	return 0
+}
+
+// fsSizeTolerance is how far the free share of a file system may be from the one that a broker reports for the same disk
+// (the two readings are a few seconds apart).
+const fsSizeTolerance = 0.01
+
+// brokerHoldsFS says that a file system of a host is the disk of a log directory of a broker of the host that says its size:
+// the problem of the broker (disk_full, disk_saturation) tells it, the machine does not tell it a second time. The disk is the one
+// that has the same total and the same free share, to a hundredth; a file system whose size is not read is the one that is the
+// longest start of the path of the directory. The path alone is not enough when the sizes are known: "/" starts every path of a
+// container.
+func brokerHoldsFS(topo *source.Topology, h collector.HostAgent, mount string) bool {
+	if topo == nil {
+		return false
+	}
+	size, hasSize := h.Values[hostmetrics.Key{Metric: hostmetrics.FSSize, Item: mount}]
+	avail, hasAvail := h.Values[hostmetrics.Key{Metric: hostmetrics.FSAvail, Item: mount}]
+	// The values of a machine that is mute are old: its free space is not compared to the one the broker reads now.
+	mute := h.Tried && !h.OK
+	for _, d := range topo.LogDirs {
+		if !slices.Contains(h.Brokers, d.Broker) || d.Total <= 0 || d.Usable < 0 || d.Err != "" {
+			continue
+		}
+		if hasSize && hasAvail && size > 0 {
+			if size == float64(d.Total) && (mute || math.Abs(avail/size-float64(d.Usable)/float64(d.Total)) <= fsSizeTolerance) {
+				return true
+			}
+			continue
+		}
+		best := ""
+		for k := range h.Values {
+			if k.Metric == collector.HostFSUsed && (d.Dir == k.Item || strings.HasPrefix(d.Dir, strings.TrimSuffix(k.Item, "/")+"/")) && len(k.Item) > len(best) {
+				best = k.Item
+			}
+		}
+		if best == mount {
+			return true
+		}
+	}
+	return false
 }

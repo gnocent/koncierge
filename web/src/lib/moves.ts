@@ -1,6 +1,6 @@
 // What the follow-up of a job of moves says of its speed and its end: pure functions of the figures the server gives
 // (the progress of the job, its readings, its estimate), so that the band, the curve and the home line say the same.
-import { aboutClock, shortTime } from './format';
+import { aroundClock, timeOfDay } from './format';
 import { t, tn } from './i18n';
 import type { MoveBrokerLoad, MoveItem, MoveJob, MovePause, MoveSample, MoveScope, PausedPartition } from './api';
 
@@ -8,12 +8,12 @@ import type { MoveBrokerLoad, MoveItem, MoveJob, MovePause, MoveSample, MoveScop
 export const ESTIMATE_WORD = 'move.band.estimate';
 
 /** The hour a job should end at, « vers 04:33 », from the estimate that carries it; undefined when none is said. */
-export const endClock = (eta: { end_ms?: number } | undefined): string | undefined => (eta?.end_ms ? aboutClock(eta.end_ms, 0) : undefined);
+export const endClock = (eta: { end_ms?: number } | undefined): string | undefined => (eta?.end_ms ? aroundClock(eta.end_ms) : undefined);
 
 /** The range of the end, « 04:16 », « 04:59 »; undefined without one, or when it is a point. */
 export function endRange(eta: { end_low_ms?: number; end_high_ms?: number } | undefined): { from: string; to: string } | undefined {
   if (!eta?.end_low_ms || !eta.end_high_ms) return undefined;
-  const [from, to] = [shortTime(eta.end_low_ms), shortTime(eta.end_high_ms)];
+  const [from, to] = [timeOfDay(eta.end_low_ms), timeOfDay(eta.end_high_ms)];
   return from === to ? undefined : { from, to };
 }
 
@@ -117,6 +117,10 @@ export const pauseRest = (p: Pick<MovePause, 'total' | 'partitions'>): number =>
 
 /** What the last capture says of a partition of a pause: back above its minimum, still under it, or gone. */
 export const pausedState = (p: Pick<PausedPartition, 'known' | 'under'>): 'back' | 'still' | 'gone' => (!p.known ? 'gone' : p.under ? 'still' : 'back');
+
+/** What holds a pause at the last observation (under_min_isr, broker_lost, health_unknown), empty when nothing does: the column
+ * and the advice at the head are worded from it, not from the reason of the pause, which is the moment it began. */
+export const pauseHolds = (p: Pick<MovePause, 'now'> | undefined): string => p?.now ?? '';
 
 /** The in-sync replicas of a partition, as said: `7 9`, the ones out of the list struck by the caller. */
 export const isrOf = (p: Pick<PausedPartition, 'isr'>): string => (p.isr ?? []).join(' ');

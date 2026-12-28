@@ -77,6 +77,7 @@
     <div class="phd">
       <h3>{t('settings.platform.name')}</h3>
       <span class="tg hot">{t('settings.applies.tag.hot')}</span>
+      <span class="muted">{t('settings.platform.group')} {t('settings.platform.groupNote')}</span>
       <span class="spacer"></span>
       {#if list?.length}<button type="button" class="go" onclick={() => (mode = 'form')} data-testid="platform-new">{t('settings.platform.new')}</button>{/if}
     </div>

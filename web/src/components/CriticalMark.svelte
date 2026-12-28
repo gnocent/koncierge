@@ -14,6 +14,8 @@
     critical,
     editable,
     onchanged,
+    badge = true,
+    link,
   }: {
     cluster: string;
     kind: 'topic' | 'group';
@@ -22,6 +24,10 @@
     editable: boolean;
     /** The mark as the server kept it. */
     onchanged: (critical: boolean) => void;
+    /** False where the badge is already said elsewhere on the page. */
+    badge?: boolean;
+    /** Said as a link instead of the switch and its track. */
+    link?: string;
   } = $props();
 
   let busy = $state(false);
@@ -44,12 +50,12 @@
   }
 </script>
 
-{#if critical}
+{#if critical && badge}
   <span class="crit" data-testid="critical-badge" use:tip={t('critical.tip')}><CurveIcon name="critical" size={14} testid="critical-picto" /> {t('critical.badge')}</span>
 {/if}
 {#if editable}
-  <button type="button" class="switch" role="switch" aria-checked={critical} disabled={busy} onclick={toggle} data-testid="critical-switch" use:tip={t('critical.tip')}>
-    <i aria-hidden="true"></i>{t('critical.switch')}
+  <button type="button" class={link ? 'act' : 'switch'} role="switch" aria-checked={critical} disabled={busy} onclick={toggle} data-testid="critical-switch" use:tip={t('critical.tip')}>
+    {#if link}{link}{:else}<i aria-hidden="true"></i>{t('critical.switch')}{/if}
   </button>
 {/if}
 {#if failure}<span class="muted fail" role="alert" data-testid="critical-error">{failure}</span>{/if}

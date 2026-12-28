@@ -46,10 +46,12 @@ const (
 const (
 	// system is the author of what the engine writes in the journal.
 	system = "koncierge"
-	// pollEvery is how often the outbox is read.
-	pollEvery = 5 * time.Second
+	// PollEvery is how often the outbox is read.
+	PollEvery = 5 * time.Second
 	// maxTries gives up on a notification after about a day of a channel down.
 	maxTries = 30
+	// MaxTries is maxTries for the page of the sends.
+	MaxTries = maxTries
 	// duePage is how many notifications of a channel are read at a time.
 	duePage = 100
 	// channelBudget is how long a channel sends in a round; the rest waits for the next one.
@@ -202,6 +204,9 @@ func (n Notification) body() string {
 	return b.String()
 }
 
+// SetMeasures gives the engine the figures of the alerts, for each episode to keep the worst. Call it before Run.
+func (e *Engine) SetMeasures(f func(cluster, alert string) []byte) { e.measures = f }
+
 // Engine follows the problems and sends what they call for.
 type Engine struct {
 	cfg  config.Alerts
@@ -220,7 +225,9 @@ type Engine struct {
 
 	lang      string    // the language of the lines of the events, en (or none) or fr
 	diagnoser Diagnoser // nil: alerts carry no diagnosis
-	comments  *commenting
+	// measures gives the figures of the objects of an alert as JSON, the worst first; nil: none are kept.
+	measures func(cluster, alert string) []byte
+	comments *commenting
 
 	// cutHolder is what is cut by environment and by rule (cut.go).
 	cutHolder
@@ -230,6 +237,71 @@ type Engine struct {
 
 	mu       sync.Mutex
 	bypassed map[string]time.Time // last Bypass by cluster
+	// restarted is, by cluster, the start of this run until the first pass after it has judged the alerts (Restart).
+	restarted map[string]restart
+	// started is, by cluster, the start of this run: no alert closes before the usual wait and the time to judge
+	// its problem again have passed since then.
+	started map[string]int64
+}
+
+// restart is a start of Koncierge: when it came (0: at the first pass), the last pass known before it, and whether the stop was
+// long enough to hide the end of a problem.
+type restart struct {
+	at, last int64
+	long     bool
+}
+
+// judgeAgain is how long Koncierge needs, once it runs again, to judge a problem of a kind anew: the memory it judges on
+// (members_unbalanced reads 30 minutes, leaders_not_preferred 10), five minutes for the others.
+func judgeAgain(kind string) int64 {
+	switch kind {
+	case diag.KindMembersUnbalanced:
+		return (30 * time.Minute).Milliseconds()
+	case diag.KindLeadersNotPreferred:
+		return (10 * time.Minute).Milliseconds()
+	}
+	return (5 * time.Minute).Milliseconds()
+}
+
+// Resume tells the engine that Koncierge was stopped from from (ms, the last pass known) up to now: what ended meanwhile is closed at
+// the last pass that saw it, as an end that is not known, when the next complete pass of the cluster finds it gone.
+func (e *Engine) Resume(cluster string, from int64) { e.Restart(cluster, 0, from, true) }
+
+// Restart tells the engine that Koncierge started at at (ms; 0 for the first pass), the last pass known being last. Whatever the
+// stop, no alert closes before its usual wait and the time to judge its problem again have passed since the start; if the stop was
+// long, the end of what is gone is not known, and is dated at the last pass that saw it.
+func (e *Engine) Restart(cluster string, at, last int64, long bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.restarted == nil {
+		e.restarted = map[string]restart{}
+	}
+	e.restarted[cluster] = restart{at, last, long}
+}
+
+// takeRestart gives and forgets the Restart of the cluster, and keeps its start for the wait of the alerts.
+func (e *Engine) takeRestart(cluster string, now int64) (restart, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r, ok := e.restarted[cluster]
+	delete(e.restarted, cluster)
+	if ok {
+		if r.at == 0 {
+			r.at = now
+		}
+		if e.started == nil {
+			e.started = map[string]int64{}
+		}
+		e.started[cluster] = r.at
+	}
+	return r, ok
+}
+
+// startOf gives the start of this run for the cluster, 0 for none known.
+func (e *Engine) startOf(cluster string) int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.started[cluster]
 }
 
 // New builds an engine; nothing is sent until Run.
@@ -442,22 +514,8 @@ func (e *Engine) withTeams(out []string, ts *teamSet, n Notification, heard []st
 // silenced says whether a silence covers an issue: all of the cluster, its
 // kind, its subject, or each of its objects.
 func silenced(silences []store.Silence, kind, subject string, items []string, total int) bool {
-	objects := map[string]bool{}
-	for _, s := range silences {
-		if s.Object == "" || s.Object == kind || (subject != "" && s.Object == subject) {
-			return true
-		}
-		objects[s.Object] = true
-	}
-	if len(items) == 0 || len(items) < total {
-		return false
-	}
-	for _, name := range items {
-		if !objects[name] {
-			return false
-		}
-	}
-	return true
+	_, ok := CoveredBy(silences, kind, subject, items, total)
+	return ok
 }
 
 // Silenced says whether a silence covers an alert: the page marks those that are.
@@ -538,8 +596,9 @@ func (e *Engine) Notified(ctx context.Context, cluster, kind string) ([]store.Al
 // that has lasted is notified, one that grew and stayed so is notified again,
 // one gone for as long has its end notified. All wait, so that a problem going
 // on and off does not ring at each capture.
-// Without complete, what is not listed is unknown: it stays as it is.
-func (e *Engine) Observe(ctx context.Context, cluster string, issues []diag.Issue, complete bool) error {
+// Without complete, what is not listed is unknown: it stays as it is, as do the alerts of the kinds of unjudged, which
+// this reading cannot judge.
+func (e *Engine) Observe(ctx context.Context, cluster string, issues []diag.Issue, complete bool, unjudged ...string) error {
 	now := e.clk.Now().UnixMilli()
 	waitOf := e.waitOf
 	known, err := e.st.Alerts(ctx, cluster)
@@ -599,6 +658,8 @@ func (e *Engine) Observe(ctx context.Context, cluster string, issues []diag.Issu
 				}
 			}
 		}
+		// Seen and Stop hold whatever the link says: link() hands back a bare link.
+		a.Link.Seen, a.Link.Stop = now, 0
 		// An alert that an operation declared on the cluster expects keeps its episode and its line, and sends nothing: only one that
 		// nobody heard of is expected, so that who heard a start hears its end (expected.go).
 		expected := a.Notified == 0 && e.expects(cluster, iss, issues)
@@ -610,6 +671,12 @@ func (e *Engine) Observe(ctx context.Context, cluster string, issues []diag.Issu
 		if a.Since != 0 && now-a.Since >= waitOf(iss.Kind) {
 			if episode, err = e.st.EnsureEpisode(ctx, *a); err != nil {
 				return err
+			}
+			if e.measures != nil {
+				now := e.measures(cluster, a.ID)
+				if err := e.st.KeepMeasures(ctx, episode, func(old []byte) []byte { return diag.WorstMeasures(old, now) }); err != nil {
+					return err
+				}
 			}
 		}
 		if confirmed {
@@ -665,6 +732,8 @@ func (e *Engine) Observe(ctx context.Context, cluster string, issues []diag.Issu
 		byIssue[issues[i].ID] = &issues[i]
 	}
 	e.forgetExpected(cluster, seen)
+	restarted, justRestarted := e.takeRestart(cluster, now)
+	started := e.startOf(cluster)
 	if err := e.succeed(ctx, cluster, now, issues, byID, seen, silences); err != nil {
 		return err
 	}
@@ -673,14 +742,41 @@ func (e *Engine) Observe(ctx context.Context, cluster string, issues []diag.Issu
 		if seen[a.ID] {
 			continue
 		}
+		// What the stop teaches holds for every alert that this start has not seen yet, whether this pass can judge it
+		// or not: its end, when it comes, is no closer than the last pass that saw the problem.
+		if justRestarted && restarted.long && a.Notified != 0 && a.Gone == 0 && a.Link.Stop == 0 && a.Kind != diag.KindRuleCrossed && !e.cutAlert(*a) {
+			if a.Link.Stop = cmp.Or(a.Link.Seen, restarted.last); a.Link.Stop != 0 {
+				if err := e.st.PutAlert(ctx, *a); err != nil {
+					return err
+				}
+			}
+		}
+		if slices.Contains(unjudged, a.Kind) {
+			continue
+		}
+		judging := started != 0 && a.Kind != diag.KindRuleCrossed && now-started < waitOf(a.Kind)+judgeAgain(a.Kind)
 		switch {
 		case e.cutAlert(*a): // its problem is cut here: it goes without a word, its end included
 			_, err = e.st.RetireAlert(ctx, cluster, a.ID)
 		case a.Notified == 0: // nobody heard of it
 			err = e.st.DeleteAlert(ctx, cluster, a.ID)
-		case a.Gone == 0 && waitOf(a.Kind) > 0:
+		case justRestarted && a.Gone == 0 && a.Kind != diag.KindRuleCrossed && !silenced(silences, a.Kind, a.Subject, a.Items, a.Total):
+			// Koncierge started again, and the first pass lacks the readings to judge the problem again (a growth wants eight):
+			// the absence is noted, and the end waits as long as the problem takes to be judged. After a long stop its end is
+			// somewhere in it, known no closer than the last pass that saw the problem.
 			a.Gone = now
 			err = e.st.PutAlert(ctx, *a)
+		case a.Gone == 0 && (waitOf(a.Kind) > 0 || judging):
+			a.Gone = now
+			err = e.st.PutAlert(ctx, *a)
+		case judging:
+			// Gone since before the start, or since its first pass: not told before the problem could be judged again.
+		case a.Link.Stop != 0 && now-a.Gone >= waitOf(a.Kind) && !silenced(silences, a.Kind, a.Subject, a.Items, a.Total):
+			a.Gone = a.Link.Stop
+			a.Link.Stop = 0
+			if err = e.st.PutAlert(ctx, *a); err == nil {
+				err = e.endAs(ctx, a, now, store.ClosedByEndUnknown)
+			}
 		case now-a.Gone >= waitOf(a.Kind) && !silenced(silences, a.Kind, a.Subject, a.Items, a.Total):
 			// Under a silence the end waits for its date: who heard the start hears it.
 			err = e.end(ctx, a, now)
@@ -760,6 +856,11 @@ func worstOf(a, b string) string {
 
 // end tells the end of an alert and forgets it, in one transaction.
 func (e *Engine) end(ctx context.Context, a *store.Alert, now int64) error {
+	return e.endAs(ctx, a, now, "")
+}
+
+// endAs is end, the episode saying how it closed.
+func (e *Engine) endAs(ctx context.Context, a *store.Alert, now int64, closedBy string) error {
 	n, heard := e.announce(a, PhaseEnd, now, nil, nil)
 	n.Episode, _ = e.st.EpisodeOf(ctx, a.Cluster, a.ID)
 	channels, payload, err := e.outbox(n, heard)
@@ -768,7 +869,7 @@ func (e *Engine) end(ctx context.Context, a *store.Alert, now int64) error {
 	}
 	// A channel that heard no start of it (Held) hears no end.
 	channels = withoutHeld(channels, a.Link.Held)
-	return e.st.NotifyEnd(ctx, a.Cluster, a.ID, channels, payload, n.At)
+	return e.st.NotifyEndAs(ctx, a.Cluster, a.ID, channels, payload, n.At, closedBy)
 }
 
 // outbox gives the channels that a notification goes to and its payload: the teams
@@ -820,11 +921,14 @@ func (e *Engine) Run(ctx context.Context) {
 			if _, err := e.st.PruneEpisodes(ctx, now.Add(-episodeKeep).UnixMilli()); err != nil {
 				e.log.Error("alerts: episodes", "err", err)
 			}
+			if _, err := e.st.PruneSentHours(ctx, now.Add(-episodeKeep).UnixMilli()); err != nil {
+				e.log.Error("alerts: sent count", "err", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-e.clk.After(pollEvery):
+		case <-e.clk.After(PollEvery):
 		}
 	}
 }
@@ -839,15 +943,15 @@ func unreachable(err error) bool {
 // recordDelivery notes what a send of a message of an episode came to, for the page: a message with no
 // episode (an event) is not noted. It never fails the send.
 func (e *Engine) recordDelivery(ctx context.Context, n Notification, channel string, at int64, class string) {
-	for _, id := range n.episodes() {
+	for _, id := range n.Episodes() {
 		if err := e.st.RecordDelivery(ctx, id, channel, at, class); err != nil {
 			e.log.Error("alerts: delivery", "channel", channel, "err", err)
 		}
 	}
 }
 
-// episodes lists the episodes a notification is about: its own, or those that a reminder names.
-func (n Notification) episodes() []int64 {
+// Episodes lists the episodes a notification is about: its own, or those that a reminder names.
+func (n Notification) Episodes() []int64 {
 	if d := n.Digest; d != nil && n.Phase == PhaseDigest {
 		var out []int64
 		for _, a := range d.List {
@@ -871,7 +975,7 @@ func (n Notification) episodes() []int64 {
 // longer names when it leaves (all of them when nothing is left to say).
 func (e *Engine) clearGivenUp(ctx context.Context, channel string, queued []int64, now Notification, ok bool) {
 	var dropped []int64
-	still := now.episodes()
+	still := now.Episodes()
 	for _, id := range queued {
 		if !ok || !slices.Contains(still, id) {
 			dropped = append(dropped, id)
@@ -884,7 +988,7 @@ func (e *Engine) clearGivenUp(ctx context.Context, channel string, queued []int6
 
 // recordReminders notes that a reminder reached a channel, for each alert it named.
 func (e *Engine) recordReminders(ctx context.Context, n Notification, channel string, at int64) {
-	if err := e.st.RecordReminders(ctx, channel, n.episodes(), at); err != nil {
+	if err := e.st.RecordReminders(ctx, channel, n.Episodes(), at); err != nil {
 		e.log.Error("alerts: delivery", "channel", channel, "err", err)
 	}
 }
@@ -965,7 +1069,7 @@ func (e *Engine) deliverChannel(ctx context.Context, channel string, lines []sto
 		if n.Phase == PhaseReminder {
 			// A reminder says what is true when it leaves, not when it was queued: what was taken, closed or
 			// silenced since is out of it, and with nothing left it does not leave.
-			queued := n.episodes()
+			queued := n.Episodes()
 			fresh, ok, err := e.refreshReminder(ctx, n, o.Channel, now.UnixMilli())
 			if err != nil {
 				// What is true now is unknown: nothing leaves on what was true when it was queued. It is tried
@@ -1005,12 +1109,11 @@ func (e *Engine) deliverChannel(ctx context.Context, channel string, lines []sto
 			details["reason"] = classify(err)
 			details["tries"] = o.Tries + 1
 			giveUp := o.Tries+1 >= maxTries || permanentFailure(err)
-			switch {
-			case n.Phase != PhaseDigest:
+			// A digest that waits for a new try notes nothing on the alerts (it names some it may never tell); given up, it says so.
+			if n.Phase != PhaseDigest || giveUp {
 				e.recordDelivery(ctx, n, o.Channel, now.UnixMilli(), classify(err))
-			case giveUp: // a digest that waits for a new try notes nothing (it names alerts it may never tell); given up, it says so
-				e.recordDelivery(ctx, n, o.Channel, now.UnixMilli(), classify(err))
-			default: // the state of the channel says it fails while the digest waits
+			}
+			if !giveUp { // the line that waits keeps since when it fails and why
 				if err := e.st.FailedTry(ctx, o.ID, now.UnixMilli(), classify(err)); err != nil {
 					e.log.Error("alerts: delivery", "channel", o.Channel, "err", err)
 				}
@@ -1029,6 +1132,10 @@ func (e *Engine) deliverChannel(ctx context.Context, channel string, lines []sto
 		// The mail went: what records it is not cut by the stop, or the line would be sent again on the next start.
 		ctx := context.WithoutCancel(ctx)
 		e.countSent(ctx, o.Channel, now, n)
+		// What the page of the sendings counts, whatever the phase: one message, under the name of its channel.
+		if err := e.st.RecordSent(ctx, o.Channel, n.Cluster, now.UnixMilli()); err != nil {
+			e.log.Error("alerts: sent count", "channel", o.Channel, "err", err)
+		}
 		if n.Phase == PhaseReminder {
 			// No line of the trail for a reminder that went (the failures are), and no event: the count of the
 			// alerts it named is its record.

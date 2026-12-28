@@ -251,6 +251,12 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, wr write) {
 	for k, x := range wr.extra {
 		out[k] = x
 	}
+	// A check says by name what each section changes, the order among it.
+	if wr.dryRun {
+		if c := s.sectionChanges(v.prev, wr.text); c != nil {
+			out["changes"] = *c
+		}
+	}
 	if v.replaces != 0 {
 		out["replaces"] = v.replaces
 	}

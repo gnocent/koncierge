@@ -280,7 +280,7 @@ func (h *handlers) msgSend(w http.ResponseWriter, r *http.Request) {
 	to, _ := json.Marshal(c.to)
 	cls, _ := json.Marshal(c.clusters)
 	line := store.MessageSent{Draft: d.ID, Author: me.Name, Subject: d.Subject, Text: c.text, Pieces: string(pieces), Channels: string(chans),
-		Recipients: string(to), Clusters: string(cls), About: d.About}
+		Recipients: string(to), Clusters: string(cls), About: d.About, Template: d.Template}
 	entry, err := h.s.AuditBeginOnceDraft(r, auditSend, "", map[string]any{"draft": d.ID, "pieces": c.pieces, "clusters": c.clusters, "recipients": c.to, "state": "started"},
 		id, draftToken(d), d.ID, id, &line)
 	if errors.Is(err, store.ErrAlreadySent) {

@@ -3,8 +3,10 @@
   // solid), the area between them coloured: red where the production is above the reading (the lag grows), green where the reading is
   // above it (the lag shrinks). The same box as Spark, the same cells (`cells[i]` is the value at `from + (i + ½) × step` seconds, null
   // where nothing was measured: a gap, never a zero). Nothing is drawn between two columns where one of the two is missing.
+  import { inBytes } from '../lib/volume';
   import { num, timeOfDay } from '../lib/format';
   import { t } from '../lib/i18n';
+  import { reading, span, type Reading } from '../lib/readout';
   import { tip } from '../lib/tip';
 
   let {
@@ -16,7 +18,10 @@
     h = 14,
     fmt = num,
     testid = 'spark',
-  }: { read: (number | null)[]; intake: (number | null)[]; from: number; step: number; w?: number; h?: number; fmt?: (n: number) => string; testid?: string } = $props();
+    name,
+    msgBytes,
+    intakeBytes = msgBytes,
+  }: { read: (number | null)[]; intake: (number | null)[]; from: number; step: number; w?: number; h?: number; fmt?: (n: number) => string; testid?: string; /** What the two curves are about, before « produit » and « lu » in the bubble. */ name?: string; /** The mean size of their messages: the bytes are said beside. */ msgBytes?: number; /** That of `intake` where it is another; null: not known. */ intakeBytes?: number | null } = $props();
 
   const PAD = 1;
   const n = $derived(Math.max(read.length, intake.length));
@@ -66,15 +71,22 @@
       ? t('spark.none', { from: timeOfDay(from * 1000), to: timeOfDay((from + n * step) * 1000) })
       : t('flow.pair.tip', { from: timeOfDay(from * 1000), to: timeOfDay((from + n * step) * 1000), produced: lastOf(intake) === null ? '—' : fmt(lastOf(intake)!), read: lastOf(read) === null ? '—' : fmt(lastOf(read)!) }),
   );
+
+  // Under the pointer, the white bubble says both values of the column (`lib/readout`); the summary stays for a screen reader, and in the
+  // black bubble where nothing was measured.
+  const say = (col: number): Reading => {
+    const one = (key: string, colour: string, words: string, v: number | null, mean: number | null | undefined) => ({ key, colour, name: name ? `${name}, ${words}` : words, value: v === null ? null : fmt(v), also: inBytes(v, mean ?? undefined) });
+    return { when: span((from + col * step) * 1000, step * 1000), lines: [one('intake', 'var(--muted)', t('readout.made'), intake[col] ?? null, intakeBytes), one('read', 'var(--series-1)', t('readout.read'), read[col] ?? null, msgBytes)] };
+  };
 </script>
 
-<span class="spark" role="img" aria-label={said} data-testid={testid} data-points={points} data-pair="" style:width={`${w}px`} style:height={`${h}px`} use:tip={said}>
+<span class="spark" role="img" aria-label={said} data-testid={testid} data-points={points} data-pair="" style:width={`${w}px`} style:height={`${h}px`} use:tip={points === 0 ? said : ''} use:reading={{ n: points === 0 ? 0 : n, top: -2, bottom: h + 2, read: say }}>
   <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
     {#each areas as a}
       <path class={a.widening ? 'wide' : 'narrow'} d={a.d} data-testid={`${testid}-area`} data-widening={a.widening} />
     {/each}
-    <path class="in" d={line(intake)} data-testid={`${testid}-intake`} />
-    <path class="rd" d={line(read)} data-testid={`${testid}-read`} />
+    <path class="in" data-curve="intake" d={line(intake)} data-testid={`${testid}-intake`} />
+    <path class="rd" data-curve="read" d={line(read)} data-testid={`${testid}-read`} />
   </svg>
 </span>
 

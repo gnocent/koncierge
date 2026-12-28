@@ -8,15 +8,20 @@
   import { shortDate, shortTime, timeOfDay } from '../lib/format';
   import { t } from '../lib/i18n';
   import { bandSegments, bandTop, outSegments, usualLegend } from '../lib/dashboardUsual';
-  import { tip } from '../lib/tip';
+  import { inBytes } from '../lib/volume';
+  import { edge, hideReading, reading, showReading, span, type Options, type ReadLine } from '../lib/readout';
   import { offsetAt } from '../lib/localDate';
   import { clusters } from '../lib/clusters.svelte';
   import AnswerFlow from './AnswerFlow.svelte';
   import CurveIcon from './CurveIcon.svelte';
   import PinButton from './dashboard/PinButton.svelte';
+  import { onHide } from './dashboard/onHide';
 
   // `bare`: only the drawing, without figure, title or frame, and as high as its parent makes it (a block of the dashboard).
-  let { chart, bare = false }: { chart: Chart; bare?: boolean } = $props();
+  let { chart, bare = false, paint, wall = false }: {
+    /** Dashboard block: the colours of its measure. */
+    paint?: { style: string; item: (name: string, v: number) => string };
+    wall?: boolean; chart: Chart; bare?: boolean } = $props();
   const uid = $props.id();
 
   // The links of a card go through the same check as those of the text: a screen of Koncierge only.
@@ -32,9 +37,9 @@
   let boxH = $state(0);
   const W = $derived(bare && boxW > 0 ? boxW : 340);
   const H = $derived(bare && boxH > 0 ? boxH : 140);
-  // Bare: the names of the curves are written at their end, in a column reserved on the right (11 px text, 12 px apart).
-  const LABEL_FONT = 11;
-  const LABEL_GAP = 12;
+  // Bare: the names of the curves are written at their end, in a column reserved on the right (13 px text, 15 px apart).
+  const LABEL_FONT = $derived(bare ? 13 : 11);
+  const LABEL_GAP = $derived(bare ? 15 : 12);
   // The name of a series at the end of its curve: the reduction of a block (sum, max) is worded, the rest is the label.
   const endName = (label: string | undefined, fallback: string) =>
     label === 'sum' || label === 'max' ? t(`dashboard.reduce.${label}.short`) : label || fallback;
@@ -109,7 +114,7 @@
   const bandNote = $derived(chart.band ? usualLegend(chart.band, { t: (k, v) => t(k as never, v) }, (v) => `${value(v, chart.unit)}${unitText(chart.unit)}`, offsetAt(chart.band.worst?.t ?? 0)) : null);
   const gridlines = $derived([0, top / 2, top]);
   // Bare: the margin follows the longest label of the axis (11 px text, 6 px from the axis); otherwise 46.
-  const left = $derived(bare ? Math.max(30, labelWidth(Math.max(0, ...gridlines.map((g) => short(g, chart.unit).length)), 11) + 10) : 46);
+  const left = $derived(bare ? Math.max(30, labelWidth(Math.max(0, ...gridlines.map((g) => short(g, chart.unit).length)), 12) + 10) : 46);
   const ticks = $derived(timeTicks(lo, hi));
   // Bare: the date is written once a day, under the time of the first graduation of that day.
   const dayOf = (at: number) => Math.floor((at + offsetAt(at)) / 86_400_000);
@@ -126,15 +131,22 @@
   // The time of day, the date first when it is not today.
   const when = (at: number) => timeOfDay(at);
 
+  let plot = $state<SVGSVGElement>();
+  // Where the pointer stands, to set the bubble at its height; null under the arrow keys.
+  let pointerY: number | null = null;
+
   function move(e: PointerEvent) {
+    pointerY = e.clientY;
     const box = (e.currentTarget as SVGElement).getBoundingClientRect();
     const at = lo + (((e.clientX - box.left) / box.width) * W - left) / (W - left - right) * (hi - lo);
     picked = stops.reduce((best, s, i) => (Math.abs(s - at) < Math.abs(stops[best] - at) ? i : best), 0);
   }
+  const leave = (e: PointerEvent) => e.pointerType === 'mouse' && (picked = null);
   function arrows(e: KeyboardEvent) {
+    pointerY = null;
     const last = stops.length - 1;
     const to = { ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, Home: 0, End: last }[e.key];
-    if (e.key === 'Escape') picked = null;
+    if (e.key === 'Escape' && picked !== null) picked = null;
     else if (to === undefined) return;
     else picked = Math.min(Math.max(to, 0), last);
     e.preventDefault();
@@ -152,16 +164,32 @@
     }),
   );
   const poly = (ps: { t: number; v: number }[]) => ps.map((p) => `${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
-  // The bubble of the drawing, bare: what the line above it said (the last value, or the one read) and the value of each series.
-  const bubble = $derived(
-    !bare || ends.length === 0
-      ? undefined
-      : multi
-        ? `${picked === null ? `${t('chart.last')} ` : ''}${when(instant)}${ends.map((e, i) => (readings[i] ? ` · ${t('dashboard.read.value', { word: e.text, value: `${value(readings[i]!.v, chart.unit)}${unitText(chart.unit)}` })}` : '')).join('')}`
-        : shown
-          ? `${picked === null ? `${t('chart.last')} ` : ''}${when(shown.t)} · ${value(shown.v, chart.unit)}${unitText(chart.unit)}`
-          : undefined,
-  );
+  // Under the pointer or the arrow keys, the white bubble (`lib/readout`) says the instant and every series at it, with a ring on each.
+  $effect(() => {
+    const svg = plot;
+    if (!svg) return;
+    const m = picked === null ? null : svg.getScreenCTM();
+    if (!m) return hideReading(svg);
+    const style = getComputedStyle(svg);
+    const read = multi ? readings : [shown];
+    const px = m.a * x(instant) + m.e;
+    const ys = read.map((p) => (p ? m.d * y(p.v) + m.f : null));
+    const box = svg.getBoundingClientRect();
+    const py = pointerY ?? box.top + box.height / 2;
+    const gaps = ys.map((at) => (at === null ? Infinity : Math.abs(at - py)));
+    const near = gaps.indexOf(Math.min(...gaps));
+    const colour = (i: number) => (multi ? style.getPropertyValue(`--c${(i % 4) + 1}`) : 'var(--accent)');
+    const lines: ReadLine[] = read.map((p, i) => ({
+      colour: colour(i),
+      name: multi ? (bare ? endName(series[i].label, legendName(series[i])) : legendName(series[i])) : seriesName(chart),
+      value: p ? `${value(p.v, chart.unit)}${unitText(chart.unit)}` : null,
+      also: inBytes(p?.v, series[multi ? i : 0]?.mean),
+      on: multi && i === near,
+    }));
+    const dots = ys.flatMap((at, i) => (at === null ? [] : [{ x: px, y: at, colour: colour(i) }]));
+    showReading(svg, { x: px, y: py, right: edge(m.a * (W - right) + m.e, m.a * (W - left - right)), dots }, { when: span(instant, 0), lines });
+  });
+
   const SHAPES = ['circle', 'square', 'diamond', 'triangle'] as const;
 
   const goes = $derived(href(chart.link));
@@ -179,7 +207,8 @@
   // at 20 px is cut from the end, one row less, and a last row says "+ N more" (N: those cut and those the server set aside).
   let bareW = $state(0);
   let bareH = $state(0);
-  const PITCH_MIN = 20;
+  // On the board a row is a line of 13 px over its bar; on the wall it grows with the pitch.
+  const PITCH_MIN = $derived(wall ? 20 : 27);
   const rows = $derived.by(() => {
     const n = items.length;
     const aside = Math.max(0, (chart.total ?? n) - n);
@@ -191,11 +220,11 @@
     return { shown: items.slice(0, shown), more: aside + n - shown, pitch: Math.max(PITCH_MIN, bareH / (shown + 1)) };
   });
   // The text grows with the pitch, 11 px at 20 px of pitch up to 18 px at 60; one line under 40 px, the text above the bar from there.
-  const rowFont = $derived(Math.round(Math.min(18, Math.max(11, 11 + (rows.pitch - PITCH_MIN) * 0.175))));
-  const oneLine = $derived(rows.pitch < 40);
+  const rowFont = $derived(wall ? Math.round(Math.min(18, Math.max(11, 11 + (rows.pitch - PITCH_MIN) * 0.175))) : 13);
+  const oneLine = $derived(wall && rows.pitch < 40);
   // The short series under a bar (bare only): from a pitch of 28 px, a third of the pitch high, inside the row (it never changes the pitch).
   const SPARK_MIN = 28;
-  const sparkOn = $derived(bare && rows.pitch >= SPARK_MIN);
+  const sparkOn = $derived(bare && (wall ? rows.pitch >= SPARK_MIN : bareW >= 320));
   const sparkPath = (ps: { t: number; v: number }[] | undefined) => {
     if (!ps || ps.length < 2) return null;
     const t0 = ps[0].t;
@@ -205,6 +234,25 @@
     const span = hi - lo || 1;
     const pts = ps.map((p) => `${(((p.t - t0) / dt) * 100).toFixed(1)},${(hi === lo ? 15 : 28 - ((p.v - lo) / span) * 26).toFixed(1)}`);
     return { line: `M${pts.join('L')}`, area: `M0,30L${pts.join('L')}L100,30Z` };
+  };
+  // Under the pointer, the date and the value of a column of the short series; an instant without a point was not measured.
+  const sparkRead = (ps: { t: number; v: number }[], name: string, mean?: number): Options => {
+    const t0 = ps[0].t;
+    const step = Math.min(...ps.slice(1).map((p, i) => p.t - ps[i].t).filter((d) => d > 0));
+    const n = Number.isFinite(step) ? Math.round((ps[ps.length - 1].t - t0) / step) + 1 : 0;
+    const half = n > 1 ? 50 / (n - 1) : 0;
+    return {
+      n,
+      x0: -half,
+      x1: 100 + half,
+      top: 0,
+      bottom: 30,
+      read: (col) => {
+        const at = t0 + col * step;
+        const p = ps.find((q) => Math.abs(q.t - at) < step / 2);
+        return { when: span(at, 0), lines: [{ key: 'v', colour: 'var(--accent)', name, value: p ? `${chart.estimated ? '≈ ' : ''}${value(p.v, chart.unit)}${unitText(chart.unit)}` : null, also: inBytes(p?.v, mean) }] };
+      },
+    };
   };
   const shareText = (v: number | undefined) => (v === undefined ? '' : v > 0 && v < 0.01 ? '< 1 %' : `${Math.round(v * 100)} %`);
   // The part of the total is drawn only when the row has room for the name, the value and the part (about 0.6 em a character).
@@ -219,7 +267,7 @@
 
 {#snippet peakMark(cls: string)}
   {#if peak}
-    <circle class="pk {cls}" cx={peak.px} cy={peak.py} r="3.5" data-testid="chart-peak"><title>{peak.text}</title></circle>
+    <circle class="pk {cls}" cx={peak.px} cy={peak.py} r="3.5" data-testid="chart-peak" />
     {#if peak.at}<text class="pkt" x={peak.at.x} y={peak.at.y} text-anchor={peak.at.anchor} font-size={LABEL_FONT}>{peak.text}</text>{/if}
   {/if}
 {/snippet}
@@ -287,14 +335,15 @@
       role="img"
       tabindex="0"
       aria-label="{heading}, {sub} : {desc}"
+      bind:this={plot}
       onpointermove={move}
-      onpointerleave={() => (picked = null)}
+      onpointerdown={move}
+      onpointerleave={leave}
       onblur={() => (picked = null)}
       onkeydown={arrows}
       data-testid="chart-plot"
-      use:tip={bare ? bubble : undefined}
+      use:onHide={() => (picked = null)}
     >
-      {#if bubble && !bare}<title>{bubble}</title>{/if}
       {#if bare}{@render areaGrad('g1')}{/if}
       {#if bandPaths.length}<defs><linearGradient id="{uid}-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="b0" /><stop offset="1" class="b1" /></linearGradient></defs>{/if}
       {@render axes()}
@@ -370,14 +419,15 @@
       role="img"
       tabindex="0"
       aria-label="{heading}, {sub} : {desc}"
+      bind:this={plot}
       onpointermove={move}
-      onpointerleave={() => (picked = null)}
+      onpointerdown={move}
+      onpointerleave={leave}
       onblur={() => (picked = null)}
       onkeydown={arrows}
       data-testid="chart-plot"
-      use:tip={bare ? bubble : undefined}
+      use:onHide={() => (picked = null)}
     >
-      {#if bubble && !bare}<title>{bubble}</title>{/if}
       {#if bare}{@render areaGrad('g0')}{/if}
       {@render axes()}
       {#if bare}<path class="area-g" d={area} fill="url(#{uid}-area)" />{:else}<path class="area" d={area} />{/if}
@@ -404,27 +454,27 @@
         </defs>
       </svg>
     {/if}
-    <ul class="bars" class:fit={bare} class:one={bare && oneLine} data-testid="chart-bars" style={bare ? `--pitch:${rows.pitch}px;--fs:${rowFont}px` : undefined}>
+    <ul class="bars" class:fit={bare} class:one={bare && oneLine} class:board={bare && !wall} data-testid="chart-bars" style={bare ? `--pitch:${rows.pitch}px;--fs:${rowFont}px` : undefined}>
       {#each bare ? rows.shown : items as it, i (i)}
         {@const name = itemName(chart, it)}
         {@const tip = itemTip(chart, it)}
         {@const go = href(it.link)}
         {@const lv = levelOf(chart, it.value)}
         {@const sp = sparkOn ? sparkPath(it.points) : null}
-        <li data-testid="chart-bar" class:spark={sp !== null} data-unnamed={it.unnamed ? 'true' : undefined}>
+        <li style:--accent={paint?.item(it.full ?? it.label, it.value)} data-testid="chart-bar" class:spark={sp !== null} data-unnamed={it.unnamed ? 'true' : undefined}>
           {#if go}<a class="bl" href={go} title={tip}>{name}</a>{:else}<span class="bl" class:unnamed={it.unnamed} title={tip}>{name}</span>{/if}
           <span class="bv" class:est={chart.estimated}>
             {#if lv !== 'ok'}<b class="flag" aria-hidden="true">▲</b><span class="sr">{t('chart.past')}</span>{/if}
-            {itemValue(chart, it.value)}{#if bare && shareOn && it.share !== undefined}<span class="part" data-testid="chart-bar-share">{shareText(it.share)}</span>{/if}
+            {#if it.partial}<span title={t('dashboard.partial.measured', { n: it.partial.measured, of: it.partial.of })}>≥ </span>{/if}{itemValue(chart, it.value)}{#if bare && shareOn && it.share !== undefined}<span class="part" data-testid="chart-bar-share">{shareText(it.share)}</span>{/if}
           </span>
           <span class="track">
             <span class="fill {lv}" class:nil={it.value <= 0} class:unnamed={it.unnamed} style="width:{share(it.value)}%"></span>
             {#if limit !== null}<i class="mark" style="left:{limit}%"></i>{/if}
           </span>
           {#if sp}
-            <svg class="net" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true" data-testid="chart-bar-spark">
+            <svg class="net" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true" data-testid="chart-bar-spark" use:reading={sparkRead(it.points!, name, it.mean)}>
               <path d={sp.area} fill="url(#{uid}-net-g)" />
-              <path d={sp.line} class="nl" vector-effect="non-scaling-stroke" />
+              <path d={sp.line} class="nl" vector-effect="non-scaling-stroke" data-curve="v" />
             </svg>
           {/if}
         </li>
@@ -441,7 +491,7 @@
 {/snippet}
 
 {#if bare}
-  <div class="bare" data-testid="answer-chart-bare" data-kind={chart.type} bind:clientWidth={bareW} bind:clientHeight={bareH}>{@render body()}</div>
+  <div class="bare" data-testid="answer-chart-bare" data-kind={chart.type} style={paint?.style} bind:clientWidth={bareW} bind:clientHeight={bareH}>{@render body()}</div>
 {:else}
 <figure class="chart" data-testid="answer-chart" data-kind={chart.type} aria-labelledby="{uid}-t" aria-describedby="{uid}-d">
   <h4 id="{uid}-t">
@@ -887,7 +937,6 @@
     bottom: 0;
     width: 100%;
     height: calc(var(--pitch) * 0.33);
-    pointer-events: none;
   }
   .gdefs {
     position: absolute;
@@ -911,6 +960,41 @@
   }
   .bars.fit .fill.bad {
     background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 35%, transparent), var(--bad));
+  }
+  .bars.board li {
+    row-gap: 3px;
+  }
+  .bars.board .bl,
+  .bars.board .bv {
+    line-height: 16px;
+  }
+  .bars.board .track,
+  .bars.fit.board li.spark .track {
+    height: 8px;
+  }
+  /* The short series at the right of the row, never under its bar. */
+  .bars.fit.board li.spark {
+    grid-template-columns: minmax(0, 1fr) auto 56px;
+    padding-bottom: 0;
+  }
+  .bars.board li.spark .track {
+    grid-column: 1 / 3;
+  }
+  .bars.board .net {
+    position: static;
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    width: 56px;
+    height: 22px;
+    align-self: center;
+  }
+  .bare .bl {
+    font-family: var(--font);
+    font-size: var(--t2);
+  }
+  .bare .plot .ax,
+  .bare .plot .ax.day {
+    font-size: var(--t1);
   }
   .bare .plot {
     flex: 1;

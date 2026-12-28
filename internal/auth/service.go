@@ -854,7 +854,7 @@ func (s *Service) openFrom(ctx context.Context, w http.ResponseWriter, r *http.R
 	}
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: token, Path: "/", HttpOnly: true, Secure: s.secureCookie(r),
 		SameSite: http.SameSiteStrictMode})
-	s.st.Audit(ctx, u.Name, "login", "", nil)
+	s.st.Audit(ctx, u.Name, "login", "", map[string]any{"ip": clientIP(r)})
 	me.Name, me.CSRF = u.Name, csrf
 	me.Expires = now.Add(s.cfg.Session.Max)
 	me.RoleGroup, me.ClusterGroups = origin.Group, origin.Clusters

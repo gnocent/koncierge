@@ -65,8 +65,8 @@
   const DRAWN = new Set<string>(['topic.partitions', 'topic.config', 'offsets.transfer', 'topic.replay', 'schema.compat', 'schema.register', 'schema.delete', 'connector.delete', 'connector.pause', 'connector.resume', 'connector.restart', 'connector.stop', 'task.restart', 'connector.create', 'connector.config', 'connector.log', 'connector.bulk', 'connector.offsets', 'topic.purge']);
   let view = $state('drawing');
   const views = $derived([
-    { id: 'drawing', titre: t('action.view.drawing'), picto: 'balance' as const, testid: 'plan-view-drawing' },
-    { id: 'table', titre: t('action.view.table'), picto: 'configuration' as const, testid: 'plan-view-table' },
+    { id: 'drawing', titre: t('action.view.drawing'), picto: 'drawing' as const, testid: 'plan-view-drawing' },
+    { id: 'table', titre: t('action.view.table'), picto: 'table' as const, testid: 'plan-view-table' },
   ]);
 
 
@@ -860,6 +860,11 @@
   }
   .mv.skipped {
     opacity: 0.6;
+  }
+  /* The monospace face is set smaller by default: under 12 px in a line of this size. */
+  .mv .mono,
+  .cls .mono {
+    font-size: var(--t1);
   }
   .mv .pill {
     padding: 0 var(--s2);

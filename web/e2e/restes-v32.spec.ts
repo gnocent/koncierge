@@ -86,14 +86,15 @@ test.describe('trend of the partitions of a crossing', () => {
   test('live: a column, a summary with the rising ones and a sort by trend', async ({ page }) => {
     test.setTimeout(150_000);
     await page.goto(path);
-    await expect(page.getByTestId('crossing-tiles')).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByTestId('crossing-tiles-rising')).toBeVisible({ timeout: 90_000 });
-    // The column and the sort are those of the table, the sub-view « Tableau »; the tiles and their summary are the opening one.
-    await crossingTab(page, 'partitions');
-    await expect(page.getByTestId('crossing-col-trend')).toContainText('Tendance');
-    await page.getByTestId('crossing-sort-trend').click();
-    await expect(page.getByTestId('crossing-sorted')).toHaveAttribute('data-sort', 'trend');
-    await expect(page.getByTestId('crossing-sorted')).toContainText('24 h');
+    // The partitions that do not keep up are counted at the top of the pane; the column and the sort are those of its table.
+    await expect(page.getByTestId('group-lag-catch')).toContainText(/ne rattrape pas\s*à cause de \d+ partitions/, { timeout: 90_000 });
+    await page.getByTestId('group-form-table').click();
+    const head = page.locator('th[data-head="trend"]');
+    await expect(head).toContainText('En ce moment');
+    await expect(page.locator('th[data-head="day"]')).toContainText('24 h');
+    await page.getByTestId('group-lag-sort-trend').click();
+    await expect(head).toHaveAttribute('aria-sort', 'descending');
+    await expect(page.getByTestId('group-lag-row').first()).toContainText('↗ +');
     await page.screenshot({ path: 'test-results/restes-v32/trend.png' });
   });
 

@@ -31,8 +31,12 @@ export interface EventGroup {
   ts_hi: number;
   type: string;
   severity: EventSeverity;
+  /** The level shown: that of the alert the line opened, or `expected`; absent: its severity. */
+  level?: EventSeverity | 'expected';
   count: number;
   subject: string;
+  /** The distinct subjects of the line. */
+  objects?: number;
   /** The rules of alerts.events that notified for events of the line; absent when none did. */
   notified?: NotifiedRule[];
 }
@@ -40,6 +44,8 @@ export interface EventGroup {
 export interface EventQuery {
   types?: string;
   severities?: string;
+  /** The levels as the screens show them; not given with `severities`. */
+  sev?: string;
   subject?: string;
   q?: string;
 }
@@ -94,8 +100,102 @@ export interface AlertDelivery {
 
 export type EpisodeStatus = 'not_seen' | 'seen' | 'taken' | 'closed';
 
+/** What an alert is about. `name` is absent when there are several objects, or none to name; `n` is how many, 1 at least. */
+export interface AlertedObject {
+  kind: 'topic' | 'group' | 'broker' | 'connector' | 'machine' | 'rack' | 'cluster';
+  name?: string;
+  n: number;
+}
+
+/** The cause of an alert: the episode it follows, and how: a written link, or only that it opened around that time. */
+export interface AlertFollows {
+  episode: number;
+  how: 'established' | 'time';
+}
+
+/** A figure of an object of an alert, in `unit`; `what` names it. */
+export interface AlertMeasure {
+  name: string;
+  what: string;
+  value: number;
+  unit: string;
+  /** For a rule: its metric. */
+  metric?: string;
+  ref?: number;
+  change?: number;
+  /** For a rule: the smaller the value, the worse. */
+  low?: boolean;
+  /** For a rule: the value is the last one read, no longer measured, at `at` (ms, absent when not known). */
+  silent?: boolean;
+  at?: number;
+}
+
+/** What silences an alert now: until when (ms); `by` and `reason` only when one silence alone gives that end. */
+export interface AlertCover {
+  until: number;
+  by?: string;
+  reason?: string;
+  ids: number[];
+}
+
+/** A silence that covered an episode alone, its bounds in ms. */
+export interface EpisodeSilence {
+  from: number;
+  until: number;
+  by?: string;
+  reason?: string;
+}
+
+/** A root that alerts follow. */
+export interface AlertCause {
+  episode: number;
+  kind: string;
+  object: AlertedObject;
+  /** When it opened and, if it did, closed (ms). */
+  at: number;
+  end?: number;
+  followers: number;
+}
+
+/** The alerts going on of one cluster summed up, as the caller sees them. */
+export interface AlertsNow {
+  open: number;
+  severe: number;
+  /** Nobody has taken it, neither silenced nor expected. */
+  untaken: number;
+  /** Episodes going on that the caller has not opened. */
+  unseen: number;
+  silenced: number;
+  /** Not lasted long enough to be an alert; `closing`: gone, not closed yet. */
+  waiting: number;
+  closing: number;
+  /** The id of the alert to show first. */
+  first?: string;
+  causes: (AlertCause & { taken: boolean })[];
+  /** The cluster is not read now: `at` the last reading that was (ms), `of` what is not read. */
+  frozen?: { at?: number; of: 'all' | 'groups' };
+}
+
+/** The episodes of a period of one cluster summed up, judged at its end. */
+export interface AlertsPast {
+  total: number;
+  open: number;
+  open_severe: number;
+  closed: number;
+  /** Closed, and nobody had opened it. */
+  closed_unseen: number;
+  /** Closed with nobody having taken it. */
+  alone: number;
+  silenced: number;
+  cause?: AlertCause;
+  /** The alert and object with the most episodes. */
+  recurring?: { alert: string; kind: string; object: AlertedObject; n: number; alone: number };
+}
+
 /** One opening of an alert: from the moment the problem lasted the minimal duration to its end. */
 export interface AlertEpisode {
+  /** The objects asked for (`on`) that the server found the alert to be about, among all those it names. */
+  about?: string[];
   id: number;
   /** `a-<id>`, how the page names it. */
   ref: string;
@@ -113,8 +213,8 @@ export interface AlertEpisode {
   notified: number;
   /** 0 while it goes on. */
   closed: number;
-  /** `rule_cut` when its rule was cut (taken out, or cut in the environment of the cluster) while the problem went on: nothing was sent, not even its end. */
-  closed_by?: 'rule_cut';
+  /** `rule_cut` when its rule was cut (taken out, or cut in the environment of the cluster) while the problem went on: nothing was sent, not even its end. `end_unknown`: the problem went away while Koncierge was stopped, so its end is not known and `closed` is the last date it was seen. */
+  closed_by?: 'rule_cut' | 'end_unknown';
   status: EpisodeStatus;
   /** It closed and nobody took it. */
   resolved_alone: boolean;
@@ -130,6 +230,13 @@ export interface AlertEpisode {
   root_of?: number;
   /** On a root, the episodes linked to it; with one episode only. */
   linked?: EpisodeLinked[];
+  object?: AlertedObject;
+  follows?: AlertFollows;
+  silences?: EpisodeSilence[];
+  /** History only: it went on after the date it is judged at, so severity, total and object are the worst of the whole episode. */
+  at_worst?: boolean;
+  /** The worst the episode measured; absent when nothing was. */
+  measures?: AlertMeasure[];
 }
 
 /** An episode linked to a root, as the root says it. */
@@ -183,6 +290,8 @@ export interface AlertLinked {
 
 /** A problem followed, and what was sent about it. */
 export interface FollowedAlert {
+  /** The objects asked for (`on`) that the server found the alert to be about, among all those it names. */
+  about?: string[];
   cluster: string;
   id: string;
   kind: string;
@@ -191,6 +300,8 @@ export interface FollowedAlert {
   items?: string[];
   total: number;
   since: number;
+  /** When the problem began, when that is older than the alert (a rule created on a problem already there); absent when the alert opened with it. */
+  problem_since?: number;
   notified?: number;
   gone?: number;
   diagnosis?: AlertDiagnosis;
@@ -199,6 +310,12 @@ export interface FollowedAlert {
   worse?: number;
   /** A silence covers it: nothing is sent, the page shows it. */
   silenced?: boolean;
+  /** What covers it, when `silenced`. */
+  silence?: AlertCover;
+  object?: AlertedObject;
+  follows?: AlertFollows;
+  /** What its objects measure now, the worst first; absent when nothing is measured. */
+  measures?: AlertMeasure[];
   /** An operation declared on the cluster expects it: nothing is sent, the page shows which one. */
   expected?: { operation: number; kind?: string };
   /** Absent while the problem has not lasted the minimal duration. */
@@ -265,6 +382,8 @@ export interface ChannelSetting {
   /** What the cap kept, told by one digest at `until` (ms). Absent: nothing. */
   capped?: { n: number; until: number };
   failing?: { since: number; reason: string; not_reached: number };
+  /** Alerts closed in the last 24 hours whose last send on the channel failed. */
+  failing_closed?: { n: number; since: number; reason: string };
   /** The 7 last days, the oldest first. */
   days?: ChannelDay[];
 }
@@ -272,6 +391,8 @@ export interface ChannelSetting {
 /** The preview of a type: the body, or what is wrong with the template (its code, its line, the variable, the known ones). */
 export interface ChannelPreview {
   body?: string;
+  /** The same example as the mail or the chat shows it. */
+  text?: { title: string; lines: string[] };
   code?: string;
   line?: number;
   variable?: string;
@@ -286,17 +407,28 @@ export interface AlertList {
   channels: string[];
   /** How long a problem lasts before it is an alert, ms. */
   min_duration_ms: number;
+  /** What makes the worst delay: how long the threshold holds, the pass that sees it, the round that sends. */
+  delay?: { hold_ms: number; watch_ms: number; send_ms: number; rule?: string };
+  /** With a cluster: the teams, their own channels and what they own there; a count absent is not read. */
+  teams?: { name: string; topics?: number; groups?: number; channels?: string[] }[];
   channel_settings: ChannelSetting[] | null;
   /** The base of the links of the messages; empty when none is set. */
   public_url: string;
+  /** With one cluster only. */
+  summary?: AlertsNow;
 }
 
 export interface AlertHistory {
   episodes: AlertEpisode[] | null;
   from: number;
   to: number;
+  /** The date the episodes are judged at (ms): the end of the period of the first page. */
+  judged_at: number;
   /** More matched than the 500 given. */
   truncated: boolean;
+  /** The `to` that reads the episodes left out (ms), when `truncated`. */
+  next?: number;
+  summary?: AlertsPast;
 }
 
 /** What a try of a channel came to; `reason` is a class. */
@@ -307,9 +439,49 @@ export interface ChannelTrial {
   detail?: string;
 }
 
+/** What a rule says now. Only `calm` is good news: `unmeasured` and `unknown` say nothing was judged, `idle` that there is nothing to judge, `covered` that another problem explains the fact. */
+export type RuleStateName = 'calm' | 'past' | 'crossed' | 'covered' | 'idle' | 'unmeasured' | 'unknown';
+
+/** An object of a rule, in the unit of the rule; `near` is its distance to the threshold, 0 far and 1 at it. */
+export interface RuleObject {
+  name: string;
+  value: number;
+  /** Held since a restart and not read yet: the answer then carries no `value`. */
+  unread?: boolean;
+  /** Still held but not read now: `value` is the last one read, at `measured_at` (ms, absent when never read). */
+  unmeasured?: boolean;
+  measured_at?: number;
+  ref?: number;
+  change?: number;
+  near?: number;
+}
+
+/** The state of a threshold as of the last pass of the alerts; dates in ms. */
+export interface RuleStateNow {
+  state: Exclude<RuleStateName, 'covered' | 'idle'>;
+  why?: 'not_read' | 'no_agent' | 'no_object' | 'no_value' | 'cut';
+  at?: number;
+  measured: number;
+  /** Absent: never evaluated. */
+  measured_at?: number;
+  since?: number;
+  since_before?: boolean;
+  /** When the overrun started; only while crossed or past. */
+  began?: number;
+  objects: number;
+  /** Over the threshold, not yet for the duration of the rule; the first rings at `rings_at`. */
+  waiting: number;
+  rings_at?: number;
+  over?: RuleObject[];
+  calm?: RuleObject[];
+  spread?: number[];
+}
+
 /** A threshold of alerts.rules that is about a cluster (internal/clusters/rules.go). */
 export interface ClusterRule {
   name: string;
+  /** False for a rule that is off in the environment of the cluster: no state, no replay. */
+  active?: boolean;
   /** Absent in the answers of before the replay; the rules on events are `ClusterEventRule`. */
   kind?: 'threshold';
   /** `<scope>.<metric>`, such as broker.process_cpu. */
@@ -337,8 +509,8 @@ export interface ClusterRule {
   and?: RuleAnd[];
   /** The clusters it is limited to, those the reader sees, this one first; absent for the rules of all clusters. */
   clusters?: string[];
-  /** The state now: crossed since `since` (ms, absent when unknown; `since_before` when it began before that date) by `objects` objects, or calm. */
-  state_now?: { state: 'calm' | 'crossed'; since?: number; since_before?: boolean; objects: number };
+  state_now?: RuleStateNow;
+  tells?: string[];
   /** What it would have done over the history kept. */
   replay?: RuleReplay;
 }
@@ -354,6 +526,8 @@ export interface RuleAnd {
 /** A rule of alerts.events (internal/clusters/rules.go). */
 export interface ClusterEventRule {
   name: string;
+  /** False for a rule that is off in the environment of the cluster: no state, no replay. */
+  active?: boolean;
   kind: 'event';
   types: string[];
   match?: string;
@@ -364,6 +538,7 @@ export interface ClusterEventRule {
   severity: 'info' | 'warn' | 'severe';
   /** The clusters it is limited to, those the reader sees, this one first; absent for the rules of all clusters. */
   clusters?: string[];
+  tells?: string[];
   replay?: RuleReplay;
 }
 
@@ -397,6 +572,8 @@ export interface RuleReplay {
   to?: number;
   /** Its `for` is shorter than a slice of 5 minutes: it was played at 5, and may have sounded more. */
   coarse?: boolean;
+  /** The date (ms) from which a rule on a measure of the agents was played by the minute; before it, at 5 minutes. */
+  fine_from?: number;
   /** About more than 500 objects: only the 500 closest to the threshold were played. */
   capped?: boolean;
   /** A threshold that crossed at least once (a route that plays a draft or a shipped threshold): the curve of the object that was in the problem the most. */
@@ -428,7 +605,23 @@ export interface ShippedRule {
   /** It opens alerts on this cluster: not cut in its environment, not left out by alerts.exclude. */
   active: boolean;
   excluded: boolean;
-  state: 'calm' | 'crossed';
+  state: RuleStateName;
+  /** Of a `calm` problem: the objects judged. */
+  watched?: number;
+  /** Of a `covered` one: the kind of the problem that explains it. */
+  covered_by?: string;
+  why?: 'cut';
+  rings_at?: number;
+  limit?: { value: number; unit: 'ratio' | 's' | 'count' };
+  worst?: RuleObject;
+  /** Of a `crossed` or `past` one: the objects it names, 3 at most, worst first. */
+  /** The alerts open during the last 7 days, the latest to open first; `episodes_truncated`: older ones may be missing. */
+  episodes?: { start: number; end?: number }[];
+  episodes_truncated?: boolean;
+  /** The channels that an alert of the rule would reach now; absent without alerts. */
+  tells?: string[];
+  items?: { name: string; measure?: { what: string; value: number; unit: string; metric?: string; ref?: number; change?: number; low?: boolean } }[];
+  severity?: 'info' | 'warn' | 'severe';
   objects?: number;
   since?: number;
   /** The alerts that opened each of the last 15 days, the oldest first. */
@@ -438,8 +631,9 @@ export interface ShippedRule {
 /** What watches a group on a cluster (`?group=`). */
 export interface GroupCoverage {
   group: string;
-  rules: { name: string; metric: string; op: string; value: number; unit: string; for: number; severity: string; crossed: boolean }[];
-  shipped: { kind: string; active: boolean; crossed: boolean }[];
+  /** Here and in `shipped`, `since` (ms) and `episode`: the open alert that names the group; absent when nothing rings or its start is not known. */
+  rules: { name: string; metric: string; op: string; value: number; unit: string; for: number; severity: string; crossed: boolean; since?: number; episode?: number }[];
+  shipped: { kind: string; active: boolean; excluded: boolean; crossed: boolean; state: RuleStateName; covered_by?: string; since?: number; episode?: number }[];
   silences: { id: number; until: number; scope: 'cluster' | 'kind' | 'group'; object?: string; reason?: string }[];
 }
 
@@ -462,7 +656,10 @@ export interface ShippedThreshold {
   default_off_in: string[];
   off_in: string[];
   active: boolean;
-  state: 'calm' | 'crossed';
+  state: Exclude<RuleStateName, 'covered' | 'idle'>;
+  state_now?: RuleStateNow;
+  worst?: RuleObject;
+  tells?: string[];
   objects?: number;
   since?: number;
   /** The brokers of the cluster that give what the threshold is worked out from, out of `brokers`. */
@@ -487,6 +684,10 @@ export interface ClusterRulesView {
   /** The shipped thresholds (the route serves them in `shipped`, `kind: "threshold"`; the client sets them apart). */
   thresholds: ShippedThreshold[];
   coverage?: GroupCoverage;
+  /** The channels of the alerts; absent without alerts. */
+  channels?: { channel: string; min_severity: string; failing: boolean }[];
+  /** How long a problem lasts before its alert opens; absent without alerts. */
+  min_duration_ms?: number;
   /** The cluster no longer answers: the date (ms) of its last reading. */
   silent_since?: number;
 }
@@ -535,9 +736,9 @@ export const alertsApi = {
     get<{ items: EventGroup[] | null; next?: number }>(`/clusters/${enc(c)}/events/groups`, { from, to, ...q }, s),
   events: (c: string, from: number, to: number, q: EventQuery, limit: number, s?: AbortSignal) =>
     get<{ items: StoredEvent[] | null }>(`/clusters/${enc(c)}/events`, { from, to, ...q, limit }, s).then((r) => r.items ?? []),
-  alerts: (cluster: string, s?: AbortSignal) => get<AlertList>('/alerts', { cluster }, s),
+  alerts: (cluster: string, s?: AbortSignal, on?: string) => get<AlertList>('/alerts', { cluster, on }, s),
   /** The episodes that cover some of the period (ms), the latest to open first; `cluster` empty: those the person sees. */
-  alertHistory: (cluster: string, from: number, to: number, s?: AbortSignal) => get<AlertHistory>('/alerts/history', { cluster, from, to }, s),
+  alertHistory: (cluster: string, from: number, to: number, s?: AbortSignal, judged_at?: number, on?: string) => get<AlertHistory>('/alerts/history', { cluster, from, to, judged_at, on }, s),
   /** One episode, closed ones included, with its objects, diagnosis and comment. */
   alertEpisode: (cluster: string, id: number, s?: AbortSignal) => get<AlertEpisode>(`/alerts/episodes/${id}`, { cluster }, s),
   /** Notes that the caller opened the detail: only the first time counts. */
@@ -558,8 +759,9 @@ export const alertsApi = {
     ),
   /** The view of the rules of a cluster: the rules, the shipped problems, its environment, whether the caller writes; with `group`, what watches that group. */
   // The shipped thresholds (`kind: threshold`) are not drawn by the cards of the problems: they have their own cards (step 19 of D2b).
-  rulesView: (c: string, group?: string, s?: AbortSignal) =>
-    get<Omit<ClusterRulesView, 'shipped' | 'thresholds'> & { shipped: (ShippedRule | ShippedThreshold)[] | null }>(`/clusters/${enc(c)}/rules`, { group }, s).then((v) => ({
+  // `tz`: minutes east of UTC of the days counted for a shipped rule, those of the person.
+  rulesView: (c: string, group?: string, s?: AbortSignal, tz = -new Date().getTimezoneOffset()) =>
+    get<Omit<ClusterRulesView, 'shipped' | 'thresholds'> & { shipped: (ShippedRule | ShippedThreshold)[] | null }>(`/clusters/${enc(c)}/rules`, { group, tz }, s).then((v) => ({
       ...v,
       shipped: (v.shipped ?? []).filter((x): x is ShippedRule => x.kind !== 'threshold'),
       thresholds: (v.shipped ?? []).filter((x): x is ShippedThreshold => x.kind === 'threshold'),

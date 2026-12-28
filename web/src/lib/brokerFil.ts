@@ -51,25 +51,6 @@ const meanCells = (cellsOf: Cells[], cols: number): Cells =>
     return n ? s / n : null;
   });
 
-/**
- * In a cluster with agents, broker by broker: the line measured, else (absent, or null everywhere) the line estimated of the same key.
- * `estimated` lists the brokers whose line was taken from the estimate. Rows other than `<id>|<suffix>` are left as they are.
- */
-export function fallbackToEstimate(measured: Grid | null, est: Grid | null, suffix: string): { grid: Grid | null; estimated: number[] } {
-  if (!est) return { grid: measured, estimated: [] };
-  const base = measured ?? { ...est, rows: [] };
-  const rows = [...(base.rows ?? [])];
-  const estimated: number[] = [];
-  for (const e of est.rows ?? []) {
-    if (!e.key.endsWith(`|${suffix}`) || !e.cells.some((v) => v !== null && v !== undefined)) continue;
-    const at = rows.findIndex((r) => r.key === e.key);
-    if (at >= 0 && rows[at].cells.some((v) => v !== null && v !== undefined)) continue;
-    if (at >= 0) rows[at] = e; else rows.push(e);
-    estimated.push(Number(e.key.slice(0, e.key.indexOf('|'))));
-  }
-  return { grid: { ...base, rows }, estimated };
-}
-
 /** `written` and `read` are the grids of all the brokers of the cluster (keys `<id>|bytes_in` and `<id>|bytes_out`). */
 export function brokerFil(written: Grid | null, read: Grid | null, id: number, brokers: BrokerRef[], measured: boolean, opts: { max?: number } = {}): BrokerFil {
   const max = opts.max ?? 8;
@@ -220,7 +201,7 @@ export function brokerDisk(input: BrokerDiskInput): BrokerDisk {
   if (!item) return { ...base, projection: null, projectionState: 'none' };
   if (item.status !== 'full_in') return { ...base, projection: null, projectionState: 'short' };
   // `per_day` is the share of the fullest directory gained per day: with several directories its bytes are those of that directory, not of their sum.
-  return { ...base, projectionState: 'ok', projection: { perDayBytes: (item.per_day ?? 0) * (base.fullest?.total ?? total), daysLeft: item.days_left ?? null, fullAt: item.full_at ?? null, thresholdAt: item.target_at ?? null } };
+  return { ...base, projectionState: 'ok', projection: { perDayBytes: (item.per_day ?? 0) * (base.fullest?.total ?? total), daysLeft: item.full_on === undefined ? null : Math.max((item.full_on - now) / 86_400_000, 0), fullAt: item.full_on ?? null, thresholdAt: item.target_at ?? null } };
 }
 
 /** One branch of the ribbon written, opened on the topics of the broker: a topic, or the topics left out (`others`, with their count). */

@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -22,9 +23,13 @@ type connectSinkOut struct {
 	Read bool `json:"read"`
 	// At is when the topology was read, Unix ms; 0 when it never was.
 	At int64 `json:"at"`
-	// Lag is the sum of the lag of its partitions.
+	// Lag is the sum of the lag of its partitions; nil without a commit, or as soon as one partition cannot be told.
 	Lag        *int64          `json:"lag,omitempty"`
 	Partitions []sinkPartition `json:"partitions"`
+	// Members is how many members the consumer group has; nil when the group is not read.
+	Members *int `json:"members,omitempty"`
+	// BehindMs is that of the item (see connectorItem).
+	BehindMs *int64 `json:"behind_ms,omitempty"`
 	// Converter is value.converter, as the connector sets it (empty: the one of the workers, which Koncierge does not read).
 	Converter string `json:"converter,omitempty"`
 	// Subjects are, for each topic that it reads, the subject of its values in the registry, when the registry has one.
@@ -65,6 +70,10 @@ func (c *Cluster) sinkOf(cn connect.Connector, snap *collector.Snapshot) *connec
 	}
 	out.At = snap.Topology.At
 	g := snap.Topology.Group(group)
+	if g != nil && !g.Undescribed {
+		members := len(g.Members)
+		out.Members = &members
+	}
 	if g == nil || snap.Offsets == nil {
 		return out
 	}
@@ -99,7 +108,9 @@ func (c *Cluster) sinkOf(cn connect.Connector, snap *collector.Snapshot) *connec
 			total += lag
 		}
 	}
-	out.Lag = &total
+	if len(snap.Offsets.Commits[group]) > 0 && len(unreadTopics(group, slices.Collect(maps.Keys(topics)), snap)) == 0 {
+		out.Lag = &total
+	}
 	sort.Slice(out.Partitions, func(i, j int) bool {
 		a, b := out.Partitions[i], out.Partitions[j]
 		if a.Topic != b.Topic {
@@ -136,14 +147,103 @@ func (c *Cluster) sinkOf(cn connect.Connector, snap *collector.Snapshot) *connec
 	return out
 }
 
+// unreadTopics are those of topics whose lag cannot be told whole: a partition that holds messages and has no commit, or a commit
+// whose partition has no end.
+func unreadTopics(group string, topics []string, snap *collector.Snapshot) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range topics {
+		ends, commits := snap.Offsets.End[t], snap.Offsets.Commits[group][t]
+		if ends == nil && len(commits) == 0 && snap.Topology.Topic(t) != nil {
+			out[t] = true
+		}
+		for p, end := range ends {
+			if _, ok := snap.Lag(group, t, p); !ok && end > 0 {
+				out[t] = true
+			}
+		}
+		for p := range commits {
+			if _, ok := snap.Lag(group, t, p); !ok {
+				out[t] = true
+			}
+		}
+	}
+	return out
+}
+
+// sinkBehind is the oldest estimated age over the partitions that the group of a sink commits, as behind dates them
+// (see behindOf). Nil when there is none to say: no group, no commit, or one late partition that is not dated, since the
+// oldest message may be its own.
+func sinkBehind(group string, snap *collector.Snapshot, behind func(group, topic string, p int32) (int64, bool)) *int64 {
+	if group == "" || snap == nil || snap.Offsets == nil || behind == nil {
+		return nil
+	}
+	var worst int64
+	known := false
+	for topic, parts := range snap.Offsets.Commits[group] {
+		for p := range parts {
+			age, ok := behind(group, topic, p)
+			if !ok {
+				return nil
+			}
+			known, worst = true, max(worst, age)
+		}
+	}
+	if !known {
+		return nil
+	}
+	return &worst
+}
+
+// wholeBehind is sinkBehind over the topics of a sink: « nothing waits » is not said when a partition of them cannot be read.
+func wholeBehind(group string, topics []string, snap *collector.Snapshot, behind func(group, topic string, p int32) (int64, bool)) *int64 {
+	age := sinkBehind(group, snap, behind)
+	if age != nil && *age == 0 && snap.Topology != nil && len(unreadTopics(group, topics, snap)) > 0 {
+		return nil
+	}
+	return age
+}
+
+// withoutPartialLag drops the lags that leave partitions out, over all the topics of the connector (its dead letter queue aside):
+// the one of the group, those of the flows, and « up to date » with them.
+func (out *connectorOut) withoutPartialLag(cn connect.Connector, snap *collector.Snapshot) {
+	dlq := dlqTopicOf(cn)
+	topics := slices.DeleteFunc(slices.Clone(out.AllTopics), func(t string) bool { return t == dlq })
+	unread := unreadTopics(out.Sink.Group, topics, snap)
+	if len(unread) > 0 {
+		out.Sink.Lag = nil
+	}
+	for i := range out.Flows {
+		if s := out.Flows[i].Sink; s != nil && unread[out.Flows[i].Topic] {
+			s.Lag = nil
+		}
+	}
+	if out.Sink.Lag == nil && out.BehindMs != nil && *out.BehindMs == 0 {
+		out.BehindMs, out.Sink.BehindMs = nil, nil
+	}
+}
+
 // fillReadDetail adds to the detail of a connector what the readings of the background know of it and Connect does not say in its status:
-// the group of a sink. It asks nothing, whichever way the detail was served (see connectDetailLive).
+// since when it is failed and how often it was, and the group of a sink. It asks nothing, whichever way the detail was served (see connectDetailLive).
 func (c *Cluster) fillReadDetail(ctx context.Context, out *connectorOut, cn connect.Connector) {
 	var snap *collector.Snapshot
 	if c.coll != nil {
 		latest := c.coll.Latest()
 		snap = &latest
 	}
+	out.Failures7d = c.failures7d(ctx, out.Connect)[out.Connect+"/"+cn.Name]
+	if row, present, err := c.hist.ConnectStateOf(ctx, out.Connect, cn.Name); err == nil && present {
+		out.sayFailedSince(row, cn)
+		for i := range out.Tasks {
+			out.Tasks[i].connectItemTask = out.TaskList[i]
+		}
+	}
 	out.Sink = c.sinkOf(cn, snap)
-	out.Flows = c.flowsOf(ctx, cn, out.AllTopics)
+	if out.Sink != nil && snap != nil {
+		out.BehindMs = sinkBehind(out.Group, snap, c.behindOf(&view{Snapshot: *snap}))
+		out.Sink.BehindMs = out.BehindMs
+	}
+	out.Flows = c.flowsOf(ctx, cn, flowTopics(cn, out.AllTopics))
+	if out.Sink != nil && out.Sink.Read && snap != nil && snap.Offsets != nil && snap.Topology != nil {
+		out.withoutPartialLag(cn, snap)
+	}
 }

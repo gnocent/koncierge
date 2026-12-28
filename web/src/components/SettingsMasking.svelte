@@ -9,6 +9,8 @@
   import FormSecret from './form/FormSecret.svelte';
   import FormShell from './form/FormShell.svelte';
   import SettingsFormPane from './SettingsFormPane.svelte';
+  import Default from '../pages/settings/Default.svelte';
+  import { untouched } from '../pages/settings/facts';
   import { t, tn } from '../lib/i18n';
   import type { SettingsSection } from '../lib/settings';
   import { formOf } from '../lib/settingsForm.svelte';
@@ -103,7 +105,9 @@
   });
 </script>
 
-<SettingsFormPane {form} {info} {locked} {onchange} {onlost} {onsee}>
+{#snippet unset()}<Default section="masking" />{/snippet}
+
+<SettingsFormPane {form} {info} {locked} {onchange} {onlost} {onsee} drawing={untouched(info) ? unset : undefined}>
   {#snippet fields()}
     <FormRules
       {form}

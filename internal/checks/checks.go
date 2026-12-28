@@ -88,6 +88,8 @@ type Topic struct {
 	FamilyDeclared bool              `json:"family_declared,omitempty"`
 	Settings       map[string]string `json:"settings,omitempty"`
 	Set            map[string]string `json:"set,omitempty"`
+	// Bytes is the size of the topic on the disks, nil when not read.
+	Bytes *int64 `json:"bytes,omitempty"`
 }
 
 // Input is everything Run judges.
@@ -135,6 +137,8 @@ type Finding struct {
 
 	// min_isr_one only: the number of partitions of each topic of Objects, by name.
 	ObjectPartitions map[string]int `json:"object_partitions,omitempty"`
+	// family_outlier only: the size of each topic of Objects, by name; no entry when not read.
+	ObjectBytes map[string]int64 `json:"object_bytes,omitempty"`
 }
 
 // Value is one value found for a setting, the objects that carry it and their number (Objects holds MaxObjects at most).
@@ -171,6 +175,10 @@ type Skipped struct {
 type Report struct {
 	Findings []Finding `json:"findings"`
 	Skipped  []Skipped `json:"skipped"`
+	// Families is every family judged, not only those with a finding; the route serves it apart.
+	Families []Family `json:"-"`
+	// TopicsApart counts the distinct topics that family_outlier names, past the bound of the objects of a finding.
+	TopicsApart int `json:"-"`
 }
 
 // Run judges the input.

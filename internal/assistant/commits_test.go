@@ -48,8 +48,8 @@ func diagnoseAfter(t *testing.T, rebalances int) map[string]any {
 	return b.run("diagnose_group", `{"cluster":"demo","group":"billing"}`)
 }
 
-// A rebalance of the stream is one event: the diagnosis does not take two for a group that rebalances. It
-// says "rebalancing" from two rebalances in 6 hours, and says that it is rebalances it counts.
+// A rebalance of the stream is one event: the diagnosis does not take two for a group that rebalances. Below the threshold of
+// the page of the group (5 in the hour) a rebalance is a fact, said with the count the page serves, never a cause.
 func TestTheDiagnosisCountsTheRebalancesOfTheStreamAsRebalances(t *testing.T) {
 	cause := func(m map[string]any) map[string]any {
 		for _, c := range m["causes"].([]any) {
@@ -59,14 +59,11 @@ func TestTheDiagnosisCountsTheRebalancesOfTheStreamAsRebalances(t *testing.T) {
 		}
 		return nil
 	}
-	if m := diagnoseAfter(t, 1); m["rebalances_6h"] != 1.0 || cause(m) != nil {
-		t.Errorf("one rebalance in 6 hours is not a group that rebalances: %v %v", m["rebalances_6h"], m["causes"])
-	}
-	for n, said := range map[int]string{2: "2 rebalances in 6 hours", 3: "3 rebalances in 6 hours"} {
+	for n := 1; n <= 3; n++ {
 		m := diagnoseAfter(t, n)
-		c := cause(m)
-		if m["rebalances_6h"] != float64(n) || c == nil || !strings.Contains(c["evidence"].(string), said) || strings.Contains(c["evidence"].(string), "changes of state or members") {
-			t.Errorf("%d rebalances: %v %v", n, m["rebalances_6h"], c)
+		rb, _ := m["rebalances_1h"].(map[string]any)
+		if m["rebalances_6h"] != float64(n) || cause(m) != nil || rb == nil || rb["over_threshold"] != false {
+			t.Errorf("%d rebalances are a fact, not a cause: %v %v %v", n, m["rebalances_6h"], m["rebalances_1h"], m["causes"])
 		}
 	}
 }

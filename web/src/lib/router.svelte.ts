@@ -55,16 +55,25 @@ class Router {
   }
 
   /** Navigates; source is the link that was clicked, when there is one. */
-  go(href: string, replace = false, source?: HTMLElement) {
+  /** Resolved once the address is the new one: a change of screen may be drawn on the next frame only (a view transition). */
+  go(href: string, replace = false, source?: HTMLElement): Promise<void> {
     const u = new URL(href, location.origin);
     const to = redirected(u.pathname, u.search);
     if (to) href = to + u.hash; // the table sends an old address to its new place
-    this.transition(new URL(href, location.origin).pathname, () => {
-      if (replace) history.replaceState(null, '', href);
-      else history.pushState(null, '', href);
-      this.sync();
-      if (!replace) scrollTo(0, 0);
-    }, source);
+    const next = new URL(href, location.origin);
+    // A choice in the screen in view (a line, an axis, a date) is made where the reader stands: only another screen starts from its top.
+    // `block`: under way or history of the operations; `mode`: read or produce; `subject`: one schema or their list.
+    const screen = (path: string, q: URLSearchParams) => [path, ...['tab', 'view', 'pane', 'block', 'mode', 'subject'].map((k) => q.get(k) ?? '')].join('|');
+    const other = screen(next.pathname, next.searchParams) !== screen(location.pathname, new URLSearchParams(location.search));
+    return new Promise((there) =>
+      this.transition(next.pathname, () => {
+        if (replace) history.replaceState(null, '', href);
+        else history.pushState(null, '', href);
+        this.sync();
+        if (!replace && other) scrollTo(0, 0);
+        there();
+      }, source),
+    );
   }
 
   // Changing screen says where one goes: going down the hierarchy zooms in,
@@ -72,7 +81,7 @@ class Router {
   // it opens. Done by the browser (View Transitions); a change of date or
   // filter keeps the same path and is never animated here.
   private transition(toPath: string, apply: () => void, source?: HTMLElement) {
-    const doc = document as Document & { startViewTransition?: (cb: () => Promise<void>) => { finished: Promise<void> } };
+    const doc = document as Document & { startViewTransition?: (cb: () => Promise<void>) => { ready: Promise<void>; finished: Promise<void> } };
     const delta = depth(toPath) - depth(this.path);
     if (toPath === this.path || !doc.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
       apply();
@@ -90,6 +99,7 @@ class Router {
       title = hero ? document.querySelector<HTMLElement>('main h1') : null;
       if (title) title.style.viewTransitionName = 'hero';
     });
+    tr.ready.catch(() => {}); // another navigation came before it was drawn
     tr.finished
       .catch(() => {})
       .then(() => {

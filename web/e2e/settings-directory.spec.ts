@@ -15,7 +15,8 @@ test.beforeAll(async () => {
 test.afterAll(() => server?.stop());
 
 const open = async (page: Page, query = '') => {
-  await page.goto(`/settings${query}`);
+  // A section opens on its drawing: `edit` asks for its form.
+  await page.goto(`/settings${query}${query.includes('section=') ? '&edit=1' : ''}`);
   await expect(page.getByRole('heading', { name: 'Réglages' })).toBeVisible();
 };
 
@@ -187,6 +188,7 @@ test('an import that changes the directory is refused for lack of the proof, and
   await login(page, 'admin');
   await open(page, '?view=exchange');
   const read = await (await page.request.get('/api/v1/settings/sections/auth.ldap')).json();
+  await page.getByRole('button', { name: 'coller son texte' }).click();
   await page.getByTestId('settings-import-text').fill((read.text as string).replace('(uid=%s)', '(cn=%s)'));
   await page.getByRole('button', { name: 'Essayer sans rien enregistrer' }).click();
   await expect(page.locator('[data-refused="auth.ldap"]')).toContainText('Un changement de l’annuaire demande un test de connexion d’un compte réel');

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blockChart, chartUnit } from '../src/lib/dashboardChart.ts';
+import { atLeast } from '../src/lib/dashboardPartial.ts';
 import type { Tr } from '../src/lib/dashboardDescribe.ts';
 import { fr } from '../src/lib/i18n/dashboard.ts';
 import type { DashboardBlockData } from '../src/lib/api/dashboard.ts';
@@ -124,4 +125,20 @@ test('usual: the band is carried with its hours in milliseconds; without usual t
 test('a group|topic pair reads "topic · group" in the label, the raw name stays for the links', () => {
   const b = blockChart(data({ form: 'bars', unit: 'seconds', objects: [{ name: 'g1|t1', value: 3 }] }));
   assert.equal(b.type === 'bars' && b.items[0].label, 't1 · g1');
+});
+
+test('a folded value that misses members is said as a floor', () => {
+  const value_partial = { measured: 2, of: 3, stopped: 0 };
+  assert.equal(atLeast({ value_partial }, '12'), '≥ 12');
+  assert.equal(atLeast({}, '12'), '12');
+  const data = { at: 0, unit: 'bytes', more: 0, state: 'ok', objects: [{ name: 'r1', value: 5, value_partial }, { name: 'r2', value: 5 }] };
+  const chart = blockChart({ ...data, form: 'bars' } as never);
+  assert.deepEqual(chart.items?.map((i) => i.partial), [value_partial, undefined]);
+  assert.ok(chart.items?.every((i) => i.share === undefined));
+});
+
+test('the mean size of an object goes to its series, for the bytes beside the rate in the bubble', () => {
+  const c = blockChart(data({ unit: 'messages per second', objects: [{ name: 'orders', mean_size: 1200, points: [{ t: 1, v: 5 }, { t: 2, v: 6 }] }, { name: 'logs', points: [{ t: 1, v: 5 }, { t: 2, v: 6 }] }] }), TR);
+  assert.equal(c.series?.[0].mean, 1200);
+  assert.equal(c.series?.[1].mean, undefined);
 });

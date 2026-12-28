@@ -23,13 +23,14 @@ var verdictOfGroup = map[string]string{
 	"reporting-mensuel":     diag.VerdictStopped,
 	"signaux-fraude":        diag.VerdictHotPartition,
 	"notifications-push":    diag.VerdictSlow,
+	"suivi-livraisons":      diag.VerdictUnsettled,
 	"paiements-svc":         diag.VerdictHealthy,
 	"referentiel-clients":   diag.VerdictIdle,
 	"ancien-chargeur":       diag.VerdictUnknown,
 }
 
 func verdictRig(t *testing.T) *rig {
-	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: verdicts\n")
+	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: verdicts\n    collect: {consumer_offsets: true}\n")
 	r.run(40) // ten minutes: the window of 5 minutes of the stuck group has passed
 	return r
 }

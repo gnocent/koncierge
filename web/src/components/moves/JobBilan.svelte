@@ -108,13 +108,16 @@
   }
   .bars li {
     display: grid;
-    grid-template-columns: minmax(7rem, 11rem) minmax(4rem, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--s2);
     font-size: var(--t2);
     min-width: 0;
   }
+  /* The column is narrow: the bar takes a line of its own, under its name and figures. */
   .track {
+    grid-row: 2;
+    grid-column: 1 / -1;
     position: relative;
     height: 10px;
     border-radius: var(--r1);
@@ -142,7 +145,7 @@
   }
   .v {
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    text-align: right;
   }
   .warn {
     color: var(--warn-ink, var(--warn));

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
-import { filterBlock, openReading } from './messages-ask';
+import { openReading } from './messages-ask';
 import { topicAct } from './donnees-helpers';
 
 // The masking of message fields (serve.sh: masking.rules on the topics `masked.*` of any cluster,
@@ -32,7 +32,31 @@ test.beforeEach(async ({ page }) => {
   await seeded;
 });
 
-const open = (page: Page, offset: number) => page.getByTestId(`message-${offset}`).getByRole('button').first().click();
+// A line of the list, and the one opened in the column on the right.
+const row = (page: Page, offset: number) => page.getByTestId(`message-row-0-${offset}`);
+async function open(page: Page, offset: number) {
+  await row(page, offset).click();
+  await expect(page.getByTestId('message-partition')).toHaveText(new RegExp(`\\b${offset}$`));
+}
+const detailOf = (page: Page) => page.getByTestId('message-detail');
+const rows = (page: Page) => page.locator('[data-testid^="message-row-"]');
+
+// Reads the first messages under the filters of an address.
+const filtered = (page: Page, filters: Record<string, string>) => openReading(page, `${page0}&${new URLSearchParams(filters)}`);
+
+// A reading that found nothing says it in the line of figures, with how many were judged.
+async function nothingFound(page: Page) {
+  const verdict = page.getByRole('group', { name: 'Verdict' });
+  await expect(verdict).toContainText('Rien trouvé');
+  await expect(verdict).toContainText('3 jugés');
+}
+
+// The condition of the sentence, opened: where the masking says what a filter sees.
+async function where(page: Page) {
+  const piece = page.getByTestId('messages-say-where');
+  if ((await piece.getAttribute('aria-expanded')) !== 'true') await piece.click();
+  await expect(page.getByTestId('messages-panel-where')).toBeVisible();
+}
 
 test('a reader who is not exempted sees the masked fields, marked, and the banner', async ({ page }) => {
   // The API: the clear text is nowhere in the answer, the fields are listed.
@@ -41,32 +65,40 @@ test('a reader who is not exempted sees the masked fields, marked, and the banne
   const first = JSON.parse(body).items[0];
   expect(first.masked.map((f: { path: string }) => f.path).sort()).toEqual(['headers.x-user-id', 'key', 'value.card.pan', 'value.customer.email']);
 
+  // Wide enough for the columns of the two masked fields: the list keeps only those that the width holds.
+  await page.setViewportSize({ width: 1920, height: 900 });
   await page.goto(page0);
-  await expect(page.getByTestId('message-2')).toBeVisible();
+  await expect(row(page, 2)).toBeVisible();
   // The five rules of serve.sh that hide something aimed at the topic (the sixth only follows a field), said by the route.
   await expect(page.getByTestId('masking-banner')).toHaveText('5 champs masqués pour votre compte dans ce topic (catégories PCI, PII).');
-  await expect(page.getByTestId('masking-filter-note')).toHaveText('Le filtre porte sur les valeurs masquées.');
+  await where(page);
+  await expect(page.getByTestId('masking-where-note')).toHaveText('Le filtre porte sur les valeurs masquées.');
+  await page.getByTestId('messages-say-where').click();
 
   // On the line: the key and two fields of the value are marked.
-  const line = page.getByTestId('message-0').getByRole('button').first();
+  const line = row(page, 0);
   await expect(line.getByTestId('masked-field')).toHaveCount(3);
   await expect(line).not.toContainText(PAN);
+  await expect(line).not.toContainText(EMAIL);
 
   await open(page, 0);
-  const detail = page.getByTestId('message-0');
+  const detail = detailOf(page);
   const json = detail.getByTestId('message-json');
   await expect(json.getByTestId('masked-field')).toHaveCount(2);
-  await expect(json).toContainText('"expiry": "11/28"');
+  const sent = JSON.parse(first.value.text) as { card: { pan: string; expiry: string }; customer: { email: string } };
+  const field = (name: string) => json.getByRole('listitem').filter({ hasText: name }).locator('b');
+  await expect(field('card.expiry')).toHaveText('11/28');
   await expect(json).not.toContainText(PAN);
   // The marks add no character to the text of the server.
-  expect(await json.textContent()).toBe(first.value.text);
+  await expect(field('card.pan')).toHaveText(sent.card.pan);
+  await expect(field('customer.email')).toHaveText(sent.customer.email);
   // The tooltip names the method, the rule and the category.
-  const pan = json.getByTestId('masked-field').first();
+  const pan = field('card.pan');
   await pan.hover();
   await expect(page.locator('#tip-bubble')).toHaveText('masqué : last-4, règle pci-card, catégorie PCI');
-  await expect(pan).toHaveText(/^•+4242$/);
+  await expect(pan).toHaveText(/^\s*•+4242$/);
   // The key and the header too, and the header that no rule aims at is not.
-  await expect(detail.locator('section.part').nth(1).getByTestId('masked-field')).toHaveCount(1);
+  await expect(detail.locator('dl').getByTestId('masked-field')).toHaveCount(1);
   await expect(detail.getByTestId('message-headers').getByTestId('masked-field')).toHaveCount(1);
   await expect(detail.getByTestId('message-headers')).toContainText('5e1d-0b9c');
   await page.screenshot({ path: 'test-results/masking/masked.png' });
@@ -82,16 +114,17 @@ test('a value that cannot be decoded under a rule on a sub-field is hidden whole
   const phrase = `valeur masquée : non décodable, une règle vise ${paths.join(', ')}`;
 
   await page.goto(page0);
-  await expect(page.getByTestId('message-2')).toBeVisible();
-  const line = page.getByTestId('message-2').getByRole('button').first();
-  await expect(line).toContainText(phrase);
+  const line = row(page, 2);
+  await expect(line).toContainText('valeur masquée en entier');
   await expect(line).not.toContainText('not json');
   await open(page, 2);
-  const block = page.getByTestId('message-2').getByTestId('message-masked-undecoded');
-  await expect(block).toHaveText(phrase);
+  await expect(detailOf(page).getByTestId('message-masked-undecoded')).toHaveText('valeur masquée en entier');
+  await expect(detailOf(page).getByTestId('message-masked-why')).toHaveText(phrase);
   // Nothing to copy, no hexadecimal dump, no "Non décodé".
-  await expect(page.getByTestId('copy-value')).toHaveCount(0);
-  await expect(page.getByTestId('message-2')).not.toContainText(EMAIL);
+  await page.getByTestId('copy-menu').click();
+  await expect(page.getByTestId('copy-value-only')).toBeDisabled();
+  await expect(page.getByTestId('raw-download')).toHaveCount(0);
+  await expect(detailOf(page)).not.toContainText(EMAIL);
   await expect(page.getByTestId('message-undecoded')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/masking/undecoded.png' });
 });
@@ -129,7 +162,7 @@ test('a topic that no rule aims at has the tab, without a table or a count', asy
   await expect(page.getByTestId('masking-count')).toHaveCount(0);
   // Nor a banner on its messages.
   await page.goto('/c/atelier/t/orders?tab=messages&partition=0&offset=0');
-  await expect(page.getByTestId('message-0')).toBeVisible();
+  await expect(rows(page).first()).toBeVisible();
   await expect(page.getByTestId('masking-banner')).toHaveCount(0);
   await expect(page.getByTestId('masking-filter-note')).toHaveCount(0);
   await expect(page.getByTestId('masking-exempt')).toHaveCount(0);
@@ -154,27 +187,24 @@ test('the replay form warns that the masking only protects the reading', async (
   // A topic without a rule has no such note.
   await page.goto('/c/atelier/t/orders');
   await topicAct(page, 'topic-replay-action');
-  await expect(page.getByTestId('replay-by')).toBeVisible();
+  await expect(page.getByTestId('replay-by-offsets')).toBeVisible();
   await expect(page.getByTestId('replay-masking-note')).toHaveCount(0);
 });
 
 test('a filter on the clear text of a masked field finds nothing, and says so', async ({ page }) => {
-  await page.goto(page0);
-  await expect(page.getByTestId('masking-banner')).toBeVisible();
-  await filterBlock(page, 'value', EMAIL);
-  await page.getByTestId('messages-read').click();
+  await filtered(page, { value: EMAIL });
   await expect(page).toHaveURL(/value=/);
-  await expect(page.getByTestId('messages-status')).toContainText('0 trouvé sur 3 parcourus');
-  await expect(page.locator('li.message')).toHaveCount(0);
+  await nothingFound(page);
+  await expect(rows(page)).toHaveCount(0);
   await expect(page.getByTestId('masking-no-match')).toContainText('Aucun message ne correspond ; les champs masqués ne se cherchent pas en clair.');
   // The banner and the note stay: the fields are masked, whatever the filter finds.
   await expect(page.getByTestId('masking-banner')).toBeVisible();
-  await expect(page.getByTestId('masking-filter-note')).toBeVisible();
+  await where(page);
+  await expect(page.getByTestId('masking-where-note')).toHaveText('Le filtre porte sur les valeurs masquées.');
   await page.screenshot({ path: 'test-results/masking/no-match.png' });
 
   // What is visible is searched: the end of the card number.
-  await filterBlock(page, 'value', '4242');
-  await page.getByTestId('messages-read').click();
+  await filtered(page, { value: '4242' });
   await expect(page.getByTestId('messages-status')).toContainText('1 trouvé sur 3 parcourus');
   await expect(page.getByTestId('masking-no-match')).toHaveCount(0);
 });
@@ -187,22 +217,26 @@ test('an exempted account reads the same messages in the clear, with no banner',
   expect((await (await page.request.get('/api/v1/session')).json()).unmasked).toBe(true);
 
   await page.goto(page0);
-  await expect(page.getByTestId('message-2')).toBeVisible();
+  await expect(row(page, 2)).toBeVisible();
   await expect(page.getByTestId('masking-banner')).toHaveCount(0);
   await expect(page.getByTestId('masking-filter-note')).toHaveCount(0);
   await expect(page.getByTestId('masked-field')).toHaveCount(0);
   // It says why: the account is exempted, and the readings are traced.
-  await expect(page.getByTestId('masking-exempt')).toHaveText('Vous voyez ces champs en clair : exemption du compte. Chaque lecture est tracée.');
+  const clearNote = page.getByTestId('masking-clear');
+  await expect(clearNote).toHaveText('Vous voyez ces champs en clair.');
+  await clearNote.hover();
+  await expect(page.locator('#tip-bubble')).toContainText('dpo : exemption du compte');
+  await expect(page.locator('#tip-bubble')).toContainText('Chaque lecture est tracée.');
   await open(page, 0);
-  await expect(page.getByTestId('message-0').getByTestId('message-json')).toContainText(`"pan": "${PAN}"`);
-  await expect(page.getByTestId('message-0').getByTestId('message-json')).toContainText(EMAIL);
+  const clear = (name: string) => detailOf(page).getByTestId('message-json').getByRole('listitem').filter({ hasText: name }).locator('b');
+  await expect(clear('card.pan')).toHaveText(PAN);
+  await expect(clear('customer.email')).toHaveText(EMAIL);
   await open(page, 2);
-  await expect(page.getByTestId('message-2')).toContainText(`not json: ${EMAIL}`);
+  await expect(detailOf(page)).toContainText(`not json: ${EMAIL}`);
   await expect(page.getByTestId('message-masked-undecoded')).toHaveCount(0);
 
   // The filter looks at the clear text.
-  await filterBlock(page, 'value', EMAIL);
-  await page.getByTestId('messages-read').click();
+  await filtered(page, { value: EMAIL });
   await expect(page.getByTestId('messages-status')).toContainText('2 trouvés sur 3 parcourus');
   await expect(page.getByTestId('masking-no-match')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/masking/exempted.png' });
@@ -221,39 +255,42 @@ test('an exempted account reads the same messages in the clear, with no banner',
 test('a filter on a header or a field sees the masked value, and says so for a field', async ({ page }) => {
   await page.goto(page0);
   await expect(page.getByTestId('masking-banner')).toBeVisible();
-  // The note of the masking covers the four filters; the note of a field comes with a field that a rule hides only.
-  await expect(page.getByTestId('masking-filter-which')).toContainText('clé, la valeur, le header et le champ');
+  // The note of a field comes with a field that a rule hides only.
+  await where(page);
   await expect(page.getByTestId('masking-field-note')).toHaveCount(0);
-  const read = async (filters: Record<string, string>) => {
-    for (const name of ['key', 'value', 'header', 'field'] as const) await filterBlock(page, name, filters[name] ?? '');
-    await page.getByTestId('messages-read').click();
-  };
+  const read = (filters: Record<string, string>) => filtered(page, filters);
 
   // A header that no rule aims at is read in the clear, by its name or with a text.
   await read({ header: 'x-trace-id=5e1d' });
   await expect(page.getByTestId('messages-status')).toContainText('2 trouvés sur 3 parcourus');
+  // The note of the masking covers the four filters.
+  await page.getByTestId('masking-filter-note').hover();
+  await expect(page.locator('#tip-bubble')).toContainText('clé, la valeur, le header et le champ');
   await read({ header: 'x-trace-id' });
   await expect(page.getByTestId('messages-status')).toContainText('2 trouvés sur 3 parcourus');
   // A header that a rule hides: the clear text finds nothing, its visible end does.
   await read({ header: 'x-user-id=48214821' });
-  await expect(page.getByTestId('messages-status')).toContainText('0 trouvé sur 3 parcourus');
+  await nothingFound(page);
   await read({ header: 'x-user-id=4821' });
   await expect(page.getByTestId('messages-status')).toContainText('2 trouvés sur 3 parcourus');
 
   // A field that no rule aims at.
   await read({ field: 'card.expiry=11/28' });
   await expect(page.getByTestId('messages-status')).toContainText('2 trouvés sur 3 parcourus');
+  await where(page);
   await expect(page.getByTestId('masking-field-note')).toHaveCount(0);
   // A masked field: the clear text finds nothing, and the note says what the filter sees.
   await read({ field: 'customer.email=jane.doe' });
   await expect(page).toHaveURL(/field=customer\.email/);
-  await expect(page.getByTestId('messages-status')).toContainText('0 trouvé sur 3 parcourus');
-  await expect(page.getByTestId('masking-field-note')).toHaveText('Ce champ est masqué pour vous : le filtre voit la valeur masquée, pas la valeur d’origine.');
+  await nothingFound(page);
+  await where(page);
+  await expect(page.getByTestId('masking-field-note')).toContainText('Ce champ est masqué pour vous : le filtre voit la valeur masquée, pas la valeur d’origine.');
   await expect(page.getByTestId('masking-no-match')).toBeVisible();
   await page.screenshot({ path: 'test-results/masking/field-masked.png' });
   // The visible end of the card number is found.
   await read({ field: 'card.pan=4242' });
   await expect(page.getByTestId('messages-status')).toContainText('1 trouvé sur 3 parcourus');
+  await where(page);
   await expect(page.getByTestId('masking-field-note')).toBeVisible();
 });
 
@@ -262,24 +299,29 @@ test('an exempted account finds a masked header and a masked field in the clear,
   await expect(page.getByTestId('messages-status')).toContainText('2 trouvés sur 3 parcourus');
   await openReading(page, `${page0}&field=${encodeURIComponent('customer.email=jane.doe')}`);
   await expect(page.getByTestId('messages-status')).toContainText('1 trouvé sur 3 parcourus');
+  await where(page);
   await expect(page.getByTestId('masking-field-note')).toHaveCount(0);
-  await expect(page.getByTestId('masking-filter-which')).toHaveCount(0);
-  await expect(page.getByTestId('masking-exempt')).toBeVisible();
+  await expect(page.getByTestId('masking-where-note')).toHaveCount(0);
+  await expect(page.getByTestId('masking-filter-note')).toHaveCount(0);
+  await expect(page.getByTestId('masking-clear')).toBeVisible();
 });
 
 // Last: it writes a fourth message to the topic, which the counts of the others do not expect.
 test('the live tail marks the masked fields too', async ({ page }) => {
-  await page.goto(`/c/atelier/t/${topic}?tab=messages`);
+  await page.goto(`/c/atelier/t/${topic}?tab=messages&tail=1`);
   // The tail reads from the moment the server opens it, and what is written before is not shown: the button says "Arrêter" at
   // once, the answer of the server is what says it is open.
   const opened = page.waitForResponse((r) => r.url().endsWith('/tail'));
-  await page.getByTestId('tail-toggle').click();
-  await expect(page.getByTestId('tail-toggle')).toContainText('Arrêter');
+  const go = page.getByTestId('messages-read');
+  await go.click();
+  await expect(go).toContainText('Arrêter');
   await opened;
   await act(page, { kind: 'message.produce', topic, partition: 0, key: 'tail-key', value: card('5555555555554444', 'tail@example.com') });
-  const row = page.getByTestId('tail').locator('li').first();
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  await expect(row.getByRole('button').first().getByTestId('masked-field')).toHaveCount(3);
-  await expect(row).not.toContainText('5555555555554444');
-  await page.getByTestId('tail-toggle').click();
+  const line = rows(page).first();
+  await expect(line).toBeVisible({ timeout: 10_000 });
+  // The clear text first: whatever the marks, it is nowhere.
+  await expect(line).not.toContainText('5555555555554444');
+  await expect(line).not.toContainText('tail@example.com');
+  await expect(line.getByTestId('masked-field')).toHaveCount(3);
+  await go.click();
 });

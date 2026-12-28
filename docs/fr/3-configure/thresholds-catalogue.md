@@ -13,7 +13,7 @@ Une règle nomme `<portée>.<métrique>`. La portée dit quels objets elle juge.
 - `produce_failed_ratio`, `fetch_failed_ratio` : part des requêtes en échec, calculée (rien sous une requête par seconde).
 - `isr_shrinks`, `isr_expands` : événements/s ; `leader_elections`, `unclean_leader_elections` : élections/s.
 - `request_handler_idle`, `network_idle` : part de threads au repos, 0 saturé, 1 au repos.
-- `process_cpu` : CPU de la JVM rapporté à la machine, ratio de 0 à 1 ; `request_queue_size` : requêtes en attente.
+- `process_cpu` : processeur pris par la JVM, sur ceux que le broker peut utiliser (son quota ou son cpuset, sinon toute la machine), rapport de 0 à 1 ; `request_queue_size` : requêtes en attente.
 - `under_replicated_partitions`, `offline_partitions` : partitions.
 - `active_controller` : 0 ou 1.
 - `produce_p99_ms`, `fetch_consumer_p99_ms`, `fetch_follower_p99_ms` : 99e centile, ms.

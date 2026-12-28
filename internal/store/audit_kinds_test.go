@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -10,7 +11,7 @@ import (
 // the family each must have. The kinds of the cluster actions come after, with their four forms.
 var auditInventory = []struct{ action, nature, family string }{
 	{"login", NatureGesture, FamilyPlatform}, {"login.rescue", NatureGesture, FamilyPlatform},
-	{"login.failure", NatureGesture, FamilyPlatform}, {"login.ldap_unavailable", NatureGesture, FamilyPlatform},
+	{"login.failure", NatureDenied, FamilyPlatform}, {"login.ldap_unavailable", NatureGesture, FamilyPlatform},
 	{"user.add", NatureGesture, FamilyPlatform}, {"user.role", NatureGesture, FamilyPlatform}, {"user.passwd", NatureGesture, FamilyPlatform},
 	{"user.password", NatureGesture, FamilyPlatform}, {"user.revoke", NatureGesture, FamilyPlatform}, {"user.bootstrap", NatureGesture, FamilyPlatform},
 	{"auth.rescue_open", NatureGesture, FamilyPlatform}, {"auth.rescue_refused", NatureGesture, FamilyPlatform},
@@ -29,6 +30,7 @@ var auditInventory = []struct{ action, nature, family string }{
 	{"messages.saved.add", NatureGesture, FamilyMessages}, {"messages.saved.update", NatureGesture, FamilyMessages}, {"messages.saved.delete", NatureGesture, FamilyMessages},
 	{"messages.read", NatureRead, FamilyMessages}, {"messages.tail", NatureRead, FamilyMessages}, {"messages.export", NatureRead, FamilyMessages}, {"messages.keys", NatureRead, FamilyMessages},
 	{"assistant.tool", NatureRead, ""},
+	{"assistant.speech", NatureRead, ""},
 	{"auth.denied", NatureDenied, FamilyPlatform},
 	{"unknown.thing", NatureGesture, ""},
 }
@@ -133,5 +135,11 @@ func TestAuditKindsRulesNameKnownValues(t *testing.T) {
 		if !strings.Contains(nats, r.value) {
 			t.Errorf("rule %q gives the nature %q, which is not listed", r.prefix, r.value)
 		}
+	}
+}
+
+func TestAuditRightsAreGestures(t *testing.T) {
+	if want := []string{"user.add", "user.role", "platform.create", "token.create"}; !slices.Equal(AuditRights, want) {
+		t.Errorf("rights: %v", AuditRights)
 	}
 }

@@ -699,7 +699,9 @@ func planDelete(c *Cluster, topo *source.Topology, b actionBody) (*prepared, err
 		}
 	}
 	readers := []string{}
+	var messages *int64
 	if s := c.coll.Latest().Offsets; s != nil {
+		messages = messagesKept(tp, s)
 		for g, topics := range s.Commits {
 			if _, ok := topics[b.Topic]; ok {
 				readers = append(readers, g)
@@ -710,7 +712,12 @@ func planDelete(c *Cluster, topo *source.Topology, b actionBody) (*prepared, err
 	if len(readers) > 0 {
 		p.plan.Warnings = append(p.plan.Warnings, note{Code: "topic_has_readers", Detail: strings.Join(readers, ", ")})
 	}
-	p.plan.Before = map[string]any{"partitions": len(tp.Partitions), "bytes": bytes, "readers": readers}
+	before := map[string]any{"partitions": len(tp.Partitions), "bytes": bytes, "readers": readers}
+	// Not known when a partition lacks an offset in the last reading.
+	if messages != nil {
+		before["messages"] = *messages
+	}
+	p.plan.Before = before
 	p.basis = tp.ID + "/" + strconv.Itoa(len(tp.Partitions))
 	p.run = func(ctx context.Context) (any, error) { return nil, c.src.TopicDelete(ctx, b.Topic) }
 	p.shown = func(t *source.Topology) bool { return t.Topic(b.Topic) == nil }

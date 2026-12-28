@@ -3,7 +3,7 @@ import { login } from './helpers';
 import { DELAY_STEPS, periodColumns } from '../src/lib/period';
 
 // The pieces of the heatmaps shared by the lots of v28 (lot 1 bis, steps 1a and 1c). The calculations are pure and run outside the browser;
-// the gap of a figure to its usual is read on the page of a topic whose usual is rewritten on the way.
+// the gap of a figure to its usual is read on the page of a consumer group whose usual is rewritten on the way.
 
 test('the columns of each period: one table, the window cut in whole steps', () => {
   const table = ['1h', '6h', '24h', '7d', '15d'].map((w) => periodColumns(w));
@@ -26,23 +26,23 @@ test('the steps of a delay: 0, 1 minute, 5 minutes, 15 minutes and more', () => 
 });
 
 const REPLAY = 'kafka4-replay';
-const TOPIC = 'prod.commandes';
 
-/** What the usual of the rate of the topic says: `value` as usual, `now` over the last hour; the test changes it between two visits. */
+/** What the usual of what a consumer group reads says: `value` as usual, `now` over the last hour; the test changes it between two visits. */
 const usual = { value: 10, now: 2600 };
 
 async function routeUsual(page: Page) {
-  await page.route(new RegExp(`/api/v1/clusters/${REPLAY}/topics/${TOPIC}$`), async (route) => {
+  await page.route(new RegExp(`/api/v1/clusters/${REPLAY}/groups/[^/?]+(\\?|$)`), async (route) => {
     const r = await route.fetch();
     const body = await r.json();
-    body.summary = { ...body.summary, rate: body.summary?.rate ?? usual.now, usual: { ...body.summary?.usual, rate: { ...usual, days: 7 } } };
+    body.summary = { ...body.summary, usual: { ...body.summary?.usual, read: { ...usual, days: 7 } } };
     await route.fulfill({ response: r, json: body });
   });
 }
 
 const pillOf = async (page: Page) => {
-  await page.goto(`/c/${REPLAY}/t/${TOPIC}`);
-  return page.getByTestId('topic-produced').getByTestId('usual-dev');
+  const { items } = (await (await page.request.get(`/api/v1/clusters/${REPLAY}/groups?limit=100`)).json()) as { items: { name: string; state: string }[] };
+  await page.goto(`/c/${REPLAY}/g/${items.find((g) => g.state === 'Stable')!.name}`);
+  return page.getByTestId('group-activity-usual').getByTestId('usual-dev');
 };
 
 test.describe('the gap to the usual past +900 %', () => {
@@ -58,7 +58,7 @@ test.describe('the gap to the usual past +900 %', () => {
     await expect(pill).toHaveText('× 260', { timeout: 60_000 });
     await expect(pill).toHaveAttribute('data-pct', '25900');
     await pill.hover();
-    await expect(page.locator('.tip-bubble')).toContainText('× 260 par rapport à d’habitude');
+    await expect(page.locator('.tip-bubble')).toContainText('× 260 par rapport à l’habitude');
     await expect(page.locator('.tip-bubble')).not.toContainText('%');
   });
 

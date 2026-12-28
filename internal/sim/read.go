@@ -17,6 +17,8 @@ import (
 // errNoBroker is what a reading gets once every broker is down.
 var errNoBroker = errors.New("sim: no broker available")
 
+var errCut = errors.New("sim: no answer from the cluster")
+
 // ClusterID gives the id of the cluster, as a broker that is up tells it.
 func (c *Cluster) ClusterID(ctx context.Context) (string, error) {
 	if _, err := c.readTime(ctx); err != nil {
@@ -53,7 +55,7 @@ func (c *Cluster) Topology(ctx context.Context) (*source.Topology, error) {
 	for _, b := range c.brokers {
 		up[b.id] = b.up
 		if b.up {
-			t.Brokers = append(t.Brokers, source.Broker{ID: b.id, Host: b.host, Port: b.port, Rack: b.rack, Config: b.config})
+			t.Brokers = append(t.Brokers, source.Broker{ID: b.id, Host: b.host, Port: b.port, Rack: b.rack, Config: b.config, Settings: b.settings(false)})
 		} else {
 			t.Errors = append(t.Errors, source.BrokerDown(int32(b.id), b.host, int32(b.port)))
 		}
@@ -91,6 +93,11 @@ func (c *Cluster) readTime(ctx context.Context) (time.Time, error) {
 	}
 	now := c.clk.Now().UTC()
 	c.catchUp(now)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cut {
+		return time.Time{}, errCut
+	}
 	return now, nil
 }
 
@@ -272,7 +279,7 @@ func (c *Cluster) moveCoordinator(g *group) {
 	}
 }
 
-// members deals the partitions of g round-robin over its members, which
+// members deals the partitions of g over its members (rankOf), which
 // declare their racks in turn, from a rack of their own for each group.
 func (c *Cluster) members(g *group) []source.Member {
 	out := make([]source.Member, g.members)
@@ -295,7 +302,7 @@ func (c *Cluster) members(g *group) []source.Member {
 		}
 		tp := c.byName[name]
 		for i := range tp.parts {
-			assigned := out[k%g.members].Assigned
+			assigned := out[rankOf(g.ranged, k, i, len(tp.parts), g.members)].Assigned
 			assigned[name] = append(assigned[name], tp.parts[i].id)
 			k++
 		}

@@ -1,9 +1,10 @@
 // Types and calls of the domain "home" of the koncierge REST API (see web/src/lib/api.ts, the façade).
+import type { Judged } from './advice.ts';
 import type { LagTrend } from './groups';
 import { enc, get, post } from './http';
 import type { Dated } from './common';
 import type { RetentionDeadline } from './groups';
-import type { ConfigAnswer, ConfigEntry } from './topics';
+import type { ConfigAnswer, ConfigEntry, Readable } from './topics';
 import type { ActionBody } from './actions';
 
 /** What a broker holds of a configuration key; `absent` when its configuration was read and does not hold the key. */
@@ -19,6 +20,8 @@ export interface ConfigGap {
   majority_absent?: boolean;
   tie?: boolean;
   differ: PeerValue[];
+  /** Another value than the majority, at the default of their release as the majority is: not set apart. */
+  at_default?: PeerValue[];
 }
 /** GET /api/v1/clusters/{id}/brokers/config-gaps: `tracked` keys compared across `brokers` brokers whose settings were read, the oldest reading at `read_at`. */
 export interface ConfigGaps {
@@ -30,6 +33,55 @@ export interface ConfigGaps {
   compared?: number[];
   read_at?: number;
   gaps: ConfigGap[];
+}
+
+export type SettingState = 'apart' | 'waiting' | 'same' | 'own' | 'default' | 'masked';
+export type SettingDomain = 'security' | 'groups' | 'replication' | 'storage' | 'network' | 'topics' | 'broker';
+/** Who holds a value of a key; `absent` when those brokers do not hold the key. */
+export interface SettingHeld {
+  value: string;
+  absent?: boolean;
+  brokers: number[];
+}
+/** A secret has no `value`, `readable`, `default` nor `held` (`state: masked`). */
+export interface BrokerSetting {
+  key: string;
+  domain: SettingDomain;
+  value?: string;
+  readable?: Readable;
+  source?: string;
+  state: SettingState;
+  /** The path of a key store: shown, never exported. */
+  path?: boolean;
+  /** Absent when Kafka did not say. */
+  hot?: boolean;
+  default?: string;
+  /** What could give the value, what applies first; absent with a single origin. */
+  synonyms?: SettingSynonym[];
+  set_at?: number;
+  /** `waiting` only, deduced from the history. */
+  waits_since?: number;
+  held?: SettingHeld[];
+}
+/** GET /api/v1/clusters/{id}/brokers/{b}/settings: `complete` is false when only some settings are given (a past date, no reading). */
+export interface SettingSynonym {
+  source: string;
+  /** Only when it is read under another key, in the unit of that key. */
+  name?: string;
+  /** Absent for a secret. */
+  value?: string;
+}
+
+export interface BrokerSettings {
+  at: number;
+  live: boolean;
+  read_at?: number;
+  failed?: { reason: 'denied' | 'unreachable'; at: number };
+  right?: string;
+  counts: Partial<Record<SettingState, number>>;
+  complete: boolean;
+  unsure?: string[];
+  settings: BrokerSetting[];
 }
 
 /** One finalized feature of a cluster (KIP-584), at a level above 0: one that is not listed is at level 0. */
@@ -181,10 +233,16 @@ export interface SaturationItem {
   brokers?: number[];
   /** full_in: the line reaches 100 % on full_at; insufficient_history: under 24 h of readings, no date. */
   status: 'full_in' | 'insufficient_history';
+  /** The day (ms) the disk is full, the one date told everywhere (the nearer of the last day and the week); `full_basis` says which. */
+  full_on?: number;
+  full_basis?: 'day' | 'week';
+  /** What the trend of the week alone says: days, and the day (ms). */
   days_left?: number;
   full_at?: number;
   /** The share of the disk (0 to 1) that the line fills in a day. */
   per_day?: number;
+  /** The share taken in the last 24 hours: the pace of `full_on` when `full_basis` is `day`. */
+  taken_day?: number;
   /** A broker with full_in: days to the day the line reaches the objective of filling, 0 when it is already over; target_at is that day (ms). */
   target_days?: number;
   target_at?: number;
@@ -216,6 +274,8 @@ export interface HeatBroker {
   agent: boolean;
   /** Bytes per second, the mean of the hour. */
   cells?: (number | null)[];
+  /** The last measure of the agent, bytes per second; null without agent or when it is older than 15 min. */
+  now?: number | null;
 }
 
 /** The bytes in of the brokers, by rack, an hour a column over 72 h. */
@@ -247,6 +307,8 @@ export interface DiffBroker {
 /** What a broker gone held, and what remains of it. */
 export interface DiffLoss extends DiffBroker {
   replicas: number;
+  /** Replicas still assigned to it at the second date. */
+  held_now: number;
   leaders: number;
   offline: number;
   under_min: number;
@@ -271,8 +333,42 @@ export interface DiffMove {
   count: number;
 }
 
+/** What a broker holds at one of the two dates. */
+export interface DiffHeld {
+  replicas: number;
+  leaders: number;
+}
+
+/** A broker present at one of the two dates; a side is absent when it was not there. */
+export interface DiffFigure extends DiffBroker {
+  was?: DiffHeld;
+  is?: DiffHeld;
+  /** The last departure within the period (ms). */
+  left_ms?: number;
+  /** As on the map, only when the second date is the last reading. */
+  stale_since?: number;
+  values_at?: number;
+}
+
+/** A topic with the partitions whose replicas or leader changed (200 at most; `changed` is exact). */
+export interface DiffTopic {
+  name: string;
+  partitions: number;
+  changed: number;
+  parts: { p: number; was: number[]; is: number[]; leader_from: number; leader_to: number }[];
+}
+
 /** What changed on a cluster between two dates. */
 export interface TopologyDiff {
+  /** The dates of the readings compared, the last one before each date asked, and the time between two collections, ms. */
+  from_at?: number;
+  to_at?: number;
+  every_ms?: number;
+  figures: DiffFigure[];
+  /** Leaders that went from a broker to another, counted over all partitions. */
+  leads?: DiffMove[];
+  /** The topics that changed most, 10 at most. */
+  topics: DiffList<DiffTopic>;
   brokers_joined: DiffList<DiffBroker>;
   brokers_left: DiffList<DiffBroker>;
   losses?: DiffLoss[];
@@ -317,6 +413,7 @@ export type IssueKind =
   | 'exposed_rack'
   | 'stopped_with_lag'
   | 'growing_lag'
+  | 'group_late'
   | 'retention_risk'
   | 'no_reader'
   | 'producer_silent'
@@ -584,6 +681,14 @@ export interface MapBroker {
   /** -1 when unknown. */
   disk_total: number;
   disk_usable: number;
+  /** What all the log directories hold, two on one disk counted once; absent while one is not read. */
+  disk_size?: number;
+  /** What they hold, by the same reading; absent with `disk_size`. */
+  disk_used?: number;
+  /** Every log directory, in bytes (-1 unknown); absent when not read. */
+  dirs?: { dir: string; total: number; used: number; offline?: boolean; same_disk?: boolean }[];
+  /** Lost brokers, on the map: the partitions it led at the last reading where it was there; absent when not found. */
+  led_before?: number;
   /** While the collection sets the broker aside because it said nothing within a step (ms): the cycle that began its
    *  silence, and the date of the values shown, those of the last cycle that heard it. Absent otherwise, and in the past. */
   stale_since?: number;
@@ -592,14 +697,14 @@ export interface MapBroker {
   odd?: BrokerOdd[];
 }
 
-export interface MapMachine {
+export interface MapMachine extends Judged {
   level?: ObjectLevel;
   name: string;
   lost: boolean;
   brokers: MapBroker[];
 }
 
-export interface MapRack {
+export interface MapRack extends Judged {
   level?: ObjectLevel;
   /** The rack; empty for a cluster without racks. */
   name: string;
@@ -622,6 +727,8 @@ export interface BrokerVolume {
   source: VolumeSource;
   bytes_in?: number;
   bytes_in_estimated?: boolean;
+  bytes_in_partial?: boolean;
+  msgs_in_partial?: boolean;
   bytes_out?: number;
   /** What the broker usually does at this hour; absent without an agent. */
   usual?: { bytes_in?: BrokerUsualValue; bytes_out?: BrokerUsualValue };
@@ -632,21 +739,142 @@ export interface BrokerVolume {
 export interface ClusterMap extends Dated {
   racks: MapRack[];
   counts: Counts;
+  /** Among `counts.topics`, the technical ones. */
+  technical?: number;
+  /** Among `counts.groups`, those that nobody reads; absent when none is. */
+  groups_stopped?: number;
+  /** Messages a second of the whole cluster, known without an agent; `partial` says a floor. Absent before two readings. */
+  rates?: { produce: number; produce_partial?: boolean; read?: number; read_partial?: boolean };
   /** The fullest broker: the scale of the bars. */
   max_replicas: number;
   /** Live only. */
   config?: ConfigState;
 }
 
+export type LotMeasureId = 'replicas' | 'leaders' | 'disk' | 'bytes_in' | 'bytes_out' | 'copied_in' | 'cpu' | 'ram';
+
+/** One measure of a broker, a rack or a machine against its peers (counts, bytes per second, or parts from 0 to 1); a measure not read has no cell. */
+export interface LotCell {
+  value: number;
+  estimated: boolean;
+  /** Messages of unknown size are left out: the value is a floor. */
+  partial?: boolean;
+  /** Processor of a broker only: the agent of the broker says nothing, `value` is what its machine is busy with. */
+  of_machine?: boolean;
+  /** Processor of a broker only: what its machine is busy with, when it is read. */
+  machine?: number;
+  /** Times the median; absent without a median above 0. */
+  times?: number;
+  out?: 'over' | 'under';
+  /** Over by the lot alone, a threshold apart. */
+  uneven: boolean;
+  level?: 'warn' | 'bad';
+  habit?: { value: number; days: number };
+}
+
+export interface LotAgent {
+  state: 'ok' | 'down' | 'none';
+  since?: number;
+}
+
+export interface LotBroker {
+  id: number;
+  rack: string;
+  machine: string;
+  /** `empty` and `stale` keep their values, out of the median; `lost` and `fenced` have no cell. */
+  state: 'ok' | 'empty' | 'stale' | 'lost' | 'fenced';
+  lost_since?: number;
+  /** An empty broker emptied on purpose, when its drain ended (ms); absent otherwise. */
+  drained_at?: number;
+  values_at?: number;
+  agent?: LotAgent;
+  host_agent?: LotAgent;
+  cells: Partial<Record<LotMeasureId, LotCell>>;
+}
+
+export interface LotGroup {
+  name: string;
+  rack: string;
+  brokers: number[];
+  cells: Partial<Record<LotMeasureId, LotCell>>;
+  /** By measure, the brokers without a value of now. */
+  partial?: Partial<Record<LotMeasureId, number>>;
+}
+
+export interface LotMeasure {
+  id: LotMeasureId;
+  counted: number;
+  /** Absent under 3 counted values: nobody stands out. */
+  median?: number;
+  lo?: number;
+  hi?: number;
+  max?: number;
+  warn?: number;
+  bad?: number;
+  why?: 'rack_aware' | 'config_unread' | 'no_agent' | 'not_kept';
+}
+
+export type LotBy = 'broker' | 'rack' | 'machine';
+
+/** GET /api/v1/clusters/{id}/brokers/lot: `brokers` with `by=broker`, `groups` otherwise. */
+export interface BrokerLot extends Dated {
+  by: LotBy;
+  measures: LotMeasure[];
+  brokers?: LotBroker[];
+  groups?: LotGroup[];
+  worst?: { id?: number; name?: string; measure: LotMeasureId };
+  odd: (number | string)[];
+}
+
 export type Scope = 'rack' | 'machine' | 'broker';
 
 export interface ExposedTopic {
   name: string;
+  family?: string;
   partitions: number;
   offline: number;
   under_min_isr: number;
+  /** Those the stop takes offline or under their minimum: not the ones that were before it. */
+  offline_added: number;
+  under_min_isr_added: number;
+  /** Offline before the stop; absent when none. */
+  offline_before?: number;
   under_replicated: number;
+  leaders_moved: number;
 }
+
+export type ExchangeUnit = 'bytes' | 'msgs';
+/** The exchanges narrowed to a family, a topic or a consumer group (one of them). */
+export interface ExchangeOnly { family?: string; topic?: string; group?: string }
+
+/** Who writes to the cluster, through which racks, and who reads it; rates per second, absent when not measured. A line `others` gathers those not named. */
+export interface Exchanges extends Dated {
+  unit: ExchangeUnit;
+  traffic?: 'not_kept';
+  total: { in?: number; read?: number; in_unmeasured?: number; read_unmeasured?: number; leaderless?: number; read_deduced?: boolean };
+  families: { name: string; others?: boolean; topics: number; technical?: number; rate?: number; unmeasured?: number }[];
+  groups: { name: string; others?: boolean; groups: number; rate?: number; state?: 'late' | 'stopped' | 'ok'; unmeasured?: number }[];
+  racks: { name: string; rate?: number; unmeasured?: number; absent?: boolean; brokers: { id: number; rate?: number; unmeasured?: number; absent?: boolean }[] }[];
+  to_rack: { family?: string; others?: boolean; rack: string; rate: number }[];
+  from_rack: { group?: string; others?: boolean; rack: string; rate: number }[];
+  /** `copies` replicas carried by the link, `out_of_sync` of them out of the ISR (absent from an older server). */
+  copies: { from: string; to: string; /** Absent when no topic the link carries has a known rate. */ rate?: number; copies?: number; out_of_sync?: number }[];
+}
+
+/** What one broker holds of a topic; `bytes` is -1 when a size is not known. */
+export interface PlaceTopic {
+  name: string;
+  family: string;
+  led: number;
+  copies: number;
+  bytes: number;
+}
+
+export interface PlaceTopics extends Dated {
+  brokers: { id: number; topics_total: number; topics: PlaceTopic[] }[];
+}
+
+export type PlaceScope = 'cluster' | Scope;
 
 /** What the loss of a failure domain would do. Nothing is written. */
 export interface Exposure extends Dated {
@@ -655,12 +883,41 @@ export interface Exposure extends Dated {
   brokers: number[];
   offline: number;
   under_min_isr: number;
+  offline_added: number;
+  under_min_isr_added: number;
+  /** Offline before the stop; absent when none. */
+  offline_before?: number;
   under_replicated: number;
   leaders_moved: number;
+  /** Who takes the leaders over, the one that takes most first. */
+  takers: { broker: number; leaders: number }[];
+  /** What is left of the metadata quorum; absent when it was not read. */
+  quorum?: { voters: number; kept: number; need: number; unknown?: number };
+  /** Topics with a copy on the domain: those listed, before the cut. */
+  topics_hit?: number;
+  /** Topics the stop itself takes offline or under their minimum, listed or not. */
+  topics_lost?: number;
+  /** Among them, those whose minimum of copies is not read. */
+  min_unknown?: number;
+  /** KRaft quorum not read, and the domain may hold controllers of it. */
+  quorum_unread?: boolean;
+  /** Topics whose partitions were not read: every count is then a floor. */
+  topics_unread?: number;
   topics: ExposedTopic[] | null;
   topics_total: number;
 }
 
+/** What the loss of each failure domain would do, without the topics. */
+export interface Exposures extends Dated {
+  min_unknown?: number;
+  racks: DomainExposure[];
+  machines: DomainExposure[];
+  brokers: DomainExposure[];
+}
+
+export type DomainExposure = Omit<Exposure, 'at' | 'live' | 'topics'>;
+
+/** The role of a replica in its partition. */
 export type ReplicaRole = 'leader' | 'follower' | 'out_of_isr' | 'adding';
 
 /** One replica held by a broker. */
@@ -710,6 +967,29 @@ export interface RunLine {
   down_ms?: number;
   how?: RunHow;
   how_by?: RunHowBy;
+  /** All its copies back in the ISR, and leading again (ms); absent when not measured. */
+  synced_at?: number;
+  led_at?: number;
+  release?: { from: string; to: string };
+}
+
+/** Medians of the clean stops, of this broker or of the others when it has none; a duration never measured is absent. */
+export interface RunUsual {
+  down_ms?: number;
+  sync_ms?: number;
+  lead_ms?: number;
+  runs: number;
+  of: 'self' | 'others';
+}
+
+/** Where a broker that is not in place stands. */
+export interface RunNow {
+  phase: 'away' | 'catching';
+  left_at?: number;
+  back_at?: number;
+  in_sync: number;
+  partitions: number;
+  missing_bytes?: number;
 }
 
 /** The life of a broker: `restarts_24h` is absent when the log of the metadata is not read (never 0 then); `at_least`: the count is a floor. */
@@ -721,8 +1001,12 @@ export interface BrokerRuns extends Dated {
   /** The latest stretch of the log of the metadata that was not read in the 24 hours, when its bounds are known (ms). */
   gap_from?: number;
   gap_to?: number;
+  /** Where what is known starts (ms): 90 days back, or later when less is kept. */
+  from?: number;
   started_at?: number;
   items: RunLine[];
+  usual?: RunUsual;
+  now?: RunNow;
 }
 
 /** The change of log directories at the return of a broker, and what the replicas still out of the ISR cost. */
@@ -739,12 +1023,14 @@ export interface DirsChange {
   eta_seconds?: number;
 }
 
-export interface BrokerDetail extends Dated, MapBroker {
+export interface BrokerDetail extends Dated, MapBroker, Judged {
   rack: string;
   machine: string;
   config?: Record<string, string>;
   log_dirs: LogDir[] | null;
   items: Replica[] | null;
+  /** The topics that hold the most bytes on the broker; `share` in percent. Absent when the directories are not read. */
+  largest_topics?: { topic: string; share: number }[];
   /** Who the broker is on the network; absent when nothing was read. */
   identity?: BrokerIdentity;
   /** The lag of the groups on the partitions the broker leads (messages) and the messages per second that retention removed from them; live only, absent when not known. */
@@ -774,6 +1060,139 @@ export interface BrokerIdentity {
 }
 
 export type InsideMeasure = 'disk' | 'growth' | 'msgs' | 'bytes';
+/** What a partition is once the broker is stopped; absent when it stays open. */
+export type ReplicaAfter = 'closed' | 'offline';
+export type ReplicaMeasure = 'size' | 'produced' | 'growth';
+
+/** One replica that the broker holds. A field that is not measured is absent; dates in ms, sizes in bytes. */
+export interface ReplicaRow {
+  id: number;
+  role?: ReplicaRole;
+  leader?: number;
+  others: number[];
+  left: number;
+  after?: ReplicaAfter;
+  /** The same state today, before any stop. */
+  was?: ReplicaAfter;
+  next?: number;
+  size?: number;
+  /** Production of the partition: messages per second, bytes with `unit`. */
+  rate?: number;
+  moving?: boolean;
+  dir?: string;
+  growth?: number;
+  change?: 'arrived' | 'led';
+  out_since?: number;
+  keep?: number[];
+  apart?: ReplicaMeasure[];
+}
+
+export interface ReplicaTopic {
+  /** With a comparison: what it weighed here then and weighs now, both deduced alike (bytes); absent when not measured. */
+  bytes_before?: number;
+  bytes_now?: number;
+  topic: string;
+  family: string;
+  /** Absent when not read. */
+  min_isr?: number;
+  retention_ms?: number;
+  /** Partitions held at `then` and no longer. */
+  gone?: number[];
+  replicas: ReplicaRow[];
+}
+
+export interface ReplicaPeer {
+  id: number;
+  rack: string;
+  machine: string;
+  lost?: boolean;
+  /** Absent with `gets` and `late` when the roles of the broker are not known. */
+  sends?: number;
+  gets?: number;
+  late?: number;
+  replicas: number;
+}
+
+export type ReplicaAxis = 'size' | 'growth' | 'produced';
+
+export interface ReplicaTimeRow {
+  /** Topic or family; empty for `others`. */
+  key: string;
+  kind: 'topic' | 'family' | 'others';
+  topics: number;
+  replicas: number;
+  leaders?: number;
+  now?: number;
+  max?: number;
+  /** A cell is null when nothing was measured; absent from a row of `produced` without a leader here. */
+  values?: (number | null)[];
+  before?: (number | null)[];
+  /** Unix ms. */
+  out_from?: number;
+}
+
+export interface ReplicaTime {
+  at: number;
+  by: ReplicaAxis;
+  from: number;
+  to: number;
+  cols: number;
+  rows: ReplicaTimeRow[];
+}
+
+export interface ReplicaSummary {
+  replicas: number;
+  topics: number;
+  leaders?: number;
+  copies?: number;
+  late?: number;
+  late_since?: number;
+  /** Copies out of the ISR that no event dates: `late_since` does not speak of them. */
+  late_undated?: number;
+  late_source?: number;
+  keep?: number[];
+  moving: number;
+  bytes?: number;
+  bytes_unknown: number;
+  rate?: number;
+  /** Of the replicas held at `then` and still; what came and left since is in the two below. */
+  growth?: number;
+  arrived_bytes?: number;
+  gone_bytes?: number;
+  /** Replicas that stay led in topics whose min.insync.replicas is not read: not counted in `stays`. */
+  min_unread?: number;
+  stays: number;
+  closed: number;
+  offline: number;
+  closed_now: number;
+  offline_now: number;
+  heavy?: { topic: string; share: number; partition: number; partition_share: number };
+  top?: { by: ReplicaMeasure; topic: string; partition: number; value: number }[];
+}
+
+/** The replicas of a broker. */
+export interface BrokerReplicas {
+  at: number;
+  live: boolean;
+  state: 'up' | 'lost' | 'mute' | 'isolated' | 'returned';
+  since?: number;
+  disk?: { total: number; used_ratio: number };
+  groups?: number;
+  then: number;
+  then_missing?: boolean;
+  oldest_at?: number;
+  /** The sizes are deduced, not read in the directories. */
+  estimated: boolean;
+  /** The broker is gone and what it held before is not found: no roles. */
+  before_missing?: boolean;
+  summary: ReplicaSummary;
+  /** With `dir`: the same sums on the whole broker, which a stop takes. */
+  whole?: ReplicaSummary;
+  /** Absent with `brief`, as `topics`. */
+  brokers?: ReplicaPeer[];
+  topics?: ReplicaTopic[];
+}
+
 export type InsideCmp = 'hour' | 'day' | 'week';
 /** What changed for a topic between two dates. */
 export type InsideChange = 'arrived' | 'gone' | 'grew' | 'shrank';
@@ -936,6 +1355,8 @@ export interface BrokerWrite extends Dated {
   traffic_then?: 'not_kept';
   total: number;
   total_before?: number;
+  /** Partitions led at either date whose rate is not measured: the totals miss them. */
+  unknown?: number;
   led: number;
   topics: WriteTopic[];
   others?: InsideOthers;
@@ -984,6 +1405,8 @@ export interface BrokerImpact extends Dated {
   before_missing?: boolean;
   offline: number;
   under_min_isr: number;
+  /** Topics of the broker whose minimum of copies is not read: `under_min_isr` is then a floor. */
+  min_unknown?: number;
   under_replicated: number;
   leaders_moved: number;
   topics?: ExposedTopic[];
@@ -1023,6 +1446,7 @@ export interface FleetOperation {
   op?: string;
   advice?: string;
   advice_unit?: string;
+  advice_reserve?: boolean;
   expected?: number;
   partitions?: number;
   topics?: number;
@@ -1049,7 +1473,10 @@ export interface FleetSummary {
   read?: number;
   storage?: { used: number; total: number };
   replication?: number;
+  /** The level of `metadata.version`, which only a KRaft cluster has. */
   version?: string;
+  /** The versions the brokers run, the newest first: several during a rolling upgrade; absent when none was read. */
+  kafka?: string[];
   /** The share of the partitions led away from their preferred replica, in percent (one decimal), while the problem stands. */
   leaders_off?: number;
   /** Three groups at most; resorbing_more counts the others. */
@@ -1069,8 +1496,14 @@ export interface FleetItem {
   state: FleetState;
   partial?: boolean;
   counts: FleetCounts;
+  /** Points of attention of an ok cluster: high and medium problems and risks to come, without the low ones. */
+  attention: number;
   totals: Counts;
+  /** Topics and partitions without the internal ones; absent without a topology in memory (`totals` then counts the internal ones). */
+  logical?: { topics: number; technical?: number; partitions: number };
   summary: FleetSummary;
+  /** For a cluster that is not ok, the date of the reading that `summary` comes from (Unix ms). */
+  summary_at?: number;
   /** The level of the cluster: the worst of its objects; mute while it is read, bad when it cannot be reached. */
   level?: ObjectLevel;
   last_contact?: number;
@@ -1121,14 +1554,19 @@ export interface FleetBlock {
   lines: FleetLine[];
   operations: FleetOperation[];
   summary: FleetSummary;
+  summary_at?: number;
   band: Bucket[];
-  /** The last 24 h in msg/s, 48 points of 30 min, the last ending now; null where nothing was measured. */
+  /** In msg/s over the span asked: 48 points of 30 min over 24 h, 56 of 3 h over 7 d, the last ending now; null where nothing was measured. Absent while being computed. */
   rates?: FleetRates;
+  /** Why `rates` is absent. */
+  rates_state?: 'computing' | 'unavailable';
   /** Racks, hosts and brokers of the last reading kept in memory; absent before a first reading. */
   topology?: FleetTopology;
 }
 
 export interface FleetRates {
+  /** The end of the last point (Unix ms). */
+  to?: number;
   produced: (number | null)[];
   read: (number | null)[];
 }
@@ -1184,7 +1622,7 @@ export const homeApi = {
   /** The fleet for the home screen: read from the memo of the server, no cluster is asked. */
   fleet: (p: FleetQuery = {}, s?: AbortSignal) => get<Fleet>('/fleet', { env: p.env, q: p.q, sort: p.sort, limit: p.limit, span: p.span }, s),
   /** The bodies of the blocks in view (60 at most): an identifier without a role is not in the answer. */
-  fleetBlocks: (ids: string[], s?: AbortSignal) => get<{ blocks: FleetBlock[] }>('/fleet/blocks', { ids: ids.join(',') }, s).then((r) => r.blocks),
+  fleetBlocks: (ids: string[], s?: AbortSignal, span?: FleetSpan) => get<{ blocks: FleetBlock[] }>('/fleet/blocks', { ids: ids.join(','), span }, s).then((r) => r.blocks),
   clusters: (s?: AbortSignal) => get<{ items: ClusterSummary[] | null }>('/clusters', {}, s).then((r) => r.items ?? []),
   /** Health timeline of a cluster over [from, to], in `buckets` slices. */
   timeline: (c: string, from: number, to: number, buckets: number, s?: AbortSignal) =>
@@ -1208,14 +1646,23 @@ export const homeApi = {
   map: (c: string, at?: number, s?: AbortSignal) => get<ClusterMap>(`/clusters/${enc(c)}/map`, { at }, s),
   /** Simulated loss of a failure domain; nothing is written on the cluster. */
   exposure: (c: string, scope: Scope, name: string, at?: number, s?: AbortSignal) => get<Exposure>(`/clusters/${enc(c)}/exposure`, { at, scope, name }, s),
+  exposureAll: (c: string, at?: number, s?: AbortSignal) => get<Exposures>(`/clusters/${enc(c)}/exposure`, { at, scope: 'all' }, s),
+  /** The brokers, racks or machines against one another, measure by measure. */
+  brokerLot: (c: string, by: LotBy, at?: number, s?: AbortSignal) => get<BrokerLot>(`/clusters/${enc(c)}/brokers/lot`, { at, by }, s),
   brokersVolume: (c: string, s?: AbortSignal) => get<Dated & { volume?: BrokerVolume[] }>(`/clusters/${enc(c)}/brokers`, {}, s),
-  broker: (c: string, id: number, at?: number, s?: AbortSignal) => get<BrokerDetail>(`/clusters/${enc(c)}/brokers/${id}`, { at }, s),
+  /** Without `items`, the list of the replicas is left out (`items` null). */
+  broker: (c: string, id: number, at?: number, s?: AbortSignal, items = true) => get<BrokerDetail>(`/clusters/${enc(c)}/brokers/${id}`, { at, items: items ? undefined : 'false' }, s),
   /** The departures and returns of a broker over 15 days, and the count of the last 24 hours. */
   brokerRuns: (c: string, id: number, at?: number, s?: AbortSignal) => get<BrokerRuns>(`/clusters/${enc(c)}/brokers/${id}/runs`, { at }, s),
   /** The metrics of the agent of a broker; the error code no_metrics says that the cluster reads none. */
   brokerMetrics: (c: string, id: number, at?: number, s?: AbortSignal) => get<MetricsAnswer>(`/clusters/${enc(c)}/brokers/${id}/metrics`, { at }, s),
   /** The metrics of the agent of a host (the node_exporter of a machine of the map). */
   hostMetrics: (c: string, host: string, at?: number, s?: AbortSignal) => get<MetricsAnswer>(`/clusters/${enc(c)}/hosts/${enc(host)}/metrics`, { at }, s),
+  /** Who exchanges with whom, in bytes per second unless `unit` is `msgs`. */
+  exchanges: (c: string, unit?: ExchangeUnit, at?: number, s?: AbortSignal, only?: ExchangeOnly) => get<Exchanges>(`/clusters/${enc(c)}/exchanges`, { at, unit, ...only }, s),
+  /** The first topics (3, `top` from 0 to 20) of each broker of a place, sorted by the partitions led unless `by` says otherwise. */
+  placeTopics: (c: string, p: { scope?: PlaceScope; name?: string; by?: 'led' | 'bytes' | 'copies'; top?: number; at?: number }, s?: AbortSignal) =>
+    get<PlaceTopics>(`/clusters/${enc(c)}/place/topics`, { at: p.at, scope: p.scope, name: p.name, by: p.by, top: p.top }, s),
   /** When the disks will be full, by the trend of the last days; the error code no_projection says that alerts.saturation_days is 0. */
   saturation: (c: string, s?: AbortSignal) => get<Saturation>(`/clusters/${enc(c)}/saturation`, {}, s),
   /** What a broker holds and what it receives, by topic (disk, growth, msgs, bytes), now or against an hour, a day, a week before (`then`: another date, ms, in place of that one); `topic` adds its partitions. */
@@ -1232,10 +1679,15 @@ export const homeApi = {
     sharedDisk.set(key, fresh);
     return fresh.read as ReturnType<typeof read>;
   },
+  /** What a broker holds, with whom it shares it and what a stop would cost; `then` (ms) replaces the date of `cmp`, `brief` leaves out `brokers` and `topics`. */
+  brokerReplicas: (c: string, id: number, p: { at?: number; cmp?: InsideCmp; then?: number; dir?: string; unit?: 'bytes'; brief?: boolean; top?: number; by?: 'rate' | 'size' }, s?: AbortSignal) =>
+    get<BrokerReplicas>(`/clusters/${enc(c)}/brokers/${id}/replicas`, { at: p.at, cmp: p.cmp, then: p.then, dir: p.dir, unit: p.unit, brief: p.brief ? 'true' : undefined, top: p.top, by: p.by }, s),
   /** What depends on a broker; without `mode`, the server chooses (the real one for a broker that is lost, mute or isolated). */
+  brokerReplicasTime: (c: string, id: number, p: { by: ReplicaAxis; from: number; to: number; cols: number; at?: number; cmp?: InsideCmp; dir?: string; unit?: 'bytes'; family?: string; q?: string }, s?: AbortSignal) =>
+    get<ReplicaTime>(`/clusters/${enc(c)}/brokers/${id}/replicas/time`, { ...p }, s),
   brokerImpact: (c: string, id: number, mode?: ImpactMode, at?: number, s?: AbortSignal) => get<BrokerImpact>(`/clusters/${enc(c)}/brokers/${id}/impact`, { at, mode }, s),
-  brokerConfig: (c: string, id: number, s?: AbortSignal) =>
-    get<ConfigAnswer & { items: ConfigEntry[] | null }>(`/clusters/${enc(c)}/brokers/${id}/config`, {}, s).then((r): ConfigAnswer => ({ ...r, items: r.items ?? [] })),
+  /** Every setting of a broker against the other brokers, from the collection. */
+  brokerSettings: (c: string, id: number, at?: number, s?: AbortSignal) => get<BrokerSettings>(`/clusters/${enc(c)}/brokers/${id}/settings`, { at }, s),
   /** Where the brokers differ on the configuration keys the collection follows (read from the collection, never from the cluster). */
   configGaps: (c: string, at?: number, s?: AbortSignal) => get<ConfigGaps>(`/clusters/${enc(c)}/brokers/config-gaps`, { at }, s),
   /** Reads every configuration again. Writes nothing on the cluster. */

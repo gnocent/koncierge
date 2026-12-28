@@ -26,7 +26,7 @@
   const whens = $derived<Choice<NoteWhen>[]>(NOTE_WHENS.map((w) => ({ value: w, text: t(`note.when.${w}` as Key) })));
   const spans = $derived<Choice<NoteSpan>[]>(NOTE_SPANS.map((v) => ({ value: v, text: t(`note.dur.${v}` as Key) })));
   const moment = $derived(momentOf(draft, Date.now(), parse));
-  const what = $derived(draft.scope === 'cluster' ? t('note.scope.cluster') : draft.name);
+  const what = $derived(draft.scope === 'cluster' ? t('evnote.scope.cluster') : draft.scope === 'broker' && draft.name ? t('note.what.broker', { id: draft.name }) : draft.name);
   const preview = $derived('fault' in moment ? '' : moment.to ? t('note.preview.span', { from: dateTime(moment.from), to: dateTime(moment.to), what }) : t('note.preview.instant', { from: dateTime(moment.from), what }));
   const set = (patch: Partial<NoteDraft>) => onchange({ ...draft, ...patch });
   const left = $derived(NOTE_TEXT_MAX - [...draft.text].length);
@@ -69,9 +69,9 @@
 <style>
   .form { display: grid; gap: 0.7rem; }
   .fld { display: grid; gap: 0.2rem; }
-  .fld > span { font-size: 0.85rem; }
+  .fld > span { font-size: var(--t1); }
   textarea.inp { width: 100%; resize: vertical; font: inherit; }
   .hint { display: flex; justify-content: space-between; gap: 1rem; }
   .err, .over { color: var(--bad-ink); }
-  .err { margin: 0; font-size: 0.9rem; }
+  .err { margin: 0; font-size: var(--t2); }
 </style>

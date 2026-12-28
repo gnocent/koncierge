@@ -54,7 +54,7 @@ export const marksIn = (items: RunLine[], from: number, end: number): RunLine[] 
 export const startedShown = (startedAt: number | undefined, pending: { line: RunLine; away: boolean } | undefined): boolean =>
   startedAt !== undefined && !(pending && (pending.away || startedAt <= (leftOf(pending.line) ?? 0)));
 
-/** What "no departure" covers: the 15 days, or only the history the cluster keeps (`since`, ms). */
+/** What "no departure" covers: the whole span, or only the history the cluster keeps (`since`, ms). */
 export function noneSpan(end: number, kept: number, historyFrom: number | undefined): { full: boolean; since: number } {
   const start = end - kept;
   return historyFrom !== undefined && historyFrom > start ? { full: false, since: historyFrom } : { full: true, since: start };

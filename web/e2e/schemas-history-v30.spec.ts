@@ -30,7 +30,8 @@ test.describe('the list is the collection (step 22)', () => {
   test('the list says when the registry was read and ties each subject to its topics', async ({ page }) => {
     await page.goto(`/c/${C}/schemas?as=table`);
     await expect(page.getByTestId('schema-row')).toHaveCount(9);
-    await expect(page.getByTestId('schemas-now')).toContainText('Lu au registre');
+    // When the registry was read is in the bubble of the pill of the screen.
+    await expect(page.getByTestId('state-pill')).toHaveAttribute('title', /Lu au registre le \d/);
     await expect(page.getByTestId('schemas-progress')).toHaveCount(0);
     const row = (s: string) => page.locator(`[data-testid="schema-row"][data-subject="${s}"]`);
     await expect(row('orders-value').getByTestId('schema-row-topics')).toHaveAttribute('data-n', '1');
@@ -74,9 +75,11 @@ test.describe('the registry stopped answering, try again (step 22)', () => {
       asked++;
       await route.fulfill({ status: 200, json: { done_at: Date.now(), stale_since: since, stale_reason: 'unreachable' } });
     });
-    await page.goto(`/c/${C}/schemas?as=table`);
-    await expect(page.getByTestId('schemas-down')).toContainText('ne répond plus depuis');
-    await expect(page.getByTestId('schemas-down')).toContainText('il ne répond pas');
+    // The drawing of the cut link stands over the subjects, not over the table.
+    await page.goto(`/c/${C}/schemas`);
+    await expect(page.getByTestId('schemas-down')).toBeVisible();
+    await expect(page.getByTestId('schemas-indicators-verdict')).toContainText('Registre injoignable');
+    await expect(page.getByTestId('schemas-indicators-verdict')).toContainText('il ne répond pas');
     await expect(page.getByTestId('schema-row')).toHaveCount(9); // what was read stays
     await page.getByTestId('schemas-refresh').click();
     await expect(page.getByTestId('schemas-refresh-failed')).toContainText('ne répond toujours pas');
@@ -86,8 +89,9 @@ test.describe('the registry stopped answering, try again (step 22)', () => {
   test('a second try within ten seconds is told to wait', async ({ page }) => {
     await patch(page, new RegExp(`${API}/schemas(\\?|$)`), (b) => ({ ...b, stale_since: Date.now() - 60_000, stale_reason: 'refused' }));
     await page.route(`**${API}/schemas/refresh`, (route) => route.fulfill({ status: 429, json: { error: 'the registry was just read again', code: 'throttled', retry_after_ms: 7000 } }));
-    await page.goto(`/c/${C}/schemas?as=table`);
-    await expect(page.getByTestId('schemas-down')).toContainText('il refuse l’accès de Koncierge');
+    await page.goto(`/c/${C}/schemas`);
+    await expect(page.getByTestId('schemas-down')).toBeVisible();
+    await expect(page.getByTestId('schemas-indicators-verdict')).toContainText('accès refusé');
     await page.getByTestId('schemas-refresh').click();
     await expect(page.getByTestId('schemas-refresh')).toContainText('dans');
     await expect(page.getByTestId('schemas-refresh')).toBeDisabled();
@@ -110,49 +114,46 @@ const HISTORY = new RegExp(`${API}/schemas/[^/]+/history$`);
 const subjectUrl = (s: string, q = '') => `/c/${C}/schemas?subject=${s}${q}`;
 
 test.describe('the sub-views of a subject (step 23)', () => {
-  test('a subject opens on its history; Version, Différence and Utilisé par are blocks of their own', async ({ page }) => {
+  test('a subject opens on the difference; the schema, its text and its history are views of their own', async ({ page }) => {
     await page.goto(subjectUrl('orders-value'));
-    await expect(page.getByTestId('schema-view-history')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('schema-history')).toBeVisible();
-    await expect(page.getByTestId('schema-text')).toHaveCount(0);
-    await expect(page.getByTestId('schema-version-1')).toHaveCount(0);
-    await page.getByTestId('schema-view-version').click();
-    await expect(page).toHaveURL(/view=version/);
+    await expect(page.getByTestId('schema-view-diff')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('schema-changes')).toBeVisible();
+    await expect(page.getByTestId('schema-history')).toHaveCount(0);
+    await page.getByTestId('schema-view-text').click();
+    await expect(page).toHaveURL(/view=text/);
+    await expect(page.getByTestId('schema-diff')).toBeVisible();
+    await page.getByTestId('schema-version-2').click();
     await expect(page.getByTestId('schema-text')).toContainText('"name": "channel"');
-    await expect(page.getByTestId('schema-compare-1')).toHaveCount(0); // the blocks "Comparer à" are in Différence
-    await page.getByTestId('schema-view-diff').click();
-    await expect(page.getByTestId('schema-compare-1')).toBeVisible();
-    await expect(page.getByTestId('schema-version-2')).toBeVisible();
     await page.getByTestId('schema-view-history').click();
     await expect(page).toHaveURL(/view=history/);
     await expect(page.getByTestId('schema-history')).toBeVisible();
   });
 
-  test('a version in the address opens Version, a comparison opens Différence', async ({ page }) => {
+  test('a version in the address opens Texte, a comparison opens Différence', async ({ page }) => {
     await page.goto(subjectUrl('orders-value', '&v=1'));
-    await expect(page.getByTestId('schema-view-version')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('schema-view-text')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('schema-text')).not.toContainText('channel');
     await page.goto(subjectUrl('orders-value', '&v=2&with=1'));
     await expect(page.getByTestId('schema-view-diff')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('schema-changes')).toBeVisible();
+    await page.goto(subjectUrl('orders-value', '&view=text&v=2&with=1'));
     await expect(page.getByTestId('schema-diff')).toHaveAttribute('data-from', '1');
     await page.goto(subjectUrl('orders-value', '&view=usage'));
-    await expect(page.getByTestId('schema-view-usage')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('schema-view-full')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/view=full/);
   });
 
-  test('without a comparison the Différence shows the text and says what to do; one version only: nothing to compare', async ({ page }) => {
+  test('without a choice the Différence compares the last two; one version only: nothing to compare', async ({ page }) => {
     await page.goto(subjectUrl('orders-value', '&view=diff'));
-    await expect(page.getByTestId('schema-diff')).toHaveCount(0);
-    await expect(page.getByTestId('schema-compare-pick')).toBeVisible();
-    await expect(page.getByTestId('schema-text')).toBeVisible();
+    await expect(page.getByTestId('schema-changes')).toBeVisible();
     await page.goto(subjectUrl('audit-log-value', '&view=diff'));
-    await expect(page.getByTestId('schema-compare')).toHaveCount(0);
-    await expect(page.getByTestId('schema-single')).toContainText('Une seule version : rien à comparer');
+    await expect(page.getByTestId('schema-detail')).toContainText('Une seule version, rien à comparer');
   });
 });
 
 test.describe('the history of a subject (step 24)', () => {
   test('the versions are dated by the topic, exactly, and the source says so', async ({ page }) => {
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     await expect(page.getByTestId('schema-source-live')).toContainText('Daté par le topic _schemas');
     await expect(page.getByTestId('schema-source-live')).toContainText('2 versions, dont 2 à date exacte');
     await expect(page.getByTestId('schema-source-live')).toContainText('Apicurio et Redpanda : non vérifié');
@@ -169,10 +170,10 @@ test.describe('the history of a subject (step 24)', () => {
     // Comparer à v1 opens the difference of v2 with v1; a version opens it in Version.
     await changes.nth(0).getByTestId('schema-change-compare').click();
     await expect(page).toHaveURL(/view=diff&v=2&with=1|view=diff&with=1/);
-    await expect(page.getByTestId('schema-diff')).toHaveAttribute('data-from', '1');
+    await expect(page.getByTestId('schema-changes')).toBeVisible();
     await page.goBack();
     await page.getByTestId('schema-change').nth(1).getByTestId('schema-change-open').click();
-    await expect(page.getByTestId('schema-view-version')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('schema-view-text')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('a gesture of Koncierge, dated at last by the topic, keeps its signature and its journal; a reader sees the author, not the entry of the journal', async ({ page, browser }) => {
@@ -196,7 +197,7 @@ test.describe('the history of a subject (step 24)', () => {
           return (h.changes ?? []).map((c: { source: string }) => c.source).join(',');
         }, { timeout: 30_000 })
         .toBe('topic,topic');
-      await page.goto(subjectUrl(subject));
+      await page.goto(subjectUrl(subject, '&view=history'));
       const changes = page.getByTestId('schema-change');
       await expect(changes).toHaveCount(2);
       await expect(changes.nth(0)).toHaveAttribute('data-source', 'topic');
@@ -208,7 +209,7 @@ test.describe('the history of a subject (step 24)', () => {
       const lecteur = await browser.newContext({ locale: 'fr-FR', viewport: { width: 1500, height: 950 } });
       const other = await lecteur.newPage();
       await login(other, 'lecteur');
-      await other.goto(subjectUrl(subject));
+      await other.goto(subjectUrl(subject, '&view=history'));
       await expect(other.getByTestId('schema-change').nth(0).getByTestId('schema-change-actor')).toContainText('par admin');
       await expect(other.getByTestId('schema-change-journal')).toHaveCount(0);
       const raw = await (await other.request.get(`${API}/schemas/${subject}/history`)).json();
@@ -220,7 +221,7 @@ test.describe('the history of a subject (step 24)', () => {
   });
 
   test('the periods keep the recent changes', async ({ page }) => {
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     await expect(page.getByTestId('schema-change')).toHaveCount(2);
     await page.getByTestId('schema-period-30d').click();
     await expect(page.getByTestId('schema-change')).toHaveCount(0);
@@ -235,7 +236,7 @@ test.describe('the states of the source of the dates (step 24)', () => {
 
   test('a refusal on the topic says so, gives the line to copy and the way out', async ({ page }) => {
     await topic(page, { state: 'denied', denied_since: Date.now() - 300_000, copy: ['kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<compte> --operation Describe --operation Read --topic _schemas'] });
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     const box = page.getByTestId('schema-source-denied');
     await expect(box).toContainText('refus (le cluster ne dit pas si le topic existe)');
     await expect(page.getByTestId('schema-source-acl')).toContainText('--topic _schemas');
@@ -247,26 +248,26 @@ test.describe('the states of the source of the dates (step 24)', () => {
 
   test('a reading under way says how far, a cluster that does not answer and a missing topic say so', async ({ page }) => {
     await topic(page, { state: 'reading', start: 0, next: 25300, end: 61840 });
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     await expect(page.getByTestId('schema-source-reading')).toContainText('41 %');
     await expect(page.getByTestId('schema-source-reading')).toContainText('25');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     const since = new Date();
     since.setHours(9, 58, 0, 0);
     await topic(page, { state: 'failing', error: 'dial tcp 10.0.0.1:9092: connection refused', host: 'schemas30', failing_since: since.getTime() });
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     await expect(page.getByTestId('schema-source-failing')).toContainText('interrompue depuis 09:58');
     await expect(page.getByTestId('schema-source')).not.toContainText('dial tcp'); // no raw error on the screen
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await topic(page, { state: 'off' });
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     await expect(page.getByTestId('schema-source-off')).toContainText('Aucun topic de registre lu');
     await expect(page.getByTestId('schema-source-set')).toBeVisible();
   });
 
   test('a topic that the cluster says it does not have is said so, not as a cluster that did not answer', async ({ page }) => {
     await topic(page, { state: 'absent', topic: '_schemas', host: 'schemas30', error: 'the topic does not exist: _schemas' });
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     const box = page.getByTestId('schema-source-absent');
     await expect(box).toContainText('Aucun topic de registre de ce nom');
     await expect(box).toContainText('_schemas n’existe pas sur le cluster schemas30');
@@ -277,7 +278,7 @@ test.describe('the states of the source of the dates (step 24)', () => {
 
   test('records of the topic that are not of this registry are counted and said', async ({ page }) => {
     await topic(page, { foreign: 1284 });
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     await expect(page.getByTestId('schema-source-foreign')).toContainText('1 284 enregistrements');
   });
 
@@ -287,7 +288,7 @@ test.describe('the states of the source of the dates (step 24)', () => {
       since_ms: Date.UTC(2026, 10, 12),
       changes: [1, 2, 3, 5].map((v) => ({ kind: 'registered', version: v, schema_id: 100 + v, precision: 'unknown', source: 'before' })).concat([{ kind: 'soft_deleted', version: 4, schema_id: 104, precision: 'unknown', source: 'before' }] as never),
     }));
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     const line = page.getByTestId('schema-undated');
     await expect(line).toContainText('v1, v2, v3, v5');
     await expect(line).toContainText('v4');
@@ -298,7 +299,7 @@ test.describe('the states of the source of the dates (step 24)', () => {
 
 test.describe('the timeline (step 25)', () => {
   test('the versions are marks one after the other with the real gap written, and the level under them, hatched where it is not known', async ({ page }) => {
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     const line = page.getByTestId('schema-timeline');
     await expect(line).toBeVisible();
     await expect(page.getByTestId('schema-timeline-mark')).toHaveCount(2);
@@ -311,7 +312,7 @@ test.describe('the timeline (step 25)', () => {
     await expect(page.getByTestId('schema-timeline-note')).toContainText('niveau inconnu');
     // A mark is a click on the version.
     await page.getByTestId('schema-timeline-mark').nth(0).click();
-    await expect(page).toHaveURL(/view=version/);
+    await expect(page).toHaveURL(/view=text/);
     await expect(page.getByTestId('schema-text')).not.toContainText('channel');
   });
 
@@ -329,7 +330,7 @@ test.describe('the timeline (step 25)', () => {
         source: 'topic',
       })),
     }));
-    await page.goto(subjectUrl('orders-value'));
+    await page.goto(subjectUrl('orders-value', '&view=history'));
     await expect(page.getByTestId('schema-timeline-mark')).toHaveCount(11);
     await expect(page.getByTestId('schema-timeline-group')).toContainText('29');
     await expect(page.getByTestId('schema-timeline')).toHaveAttribute('data-folded', '29');
@@ -359,16 +360,18 @@ test.describe('the difference of content (step 26)', () => {
     await page.goto(subjectUrl('orders-value', '&view=diff&v=2&with=1'));
     const changes = page.getByTestId('schema-changes');
     await expect(changes).toHaveAttribute('data-judged', 'true');
-    await expect(page.getByTestId('schema-changes-summary')).toContainText('4 champs → 5 champs');
+    // Each side of the drawing says its own count.
+    await expect(changes).toContainText('4 champs');
+    await expect(changes).toContainText('5 champs');
     const item = page.locator('[data-testid="schema-change-item"][data-path="channel"]');
     await expect(item).toHaveAttribute('data-kind', 'field_added');
-    for (const l of ['backward', 'forward', 'full']) await expect(item.getByTestId(`schema-level-${l}`)).toHaveClass(/ok/);
-    await expect(page.getByTestId('schema-verdict')).toContainText('compatible d’après la lecture de Koncierge');
+    // The directions are judged for the pair, under « Qui relit quoi »; both is FULL.
+    for (const l of ['backward', 'forward']) await expect(page.getByTestId(`schema-level-${l}`)).toHaveClass(/ok/);
+    await expect(page.getByTestId('schemas-indicators-verdict')).toContainText('v2 relit v1 dans les deux sens');
     await expect(page.getByTestId('schema-verdict')).toHaveAttribute('data-holds', 'true');
-    // The text, line by line, stays under it.
-    await expect(page.getByTestId('schema-diff')).toBeVisible();
+    await expect(page.getByTestId('schema-verdict')).toContainText('compatible d’après la lecture de Koncierge');
     await page.screenshot({ path: 'test-results/schemas-history/diff.png' });
-    await page.getByTestId('schema-verdict-test').click();
+    await page.getByTestId('schema-test-open').click();
     await expect(page.getByTestId('schema-test')).toBeVisible();
   });
 
@@ -376,13 +379,14 @@ test.describe('the difference of content (step 26)', () => {
     await patch(page, new RegExp(`${API}/schemas/orders-value/diff`), (b) => ({
       ...b,
       changes: [{ path: 'legacy_ref', kind: 'field_removed', old: 'string' }],
+      fields: [{ state: 'removed', old: { path: 'legacy_ref', type: 'string' }, why: ['forward:field_without_default'], changes: [{ path: 'legacy_ref', kind: 'field_removed', old: 'string' }] }],
       verdict: { backward: true, forward: false, full: false, breaks: [{ path: 'legacy_ref', why: 'forward:field_without_default' }] },
     }));
     await page.goto(subjectUrl('orders-value', '&view=diff&v=2&with=1'));
     const item = page.locator('[data-testid="schema-change-item"][data-path="legacy_ref"]');
-    await expect(item.getByTestId('schema-level-backward')).toHaveClass(/ok/);
-    await expect(item.getByTestId('schema-level-forward')).toHaveClass(/no/);
-    await expect(item.getByTestId('schema-level-full')).toHaveClass(/no/);
+    await expect(item).toHaveAttribute('data-kind', 'field_removed');
+    await expect(page.getByTestId('schema-level-backward')).toHaveClass(/ok/);
+    await expect(page.getByTestId('schema-level-forward')).toHaveClass(/no/);
     // The level of orders-value is BACKWARD: the verdict at that level holds, whatever FORWARD says.
     await expect(page.getByTestId('schema-verdict')).toHaveAttribute('data-holds', 'true');
   });
@@ -414,11 +418,13 @@ test.describe('the difference of content (step 26)', () => {
 
 test.describe('used by (step 27)', () => {
   test('the topic of the subject, the groups that read it with their state, and the shortcuts', async ({ page }) => {
+    test.setTimeout(420_000);
     await page.goto(subjectUrl('orders-value'));
     // The block says how many, once the collection tells it.
-    await expect(page.getByTestId('schema-view-usage')).toContainText('1 topic, 2 consumer groups');
-    await page.getByTestId('schema-view-usage').click();
-    await expect(page).toHaveURL(/view=usage/);
+    await expect(page.getByTestId('schema-groups')).toContainText('2 consumer groups');
+    await expect(page.getByTestId('schema-groups')).toContainText('lisent ce topic');
+    await page.getByTestId('schema-view-full').click();
+    await expect(page).toHaveURL(/view=full/);
     const topic = page.getByTestId('schema-usage-topic');
     await expect(topic).toHaveCount(1);
     await expect(topic).toHaveAttribute('data-topic', 'orders');
@@ -429,15 +435,19 @@ test.describe('used by (step 27)', () => {
     const readers = page.getByTestId('schema-usage-reader');
     await expect(readers).toHaveCount(2);
     await expect(page.locator('[data-testid="schema-usage-reader"][data-group="billing"]')).toHaveAttribute('data-health', 'ok');
-    // A stopped group with a lag and no threat from the retention is to watch (v0.42, choice A), as in flow.spec.ts.
-    await expect(page.locator('[data-testid="schema-usage-reader"][data-group="analytics"]')).toHaveAttribute('data-health', 'warn');
+    // A group more than five minutes behind is red. This one stopped when the server started: on a server younger than that, it is waited for.
+    await expect(async () => {
+      await page.reload();
+      await expect(page.locator('[data-testid="schema-usage-reader"][data-group="analytics"]')).toHaveAttribute('data-health', 'bad');
+    }).toPass({ timeout: 360_000, intervals: [10_000] });
     await expect(page.getByTestId('schema-usage-noref')).toContainText('Aucun schéma ne le référence');
     await page.screenshot({ path: 'test-results/schemas-history/usage.png' });
   });
 
   test('a subject with no topic says why; the schemas that refer to it lead to them', async ({ page }) => {
-    await page.goto(subjectUrl('common-money', '&view=usage'));
-    await expect(page.getByTestId('schema-view-usage')).toContainText('aucun topic');
+    await page.goto(subjectUrl('common-money', '&view=full'));
+    // Its name says no topic: not known by the name, which is not the same as no topic.
+    await expect(page.getByTestId('schema-groups')).toContainText('Topic inconnu');
     await expect(page.getByTestId('schema-usage-none')).toContainText('Aucun topic ne porte ce nom');
     const ref = page.getByTestId('schema-usage-ref');
     await expect(ref).toHaveCount(1);
@@ -477,10 +487,14 @@ test.describe('the setting and the events (step 28)', () => {
       const lines = page.getByTestId('events-line');
       await expect(lines.filter({ hasText: 'Version de schéma enregistrée' }).first()).toBeVisible();
       const mine = lines.filter({ hasText: subject }).first();
-      await expect(mine.locator('a.mono')).toHaveAttribute('href', new RegExp(`/c/${C}/schemas\\?subject=${subject}&view=history`));
+      // The object of a line is reached from the column, once the line is chosen.
+      const see = page.getByTestId('event-sheet-see');
+      await mine.locator('td').first().click();
+      await expect(see).toHaveAttribute('href', new RegExp(`/c/${C}/schemas\\?subject=${subject}&view=history`));
       const global = lines.filter({ hasText: 'niveau global' }).first();
       await expect(global).toContainText('Niveau de compatibilité changé');
-      await expect(global.locator('a.mono')).toHaveAttribute('href', `/c/${C}/schemas`);
+      await global.locator('td').first().click();
+      await expect(see).toHaveAttribute('href', `/c/${C}/schemas`);
       await page.screenshot({ path: 'test-results/schemas-history/events.png' });
     } finally {
       for (const permanent of [false, true]) await gesture(page, { kind: 'schema.delete', subject, scope: 'subject', permanent }).catch(() => {});
@@ -502,7 +516,7 @@ test.describe('the setting and the events (step 28)', () => {
     const list = (await (await page.request.get('/api/v1/settings/sections/clusters', { headers: { 'X-CSRF-Token': csrf ?? '' } })).json()).value as { id: string }[];
     const index = list.findIndex((c) => c.id === 'closed');
     await page.goto('/settings?section=clusters');
-    await page.locator('[data-testid^="settings-cluster-card:"][data-id="closed"]').getByRole('button', { name: 'Modifier' }).click();
+    await page.goto('/settings?section=clusters&edit=closed');
     await page.getByTestId('settings-cluster-group:registry').click();
     await page.getByTestId(`settings-add:[${index}].schema_registry.urls`).click();
     await page.getByTestId(`settings-field:[${index}].schema_registry.urls[0]`).fill('https://registry.example:8081');

@@ -307,3 +307,31 @@ func TestTopicConfigHasTypesAndSynonyms(t *testing.T) {
 		t.Errorf("types: %q %q", clean.Type, byKey["min.insync.replicas"].Type)
 	}
 }
+
+// A message is dated when the production reached it: after changes of rate, the last one is dated within a
+// mean interval of the clock, and the dates grow with the offsets.
+func TestLastMessageIsDatedNow(t *testing.T) {
+	c, clk := burstCluster(t, nil)
+	for _, step := range []struct {
+		rate  float64
+		lasts time.Duration
+	}{{2, 30 * time.Minute}, {200, 10 * time.Second}} {
+		clk.Advance(time.Hour)
+		if err := c.SetTopicRate("t", step.rate); err != nil {
+			t.Fatal(err)
+		}
+		clk.Advance(step.lasts)
+	}
+	for p, end := range sample(t, c).End["t"] {
+		got := scanAll(t, c, "t", p, end-2500) // across the change of rate
+		last := time.UnixMilli(got[len(got)-1].Timestamp)
+		if age := clk.Now().Sub(last); age < 0 || age > 11*time.Millisecond { // 100 msgs/s by partition
+			t.Errorf("partition %d: last message dated %s before the clock", p, age)
+		}
+		for i := 1; i < len(got); i++ {
+			if got[i].Timestamp < got[i-1].Timestamp {
+				t.Fatalf("partition %d: offset %d is dated before the one before it", p, got[i].Offset)
+			}
+		}
+	}
+}

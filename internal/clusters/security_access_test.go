@@ -75,3 +75,13 @@ func TestAccessWithoutCollectionOrACLsSaysWhy(t *testing.T) {
 		t.Errorf("ACLs unreadable: %+v (%q)", got.Touches, got.TouchesAbsent)
 	}
 }
+
+func TestAccessWithoutTouches(t *testing.T) {
+	r := rigWith(t, securitySim)
+	r.run(2)
+	var got touchesBody
+	path := "/api/v1/clusters/demo/security/access?touches=0&principal=" + url.QueryEscape("User:contractor")
+	if code := r.get(path, &got); code != 200 || got.Principal == nil || got.Touches != nil || got.TouchesAbsent != touchesNotAsked {
+		t.Fatalf("%d: %+v (%q)", code, got.Touches, got.TouchesAbsent)
+	}
+}

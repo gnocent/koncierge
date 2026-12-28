@@ -4,17 +4,13 @@ Which broker stands apart from its peers.
 
 ## What it shows
 
-A band of indicators on top (produced, read, disk, leaders, settings that differ, versions in service), then the **Spread
-between the brokers**, as **Bars** or a **Table**. Pick the **Measure** (Replicas, Leaders, Disk, Produced, Read, CPU,
-RAM), group **By** broker or rack, and **Sort** by gap or by number. Each broker shows its value and its gap to the mean
-(pale band ±25 %, orange from 25 %, red from 50 %). The data can be exported as CSV or JSON.
+The verdict and the figures on top, then a line per broker, set by rack, as a **Drawing** or a **Table**, by **Broker** or
+by **Rack**: replicas, leaders, disk, written, read, CPU, memory and settings. The pale stripe is where the neighbours stand
+(the median); the thin line is the mean. A broker holding twice as much, or half as much, stands out. From 25 brokers on,
+those nothing sets apart share one line per rack. The data can be exported as CSV or JSON.
 
-Below:
-
-- **Configurations that differ**: a shortcut to [Checks](../operations/config-checks.md), which details the brokers with a setting apart from the majority.
-- **Mixed versions**: the brokers that do not run the same version, or "Same version everywhere".
-
-The overview links here with its **Spread ↗** link ([overview.md](overview.md)).
+An empty broker, or one with half of what the others hold, is named apart. A missing measure is said "not measured" and
+takes the green away. The column on the right says what to do (nothing at a past date) and details the chosen broker.
 
 ## How to read it
 

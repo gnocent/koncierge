@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { login } from './helpers';
+import { login, titleHelp } from './helpers';
 import { liveURL, PASSWORDS, startLiveDirectoryServer, type LiveDirectoryServer } from './live-directory-server';
-import { prefs, todo, view } from './frame-helpers';
+import { prefs, view } from './frame-helpers';
 
 // The section « Accès plateforme » of the settings (27-7 b): the secrets of the shared agent, kept in the database. Created and revoked
 // on a server in directory mode over a directory that answers (alice, an operator, is its super administrator; bob, a reader, is not),
@@ -15,7 +15,7 @@ test('outside the directory mode the section is there and says why it is not ava
   const off = page.getByTestId('platform-unavailable');
   await expect(off).toHaveAttribute('data-why', 'local');
   await expect(off).toContainText('l’authentification n’est pas en mode annuaire');
-  await expect(page.getByTestId('settings-nav-platform')).toContainText('indisponible : mode local');
+  await expect(page.getByTestId('settings-nav-platform')).toContainText('pas en mode local');
   await expect(page.getByTestId('platform-new')).toHaveCount(0);
   await expect(page.getByTestId('platform-create')).toHaveCount(0);
 });
@@ -95,10 +95,10 @@ test.describe('in directory mode', () => {
     const nav = page.getByTestId('settings-nav-platform');
     await expect(nav).toBeVisible();
     await expect(nav).toContainText('Accès plateforme');
-    await expect(page.getByTestId('settings-sections')).toContainText('Hors configuration');
     await nav.click();
     await expect(page).toHaveURL(/section=platform/);
-    await expect(page.getByTestId('platform-pane')).toBeVisible();
+    // Where the accesses are kept is said on the section itself.
+    await expect(page.getByTestId('platform-pane')).toContainText('Hors configuration (en base, pas dans le YAML versionné)');
   });
 
   test('without an access the section says so and offers the first one', async ({ page }) => {
@@ -245,13 +245,13 @@ test.describe('in directory mode', () => {
     await expect(refused).toHaveCount(1);
     await expect(refused).toContainText('127.0.0.1');
     // Nothing of the other access, and nothing of what an access holds: not its groups, not its addresses.
-    await expect(page.getByTestId('audit')).not.toContainText('agent-support');
-    await expect(page.getByTestId('audit')).not.toContainText('cn=');
-    await expect(page.getByTestId('audit')).not.toContainText('10.99.0.0/24');
+    await expect(page.getByTestId('screen')).not.toContainText('agent-support');
+    await expect(page.getByTestId('screen')).not.toContainText('cn=');
+    await expect(page.getByTestId('screen')).not.toContainText('10.99.0.0/24');
     // The filter is the address: a reload keeps it, and one click lifts it.
     await page.reload();
     await expect(page.getByTestId('audit-filter-platform')).toBeVisible();
-    await expect(page.getByRole('heading', { name: /Journal d’audit/ })).toContainText('agent-entreprise');
+    await expect(page.getByTestId('audit-filter-platform')).toContainText('agent-entreprise');
     await expect(entries).toHaveCount(2);
     // An operator everywhere has nothing to be told about a limit.
     await expect(page.getByTestId('audit-scope')).toHaveCount(0);
@@ -275,7 +275,7 @@ test.describe('in directory mode', () => {
     });
     await page.goto('/audit');
     await view(page, 'audit-view-table');
-    await expect(page.getByTestId('audit')).toBeVisible();
+    await expect(page.getByTestId('audit-entry').first()).toBeVisible();
     expect(asked.length).toBeGreaterThan(0);
     await expect(page.getByTestId('audit-nofilter')).toHaveCount(0);
     await expect(page.getByTestId('audit-filter-platform')).toHaveCount(0);
@@ -413,8 +413,8 @@ test.describe('a super administrator who operates no cluster', () => {
     // The chip does not lift for him: he operates nothing, there is no other journal to read.
     await expect(page.getByTestId('audit-filter-clear')).toHaveCount(0);
     // He is told that what was done for a person is limited to the clusters he operates.
-    await todo(page);
-    await expect(page.getByTestId('audit-scope')).toContainText('vous êtes opérateur');
+    await titleHelp(page).hover();
+    await expect(page.locator('.tip-bubble')).toContainText('vous êtes opérateur');
     // The rest of the journal is closed to him, with or without the access.
     expect((await page.request.get('/api/v1/audit')).status()).toBe(403);
     expect((await page.request.get('/api/v1/audit?platform=agent-porte')).status()).toBe(200);

@@ -727,13 +727,25 @@ func (st *state) view(g *group, m Membership, atMs int64) {
 	}
 	st.seq++
 	rb.Seq = st.seq
-	next := g.rebalances
-	if len(next) >= maxRebalances {
-		st.dropped.Rebalances += uint64(len(next) - maxRebalances + 1)
-		next = next[len(next)-maxRebalances+1:]
-	}
-	g.rebalances = append(append(make([]Rebalance, 0, len(next)+1), next...), rb)
+	// a new array each time: the readers hold the old one
+	all := append(append(make([]Rebalance, 0, len(g.rebalances)+1), g.rebalances...), rb)
+	g.rebalances = KeptRebalances(all)
+	st.dropped.Rebalances += uint64(len(all) - len(g.rebalances))
 	g.m, g.fromStream, g.seeded = m, true, false
+}
+
+// KeptRebalances is the end of list, the rebalances of one group from the oldest to the last, that is
+// kept as of the date of the last one.
+func KeptRebalances(list []Rebalance) []Rebalance {
+	if len(list) == 0 {
+		return list
+	}
+	cut := list[len(list)-1].At.Add(-rebalancesSpan)
+	n := min(len(list), rebalancesAlways)
+	for n < len(list) && !list[len(list)-1-n].At.Before(cut) {
+		n++
+	}
+	return list[len(list)-min(n, maxRebalances):]
 }
 
 // diff gives the members that came and the members that went, by identity.

@@ -1,43 +1,41 @@
 # A topic
 
-The page of one topic: seven panes. It opens on **Activity**.
+The page of a topic: seven tabs. It opens on **Activity**.
 
-## Panes
+## What it shows
 
-- **Activity**: an identity line (partitions, replication factor, min ISR, retention, last message, readers), a band of five
-  tiles (Load, In and out, Lag, Size, Balance; the band is the common one: a tile is never coloured graver than the topic when it is Healthy or To watch, and a click anywhere on it leads where its arrow leads) and the thread: one shared time axis, a cursor that reads every lane at the
-  same hour, and four lanes. **Flow**: the produced rate on top, the rate read by the followed consumer group mirrored below,
-  the lens of the lag between them and the band of the usual rate at that hour. **Readers**: one line per consumer group,
-  tinted by its lag; click a line to follow it in the Flow; beyond six, the readers that are up to date fold away.
-  **Partitions**: a carpet, one line per partition tinted by its gap to the median of the topic, with bars of the current
-  rate; beyond 60 partitions, bands of quantiles. **Reservoir**: the size of one copy against the retention, and the size
-  limit if there is one.
-- **Description**: who writes and who reads (the flow of the topic), where the topic sits (racks, brokers, replicas, leaders),
-  six essential settings with a link to Configuration, the team, the schema if the cluster has a registry, and the card of
-  the catalogue.
-- **Messages**: the log strip (production by partition over time; choose a group in "Read by" to see its position) and the
-  reading of the topic, see [messages.md](messages.md). Actions: Produce a message, Replay, Copy, Purge.
-- **Partitions**: three views, **Placement** (where each partition's copies sit, by rack and machine), **Balance** (evenness of
-  size, replicas, leaders, rates) and **Table** (one row per partition, with offsets, rate, size, last write).
-- **Consumers**: the groups that read the topic, as a **Flow** (producers, topic, groups) or a **Table**.
-- **Configuration**: four views, **Configuration** (settings with the origin of each value, the effective retention),
-  **Schemas** (only with a registry), **Access** (who may do what on it) and **Masking**.
-- **History**: **Timeline** of what happened, **Curves** (produced rate, size), **By partition** (chronology of the leader and
-  the ISR) and **Changes**.
+- **Activity**: an identity line, five tiles (Load, In and out, Lag, Size, Balance) and the thread, one shared time axis with four
+  lanes: **Flow** (produced rate, read rate mirrored, lag between them, usual rate), **Readers** (one line per consumer group),
+  **Partitions** and **Reservoir** (size against retention).
+- **Description**: who writes and who reads, where the replicas and leaders sit, six essential settings, the team, the schema and
+  the catalogue card.
+- **Messages**: the reader and production, see [messages.md](messages.md).
+- **Partitions**: **Partitions by** **Size**, **Rate**, **Reading** or **Lag**, as a **Drawing** (copies and leaders by rack and
+  broker) or a **Table**.
+- **Consumers**: the consumer groups reading the topic, as a **Flow** or a **Table**.
+- **Configuration**: how long messages are kept, and what was set: **Settings** (as a **Drawing** or a **Table**), **Schemas**
+  (with a registry), **Access** and **Masking**.
+- **History**: what happened to it over one time axis (messages written and read, size, leaders and ISR, readers and brokers), as
+  a **Drawing** or a **Table**, with one line per partition if you ask for it. Settings, leaders, partitions, alerts and
+  annotations can be shown or hidden.
 
 ## What you can do
 
-On a cluster open to actions, each with a preview and a confirmation:
+On a cluster open to actions, each with a preview and a confirmation; each tab offers its own at the top:
 
-- Change settings, add partitions, change the replication factor, delete the topic.
-- Move its replicas ([reassignments](../physical/reassignments.md)).
-- **Purge**: delete the oldest messages before an offset, before a date, or keeping the last n of each partition. The topic
-  name is typed again to confirm. It refuses a topic that only compacts.
-- **Copy**: a new topic with the same partitions and settings, without messages.
-- Produce messages (closed by default), and align the groups that read it.
+- Change settings, add partitions, change replication, hand back or move leaders, delete the topic.
+- Reassign its replicas ([reassignments](../physical/reassignments.md)).
+- **Purge** the oldest messages: before an offset, before a date, or keeping the last n of each partition. The topic name is typed
+  again. The purge refuses a compacted-only topic.
+- **Copy**: a new topic with the same partitions and settings, without the messages.
+- **Produce a message** (closed by default), **Replay**, and align the consumer groups reading it.
+
+## Shortcuts
+
+The right column leads from a partition to its messages, its curves and its broker.
 
 ## See also
 
 - [Messages](messages.md)
 - [Topics](topics.md)
-- [Groups](../consumption/groups.md)
+- [Consumer groups](../consumption/groups.md)

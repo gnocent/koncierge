@@ -4,6 +4,8 @@ package source
 // group designates (abs(hashCode(name)) modulo the number of partitions). A reading lists the groups through the brokers of the
 // metadata only, so a group whose partition has no leader alive is not listed, and nothing says that it is missing.
 
+import "slices"
+
 // OffsetsTopic is the topic whose partitions the groups write to.
 const OffsetsTopic = "__consumer_offsets"
 
@@ -79,6 +81,13 @@ func (t *Topology) OffsetsPartitionOf(group string) (Partition, bool) {
 func (t *Topology) OffsetsLeaderLost(group string) bool {
 	p, ok := t.OffsetsPartitionOf(group)
 	return ok && !t.LeaderAlive(p)
+}
+
+// GroupsHidden says that a partition of __consumer_offsets has no leader alive: the groups it holds are not listed, and
+// nothing else says that they are missing.
+func (t *Topology) GroupsHidden() bool {
+	tp := t.Topic(OffsetsTopic)
+	return tp != nil && slices.ContainsFunc(tp.Partitions, func(p Partition) bool { return !t.LeaderAlive(p) })
 }
 
 // GroupUnread says that the reading cannot tell whether the group exists or what it holds: a coordinator did not answer

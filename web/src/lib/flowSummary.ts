@@ -1,5 +1,6 @@
 // v34 C1.3: the figures of the band of the Flow screen, from the answer of the API alone (no clock, no store, no format).
 import type { Flow, FlowCurve, FlowNode } from './api';
+import { unreadTopics } from './flowFilter.ts';
 
 /** A curve of the response, columns of `step` seconds from `from`. */
 export interface Serie {
@@ -9,7 +10,7 @@ export interface Serie {
 }
 
 export interface FlowFigures {
-  /** Producers counted, added up by topic node (one that writes to two topics is counted twice); `approx` when a node was not counted. */
+  /** The distinct producers (one that writes to two topics counts once); `approx` when a node was not counted: there are at least that many. */
   producers: { n: number; approx: boolean };
   topics: { total: number; unread: number };
   /** The groups of the flow, and those of them with a read in trouble. */
@@ -42,8 +43,8 @@ export function flowFigures(flow: Flow): FlowFigures {
   const topics = flow.scope?.length ? flow.scope : (flow.topics ?? []);
   const groups = flow.groups ?? [];
   return {
-    producers: { n: producers.reduce((n, p) => n + (p.count ?? 0), 0), approx: producers.some((p) => p.uncounted) },
-    topics: { total: flow.topics_total, unread: (flow.topics ?? []).filter((n) => n.readers === 0).length },
+    producers: { n: flow.producers_total, approx: producers.some((p) => p.uncounted) },
+    topics: { total: flow.topics_total, unread: unreadTopics(flow.topics) },
     groups: { total: flow.groups_total, toTreat: groups.reduce((n, g) => n + g.trouble, 0) },
     produced: { rate: topics.reduce((n, x) => n + x.rate, 0), serie: sumSeries(topics, flow.produced_series, flow.series_from, flow.series_step) },
     read: { rate: groups.reduce((n, g) => n + g.rate, 0), serie: sumSeries(groups, flow.read_series, flow.series_from, flow.series_step) },

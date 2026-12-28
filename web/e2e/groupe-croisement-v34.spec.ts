@@ -1,70 +1,79 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, login } from './helpers';
-import { crossingUrl, crossingTab, expectCrossingView } from './conso-helpers';
+import { crossingUrl } from './conso-helpers';
 
-// v34 C3b.8: the holders of a topic are cards (client id, machine, partitions held). No clock, no fixed wait, no order of the cards.
+// The former address of a group read on one topic (/g/G/t/T) is the page of the group filtered on the topic (q=). What the crossing showed is
+// read in that page. No clock, no fixed wait.
+/** The page of the group, filtered on the topic. */
+const onFiltered = (page: Page, group: string, topic: string) => expect(page).toHaveURL((u) => u.pathname === `/c/${u.pathname.split('/')[2]}/g/${group}` && u.searchParams.get('q') === topic, { timeout: 90_000 });
+const partitionRow = (page: Page, p: number) => page.locator(`[data-testid="group-lag-row"][data-partition="${p}"]`);
 
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-test('the holders of the crossing are cards: client id with its bubble, machine, partitions held', async ({ page }) => {
+test('the holders of a topic: each member of the filtered group says its client id, its machine and its partitions', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto(crossingUrl('banc', 'billing', 'orders'));
-  await crossingTab(page, 'members');
-  const cards = page.getByTestId('crossing-members').getByTestId('crossing-holder');
-  await expect(cards).toHaveCount(2, { timeout: 30_000 });
-  for (const card of await cards.all()) {
-    const id = card.locator('b');
-    const name = (await id.textContent())!.trim();
-    expect(name.length).toBeGreaterThan(0);
-    await expect(id).toHaveAttribute('title', name);
-    await expect(card).toContainText('Machine');
-    await expect(card).toContainText(/\d+ partitions?/);
+  await page.goto(crossingUrl('banc', 'billing', 'orders', 'members'));
+  await onFiltered(page, 'billing', 'orders');
+  await page.getByTestId('group-sub-balance').click();
+  const rows = page.getByTestId('balance-member');
+  await expect(rows).toHaveCount(2, { timeout: 30_000 });
+  for (const row of await rows.all()) {
+    await row.click();
+    const sheet = page.getByTestId('group-member-sheet');
+    await expect(sheet).toHaveAttribute('data-member', (await row.getAttribute('data-member'))!);
+    await expect(sheet.getByTestId('group-member-sheet-client')).toContainText(/\S/);
+    await expect(sheet).toContainText('Machine');
+    await expect(sheet.getByTestId('group-member-sheet-host')).toContainText(/\S/);
+    await expect(sheet.getByTestId('group-member-sheet-count')).toContainText(/\d+/);
   }
 });
 
-// v34 C3b.17: a topic open keeps its place under every tab of the pane; the places of the block are reached by click. No clock, no order of the cases.
-test.describe('the block of a topic under the tabs of the group', () => {
-  const at = () => '/c/gestes/g/billing-sink/t/orders';
-  const onTopic = (page: import('@playwright/test').Page) => expect(page).toHaveURL((u) => u.pathname === at());
+// The topic stays in the address (q=) under every tab of the group; the places of the block are reached by click. No clock.
+test.describe('the filter of a topic under the tabs of the group', () => {
+  const kept = (page: Page) => onFiltered(page, 'billing-sink', 'orders');
 
   test('each tab keeps the topic in the address and shows its part; Retard is reached again by click', async ({ page }) => {
     test.setTimeout(150_000);
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders'));
-    await expect(page.getByTestId('crossing-verdict')).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId('group-lag-card')).toBeVisible({ timeout: 90_000 });
+    await kept(page);
     await page.getByTestId('group-view-members').click();
-    await onTopic(page);
-    await expect(page).toHaveURL((u) => u.searchParams.get('view') === 'members');
-    await expect(page.getByTestId('crossing-members')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('group-members-verdict')).toBeVisible({ timeout: 30_000 });
+    await kept(page);
     await page.getByTestId('group-view-activity').click();
-    await onTopic(page);
-    await expect(page).toHaveURL((u) => u.searchParams.get('view') === 'activity');
+    await page.getByTestId('group-rebalances-view-table').click();
     await expect(page.getByTestId('group-rebalance-list')).toBeVisible({ timeout: 30_000 });
+    await kept(page);
     await page.getByTestId('group-view-topics').click();
-    await onTopic(page);
-    await expect(page.getByTestId('crossing-verdict')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('group-lag-card')).toBeVisible({ timeout: 30_000 });
+    await kept(page);
   });
 
-  test('the four views of Retard and the flow are reached by click, and the trail alone leaves the topic', async ({ page }) => {
+  test('the views of Retard, the time, the retention and the flow are reached by click, and removing the filter alone leaves the topic', async ({ page }) => {
     test.setTimeout(150_000);
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders'));
-    await expect(page.getByTestId('crossing-verdict')).toBeVisible({ timeout: 90_000 });
-    await crossingTab(page, 'partitions');
-    await expectCrossingView(page, 'partitions');
-    await expect(page.getByTestId('crossing-partition').first()).toBeVisible({ timeout: 30_000 });
-    await crossingTab(page, 'timeline');
-    await expect(page.getByTestId('crossing-timeline')).toBeVisible({ timeout: 30_000 });
-    await crossingTab(page, 'retention');
-    await expect(page).toHaveURL((u) => u.searchParams.get('sub') === 'retention');
-    await crossingTab(page, 'flow');
-    await expectCrossingView(page, 'flow');
-    await expect(page.getByTestId('crossing-flow-view')).toBeVisible({ timeout: 30_000 });
-    await page.getByTestId('crossing-sub-tiles').click();
-    await expect(page.getByTestId('crossing-verdict')).toBeVisible({ timeout: 30_000 });
-    await onTopic(page);
-    await page.getByTestId('crossing-group').click();
-    await expect(page).toHaveURL((u) => u.pathname === '/c/gestes/g/billing-sink');
+    await expect(page.getByTestId('group-lag-card')).toBeVisible({ timeout: 90_000 });
+    await page.getByTestId('group-form-table').click();
+    await expect(partitionRow(page, 19)).toBeVisible({ timeout: 30_000 });
+    await partitionRow(page, 19).click();
+    // The retention of the partition is told in its detail.
+    await expect(page.getByTestId('group-part-sheet-purge')).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('group-view-flow').click();
+    await expect(page.getByTestId('group-activity')).toBeVisible({ timeout: 30_000 });
+    await kept(page);
+    await page.getByTestId('group-view-description').click();
+    await expect(page.getByTestId('group-sankey')).toBeVisible({ timeout: 30_000 });
+    await kept(page);
+    await page.getByTestId('group-view-topics').click();
+    await page.getByTestId('group-form-map').click();
+    await expect(page.getByTestId('group-lag-card')).toBeVisible({ timeout: 30_000 });
+    await kept(page);
+    const field = page.getByTestId('group-lag-filter').or(page.getByTestId('group-filter-topic'));
+    await expect(field).toHaveValue('orders');
+    await field.fill('');
+    await expect(page).toHaveURL((u) => u.pathname === '/c/gestes/g/billing-sink' && !u.searchParams.has('q'));
   });
 });
 
@@ -121,7 +130,8 @@ test.describe('portée des plans sous un topic ouvert', () => {
     const before = await commits(page, group);
     await page.goto(path.replace(`/g/${group}`, `/g/${group}/t/orders`));
     await expect(page.getByTestId('action-preview')).toHaveAttribute('data-kind', 'offsets.reset', { timeout: 60_000 });
-    await expect(page.getByTestId('offsets-topics')).toHaveCount(0);
+    // The form offers the topics of the group; only the one of the plan is taken.
+    await expect(page.getByTestId('offsets-topics').locator('[aria-pressed="true"]')).toHaveText(['orders']);
     await expect(page).not.toHaveURL(/plan=/);
     await expect.poll(() => topicsOfRows(page)).toEqual(['orders']);
     await page.getByTestId('action-confirm').click();
@@ -145,59 +155,50 @@ test.describe('portée des plans sous un topic ouvert', () => {
     await expect.poll(() => topicsOfRows(page)).toEqual(['orders']);
   });
 
-  test('(c) a plan that names another topic opens no form under this one, and stays in the address', async ({ page }) => {
+  test('(c) a plan that names another topic than the filter opens the form of that topic only', async ({ page }) => {
     const group = await ownGroup(page, 'c');
     const bearer = await token(page);
     const path = await assistantPlan(page, bearer, 'plan_offsets_reset', { group, to: 'earliest', topics: ['orders.retry'] });
-    const asked: string[] = [];
-    page.on('request', (r) => r.url().includes('/clusters/gestes/actions/plan') && asked.push(r.url()));
-    const read = page.waitForResponse((r) => r.url().includes('/assistant/plans/'));
     await page.goto(path.replace(`/g/${group}`, `/g/${group}/t/orders`));
-    await read;
-    await expect(page.getByTestId('crossing-verdict')).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByTestId('action-panel')).toHaveCount(0);
-    await expect(page.getByTestId('action-preview')).toHaveCount(0);
-    await expect(page.getByTestId('offsets-topics')).toHaveCount(0);
-    expect(asked).toEqual([]);
-    expect(new URL(page.url()).searchParams.get('plan')).not.toBeNull();
-  });
-
-  test('(d) a jump prepared on the group arrives on the crossing of its topic, by one navigation, and the address stays', async ({ page }) => {
-    const bearer = await token(page);
-    const path = await assistantPlan(page, bearer, 'plan_group_skip', { group: 'billing-sink', topic: 'orders', partitions: [19], count: 1 });
-    const places: string[] = [];
-    page.on('framenavigated', (f) => f === page.mainFrame() && places.push(new URL(f.url()).pathname));
-    await page.goto(path);
-    await expect(page.getByTestId('skip-where')).toContainText('Partition 19', { timeout: 90_000 });
-    const group = '/c/gestes/g/billing-sink';
-    const crossing = `${group}/t/orders`;
-    const trail = places.filter((p, i) => p !== places[i - 1]);
-    expect(trail[trail.length - 1]).toBe(crossing);
-    expect(trail.filter((p) => p === crossing)).toHaveLength(1);
-    expect(trail.indexOf(group)).toBeLessThan(trail.indexOf(crossing));
-    expect(trail.lastIndexOf(group)).toBeLessThan(trail.indexOf(crossing));
+    await expect(page.getByTestId('action-preview')).toHaveAttribute('data-kind', 'offsets.reset', { timeout: 90_000 });
+    await expect(page.getByTestId('offsets-topics').locator('[aria-pressed="true"]')).toHaveText(['orders.retry']);
+    await expect.poll(() => topicsOfRows(page)).toEqual(['orders.retry']);
     await expect(page).not.toHaveURL(/plan=/);
   });
 
-  test('(e) the bar of a crossing has the gestures of the topic only, the bar of the group those of the group only', async ({ page }) => {
-    await page.goto(crossingUrl('gestes', 'orders-archive', 'orders'));
-    await expect(page.getByTestId('crossing-action-reset')).toBeVisible({ timeout: 90_000 });
-    await expect(barTestids(page, 'group-action-')).toHaveCount(0);
-    await page.goto('/c/gestes/g/orders-archive');
-    await expect(page.getByTestId('group-action-reset')).toBeVisible({ timeout: 90_000 });
-    await expect(barTestids(page, 'crossing-action-')).toHaveCount(0);
+  test('(d) a jump prepared on the group opens its panel on the page of the group, and names its partition and topic', async ({ page }) => {
+    const bearer = await token(page);
+    const path = await assistantPlan(page, bearer, 'plan_group_skip', { group: 'billing-sink', topic: 'orders', partitions: [19], count: 1 });
+    await page.goto(path);
+    await expect(page.getByTestId('skip-where')).toContainText('Partition 19', { timeout: 90_000 });
+    await expect(page.getByTestId('skip-where')).toContainText('orders');
+    await expect(page).toHaveURL((u) => u.pathname === '/c/gestes/g/billing-sink');
+    await expect(page).not.toHaveURL(/plan=/);
   });
-  test('(f) from the crossing to the group by the trail, a plan to delete the group opens its panel', async ({ page }) => {
+
+  test('(e) under the filter of a topic, the reset of the bar keeps to that topic and its purge is in the detail; without filter, the whole group', async ({ page }) => {
+    const group = await ownGroup(page, 'e');
+    await page.goto(crossingUrl('gestes', group, 'orders'));
+    await onFiltered(page, group, 'orders');
+    await expect(barTestids(page, 'crossing-action-')).toHaveCount(0);
+    await page.getByTestId('group-action-reset').click({ timeout: 90_000 });
+    await page.getByTestId('offsets-to-earliest').click();
+    const sent = page.waitForRequest((r) => r.url().includes('/clusters/gestes/actions/plan') && r.method() === 'POST');
+    await page.getByTestId('action-preview-button').click();
+    expect(((await sent).postDataJSON() as { topics?: string[] }).topics).toEqual(['orders']);
+    await expect.poll(() => topicsOfRows(page)).toEqual(['orders']);
+    // The purge up to the position of the group is offered by the topic, in Activity.
+    await page.goto(`/c/gestes/g/${group}?q=orders&lu=topic%3Aorders`);
+    await page.getByTestId('group-topic-purge').click({ timeout: 90_000 });
+    await expect(page).toHaveURL((u) => u.pathname === '/c/gestes/t/orders');
+    await expect(page.getByTestId('purge-group-frozen')).toContainText(group);
+  });
+  test('(f) a plan to delete the group, at the former address of a topic, opens its panel on the page of the group', async ({ page }) => {
     const bearer = await token(page);
     const path = await assistantPlan(page, bearer, 'plan_group_deletion', { group: 'orders-archive' });
-    const read = page.waitForResponse((r) => r.url().includes('/assistant/plans/'));
     await page.goto(path.replace('/g/orders-archive', '/g/orders-archive/t/orders'));
-    await read;
-    await expect(page.getByTestId('crossing-verdict')).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByTestId('group-delete-preview')).toHaveCount(0);
-    await page.getByTestId('crossing-group').click();
-    await expect(page).toHaveURL((u) => u.pathname === '/c/gestes/g/orders-archive');
-    await expect(page.getByTestId('group-delete-preview')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('group-delete-preview')).toBeVisible({ timeout: 90_000 });
+    await onFiltered(page, 'orders-archive', 'orders');
     await expect(page.getByTestId('action-confirm')).toBeDisabled();
   });
 });
@@ -214,12 +215,11 @@ test.describe('fermetures sous un topic ouvert', () => {
     await expect(page).not.toHaveURL(/skip=/);
   });
 
-  test('a reset from the row of a partition lists that partition only', async ({ page }) => {
+  test('a reset from the detail of a partition lists that partition only', async ({ page }) => {
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders', 'partitions'));
-    const first = page.getByTestId('crossing-partition').first();
-    await expect(first).toHaveAttribute('data-partition', '19', { timeout: 90_000 });
+    await partitionRow(page, 19).click({ timeout: 90_000 });
     const asked = page.waitForRequest((r) => r.url().includes('/actions/plan') && r.postDataJSON()?.only !== undefined);
-    await first.getByTestId('crossing-reset-19').click();
+    await page.getByTestId('group-part-sheet-reset').click();
     await page.getByTestId('offsets-to-earliest').click();
     await page.getByTestId('action-preview-button').click();
     expect((await asked).postDataJSON()).toMatchObject({ kind: 'offsets.reset', group: 'billing-sink', topics: ['orders'], only: [19] });
@@ -228,22 +228,23 @@ test.describe('fermetures sous un topic ouvert', () => {
     await expect(planRows(page).first()).toHaveAttribute('data-partition', '19');
   });
 
-  test('a reader: gestures shut with the padlock, the banner says the right is missing, the bar has none', async ({ page }) => {
+  test('a reader: the gestures of a partition are shut and say the role that is missing, the bar has none', async ({ page }) => {
     await page.context().clearCookies();
     await login(page, 'lecteur');
-    await page.goto(crossingUrl('gestes', 'billing-sink', 'orders', 'tiles'));
-    await expect(page.getByTestId('crossing-reader-banner')).toContainText('Droit manquant', { timeout: 90_000 });
+    await page.goto(crossingUrl('gestes', 'billing-sink', 'orders', 'partitions'));
+    await partitionRow(page, 19).click({ timeout: 90_000 });
+    for (const id of ['group-part-sheet-skip', 'group-part-sheet-reset']) {
+      await expect(page.getByTestId(id)).toHaveAttribute('aria-disabled', 'true');
+      await expect(page.getByTestId(id)).toHaveAttribute('aria-description', /rôle d’opérateur/);
+    }
+    await expect(page.getByTestId('group-part-sheet-who')).toBeVisible();
     await expect(barTestids(page, 'crossing-action-')).toHaveCount(0);
     await expect(barTestids(page, 'group-action-')).toHaveCount(0);
-    await crossingTab(page, 'partitions');
-    const first = page.getByTestId('crossing-partition').first();
-    await expect(first.getByTestId(/crossing-skip-/)).toBeDisabled();
-    await expect(first.getByTestId(/crossing-skip-/)).toHaveAttribute('data-locked', '');
   });
 
   test('a cluster whose gestures are shut has an empty bar', async ({ page }) => {
     await page.goto(crossingUrl('banc', 'billing', 'orders'));
-    await expect(page.getByTestId('crossing-verdict')).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId('group-lag-card')).toBeVisible({ timeout: 90_000 });
     await expect(barTestids(page, 'crossing-action-')).toHaveCount(0);
     await expect(barTestids(page, 'group-action-')).toHaveCount(0);
     await expect(page.getByTestId('actions-past')).toHaveCount(0);
@@ -293,18 +294,17 @@ test.describe('barre du croisement et plans fermés', () => {
   test.setTimeout(150_000);
   const pastAt = async (page: Page) => String((await (await page.request.get('/api/v1/clusters/gestes/summary')).json()).at);
 
-  // `view=flow` with a topic is the v33 address of the flow of the crossing (the page rewrites it to Retard, sub=flow): the panes without the block are Settings, Members and Activity.
-  test('the bar of a topic open has no entry of the topic under Settings, whichever way it is reached', async ({ page }) => {
+  test('under Settings with a topic filtered, the bar has no entry of the topic, whichever way it is reached', async ({ page }) => {
     await page.goto('/c/gestes/g/billing-sink/t/orders?view=access');
     await expect(page.getByTestId('group-view-access')).toHaveAttribute('aria-current', 'page', { timeout: 90_000 });
     await expect(page.getByTestId('group-view-topics')).toBeVisible();
     await expect(barTestids(page, 'crossing-action-')).toHaveCount(0);
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders'));
-    await expect(page.getByTestId('crossing-action-reset')).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId('group-action-reset')).toBeVisible({ timeout: 90_000 });
     await page.getByTestId('group-view-access').click();
     await expect(page.getByTestId('group-view-access')).toHaveAttribute('aria-current', 'page', { timeout: 30_000 });
+    await onFiltered(page, 'billing-sink', 'orders');
     await expect(barTestids(page, 'crossing-action-')).toHaveCount(0);
-    await expect(barTestids(page, 'group-action-')).toHaveCount(0);
   });
 
   test('a past date, reached on Settings from Retard: the date is said and no gesture is live', async ({ page }) => {
@@ -318,13 +318,13 @@ test.describe('barre du croisement et plans fermés', () => {
     await expect(barTestids(page, 'group-action-')).toHaveCount(0);
   });
 
-  // The Summary tab of a group with a topic open shows the Summary of the group (it leaves the topic): `view=flow` with a topic would be rewritten to Retard.
-  test('the Summary tab with a topic open shows the Summary of the group, live and at a past date', async ({ page }) => {
+  test('the Activity tab keeps the filter of the topic and the bar of the group, live and at a past date', async ({ page }) => {
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders'));
-    await expect(page.getByTestId('crossing-action-reset')).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId('group-action-reset')).toBeVisible({ timeout: 90_000 });
     await page.getByTestId('group-view-flow').click();
     await expect(page.getByTestId('group-view-flow')).toHaveAttribute('aria-current', 'page', { timeout: 30_000 });
-    await expect(page).toHaveURL((u) => u.pathname === '/c/gestes/g/billing-sink');
+    await onFiltered(page, 'billing-sink', 'orders');
+    await expect(page.getByTestId('group-action-reset')).toBeVisible();
     await expect(barTestids(page, 'crossing-action-')).toHaveCount(0);
     const at = await pastAt(page);
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders', undefined, { at }));
@@ -336,10 +336,13 @@ test.describe('barre du croisement et plans fermés', () => {
     await expect(barTestids(page, 'group-action-')).toHaveCount(0);
   });
 
-  test('a topic that the group does not read: the notice, and no entry of the bar', async ({ page }) => {
+  test('a topic that the group does not read: the notice says so, the filter can be removed, and no entry of the topic', async ({ page }) => {
     await page.goto(crossingUrl('gestes', 'billing-sink', 'zzz-absent'));
-    await expect(page.getByTestId('crossing-unknown')).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId('group-lag-nothing')).toContainText('zzz-absent', { timeout: 90_000 });
     await expect(barTestids(page, 'crossing-action-')).toHaveCount(0);
+    await page.getByTestId('group-filter-topic-clear').click();
+    await expect(page).toHaveURL((u) => !u.searchParams.has('q'));
+    await expect(page.getByTestId('group-lag-nothing')).toHaveCount(0);
   });
 
   test('a past date, on the group: a plan to jump opens no form and gives the address no topic', async ({ page }) => {

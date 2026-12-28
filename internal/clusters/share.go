@@ -161,10 +161,12 @@ func shareNotRead(v *view, lags []diag.GroupLag) map[string]bool {
 
 // addSeries gives a share group in a view with no reading of it (at a date, or live for a group that the
 // last sample does not hold) the lag that the series keep: the lag of each topic, which a date keeps, and
-// their sum. Neither the lag by partition nor the start offset are kept. A lag that no row holds stays
-// unknown, not 0. It returns the lag of each topic, one line per topic.
+// their sum, with the age of the oldest message of each and of the group. Neither the lag by partition nor
+// the start offset are kept. A lag that no row holds stays unknown, not 0. It returns the lag of each
+// topic, one line per topic.
 func (o *groupOut) addSeries(group string, lags []diag.GroupLag) []topicPositions {
 	var by []topicPositions
+	var rows []diag.GroupLag
 	var total int64
 	cause := ""
 	for _, l := range lags {
@@ -172,6 +174,7 @@ func (o *groupOut) addSeries(group string, lags []diag.GroupLag) []topicPosition
 			continue
 		}
 		o.Topics = uniq(append(o.Topics, l.Topic))
+		rows = append(rows, l)
 		if l.Unreadable != "" {
 			if cause == "" || l.Unreadable < cause {
 				cause = l.Unreadable
@@ -180,8 +183,14 @@ func (o *groupOut) addSeries(group string, lags []diag.GroupLag) []topicPosition
 			continue
 		}
 		total += l.Lag
-		by = append(by, topicPositions{Topic: l.Topic, Lag: l.Lag})
+		tp := topicPositions{Topic: l.Topic, Lag: l.Lag}
+		if l.Behind != nil {
+			age := l.Behind.Age()
+			tp.Behind = &age
+		}
+		by = append(by, tp)
 	}
+	o.Behind = worstBehindOf(rows)
 	switch {
 	case cause != "":
 		o.LagUnreadable = cause

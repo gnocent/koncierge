@@ -3,6 +3,7 @@ package web
 import (
 	"compress/gzip"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,8 +24,13 @@ func TestHandler(t *testing.T) {
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `<div id="app">`) || rec.Header().Get("Cache-Control") != "no-cache" {
 			t.Errorf("%s: %d %q", p, rec.Code, rec.Header().Get("Cache-Control"))
 		}
-		if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "default-src 'self'") {
+		csp := rec.Header().Get("Content-Security-Policy")
+		if !strings.Contains(csp, "default-src 'self'") {
 			t.Errorf("%s: no CSP", p)
+		}
+		// The voice of the server plays a blob: of the page, from this origin only.
+		if !strings.Contains(csp, "media-src 'self' blob:") {
+			t.Errorf("%s: the CSP does not allow the sound of the voice: %q", p, csp)
 		}
 	}
 	// A hashed asset referenced by index.html is served with a long cache.
@@ -116,4 +122,16 @@ func TestHandlerGzip(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestSourcesEmbedded(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		fsys fs.FS
+		file string
+	}{{"Aide", Aide(), "flux.json"}, {"Tree", Tree(), "consommation.json"}} {
+		if _, err := fs.Stat(c.fsys, c.file); err != nil {
+			t.Errorf("%s(): %v", c.name, err)
+		}
+	}
 }

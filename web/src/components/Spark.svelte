@@ -3,9 +3,11 @@
   // (seconds), null where nothing was measured. A dotted line stands for the time before the first measure, a gap for a null in
   // the middle; the tooltip says the range and the maximum. `max` is a scale shared by the rows of a list, the series' own when
   // it is absent. `na` hatches the box and gives the reason in the tooltip. The current figure stays outside the component.
+  import { inBytes } from '../lib/volume';
   import { num, timeOfDay } from '../lib/format';
   import { t } from '../lib/i18n';
-  import { showTip, tip } from '../lib/tip';
+  import { reading, span, type Reading } from '../lib/readout';
+  import { tip } from '../lib/tip';
 
   let {
     cells,
@@ -20,7 +22,10 @@
     fmt = num,
     testid = 'spark',
     read,
-  }: { cells: (number | null)[]; from: number; step: number; max?: number; w?: number; h?: number; na?: string; fade?: boolean; rich?: boolean; fmt?: (n: number) => string; testid?: string; read?: (v: number) => string } = $props();
+    name,
+    msgBytes,
+    bytesFloor = false,
+  }: { cells: (number | null)[]; from: number; step: number; max?: number; w?: number; h?: number; na?: string; fade?: boolean; rich?: boolean; fmt?: (n: number) => string; testid?: string; read?: (v: number) => string; /** The name of the curve in the bubble. */ name?: string; /** The mean size of the messages of a rate: its bytes are said beside it, a floor with `bytesFloor`. */ msgBytes?: number; bytesFloor?: boolean } = $props();
 
   // `rich` (an indicator of the board): the area fades, the crest is underlined by a thicker line, the last point is marked and a dashed
   // reference stands at the height of the first one; room is kept at the edges so the mark stays inside the box.
@@ -61,31 +66,16 @@
     na ?? (points === 0 ? t('spark.none', { from: timeOfDay(from * 1000), to: timeOfDay((from + n * step) * 1000) }) : t('spark.tip', { from: timeOfDay(from * 1000), to: timeOfDay((from + n * step) * 1000), max: fmt(Math.max(...cells.filter((v) => v !== null))) })),
   );
 
-  // With `read`, the pointer reads the cell under it: the bubble says its time and its value, and a mark sits on the curve.
-  let root = $state<HTMLElement>();
-  let at = $state<number | null>(null);
-  const cellAt = (e: PointerEvent): number | null => {
-    if (!root || n === 0) return null;
-    const r = root.getBoundingClientRect();
-    const i = Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / (r.width || 1)) * n)));
-    if (cells[i] !== null) return i;
-    let best: number | null = null;
-    cells.forEach((v, k) => {
-      if (v !== null && (best === null || Math.abs(k - i) < Math.abs(best - i))) best = k;
-    });
-    return best;
+  // Under the pointer, the white bubble says the date and the value of the column (`lib/readout`); the range and the maximum stay for a screen
+  // reader, and in the black bubble where nothing was measured.
+  const say = (col: number): Reading => {
+    const v = cells[col] ?? null;
+    return { when: span((from + col * step) * 1000, step * 1000), lines: [{ key: 'v', colour: 'var(--series-1)', name: name ?? '', value: v === null ? null : (read ?? fmt)(v), also: inBytes(v, msgBytes, bytesFloor) }] };
   };
-  const onmove = (e: PointerEvent) => {
-    if (!read || !root || na !== undefined) return;
-    at = cellAt(e);
-    if (at === null) return;
-    showTip(root, `${timeOfDay((from + (at + 0.5) * step) * 1000)} · ${read(cells[at]!)}`);
-  };
-  // The bubble closes by itself on leaving (the `tip` action); only the mark is taken off.
-  const onleave = () => (at = null);
+  const quiet = $derived(na !== undefined || points === 0);
 </script>
 
-<span class="spark" class:na={na !== undefined} role="img" aria-label={said} data-testid={testid} data-points={points} data-na={na !== undefined ? '' : undefined} style:width={`${w}px`} style:height={`${h}px`} use:tip={said} bind:this={root} onpointermove={read ? onmove : undefined} onpointerleave={read ? onleave : undefined}>
+<span class="spark" class:na={na !== undefined} role="img" aria-label={said} data-testid={testid} data-points={points} data-na={na !== undefined ? '' : undefined} style:width={`${w}px`} style:height={`${h}px`} use:tip={quiet ? said : ''} use:reading={{ n: quiet ? 0 : n, x1: w - RX, top: -2, bottom: h + 2, read: say }}>
   <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
     {#if na === undefined}
       {#if fade || rich}<defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g0" /><stop offset="1" class="g1" /></linearGradient></defs>{/if}
@@ -101,12 +91,9 @@
           <circle class="dot" cx={r.dot[0]} cy={r.dot[1]} r="1.3" />
         {:else}
           <path class="ar" d={r.area} style:fill={fade || rich ? `url(#${gid})` : undefined} />
-          <path class="ln" class:rich d={r.line} />
+          <path class="ln" class:rich data-curve="v" d={r.line} />
         {/if}
       {/each}
-      {#if read && at !== null && cells[at] !== null}
-        <circle class="mark" cx={f(x(at))} cy={f(y(cells[at]!))} r="2.2" />
-      {/if}
       {#if rich && lastI >= 0}
         <circle class="last" cx={f(x(lastI))} cy={f(y(cells[lastI]!))} r="2.2" />
       {/if}
@@ -154,10 +141,6 @@
     fill: var(--surface);
     stroke: var(--series-1);
     stroke-width: 1.5;
-  }
-  .mark {
-    fill: var(--series-1);
-    pointer-events: none;
   }
   .ref {
     stroke: var(--muted);

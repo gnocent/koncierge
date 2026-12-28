@@ -305,7 +305,15 @@ func cidShot(t *testing.T, container string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(&b, "group (kafka-consumer-groups.sh --describe):\n%s\n", strings.TrimSpace(group))
+	// The tool says that the group has no member on its error output, which may fall in the middle of the header line.
+	var rows []string
+	for _, l := range strings.Split(group, "\n") {
+		if strings.HasPrefix(l, cidGroup+" ") {
+			rows = append(rows, strings.Join(strings.Fields(l), " "))
+		}
+	}
+	sort.Strings(rows)
+	fmt.Fprintf(&b, "group (kafka-consumer-groups.sh --describe), no active member %v:\n%s\n", strings.Contains(group, "has no active members"), strings.Join(rows, "\n"))
 	_, adm := cidAdmin(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -637,7 +645,6 @@ func TestClusterIDChangeOnARealKafka(t *testing.T) {
 	}
 	offsCaptures(t, auteur, cidCluster, 5, time.Minute)
 	at := captureAt(auteur, cidCluster) - 5000
-	before := cidReadPast(t, auteur, at)
 	if kinds := cidKinds(cidIssues(auteur)); strings.Contains(kinds, "cluster_changed") {
 		t.Fatalf("cluster_changed before anything: %s", kinds)
 	}
@@ -654,6 +661,11 @@ func TestClusterIDChangeOnARealKafka(t *testing.T) {
 		}
 		return true
 	})
+	// What a date says is settled once its slice of five minutes is over: the age of a message older than the first reading is the one
+	// kept for that slice, and until then the one of the slice before. The past is read from there on, and has to stay the same.
+	over := time.UnixMilli(at - at%300_000 + 300_000)
+	time.Sleep(time.Until(over.Add(3 * time.Second)))
+	before := cidReadPast(t, auteur, at)
 
 	// --- step 2: the plan and the request ---
 	create := action{"kind": "topic.create", "topic": cidNew, "partitions": 1, "replication": 1}

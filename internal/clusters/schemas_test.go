@@ -87,10 +87,10 @@ func TestTheSubjectsAreFilteredAndPaged(t *testing.T) {
 		t.Errorf("nothing: %d %+v", status, none)
 	}
 	// A page is bounded: each subject costs the registry calls.
-	if status := r.get("/api/v1/clusters/demo/schemas?limit=501", nil); status != 400 {
+	if status := r.get("/api/v1/clusters/demo/schemas?limit=1001", nil); status != 400 {
 		t.Errorf("a page of 501: %d", status)
 	}
-	if status := r.get("/api/v1/clusters/demo/schemas?limit=500", nil); status != 200 {
+	if status := r.get("/api/v1/clusters/demo/schemas?limit=1000", nil); status != 200 {
 		t.Errorf("a page of 500: %d", status)
 	}
 }
@@ -213,7 +213,7 @@ func TestWithoutARegistryTheRoutesSayNoSchemaRegistry(t *testing.T) {
 
 // The answers of a cluster are the same with and without a registry, or without
 // and with Kafka Connect whose connectors all run, but for the flag that tells
-// the interface to show the schemas or the connectors.
+// the interface to show the schemas or the connectors, and the connectors that write into the topics of the flow.
 func TestAClusterAnswersTheSameWithAndWithoutARegistry(t *testing.T) {
 	plain := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
 	with := rigWith(t, schemasSim)
@@ -245,13 +245,30 @@ func TestAClusterAnswersTheSameWithAndWithoutARegistry(t *testing.T) {
 			b = strings.Replace(b, `,"schema_registry":true`, "", 1)
 			c = strings.Replace(c, `,"connect":true`, "", 1)
 		}
+		if path == "/api/v1/clusters/demo/flow" {
+			// The producers of a topic name the source connectors that write into it.
+			writers := `,"writers":{"count":1,"items":[{"connect":"main","name":"orders-source"}]}`
+			if !strings.Contains(c, writers) {
+				t.Errorf("the flow does not name the source connector: %.300s", c)
+			}
+			c = strings.Replace(c, writers, "", 1)
+		}
 		if a != b {
-			t.Errorf("GET %s differs:\n without %.300s\n with a registry %.300s", path, a, b)
+			t.Errorf("GET %s differs:\n without %s\n with a registry %s", path, apart(a, b), apart(b, a))
 		}
 		if a != c {
-			t.Errorf("GET %s differs:\n without %.300s\n with Connect %.300s", path, a, c)
+			t.Errorf("GET %s differs:\n without %s\n with Connect %s", path, apart(a, c), apart(c, a))
 		}
 	}
+}
+
+// apart is what a says around the first place where it differs from b.
+func apart(a, b string) string {
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	return a[max(0, i-200):min(len(a), i+200)]
 }
 
 func (r *rig) rawGetOK(path string) string {

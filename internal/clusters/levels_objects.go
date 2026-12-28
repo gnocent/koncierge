@@ -1,6 +1,10 @@
 package clusters
 
-import "koncierge/internal/diag"
+import (
+	"maps"
+
+	"koncierge/internal/diag"
+)
 
 // unmeasuredLevels are the levels of a live view whose cycle has given none: no object is named (nil maps), the cluster
 // level carries the cause. Its objects are mute, not ok: nothing was measured.
@@ -78,4 +82,67 @@ func applyLevels(m *diag.Map, lv diag.Levels, live bool) {
 			}
 		}
 	}
+}
+
+// causeUneven is the cause of the level of an object that stands out over its peers: no problem and no alert say it.
+const causeUneven = "uneven"
+
+// unevenObjects are those that stand out over their peers, each judged among its own kind.
+type unevenObjects struct {
+	brokers         map[int32]bool
+	machines, racks map[string]bool
+	// The comparisons behind them, which the lot takes up so that it says the same as the level.
+	brokerCells, machineCells, rackCells diag.LotKept
+}
+
+// unevenLevel makes an ok object that stands out one to watch; any other level says more and stays.
+func unevenLevel(l diag.Level, uneven bool) diag.Level {
+	if uneven && l.State == diag.LevelOK {
+		return diag.Level{State: diag.LevelWarn, Cause: causeUneven}
+	}
+	return l
+}
+
+// withUneven sets it on the levels of the map, after applyLevels. It gives new levels: those of the map may be the
+// ones of the shared memo.
+func withUneven(m *diag.Map, u unevenObjects) {
+	set := func(p **diag.Level, uneven bool) {
+		if *p != nil {
+			l := unevenLevel(**p, uneven)
+			*p = &l
+		}
+	}
+	for i := range m.Racks {
+		r := &m.Racks[i]
+		set(&r.Level, u.racks[r.Name])
+		for j := range r.Machines {
+			mc := &r.Machines[j]
+			set(&mc.Level, u.machines[mc.Name])
+			for k := range mc.Brokers {
+				set(&mc.Brokers[k].Level, u.brokers[mc.Brokers[k].ID])
+			}
+		}
+	}
+}
+
+// unevenLevels are lv with those of the brokers that stand out, on a copy: lv is shared.
+func unevenLevels(lv diag.Levels, u unevenObjects) diag.Levels {
+	if unmeasured(lv) {
+		return lv
+	}
+	brokers := maps.Clone(lv.Brokers)
+	if brokers == nil {
+		brokers = map[int32]diag.Level{}
+	}
+	for id, uneven := range u.brokers {
+		l, ok := brokers[id]
+		if !ok {
+			l = diag.Level{State: diag.LevelOK}
+		}
+		if uneven {
+			brokers[id] = unevenLevel(l, true)
+		}
+	}
+	lv.Brokers = brokers
+	return lv
 }

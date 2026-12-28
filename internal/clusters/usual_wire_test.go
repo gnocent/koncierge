@@ -89,11 +89,11 @@ func TestUsualIsServedByTheListsTheHeadersAndTheFlow(t *testing.T) {
 
 	// The exact shape.
 	code, body := r.rawGet("/api/v1/clusters/demo/topics?q=orders")
-	if code != 200 || !strings.Contains(string(body), `"usual":{"rate":{"value":23,"now":500,"days":7}}`) {
+	if code != 200 || !strings.Contains(string(body), `"usual":{"rate":{"value":23,"now":500,"days":7,"weekly":true}}`) {
 		t.Errorf("topics JSON: %s", body)
 	}
 	code, body = r.rawGet("/api/v1/clusters/demo/groups?q=billing")
-	if code != 200 || !strings.Contains(string(body), `"usual":{"read":{"value":25,"now":25,"days":7},"lag":{"value":1130,"now":5000,"days":7},"read_p95":{"value":25,"days":7}}`) {
+	if code != 200 || !strings.Contains(string(body), `"usual":{"read":{"value":25,"now":25,"days":7,"weekly":true},"lag":{"value":1130,"now":5000,"days":7,"weekly":true},"read_p95":{"value":25,"days":7}}`) {
 		t.Errorf("groups JSON: %s", body)
 	}
 

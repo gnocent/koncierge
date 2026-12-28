@@ -3,6 +3,7 @@ package clusters
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"koncierge/internal/collector"
 	"koncierge/internal/sim"
@@ -128,5 +129,30 @@ func TestBlockSeriesScaled(t *testing.T) {
 		if n == 0 {
 			t.Errorf("%s: no point", reduce)
 		}
+	}
+}
+
+// A topic deleted yesterday does not empty the sum of the sizes of the topics: after its last point it is gone, not missing.
+func TestBlockSeriesSumOfSizesKeepsGoingAfterATopicIsDeleted(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	r.clk.Advance(30 * time.Hour)
+	now := r.clk.Now()
+	from := now.Add(-26 * time.Hour)
+	r.seedSeries(collector.KindTopicBytes, "gone", from, now.Add(-12*time.Hour), func(time.Time) float64 { return 10 })
+	r.seedSeries(collector.KindTopicBytes, "clickstream", from, now.Add(-3*time.Hour), func(time.Time) float64 { return 5 })
+	h := &handlers{s: r.server, reg: r.reg}
+	got, err := h.blockSeriesFine(r.ctx, r.c, collector.KindTopicBytes, []string{"gone", "clickstream"}, "sum", now.Add(-24*time.Hour).Unix(), now.Add(-2*time.Hour).Unix(), 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var late int
+	for _, p := range got["sum"] {
+		if p.T > now.Add(-10*time.Hour).Unix() && p.V > 0 {
+			late++
+		}
+	}
+	if late < 50 {
+		t.Errorf("%d points of the last 10 hours hold a value, want the series to go on", late)
 	}
 }

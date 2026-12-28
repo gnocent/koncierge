@@ -133,6 +133,16 @@ func brokerMetrics(x *exec, a args) (any, error) {
 	if len(shown) == 0 && len(without) == 0 {
 		ans["note"] = "No value yet: the agent has not been read, or not for that date."
 	}
+	if !isBroker && a.str("at") == "" {
+		if paces, err := x.diskPace(id, "host", host); err != nil {
+			ans["disk_pace_unavailable"] = err.Error()
+		} else if len(paces) > 0 {
+			ans["disk_pace"] = top(paces, pacedMounts)
+			if len(paces) > pacedMounts {
+				ans["disk_pace_left_out"] = len(paces) - pacedMounts
+			}
+		}
+	}
 	return opening(a, fit(ans, "metrics", top(shown, metricsListed)), link), nil
 }
 

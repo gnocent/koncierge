@@ -46,6 +46,8 @@ type streamsAppReport struct {
 	// StateWhy says why a size of the state is unknown (a Why code, empty when none is), StoreWhy the same by changelog.
 	StateWhy string
 	StoreWhy map[string]string
+	// StoreCopies is the number of copies of each changelog that the topology knows, by changelog.
+	StoreCopies map[string]int
 	// State is the state the application keeps (sizes of the leaders of its changelogs, abandoned ones out).
 	State *streams.State
 	// Restores are the restorations kept for the application, newest first; nil: the store could not be read (unknown,
@@ -58,8 +60,8 @@ type streamsAppReport struct {
 	ChangesRead bool
 	// Lags is the lag of each sub-topology over the 15 days.
 	Lags []streamsSubLag
-	// LagHour is the lag of the application over the last hour at the grain collected (nil under two points).
-	LagHour []int64
+	// Grids are the curves of the application (day and hours), as the sheet and the list draw them.
+	Grids streamsGrids
 }
 
 // streamsMemo keeps the last report; nil until the first pass is over.
@@ -167,13 +169,13 @@ func (c *Cluster) streamsCompute(ctx context.Context, now time.Time) *streamsRep
 	lagsAll := c.streamsLagsAll(ctx, apps, at)
 	gapsOf := streamsGapsOnce(func() ([][2]int64, bool) { return c.streamsCollectionGaps(ctx, at-streamsHistoryMs, at) })
 	for i := range apps {
-		lagCurves, lagHour := c.streamsLagsOf(&apps[i], lagsAll, at)
+		lagCurves, grids := c.streamsLagsOf(&apps[i], lagsAll, at)
 		m := c.streamsMembersWith(ctx, apps[i].Name, at, okAt, facts, gapsOf)
 		st := streams.StateOf(apps[i], facts.Sizes, m.Instances)
 		st.CopiesMin, st.CopiesMax = streamsCopiesOf(&apps[i], facts)
 		restores, estimates := c.streamsRestoreViewsOf(ctx, apps[i].Name, st)
 		storeWhy, stateWhy := streamsSizeWhy(&apps[i], facts)
-		rep.Apps[apps[i].Name] = &streamsAppReport{Members: m, StateWhy: stateWhy, StoreWhy: storeWhy, State: &st, Restores: restores, Estimates: estimates, Changes: streamsChangesSince(c.streamsChanges(hist, apps[i].Name), at), ChangesRead: hist.Read, Lags: lagCurves, LagHour: lagHour}
+		rep.Apps[apps[i].Name] = &streamsAppReport{Members: m, StateWhy: stateWhy, StoreWhy: storeWhy, StoreCopies: streamsStoreCopiesOf(&apps[i], facts), State: &st, Restores: restores, Estimates: estimates, Changes: streamsChangesSince(c.streamsChanges(hist, apps[i].Name), at), ChangesRead: hist.Read, Lags: lagCurves, Grids: grids}
 	}
 	return rep
 }

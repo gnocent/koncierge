@@ -15,12 +15,16 @@ import (
 // unusual for it. The two are kept by the pass: they do not depend on the hour of the request.
 type usualWindows struct {
 	// w is in time order: the hour 7 days before first, the last hour last.
-	w [usualDays + 1]struct{ from, to int64 }
+	w [usualBack + 1]struct{ from, to int64 }
 	// at is the instant of the pass.
 	at int64
 	// ref is the start of the local day 7 days before the one that the last hour starts in: a series that has
 	// a point by then holds the whole of the 7 days (usualOldEnough).
 	ref int64
+	// ref8 is the same for 8 days: a series that has a point by then may take the usual on the days of the same kind.
+	ref8 int64
+	// kinds says which of the 14 days before the last hour are of its kind (usualKinds).
+	kinds [usualBack]bool
 	// readFrom is the first slot the pass must read: one slot before ref (the first rate of a counter), and
 	// before the oldest window if a zone shifted it. The last hour of a pass just after midnight starts the
 	// day before: that day is the one the 7 days are counted from.
@@ -31,13 +35,16 @@ type usualWindows struct {
 func newUsualWindows(at, to int64, loc *time.Location) *usualWindows {
 	u := &usualWindows{at: at}
 	end := time.Unix(to, 0).In(loc)
-	for k := 1; k <= usualDays; k++ {
+	for k := 1; k <= usualBack; k++ {
 		e := end.AddDate(0, 0, -k).Unix()
-		u.w[usualDays-k] = struct{ from, to int64 }{e - 3599, e}
+		u.w[usualBack-k] = struct{ from, to int64 }{e - 3599, e}
 	}
-	u.w[usualDays] = struct{ from, to int64 }{to - 3599, to}
+	u.w[usualBack] = struct{ from, to int64 }{to - 3599, to}
 	y, m, d := time.Unix(to-3599, 0).In(loc).Date()
 	u.ref = time.Date(y, m, d-usualDays, 0, 0, 0, 0, loc).Unix()
+	u.ref8 = time.Date(y, m, d-usualMinHistory, 0, 0, 0, 0, loc).Unix()
+	day, _ := localDay(to-3599, loc)
+	u.kinds = usualKinds(day)
 	u.readFrom = min(u.ref, u.w[0].from) - usualSlot
 	return u
 }
@@ -57,19 +64,22 @@ type usualRef struct {
 	age      uint16 // the age of the series, in days, when it is the reason
 	why      uint8
 	hasNow   bool
+	// weekly: the usual is taken on the days of the same kind (usualPick).
+	weekly bool
 }
 
 // usualWin takes the points of one series, in time order, and keeps the sum of the measures of each window.
 type usualWin struct {
 	w    *usualWindows
 	rate bool
+	low  bool // the series is a delay (usualIsDelay)
 	// stream gives the rates of a counter.
 	stream      rateStream
 	first, last int64
 	any         bool
 	i           int // the window that the next point may fall in
-	sum         [usualDays + 1]float32
-	cnt         [usualDays + 1]uint8
+	sum         [usualBack + 1]float32
+	cnt         [usualBack + 1]uint8
 }
 
 func newUsualWin(w *usualWindows, rate bool) *usualWin { return &usualWin{w: w, rate: rate} }
@@ -124,11 +134,11 @@ func usualOldEnough(first, dayStart int64) bool { return first <= dayStart+usual
 
 // Now gives the mean of the measures of the last hour, when half of its slots have one.
 func (a *usualWin) Now() (float64, bool) {
-	n := a.cnt[usualDays]
+	n := a.cnt[usualBack]
 	if n < usualMinSlots {
 		return 0, false
 	}
-	return float64(a.sum[usualDays]) / float64(n), true
+	return float64(a.sum[usualBack]) / float64(n), true
 }
 
 // Ref gives what the pass keeps: the usual of the last hour, the mean of the last hour; nil for a series that
@@ -137,12 +147,15 @@ func (a *usualWin) Ref() *usualRef {
 	if !a.any {
 		return nil
 	}
-	var means [usualDays]float64
+	var means [usualBack]float64
+	var has [usualBack]bool
 	n := 0
-	for i := 0; i < usualDays; i++ {
-		if a.cnt[i] >= usualMinSlots {
-			means[n] = float64(a.sum[i]) / float64(a.cnt[i])
-			n++
+	for k := 1; k <= usualBack; k++ {
+		if i := usualBack - k; a.cnt[i] >= usualMinSlots {
+			means[k-1], has[k-1] = float64(a.sum[i])/float64(a.cnt[i]), true
+			if k <= usualDays {
+				n++
+			}
 		}
 	}
 	r := &usualRef{days: uint8(n)}
@@ -156,13 +169,17 @@ func (a *usualWin) Ref() *usualRef {
 	case n < usualMinDays:
 		r.why = usualWhyDays
 	default:
-		m := means[:n]
+		m, weekly := usualPick(a.w.kinds, means, has, usualOldEnough(a.first, a.w.ref8))
+		n = len(m)
 		slices.Sort(m)
 		v := m[n/2]
 		if n%2 == 0 {
 			v = (m[n/2-1] + m[n/2]) / 2
 		}
-		r.val = float32(v)
+		if a.low {
+			v = m[min(1, n-1)]
+		}
+		r.val, r.weekly = float32(v), weekly
 	}
 	return r
 }

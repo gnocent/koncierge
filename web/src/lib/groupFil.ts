@@ -3,7 +3,6 @@
 import type { Flow, FlowCurve } from './api/flow';
 import type { GroupDetail, GroupMember, LagGrid } from './api/groups';
 import { resample, type Cells, type Win } from './fil.ts';
-import { lagSeconds } from './lagtime.ts';
 
 /** One layer of the produced stack: a topic (`id` = its name) or `'__rest'` (the others, label left empty for the caller to translate). */
 export interface GroupFilLayer { id: string; label: string; values: Cells }
@@ -66,14 +65,6 @@ export function groupFil(flow: Flow, group: GroupDetail, name: string, opts: { s
   }
   const cols = Math.max(produced.length, read.length, lag.length, ...layers.map((l) => l.values.length));
   return { from: flow.series_from as number, step: flow.series_step as number, cols, produced, layers, read, lag, ...base };
-}
-
-/** The lag of a pair in seconds, column by column: the lag over the rate it is read at (null where either is missing or the rate is not above 0). */
-export function lagDurations(lag: Cells, commit: Cells): Cells {
-  return lag.map((l, i) => {
-    const r = commit[i];
-    return l === null || l === undefined || r === null || r === undefined ? null : lagSeconds(l, r);
-  });
 }
 
 /** The topic of the lanes below the thread: the one selected, else the furthest behind, null without a topic. */
@@ -154,6 +145,9 @@ export function memberRows(grid: LagGrid, members: GroupMember[] | null, topic: 
   return { rows, kind: 'members', unassigned, foldedMachines: 0 };
 }
 
+/** Beyond this many letters a name does not fit its column: the part all share goes, however short. */
+const LONG = 16;
+
 /** The names of the members, cut to what tells them apart: the part they all share goes (« …consumer-1 »), a name several members
  *  bear takes the end of the member's identifier. Names short or already distinct at their start are left as they are. */
 export function memberLabels(rows: { id: string; label: string }[]): string[] {
@@ -166,7 +160,7 @@ export function memberLabels(rows: { id: string; label: string }[]): string[] {
   while (p > 0 && !'-._'.includes(labels[0][p - 1])) p--;
   // Back to the start of the word the names part in: « enricher-consumer-1 » and « -12 » keep « consumer-… ».
   const cut = Math.max(labels[0].lastIndexOf('-', p - 2), labels[0].lastIndexOf('.', p - 2), labels[0].lastIndexOf('_', p - 2)) + 1;
-  return cut >= 8 ? labels.map((l) => `…${l.slice(cut)}`) : labels;
+  return cut >= 8 || (cut > 0 && labels.some((l) => l.length > LONG)) ? labels.map((l) => `…${l.slice(cut)}`) : labels;
 }
 
 /** The gap of the moment between members: the lowest and the highest rate, and their ratio (null when the lowest is 0); null under two known values. */

@@ -1,7 +1,8 @@
 <script lang="ts">
   // The frame of a field of a form: its label, its key in the YAML file (small, grey: the people who know the file find it), the help
   // under it and, in line, what is wrong with it. The bricks of the forms (FormField, FormToggle, FormList, FormSecret) all stand in it.
-  import type { Snippet } from 'svelte';
+  import { getContext, type Snippet } from 'svelte';
+  import { t } from '../../lib/i18n';
 
   let {
     label,
@@ -29,15 +30,20 @@
     children: Snippet;
   } = $props();
 
+  // A changed field stands on pale blue, its saved value struck out.
+  const saved = getContext<((path: string) => { was: string } | null) | undefined>('settings-saved');
+  const old = $derived(path === undefined ? null : (saved?.(path) ?? null));
+
   const uid = $props.id();
   const lid = $derived(id ?? `${uid}-l`);
   const hid = $derived(`${uid}-h`);
 </script>
 
-<div class="fld" class:bad={!!error} data-path={path} role={labelFor ? undefined : 'group'} aria-labelledby={labelFor ? undefined : lid}>
+<div class="fld" class:bad={!!error} class:changed={!!old} data-path={path} role={labelFor ? undefined : 'group'} aria-labelledby={labelFor ? undefined : lid}>
   <span class="head">
     {#if labelFor}<label class="l" for={labelFor}>{label}</label>{:else}<span class="l" id={lid}>{label}</span>{/if}
     {#if yamlKey}<span class="key mono">{yamlKey}</span>{/if}
+    {#if old?.was}<s class="was" title={t('settingsFrame.values.was')}>{old.was === 'true' || old.was === 'false' ? t(`settingsFrame.values.${old.was}`) : old.was}</s>{/if}
   </span>
   {@render children()}
   {#if error}<span class="ferr" role="alert" id={hid} data-testid="settings-field-error">{error}</span>{/if}
@@ -45,6 +51,17 @@
 </div>
 
 <style>
+  .changed {
+    padding: var(--s2);
+    border: 1px solid var(--accent);
+    border-radius: var(--r1);
+    background: var(--accent-soft);
+  }
+  .was {
+    font-size: var(--t1);
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
   .fld {
     display: grid;
     gap: var(--s1);

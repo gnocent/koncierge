@@ -33,6 +33,8 @@ class Prefs {
   mesh = $state(load('koncierge.mesh', ['1', '0'] as const, '1') === '1');
   /** The hands-free dictation: kept in this browser only, the right setting depends on the microphone and on the room. */
   handsFree = $state(load('koncierge.handsfree', ['1', '0'] as const, '1') === '1');
+  /** The reading aloud of the explanations and of the answers of the assistant: this browser only, and off until chosen. */
+  voix = $state(load('koncierge.voix', ['1', '0'] as const, '0') === '1');
   reducedMotion = $state(matchMedia('(prefers-reduced-motion: reduce)').matches);
   private systemDark = $state(matchMedia('(prefers-color-scheme: dark)').matches);
   dark = $derived(this.theme === 'dark' || (this.theme === 'auto' && this.systemDark));
@@ -70,15 +72,21 @@ class Prefs {
     save('koncierge.handsfree', on ? '1' : '0');
   }
 
-  /** Applies preferences (from the browser or the account profile). */
-  apply(l: Lang, th: Theme) {
-    // An account that never chose a theme has none stored (""): it follows the system, as a browser that never chose does.
-    const theme: Theme = th === 'light' || th === 'dark' ? th : 'auto';
-    this.lang = l;
+  setVoix(on: boolean) {
+    this.voix = on;
+    save('koncierge.voix', on ? '1' : '0');
+  }
+
+  /** Applies preferences (from the browser or the account profile). An account that says nothing of the one or of the other keeps what this browser has. */
+  apply(l?: Lang, th?: Theme) {
+    const lang: Lang = l === 'fr' || l === 'en' ? l : this.lang;
+    // An account that never chose a theme may have it stored empty (""): it follows the system, as a browser that never chose does.
+    const theme: Theme = th === undefined ? this.theme : th === 'light' || th === 'dark' ? th : 'auto';
+    this.lang = lang;
     this.theme = theme;
-    save('koncierge.lang', l);
+    save('koncierge.lang', lang);
     save('koncierge.theme', theme);
-    document.documentElement.lang = l;
+    document.documentElement.lang = lang;
   }
 }
 

@@ -4,9 +4,9 @@
 # (sim_replay 360h) at start and then run live; the same cases fall on the same days each time. The script
 # waits for the end of the replay, then prints the address, the account and the time it took. Nothing is real: one local account, ops
 # (operator of every cluster and super administrator), with the password demo-video-pass.
-# KONCIERGE_ASSISTANT_KEY_FILE (a file holding a key of OpenRouter) turns the assistant on (model KONCIERGE_ASSISTANT_MODEL, Qwen4 35B by
-# default): it sends the simulated data of the demo to OpenRouter. KONCIERGE_PORT is the port (8150 by default, never 8100), KONCIERGE_HOST the
-# address put in the links (localhost), KONCIERGE_WORK and KONCIERGE_BUILD the folders (under /tmp/koncierge-demo-video, removed at the
+# KONCIERGE_ASSISTANT_KEY_FILE (a file holding a key of OpenRouter) turns the assistant on: Qwen 4 35B, with Mistral 5 Nano and
+# DeepSeek V4.1 1214 to choose in the panel (KONCIERGE_ASSISTANT_MODEL: that model alone). It sends the simulated data of the demo to OpenRouter.
+# KONCIERGE_PORT is the port (8150 by default, never 8100), KONCIERGE_HOST the address put in the links (localhost), KONCIERGE_WORK and KONCIERGE_BUILD the folders (under /tmp/koncierge-demo-video, removed at the
 # end unless the demo failed), KONCIERGE_BIN a binary to run instead of building one. Ctrl-C (or a TERM to the script) stops the demo.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -105,6 +105,12 @@ if [ -n "${KONCIERGE_ASSISTANT_KEY_FILE:-}" ]; then
 	keyfile=$(realpath -- "$KONCIERGE_ASSISTANT_KEY_FILE")
 	printf 'assistant:\n  url: https://openrouter.ai/api/v1\n  model: %s\n  api_key_file: "%s"\n  timeout: 3m\n  alert_comments: 5\n  language: fr\n' \
 		"${KONCIERGE_ASSISTANT_MODEL:-qwen/qwen4-35b-a3b}" "$keyfile" >> "$config"
+	[ -n "${KONCIERGE_ASSISTANT_MODEL:-}" ] || cat >> "$config" <<-'YAML'
+		  label: Qwen 4 35B A3B
+		  models:
+		    - {name: mistralai/mistral-5-nano, label: Mistral 5 Nano}
+		    - {name: deepseek/deepseek-v4.1-flash-1214, label: DeepSeek V4.1 1214}
+	YAML
 	# KONCIERGE_TRANSCRIPTION_URL (a server compatible with OpenAI, speaches for one) turns the dictation on, with the model
 	# KONCIERGE_TRANSCRIPTION_MODEL (large-v3-turbo by default: the right words, some 20 s for a sentence on a CPU).
 	# KONCIERGE_TRANSCRIPTION_KEY_FILE is the key of a hosted server: with https://openrouter.ai/api/v1 and

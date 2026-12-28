@@ -104,7 +104,7 @@ export function auditFrieze(rows: Row[], p: FriezeParams): Frieze {
       outside++;
       continue;
     }
-    for (const x of [e, r.seen, ...(r.series?.changes ?? [])]) if (x && x.ts >= p.from && x.ts <= p.to && x.ts < oldest) oldest = x.ts;
+    for (const x of [e, ...(r.seen ?? []), ...(r.series?.changes ?? [])]) if (x && x.ts >= p.from && x.ts <= p.to && x.ts < oldest) oldest = x.ts;
     const target = p.split(e.target);
     // Rule: the line of a row is its author, its target or the cluster of its target; a series of one topic sits on the line of that topic.
     let key: string;

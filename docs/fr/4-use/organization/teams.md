@@ -1,29 +1,28 @@
 # Équipes
 
-Cette page répond à : que possède chaque équipe sur ce cluster, et qu'est-ce qui n'appartient à personne ?
+Cette page répond à : à qui sont les topics et les consumer groups, et qu'est-ce qui n'est à personne ?
 
 ## Ce que l'écran montre
 
-Les équipes déclarées dans les réglages. Une équipe possède des topics, des groupes et des principals par des motifs sur
-leurs noms ; la première équipe qui correspond possède l'objet. Vues :
+Les équipes possèdent des topics, des consumer groups et des comptes par des motifs sur leurs noms ; la première équipe qui
+correspond possède l'objet. En haut, ce qui n'est à personne, les équipes sans canal d'alerte et ce qui est en retard. Deux
+axes :
 
-- **Flux des équipes** : qui écrit quoi, et qui le lit.
-- **Portefeuilles** : ce que possède chaque équipe, côte à côte.
-- **Objets** : à qui est un objet, et ce qui n'appartient à personne.
+- **Par équipe** : ce que chacune écrit, occupe et lit chez les autres, et ce qui est à personne.
+- **Par objet** : les topics et les consumer groups, avec leur équipe et la règle qui les rattache.
 
-## Comment lire
-
-Les flèches comparent avec la veille de la date lue ; sans capture ce jour-là, il n'y en a pas. Une équipe sans canal ne
-prévient personne quand une alerte touche ses objets, et un objet sans équipe non plus. Les équipes ne donnent aucun droit :
-elles disent qui possède, rien de plus.
+Une équipe sans canal ne prévient personne quand une alerte touche ses objets, et un objet sans équipe non plus. Les équipes ne
+donnent aucun droit : elles disent qui possède. À une date passée, les équipes et les comptes sont ceux d'aujourd'hui. Sans
+aucune équipe, l'écran dit combien d'objets ne sont à personne et propose d'en créer une.
 
 ## Ce que tu peux faire
 
-- Suivre une équipe jusqu'à ses topics, groupes et principals ; les listes des topics, des groupes et de Sécurité se filtrent
-  par équipe.
-- Modifier la description et les tags d'un topic (le catalogue) si tu exploites le cluster.
+- Chercher une équipe ou un objet, puis le choisir pour le décrire à droite.
+- **Donner une équipe…** à un objet sans propriétaire (super administrateur) : une règle est proposée et son effet sur tous les
+  clusters est montré avant l'enregistrement.
+- Modifier la description et les tags d'un topic si tu exploites le cluster.
 
-Les équipes se déclarent dans les réglages, pas sur cet écran.
+Les équipes se créent dans les réglages.
 
 ## Voir aussi
 

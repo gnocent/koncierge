@@ -29,6 +29,8 @@ type MessageSent struct {
 	// RefusedAddr and RefusedCode are the recipient the relay refused and its SMTP code, when it refused one (empty, 0: none).
 	RefusedAddr string `json:"refused_addr,omitempty"`
 	RefusedCode int    `json:"refused_code,omitempty"`
+	// Template is that of the draft it was made from; empty on the lines written before it was kept.
+	Template string `json:"-"`
 }
 
 // The states of a sent message.
@@ -39,11 +41,11 @@ const (
 	MessageUnknown   = "unknown"
 )
 
-const messageSentColumns = `id, draft, author, state, reason, detail, at_ms, subject, text, pieces, channels, recipients, clusters, about, audit, refused_addr, refused_code`
+const messageSentColumns = `id, draft, author, state, reason, detail, at_ms, subject, text, pieces, channels, recipients, clusters, about, audit, refused_addr, refused_code, template`
 
 func scanMessageSent(r interface{ Scan(...any) error }) (MessageSent, error) {
 	var m MessageSent
-	err := r.Scan(&m.ID, &m.Draft, &m.Author, &m.State, &m.Reason, &m.Detail, &m.At, &m.Subject, &m.Text, &m.Pieces, &m.Channels, &m.Recipients, &m.Clusters, &m.About, &m.Audit, &m.RefusedAddr, &m.RefusedCode)
+	err := r.Scan(&m.ID, &m.Draft, &m.Author, &m.State, &m.Reason, &m.Detail, &m.At, &m.Subject, &m.Text, &m.Pieces, &m.Channels, &m.Recipients, &m.Clusters, &m.About, &m.Audit, &m.RefusedAddr, &m.RefusedCode, &m.Template)
 	return m, err
 }
 
@@ -61,8 +63,8 @@ func (s *Store) insertMessageSent(ctx context.Context, x sqlExec, p *MessageSent
 	m := *p
 	m.State, m.Reason, m.Detail = MessageSending, "", ""
 	m.At = s.clock.Now().UnixMilli()
-	res, err := x.ExecContext(ctx, `INSERT INTO message_sent(draft, author, state, at_ms, subject, text, pieces, channels, recipients, clusters, about, audit)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, m.Draft, m.Author, m.State, m.At, m.Subject, m.Text, m.Pieces, m.Channels, m.Recipients, m.Clusters, m.About, m.Audit)
+	res, err := x.ExecContext(ctx, `INSERT INTO message_sent(draft, author, state, at_ms, subject, text, pieces, channels, recipients, clusters, about, audit, template)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, m.Draft, m.Author, m.State, m.At, m.Subject, m.Text, m.Pieces, m.Channels, m.Recipients, m.Clusters, m.About, m.Audit, m.Template)
 	if err == nil {
 		m.ID, err = res.LastInsertId()
 	}
@@ -181,10 +183,10 @@ func (s *Store) MessageSentHeads(ctx context.Context, sinceMs, beforeMs, beforeI
 		beforeMs, beforeID = math.MaxInt64, math.MaxInt64
 	}
 	out := []MessageSent{}
-	err := queryRows(ctx, s.rdb, `SELECT id, author, at_ms, clusters FROM message_sent WHERE at_ms >= ? AND (at_ms < ? OR (at_ms = ? AND id < ?))
+	err := queryRows(ctx, s.rdb, `SELECT id, author, at_ms, clusters, state, channels, reason, refused_code FROM message_sent WHERE at_ms >= ? AND (at_ms < ? OR (at_ms = ? AND id < ?))
 		ORDER BY at_ms DESC, id DESC LIMIT ?`, []any{sinceMs, beforeMs, beforeMs, beforeID, n}, func(r *sql.Rows) error {
 		var m MessageSent
-		if err := r.Scan(&m.ID, &m.Author, &m.At, &m.Clusters); err != nil {
+		if err := r.Scan(&m.ID, &m.Author, &m.At, &m.Clusters, &m.State, &m.Channels, &m.Reason, &m.RefusedCode); err != nil {
 			return err
 		}
 		out = append(out, m)

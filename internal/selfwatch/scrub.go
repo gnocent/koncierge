@@ -12,12 +12,15 @@ const maxErrorText = 300
 // urlRE takes a whole token from "scheme://" to the next blank: a credential may hold any of ) ] } ' " < >, so no such sign ends it.
 var urlRE = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://\S*`)
 
+// pathRE takes an absolute path that starts a word, a quotation or a bracket; the slashes of an address left by urlRE do not.
+var pathRE = regexp.MustCompile(`(^|[\s"'(=\[:])/[^/\s"'():,;\]][^\s"'():,;\]]*`)
+
 // endSigns are the signs that may close a sentence or a quotation after an address: taken off the end of the token first.
 const endSigns = ".,:;\"')]}>"
 
 // Scrub cleans a text of error before it is kept: every URL is reduced to its scheme and its host (an IPv6 host stays in its brackets),
 // without credentials, path, parameters or fragment (the token of a webhook lives in the path, a password in the credentials or the
-// query), and the text is cut short. A token that does not parse is masked whole, not cut where it stops parsing. The page of the health
+// query), every absolute path of a file is masked, and the text is cut short. A token that does not parse is masked whole, not cut where it stops parsing. The page of the health
 // is read by everybody, and the diagnostic bundle leaves the building.
 func Scrub(text string) string {
 	out := urlRE.ReplaceAllStringFunc(text, func(raw string) string {
@@ -37,7 +40,7 @@ func Scrub(text string) string {
 		scheme, _, _ := strings.Cut(raw, "://")
 		return scheme + "://‹illisible›" + closing
 	})
-	out = strings.TrimSpace(out)
+	out = strings.TrimSpace(pathRE.ReplaceAllString(out, "${1}‹chemin›"))
 	if len(out) > maxErrorText {
 		out = strings.ToValidUTF8(out[:maxErrorText], "") + "…"
 	}

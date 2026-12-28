@@ -2,6 +2,7 @@
   // The panel of a node of the flow: its name, its state, three figures, then its menu (« Autres actions ▾ », unfolded as a list on the page Flux): « Dans cet écran » holds « Zoomer ici » on a node that
   // zooms and « Filtrer sur lui », « Ouvrir » the tabs where the same object is seen (their pictogram). A click on a node opens it; the flow is never left
   // by a click on a node.
+  import { fullRate } from '../lib/format';
   import type { FlowNode, FlowUpstream, UsualFigure } from '../lib/api';
   import { catchWord, type PanelCurve, type PanelExit } from '../lib/flow';
   import { lookedWords, noUsualWords, ratioWords, slowWords, topicWords } from '../lib/flowgap';
@@ -66,7 +67,7 @@
   const write = $derived(writeLine(node, live, at));
   const group = $derived(node.kind === 'group');
   const noUsual = $derived(noUsualWords(usualRead));
-  const gapTip = $derived(upstream ? (upstream.is_slow ? t('flow.gap.tip', { name: node.name, x: ratioWords(upstream.slow ?? 0), read: String(Math.round(upstream.read ?? 0)), usual: String(Math.round(upstream.usual ?? 0)) }) : t('flow.gap.tipTopics', { name: node.name })) : '');
+  const gapTip = $derived(upstream ? (upstream.is_slow ? t('flow.gap.tip', { name: node.name, x: ratioWords(upstream.slow ?? 0), read: fullRate(upstream.read ?? 0), usual: fullRate(upstream.usual ?? 0) }) : t('flow.gap.tipTopics', { name: node.name })) : '');
   const badge = $derived(catchWord(node.catchup));
   // The pictogram of a way out keeps its identifier (the guard of the identifiers reads `testid:`).
   const pictoOf = { testid: 'flow-panel-picto' };
@@ -96,12 +97,12 @@
     <div class="curve" data-testid={`flow-panel-curve-${c.key}`}>
       <span class="cap">{t(c.intake ? 'flow.panel.curve.pair' : `flow.panel.curve.${c.key}`)}{#if c.partial} · {t('flow.panel.curve.partial', { n: c.partial.n, of: c.partial.of })}{/if}</span>
       {#if c.intake}
-        <SparkPair read={c.cells} intake={c.intake} from={c.from} step={c.step} w={200} h={40} fmt={c.fmt} testid={`flow-panel-spark-${c.key}`} />
+        <SparkPair read={c.cells} intake={c.intake} from={c.from} step={c.step} w={200} h={40} fmt={c.fmt} msgBytes={c.msgBytes} intakeBytes={c.intakeBytes} testid={`flow-panel-spark-${c.key}`} />
         <div class="key" data-testid="flow-panel-pair-key">
           <span><i class="k in"></i>{t('flow.pair.produced')}</span><span><i class="k rd"></i>{t('flow.pair.read')}</span><span><i class="k wide"></i>{t('flow.pair.widening')}</span>
         </div>
       {:else}
-        <Spark cells={c.cells} from={c.from} step={c.step} w={200} h={40} na={c.na} fmt={c.fmt} testid={`flow-panel-spark-${c.key}`} />
+        <Spark cells={c.cells} from={c.from} step={c.step} w={200} h={40} na={c.na} fmt={c.fmt} msgBytes={c.msgBytes} bytesFloor={c.bytesFloor} testid={`flow-panel-spark-${c.key}`} />
         {#if c.intakeNa}<span class="note" data-testid="flow-panel-intake-na">{c.intakeNa}</span>{/if}
       {/if}
       <div class="axis"><span>{t('flow.panel.curve.from')}</span><span>{t(live ? 'flow.panel.curve.now' : 'flow.panel.curve.end')}</span></div>

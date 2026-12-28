@@ -1,0 +1,82 @@
+{
+  "id": "familles",
+  "ecran": "familles",
+  "quand": {},
+  "essai": "/c/demo/org?tab=families",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Toutes les familles, en quelques chiffres.",
+        "regarder": "La première case : la famille qui prend le plus de place. Le retard vient après."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "All the families, in a few figures.",
+        "regarder": "The first box: the family that takes the most space. Lag comes after."
+      }
+    },
+    {
+      "ancre": "mesure",
+      "fr": {
+        "titre": "La question posée",
+        "quoi": "Le même dessin, selon la place, le débit ou le retard.",
+        "regarder": "Le petit chiffre : combien de familles sont concernées.",
+        "ensuite": "Essayez « Retard »."
+      },
+      "en": {
+        "titre": "The question asked",
+        "quoi": "The same drawing, by space, rate or lag.",
+        "regarder": "The small figure beside it: how many families are concerned.",
+        "ensuite": "Try “Lag”."
+      }
+    },
+    {
+      "ancre": "familles",
+      "objet": "family",
+      "fr": {
+        "titre": "Les familles",
+        "quoi": "Une case par famille : sa courbe, un ruban par consumer group.",
+        "regarder": "Cadre rouge : lue en retard, ou partitions en défaut.",
+        "ensuite": "Cliquez-la."
+      },
+      "en": {
+        "titre": "The families",
+        "quoi": "One box per family: its curve, a ribbon per consumer group.",
+        "regarder": "Red frame: read late, or partitions at fault.",
+        "ensuite": "Click it."
+      }
+    },
+    {
+      "ancre": "etats",
+      "fr": {
+        "titre": "Les états",
+        "quoi": "Combien de familles dans chaque état.",
+        "regarder": "« Sans lecteur » : personne ne les lit. C’est voulu ?",
+        "ensuite": "Cliquez un état pour le garder seul."
+      },
+      "en": {
+        "titre": "The states",
+        "quoi": "How many families in each state.",
+        "regarder": "“No reader”: nobody reads them. Is it on purpose?",
+        "ensuite": "Click a state to keep only that one."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "La famille choisie, et qui la lit.",
+        "regarder": "« Que faire ? » : par où commencer.",
+        "ensuite": "Les liens ouvrent ses topics et ses flux."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen family, and who reads it.",
+        "regarder": "“What to do?”: where to start.",
+        "ensuite": "The links open its topics and its flows."
+      }
+    }
+  ]
+}

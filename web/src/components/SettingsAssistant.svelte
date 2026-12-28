@@ -7,6 +7,8 @@
   import FormSecret from './form/FormSecret.svelte';
   import FormToggle from './form/FormToggle.svelte';
   import SettingsFormPane from './SettingsFormPane.svelte';
+  import Default from '../pages/settings/Default.svelte';
+  import { untouched } from '../pages/settings/facts';
   import { goDuration } from '../lib/goDuration';
   import { t, tn } from '../lib/i18n';
   import type { SettingsSection } from '../lib/settings';
@@ -88,7 +90,7 @@
   }
 
   const form = formOf('assistant', {
-    known: ['url', 'model', 'label', 'api_key_file', 'timeout', 'mcp', 'alert_comments', 'language', 'models[].name', 'models[].label', 'models[].url', 'models[].api_key_file', 'models[].timeout', 'transcription.url', 'transcription.model', 'transcription.api_key_file', 'transcription.language'],
+    known: ['url', 'model', 'label', 'api_key_file', 'timeout', 'mcp', 'alert_comments', 'language', 'models[].name', 'models[].label', 'models[].url', 'models[].api_key_file', 'models[].timeout', 'transcription.url', 'transcription.model', 'transcription.api_key_file', 'transcription.language', 'speech'],
     empty: () => ({}),
     validate,
   });
@@ -100,7 +102,9 @@
   const errs = (...paths: string[]) => paths.filter((p) => form.error(p)).length;
 </script>
 
-<SettingsFormPane {form} {info} {locked} {onchange} {onlost} {onsee}>
+{#snippet unset()}<Default section="assistant" />{/snippet}
+
+<SettingsFormPane {form} {info} {locked} {onchange} {onlost} {onsee} drawing={untouched(info) ? unset : undefined}>
   {#snippet fields()}
     <FormGroup title={t('settings.form.assistant.panel')} summary={panel} errors={errs('url', 'model', 'timeout')} open testid="settings-group:panel">
       <div class="two">

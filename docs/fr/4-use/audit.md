@@ -1,24 +1,30 @@
-# Journal d'audit
+# Audit
 
-Cette page répond à : qui a fait quoi sur n'importe quel cluster du serveur, et qu'est-ce que Koncierge a lu ?
+Qui a fait quoi, sur tous les clusters du serveur, et est-ce normal ?
 
-## Ce qu'il montre
+## Ce que l'écran montre
 
-La piste d'audit de tout le serveur, tous clusters confondus. C'est le [Journal](operations/journal.md) sans le filtre de
-cluster, avec une dimension de plus, **Cluster**. Indicateurs : Tout, Gestes, Lectures, Changements constatés, Refus,
-Rétention. Vues : **Frise** et **Tableau** ; « une ligne par » auteur, objet ou cluster ; comptes par heure ou par jour.
+En haut, le verdict (rien d'inhabituel, une connexion ou des heures inhabituelles, ou **Heures pas jugées**), puis les gestes,
+les droits donnés, les connexions et les refus de la période. **Est-ce normal ?** choisit l'axe : **Compte**, **Objet** ou
+**Cluster**, sur **24 h**, **7 jours** ou **30 jours** ; au-delà, seul le Tableau lit.
 
-Les gestes, les lectures et les refus sont gardés 365 jours ; les changements constatés sont gardés aussi longtemps que les
-événements de chaque cluster. L'écran indique les deux. **Entrées plus anciennes** remonte plus loin.
+- **Dessin** : une frise avec les alertes, les événements, les opérations et les gestes, une ligne par compte, objet ou cluster.
+- **Tableau** : les lignes une à une.
+
+Une heure est habituelle pour un compte s'il l'a servie au moins 3 jours distincts. Personne n'est jugé sous 14 jours d'audit
+connus, ni un compte sans 5 jours d'activité. Des refus répétés suivis d'une entrée, ou un compte jamais servi qui entre, sont
+signalés.
 
 Ces mêmes 365 jours (`AuditKept`) décident de ce qui quitte la base parmi le travail terminé : moves, rejeux, opérations et journaux Kafka Connect finis, approbations décidées ou expirées, silences finis et anciennes versions des réglages. Ce qui tourne reste toujours, comme les 5 derniers moves terminés de chaque cluster et genre et, pour les réglages, les 50 dernières versions, les 10 dernières confirmées et le parent de la version courante.
 
-## Ce que vous pouvez faire
+## Ce que tu peux faire
 
-- Filtrer par période, type d'action, nature, auteur, objet ou texte ; cliquer une colonne des comptes pour garder cette période.
-- **Mes actions** ne garde que vos lignes. **Exporter** enregistre la liste.
+- Cliquer sur un geste : à droite, qui, sur quoi, sur quel cluster et avec quelle issue, puis tous ses gestes ou le
+  [journal](operations/journal.md) du cluster.
+- **Mes gestes** ne garde que tes lignes. **Exporter** enregistre la liste.
 
-Il est ouvert aux opérateurs et aux super administrateurs. Les secrets et le contenu des messages ne sont jamais écrits.
+L'audit de tous les comptes est ouvert aux opérateurs et aux super administrateurs, sur les clusters qu'ils opèrent. Les
+secrets et le contenu des messages ne sont jamais écrits.
 
 ## Voir aussi
 

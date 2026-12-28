@@ -30,6 +30,7 @@ type dataAnswer struct {
 		Gone   bool          `json:"gone"`
 		Of     string        `json:"of"`
 		LastAt int64         `json:"last_at"`
+		Since  int64         `json:"since"`
 	} `json:"objects"`
 	Cluster *ClusterValue `json:"cluster"`
 }
@@ -202,11 +203,12 @@ func TestDashboardDataMoreOverTheCap(t *testing.T) {
 func TestDashboardDataClusterMeasure(t *testing.T) {
 	r := newRig(t)
 	r.run(4)
-	r.c.fleet.Store(&fleetMemo{At: 1234, State: StateOK, Counts: FleetCounts{Severe: 1, Warn: 2, Info: 4}, Totals: source.Counts{Partitions: 50}})
+	r.c.fleet.Store(&fleetMemo{At: 1234, State: StateOK, Counts: FleetCounts{Severe: 1, Warn: 2, Info: 4, Upcoming: 2}, Totals: source.Counts{Partitions: 50}})
+	// What the park counts to look at: severe, to watch and to come; the information is not one.
 	b := map[string]any{"form": "indicator", "clusters": []string{"demo"}, "object": "cluster",
 		"selection": map[string]any{"mode": "names", "names": []string{"demo"}}, "measure": "cluster_issues", "reduce": "each", "window": "now"}
 	code, a, body := r.data(dashAlice, "k", b)
-	if code != 200 || a.Cluster == nil || a.Cluster.Value != 7 || a.State != StateOK || a.At != 1234 || len(a.Objects) != 0 {
+	if code != 200 || a.Cluster == nil || a.Cluster.Value != 5 || a.State != StateOK || a.At != 1234 || len(a.Objects) != 0 {
 		t.Errorf("cluster measure: %d %s", code, body)
 	}
 }
@@ -628,5 +630,15 @@ func TestDashboardDataMachines(t *testing.T) {
 	pts := *a.Objects[0].Points
 	if v := pts[len(pts)-1].V; math.Abs(v-92) > 0.01 {
 		t.Errorf("curve of the fullest mount point: last %v", v)
+	}
+}
+
+// A history shorter than the window is dated where it starts, not named after the window.
+func TestDashboardDataSaysWhereTheCurveStarts(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 40)
+	code, a, body := r.data(dashAlice, "s", dataBlock("indicator", "topic_size", "each", "7d", "orders"))
+	if code != 200 || len(a.Objects) != 1 || a.Objects[0].Since == 0 {
+		t.Fatalf("a curve of 40 min over 7 d starts late: %d %s", code, body)
 	}
 }

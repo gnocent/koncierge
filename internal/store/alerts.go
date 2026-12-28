@@ -42,12 +42,15 @@ type AlertLink struct {
 	Held     []string `json:"held,omitempty"`      // channels that received no start of it
 	HeldMore []string `json:"held_more,omitempty"` // channels whose growth alone is held
 	Heard    *Told    `json:"heard,omitempty"`     // what the channels of HeldMore were told, at the earliest
+	Seen     int64    `json:"seen,omitempty"`      // the last pass that saw the problem
+	Stop     int64    `json:"stop,omitempty"`      // a stop of Koncierge hid its end: the pass it is closed at, as an end not known
 }
 
 // IsZero says that nothing is kept: such a link is written as an empty string.
 func (l AlertLink) IsZero() bool {
 	return len(l.Brokers) == 0 && len(l.Channels) == 0 && l.Opened == 0 && l.Root == "" && l.Episode == 0 &&
-		l.Touch == 0 && l.Of == 0 && l.At == 0 && len(l.Held) == 0 && len(l.HeldMore) == 0 && l.Heard == nil
+		l.Touch == 0 && l.Of == 0 && l.At == 0 && len(l.Held) == 0 && len(l.HeldMore) == 0 && l.Heard == nil &&
+		l.Seen == 0 && l.Stop == 0
 }
 
 func (l AlertLink) encode() (string, error) {
@@ -225,6 +228,10 @@ func (s *Store) DeleteAlert(ctx context.Context, cluster, id string) error {
 // ClosedByRuleCut is the closed_by of an episode whose rule was cut while it was going on.
 const ClosedByRuleCut = "rule_cut"
 
+// ClosedByEndUnknown is the closed_by of an episode whose problem went away while Koncierge was stopped: its end is somewhere
+// between its last pass and the first one after the stop, and the episode closes at the first date.
+const ClosedByEndUnknown = "end_unknown"
+
 // RetireAlert forgets an alert whose rule was cut, and closes its episode as such (ClosedByRuleCut), in
 // one transaction that puts nothing in the outbox: no channel hears of it, not even the end of a problem
 // whose start was told. It says whether there was an alert.
@@ -320,9 +327,11 @@ func (s *Store) SilenceCluster(ctx context.Context, id int64) (string, error) {
 	return cluster, err
 }
 
-// DeleteSilence removes a silence, ErrNotFound when it is gone.
-func (s *Store) DeleteSilence(ctx context.Context, id int64) error {
-	res, err := s.Meta.ExecContext(ctx, `DELETE FROM alert_silence WHERE id = ?`, id)
+// LiftSilence ends a running silence now: it stays in the history until the retention forgets it.
+// ErrNotFound when it is gone or already over.
+func (s *Store) LiftSilence(ctx context.Context, id int64) error {
+	now := s.clock.Now().UnixMilli()
+	res, err := s.Meta.ExecContext(ctx, `UPDATE alert_silence SET until = ? WHERE id = ? AND until > ?`, now, id, now)
 	if err != nil {
 		return err
 	}
@@ -330,6 +339,23 @@ func (s *Store) DeleteSilence(ctx context.Context, id int64) error {
 		return ErrNotFound
 	}
 	return err
+}
+
+// SilencesBetween lists the silences that ran at some instant of the period from..to (ms), over or not, of the
+// clusters (all when none is named), oldest first.
+func (s *Store) SilencesBetween(ctx context.Context, clusters []string, from, to int64) ([]Silence, error) {
+	f, args := clusterFilter(clusters)
+	out := []Silence{}
+	err := queryRows(ctx, s.rdb, `SELECT e.id, e.cluster, e.object, e.until, e.author, e.reason, e.created FROM alert_silence e WHERE `+f+
+		` AND e.until > ? AND e.created < ? ORDER BY e.created, e.id`, append(args, from, to), func(r *sql.Rows) error {
+		var v Silence
+		if err := r.Scan(&v.ID, &v.Cluster, &v.Object, &v.Until, &v.Author, &v.Reason, &v.Created); err != nil {
+			return err
+		}
+		out = append(out, v)
+		return nil
+	})
+	return out, err
 }
 
 // Outgoing is a notification waiting to be sent on one channel.
@@ -414,16 +440,16 @@ func (s *Store) ReleaseAlert(ctx context.Context, a Alert, channels []string, pa
 
 // StartStands says whether the start of an episode is received on a channel, or still waits in its queue.
 // A start kept by the cap stands in the digest that took it, while that digest is queued. A start given up
-// (tries spent, refused for good) or dropped with its channel is neither.
+// (tries spent, refused for good) or dropped with its channel is neither. An empty channel asks about any.
 func (s *Store) StartStands(ctx context.Context, episode int64, channel string) (bool, error) {
 	var n int
 	err := s.rdb.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) FROM alert_delivery WHERE episode = ?1 AND channel = ?2 AND first_ms != 0) +
-		(SELECT count(*) FROM alert_episode e JOIN alert_outbox o ON o.channel = ?2
+		(SELECT count(*) FROM alert_delivery WHERE episode = ?1 AND (?2 = '' OR channel = ?2) AND first_ms != 0) +
+		(SELECT count(*) FROM alert_episode e JOIN alert_outbox o ON (?2 = '' OR o.channel = ?2)
 			AND json_extract(o.payload, '$.cluster') = e.cluster AND json_extract(o.payload, '$.id') = e.alert
 			WHERE e.id = ?1 AND json_extract(o.payload, '$.phase') = 'start'
 			AND coalesce(json_extract(o.payload, '$.episode'), e.id) = e.id) +
-		(SELECT count(*) FROM alert_outbox o JOIN alert_episode e ON e.id = ?1 WHERE o.channel = ?2
+		(SELECT count(*) FROM alert_outbox o JOIN alert_episode e ON e.id = ?1 WHERE (?2 = '' OR o.channel = ?2)
 			AND json_extract(o.payload, '$.cluster') = e.cluster AND json_extract(o.payload, '$.id') = 'digest'
 			AND json_extract(o.payload, '$.phase') = 'digest'
 			AND EXISTS (SELECT 1 FROM json_each(o.payload, '$.digest.list') j WHERE json_extract(j.value, '$.episode') = ?1))`, episode, channel).Scan(&n)
@@ -433,7 +459,12 @@ func (s *Store) StartStands(ctx context.Context, episode int64, channel string) 
 // NotifyEnd is Notify and the removal of the alert whose end it tells (DeleteAlert),
 // in the same transaction, for the same reason.
 func (s *Store) NotifyEnd(ctx context.Context, cluster, id string, channels []string, payload []byte, at int64) error {
-	return s.notify(ctx, cluster, channels, payload, at, func(tx *sql.Tx) error { return deleteAlert(ctx, tx, cluster, id, at) })
+	return s.NotifyEndAs(ctx, cluster, id, channels, payload, at, "")
+}
+
+// NotifyEndAs is NotifyEnd, the episode saying how it closed (ClosedByEndUnknown).
+func (s *Store) NotifyEndAs(ctx context.Context, cluster, id string, channels []string, payload []byte, at int64, closedBy string) error {
+	return s.notify(ctx, cluster, channels, payload, at, func(tx *sql.Tx) error { return closeAlert(ctx, tx, cluster, id, at, closedBy) })
 }
 
 func (s *Store) notify(ctx context.Context, cluster string, channels []string, payload []byte, at int64, with func(*sql.Tx) error) error {

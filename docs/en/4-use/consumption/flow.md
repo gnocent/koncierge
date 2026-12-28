@@ -1,31 +1,31 @@
 # Flow
 
-The path of the data, from the producers through the topics to the consumer groups.
+The path of the data, from producers to consumer groups through topics.
 
 ## What it shows
 
-A sankey drawing: producers (counted without a name) on the left, topics and brokers by rack in the middle, consumer groups on
-the right. The width of a band is a rate; the colour is what is wrong. Every rate says its gesture: produced on the left, read on
-the right. The lag of each group appears as a small curve in its node.
+Is what is produced read, and where does it wait? A verdict and the figures, then the producers, the topics, the consumer
+groups and the lag of each over the period. The thickness of a ribbon is its rate, its colour the lag; a stopped consumer
+group is hatched, a topic without a reader ends dotted.
 
-Two views, as toggles:
+**Flow** **End to end** (the axis it opens on) follows the whole chain: producers, topics, brokers in their rack, consumers,
+consumer groups and their lag. A click lights the path of an object; the table gives one line a topic and consumer group.
+Kafka does not name producers: the screen counts them, and names only the source connectors that Connect declares.
 
-- **Logical**: the topics and the groups; the partitions of one zoomed topic appear between the topic and its groups.
-- **Physical**: the groups' members and the partitions they read, by rack and broker (the nearest replica when it applies).
-
-On a large cluster, families of topics keep the drawing readable; otherwise the 30 topics and groups that matter are drawn and the
-search reaches the others. An animation follows the rate. A **List** replaces the drawing when you want rows.
+**Flow by** **Family**, **Topic** or **Broker**, as a **Drawing** or a **Table**. On a large cluster, what has no room is
+gathered into "N others". At a past date, producers are not counted.
 
 ## What you can do
 
-- Click a node: the right panel shows what is produced, read, the lag, members, readers, replication, partitions and producers,
-  with a curve over the period of the time bar, and the last write of a topic.
-- **Zoom here** or **Filter on it** from the panel; search by name, kept in the address.
-- Compare two dates: what is gone since the earlier one is listed.
+- Choose a line: the right column gives its figures and leads to its other screens.
+- **Show only this one** or **Open this family** zooms; the breadcrumb goes back up one level.
+- Filter freely: "broker 3", a rack, a machine, a consumer, a connector or two words together; only the paths that answer stay. The address keeps the choice.
+- A second click on what is chosen keeps only that, in a token that the cross or Escape removes.
+- **Compare with** marks what changed and lists what disappeared.
 
 ## Shortcuts
 
-A topic opens its page, a group its Activity, a broker the Physical view ("Open in Overview").
+The right column opens the topics and consumer groups of the chosen line.
 
 ## See also
 

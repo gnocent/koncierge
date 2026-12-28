@@ -152,6 +152,44 @@ type versionView struct {
 	// Applied: the server runs with this version. Current: it is the latest saved.
 	Applied bool `json:"applied"`
 	Current bool `json:"current"`
+	// Changes names what differs, in the list and the detail of the versions: absent when a text
+	// does not read.
+	Changes *[]sectionChange `json:"changes,omitempty"`
+}
+
+// sectionChange is what a version changes in a section: how many lines, and the names of what is
+// added, removed or changed.
+type sectionChange struct {
+	Section      string             `json:"section"`
+	Status       string             `json:"status"`
+	Apply        string             `json:"apply"`
+	LinesAdded   int                `json:"lines_added"`
+	LinesRemoved int                `json:"lines_removed"`
+	Added        config.NamedChange `json:"added"`
+	Removed      config.NamedChange `json:"removed"`
+	Changed      config.NamedChange `json:"changed"`
+	// Reordered are those whose rank changes, where the order decides (teams, masking rules).
+	Reordered config.NamedChange `json:"reordered"`
+}
+
+// sectionChanges compares two documents of settings; nil when one does not read.
+func (s *Server) sectionChanges(from, to string) *[]sectionChange {
+	if !config.Readable(from) || !config.Readable(to) {
+		return nil
+	}
+	diffs, err := s.diffSettings(from, to)
+	if err != nil {
+		return nil
+	}
+	out := []sectionChange{}
+	for _, d := range diffs {
+		c := sectionChange{Section: d.Section, Status: d.Status, Apply: d.Apply, LinesAdded: d.Added, LinesRemoved: d.Removed}
+		if c.Added, c.Removed, c.Changed, c.Reordered, err = config.SectionChanges(from, to, d.Section); err != nil {
+			return nil
+		}
+		out = append(out, c)
+	}
+	return &out
 }
 
 // sectionInfo is a section of the configuration as the screen lists it.
@@ -167,8 +205,10 @@ type sectionInfo struct {
 	Fields []string `json:"fields,omitempty"`
 	// Present says that the section has a text.
 	Present bool `json:"present"`
-	// Count is the number of clusters, of teams or of masking rules.
+	// Count is the number of clusters, of teams, of masking rules or of rules of the alerts.
 	Count *int `json:"count,omitempty"`
+	// ThresholdsSet are the thresholds that the text of alerts writes: empty, they are all the defaults.
+	ThresholdsSet *[]string `json:"thresholds_set,omitempty"`
 	// Apply is how a save of it is put in force: hot, restart, or partial (alerts: its thresholds
 	// are hot, its other keys wait for a restart, see HotKeys).
 	Apply string `json:"apply"`
@@ -372,9 +412,19 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if n, ok := counts[k]; ok && in.Present && in.Where == "database" {
 			in.Count = &n
 		}
+		if k == "alerts" && in.Where == "database" {
+			in.ThresholdsSet = thresholdsSet(v.prev)
+		}
 		sections = append(sections, in)
 	}
+	confirmed, err := s.store.LastConfirmedSetting(r.Context())
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.Fail(w, r, err)
+		return
+	}
 	out := map[string]any{
+		// The version a start goes back to when the saved one does not hold.
+		"confirmed": confirmed.ID,
 		// applied is the latest version that is wholly in force; started_with the one the server started
 		// with; what is in force of the sections, one by one, is in sections.
 		"saved": v.cur.ID, "applied": v.whole, "started_with": v.applied, "from_yaml": v.fromYAML,
@@ -393,6 +443,83 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		out["fallback"] = fallbackView{SettingsFallback: *v.fallback, CurrentRefused: v.currentRefused()}
 	}
 	WriteJSON(w, http.StatusOK, out)
+}
+
+// thresholdKeys are the keys of alerts that move a threshold of the screen.
+var thresholdKeys = []string{"saturation_days", "disk_target", "abandoned_days", "producer_silent", "partitioning", "future_timestamp", "certificates"}
+
+// thresholdsSet names those that the text of the settings writes; nil when it cannot be read.
+func thresholdsSet(text string) *[]string {
+	value, err := config.SectionValue(text, "alerts")
+	if err != nil {
+		return nil
+	}
+	written, _ := value.(map[string]any)
+	out := []string{}
+	for _, k := range thresholdKeys {
+		if _, ok := written[k]; ok {
+			out = append(out, k)
+		}
+	}
+	return &out
+}
+
+// inForce is a section as it runs, in the form of value: the version that a save last put in force,
+// else the one of the start; for alerts, its hot keys from the first and the others from the second.
+// Never InForce(), which holds the secrets as they were read. known is false when it cannot be told.
+func (s *Server) inForce(ctx context.Context, v settingsView, in sectionInfo) (value any, known bool, err error) {
+	if in.Where != "database" {
+		return nil, false, nil
+	}
+	at := func(version int64) (any, bool, error) {
+		var text string
+		switch {
+		case version == 0 && v.cur.ID > 0 && v.repair():
+			// The server runs without what the database holds.
+			return nil, false, nil
+		case version == 0:
+			ext, err := config.ExtractSettings(v.file) // leaves the secrets written inline
+			if err != nil {
+				return nil, false, fmt.Errorf("the configuration file: %w", err)
+			}
+			text = ext.Text
+		case version == v.applied:
+			text = v.appliedYAML
+		default:
+			a, err := s.store.Setting(ctx, version)
+			if err != nil {
+				return nil, false, err
+			}
+			text = a.YAML
+		}
+		val, unreadable := config.SectionValue(text, in.Key)
+		return val, unreadable == nil, nil
+	}
+	now, known, err := at(in.AppliedVersion)
+	if err != nil || !known || in.Key != "alerts" || in.AppliedVersion == v.applied {
+		return now, known, err
+	}
+	start, known, err := at(v.applied)
+	if err != nil || !known {
+		return nil, false, err
+	}
+	out := map[string]any{}
+	hot, _ := now.(map[string]any)
+	cold, _ := start.(map[string]any)
+	for k, x := range cold {
+		if !slices.Contains(config.HotAlertKeys, k) {
+			out[k] = x
+		}
+	}
+	for k, x := range hot {
+		if slices.Contains(config.HotAlertKeys, k) {
+			out[k] = x
+		}
+	}
+	if len(out) == 0 {
+		return nil, true, nil
+	}
+	return out, true, nil
 }
 
 // fallbackView is the state of a start that did not apply the current version, as the overview serves it.
@@ -461,15 +588,19 @@ func (s *Server) handleSettingsVersions(w http.ResponseWriter, r *http.Request) 
 	}
 	for i, v := range list {
 		var prev string
+		known := true
 		if i+1 < len(list) {
 			prev = texts[list[i+1].ID]
 		} else if v.ID > 1 {
-			if p, err := s.store.Setting(r.Context(), v.ID-1); err == nil {
-				prev = p.YAML
-			}
+			p, err := s.store.Setting(r.Context(), v.ID-1)
+			prev, known = p.YAML, err == nil
 		}
 		changed, _ := config.ChangedSections(prev, texts[v.ID])
-		out = append(out, s.versionView(v, changed, applied, cur.ID))
+		view := s.versionView(v, changed, applied, cur.ID)
+		if known {
+			view.Changes = s.sectionChanges(prev, texts[v.ID])
+		}
+		out = append(out, view)
 	}
 	body := map[string]any{"versions": out}
 	if len(list) == limit && list[len(list)-1].ID > 1 {
@@ -538,8 +669,10 @@ func (s *Server) handleSettingsVersion(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	changed, _ := config.ChangedSections(prev, v.YAML)
+	view := s.versionView(v, changed, applied, cur.ID)
+	view.Changes = s.sectionChanges(from.YAML, v.YAML)
 	WriteJSON(w, http.StatusOK, map[string]any{
-		"version": s.versionView(v, changed, applied, cur.ID),
+		"version": view,
 		"yaml":    v.YAML, "against": against, "diff": diff,
 	})
 }
@@ -578,6 +711,14 @@ func (s *Server) handleSettingsSection(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"section": in, "text": text, "value": value, "base_version": v.cur.ID, "text_version": v.cur.ID}
 	if v.replaces != 0 {
 		out["text_version"], out["replaces"] = v.applied, v.replaces
+	}
+	running, known, err := s.inForce(r.Context(), v, in)
+	if err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	if known {
+		out["in_force"] = running
 	}
 	WriteJSON(w, http.StatusOK, out)
 }

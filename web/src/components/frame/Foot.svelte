@@ -2,11 +2,12 @@
   // The foot of the frame: 48 px, fixed at the bottom of the window. It holds the time band, folded to its pill; unfolded, the band opens above the foot.
   import type { Snippet } from 'svelte';
   import { t } from '../../lib/i18n';
+  import { pageMark } from '../../lib/pageMark';
 
   let { children }: { children?: Snippet } = $props();
 </script>
 
-<footer class="foot" data-testid="foot" aria-label={t('frame.foot.label')}>
+<footer class="foot" use:pageMark={'foot'} data-testid="foot" aria-label={t('frame.foot.label')}>
   <div class="inner">{@render children?.()}</div>
 </footer>
 

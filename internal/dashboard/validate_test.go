@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -479,5 +480,114 @@ func TestBalanceTakesAll(t *testing.T) {
 	b.Form, b.Measure = "bars", "broker_in"
 	if _, err := okCheck().Block(b, nil); err == nil || !strings.Contains(err.Error(), "selection all") {
 		t.Errorf("bars of all the brokers: want a refusal of the selection all, got %v", err)
+	}
+}
+
+// parallelBlock is a block of parallel coordinates over topics that the server admits.
+func parallelBlock() Block {
+	return Block{ID: "p", Form: "parallel", Clusters: []string{"prod"}, Object: ObjTopic, Select: Selection{Mode: "top", N: 10, By: "topic_size"},
+		Measure: "topic_size", Measures: []string{"topic_rate", "topic_bytes_in"}, Window: "now"}
+}
+
+func TestParallelMeasures(t *testing.T) {
+	five := []string{"topic_rate", "topic_bytes_in", "topic_readers", "topic_readers_lag", "group_lag"}
+	with := func(measures ...string) Block { b := parallelBlock(); b.Measures = measures; return b }
+	for name, b := range map[string]Block{
+		"two more": parallelBlock(),
+		"five more": func() Block {
+			b := with("broker_leaders", "broker_in", "broker_out", "broker_replicas", "broker_messages_in")
+			b.Object, b.Measure, b.Select.By = ObjBroker, "broker_disk", "broker_disk"
+			return b
+		}(),
+	} {
+		if _, err := okCheck().Block(b, nil); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		b    Block
+		want string
+	}{
+		{"none", with(), "2 to 5"},
+		{"one", with("topic_rate"), "topic_bytes_in, topic_readers"},
+		{"six", with(append(five, "topic_size")...), "2 to 5"},
+		{"twice in measures", with("topic_rate", "topic_rate"), "named twice"},
+		{"the first one again", with("topic_rate", "topic_size"), "named twice"},
+		{"another object", with("topic_rate", "group_lag"), "belongs to group"},
+		{"growth", with("topic_rate", TopicGrowth), "topic_growth"},
+		{"an axis of a quadrant", func() Block { b := parallelBlock(); b.MeasureY = "topic_rate"; return b }(), "quadrant only"},
+		{"measures on a bars", func() Block { b := okBars(); b.Measures = []string{"topic_rate"}; return b }(), "measures belongs to parallel only"},
+		{"measures on a quadrant", func() Block {
+			b := parallelBlock()
+			b.Form, b.MeasureY = "quadrant", "topic_rate"
+			return b
+		}(), "measures belongs to parallel only"},
+	} {
+		_, err := okCheck().Block(tc.b, nil)
+		if err == nil || CodeOf(err).Code != CodeMeasure || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
+	}
+	// The admitted measures are listed without those the form cannot place.
+	if _, err := okCheck().Block(with(), nil); err == nil || strings.Contains(err.Error(), TopicGrowth) {
+		t.Errorf("list of the measures: %v", err)
+	}
+}
+
+func TestAgentOfEveryAxis(t *testing.T) {
+	c := okCheck()
+	c.AgentsOn = func(string) (bool, bool) { return false, false }
+	broker := func(form string) Block {
+		b := parallelBlock()
+		b.Form, b.Object, b.Measure, b.Select.By = form, ObjBroker, "broker_disk", "broker_disk"
+		return b
+	}
+	parallel := broker("parallel")
+	parallel.Measures = []string{"broker_in", "broker_process_cpu"}
+	vertical := broker("quadrant")
+	vertical.Measures, vertical.MeasureY = nil, "broker_process_cpu"
+	size := broker("quadrant")
+	size.Measures, size.MeasureY, size.MeasureSize = nil, "broker_in", "broker_process_cpu"
+	for name, b := range map[string]Block{"second axis of parallel": parallel, "measure_y": vertical, "measure_size": size} {
+		if _, err := c.Block(b, nil); err == nil || CodeOf(err).Code != CodeAgent {
+			t.Errorf("%s: got %v, want the code %s", name, err, CodeAgent)
+		}
+	}
+	// A measure of another object is refused for the object, not for its agent.
+	parallel.Measures = []string{"broker_in", "host_cpu_busy"}
+	if _, err := c.Block(parallel, nil); err == nil || CodeOf(err).Code != CodeMeasure {
+		t.Errorf("measure of another object: %v", err)
+	}
+}
+
+func TestOneNameForms(t *testing.T) {
+	for _, form := range []string{"cumulative", "candles", "ridges"} {
+		b := Block{ID: "o", Form: form, Clusters: []string{"prod"}, Object: ObjGroup, Select: names("g"), Window: "7d"}
+		if form != "cumulative" {
+			b.Measure = "group_lag"
+		}
+		c := okCheck()
+		c.Count = func(x Block) (int, bool, error) { return len(x.Select.Names), true, nil }
+		if _, err := c.Block(b, nil); err != nil {
+			t.Errorf("%s on one name: %v", form, err)
+		}
+		for _, s := range []Selection{names("g", "h"), {Mode: "pattern", Pattern: "g*"}, {Mode: "top", N: 1, By: "group_lag"}} {
+			b.Select = s
+			if _, err := c.Block(b, nil); err == nil || CodeOf(err).Code != CodeSelection {
+				t.Errorf("%s with %+v: %v", form, s, err)
+			}
+		}
+	}
+}
+
+func TestMeasuresRoundTrip(t *testing.T) {
+	in, _ := json.Marshal(parallelBlock())
+	var out Block
+	if err := json.Unmarshal(in, &out); err != nil || !slices.Equal(out.Measures, parallelBlock().Measures) {
+		t.Errorf("%s: %+v %v", in, out, err)
+	}
+	if off, _ := json.Marshal(Block{ID: "a"}); strings.Contains(string(off), "measures") {
+		t.Errorf("measures written when empty: %s", off)
 	}
 }

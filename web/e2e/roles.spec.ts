@@ -12,11 +12,9 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('only the clusters where she has a role are shown, with her role on each', async ({ page }) => {
-  const cards = page.locator('main [data-testid="fleet-ctl-tile"]');
-  await expect(cards).toHaveCount(3);
-  await expect(cards.filter({ hasText: 'Banc' })).toHaveCount(1);
-  await expect(cards.filter({ hasText: 'Demo' })).toHaveCount(1);
-  await expect(cards.filter({ hasText: 'Atelier' })).toHaveCount(1);
+  const rows = page.locator('main [data-testid^="fleet-block-"]');
+  await expect(rows).toHaveCount(3);
+  for (const id of ['banc', 'demo', 'atelier']) await expect(page.getByTestId(`fleet-block-${id}`)).toBeVisible();
   await expect(page.locator('main')).not.toContainText('Large');
   await expect(page.locator('main')).not.toContainText('Wide');
 
@@ -59,7 +57,7 @@ test('where she only reads, nothing is offered to change; where she operates, wh
   // atelier is open to actions, but she is a reader of it: no button, the API refuses.
   for (const path of ['/c/atelier/t/orders', '/c/atelier/g/analytics', '/c/atelier/g/analytics?view=description', '/c/atelier/org?tab=topics&as=table']) {
     await page.goto(path);
-    await expect(page.locator('main table, main [data-testid="topic-fil"], main [data-testid="group-fil"], main [data-testid="group-positions"], main [data-testid="group-flow-view"]').first()).toBeVisible();
+    await expect(page.locator('main table, main [data-testid="topic-live"], main [data-testid="group-fil"], main [data-testid="group-positions"], main [data-testid="group-activity"], main [data-testid="group-description"]').first()).toBeVisible();
     // The annotation is written in Koncierge, its locked button says why: it is no gesture on the cluster.
     await expect(page.locator('main .act:not([data-go]):not(.more):not(.cam):not(.xbtn):not([data-testid="object-annotate-locked"])')).toHaveCount(0);
   }
@@ -74,13 +72,18 @@ test('where she only reads, nothing is offered to change; where she operates, wh
   expect((await closed.json()).code).toBe('actions_disabled');
 
   // The alerts: a silence is hers to set on banc, not on demo.
-  await page.goto('/c/banc/alerts?view=rules');
+  await page.goto('/c/banc/alerts');
   await openSilenceForm(page);
   await expect(page.getByTestId('silence-add')).toBeVisible();
   await page.goto('/c/demo/alerts');
   await expect(page.getByTestId('alerts-no-channel')).toBeVisible();
+  // The bar is drawn, without the silences.
+  await expect(page.getByTestId('alerts-seen-all')).toBeVisible();
+  await expect(page.getByTestId('silence-open')).toHaveCount(0);
+  await expect(page.getByTestId('alerts-mute-hour')).toHaveCount(0);
+  await expect(page.getByTestId('silence-add')).toHaveCount(0);
   await page.goto('/c/demo/alerts?view=rules');
-  await expect(page.getByTestId('alerts-rules-head')).toBeVisible();
+  await expect(page.getByTestId('rules-lane').first()).toBeVisible();
   await expect(page.getByTestId('silence-add')).toHaveCount(0);
   const silence = await page.request.post('/api/v1/alerts/silences', { data: { cluster: 'demo', minutes: 60 }, headers });
   expect(silence.status()).toBe(403);
@@ -94,7 +97,7 @@ test('the journal is for the clusters she operates', async ({ page }) => {
   await expect(page).toHaveURL(/\/c\/banc\/journal$/);
   await view(page, 'audit-view-table');
   // Her journal: the entries of banc, or none yet.
-  await expect(page.locator('[data-testid="journal"], [data-testid="journal-empty"]')).toBeVisible();
+  await expect(page.locator('[data-testid="audit-table"], [data-testid="journal-empty"]')).toBeVisible();
   await expect(page.getByTestId('journal-denied')).toHaveCount(0);
 
   expect((await page.request.get('/api/v1/audit')).status()).toBe(200);

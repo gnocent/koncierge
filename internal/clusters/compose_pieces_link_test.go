@@ -4,7 +4,7 @@ import "testing"
 
 // The screens added in v34 (versions, spread, one connector) are photographed like the others; a path outside the list is refused.
 func TestThePhotoLinkTakesTheScreensOfV34(t *testing.T) {
-	for _, link := range []string{"/c/a/versions?at=1", "/c/a/spread", "/c/a/connect/main/audit-sink?win=1h"} {
+	for _, link := range []string{"/c/a/versions?at=1", "/c/a/spread", "/c/a/cleanup", "/c/a/connect/main/audit-sink?win=1h"} {
 		if _, err := remakeLink(link, []string{"a"}); err != nil {
 			t.Errorf("%s: %v", link, err)
 		}
@@ -30,5 +30,18 @@ func TestThePhotoLinkOfTheChecksKeepsTheOpenCheckOnly(t *testing.T) {
 	}
 	if _, err := remakeLink("/c/b/checks", []string{"a"}); err == nil {
 		t.Error("the checks of a cluster that is not of the photo: accepted")
+	}
+}
+
+// The page of the health keeps the cluster that is read, when it is one of the photo.
+func TestThePhotoLinkOfTheHealthKeepsTheClusterRead(t *testing.T) {
+	for link, want := range map[string]string{
+		"/koncierge/health?cluster=a":                 "/koncierge/health?cluster=a",
+		"/koncierge/health?cluster=b&source=metadata": "/koncierge/health",
+		"/koncierge/rights?cluster=a":                 "/koncierge/rights",
+	} {
+		if got, err := remakeLink(link, []string{"a"}); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", link, got, err, want)
+		}
 	}
 }

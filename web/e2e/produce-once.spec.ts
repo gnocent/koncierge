@@ -39,8 +39,9 @@ test('an answer lost after the writing takes the confirmation away: read the res
     await route.continue();
   });
   await page.goto(`/c/atelier/messages?mode=produce&topic=${topic}`);
-  await page.getByTestId('produce-msg-0-value').fill('{"n":1}');
+  await page.getByTestId('produce-value').fill('{"n":1}');
   await page.getByTestId('action-preview-button').click();
+  await page.getByTestId('produce-continue').click();
   await page.getByTestId('action-confirm').click();
 
   // The result is unknown: no button writes any more, the screen says so and offers to read it, or to preview again.
@@ -76,8 +77,9 @@ test('a refusal that ends the plan takes the confirmation away and offers a new 
     });
   });
   await page.goto(`/c/atelier/messages?mode=produce&topic=${topic}`);
-  await page.getByTestId('produce-msg-0-value').fill('{"n":1}');
+  await page.getByTestId('produce-value').fill('{"n":1}');
   await page.getByTestId('action-preview-button').click();
+  await page.getByTestId('produce-continue').click();
   await page.getByTestId('action-confirm').click();
 
   await expect(page.getByTestId('action-finished')).toContainText('Plan terminé');
@@ -88,6 +90,7 @@ test('a refusal that ends the plan takes the confirmation away and offers a new 
 
   await page.getByTestId('action-finished-again').click();
   await expect(page.getByTestId('action-finished')).toHaveCount(0);
+  await page.getByTestId('produce-continue').click();
   await expect(page.getByTestId('action-confirm')).toBeEnabled();
 });
 
@@ -104,13 +107,15 @@ test('the only way to write again is a new preview, which is a new decision', as
     await route.continue();
   });
   await page.goto(`/c/atelier/messages?mode=produce&topic=${topic}`);
-  await page.getByTestId('produce-msg-0-value').fill('{"n":1}');
+  await page.getByTestId('produce-value').fill('{"n":1}');
   await page.getByTestId('action-preview-button').click();
+  await page.getByTestId('produce-continue').click();
   await page.getByTestId('action-confirm').click();
   await expect(page.getByTestId('action-unknown')).toBeVisible();
 
   await page.getByTestId('action-unknown-again').click();
   await expect(page.getByTestId('action-unknown')).toHaveCount(0);
+  await page.getByTestId('produce-continue').click();
   await expect(page.getByTestId('action-confirm')).toBeEnabled();
   await page.getByTestId('action-confirm').click();
   await expect(page.getByTestId('action-confirm')).toHaveCount(0);

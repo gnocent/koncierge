@@ -45,7 +45,7 @@ export class Poll {
   private ctrl: AbortController | undefined;
   private load: ((signal: AbortSignal) => Promise<void>) | undefined;
   private live: boolean | (() => boolean) = false;
-  private every = LIVE_MS;
+  private every: number | (() => number) = LIVE_MS;
   private parked = false;
   private run: (() => Promise<void>) | undefined;
 
@@ -55,8 +55,8 @@ export class Poll {
     this.message = '';
   }
 
-  /** Replaces the running load. A date in the past is read once. `live` may be a function, asked after each load whether to read again. */
-  start(load: (signal: AbortSignal) => Promise<void>, live: boolean | (() => boolean), every = LIVE_MS) {
+  /** Replaces the running load. A date in the past is read once. `live` may be a function, asked after each load whether to read again, and `every` one asked after each load how long to wait. */
+  start(load: (signal: AbortSignal) => Promise<void>, live: boolean | (() => boolean), every: number | (() => number) = LIVE_MS) {
     this.stop();
     this.load = load;
     this.live = live;
@@ -65,6 +65,7 @@ export class Poll {
     watch(true);
     const gen = this.gen;
     const again = () => (typeof live === 'function' ? live() : live);
+    const wait = () => (typeof every === 'function' ? every() : every);
     const once = async () => {
       // Nobody looks: no call. The return to the screen starts it again (wake).
       if (hidden()) {
@@ -83,7 +84,7 @@ export class Poll {
         if (gen !== this.gen) return;
         if (timedOut) throw new Error(t('poll.timeout'));
         this.status = 'ok';
-        if (again()) this.timer = setTimeout(() => (this.settled = once()), every);
+        if (again()) this.timer = setTimeout(() => (this.settled = once()), wait());
       } catch (e) {
         if (gen !== this.gen || (ctrl.signal.aborted && !timedOut)) return;
         const code = e instanceof ApiError ? e.code : '';
@@ -93,11 +94,11 @@ export class Poll {
         } else if (code === 'no_data' || code === 'not_found') {
           // Live, what is not there yet may come: read again at the usual pace.
           this.status = code === 'no_data' ? 'nodata' : 'notfound';
-          if (again()) this.timer = setTimeout(() => (this.settled = once()), every);
+          if (again()) this.timer = setTimeout(() => (this.settled = once()), wait());
         } else {
           this.status = 'failed';
           this.message = timedOut ? t('poll.timeout') : (e as Error).message;
-          if (again()) this.timer = setTimeout(() => (this.settled = once()), every);
+          if (again()) this.timer = setTimeout(() => (this.settled = once()), wait());
         }
       } finally {
         clearTimeout(limit);

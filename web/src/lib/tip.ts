@@ -14,7 +14,8 @@ function ensure(): HTMLDivElement {
     bubble.id = 'tip-bubble';
     document.body.appendChild(bubble);
     addEventListener('scroll', follow, true);
-    addEventListener('keydown', (e) => e.key === 'Escape' && hide());
+    // Capture: heard even when something else takes the press (`keys`). The bubble of a focus alone takes none.
+    addEventListener('keydown', (e) => e.key === 'Escape' && hide(), true);
   }
   return bubble;
 }
@@ -34,6 +35,9 @@ function follow() {
 
 function show(node: Element, text: string) {
   const b = ensure();
+  // A panel open in the top layer would cover a bubble left in the body.
+  const host = node.closest(':popover-open') ?? document.body;
+  if (b.parentElement !== host) host.appendChild(b);
   b.textContent = text;
   b.style.display = 'block';
   owner = node;

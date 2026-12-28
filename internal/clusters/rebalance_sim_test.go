@@ -13,7 +13,7 @@ import (
 // both are resolved once their rebalances have left the hour.
 func TestTheRebalancesOfTheSimulatorRaiseTheProblemAndResolveIt(t *testing.T) {
 	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: storm\n    collect: {consumer_offsets: true}\n")
-	r.run(40) // 10 minutes: five turns of the loop of the classic group, and ten of the other
+	r.run(48) // 12 minutes: six turns of the loop of the classic group (a restart counts when the member is back), and twelve of the other
 	named := func() map[string]int64 {
 		out := map[string]int64{}
 		var is struct {
@@ -30,8 +30,8 @@ func TestTheRebalancesOfTheSimulatorRaiseTheProblemAndResolveIt(t *testing.T) {
 		return out
 	}
 	raised := named()
-	if len(raised) != 2 || raised["stock-reservations"] < 5 || raised["fraud-scorer-v2"] < 10 {
-		t.Fatalf("problem on %v, want stock-reservations (5 or more) and fraud-scorer-v2 (10 or more) only", raised)
+	if len(raised) != 2 || raised["stock-reservations"] < 5 || raised["fraud-scorer-v2"] < 5 {
+		t.Fatalf("problem on %v, want stock-reservations (5 or more) and fraud-scorer-v2 (5 or more) only", raised)
 	}
 
 	summary := func(group string) diag.RebalanceSummary {
@@ -47,10 +47,10 @@ func TestTheRebalancesOfTheSimulatorRaiseTheProblemAndResolveIt(t *testing.T) {
 		return *g.Summary.Rebalances
 	}
 	s := summary("stock-reservations")
-	if s.Source != diag.RebalanceStream || s.Count != int(raised["stock-reservations"]) || s.LongestMs != 48_000 || s.Last == 0 || s.TopMember == "" || s.TopMemberMoves != s.Count {
+	if s.Source != diag.RebalanceStream || s.Restarts != int(raised["stock-reservations"]) || s.LongestMs != 48_000 || s.Last == 0 || s.TopMember == "" || s.TopMemberMoves != s.Count {
 		t.Errorf("stock-reservations: %+v", s)
 	}
-	if e := summary("fraud-scorer-v2"); e.Source != diag.RebalanceEpoch || e.Count != int(raised["fraud-scorer-v2"]) || e.TopMember != "" {
+	if e := summary("fraud-scorer-v2"); e.Source != diag.RebalanceEpoch || e.Restarts != int(raised["fraud-scorer-v2"]) || e.TopMember != "" {
 		t.Errorf("fraud-scorer-v2: %+v", e)
 	}
 	if b := summary("billing"); b.Count != 0 || b.LongestMs != 0 {

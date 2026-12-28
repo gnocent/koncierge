@@ -40,6 +40,9 @@ type ReplaySpec struct {
 	// Rate is the most messages per second the job produces (0: no brake, as the jobs of an
 	// earlier version): the runner waits between lots so that the average does not pass it.
 	Rate int `json:"rate,omitempty"`
+	// Since and Until (Unix ms) are the bounds of the range that were given as dates.
+	Since int64 `json:"since,omitempty"`
+	Until int64 `json:"until,omitempty"`
 }
 
 // ReplayJob is a range of messages of a topic produced again on a topic.
@@ -70,6 +73,18 @@ type ReplayJob struct {
 	// Lost adds up what the retention of the topic took while the job waited: offsets of
 	// the source below the start of its log, which were not replayed.
 	Lost int64 `json:"lost"`
+	// Filtered says that the key or the value filters, which is told to who may not read the filters themselves.
+	Filtered bool `json:"filtered"`
+	// LeftMessages counts what the partitions still to finish have not produced: one that is finished may not reach its
+	// count, the retention having taken offsets.
+	LeftMessages int64 `json:"left_messages"`
+	// KeptUntil is until when (Unix ms) the retention keeps the messages still to replay, -1 with no limit; 0 when
+	// not known. Not stored: said from the last reading of the cluster.
+	KeptUntil int64 `json:"kept_until,omitempty"`
+	// RateNow (messages per second) and EndsAt (Unix ms) are not kept: the API gives them for a job that runs, when
+	// its speed is known.
+	RateNow float64 `json:"rate_now,omitempty"`
+	EndsAt  int64   `json:"ends_at,omitempty"`
 }
 
 // Active says that a replay still has something to do.
@@ -146,14 +161,17 @@ func scanReplayJob(row interface{ Scan(...any) error }) (ReplayJob, error) {
 	if err := row.Scan(&j.ID, &j.Cluster, &j.Actor, &j.Source, &j.Target, &j.TargetCluster, &spec, &j.State, &j.Reason, &j.Created, &j.Updated, &j.Ended); err != nil {
 		return j, err
 	}
-	return j, json.Unmarshal([]byte(spec), &j.Spec)
+	err := json.Unmarshal([]byte(spec), &j.Spec)
+	j.Filtered = j.Spec.Key != "" || j.Spec.Value != ""
+	return j, err
 }
 
 // replayTotals fills what a job has done, from its partitions.
 func (s *Store) replayTotals(ctx context.Context, j *ReplayJob) error {
 	return s.rdb.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(next_offset >= until_offset), 0), coalesce(sum(messages), 0), coalesce(sum(bytes), 0),
-		coalesce(sum(done_messages), 0), coalesce(sum(done_bytes), 0), coalesce(sum(lost), 0) FROM replay_item WHERE job = ?`, j.ID).
-		Scan(&j.Partitions, &j.PartitionsDone, &j.Messages, &j.Bytes, &j.DoneMessages, &j.DoneBytes, &j.Lost)
+		coalesce(sum(done_messages), 0), coalesce(sum(done_bytes), 0), coalesce(sum(lost), 0),
+		coalesce(sum(CASE WHEN next_offset < until_offset THEN max(messages - done_messages, 0) ELSE 0 END), 0) FROM replay_item WHERE job = ?`, j.ID).
+		Scan(&j.Partitions, &j.PartitionsDone, &j.Messages, &j.Bytes, &j.DoneMessages, &j.DoneBytes, &j.Lost, &j.LeftMessages)
 }
 
 // ReplayJobs lists the replays of a cluster, the latest first.
@@ -204,6 +222,19 @@ func (s *Store) ActiveReplayJob(ctx context.Context, cluster string) (*ReplayJob
 		return nil, err
 	}
 	return &j, s.replayTotals(ctx, &j)
+}
+
+// ReplaysHolding lists the replays, running or in pause, that read from a cluster or write to it: without
+// their totals.
+func (s *Store) ReplaysHolding(ctx context.Context, cluster string) ([]ReplayJob, error) {
+	out := []ReplayJob{}
+	err := queryRows(ctx, s.rdb, `SELECT `+replayColumns+` FROM replay_job WHERE (cluster = ? OR target_cluster = ?) AND state IN (?,?) ORDER BY id`,
+		[]any{cluster, cluster, ReplayRunning, ReplayPaused}, func(r *sql.Rows) error {
+			j, err := scanReplayJob(r)
+			out = append(out, j)
+			return err
+		})
+	return out, err
 }
 
 // ReplayItems lists the partitions of a replay, by partition.

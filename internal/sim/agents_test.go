@@ -237,3 +237,31 @@ func TestThePresetOfThresholdsHasTheTotalsTheFailuresAndTheDescriptors(t *testin
 		t.Errorf("required missing: %v", z.MissingRequired())
 	}
 }
+
+// The machine carries its brokers: its processor is at least the sum of the shares of their processes, and a little more.
+func TestTheProcessorOfAMachineIsThatOfItsBrokersAndTheSystem(t *testing.T) {
+	clk := clock.NewManual(agentStart)
+	c, err := New("small", clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := c.machines[0]
+	h1, err := c.HostAgents().Read(context.Background(), hostmetrics.Endpoint{Host: m.name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Minute)
+	h2, _ := c.HostAgents().Read(context.Background(), hostmetrics.Endpoint{Host: m.name})
+	busy := hostmetrics.Rates(h1, h2).Values[hostmetrics.Key{Metric: hostmetrics.CPUBusy}]
+	var sum float64
+	for _, b := range m.brokers {
+		z, err := c.BrokerAgents().Read(context.Background(), brokerEndpoint(c, b.id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum += z.Gauges[brokermetrics.ProcessCPU]
+	}
+	if busy < sum || busy > sum+0.1 {
+		t.Errorf("machine %s: processor %v, its %d brokers %v", m.name, busy, len(m.brokers), sum)
+	}
+}

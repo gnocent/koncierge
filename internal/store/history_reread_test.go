@@ -35,6 +35,30 @@ func TestAnOldTraceIsMaskedWhenRead(t *testing.T) {
 	}
 }
 
+// The text is searched in what is shown: a secret masked at reading is not guessed piece by piece.
+func TestASearchDoesNotReadTheUnmaskedTrace(t *testing.T) {
+	e := newHEnv(t)
+	ctx := context.Background()
+	e.ingest(baseTopo(hist0.UnixMilli()), CaptureOK)
+	if ok, err := e.h.RecordEvents(ctx, hist0.UnixMilli(), []NewEvent{{Type: EvConnectorFailed, Severity: SevWarn, Subject: "c/n",
+		Details: map[string]any{"trace": "refused trustStorePassword=Old-secret-1"}}}); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	for text, want := range map[string]int{"Old-sec": 0, "refused": 1} {
+		for _, budget := range []int{0, 100} {
+			f := EventFilter{Types: []string{EvConnectorFailed}, Text: text, Budget: budget}
+			evs, _, err := e.h.SearchEvents(ctx, 0, 1<<62, f, 10, nil)
+			if err != nil || len(evs) != want {
+				t.Errorf("%s, budget %d: %d events (%v), want %d", text, budget, len(evs), err, want)
+			}
+		}
+		n, _, err := e.h.CountEvents(ctx, 0, 1<<62, EventFilter{Types: []string{EvConnectorFailed}, Text: text})
+		if err != nil || n != want {
+			t.Errorf("%s: count %d (%v), want %d", text, n, err, want)
+		}
+	}
+}
+
 // So are the values of a setting that changed.
 func TestAnOldSettingIsMaskedWhenRead(t *testing.T) {
 	e := newHEnv(t)
@@ -56,5 +80,10 @@ func TestAnOldSettingIsMaskedWhenRead(t *testing.T) {
 	}
 	if !strings.Contains(s, `"tasks.max"`) || !strings.Contains(s, `"4"`) || !strings.Contains(s, "es2") {
 		t.Errorf("the rest is changed: %s", s)
+	}
+	for text, want := range map[string]int{"Old-sec": 0, "tasks.max": 1} {
+		if n, _, err := e.h.CountEvents(ctx, 0, 1<<62, EventFilter{Types: []string{EvConnectorConfigChange}, Text: text}); err != nil || n != want {
+			t.Errorf("%s: count %d (%v), want %d", text, n, err, want)
+		}
 	}
 }

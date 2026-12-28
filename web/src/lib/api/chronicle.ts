@@ -32,6 +32,8 @@ export interface ChronicleItem {
   week?: string;
   details?: Record<string, unknown>;
   author?: string;
+  /** An annotation: what was written. */
+  text?: string;
   /** The identity of the element in its answer (the server makes it unique: source, week, reference). */
   key?: string;
   /** An ACL: what it covers of the object. */
@@ -114,3 +116,119 @@ export const getAnnotation = (cluster: string, id: number) => get<Annotation>(`/
 
 /** The annotations that touch [from, to] (ms), the oldest first. */
 export const listAnnotations = (cluster: string, from: number, to: number) => get<{ items: Annotation[] }>(`/clusters/${enc(cluster)}/annotations`, { from, to });
+
+/** What the head of the Events screen reads of `/chronicle/lanes`; see the contract for every field. Dates in ms. */
+export interface LanesAnswer {
+  from: number;
+  to: number;
+  partitions_from?: number;
+  /** A reading was cut: the counts are at least what is said. */
+  partial?: boolean;
+  /** Absent for who is not an operator of the cluster: the journal is not read. */
+  gestures?: { total: number };
+  /** `since`: true start of a hole still open that began before the period. */
+  gaps: { from: number; to: number; ongoing: boolean; since?: number }[];
+  moment?: {
+    /** Absent: not looked for. */
+    explained?: 'operation' | 'gesture' | 'none';
+    at?: number;
+    end?: number;
+    kind?: 'brokers' | 'disk' | 'partitions' | 'alert';
+    level?: 'severe' | 'warn' | 'info';
+    episodes?: number[];
+    brokers?: number[];
+    machine?: string;
+    rack?: string;
+    dir?: string;
+    how?: string;
+    how_by?: string;
+    taken_by?: string;
+    taken?: number;
+    channels?: string[];
+    alerts: number;
+    still_open: number;
+    groups?: string[];
+    /** Told when `groups` is cut: the one to count. */
+    groups_total?: number;
+    /** The counts of partitions stop where the reading did. */
+    at_least?: boolean;
+    leaders?: number;
+    /** [at, partitions that miss a copy] */
+    isr?: [number, number][];
+    partitions?: number;
+    offline?: number;
+    offline_ms?: number;
+  };
+  alerts: { id: number; alert: string }[];
+  events: {
+    total: number;
+    /** Distinct objects the events are about, over the whole period. */
+    objects?: number;
+    severities: Partial<Record<'severe' | 'warn' | 'info' | 'expected', number>>;
+    /** Holes of the collection by level, apart from `total` and `severities`; a level without one is absent. */
+    holes: Partial<Record<'severe' | 'warn' | 'info' | 'expected', number>>;
+    told: { ts: number; type: string; level: 'severe' | 'warn'; subject: string; count: number }[];
+  };
+}
+
+/** The whole answer of `/chronicle/lanes`, as the drawing reads it: the head above, and what the lanes are made of. */
+export interface LanesRead extends LanesAnswer {
+  step_ms: number;
+  focus?: { from: number; to: number; step_ms: number };
+  gestures?: {
+    total: number;
+    /** [at, total, failed, denied] */
+    cells: [number, number, number, number][];
+    inner?: [number, number, number, number][];
+    items: { id: number; change_id?: string; ts: number; actor: string; action: string; target?: string; leaders?: Leaders; off?: boolean; nature: 'gesture' | 'read' | 'denied' | 'failed' | 'change'; failed?: boolean }[];
+  };
+  moment?: NonNullable<LanesAnswer['moment']> & { from: number; to: number };
+  partial?: boolean;
+  alerts: {
+    id: number;
+    alert: string;
+    kind: string;
+    severity: 'info' | 'warn' | 'severe';
+    object: ChronicleObject;
+    objects?: string[];
+    from: number;
+    to?: number;
+    taken?: number;
+    follows?: { episode: number; how: 'established' | 'time' };
+  }[];
+  operations: { id: string; source: 'declared' | 'job' | 'seen'; kind?: string; state: string; from: number; to?: number; by?: string; brokers: number[] }[];
+  notes?: Annotation[];
+  events: LanesAnswer['events'] & {
+    /** Cells: [at, n, expected, warn, severe]; `inner`: those of the focus. */
+    kinds: { kind: string; total: number | null; cells: [number, number, number, number, number][]; inner?: [number, number, number, number, number][] }[];
+  };
+}
+
+export const readLanes = (cluster: string, q: Record<string, string | number | undefined>, s?: AbortSignal) => get<LanesRead>(`/clusters/${enc(cluster)}/chronicle/lanes`, q, s);
+
+/** What the head of the Journal reads of `/chronicle/gestures`. */
+/** Which election of leaders an entry was; absent: the preferred ones, or another action. */
+export type Leaders = 'balance' | 'away';
+
+export interface GesturesAnswer {
+  total: number;
+  natures: Partial<Record<'gesture' | 'read' | 'denied' | 'failed' | 'change', number>>;
+  people: number;
+  rows: { key: string; kind?: 'person' | 'program' | 'outside' | 'nobody'; total: number; denied?: number; failed?: number; items: { id: number; change_id?: string; ts: number; actor: string; target?: string; nature: 'gesture' | 'read' | 'denied' | 'failed' | 'change' }[] }[];
+  rest?: { total: number; denied?: number };
+  /** A bound cut the reading: the counts are floors. */
+  partial?: boolean;
+  /** Clusters whose changes could not be read. */
+  missing?: string[];
+}
+
+/** `/chronicle/gestures/{entry}`: what one gesture was followed by. `effects` absent: not seen (`effects_why`: never will be); empty: read, nothing. */
+export interface GestureOpened {
+  entry: { id: number; ts: number };
+  result: 'done' | 'partial' | 'failed' | 'denied' | 'unknown';
+  effects?: { ts: number; type: string; severity: string; subject: string }[];
+  effects_total?: number;
+  effects_why?: 'not_followed' | 'cut';
+  partial?: boolean;
+  closed?: { id: number; alert: string; kind: string; from: number; to: number }[];
+}

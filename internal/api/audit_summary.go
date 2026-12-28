@@ -115,51 +115,22 @@ func (s *Server) handleAuditSummary(w http.ResponseWriter, r *http.Request) {
 		s.Fail(w, r, err)
 		return
 	}
-	me := s.User(r)
 	mine := BoolParam(r, "mine", false)
-	if !mine && !(me.Operates() || (me.Super && r.URL.Query().Get("platform") != "")) {
-		s.deniedBy(r, me, "", "operator")
-		WriteError(w, http.StatusForbidden, "forbidden", "operator role required")
-		return
-	}
-	query := filters.Query
-	var sc store.AuditScope
+	via := ""
 	if mine {
-		query.Actor, query.Mine = "", me.Name
-		query.Hidden, query.Visible, query.VisibleSet = mineScope(me)
-		via := r.URL.Query().Get("via")
+		via = r.URL.Query().Get("via")
 		if via != "" && !slices.Contains([]string{store.ViaUI, store.ViaAssistant, store.ViaPlatform}, via) {
 			s.Fail(w, r, BadRequest("invalid via="+via+" (expected ui, assistant or platform)"))
 			return
 		}
-		query.Via = via
-		for _, c := range filters.Clusters {
-			if me.RoleOn(c) == auth.RoleNone {
-				WriteError(w, http.StatusNotFound, "not_found", "unknown cluster")
-				return
-			}
-		}
-	} else {
-		sc = auditScope(me)
-		for _, c := range filters.Clusters {
-			switch {
-			case s.hidden(me, c):
-				WriteError(w, http.StatusNotFound, "not_found", "unknown cluster")
-				return
-			case me.RoleOn(c) != auth.RoleOperator:
-				s.deniedBy(r, me, c, "operator")
-				WriteError(w, http.StatusForbidden, "forbidden", "operator role required")
-				return
-			}
-		}
-		if len(filters.Clusters) == 1 {
-			sc.Prefix = filters.Clusters[0] + "/"
-		}
-		if sc.Platform = r.URL.Query().Get("platform"); sc.Platform != "" && me.Super {
-			sc.Door = true
-		}
 	}
-	query.Scope, query.Clusters = sc, filters.Clusters
+	rd, ok := s.AuditReader(w, r, mine)
+	if !ok {
+		return
+	}
+	me, sc := rd.me, rd.scope
+	query := rd.Query(filters.Query)
+	query.Via = via
 
 	// The period: 30 days at the most.
 	now := s.Now().UnixMilli()
@@ -214,7 +185,7 @@ func (s *Server) handleAuditSummary(w http.ResponseWriter, r *http.Request) {
 	byCluster := map[string]int{}
 	// The gestures (the entries of the journal), unless the nature asked is the changes.
 	if out.Counts && filters.Show != ShowChanges {
-		counts, err := s.store.AuditCounts(r.Context(), query, store.AuditCountsOptions{Width: out.Width, Actors: 8, Offset: out.Offset})
+		counts, err := s.store.AuditCounts(r.Context(), query, store.AuditCountsOptions{Width: out.Width, Actors: 8, Offset: out.Offset, Keep: rd.counted()})
 		if err != nil {
 			s.Fail(w, r, err)
 			return

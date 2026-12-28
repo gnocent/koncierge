@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"koncierge/internal/config"
@@ -34,6 +35,20 @@ func (e *Engine) Preview(kind, template string) (string, error) {
 	}
 	body, err := webhookBodyOf(kind, template, e.sample())
 	return string(body), err
+}
+
+// PreviewText is the same example as its reader sees it: the headline and the lines that follow it, without the link.
+// A template says what it wants: its example is body, what it renders, under no headline.
+func (e *Engine) PreviewText(kind, body string) (title string, lines []string) {
+	if kind == "template" {
+		return "", strings.Split(body, "\n")
+	}
+	n := e.sample()
+	title, lines = n.Headline(), []string{}
+	if rest := strings.TrimSpace(strings.TrimPrefix(n.body(), title)); rest != "" {
+		lines = strings.Split(rest, "\n")
+	}
+	return title, lines
 }
 
 // ErrUnknownKind is the answer of Preview to a type of channel that does not exist.

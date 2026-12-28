@@ -143,3 +143,30 @@ func TestSelfStateListsTheAgentsOneByOne(t *testing.T) {
 		}
 	}
 }
+
+// The first capture dates the history of a cluster: none yet on a new one, the oldest one kept on an old one, whatever
+// the Monday of its week file.
+func TestSelfStorageDatesTheHistoryByItsFirstCapture(t *testing.T) {
+	r := newRig(t)
+	of := func() selfwatch.ClusterStorage {
+		t.Helper()
+		st := r.reg.SelfStorage()
+		if len(st) != 1 {
+			t.Fatalf("%+v", st)
+		}
+		return st[0]
+	}
+	if st := of(); st.FirstMs != 0 || st.KeepMs != (15*24*time.Hour).Milliseconds() {
+		t.Errorf("a new cluster: %d %d", st.FirstMs, st.KeepMs)
+	}
+	r.c.coll.CollectTopology(r.ctx)
+	first := r.c.coll.Latest().Topology.At
+	if st := of(); st.FirstMs != first {
+		t.Errorf("first capture: %d, want %d", st.FirstMs, first)
+	}
+	r.clk.Advance(10 * 24 * time.Hour)
+	r.c.coll.CollectTopology(r.ctx)
+	if st := of(); st.FirstMs != first {
+		t.Errorf("an old cluster: %d, want %d", st.FirstMs, first)
+	}
+}

@@ -8,6 +8,8 @@
   import FormSecret from './form/FormSecret.svelte';
   import FormToggle from './form/FormToggle.svelte';
   import SettingsFormPane from './SettingsFormPane.svelte';
+  import Default from '../pages/settings/Default.svelte';
+  import { untouched } from '../pages/settings/facts';
   import SettingsLdap from './SettingsLdap.svelte';
   import { t } from '../lib/i18n';
   import type { SettingsSection } from '../lib/settings';
@@ -111,7 +113,9 @@
   ];
 </script>
 
-<SettingsFormPane {form} {info} {locked} onchange={() => { forget(); onchange(); }} {onlost} {onsee} {gate} {proof}>
+{#snippet unset()}<Default section="auth.ldap" />{/snippet}
+
+<SettingsFormPane {form} {info} {locked} onchange={() => { forget(); onchange(); }} {onlost} {onsee} drawing={untouched(info) ? unset : undefined} {gate} {proof}>
   {#snippet fields()}
     <div class="two">
       <FormField {form} path="url" label={t('settings.form.ldap.url')} yamlKey="auth.ldap.url" hint={t('settings.form.ldap.urlHint')} mono placeholder="ldaps://" />

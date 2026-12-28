@@ -70,6 +70,7 @@ func TestAuditReadsOnABigTrail(t *testing.T) {
 	})
 	timed("Mes actions of a person (all the year)", func() { st.AuditsFind(ctx, AuditQuery{Mine: "user7", Limit: 100}) })
 	timed("text search without a result (budget of 500 000)", func() { st.AuditsFind(ctx, AuditQuery{Text: "no-such-text-anywhere", Limit: 100}) })
+	timed("AuditHours over the 90 days before today", func() { st.AuditHours(ctx, end-90*24*time.Hour.Milliseconds(), end) })
 	clusters := []string{"cl1", "cl2", "cl3", "cl4", "cl5"}
 	timed("AuditNearPage over the whole year, 5 clusters (before)", func() { st.AuditNearPage(ctx, clusters, end-year, end) })
 	hour := time.Hour.Milliseconds()

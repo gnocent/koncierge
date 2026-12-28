@@ -103,7 +103,7 @@ func TestPurgeKeepsTheLastMessages(t *testing.T) {
 	}
 	r.get("/api/v1/clusters/demo/topics/orders", &detail)
 	for _, part := range detail.Partitions {
-		sizeBefore += part.Size
+		sizeBefore += orZero(part.Size)
 	}
 	if status, out := r.execute(body, p.Fingerprint, "orders"); status != 200 {
 		t.Fatalf("execute: %d %s", status, out)
@@ -117,7 +117,7 @@ func TestPurgeKeepsTheLastMessages(t *testing.T) {
 	r.get("/api/v1/clusters/demo/topics/orders", &detail)
 	var sizeAfter int64
 	for _, part := range detail.Partitions {
-		sizeAfter += part.Size
+		sizeAfter += orZero(part.Size)
 		if part.Start == nil || *part.Start != 380 || part.End == nil || *part.End != 500 {
 			t.Errorf("partition %d: %v to %v", part.ID, part.Start, part.End)
 		}

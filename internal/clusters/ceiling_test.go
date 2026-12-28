@@ -115,19 +115,20 @@ func TestARebalanceLeavesTheBrokersOverTheCpuCeilingOutOfItsDestinations(t *test
 	body := actionBody{Kind: actRebalance, CapCPU: 0.4}
 	p := r.plan(body)
 	capped := p.cappedOf(t)
-	if got := brokersOf(capped); !slices.Equal(got, []int32{4}) {
+	// Broker 4 over its own process; 2 (no CPU metric) and 3 (silent) over their host, which they fall back on.
+	if got := brokersOf(capped); !slices.Equal(got, []int32{2, 3, 4}) {
 		t.Fatalf("capped: %+v", capped)
 	}
-	c := capped[0]
-	if c.Metric != "process_cpu" || c.Cap != 0.4 || c.Value < 0.4 || c.AgeMs != 60_000 {
+	c := capped[2]
+	if c.Broker != 4 || c.Metric != "process_cpu" || c.Cap != 0.4 || c.Value < 0.4 || c.AgeMs != 60_000 {
 		t.Errorf("%+v", c)
 	}
-	if !slices.Contains(p.Warnings, note{Code: "cap_excluded", Detail: "4"}) || p.warns("cap_inactive") {
+	if !slices.Contains(p.Warnings, note{Code: "cap_excluded", Detail: "2, 3, 4"}) || p.warns("cap_inactive") {
 		t.Errorf("warnings %+v", p.Warnings)
 	}
 	for id := range receivers(p.view(t)) {
-		if id == 4 {
-			t.Errorf("broker 4 receives a copy: %+v", p.view(t).Moves)
+		if id >= 2 && id <= 4 {
+			t.Errorf("broker %d receives a copy: %+v", id, p.view(t).Moves)
 		}
 	}
 	if p.blockedBy("plan_refused") {
@@ -188,23 +189,26 @@ func TestTheNetworkCeilingAndAPlanItLeavesNoPlaceFor(t *testing.T) {
 func TestADrainSkipsTheBrokerOverTheCeiling(t *testing.T) {
 	r := rigWith(t, ceilingYAML)
 	r.runAgents(3)
-	one := int32(1)
+	// Brokers 2 to 4 are over the ceiling: draining broker 1 would leave no place, so 5 is drained.
+	one := int32(5)
 	free := r.plan(actionBody{Kind: actDrain, Broker: &one})
 	if len(free.view(t).Moves) == 0 || free.warns("cap_excluded") || free.warns("cap_inactive") {
 		t.Fatalf("control: %+v", free.Warnings)
 	}
 	hot := r.plan(actionBody{Kind: actDrain, Broker: &one, CapCPU: 0.4})
-	if got := brokersOf(hot.cappedOf(t)); !slices.Equal(got, []int32{4}) {
+	if got := brokersOf(hot.cappedOf(t)); !slices.Equal(got, []int32{2, 3, 4}) {
 		t.Fatalf("capped: %v", got)
 	}
 	if len(hot.Blockers) != 0 {
 		t.Fatalf("blockers %+v", hot.Blockers)
 	}
-	if receivers(hot.view(t))[4] {
-		t.Error("the drain sends a copy to broker 4")
+	for id := range receivers(hot.view(t)) {
+		if id >= 2 && id <= 4 {
+			t.Errorf("the drain sends a copy to broker %d", id)
+		}
 	}
 	for _, m := range hot.view(t).Moves {
-		if slices.Contains(m.To, 1) {
+		if slices.Contains(m.To, 5) {
 			t.Fatalf("%+v keeps the broker drained", m)
 		}
 	}
@@ -216,13 +220,21 @@ func TestAStaleMeasureDoesNotCount(t *testing.T) {
 	r := rigWith(t, ceilingYAML)
 	r.runAgents(3)
 	body := actionBody{Kind: actRebalance, CapCPU: 0.45}
-	if got := brokersOf(r.plan(body).cappedOf(t)); !slices.Equal(got, []int32{4}) {
+	if got := brokersOf(r.plan(body).cappedOf(t)); !slices.Equal(got, []int32{2, 3, 4}) {
 		t.Fatalf("control: %v", got)
 	}
 	// The agent of broker 4 goes silent; the others go on. After three minutes its measure is old.
 	r.sim.SetAgentSilent(4, true)
 	r.runAgents(3)
 	p := r.plan(body)
+	// Its process is old, its host is read: broker 4 falls back on the host, as 2 and 3 do.
+	if got := brokersOf(p.cappedOf(t)); !slices.Equal(got, []int32{2, 3, 4}) {
+		t.Errorf("broker 4 falls back on its host: %v", got)
+	}
+	// The host goes silent too: no measure left for 2, 3 and 4, which are not left out.
+	r.sim.SetHostSilent("kafka-a", true)
+	r.runAgents(3)
+	p = r.plan(body)
 	if len(p.cappedOf(t)) != 0 || p.warns("cap_excluded") {
 		t.Errorf("a stale measure keeps broker 4 out: %+v", p.cappedOf(t))
 	}
@@ -304,7 +316,7 @@ func TestACeilingMustBeAShareOrAnAmount(t *testing.T) {
 func TestAPlanWithACeilingRuns(t *testing.T) {
 	r := rigWith(t, ceilingYAML)
 	r.runAgents(3)
-	one := int32(1)
+	one := int32(5)
 	body := actionBody{Kind: actDrain, Broker: &one, CapCPU: 0.4}
 	p := r.plan(body)
 	before := map[source.PartitionRef][]int32{}
@@ -323,11 +335,11 @@ func TestAPlanWithACeilingRuns(t *testing.T) {
 	for _, tp := range r.topology().Topics {
 		for _, x := range tp.Partitions {
 			was := before[source.PartitionRef{Topic: tp.Name, Partition: x.ID}]
-			if slices.Contains(x.Replicas, 4) && !slices.Contains(was, 4) {
-				t.Errorf("%s/%d went to broker 4: %v to %v", tp.Name, x.ID, was, x.Replicas)
+			if slices.ContainsFunc(x.Replicas, func(id int32) bool { return id >= 2 && id <= 4 && !slices.Contains(was, id) }) {
+				t.Errorf("%s/%d went to a broker over the ceiling: %v to %v", tp.Name, x.ID, was, x.Replicas)
 			}
-			if slices.Contains(x.Replicas, 1) {
-				t.Errorf("%s/%d stays on broker 1", tp.Name, x.ID)
+			if slices.Contains(x.Replicas, 5) {
+				t.Errorf("%s/%d stays on broker 5", tp.Name, x.ID)
 			}
 		}
 	}

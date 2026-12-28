@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"koncierge/internal/source"
 )
@@ -290,6 +291,86 @@ func TestVerdictSlow(t *testing.T) {
 	}
 }
 
+// A group that reads and whose oldest unread message has waited DelayWarn or more is slow, whether its lag grows, holds or shrinks.
+func TestVerdictSlowByAge(t *testing.T) {
+	old := func(ms int64) *Behind { return &Behind{Lo: ms, Hi: ms, Est: ms} }
+	lagging := func(members int, rate float64, b *Behind) Input {
+		in := verdictGroup(members, 6000, &Activity{State: ActivityActive})
+		in.Lags[0].Rate, in.Lags[0].Behind = rate, b
+		return in
+	}
+	want(t, verdictOf(t, lagging(2, 10, old(59000))), VerdictHealthy, "keeping_pace")
+
+	v := verdictOf(t, lagging(2, 10, old(60000)))
+	want(t, v, VerdictSlow, "oldest_unread")
+	p := proofOf(v, "oldest_unread")
+	if p.num("age_ms") != 60000 || p.num("lag") != 6000 || p.num("topics") != 1 || p.Values["topic"] != "orders" || p.Values["steady"] != true ||
+		p.num("read") != 10 || p.num("produced") != 10 || p.Values["open"] != nil || p.Values["eta_ms"] != nil {
+		t.Errorf("stable: %+v", p.Values)
+	}
+
+	p = proofOf(verdictOf(t, lagging(2, 60, old(2*hour))), "oldest_unread") // 50 msg/s faster than produced: two minutes
+	if p == nil || p.num("eta_ms") != 120000 || p.num("read") != 60 || p.Values["steady"] != nil {
+		t.Errorf("catching up: %+v", p)
+	}
+
+	p = proofOf(verdictOf(t, lagging(2, 10, &Behind{Lo: 2 * hour, Open: true})), "oldest_unread")
+	if p == nil || p.Values["open"] != true || p.num("age_ms") != 2*hour {
+		t.Errorf("open: %+v", p)
+	}
+
+	// The oldest topic is named, those not judged are not counted.
+	in := lagging(2, 10, old(90000))
+	in.Lags = append(in.Lags, GroupLag{Group: "app", Topic: "payments", Lag: 5, Rate: 10, Behind: old(120000)},
+		GroupLag{Group: "app", Topic: "dead", Lag: 5, Abandoned: true, Behind: old(9 * hour)},
+		GroupLag{Group: "app", Topic: "denied", Lag: 5, Unreadable: "denied", Behind: old(9 * hour)})
+	p = proofOf(verdictOf(t, in), "oldest_unread")
+	if p == nil || p.Values["topic"] != "payments" || p.num("topics") != 2 || p.num("age_ms") != 120000 {
+		t.Errorf("two topics: %+v", p)
+	}
+
+	// The speeds are those of the topic the catch-up rests on: not said of another one.
+	in = lagging(2, 10, old(90000))
+	in.Lags = append(in.Lags, GroupLag{Group: "app", Topic: "payments", Lag: 5, Rate: 10, Behind: old(120000)})
+	if p = proofOf(verdictOf(t, in), "oldest_unread"); p == nil || p.Values["topic"] != "payments" || p.Values["read"] != nil || p.Values["produced"] != nil {
+		t.Errorf("the speeds of another topic: %+v", p)
+	}
+	// An age that is not known changes nothing.
+	want(t, verdictOf(t, lagging(2, 10, nil)), VerdictHealthy, "keeping_pace")
+	// A lag that grows is said once.
+	in = lagging(2, 10, old(2*hour))
+	in.Lags[0].Growing = true
+	if v = verdictOf(t, in); v.Name != VerdictSlow || proofOf(v, "lag_growing") == nil || proofOf(v, "oldest_unread") != nil {
+		t.Errorf("growing: %+v", v)
+	}
+	// Stuck, and no member: as before.
+	in = stuckInput(6, 4, Activity{State: ActivityActive, LastAdvance: 900})
+	for i := range in.Lags {
+		in.Lags[i].Behind = old(2 * hour)
+	}
+	if v = verdictOf(t, in); v.Name != VerdictStuck || proofOf(v, "oldest_unread") != nil {
+		t.Errorf("stuck: %+v", v)
+	}
+	if v = verdictOf(t, lagging(0, 0, old(2*hour))); v.Name != VerdictStopped || proofOf(v, "oldest_unread") != nil {
+		t.Errorf("no member: %+v", v)
+	}
+}
+
+// The colour (GroupStates) and the word (Verdicts) of a group that reads do not contradict each other.
+func TestVerdictAgreesWithTheState(t *testing.T) {
+	for name, rate := range map[string]float64{"faster": 1000, "stable": 10, "catching up": 60} {
+		for _, age := range []int64{0, 59, 60, 299, 300} {
+			in := verdictGroup(2, 6000, &Activity{State: ActivityActive})
+			ms := age * 1000
+			in.Lags[0].Rate, in.Lags[0].Behind = rate, &Behind{Lo: ms, Hi: ms, Est: ms}
+			state, v := GroupStates(in)["app"], verdictOf(t, in)
+			if (state == StateWarn || state == StateBad) == (v.Name == VerdictHealthy) {
+				t.Errorf("%s, %d s: state %q, verdict %q", name, age, state, v.Name)
+			}
+		}
+	}
+}
+
 // Up to date, or catching up: healthy.
 func TestVerdictHealthy(t *testing.T) {
 	want(t, verdictOf(t, verdictGroup(2, 0, &Activity{State: ActivityActive})), VerdictHealthy, "up_to_date")
@@ -477,7 +558,7 @@ func TestStoppedWithLagSaysTheVerdictOfEachGroup(t *testing.T) {
 
 // The names, from the worst to the best, rank in that order; a name that is not one ranks last.
 func TestVerdictRank(t *testing.T) {
-	want := []string{VerdictRetention, VerdictStuck, VerdictStopped, VerdictHotPartition, VerdictSlow, VerdictHealthy, VerdictIdle, VerdictUnknown}
+	want := []string{VerdictRetention, VerdictStuck, VerdictStopped, VerdictHotPartition, VerdictSlow, VerdictUnsettled, VerdictHealthy, VerdictIdle, VerdictUnknown}
 	if !slices.Equal(VerdictNames, want) {
 		t.Fatalf("names: %v", VerdictNames)
 	}
@@ -497,4 +578,43 @@ func TestVerdictUnknownDoesNotPassHotPartition(t *testing.T) {
 	in := manualGroup(10000, &Activity{State: ActivityUnknown, Hot: Hot{Topic: "orders", Lag: 9000, Total: 10000, Counted: 3}})
 	v := verdictOf(t, in)
 	want(t, v, VerdictHotPartition, "hot_partition", "no_advance_seen")
+}
+
+// A group that would be healthy and rebalances too often is unsettled; a group late keeps its verdict of lag.
+func TestVerdictUnsettledWhenItRebalancesTooOften(t *testing.T) {
+	events := make([]RebalanceEvent, rebalancesMany)
+	for i := range events {
+		events[i] = RebalanceEvent{At: ago(time.Duration(i+1) * time.Minute), DurationMs: 48000, Left: []string{"m"}, Joined: []string{"m"}}
+	}
+	in := verdictGroup(2, 0, &Activity{State: ActivityActive})
+	in.Topology.At = rebNow
+	in.Rebalancing = map[string]GroupRebalancing{"app": {Source: RebalanceStream, Events: events}}
+	v := verdictOf(t, in)
+	want(t, v, VerdictUnsettled, "rebalancing_often")
+	if p := proofOf(v, "rebalancing_often"); p.num("count") != rebalancesMany || p.num("longest_ms") != 48000 {
+		t.Errorf("figures: %+v", p.Values)
+	}
+	in.Lags[0].Lag, in.Lags[0].Growing = 100, true
+	if v := verdictOf(t, in); v.Name != VerdictSlow {
+		t.Errorf("late: %q", v.Name)
+	}
+}
+
+// A member behind the epoch of its group for a minute or more, and the partitions that nobody holds, make it unsettled.
+func TestVerdictUnsettledWhenAMemberLags(t *testing.T) {
+	in := verdictGroup(1, 0, &Activity{State: ActivityActive})
+	in.Topology.At = rebNow
+	in.Topology.Groups[0].Type = "consumer"
+	in.Topology.Groups[0].Members[0].Assigned = map[string][]int32{"orders": {0, 1, 2}}
+	r := GroupRebalancing{Source: RebalanceEpoch, Described: true, Lagging: map[string]int64{"m": ago(59 * time.Second)}}
+	in.Rebalancing = map[string]GroupRebalancing{"app": r}
+	if v := verdictOf(t, in); v.Name != VerdictHealthy {
+		t.Fatalf("59 s: %+v", v)
+	}
+	r.Lagging["m"] = ago(12 * time.Minute)
+	v := verdictOf(t, in)
+	want(t, v, VerdictUnsettled, "member_lagging")
+	if p := proofOf(v, "member_lagging"); p.num("members") != 1 || p.num("since") != ago(12*time.Minute) || p.num("unread") != 1 {
+		t.Errorf("figures: %+v", p.Values)
+	}
 }

@@ -1,0 +1,15 @@
+[
+  {"name": "lone consumer that restarts once", "events": [
+    {"at": 0, "members": 1, "joined": ["a"], "left": [], "baseline": true, "counted": false},
+    {"at": 100000, "members": 0, "joined": [], "left": ["a"], "counted": false},
+    {"at": 110000, "members": 1, "joined": ["a2"], "left": [], "counted": true}]},
+  {"name": "restart after a long stay empty", "events": [
+    {"at": 0, "members": 0, "joined": [], "left": ["a"], "counted": false},
+    {"at": 600000, "members": 1, "joined": ["a"], "left": [], "counted": false}]},
+  {"name": "start from empty with no previous event", "events": [
+    {"at": 600000, "members": 1, "joined": ["a"], "left": [], "counted": false}]},
+  {"name": "a member that comes and one that goes", "events": [
+    {"at": 0, "members": 3, "joined": ["a", "b", "c"], "left": [], "baseline": true, "counted": false},
+    {"at": 1000, "members": 3, "joined": ["d"], "left": ["c"], "counted": true},
+    {"at": 2000, "members": 2, "joined": [], "left": ["d"], "counted": true}]}
+]

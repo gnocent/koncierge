@@ -238,3 +238,20 @@ func TestAuditRouteServesTheClustersWithoutHistory(t *testing.T) {
 		t.Error("a page that did not ask for the changes holds the element")
 	}
 }
+
+// What a job of moves explains is not of an unknown author either.
+func TestUnexplainedChangesDropWhatAJobExplains(t *testing.T) {
+	e, get := auditEnv(t)
+	e.srv.SetAuditChanges(func(context.Context, AuditChangeRequest) (AuditChangePage, error) {
+		var page AuditChangePage
+		for n, job := range []int64{3, 0} {
+			page.Changes = append(page.Changes, AuditChange{ID: fmt.Sprintf("atelier/w/%d", n), Cluster: "atelier", Cursor: fmt.Sprintf("%d/%d/atelier", 9-n, n), Job: job,
+				Event: store.Event{ID: int64(n), TsHi: int64(9 - n), Type: store.EvReplicasChanged, Subject: "orders/0"}})
+		}
+		return page, nil
+	})
+	got, code := get("/api/v1/audit?changes=1&actor=unknown&from=0")
+	if code != 200 || len(got) != 1 || got[0].Ts != 8 {
+		t.Errorf("actor=unknown: %d %+v", code, got)
+	}
+}

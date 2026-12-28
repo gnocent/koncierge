@@ -29,14 +29,13 @@ const gesture = async (cell: Locator, name: string) => {
   await cell.getByTestId(`dashboard-${name}`).click();
 };
 
-test('an empty board of a cluster proposes three blocks and says what to ask; adding one makes the star appear', async ({ page }) => {
+test('an empty board of a cluster proposes three blocks and says what to ask; the star is there before and after the first block', async ({ page }) => {
   await page.goto('/c/demo/dashboard');
   await expect(page.getByTestId('dashboard-title')).toContainText('Mon tableau · demo');
   await expect(page.getByTestId('dashboard-proposal')).toHaveCount(3);
-  await expect(page.getByTestId('dashboard-hint')).toContainText('Dis à l’assistant');
-  // The star is there as soon as the person has had a board, emptied or not: none on a new server, one when another spec wrote one before.
-  const had = ((await (await page.request.get('/api/v1/dashboard/scopes')).json()).scopes ?? []).length > 0;
-  await expect(page.getByTestId('dashboard-star')).toHaveCount(had ? 1 : 0);
+  await expect(page.getByTestId('dashboard-hint')).toContainText('Dites à l’assistant');
+  // The star does not wait for a board: it is how a person without one finds it.
+  await expect(page.getByTestId('dashboard-star')).toBeVisible();
   await expect(page.getByTestId('dashboard-count')).toHaveCount(0); // an empty board says no count
   await page.screenshot({ path: `${shots}/1-vide.png`, fullPage: true });
 
@@ -229,7 +228,7 @@ test('a curve of the assistant over 24 h is pinned to the board of its cluster; 
   await expect(card).toBeVisible();
   await expect(card.getByTestId('pin-button')).toBeVisible();
   await card.getByTestId('pin-button').click();
-  await expect(card.getByTestId('pin-bubble')).toContainText('Épinglé à ton tableau de demo');
+  await expect(card.getByTestId('pin-bubble')).toContainText('Épinglé à votre tableau de demo');
   await page.screenshot({ path: `${shots}/10-epingle.png`, fullPage: true });
   await card.getByTestId('pin-open').click();
   await expect(page).toHaveURL(/\/c\/demo\/dashboard$/);
@@ -241,19 +240,18 @@ test('a curve of the assistant over 24 h is pinned to the board of its cluster; 
   expect(await line.evaluate((e) => getComputedStyle(e).stroke)).not.toBe('none');
 });
 
-test('the pin of the Lag tile of a group puts its indicator on the board of its cluster', async ({ page }) => {
+test('the delay pin of the activity of a group puts its indicator on the board of its cluster', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 950 });
   const blocks = async (): Promise<Record<string, unknown>[]> => (await (await page.request.get(base('demo'))).json()).blocks ?? [];
   const before = (await blocks()).length;
   await page.goto('/c/demo/g/analytics');
-  // The pin shows at the hover of the tile, in the live view only.
-  await page.getByTestId('group-tile-lag').hover();
+  // The pin sits under the figures of the activity of the group, in the live view only.
   const pin = page.getByTestId('group-pin-lag');
   await expect(pin).toBeVisible({ timeout: 30_000 });
   await pin.click();
-  await expect(page.getByTestId('pin-bubble')).toContainText('Épinglé à ton tableau de demo');
+  await expect(page.getByTestId('pin-bubble')).toContainText('Épinglé à votre tableau de demo');
   await page.screenshot({ path: `${shots}/11-punaise.png` });
-  // Pinned once; a click on the words of the bubble stays on the group, it does not follow the link of the tile.
+  // Pinned once; a click on the words of the bubble stays on the group, it does not leave it.
   await expect(pin).toBeDisabled();
   await page.getByTestId('pin-bubble').click({ position: { x: 8, y: 8 } });
   await expect(page).toHaveURL(/\/c\/demo\/g\/analytics(\?|$)/);
@@ -301,7 +299,7 @@ test('the curve of an indicator and the line of a block say the value and the ti
   await points('demo', 'r1', false)();
   await points('demo', 'r2', false)();
   await page.goto('/c/demo/dashboard');
-  const bubble = page.locator('#tip-bubble');
+  const bubble = page.getByTestId('readout');
   const spark = page.locator('[data-block=r1] [data-testid$=-serie]').first();
   await spark.scrollIntoViewIfNeeded();
   const sb = (await spark.boundingBox())!;
@@ -321,7 +319,8 @@ test('the curve of an indicator and the line of a block say the value and the ti
 
 test('fits: an indicator is not clipped at its three sizes, global board with pastille and long title, then an unreachable cluster', async ({ page }) => {
   test.setTimeout(240_000);
-  await sweep(page, 'indicator', undefined, 'f1', { ...partitions('demo'), title: longTitle }, '/dashboard');
+  // A figure alone keeps its 24 px, whatever the size of its block (0.59): it does not fill the biggest.
+  await sweep(page, 'indicator', undefined, 'f1', { ...partitions('demo'), title: longTitle }, '/dashboard', { filled: false });
   // The smallest block of the global board, with the pastille of its cluster and a short title: the ↗ and the gestures stay in it.
   await sweep(page, 'indicator', undefined, 'f9', { ...partitions('demo'), title: 'Partitions' }, '/dashboard', { only: true });
   await sweep(page, 'indicator', 'perdu', 'f2', partitions('perdu'), '/c/perdu/dashboard', { drawn: false });
@@ -344,7 +343,7 @@ const listCut = (kind: 'bars' | 'heat', expected: number) => async (cell: Locato
   const more = cell.getByTestId('dashboard-more');
   const hasMore = (await more.count()) > 0;
   if (i === 0) await expect(more, `${kind} ${size}: the smallest size cuts the list and says « + N autres »`).toBeVisible();
-  const n = hasMore ? Number(/\d+/.exec(await more.innerText())?.[0] ?? NaN) : 0;
+  const n = hasMore ? Number(/\d+/.exec((await more.textContent()) ?? '')?.[0] ?? NaN) : 0; // a line of the page, or of the drawing
   expect(shown + n, `${kind} ${size}: ${shown} lines shown + ${n} more = the ${expected} objects`).toBe(expected);
   const body = await rect(cell.getByTestId('dashboard-body'));
   for (let k = 0; k < shown; k++) expect(inside(await rect(rows.nth(k)), body), `${kind} ${size}: line ${k} is not cut by the body`).toBe(true);

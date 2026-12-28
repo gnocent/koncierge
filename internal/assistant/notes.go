@@ -3,6 +3,7 @@ package assistant
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"slices"
 	"sort"
@@ -196,6 +197,12 @@ type noteListed struct {
 // notes lists the notes the person may read, the latest saved first, as the screen
 // of the notes does: the filters are those of the route, and so are the rights.
 func notes(x *exec, a args) (any, error) {
+	if on := strings.TrimSpace(a.str("on")); on != "" {
+		return notesOn(x, a, on)
+	}
+	if a.str("of") != "" {
+		return nil, fmt.Errorf("of needs on: the cluster of the object")
+	}
 	q := url.Values{"limit": {"100"}}
 	for _, name := range []string{"q", "cluster", "team"} {
 		if v := strings.TrimSpace(a.str(name)); v != "" {

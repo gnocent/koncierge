@@ -127,7 +127,7 @@ func TestMessageDraftMigratesAnOlderBase(t *testing.T) {
 	if _, err := st.AddNote(ctx, Note{Title: "kept", Author: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{`DROP TABLE message_draft`, `DROP TABLE message_piece`, `DROP TABLE message_sent`, `DROP TABLE dashboard_version`, `ALTER TABLE session DROP COLUMN role_origin`, `PRAGMA user_version = ` + itoa(messageStep(t))} {
+	for _, q := range []string{`DROP TABLE message_draft`, `DROP TABLE message_piece`, `DROP TABLE message_sent`, `DROP TABLE dashboard_version`, `ALTER TABLE session DROP COLUMN role_origin`, `ALTER TABLE alert_episode DROP COLUMN measures`, `ALTER TABLE operation_unit DROP COLUMN marked_at`, `PRAGMA user_version = ` + itoa(messageStep(t))} {
 		if _, err := st.Meta.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}

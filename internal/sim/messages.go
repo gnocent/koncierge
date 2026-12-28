@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"koncierge/internal/source"
@@ -76,7 +77,7 @@ func recordMeta(topic string, partition int32) source.RecordMeta {
 }
 
 // record computes the message of an offset, shaped like the bench seeds it.
-func record(topic string, partition int32, offset int64, at time.Time, wire Wire) source.Record {
+func record(topic string, partition int32, offset int64, at time.Time, wire Wire, avg int64) source.Record {
 	r := mix(topic, partition, offset)
 	out := source.Record{Partition: partition, Offset: offset, Timestamp: at.UnixMilli(), Meta: recordMeta(topic, partition)}
 	var key string
@@ -94,10 +95,16 @@ func record(topic string, partition int32, offset int64, at time.Time, wire Wire
 		return out
 	default:
 		key = fmt.Sprintf("k-%d", r%1000)
-		value = map[string]any{"seq": offset, "source": topic}
+		if strings.HasPrefix(topic, "__") { // the topics of Kafka itself hold no business value
+			value = map[string]any{"seq": offset, "source": topic}
+		}
 	}
 	out.Key = []byte(key)
-	out.Value, _ = json.Marshal(value)
+	if value != nil {
+		out.Value, _ = json.Marshal(value)
+	} else {
+		out.Value = valueOf(topic, r, offset, at, len(key), avg)
+	}
 	if wire != nil {
 		if b, ok := wire(topic, r, offset, key); ok {
 			out.Value = b
@@ -107,8 +114,9 @@ func record(topic string, partition int32, offset int64, at time.Time, wire Wire
 }
 
 // timeOf is the date of an offset at now: its time of production for a
-// message written by hand; otherwise the inverse of endAt without its noise,
-// the messages present at creation spread before it, and never after now,
+// message written by hand; for a message present at creation, spread before it
+// at the rate it was made with; otherwise the millisecond at which the
+// production (generatedAt: phases, bursts, noise) reached it, never after now,
 // so that it grows with the offset.
 func (p *partition) timeOf(offset int64, now time.Time) time.Time {
 	k, hand := p.writtenBefore(offset)
@@ -117,16 +125,33 @@ func (p *partition) timeOf(offset int64, now time.Time) time.Time {
 	case hand:
 		t = p.produced[k].at
 	case g < p.base:
-		t = p.created.Add(-time.Duration(float64(p.base-g) / max(p.rate, 1) * float64(time.Second)))
-	case p.rate > 0:
-		t = p.created.Add(time.Duration(float64(g-p.base+1) / p.rate * float64(time.Second)))
+		t = p.created.Add(-time.Duration(float64(p.base-g) / max(p.rate0, 1) * float64(time.Second)))
 	default:
-		t = p.created
+		return p.reachedAt(g, now)
 	}
 	if t.After(now) {
 		return now
 	}
 	return t
+}
+
+// reachedAt is the first millisecond of [creation, now] at which the generated
+// log holds more than g messages, now when it never does. Dichotomy:
+// generatedAt never goes back.
+func (p *partition) reachedAt(g int64, now time.Time) time.Time {
+	lo, hi := p.created.UnixMilli(), now.UnixMilli()
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if p.generatedAt(time.UnixMilli(mid).UTC()) > g {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	if t := time.UnixMilli(lo).UTC(); t.Before(now) {
+		return t
+	}
+	return now
 }
 
 // writtenBefore counts the messages written by hand before offset and says
@@ -168,7 +193,7 @@ func (c *Cluster) Scan(ctx context.Context, topic string, partition int32, from 
 	start, end := tp.startAt(p, now), p.endAt(now)
 	view := *p
 	view.produced = slices.Clone(p.produced)
-	wire, delay := c.wire, c.fetchDelay
+	wire, delay, avg := c.wire, c.fetchDelay, tp.msgBytes
 	c.mu.Unlock()
 	for o := max(from, start); o < end; o++ {
 		if err := ctx.Err(); err != nil {
@@ -185,7 +210,7 @@ func (c *Cluster) Scan(ctx context.Context, topic string, partition int32, from 
 		if k, ok := view.writtenBefore(o); ok {
 			rec = view.produced[k].rec
 		} else {
-			rec = record(topic, partition, o, view.timeOf(o, now), wire)
+			rec = record(topic, partition, o, view.timeOf(o, now), wire, avg)
 		}
 		if !fn(rec) {
 			return nil
@@ -374,26 +399,6 @@ func (c *Cluster) TopicConfig(_ context.Context, topic string) ([]source.ConfigE
 		if !slices.ContainsFunc(topicKeys, func(k topicKey) bool { return k.key == key }) {
 			out = append(out, source.ConfigEntry{Key: key, Value: v, Source: source.ConfigDynamicTopic})
 		}
-	}
-	source.SortConfig(out)
-	return out, nil
-}
-
-// BrokerConfig lists the configuration of a broker.
-func (c *Cluster) BrokerConfig(_ context.Context, id int32) ([]source.ConfigEntry, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	b := c.byID[id]
-	if b == nil {
-		return nil, fmt.Errorf("sim: no broker %d", id)
-	}
-	out := make([]source.ConfigEntry, 0, len(b.config))
-	for key, v := range b.config {
-		src := source.ConfigStaticBroker
-		if slices.Contains(source.ThrottleKeys[:2], key) {
-			src = source.ConfigDynamicBroker // a throttle is set on the broker, never in its file
-		}
-		out = append(out, source.ConfigEntry{Key: key, Value: v, Source: src})
 	}
 	source.SortConfig(out)
 	return out, nil

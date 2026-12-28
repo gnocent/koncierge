@@ -36,6 +36,7 @@ func (s *Store) PruneFinished(ctx context.Context, beforeMs int64) (int64, error
 	groups := [][]pruneStep{
 		{{`DELETE FROM move_item WHERE job IN (` + moves + `)`, false},
 			{`DELETE FROM move_sample WHERE job IN (` + moves + `)`, false},
+			{`DELETE FROM move_sample_broker WHERE job IN (` + moves + `)`, false},
 			{`DELETE FROM move_job WHERE id IN (` + moves + `)`, true}},
 		{{`DELETE FROM replay_item WHERE job IN (SELECT id FROM replay_job WHERE ended > 0 AND ended < ?1)`, false},
 			{`DELETE FROM replay_job WHERE ended > 0 AND ended < ?1`, true}},

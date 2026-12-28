@@ -38,8 +38,75 @@ type MoveProgress struct {
 	// which copies nothing); SendUnknown the bytes to send whose leader the last capture does not say.
 	Brokers     []moves.BrokerLoad `json:"brokers,omitempty"`
 	SendUnknown int64              `json:"send_unknown_bytes,omitempty"`
+	// Receivers and Givers are what the job brings to and takes from each broker; none for a job that copies nothing.
+	Receivers []moves.Receiver `json:"receivers,omitempty"`
+	Givers    []moves.Giver    `json:"givers,omitempty"`
+	SlowHost  *moves.SlowHost  `json:"slow_host,omitempty"`
+	Faster    *moves.Faster    `json:"faster,omitempty"`
+	// Leaders is what each broker leads before and after a job of leaders; none for any other.
+	Leaders []moves.BrokerLeads `json:"leaders,omitempty"`
+	// Series is only worked out when asked.
+	Series *moveSeries `json:"series,omitempty"`
 	// Pause says what caused the pause of a job in pause for the health of the cluster; nil for any other.
 	Pause *MovePause `json:"pause,omitempty"`
+}
+
+// moveSeries is the bytes copied to each broker at the dates of the readings.
+type moveSeries struct {
+	At      []int64           `json:"at"`
+	Brokers map[int32][]int64 `json:"brokers"`
+}
+
+// seriesOf gives each broker, at each reading, what its last row written by then says; nil for a job without rows.
+func seriesOf(samples []store.MoveSample, rows []store.MoveBrokerSample) *moveSeries {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := &moveSeries{At: make([]int64, len(samples)), Brokers: map[int32][]int64{}}
+	for _, b := range rows {
+		if out.Brokers[b.Broker] == nil {
+			out.Brokers[b.Broker] = make([]int64, len(samples))
+		}
+	}
+	now := map[int32]int64{}
+	for i, m := range samples {
+		out.At[i] = m.At
+		for ; len(rows) > 0 && rows[0].At <= m.At; rows = rows[1:] {
+			now[rows[0].Broker] = rows[0].Copied
+		}
+		for id, list := range out.Brokers {
+			list[i] = now[id]
+		}
+	}
+	return out
+}
+
+// receiversOf fills what the job does to each broker, from the last capture and all the job wrote.
+func (c *Cluster) receiversOf(ctx context.Context, job store.MoveJob, samples []store.MoveSample, series bool, out *MoveProgress) error {
+	items, err := c.moves.Store().MoveItems(ctx, job.ID, "", 1<<30, 0)
+	if err != nil {
+		return err
+	}
+	rows, err := c.moves.Store().MoveBrokerSamples(ctx, job.ID)
+	if err != nil {
+		return err
+	}
+	in := moves.ReceiversInput{Job: job, Items: items, Topo: c.moves.Capture(), Samples: samples, Rows: rows, Now: c.clk.Now()}
+	out.Receivers = moves.ReceiversOf(in)
+	if job.Kind == "placement.leaders" {
+		out.Leaders = moves.LeadersOf(items, in.Topo)
+	}
+	if len(out.Receivers) > 0 {
+		out.Givers = moves.GiversOf(in)
+	}
+	if job.Active() {
+		out.SlowHost = moves.SlowHostOf(out.Receivers)
+		out.Faster = moves.FasterOf(out.Receivers, job, c.Cfg.Actions.Guardrails.MaxThrottle, in.Now)
+	}
+	if series {
+		out.Series = seriesOf(out.Samples, rows)
+	}
+	return nil
 }
 
 // MovePause is what a pause for the health of the cluster says: the partitions that caused it (50 at most) and what the last capture
@@ -117,8 +184,13 @@ func (c *Cluster) pauseOf(job store.MoveJob) *MovePause {
 }
 
 // moveProgress works the progress of a job out and gives each partition in progress of the page its copied bytes.
-func (c *Cluster) moveProgress(ctx context.Context, job store.MoveJob, page []moveItemOut) (*MoveProgress, *moveSummary, error) {
-	p, by, samples, err := c.moves.Progress(ctx, job)
+func (c *Cluster) moveProgress(ctx context.Context, job store.MoveJob, page []moveItemOut, series bool) (*MoveProgress, *moveSummary, error) {
+	p, by, _, err := c.moves.Progress(ctx, job)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The sheet of a job and its summary read the whole of it, not only the hour that the estimate stands on.
+	samples, err := c.moves.Store().MoveSamples(ctx, job.ID, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -126,8 +198,9 @@ func (c *Cluster) moveProgress(ctx context.Context, job store.MoveJob, page []mo
 		if page[i].State != store.ItemMoving {
 			continue
 		}
-		n := by[source.PartitionRef{Topic: page[i].Topic, Partition: page[i].Partition}]
-		page[i].Copied = &n
+		if n, ok := by[source.PartitionRef{Topic: page[i].Topic, Partition: page[i].Partition}]; ok {
+			page[i].Copied = &n
+		}
 	}
 	shown := store.ReduceSamples(samples, samplesShown)
 	if shown == nil {
@@ -137,7 +210,11 @@ func (c *Cluster) moveProgress(ctx context.Context, job store.MoveJob, page []mo
 	if err != nil {
 		return nil, nil, err
 	}
-	return &MoveProgress{Progress: p, Samples: shown, Brokers: loads, SendUnknown: unknown, Pause: c.pauseOf(job)}, c.moveSummaryOf(ctx, job, samples), nil
+	out := &MoveProgress{Progress: p, Samples: shown, Brokers: loads, SendUnknown: unknown, Pause: c.pauseOf(job)}
+	if err := c.receiversOf(ctx, job, samples, series, out); err != nil {
+		return nil, nil, err
+	}
+	return out, c.moveSummaryOf(ctx, job, samples), nil
 }
 
 // moveSummary is how a job that is done went: how long it took and how long it ran, at what speed for each broker that received,
@@ -166,6 +243,21 @@ type summaryCriterion struct {
 	Name      string  `json:"name"`
 	Tolerance float64 `json:"tolerance"`
 	Spread    float64 `json:"spread"`
+	// Before is the spread had the job been undone, measured at its end only.
+	Before measured `json:"before,omitzero"`
+}
+
+// measured is a figure that may not have been taken: left out then, never 0. Comparable, unlike a pointer.
+type measured struct {
+	v  float64
+	ok bool
+}
+
+func (m measured) MarshalJSON() ([]byte, error) { return json.Marshal(m.v) }
+
+func (m *measured) UnmarshalJSON(b []byte) error {
+	m.ok = true
+	return json.Unmarshal(b, &m.v)
 }
 
 // summaries keeps the spreads of a job per capture: they are worked out on the whole cluster, and the page of a job is read often.
@@ -191,7 +283,16 @@ func (c *Cluster) measureEnd(ctx context.Context, job store.MoveJob, topo *sourc
 	if job.Kind != actRebalance || len(job.Request) == 0 {
 		return nil
 	}
-	crit, gone := c.spreadsOn(ctx, topo, job)
+	done, err := c.moves.Store().MoveItems(ctx, job.ID, store.ItemDone, 1<<30, 0)
+	if err != nil {
+		c.log.Error("moves: partitions of an ended job", "cluster", c.Cfg.ID, "job", job.ID, "err", err)
+	}
+	// The job undone: each partition done goes back to its replicas of before.
+	var undo []placement.Move
+	for _, it := range done {
+		undo = append(undo, placement.Move{Topic: it.Topic, Partition: it.Partition, From: it.After, To: it.Before})
+	}
+	crit, gone := c.spreadsOn(ctx, topo, job, undo)
 	if gone != "" || len(crit) == 0 {
 		return nil
 	}
@@ -298,7 +399,7 @@ func (c *Cluster) spreadsLeft(ctx context.Context, topo *source.Topology, job st
 	if ok && memo.at == topo.At {
 		return memo.criteria
 	}
-	out, gone := c.spreadsOn(ctx, topo, job)
+	out, gone := c.spreadsOn(ctx, topo, job, nil)
 	if gone != "" {
 		return nil
 	}
@@ -312,8 +413,8 @@ func (c *Cluster) spreadsLeft(ctx context.Context, topo *source.Topology, job st
 }
 
 // spreadsOn works out the spreads of the criteria of a rebalance on a reading, over the part its request covered. A part that the
-// cluster no longer has is said (gone), never replaced by the cluster whole.
-func (c *Cluster) spreadsOn(ctx context.Context, topo *source.Topology, job store.MoveJob) (out []summaryCriterion, gone string) {
+// cluster no longer has is said (gone), never replaced by the cluster whole. undo, when given, also measures Before.
+func (c *Cluster) spreadsOn(ctx context.Context, topo *source.Topology, job store.MoveJob, undo []placement.Move) (out []summaryCriterion, gone string) {
 	var req jobRequest
 	if json.Unmarshal(job.Request, &req) != nil {
 		return nil, ""
@@ -333,8 +434,12 @@ func (c *Cluster) spreadsOn(ctx context.Context, topo *source.Topology, job stor
 	if len(by) == 0 {
 		by = placement.DefaultCriteria
 	}
-	for _, s := range spreadsOf(pc, nil, by, nil) {
-		out = append(out, summaryCriterion{s.Name, s.Tolerance, s.After})
+	for _, s := range spreadsOf(pc, undo, by, nil) {
+		sc := summaryCriterion{Name: s.Name, Tolerance: s.Tolerance, Spread: s.Before}
+		if undo != nil {
+			sc.Before = measured{s.After, true}
+		}
+		out = append(out, sc)
 	}
 	return out, ""
 }

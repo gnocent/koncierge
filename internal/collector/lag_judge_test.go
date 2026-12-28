@@ -3,6 +3,9 @@ package collector
 import (
 	"context"
 	"testing"
+
+	"koncierge/internal/diag"
+	"koncierge/internal/source"
 )
 
 // feedLag adds a reading to a track as trackShare does: a window of lagWindow, then the verdict.
@@ -120,5 +123,41 @@ func TestTheHoldOfAGrowingLagIgnoresAFallInsideTheNoise(t *testing.T) {
 	}
 	if judgeLags(rising, true, lagMinSamples, lagNoise(100, false)) {
 		t.Error("a fall of 3 000 with a noise of 1 000: the hold is kept")
+	}
+}
+
+// The series of the delay of the pairs starts at its first point: before, the delay of a date is not known, and the flow of
+// that date says none, its state unchanged.
+func TestAPastFlowWithoutPairBehindHasNoDelay(t *testing.T) {
+	r := newRig(t)
+	t0 := start.Unix() / 300 * 300
+	step := int64(StepAgg)
+	for i := range int64(4) {
+		r.coll.aggGroupLag.Add("app|orders", t0+i*step, 600)
+		r.coll.aggGroupCommit.Add("app|orders", t0+i*step, i*3000) // 10 msg/s
+	}
+	at := func(slices int64) diag.GroupLag {
+		a, err := r.coll.AggregatesAt(context.Background(), (t0+slices*step)*1000)
+		if err != nil || len(a.Lags) != 1 {
+			t.Fatalf("aggregates: %+v (%v)", a, err)
+		}
+		return a.Lags[0]
+	}
+	past := at(2)
+	if past.Behind != nil {
+		t.Errorf("no point of the series: %+v", past.Behind)
+	}
+	// 600 messages read at 10 msg/s: to watch, and no delay.
+	in := diag.Input{Topology: &source.Topology{Groups: []source.Group{{Name: "app", State: "Stable", Members: []source.Member{{ID: "m"}}}}}, Lags: []diag.GroupLag{past}}
+	if got := diag.GroupTopics(in, "app"); len(got) != 1 || got[0].Delay != nil || got[0].Health != diag.StateWarn {
+		t.Errorf("flow of that date: %+v", got)
+	}
+	r.coll.aggGroupPairBehind.Add("app|orders", t0+2*step, 95) // seconds
+	if g := at(3); g.Behind == nil || *g.Behind != (diag.Behind{Lo: 95_000, Hi: 95_000, Est: 95_000}) {
+		t.Errorf("a point of the series: %+v", g.Behind)
+	}
+	// A slice where the delay was not known does not take the one of an earlier slice.
+	if g := at(4); g.Behind != nil {
+		t.Errorf("no point at the slice of the lag: %+v", g.Behind)
 	}
 }

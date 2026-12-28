@@ -1,6 +1,12 @@
 package operations
 
-import "koncierge/internal/source"
+import (
+	"maps"
+	"slices"
+
+	"koncierge/internal/diag"
+	"koncierge/internal/source"
+)
 
 // ReadyVerdict answers "can I restart this?": yes, yes but, wait, no, unknown (ready_state.go gives the verdict).
 type ReadyVerdict string
@@ -28,6 +34,8 @@ type ReadyCounts struct {
 	// AcksAllRefused would refuse the writes acks=all: their minimum equals their factor; AcksAllTopics are their topics.
 	AcksAllRefused int `json:"acks_all_refused"`
 	AcksAllTopics  int `json:"acks_all_topics"`
+	// AtMercy have, or would be left with, a single replica in sync, their factor being above one.
+	AtMercy int `json:"at_mercy"`
 	// Already are offline or under their minimum before any stop: never imputed to it.
 	Already int `json:"already"`
 	// OutOfISR have a replica of the scope that is not in sync; Reassigning are being reassigned onto the scope.
@@ -63,9 +71,10 @@ func outside(l []int32, scope map[int32]bool) (n int) {
 // replicas out of it.
 func CountReady(t *source.Topology, scope map[int32]bool) ReadyCounts {
 	var c ReadyCounts
+	bounded := t.MinBounded()
 	for i := range t.Topics {
 		tp := &t.Topics[i]
-		min, refused, touched := int(tp.MinISR), false, false
+		refused, touched := false, false
 		for j := range tp.Partitions {
 			p := &tp.Partitions[j]
 			if outside(p.Replicas, scope) == len(p.Replicas) {
@@ -94,6 +103,10 @@ func CountReady(t *source.Topology, scope map[int32]bool) ReadyCounts {
 					break
 				}
 			}
+			min := 0 // a minimum not read is not judged
+			if tp.MinISR > 0 {
+				min = int(p.Need(tp.MinISR, bounded))
+			}
 			factor, reste, possible := len(p.Replicas), outside(p.ISR, scope), outside(p.Replicas, scope)
 			switch {
 			case len(p.ISR) == 0 || p.Leader < 0 || (min > 0 && len(p.ISR) < min):
@@ -117,4 +130,76 @@ func CountReady(t *source.Topology, scope map[int32]bool) ReadyCounts {
 		}
 	}
 	return c
+}
+
+// atMercy counts, of the partitions with a replica in the scope and a factor above one, those that have, or would be left
+// with, a single replica in sync; unread are those with a leader and no ISR told. Judge and candidate both read it.
+func atMercy(t *source.Topology, scope map[int32]bool) (mercy, unread int) {
+	for i := range t.Topics {
+		for _, p := range t.Topics[i].Partitions {
+			if outside(p.Replicas, scope) == len(p.Replicas) {
+				continue
+			}
+			if p.Leader >= 0 && len(p.ISR) == 0 {
+				unread++
+			}
+			if len(p.Replicas) > 1 && (len(p.ISR) == 1 || outside(p.ISR, scope) == 1) {
+				mercy++
+			}
+		}
+	}
+	return mercy, unread
+}
+
+// ReadyOther is a broker outside the unit that holds copies of partitions the unit holds too.
+type ReadyOther struct {
+	Broker int32 `json:"broker"`
+	Copies int   `json:"copies"`
+	// Late are the copies, of those, that are not in the ISR.
+	Late int `json:"late"`
+	// Takes are the leaderships of the unit this broker takes over once the unit is stopped.
+	Takes int `json:"takes"`
+}
+
+// Others are the brokers that share partitions with the unit, by id. stopped are the brokers already down outside the unit:
+// they take nothing over.
+func Others(t *source.Topology, unit, stopped []int32) []ReadyOther {
+	lost := map[int32]bool{}
+	for _, b := range slices.Concat(unit, stopped) {
+		lost[b] = true
+	}
+	by := map[int32]*ReadyOther{}
+	for i := range t.Topics {
+		for _, p := range t.Topics[i].Partitions {
+			if !slices.ContainsFunc(p.Replicas, func(b int32) bool { return slices.Contains(unit, b) }) {
+				continue
+			}
+			for _, b := range p.Replicas {
+				if slices.Contains(unit, b) {
+					continue
+				}
+				o := by[b]
+				if o == nil {
+					o = &ReadyOther{Broker: b}
+					by[b] = o
+				}
+				o.Copies++
+				// a copy that a reassignment brings is not late
+				if !slices.Contains(p.ISR, b) && !slices.Contains(p.Adding, b) {
+					o.Late++
+				}
+			}
+			// only a leader that the stop removes is taken over
+			if slices.Contains(unit, p.Leader) {
+				if next, ok := diag.NextLeader(&p, lost); ok && by[next] != nil {
+					by[next].Takes++
+				}
+			}
+		}
+	}
+	out := []ReadyOther{}
+	for _, b := range slices.Sorted(maps.Keys(by)) {
+		out = append(out, *by[b])
+	}
+	return out
 }

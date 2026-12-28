@@ -18,8 +18,9 @@ const (
 // dashDeviation answers a block of the form deviation: for each object (1 to 30) a row of cells, an hour each over 24 h
 // and 72 h, 3 h over 7 d, the last one ending with the local hour now. A cell holds the mean of its points, the usual
 // band of its hours (for 3 h, the mean of the bounds of those that have one) and where the mean stands against it, with
-// the tolerance of the band of a curve. An object that has no usual value (a measure that is a sum of series, a kind
-// without one, a name that has left) or a cell without a point or without a band is `none`.
+// the tolerance of the band of a curve. A cell without a point or without a band is `none`: that of a name that has
+// left, and every cell of a kind that no usual value is computed for (the rate of a broker), whose `v` is still the
+// mean of what was measured.
 func (h *handlers) dashDeviation(ctx context.Context, c *Cluster, b dashboard.Block, see bool, out blockData) (blockData, error) {
 	out.Deviation = &deviationData{Rows: []deviationRow{}}
 	m, ok := dashboard.MeasureByName(b.Measure)
@@ -62,42 +63,42 @@ func (h *handlers) dashDeviation(ctx context.Context, c *Cluster, b dashboard.Bl
 			continue
 		}
 		key := keysOf[name][0]
-		rate, known := usualIsRate(kind, key)
-		if !known {
-			continue
-		}
-		h.deviationFill(ctx, c, m, kind, key, rate, now, from, end, step, loc, d.Rows[len(d.Rows)-1].Cells)
+		h.deviationFill(ctx, c, m, kind, key, now, from, end, step, loc, d.Rows[len(d.Rows)-1].Cells)
 	}
 	return out, nil
 }
 
 // deviationFill sets the cells of a row from the series of a key. A read that fails leaves the cells `none`.
-func (h *handlers) deviationFill(ctx context.Context, c *Cluster, m dashboard.Measure, kind, key string, rate bool, now time.Time, from, end, step int64, loc *time.Location, cells []deviationCell) {
+func (h *handlers) deviationFill(ctx context.Context, c *Cluster, m dashboard.Measure, kind, key string, now time.Time, from, end, step int64, loc *time.Location, cells []deviationCell) {
 	pts, err := h.deviationPoints(ctx, c, m, kind, key, from, now.Unix())
 	if err != nil {
 		return
-	}
-	// the days before the first hour, and a slot more for the first rate of a counter (as usualData)
-	y, mo, dd := time.Unix(from, 0).In(loc).Date()
-	start := time.Date(y, mo, dd-usualDays, 0, 0, 0, 0, loc).Unix() - usualSlot
-	blk, err := c.coll.Series(ctx, kind, key, collector.StepAgg, start, now.Unix())
-	if err != nil {
-		return
-	}
-	over := (now.Unix()-int64(relGrace.Seconds()))/usualSlot*usualSlot - usualSlot
-	if k := int((over-blk.Start)/usualSlot) + 1; k >= 0 && k < len(blk.Vals) {
-		blk.Vals = blk.Vals[:k]
-	}
-	hours := usualBand([]series.Block{blk}, rate, time.Unix(from, 0), time.Unix(end, 0), loc)
-	k := 1 / usualScale(kind)
-	if m.Scale != 0 && m.Scale != 1 {
-		k *= m.Scale
 	}
 	type sum struct {
 		v, lo, hi float64
 		nv, nb    int
 	}
 	acc := make([]sum, len(cells))
+	var hours []UsualHour
+	k := 1.0
+	if rate, known := usualIsRate(kind, key); known {
+		// the days before the first hour, and a slot more for the first rate of a counter (as usualData)
+		y, mo, dd := time.Unix(from, 0).In(loc).Date()
+		start := time.Date(y, mo, dd-usualBack, 0, 0, 0, 0, loc).Unix() - usualSlot
+		blk, err := c.coll.Series(ctx, kind, key, collector.StepAgg, start, now.Unix())
+		if err != nil {
+			return
+		}
+		over := (now.Unix()-int64(relGrace.Seconds()))/usualSlot*usualSlot - usualSlot
+		if n := int((over-blk.Start)/usualSlot) + 1; n >= 0 && n < len(blk.Vals) {
+			blk.Vals = blk.Vals[:n]
+		}
+		hours = usualBand(kind, []series.Block{blk}, rate, time.Unix(from, 0), time.Unix(end, 0), loc)
+		k = 1 / usualScale(kind)
+		if m.Scale != 0 && m.Scale != 1 {
+			k *= m.Scale
+		}
+	}
 	for _, p := range pts {
 		if i := int((p.T - from) / step); p.T >= from && i < len(acc) {
 			acc[i].v += p.V
@@ -134,21 +135,36 @@ func (h *handlers) deviationFill(ctx context.Context, c *Cluster, m dashboard.Me
 	}
 }
 
-// deviationPoints reads [from, to] in slices of at most curveWidth steps, so that no point is the peak of an interval
-// of a reduction to curveWidth points (which would push the mean of a gauge above its usual band over 72 h and 7 d),
-// and joins them. A slice starts a step early so that the first rate of a counter is not lost.
+// deviationPoints is seriesFine, in the unit of the measure.
 func (h *handlers) deviationPoints(ctx context.Context, c *Cluster, m dashboard.Measure, kind, key string, from, to int64) ([]CurvePoint, error) {
+	out, err := h.seriesFine(ctx, c, kind, key, from, to)
+	if err != nil {
+		return nil, err
+	}
+	if m.Scale != 0 && m.Scale != 1 {
+		for i := range out {
+			out[i].V *= m.Scale
+		}
+	}
+	return out, nil
+}
+
+// seriesFine reads [from, to] in slices of at most curveWidth steps, so that no point is the peak of an interval
+// of a reduction to curveWidth points (which would push the mean of a gauge above its usual band over 72 h and 7 d),
+// and joins them: the one reader of the forms that take a mean of the series afterwards. A slice starts a step early so
+// that the first rate of a counter is not lost.
+func (h *handlers) seriesFine(ctx context.Context, c *Cluster, kind, key string, from, to int64) ([]CurvePoint, error) {
 	var out []CurvePoint
 	for lo := from; lo <= to; {
 		step := int64(h.gridStep(c, kind, lo))
 		hi := min(lo+(curveWidth-2)*step, to)
-		got, err := h.blockSeriesScaled(ctx, c, kind, []string{key}, "each", max(from, lo-step), hi, false, m.Scale)
+		got, err := h.curveSeries(ctx, c, kind, key, max(from, lo-step), hi, false)
 		if err != nil {
 			return nil, err
 		}
-		for _, p := range got[key] {
+		for _, p := range got {
 			if p.T >= from && (len(out) == 0 || p.T > out[len(out)-1].T) {
-				out = append(out, p)
+				out = append(out, CurvePoint{p.T, p.V})
 			}
 		}
 		if hi == to {

@@ -1,6 +1,8 @@
 package assistant
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -83,5 +85,55 @@ func TestDiagnoseAShareGroupWithoutItsLag(t *testing.T) {
 	fr := diagnoseIn(t, bodies, "fr")
 	if c := causeNamed(fr, "lag_unreadable"); c == nil || !strings.Contains(c["evidence"].(string), "Le broker n’a pas donné le retard du groupe") {
 		t.Errorf("French: %v", c)
+	}
+}
+
+// Members read, the lag does not grow, and a message has waited: the verdict slow is a cause, not
+// "nothing abnormal", with the age said as an estimate; a retention at risk never tells to start
+// consumers that run.
+func TestDiagnoseAShareGroupSaysTheAgeOfItsOldestMessage(t *testing.T) {
+	old := map[string]any{"name": "slow", "proofs": proofs(map[string]any{"code": "oldest_unread",
+		"values": map[string]any{"topic": "a", "topics": 1, "lag": 300, "age_ms": 3060000},
+		"text":   "The oldest unread message of a has waited for 51 min, with 300 messages waiting."})}
+	bodies := shareBodies(old, 2, 300, "")
+	bodies["/clusters/c/groups/g"].(map[string]any)["summary"].(map[string]any)["behind"] = map[string]any{"lo": 3000000, "hi": 3120000, "age": 3060000}
+	d := diagnoseIn(t, bodies, "")
+	if c := causeNamed(d, "share_oldest_unread"); c == nil || !strings.Contains(c["evidence"].(string), "51 min") || c["plan_tool"] != nil {
+		t.Errorf("cause: %v", d["causes"])
+	}
+	if causeNamed(d, "nothing_abnormal") != nil || d["oldest_unread_s"] != 3060.0 || !strings.Contains(d["note"].(string), "estimate") {
+		t.Errorf("causes %v, age %v, note %v", d["causes"], d["oldest_unread_s"], d["note"])
+	}
+
+	risk := map[string]any{"name": "retention", "proofs": proofs(map[string]any{"code": "retention_close",
+		"values": map[string]any{"topic": "a", "topics": 1, "age_ms": 3060000, "retention_ms": 3600000, "remaining_ms": 540000, "lag": 300},
+		"text":   "The oldest message not read on a will be purged soon."})}
+	for lang, start := range map[string]string{"": "Acknowledge faster", "fr": "Acquitter plus vite"} {
+		c := causeNamed(diagnoseIn(t, shareBodies(risk, 2, 300, ""), lang), "retention_risk")
+		if c == nil || c["plan_tool"] != nil || !strings.HasPrefix(c["remedy"].(string), start) {
+			t.Errorf("%q: %v", lang, c)
+		}
+	}
+}
+
+// group_detail gives the age of the oldest message of a share group: of the group, of its partitions live,
+// and of its topics at a date, where no reading is kept.
+func TestGetGroupGivesTheAgeOfAShareGroup(t *testing.T) {
+	bodies := shareBodies(nil, 2, 300, "")
+	g := bodies["/clusters/c/groups/g"].(map[string]any)
+	g["summary"].(map[string]any)["behind"] = map[string]any{"lo": 3000000, "open": true, "age": 3000000}
+	g["positions"] = []any{map[string]any{"topic": "a", "partition": 0, "lag": 300, "behind": 3000000},
+		map[string]any{"topic": "a", "partition": 1, "lag": 0, "behind": 0}}
+	g["readings"] = []any{}
+	g["topics"] = []any{map[string]any{"topic": "a", "lag": 300, "behind": 3000000}}
+	out, err := New(&fakeAPI{bodies: bodies}).Run(context.Background(), Env{Now: t0}, "group_detail", json.RawMessage(`{"cluster":"c","group":"g"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"oldest_unread_s":3000`, `"oldest_unread_at_least":true`, `"behind_s":3000`, `"behind_s":0`,
+		`"topics":[{"topic":"a","lag":300,"behind_s":3000}]`, "estimate"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("%s missing in %s", want, out)
+		}
 	}
 }

@@ -146,3 +146,29 @@ func TestMessagesTableIsNotOnTheExport(t *testing.T) {
 		t.Errorf("text: %s", body)
 	}
 }
+
+// The live tail draws the same cells as the reading of a page, from the masked tree, with and without a
+// filter (its two ways of sending a message), and with the same bounds.
+func TestTailCarriesTheCellsOfAPage(t *testing.T) {
+	for _, query := range []string{"", "?key=K"} {
+		m := newMaskRig(t)
+		var at int64
+		got := m.tailed(m.alice, query, func() {
+			at = m.produce("audit-log", "K1", []byte(`{"customer":{"email":"zorglub@example.com","name":"Dupont"},"n":1}`))
+			m.produce("audit-log", "K2", []byte(`{"long":"`+strings.Repeat("y", 2000)+`"}`))
+		})
+		if len(got) != 2 {
+			t.Fatalf("%q: %d messages", query, len(got))
+		}
+		page := m.page(m.alice, "audit-log", at, "")
+		if a, b := fmt.Sprint(got[0].Cells), fmt.Sprint(page[0].Cells); len(got[0].Cells) != 3 || a != b {
+			t.Errorf("%q: cells of the tail %s, of the page %s", query, a, b)
+		}
+		if sent, _ := json.Marshal(got[0]); strings.Contains(string(sent), "zorglub") {
+			t.Errorf("%q: in the clear: %s", query, sent)
+		}
+		if l := got[1].Cells["long"]; len(l.Text) != maxCell || !l.Truncated {
+			t.Errorf("%q: a long text: %d bytes, truncated %v", query, len(l.Text), l.Truncated)
+		}
+	}
+}

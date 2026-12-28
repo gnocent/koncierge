@@ -96,11 +96,11 @@ func TestAThresholdIsDiagnosedInBothLanguages(t *testing.T) {
 			"/c/prod/b/1"},
 		{"group", rulesIssue("group.lag_seconds", ">", "seconds", 120, "payments-late", map[string]float64{"payments-eu": 3600}, "payments-eu"),
 			"The rule payments-late is crossed: group.lag_seconds > 2 min for 5 min (group payments-eu).",
-			"La règle payments-late est franchie : group.lag_seconds > 2 min pendant 5 min (groupe payments-eu).",
+			"La règle payments-late est franchie : group.lag_seconds > 2 min pendant 5 min (consumer group payments-eu).",
 			map[string]string{"payments-eu": "60 min"}, map[string]string{"payments-eu": "60 min"}, "/c/prod/g/payments-eu"},
 		{"mount", rulesIssue("host.fs_used_ratio", ">", "ratio", 0.9, "fs-90", map[string]float64{"kafka-b:/data/broker-5": 0.934}, "kafka-b:/data/broker-5"),
 			"The rule fs-90 is crossed: host.fs_used_ratio > 90% for 5 min (host kafka-b:/data/broker-5).",
-			"La règle fs-90 est franchie : host.fs_used_ratio > 90 % pendant 5 min (hôte kafka-b:/data/broker-5).",
+			"La règle fs-90 est franchie : host.fs_used_ratio > 90 % pendant 5 min (machine kafka-b:/data/broker-5).",
 			map[string]string{"kafka-b:/data/broker-5": "93.4%"}, map[string]string{"kafka-b:/data/broker-5": "93,4 %"}, "/c/prod/m/kafka-b"},
 		{"topics", rulesIssue("topic.bytes", ">", "bytes", 1<<30, "big", map[string]float64{"a": 3 << 30, "b": 2 << 30}, "a", "b"),
 			"The rule big is crossed: topic.bytes > 1 GiB for 5 min (2 topics).",
@@ -281,5 +281,28 @@ func TestARuleAgainstTheRackIsWordedWithTheRack(t *testing.T) {
 	}
 	if got := (&ruleOf{Metric: "broker.produce_p99_ms", Op: ">", Value: 80, Unit: "ms", Vs: "peers"}).condition(); strings.Contains(got, "yesterday") || !strings.Contains(got, "the other brokers of the rack") {
 		t.Errorf("condition %q", got)
+	}
+}
+
+// The mail and the webhook carry the facts of the diagnosis: an object that is no longer measured says so next to its last value.
+func TestAnUnmeasuredThresholdSaysSoInTheMailAndTheWebhook(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: prod\n    sim: small\n")
+	iss := rulesIssue("broker.network_idle", "<", "ratio", 0.3, "quiet", map[string]float64{"1": 0.12}, "1")
+	at := time.Date(2026, 12, 25, 10, 2, 0, 0, time.UTC)
+	iss.Items[0].Unmeasured, iss.Items[0].MeasuredAt = true, at.UnixMilli()
+	for lang, want := range map[string]string{"en": "12%, no longer measured since 2026-12-25 10:02 UTC", "fr": "12 %, plus mesuré depuis 2026-12-25 10:02 UTC"} {
+		d, err := b.cat.AlertDiagnoser(b.clk.Now).In(lang).Diagnose(context.Background(), "prod", iss)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, f := range d.Facts {
+			if f.Label == "Broker 1" {
+				got = f.Value
+			}
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", lang, got, want)
+		}
 	}
 }

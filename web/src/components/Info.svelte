@@ -23,7 +23,7 @@
     border-radius: 50%;
     border: 1px solid var(--muted);
     color: var(--muted);
-    font: italic 600 0.78rem/1 Georgia, 'Times New Roman', serif;
+    font: italic 600 max(12px, 0.78rem) / 1 Georgia, 'Times New Roman', serif;
     cursor: help;
     vertical-align: middle;
     user-select: none;

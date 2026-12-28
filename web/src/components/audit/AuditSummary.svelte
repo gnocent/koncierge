@@ -106,7 +106,8 @@
     <p class="muted none" data-testid="audit-summary-none">{t(summary.no_counts === 'text' ? 'audit.sum.no.text' : 'audit.sum.no.unknown')}</p>
   {:else if readers}
     <div class="bars" data-testid="audit-readers">
-      <h4><Icon name="read" size={14} /> {t('audit.sum.readers', { object: filters.object, period: t(`audit.period.${filters.period}` as 'audit.period.all') })}</h4>
+      <h4><Icon name="read" size={14} /> {t('audit.sum.readers', { object: filters.object, period: t(`audit.period.${filters.period}` as 'audit.period.all') })}
+        {#if summary.clamped}<span data-testid="audit-summary-clamped"><Info text={t('audit.sum.clamped', { days: summary.days })} /></span>{/if}</h4>
       {#each who as w (w.kind + w.name)}
         <div class="bar" data-testid="audit-bar-who" data-count={w.count}>
           <span class="bl">{#if w.kind === 'actor'}{w.name}{:else if w.kind === 'others'}{t('audit.sum.others', { n: '' }).trim()}{/if}</span>

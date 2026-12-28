@@ -1,0 +1,24 @@
+{
+  "id": "flux", "ecran": "flux", "quand": { "view": "path" }, "essai": "/c/demo/flow?view=path",
+  "outil": "flow with level=auto and paths=true",
+  "zones": [
+    { "ancre": "resume",
+      "fr": { "titre": "Le résumé", "quoi": "Tout le dessin, en quelques chiffres.", "regarder": "La première case : en rouge, des lectures ont pris du retard." },
+      "en": { "titre": "The summary", "quoi": "The whole drawing, in a few figures.", "regarder": "The first box: in red, some readings are late." } },
+    { "ancre": "ecrit", "objet": "topic",
+      "fr": { "titre": "Producteurs et topics", "quoi": "Qui écrit, puis dans quel topic.", "regarder": "L’épaisseur du ruban : plus il est large, plus il passe de messages." },
+      "en": { "titre": "Producers and topics", "quoi": "Who writes, then into which topic.", "regarder": "The width of the ribbon: the wider it is, the more messages go through." } },
+    { "ancre": "brokers", "objet": "broker",
+      "fr": { "titre": "Les brokers", "quoi": "Ils portent les topics, rangés par rack.", "regarder": "Une case bien plus haute : elle fait plus que sa part.", "ensuite": "Ouvrez « Vue physique »." },
+      "en": { "titre": "The brokers", "quoi": "They carry the topics, sorted by rack.", "regarder": "A box much taller: it does more than its share.", "ensuite": "Open “Physical view”." } },
+    { "ancre": "lecteurs", "objet": "consumer group",
+      "fr": { "titre": "Ceux qui lisent", "quoi": "Qui lit, puis pour quel consumer group.", "regarder": "La colonne « Retard » : le rouge dit depuis combien de temps.", "ensuite": "Cliquez le plus en retard." },
+      "en": { "titre": "Those who read", "quoi": "Who reads, then for which consumer group.", "regarder": "The “Lag” column: red says for how long.", "ensuite": "Click the one furthest behind." } },
+    { "ancre": "orphelins",
+      "fr": { "titre": "Topics sans lecteur", "quoi": "Écrits, mais lus par aucun consumer group.", "regarder": "Est-ce voulu ? Une copie d’erreurs, oui ; des commandes, non." },
+      "en": { "titre": "Topics with no reader", "quoi": "Written, but read by no consumer group.", "regarder": "Is it on purpose? A copy of errors, yes; orders, no." } },
+    { "ancre": "colonne",
+      "fr": { "titre": "La colonne de droite", "quoi": "Un conseil, puis le détail de ce que vous cliquez.", "regarder": "« Que faire ? » : par où commencer.", "ensuite": "Suivez son bouton." },
+      "en": { "titre": "The column on the right", "quoi": "An advice, then the detail of what you click.", "regarder": "“What to do?”: where to start.", "ensuite": "Follow its button." } }
+  ]
+}

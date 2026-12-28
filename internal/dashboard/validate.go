@@ -138,7 +138,7 @@ func (c Check) Block(b Block, others []Block) (Block, error) {
 			switch b.Form {
 			case "bars":
 				b.H = 1 + (n+2)/3
-			case "heat":
+			case "heat", "peaks":
 				b.H = 1 + (n+4)/5
 			}
 		}
@@ -199,8 +199,12 @@ func checkReduce(b Block, f Form) (bool, error) {
 		if !f.Sum {
 			return false, refuse(CodeReduce, "%s does not take %s: use indicator or line", f.Name, b.Reduce)
 		}
-		if _, ok := MeasureByName(b.Measure); !ok {
+		m, ok := MeasureByName(b.Measure)
+		if !ok {
 			return false, refuse(CodeReduce, "%s needs a numeric measure", b.Reduce)
+		}
+		if b.Reduce == "sum" && !m.Additive {
+			return false, refuse(CodeReduce, "%s does not add up (a share, a latency, an age or a fill): use max, the worst of the selection", m.Name)
 		}
 		return true, nil
 	}
@@ -230,6 +234,9 @@ func (c Check) clusters(b Block, f Form) error {
 	return nil
 }
 
+// usualWindows are the windows over which the usual range is drawn.
+var usualWindows = []string{"24h", "7d"}
+
 // checkUsual holds the usual range to what can draw it: a line of one object read as it is (no sum, no maximum), over
 // 24h or 7d, of a measure that has one. counted says that n is the number of objects the block resolves to.
 func checkUsual(b Block, n int, counted bool) error {
@@ -239,7 +246,7 @@ func checkUsual(b Block, n int, counted bool) error {
 	if b.Form != "line" {
 		return refuse(CodeOther, "the usual range is only drawn by line, not %s", b.Form)
 	}
-	if b.Window != "24h" && b.Window != "7d" {
+	if !has(usualWindows, b.Window) {
 		return refuse(CodeWindow, "the usual range is drawn over 24h or 7d, not %s", b.Window)
 	}
 	if m, ok := MeasureByName(b.Measure); !ok || !m.Usual {
@@ -274,9 +281,18 @@ func checkScale(b Block) error {
 	return nil
 }
 
-// checkAxes holds the two other axes of the quadrant: they belong to it alone, the vertical one is required, and each
-// one is a measure the quadrant can place, different from the others.
+// checkAxes holds the other axes of the quadrant and of the parallel coordinates: each belongs to its form alone, and
+// each one is a measure the form can place, different from the others.
 func checkAxes(b Block) error {
+	if b.Form == "parallel" {
+		if b.MeasureY != "" || b.MeasureSize != "" {
+			return refuse(CodeMeasure, "parallel takes its other axes in measures: measure_y and measure_size belong to quadrant only")
+		}
+		return checkParallel(b)
+	}
+	if len(b.Measures) > 0 {
+		return refuse(CodeMeasure, "measures belongs to parallel only")
+	}
 	if b.Form != "quadrant" {
 		if b.MeasureY != "" || b.MeasureSize != "" {
 			return refuse(CodeMeasure, "%s has one measure: measure_y and measure_size belong to quadrant only", b.Form)
@@ -301,6 +317,35 @@ func checkAxes(b Block) error {
 	return Allowed("quadrant", b.Object, b.MeasureSize, b.Window)
 }
 
+// The number of measures the parallel coordinates take besides the first one.
+const minAxes, maxAxes = 2, 5
+
+// checkParallel holds the axes after the first one. When some are missing, the refusal lists the measures of the object
+// that are admitted, so that a model can complete the block without guessing.
+func checkParallel(b Block) error {
+	if n := len(b.Measures); n < minAxes || n > maxAxes {
+		var admitted []string
+		for _, m := range Measures {
+			if m.Object == b.Object && Allowed("parallel", b.Object, m.Name, b.Window) == nil {
+				admitted = append(admitted, m.Name)
+			}
+		}
+		return refuse(CodeMeasure, "parallel takes %d to %d names in measures, besides measure, got %d: for %s use %s",
+			minAxes, maxAxes, n, b.Object, strings.Join(admitted, ", "))
+	}
+	seen := map[string]bool{b.Measure: true}
+	for _, name := range b.Measures {
+		if seen[name] {
+			return refuse(CodeMeasure, "%s is named twice: each axis of parallel is a different measure, in measure and in measures", name)
+		}
+		seen[name] = true
+		if err := Allowed("parallel", b.Object, name, b.Window); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // checkAll holds the selection all (every broker or rack of the cluster) to the forms and objects that take it, and the
 // topology to that selection.
 func checkAll(b Block) error {
@@ -313,7 +358,7 @@ func checkAll(b Block) error {
 		}
 	}
 	switch b.Form {
-	case "partitions", "calendar":
+	case "partitions", "calendar", "cumulative", "candles", "ridges":
 		if b.Select.Mode != "names" || len(b.Select.Names) != 1 {
 			return refuse(CodeSelection, "%s draws one object: use a names selection with exactly one name", b.Form)
 		}
@@ -384,18 +429,32 @@ func checkSelection(s Selection, object, measure string) error {
 
 // agent refuses a measure that an agent provides on a cluster that reads no such agent. An agent that is plugged in but
 // silent is not refused: the block shows that it has no measure yet. It runs before any resolution of the names.
+// Every axis is judged: the other axes of a quadrant and of the parallel coordinates come from an agent as the first
+// one may. An unknown measure, or one of another object, is left to checkAxes, whose message says what is wrong.
 func (c Check) agent(b Block) error {
-	m, ok := MeasureByName(b.Measure)
-	if c.AgentsOn == nil || !ok || m.Agent == "" {
+	if c.AgentsOn == nil {
 		return nil
 	}
-	for _, cl := range b.Clusters {
-		broker, host := c.AgentsOn(cl)
-		switch {
-		case m.Agent == AgentBroker && !broker:
-			return refuse(CodeAgent, "%s comes from the agent of the brokers, and the cluster %s has none plugged in", m.Name, cl)
-		case m.Agent == AgentHost && !host:
-			return refuse(CodeAgent, "%s comes from the agent of the machines, and the cluster %s has none plugged in", m.Name, cl)
+	names := []string{b.Measure}
+	switch b.Form {
+	case "quadrant":
+		names = append(names, b.MeasureY, b.MeasureSize)
+	case "parallel":
+		names = append(names, b.Measures...)
+	}
+	for i, name := range names {
+		m, ok := MeasureByName(name)
+		if !ok || m.Agent == "" || (i > 0 && m.Object != b.Object) {
+			continue
+		}
+		for _, cl := range b.Clusters {
+			broker, host := c.AgentsOn(cl)
+			switch {
+			case m.Agent == AgentBroker && !broker:
+				return refuse(CodeAgent, "%s comes from the agent of the brokers, and the cluster %s has none plugged in", m.Name, cl)
+			case m.Agent == AgentHost && !host:
+				return refuse(CodeAgent, "%s comes from the agent of the machines, and the cluster %s has none plugged in", m.Name, cl)
+			}
 		}
 	}
 	return nil

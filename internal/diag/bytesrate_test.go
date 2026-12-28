@@ -54,6 +54,50 @@ func TestAFamilyAddsUpItsBytesRate(t *testing.T) {
 	}
 }
 
+// A ribbon carries the bytes of what goes through it, topic by topic, whatever is folded at its ends.
+func TestTheLinksOfTheFlowCarryTheirBytesRate(t *testing.T) {
+	f := model.NewFamilies(config.Families{})
+	link := func(fl Flow, source, target string) FlowLink {
+		t.Helper()
+		for _, l := range fl.Links {
+			if l.Source == source && l.Target == target {
+				return l
+			}
+		}
+		t.Fatalf("no link %s -> %s in %+v", source, target, fl.Links)
+		return FlowLink{}
+	}
+	fl := BuildFlow(volumeInput(), f, FlowQuery{})
+	// billing reads events at 10 (1000 bytes a message) and refunds at 1, which has no mean size: a floor.
+	l := link(fl, "f:orders.eu", "gf:billing")
+	bytesOf(t, "orders.eu to billing", l.BytesRate, 10000)
+	if !l.BytesPartial {
+		t.Error("orders.eu to billing: partial")
+	}
+	l = link(fl, "f:clicks.web", "gf:agg")
+	bytesOf(t, "clicks.web to agg", l.BytesRate, 3000)
+	if l.BytesPartial {
+		t.Error("clicks.web to agg: every topic has a mean size")
+	}
+	// By broker, what the leaders receive of a topic adds up to what is written to it.
+	sum := 0.0
+	for _, l := range BuildFlow(volumeInput(), f, FlowQuery{View: ViewPhysical}).Links {
+		if l.Kind == LinkLeader && l.Source == "f:clicks.web" {
+			if l.BytesRate == nil {
+				t.Fatalf("no bytes on %+v", l)
+			}
+			sum += *l.BytesRate
+		}
+	}
+	bytesOf(t, "clicks.web to its leaders", &sum, 6000)
+	// No mean size read (a date in the past): no bytes.
+	for _, l := range BuildFlow(flowInput(), f, FlowQuery{}).Links {
+		if l.BytesRate != nil {
+			t.Errorf("%s -> %s: bytes/s without any mean size", l.Source, l.Target)
+		}
+	}
+}
+
 // The nodes of the flow carry the bytes of their own rate: what a topic or a family is written, what a group reads.
 func TestTheNodesOfTheFlowCarryTheirBytesRate(t *testing.T) {
 	f := model.NewFamilies(config.Families{})
@@ -113,4 +157,129 @@ func TestAnUnmeasuredRateGivesNoBytesRate(t *testing.T) {
 			t.Errorf("clicks.web: %v bytes/s said exact with a topic not measured", *f.BytesRate)
 		}
 	}
+}
+
+// What a family is read at, in bytes: the speed of each consumer group on a topic times its mean size; a topic with no mean size, or a pair
+// not measured, is not counted and the sum says so.
+func TestAFamilyAddsUpWhatItIsReadInBytes(t *testing.T) {
+	got := map[string]FamilyView{}
+	for _, f := range BuildFamilies(volumeInput(), model.NewFamilies(config.Families{})) {
+		got[f.Name] = f
+	}
+	// billing reads events at 10 (1000 bytes each) and refunds at 1, which has no mean size.
+	bytesOf(t, "orders.eu read", got["orders.eu"].ReadBytesRate, 10000)
+	if !got["orders.eu"].ReadBytesPartial {
+		t.Error("orders.eu read: refunds has no mean size, the sum is a floor")
+	}
+	for _, f := range BuildFamilies(flowInput(), model.NewFamilies(config.Families{})) {
+		if f.ReadBytesRate != nil {
+			t.Errorf("%s: read bytes/s without any mean size", f.Name)
+		}
+	}
+}
+
+// The readers of a family carry their own bytes: two groups on two topics of different mean sizes, one topic compacted.
+func TestTheReadersOfAFamilyCarryTheirBytesRate(t *testing.T) {
+	small, big := 100.0, 1000.0
+	pair := func(group string, rate float64) TopicPair {
+		return TopicPair{GroupLag: GroupLag{Group: group, Rate: rate}, Live: true, Positioned: true}
+	}
+	list := []FamilyTopic{
+		{MeansKnown: true, Mean: &small, Pairs: []TopicPair{pair("a", 10), pair("b", 5)}},
+		{MeansKnown: true, Mean: &big, Pairs: []TopicPair{pair("a", 2)}},
+		{MeansKnown: true, Pairs: []TopicPair{pair("b", 3)}}, // compacted: no mean size
+	}
+	by := map[string]FamilyReader{}
+	for _, r := range FamilyFactsOf(list, false).Readers {
+		by[r.Group] = r
+	}
+	bytesOf(t, "a", by["a"].BytesRate, 3000)
+	if by["a"].BytesPartial {
+		t.Error("a: every topic it reads has a mean size")
+	}
+	bytesOf(t, "b", by["b"].BytesRate, 500)
+	if !by["b"].BytesPartial {
+		t.Error("b: the compacted topic is not counted")
+	}
+	// No mean size known at all: nothing, not 0.
+	if r := FamilyFactsOf([]FamilyTopic{{Pairs: []TopicPair{pair("c", 4)}}}, false).Readers[0]; r.BytesRate != nil {
+		t.Errorf("c: %v bytes/s with no mean size", *r.BytesRate)
+	}
+}
+
+// What a broker leads, has read and copies, and what goes along each chain, carry the bytes of their own topics.
+func TestTheBrokersAndTheChainsCarryTheirBytesRate(t *testing.T) {
+	f := model.NewFamilies(config.Families{})
+	in, _ := simInput(t, "small")
+	// clickstream is written and read all the time; payments is given a rate, and has no mean size.
+	in.Rates["payments"] = 12
+	past := BuildFlow(in, f, FlowQuery{View: ViewPhysical, Paths: true})
+	in.Means = map[string]int64{"clickstream": 512, "orders": 900}
+	fl := BuildFlow(in, f, FlowQuery{View: ViewPhysical, Paths: true, Members: true})
+	if len(fl.BrokerLoad) == 0 || len(fl.Paths) == 0 {
+		t.Fatalf("%d brokers, %d chains", len(fl.BrokerLoad), len(fl.Paths))
+	}
+	leaders, reads := 0.0, 0.0
+	for _, l := range fl.Links {
+		switch {
+		case l.Kind == LinkLeader && l.BytesRate != nil:
+			leaders += *l.BytesRate
+		case l.Kind == LinkRead && l.BytesRate != nil:
+			reads += *l.BytesRate
+		}
+	}
+	led, read, copied, partial := 0.0, 0.0, 0.0, 0
+	for _, b := range fl.BrokerLoad {
+		if (b.Rate > 0) != (b.BytesRate != nil && *b.BytesRate > 0) && !b.BytesPartial {
+			t.Errorf("broker %d: %v msg/s, bytes %v, not said to be a floor", b.ID, b.Rate, b.BytesRate)
+		}
+		led, read, copied = led+*cmpOr(b.BytesRate), read+*cmpOr(b.ReadBytesRate), copied+*cmpOr(b.ReplicationBytesRate)
+		if b.BytesPartial {
+			partial++
+		}
+		// One lacking part makes a floor of its own sum only: payments-svc reads payments, and the followers copy it.
+		if b.BytesPartial && !b.ReadBytesPartial && b.ReadBytesRate == nil {
+			t.Errorf("broker %d: %+v", b.ID, b)
+		}
+	}
+	if !near(led, leaders) || !near(read, reads) || copied == 0 {
+		t.Errorf("the brokers: %v led (links %v), %v read (links %v), %v copied", led, leaders, read, reads, copied)
+	}
+	// The brokers that lead a partition of payments give a floor of what is produced, the others do not.
+	leads := map[int32]bool{}
+	for _, tp := range in.Topology.Topics {
+		for _, p := range tp.Partitions {
+			if tp.Name == "payments" {
+				leads[p.Leader] = true
+			}
+		}
+	}
+	if partial != len(leads) || partial == len(fl.BrokerLoad) {
+		t.Errorf("%d brokers of %d give a floor of what is produced, %d lead payments", partial, len(fl.BrokerLoad), len(leads))
+	}
+	chains := 0.0
+	for _, p := range fl.Paths {
+		chains += *cmpOr(p.BytesRate)
+	}
+	if !near(chains, reads) {
+		t.Errorf("the chains: %v bytes/s, the readings of the brokers %v", chains, reads)
+	}
+	// No mean size read (a date in the past): no bytes.
+	for _, b := range past.BrokerLoad {
+		if b.BytesRate != nil || b.ReadBytesRate != nil || b.ReplicationBytesRate != nil || b.BytesPartial {
+			t.Errorf("broker %d: bytes/s without any mean size", b.ID)
+		}
+	}
+	for _, p := range past.Paths {
+		if p.BytesRate != nil || p.BytesPartial {
+			t.Errorf("%s to %s: bytes/s without any mean size", p.Topic, p.Group)
+		}
+	}
+}
+
+func cmpOr(p *float64) *float64 {
+	if p == nil {
+		return new(float64)
+	}
+	return p
 }

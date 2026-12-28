@@ -30,6 +30,8 @@ type threadAnswer struct {
 	More     int            `json:"more"`
 	Lost     bool           `json:"lost"`
 	Topics   int            `json:"topics"`
+	// MeanSize: see dataObject.
+	MeanSize *float64 `json:"mean_size,omitempty"`
 }
 
 // threadReaders is the most readers a thread draws.

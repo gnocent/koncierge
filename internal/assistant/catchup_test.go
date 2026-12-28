@@ -118,3 +118,34 @@ func TestFrenchVerdictKeepingPace(t *testing.T) {
 		t.Errorf("sentence: %s", got)
 	}
 }
+
+// topic_detail says where each reader stands, and neither an unknown delay nor an unmeasured rate as 0.
+func TestTopicDetailReaders(t *testing.T) {
+	bodies := map[string]any{
+		"/clusters/c/topics/t": map[string]any{"at": t0.UnixMilli(), "summary": map[string]any{}, "partitions": []any{}},
+		"/clusters/c/topics/t/groups": map[string]any{"spread_ms": 3_420_000, "undated_readers": 1, "items": []any{
+			map[string]any{"group": "late", "lag": 9, "rate": 2.0, "delay": 3420.0, "gap_ms": 17_000, "lost_messages": 4, "undated": 0,
+				"positions":      map[string]any{"age_s": []any{3420, 3403}},
+				"retention_left": map[string]any{"ms": 600_000},
+				"far":            []any{map[string]any{"partition": 1, "age_ms": 3_420_000, "lag": 9}}},
+			map[string]any{"group": "blind", "lag": 9, "rate": 0.0, "rate_unknown": true, "undated": 2, "delay": 0.0},
+		}},
+	}
+	m := runFake(t, bodies, "topic_detail", `{"cluster":"c","topic":"t"}`)
+	rs, _ := m["readers"].([]any)
+	if len(rs) != 2 || m["spread_s"] != 3420.0 || m["undated_readers"] != 1.0 {
+		t.Fatalf("topic: %v", m)
+	}
+	late, blind := rs[0].(map[string]any), rs[1].(map[string]any)
+	if late["stands_at"] == nil || late["gap_s"] != 17.0 || late["lost_messages"] != 4.0 || late["retention_left_s"] != 600.0 || late["far"] == nil || late["read_msg_s"] != 2.0 {
+		t.Errorf("late: %v", late)
+	}
+	for _, key := range []string{"delay_s", "read_msg_s", "stands_at", "lost_messages", "retention_left_s", "gap_s"} {
+		if v, ok := blind[key]; ok {
+			t.Errorf("unknown %s said as %v", key, v)
+		}
+	}
+	if blind["undated"] != 2.0 {
+		t.Errorf("blind: %v", blind)
+	}
+}

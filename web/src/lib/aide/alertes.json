@@ -1,0 +1,94 @@
+{
+  "id": "alertes",
+  "ecran": "alertes",
+  "quand": {
+    "absent": "view"
+  },
+  "essai": "/c/atelier/alerts",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Combien d’alertes sonnent, et combien attendent quelqu’un.",
+        "regarder": "Celles à traiter passent avant les autres."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "How many alerts ring, and how many wait for someone.",
+        "regarder": "Those to handle come before the others."
+      }
+    },
+    {
+      "ancre": "alerte",
+      "fr": {
+        "titre": "Une alerte par ligne",
+        "quoi": "L’objet en cause, puis ce qui a été mesuré.",
+        "regarder": "Un carré rouge : à traiter. Un triangle orange : à surveiller.",
+        "ensuite": "Cliquez la première."
+      },
+      "en": {
+        "titre": "One alert per line",
+        "quoi": "The object at fault, then what was measured.",
+        "regarder": "A red square: to handle. An orange triangle: to watch.",
+        "ensuite": "Click the first one."
+      }
+    },
+    {
+      "ancre": "depuis",
+      "fr": {
+        "titre": "Depuis quand",
+        "quoi": "La barre commence à l’heure où l’alerte s’est ouverte.",
+        "regarder": "Plusieurs au même moment : cherchez une seule cause."
+      },
+      "en": {
+        "titre": "Since when",
+        "quoi": "The bar starts at the time the alert opened.",
+        "regarder": "Several at the same moment: look for one cause."
+      }
+    },
+    {
+      "ancre": "qui",
+      "fr": {
+        "titre": "Qui s’en occupe",
+        "quoi": "Personne, ou celui qui l’a prise.",
+        "regarder": "En rouge : personne encore.",
+        "ensuite": "Dites-le à tous depuis la colonne de droite."
+      },
+      "en": {
+        "titre": "Who handles it",
+        "quoi": "Nobody, or the one who took it.",
+        "regarder": "In red: nobody yet.",
+        "ensuite": "Tell everyone from the column on the right."
+      }
+    },
+    {
+      "ancre": "etats",
+      "fr": {
+        "titre": "Les états",
+        "quoi": "Combien d’alertes dans chacun.",
+        "regarder": "Celles sans personne attendent quelqu’un.",
+        "ensuite": "Cliquez un état pour le garder seul."
+      },
+      "en": {
+        "titre": "The states",
+        "quoi": "How many alerts in each.",
+        "regarder": "Those with nobody wait for someone.",
+        "ensuite": "Click a state to keep it alone."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "L’alerte choisie : sa mesure, son heure, qui a été prévenu.",
+        "regarder": "« Que faire ? » : par où commencer."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen alert: its measure, its time, who was told.",
+        "regarder": "“What to do?”: where to start."
+      }
+    }
+  ]
+}

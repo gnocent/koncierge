@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"koncierge/internal/diag"
 	"koncierge/internal/source"
 )
 
@@ -66,5 +67,46 @@ func TestReadyTheTableOfVerdicts(t *testing.T) {
 	}
 	if q := Judge(ReadyInput{Topology: cluster(zk, nil, good), Scope: []int32{1}}).Quorum; q != "not_applicable" {
 		t.Errorf("quorum %q", q)
+	}
+}
+
+// A voter that was silent before Koncierge ever listed it is neither known nor stopped: it does not vote for all that.
+func TestReadyASilentVoterDoesNotCount(t *testing.T) {
+	q := &source.Quorum{LeaderID: 1, Voters: []int32{1, 2, 3}, LastFetch: map[int32]int64{2: 100_000, 3: 1000}, Newest: 100_000}
+	got := Judge(ReadyInput{Topology: cluster(combo, q, one("t", 1, rp(0, 3, trio, trio))), Scope: []int32{2}})
+	if got.Verdict != ReadyNo || got.Quorum != "lost" || !contains(got.Reasons, "quorum_lost") {
+		t.Errorf("%+v", got)
+	}
+}
+
+// Neither ready nor safe when a partition of the unit has, or would be left with, one copy in sync.
+func TestReadyAndAdviceAtTheMercyOfOneCopy(t *testing.T) {
+	topic := func(isr ...int32) source.Topic {
+		return source.Topic{Name: "t", MinISR: 1, Partitions: []source.Partition{{Leader: 1, Replicas: []int32{1, 2, 3}, ISR: isr}}}
+	}
+	for name, c := range map[string]struct {
+		isr    []int32
+		broker string
+		mercy  int
+		safe   bool
+	}{
+		"already one, out of it": {[]int32{1}, "2", 1, false},
+		"one left after":         {[]int32{1, 2}, "2", 1, false},
+		"two left after":         {[]int32{1, 2, 3}, "2", 0, true},
+		"isr not read":           {nil, "2", 0, false},
+	} {
+		top := cluster(map[string]string{"process.roles": "broker"}, nil, topic(c.isr...))
+		id := int32(2)
+		got := Judge(ReadyInput{Topology: top, Scope: []int32{id}})
+		if got.Counts.AtMercy != c.mercy || (got.Verdict == ReadyYes) != c.safe {
+			t.Errorf("%s: judge %+v", name, got)
+		}
+		if name == "isr not read" && got.Verdict != ReadyUnknown {
+			t.Errorf("%s: %s", name, got.Verdict)
+		}
+		cand := candidate(diag.Input{Topology: top}, UnitDef{ID: c.broker, Kind: "broker", Brokers: []int32{id}})
+		if cand.AtMercy != c.mercy || cand.Safe != c.safe || cand.Unknown != (c.isr == nil) {
+			t.Errorf("%s: candidate %+v", name, cand)
+		}
 	}
 }

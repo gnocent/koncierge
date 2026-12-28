@@ -318,6 +318,15 @@ func TestSelect(t *testing.T) {
 			t.Errorf("%s: %d, want %d", name, got, tc.want)
 		}
 	}
+	// An exact resource keeps that name and that pattern alone, to the letter.
+	for f, want := range map[*RowKey]int{{Literal, "orders.eu"}: 2, {Prefixed, "orders."}: 1, {Literal, "orders."}: 0, {Literal, "Orders.eu"}: 0} {
+		if n := count(Filter{Exact: f}); n != want {
+			t.Errorf("exact %v: %d, want %d", *f, n, want)
+		}
+	}
+	if n := count(Filter{Exact: &RowKey{Literal, "orders.eu"}, Types: []ResourceType{Topic}}); n != 1 {
+		t.Errorf("exact topic: %d", n)
+	}
 	// The list is in the order of the index: by type, then by name.
 	first := x.ACL(x.Select(Filter{})[0])
 	if first.ResourceType != Topic || first.Name != "*" {
@@ -390,5 +399,52 @@ func TestAScaleOfTensOfThousandsOfACLs(t *testing.T) {
 	t.Logf("%d ACLs: index %s, resource %s, principal %s, filtered list %s", x.Len(), built, byResource, byPrincipal, listed)
 	if total := built + byResource + byPrincipal + listed; total > 3*time.Second {
 		t.Errorf("%s for all of it", total)
+	}
+}
+
+func TestACLsOfExactlyOneAccount(t *testing.T) {
+	x := NewIndex([]ACL{
+		acl(Topic, Literal, "orders", "User:app-1", "*", Read, Allow),
+		acl(Topic, Literal, "payments", "User:app-10", "*", Read, Allow),
+		acl(Topic, Literal, "app-1.events", "User:*", "*", Write, Allow),
+	})
+	for _, c := range []struct {
+		f    Filter
+		want int
+	}{
+		{Filter{Principal: "app-1"}, 2},
+		{Filter{Account: "User:app-1"}, 1},
+		{Filter{Account: "app-1"}, 0},
+		{Filter{Account: "User:app-1", Text: "payments"}, 0},
+		{Filter{Text: "APP-1"}, 3},
+		{Filter{Text: "payments"}, 1},
+		{Filter{Everyone: true}, 1},
+		{Filter{Everyone: true, Text: "orders"}, 0},
+		{Filter{Text: "orders", Name: "orders", Covering: true}, 1},
+	} {
+		if got := len(x.Select(c.f)); got != c.want {
+			t.Errorf("%+v: %d ACLs, expected %d", c.f, got, c.want)
+		}
+		if !c.f.Choosy() {
+			t.Errorf("%+v leaves nothing out", c.f)
+		}
+	}
+}
+
+func TestAResourceMarksASuperUser(t *testing.T) {
+	x := NewIndex([]ACL{
+		acl(Topic, Literal, "orders", "User:root", "*", Read, Deny),
+		acl(Topic, Literal, "orders", "User:app", "*", Read, Allow),
+	})
+	got := x.Resource(Topic, "orders", Settings{SuperUsersKnown: true, SuperUsers: []string{"User:root"}})
+	for _, p := range got.Principals {
+		if p.Super != (p.Principal == "User:root") {
+			t.Errorf("%s: super = %v", p.Principal, p.Super)
+		}
+	}
+	for _, p := range x.Resource(Topic, "orders", Settings{}).Principals {
+		if p.Super {
+			t.Errorf("%s is marked while super.users is not read", p.Principal)
+		}
 	}
 }

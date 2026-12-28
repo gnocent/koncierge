@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { act, login } from './helpers';
-import { openReading } from './messages-ask';
+import { choosePartitions, openReading } from './messages-ask';
 
 // The export of a reading of messages (criterion 5 of the v18 framing): the button next to "Read" asks the server for the
 // whole window in one request, and the file is the pages of `/messages` put end to end. The oracle reads the API itself
@@ -103,9 +103,16 @@ async function openWindow(page: Page, w: { from: number; until: number }) {
   await expect(page.getByTestId('messages-status')).toBeVisible();
 }
 
+/** « Exporter » at the foot of the column, then the box of the whole reading. */
+async function openExport(page: Page) {
+  const menu = page.getByTestId('messages-export');
+  if ((await menu.getAttribute('open')) === null) await menu.locator('summary').click();
+  await page.getByTestId('export-button').click();
+}
+
 /** Opens the box, takes a format and starts: the file the browser saves, if it does. */
 async function exportAs(page: Page, format: 'csv' | 'json') {
-  await page.getByTestId('export-button').click();
+  await openExport(page);
   await page.getByTestId(`export-format-${format}`).click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-go').click()]);
   return { name: download.suggestedFilename(), text: readFileSync(await download.path(), 'utf8') };
@@ -125,7 +132,7 @@ test.describe('the window of banc/clickstream', () => {
     await openWindow(page, w);
 
     // The box says what leaves: the window, the cap, the file.
-    await page.getByTestId('export-button').click();
+    await openExport(page);
     await expect(page.getByTestId('export-pop')).toContainText('10 000');
     await expect(page.getByTestId('export-scope')).toContainText('partition 0');
     await expect(page.getByTestId('export-file')).toContainText('clickstream-p0');
@@ -242,7 +249,7 @@ test.describe('the window of banc/clickstream', () => {
       await route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ code: 'cluster_unreachable', error: 'le cluster ne répond plus' }) });
     });
 
-    await page.getByTestId('export-button').click();
+    await openExport(page);
     await page.getByTestId('export-format-csv').click();
     const none = page.waitForEvent('download', { timeout: 2_000 }).then(
       () => true,
@@ -276,7 +283,7 @@ test.describe('the window of banc/clickstream', () => {
     let saved = false;
     page.on('download', () => (saved = true));
 
-    await page.getByTestId('export-button').click();
+    await openExport(page);
     await page.getByTestId('export-go').click();
     await expect(page.getByTestId('export-running')).toContainText('Export en cours');
     // No counter: the server answers once.
@@ -291,10 +298,18 @@ test.describe('the window of banc/clickstream', () => {
 
   test('the button is off until a partition is chosen', async ({ page }) => {
     await page.goto('/c/banc/t/clickstream?tab=messages');
-    await expect(page.getByTestId('messages-form')).toBeVisible();
+    // Nothing read: nothing to export.
+    await expect(page.getByTestId('messages-read')).toBeEnabled();
+    await expect(page.getByTestId('export-button')).toHaveCount(0);
+    // Every partition read: the button is off.
+    await page.getByTestId('messages-read').click();
+    await expect(page.getByTestId('messages-status')).toContainText('messages lus');
+    await page.getByTestId('messages-export').locator('summary').click();
     await expect(page.getByTestId('export-button')).toBeDisabled();
-    await page.getByTestId('messages-partition-0').click();
-    await expect(page.getByTestId('export-button')).toBeEnabled();
+    await choosePartitions(page, 0);
+    await page.getByTestId('messages-read').click();
+    await openExport(page);
+    await expect(page.getByTestId('export-pop')).toBeVisible();
   });
 });
 
@@ -320,7 +335,7 @@ test.describe('a topic with rules of masking', () => {
     seeded ??= seed(page);
     await seeded;
     await page.goto(`/c/atelier/t/${topic}?tab=messages&partition=0&offset=0`);
-    await expect(page.getByTestId('message-2')).toBeVisible();
+    await expect(page.getByTestId('message-row-0-2')).toBeVisible();
   });
 
   test('a reader who is not exempted gets the masked values, is told so, and one entry goes to the audit trail', async ({ page }) => {

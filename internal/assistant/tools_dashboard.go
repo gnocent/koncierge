@@ -166,7 +166,7 @@ func setBody(a args, fresh bool) (string, map[string]any, error) {
 		id = hex.EncodeToString(raw)
 	}
 	delete(body, "id")
-	if f, _ := body["form"].(string); f == "flow" || f == "cluster_state" || f == "thread" || f == "events" {
+	if f, _ := body["form"].(string); f == "flow" || f == "cluster_state" || f == "thread" || f == "events" || f == "cumulative" {
 		delete(body, "measure") // these forms have none: a model that gives one anyway is not refused for it
 	}
 	if f, _ := body["form"].(string); f == "events" && body["selection"] == nil {
@@ -357,11 +357,17 @@ func dashboardSetDescription() string {
 		"deviation is each object against the usual range of its hour, over 24h, 72h or 7d (measure topic_rate, group_lag, group_delay, group_topic_delay, broker_process_cpu, broker_in or broker_out); " +
 		"balance is every broker of the cluster by rack against the mean (selection all, 2 brokers at least, one broker measure, window now); " +
 		"horizon is 2 to 30 objects as folded bands, one row each, drawn from zero to its own peak (any measure that keeps a series, window 6h to 15d); " +
+		"peaks is 2 to 30 objects, one row each, with the hour at which each one is at its highest, the rows ordered by that hour (any measure that keeps a series, window 1h to 15d), where heat shows how every hour compares with the usual of its row; " +
 		"calendar is one measure by hour over 7d or 15d, one row per day (one object, a measure that keeps a series); " +
+		"cumulative is the messages written and read for one group added up since the start of the window, the gap between the two curves being the lag, to see when and why a group falls behind (selection names with exactly one name, window 6h, 24h, 72h, 7d or 15d, no measure); " +
+		"candles is one candle per time slice (start, end, lowest, highest), to see the peaks an average curve hides (one object, a measure that keeps a series, window 24h, 72h, 7d or 15d); " +
+		"ridges is one curve per day, stacked over each other, to compare the shape of the days, where calendar gives the same hours as colours (one object, a measure that keeps a series, window 7d or 15d); " +
+		"parallel is 3 to 30 objects of one kind across 3 to 6 measures, measure then measures, to spot the object that stands out on several measures at once, where quadrant crosses two (window now, no reduce sum or max); " +
+		"marimekko is 2 to 12 topics, each as wide as its size and shared in height between the brokers grouped by rack, to see a badly spread topic (measure topic_size, window now); " +
 		"usual: true on a line draws the usual range of the hour behind the curve (24h or 7d, one series read as it is, only for a measure marked takes usual, never with reduce sum or max). " +
 		"dry_run: true checks the block without writing anything and answers verdicts (for each form, ok, the reductions that admit it and the code of the refusal), count (the objects the selection finds), placed, shortened and refuse (blocks or rows when the place cannot be made), or error when the block itself is refused: use it to try a form before setting it. " +
 		"a block is about one cluster, except cluster_state. " +
-		"The selection all is only for multiples, topology, saturation and balance; bars, line and heat take names, top or pattern; treemap, like multiples, never takes the window now. " +
+		"The selection all is only for multiples, topology, saturation and balance; bars, line, heat and peaks take names, top or pattern; treemap, like multiples, never takes the window now. " +
 		"Size: without w and h, a new block takes its default size, or the largest that fits down to its smallest; on a full dashboard (12 columns, 16 rows) the other blocks are shortened, down to their smallest height, to make room; a refusal \"no room\" means that was not enough: remove a block or make one narrower. Give w and h only when the person asks for a size: it is kept when shortening the other blocks makes room for it, else the block takes the largest smaller size that fits; say so to the person when placed is smaller than asked. The answer gives placed (col, row, w, h) and shortened (the blocks shortened, with their new h). " +
 		"Without col and row (both or neither), a new block takes the first free place and a replaced block keeps its cell. Read the dashboard first (dashboard_read) to change an existing block. A refusal says the admitted values."
 }
@@ -390,11 +396,12 @@ func dashboardSetParams() map[string]any {
 		"clusters":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ids of the cluster (one, except for cluster_state)."},
 		"object":       enum("The kind of object shown.", dashboard.Objects...),
 		"selection":    sel,
-		"measure":      enum("The measure (the horizontal axis of a quadrant); left out for the forms flow, cluster_state, thread and events, which have none. Optional for saturation (left out = disk, or retention for a group; else broker_fd_used_ratio or host_memory_used_ratio), partitions (left out = now; else topic_rate, topic_size or topic_readers over a window) and matrix (left out = the lag in messages; else group_topic_delay).", measureNames()...),
-		"reduce":       enum("each: one per object; sum or max: fold the selection into one.", dashboard.Reduces...),
+		"measure":      enum("The measure (the horizontal axis of a quadrant); left out for the forms flow, cluster_state, thread, events and cumulative, which have none. Optional for saturation (left out = disk, or retention for a group; else broker_fd_used_ratio or host_memory_used_ratio), partitions (left out = now; else topic_rate, topic_size or topic_readers over a window) and matrix (left out = the lag in messages; else group_topic_delay).", measureNames()...),
+		"reduce":       enum("each: one per object; sum or max: fold the selection into one (max is the worst one: the lowest for an idle share). A measure that does not add up (a share, a latency, an age, a fill) takes max only: sum is refused.", dashboard.Reduces...),
 		"window":       enum("The period.", dashboard.Windows...),
 		"measure_y":    enum("Form quadrant only, required: the measure of the vertical axis, of the same object as measure and different from it.", measureNames()...),
 		"measure_size": enum("Form quadrant only, optional: the measure of the size of the points, of the same object, different from measure and measure_y.", measureNames()...),
+		"measures":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 2, "maxItems": 5, "description": "Form parallel only, required: the measures of the axes after measure, names of the same list as measure, of the same object, all different."},
 		"usual":        prop("boolean", "Form line only: draw the usual range of the hour behind the curve; 24h or 7d, one series, a measure marked takes usual."),
 		"scale":        enum("Form multiples only: shared (one scale for all the curves, the default) or own (one per curve).", "shared", "own"),
 	})

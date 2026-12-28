@@ -149,3 +149,38 @@ func TestOperationAroundSeenKeyToTheTolerance(t *testing.T) {
 		t.Fatalf("an hour from any group: %d", st)
 	}
 }
+
+// Two rows of the table for one absence of the journal (a broker taken for back when its last replica left, then back for good) are one
+// restart: one line, with the check of the row nearest to the journal.
+func TestOperationListSeenReadsOneAbsenceOnce(t *testing.T) {
+	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: jbod\n")
+	r.run(48)
+	var l seenList
+	r.get("/api/v1/clusters/demo/operations", &l)
+	n, one := countOf(l, 2)
+	if one.Back-one.Down < 60_000 {
+		t.Skip("restart too short to hold a false return")
+	}
+	st := r.server.Store()
+	early := store.SeenRestart{Cluster: "demo", Broker: 2, Down: one.Down + 2000, Back: one.Down + (one.Back-one.Down)/2, State: operations.SeenWorse}
+	real := store.SeenRestart{Cluster: "demo", Broker: 2, Down: one.Down + 1000, Back: one.Back - 1000, State: operations.SeenChecked}
+	for _, row := range []store.SeenRestart{early, real} {
+		if err := st.PutSeenRestart(context.Background(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var l2 seenList
+	r.get("/api/v1/clusters/demo/operations", &l2)
+	n2, got := countOf(l2, 2)
+	worse := 0
+	for _, g := range l2.Seen {
+		for _, x := range g.Restarts {
+			if x.Broker == 2 && x.State == operations.SeenWorse {
+				worse++
+			}
+		}
+	}
+	if n2 != n || worse != 0 || got.State != operations.SeenChecked || got.Down != one.Down {
+		t.Fatalf("one absence, one line: %d lines (was %d), %d worse, %+v", n2, n, worse, got)
+	}
+}

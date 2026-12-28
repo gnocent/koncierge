@@ -33,6 +33,7 @@ func registerCompose(s *api.Server, h *handlers) {
 	registerComposeExport(s, h)
 	registerComposeSend(s, h)
 	registerComposeSent(s, h)
+	registerComposeOutgoing(s, h)
 	s.Handle("PUT /api/v1/messages/drafts/{draft}", api.Reader, h.msgDraftPut)
 	s.Handle("DELETE /api/v1/messages/drafts/{draft}", api.Reader, h.msgDraftDelete)
 }

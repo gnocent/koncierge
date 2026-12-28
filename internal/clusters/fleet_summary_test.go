@@ -45,12 +45,36 @@ func TestRatesOfTheSummary(t *testing.T) {
 }
 
 func TestStorageOfTheLogDirs(t *testing.T) {
-	if storageOf(nil) != nil || storageOf([]source.LogDir{{Err: "offline"}}) != nil {
+	of := func(dirs ...source.LogDir) *FleetStorage { return storageOf(&source.Topology{LogDirs: dirs}) }
+	if of() != nil || of(source.LogDir{Err: "offline"}) != nil {
 		t.Error("no room known")
 	}
-	st := storageOf([]source.LogDir{{Total: 1000, Usable: 400}, {Total: 1000, Usable: 900}, {Total: 500, Err: "x"}})
-	if st == nil || st.Total != 2000 || st.Used != 700 {
+	st := of(source.LogDir{Broker: 1, Dir: "/a", Total: 1000, Usable: 400}, source.LogDir{Broker: 1, Dir: "/b", Total: 1000, Usable: 900}, source.LogDir{Broker: 1, Dir: "/c", Total: 500, Err: "x"},
+		// Two directories of one disk count once; the same figures on another broker are another disk.
+		source.LogDir{Broker: 2, Dir: "/a", Total: 1000, Usable: 400}, source.LogDir{Broker: 2, Dir: "/a/b", Total: 1000, Usable: 400})
+	if st == nil || st.Total != 3000 || st.Used != 1300 {
 		t.Errorf("%+v", st)
+	}
+}
+
+// The map says the messages a second of the cluster as the fleet does, with no agent; before two readings of the offsets, nothing.
+func TestTheMapSaysTheMessagesOfTheFleet(t *testing.T) {
+	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: demo\n")
+	var m struct{ Rates *mapRates }
+	r.run(1)
+	if st := r.get("/api/v1/clusters/demo/map", &m); st != 200 || m.Rates != nil {
+		t.Fatalf("after one reading: %d %+v, want no rate", st, m.Rates)
+	}
+	r.run(3)
+	if _, _, err := r.c.liveIssues(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	s := r.c.fleetNow().Summary
+	if st := r.get("/api/v1/clusters/demo/map", &m); st != 200 || m.Rates == nil || m.Rates.Produce == 0 || m.Rates.Read == nil || *m.Rates.Read == 0 {
+		t.Fatalf("%d %+v, want what is written and read", st, m.Rates)
+	}
+	if m.Rates.Produce != *s.Produce || *m.Rates.Read != *s.Read || m.Rates.ReadPartial != s.ReadPartial || m.Rates.ProducePartial {
+		t.Errorf("the map says %+v, the fleet %v and %v (partial %v)", m.Rates, *s.Produce, *s.Read, s.ReadPartial)
 	}
 }
 
@@ -77,5 +101,18 @@ func TestSummaryInTheMemo(t *testing.T) {
 	}
 	if v := plain.c.fleetNow().Summary.Version; v != "" {
 		t.Errorf("version: %q", v)
+	}
+}
+
+// The factor is read on the partitions shown beside it: the internal topics (50 partitions of 3 copies) do not move it.
+func TestReplicationOfLeavesTheInternalTopicsOut(t *testing.T) {
+	two := []source.Partition{{Replicas: []int32{1, 2}}, {Replicas: []int32{1, 2}}, {Replicas: []int32{1, 2}}}
+	internal := make([]source.Partition, 50)
+	for i := range internal {
+		internal[i] = source.Partition{Replicas: []int32{1, 2, 3}}
+	}
+	topo := &source.Topology{Topics: []source.Topic{{Name: "a", Partitions: two}, {Name: "__consumer_offsets", Internal: true, Partitions: internal}}}
+	if got := replicationOf(topo); got != 2 {
+		t.Errorf("replication %v, want 2", got)
 	}
 }

@@ -12,10 +12,14 @@ const newId = () => `r${Math.random().toString(36).slice(2, 12)}${Date.now().toS
 
 /** What a reading asks, as the address says it. Undefined members are left out of the request. */
 export interface ReadRequest {
+  /** Also asks where the consumer groups stand, once the messages are read. */
+  readers?: 1;
   cluster: string;
   name: string;
   /** A partition, or `all` for every partition. */
   partition: number | 'all';
+  /** With `all`: the subset of the partitions to read, `5,8-15`. */
+  parts?: string;
   offset?: number;
   from?: number;
   until?: number;
@@ -48,7 +52,7 @@ export class Reader {
   page = $state.raw<MessagePage | null>(null);
   loading = $state(false);
   /** What the page that is shown answers, and when it came back (ms): the line that says what was read. */
-  done = $state.raw<{ request: ReadRequest; at: number } | null>(null);
+  done = $state.raw<{ request: ReadRequest; at: number; /** How long it took; absent for a reading brought back. */ ms?: number } | null>(null);
   failure = $state('');
   /** The code of the refusal that the server gave (`value_as_masked`...), for the screen to say it in its words; empty for any other failure. */
   failureCode = $state('');
@@ -93,13 +97,14 @@ export class Reader {
           : r.around === undefined
             ? { offset: r.offset, from: r.from, until: r.until, until_offset: r.untilOffset }
             : { around: r.around, before: r.before, after: r.after };
+    const started = Date.now();
     api
-      .messages(r.cluster, r.name, { partition: r.partition === 'all' ? undefined : r.partition, ...place, key: r.key, value: r.value, header: r.header || undefined, field: r.field || undefined, decoded: r.decoded || undefined, where: r.where || undefined, key_as: r.keyAs || undefined, value_as: r.valueAs || undefined, schema_context: r.schemaContext || undefined, limit: r.last ?? r.limit, id }, ctrl.signal)
+      .messages(r.cluster, r.name, { partition: r.partition === 'all' ? r.parts : r.partition, ...place, key: r.key, value: r.value, header: r.header || undefined, field: r.field || undefined, decoded: r.decoded || undefined, where: r.where || undefined, key_as: r.keyAs || undefined, value_as: r.valueAs || undefined, schema_context: r.schemaContext || undefined, limit: r.last ?? r.limit, readers: r.readers, id }, ctrl.signal)
       .then((p) => {
         if (ctrl.signal.aborted) return;
         this.end();
         this.page = p;
-        this.done = { request: r, at: Date.now() };
+        this.done = { request: r, at: Date.now(), ms: Date.now() - started };
         this.loading = false;
       })
       .catch((e) => {

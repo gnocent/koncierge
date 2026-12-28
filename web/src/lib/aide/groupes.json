@@ -1,0 +1,96 @@
+{
+  "id": "groupes",
+  "ecran": "groupes",
+  "quand": {
+    "tab": "groups"
+  },
+  "essai": "/c/atelier/org?tab=groups",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Tous les consumer groups, en quelques chiffres.",
+        "regarder": "La première case : combien sont en retard."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "All the consumer groups, in a few figures.",
+        "regarder": "The first box: how many are late."
+      }
+    },
+    {
+      "ancre": "groupes",
+      "objet": "consumer group",
+      "fr": {
+        "titre": "Un consumer group par ligne",
+        "quoi": "Le plus en retard en haut.",
+        "regarder": "« Retard » : l’âge du plus ancien message non lu.",
+        "ensuite": "Cliquez la première ligne."
+      },
+      "en": {
+        "titre": "One consumer group per line",
+        "quoi": "The one furthest behind on top.",
+        "regarder": "“Lag”: the age of the oldest unread message.",
+        "ensuite": "Click the first line."
+      }
+    },
+    {
+      "ancre": "courbe",
+      "premier": true,
+      "fr": {
+        "titre": "Ce qui reste à lire",
+        "quoi": "Les messages non lus, dans le temps.",
+        "regarder": "Une courbe qui monte : il ne rattrape pas. Qui descend : il se remet."
+      },
+      "en": {
+        "titre": "What is left to read",
+        "quoi": "The unread messages, over time.",
+        "regarder": "A rising curve: it does not catch up. A falling one: it recovers."
+      }
+    },
+    {
+      "ancre": "lecture",
+      "premier": true,
+      "fr": {
+        "titre": "Produit et lu",
+        "quoi": "En haut ce qui arrive, en bas ce qu’il lit.",
+        "regarder": "La barre du bas plus courte : il lit moins vite que ça n’arrive."
+      },
+      "en": {
+        "titre": "Produced and read",
+        "quoi": "Above, what comes in; below, what it reads.",
+        "regarder": "A shorter lower bar: it reads slower than messages come in."
+      }
+    },
+    {
+      "ancre": "perte",
+      "premier": true,
+      "fr": {
+        "titre": "Avant une perte",
+        "quoi": "Le temps restant avant que la rétention efface des messages non lus.",
+        "regarder": "Des hachures rouges : des messages déjà effacés sans être lus."
+      },
+      "en": {
+        "titre": "Before a loss",
+        "quoi": "The time left before the retention erases unread messages.",
+        "regarder": "Red hatching: messages already erased without being read."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Le consumer group choisi : son état, ses membres, son retard.",
+        "regarder": "« Que faire ? » : par où commencer.",
+        "ensuite": "Les liens ouvrent ses topics."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen consumer group: its state, its members, its lag.",
+        "regarder": "“What to do?”: where to start.",
+        "ensuite": "The links open its topics."
+      }
+    }
+  ]
+}

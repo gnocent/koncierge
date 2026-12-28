@@ -15,8 +15,8 @@ import (
 const beforeAfterMin = 0.25
 
 // dashBeforeAfter answers a block of the form beforeafter: for each object, its mean over the first hour of the window
-// against its mean over the last hour. A new object (no or null mean before) comes first; an object with no mean after is
-// left out and counted in the others, as are those that moved by less than 25 %.
+// against its mean over the last hour. A new object (no or null mean before) comes first; those that moved by less than
+// 25 % are counted in the others, and an object with no mean after is counted apart: nothing says that it did not move.
 func (h *handlers) dashBeforeAfter(ctx context.Context, c *Cluster, b dashboard.Block, see bool, out blockData) (blockData, error) {
 	out.BeforeAfter = &beforeAfterData{Rows: []beforeAfterRow{}}
 	m, ok := dashboard.MeasureByName(b.Measure)
@@ -53,7 +53,7 @@ func (h *handlers) dashBeforeAfter(ctx context.Context, c *Cluster, b dashboard.
 			if len(keysOf[n]) == 0 {
 				continue
 			}
-			got, err := h.blockSeriesScaled(ctx, c, kind, keysOf[n], objectReduce(m), from, now, false, m.Scale)
+			got, err := h.blockSeriesFine(ctx, c, kind, keysOf[n], objectReduce(m), from, now, m.Scale, nil)
 			if err != nil {
 				return out, err
 			}
@@ -66,7 +66,7 @@ func (h *handlers) dashBeforeAfter(ctx context.Context, c *Cluster, b dashboard.
 				keys = append(keys, keysOf[n][0])
 			}
 		}
-		got, err := h.blockSeriesScaled(ctx, c, kind, keys, "each", from, now, false, m.Scale)
+		got, err := h.blockSeriesFine(ctx, c, kind, keys, "each", from, now, m.Scale, nil)
 		if err != nil {
 			return out, err
 		}
@@ -77,11 +77,11 @@ func (h *handlers) dashBeforeAfter(ctx context.Context, c *Cluster, b dashboard.
 		}
 	}
 	var fresh, moved []beforeAfterRow
-	others := 0
+	others, unread := 0, 0
 	for _, n := range names {
 		after, okA := spanMean(pts[n], aft)
 		if !okA {
-			others++
+			unread++
 			continue
 		}
 		before, okB := spanMean(pts[n], bef)
@@ -112,7 +112,7 @@ func (h *handlers) dashBeforeAfter(ctx context.Context, c *Cluster, b dashboard.
 		return strings.Compare(a.Name, z.Name)
 	})
 	out.BeforeAfter.Rows = append(append(out.BeforeAfter.Rows, fresh...), moved...)
-	out.BeforeAfter.Others = others
+	out.BeforeAfter.Others, out.BeforeAfter.Unread = others, unread
 	return out, nil
 }
 

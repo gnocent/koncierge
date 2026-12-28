@@ -125,6 +125,148 @@ paths:
                                   cells:
                                     type: array
                                     items: {type: number, nullable: true}
+                                  now:
+                                    type: number
+                                    nullable: true
+                                    description: "The last measure of the agent, in bytes per second; null without an agent or when that measure is older than 15 minutes."
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/brokers/lot:
+    get:
+      summary: The brokers, racks or machines against one another, measure by measure
+      description: "Who stands out of the brokers, on `replicas`, `leaders`, `disk` (the fullest log directory), `bytes_in`, `bytes_out`, `copied_in` (taken in as a follower, reassignments left out), `cpu` (of a broker: its JVM, a share of the processors it may use, those of its container or the whole machine; of the machine only when its agent says none, `of_machine`) and `ram` (of the machine). Counts, bytes per second, or parts from 0 to 1. A broker is `over` from twice the median of the brokers that count (present, read now, one replica at least), `under` at half of it or less; under 3 counted values nobody stands out. A measure that is not read has no cell, never 0. With `by=rack` or `by=machine`, `groups` replaces `brokers`: the sum of the counts and rates and the mean of the parts of the brokers that have a value of now (the processor of a machine is the one its agent says, else the sum of the processes there, then `partial`), judged among 3 at least, without the thresholds of the parts (no `warn`, no `bad`). Read from the latest reading of the collection or the state at `at`, where `cpu` and `ram` are those of the series kept (`why: not_kept` otherwise); the cluster is never asked."
+      tags: [brokers]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+        - name: by
+          in: query
+          required: false
+          schema: {type: string, enum: [broker, rack, machine], default: broker}
+      responses:
+        "200":
+          description: The lot of the brokers.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [by, measures, odd]
+                    properties:
+                      by: {type: string, enum: [broker, rack, machine]}
+                      measures:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, counted]
+                          properties:
+                            id: {type: string, enum: [replicas, leaders, disk, bytes_in, bytes_out, copied_in, cpu, ram]}
+                            counted: {type: integer, description: Values that make the median.}
+                            median: {type: number, description: Absent under 3 counted values.}
+                            lo: {type: number, description: "Low end of the band where the neighbours stand; absent under 3 counted values or with a median of 0."}
+                            hi: {type: number, description: High end of the band; absent as `lo`.}
+                            max: {type: number, description: The largest value given.}
+                            warn: {type: number, description: "A part only: the threshold from which it is over, inclusive (the disk target of the cluster for `disk`)."}
+                            bad: {type: number, description: "A part only: the second threshold, inclusive."}
+                            why: {type: string, enum: [rack_aware, config_unread, no_agent, not_kept], description: "Why cells are missing, a silent agent apart; absent when nothing is missing."}
+                      groups:
+                        type: array
+                        description: "`by=rack` and `by=machine` only."
+                        items:
+                          type: object
+                          required: [name, rack, brokers, cells]
+                          properties:
+                            name: {type: string}
+                            rack: {type: string}
+                            brokers: {type: array, items: {type: integer}}
+                            cells:
+                              type: object
+                              description: "By measure, as the cells of a broker; `times` and `out` are absent from a partial cell and from a group whose brokers are all empty."
+                              additionalProperties:
+                                type: object
+                                required: [value, estimated, uneven]
+                                properties:
+                                  value: {type: number}
+                                  estimated: {type: boolean}
+                                  partial: {type: boolean, description: "Messages of unknown size are left out: the value is a floor, not a total. Absent otherwise."}
+                                  times: {type: number, description: "As the cells of a broker."}
+                                  out: {type: string, enum: [over, under]}
+                                  uneven: {type: boolean}
+                                  level: {type: string, enum: [warn]}
+                            partial:
+                              type: object
+                              description: "By measure, the brokers without a value of now (lost, isolated, stale, not read; an empty broker is not one)."
+                              additionalProperties: {type: integer}
+                      brokers:
+                        type: array
+                        description: "`by=broker` only."
+                        items:
+                          type: object
+                          required: [id, rack, machine, state, cells]
+                          properties:
+                            id: {type: integer}
+                            rack: {type: string}
+                            machine: {type: string}
+                            state: {type: string, enum: [ok, empty, stale, lost, fenced], description: "`empty` holds no replica and `stale` is set aside by the collection: both keep their values, out of the median. `lost` and `fenced` have no cell."}
+                            lost_since: {type: integer, format: int64, description: "When a lost or isolated broker left (ms); absent when the journal does not say."}
+                            drained_at: {type: integer, format: int64, description: "End (ms) of the last job that emptied this broker on purpose, while it has stayed empty since; absent for another broker, or when no such job is known."}
+                            values_at: {type: integer, format: int64, description: "The date of the values of a stale broker (ms)."}
+                            agent:
+                              type: object
+                              description: "The agent of the broker, live only."
+                              required: [state]
+                              properties:
+                                state: {type: string, enum: [ok, down, none]}
+                                since: {type: integer, format: int64, description: "The start of its silence (ms)."}
+                            host_agent:
+                              type: object
+                              description: "The agent of the machine, where `ram` comes from, live only."
+                              required: [state]
+                              properties:
+                                state: {type: string, enum: [ok, down, none]}
+                                since: {type: integer, format: int64, description: "The start of its silence (ms)."}
+                            cells:
+                              type: object
+                              description: "By measure; a measure that is not read has no entry."
+                              additionalProperties:
+                                type: object
+                                required: [value, estimated, uneven]
+                                properties:
+                                  value: {type: number}
+                                  estimated: {type: boolean, description: From the ends of the partitions and the positions of the groups, not from the agent.}
+                                  of_machine: {type: boolean, description: "Processor only: the agent of the broker is not read, `value` is the busy share of its machine (the agent of the host). Absent otherwise."}
+                                  machine: {type: number, description: "Processor of a broker only, 0 to 1: what its machine is busy with, as the agent of the host says it. Absent when that agent is not read: the shares of the processes there do not add up. A rack or a machine takes its value from it alone."}
+                                  partial: {type: boolean, description: "Messages of unknown size are left out: the value is a floor, not a total. Absent otherwise."}
+                                  times: {type: number, description: "Times the median; absent without a median above 0. Of `bytes_in`, `bytes_out`, `disk` and `leaders`, from 2 on, cut to the lower integer: every screen writes that number. Live, those four are compared once per reading of the topology and 5 minutes, as the level of the object is, so `value` may have moved since."}
+                                  out: {type: string, enum: [over, under], description: "`over` by the lot, or because a part reaches `warn`."}
+                                  uneven: {type: boolean, description: "Over by the lot alone, a threshold apart."}
+                                  level: {type: string, enum: [warn, bad]}
+                                  habit:
+                                    type: object
+                                    description: "`bytes_in` and `bytes_out` measured by the agent, live only: the usual of this hour. Absent while too few days are kept."
+                                    required: [value, days]
+                                    properties:
+                                      value: {type: number}
+                                      days: {type: integer}
+                      worst:
+                        type: object
+                        description: "The cell that stands out the most; absent when none is over."
+                        required: [measure]
+                        properties:
+                          id: {type: integer, description: "The broker, with `by=broker`."}
+                          name: {type: string, description: "The rack or machine, with the other two."}
+                          measure: {type: string}
+                      odd:
+                        type: array
+                        description: "Ids of the brokers over or under on a measure, empty, lost or isolated; with `by=rack` and `by=machine`, names of the groups over or under on a measure, all empty, or holding a lost or isolated broker."
+                        items: {oneOf: [{type: integer}, {type: string}]}
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "404":
@@ -132,7 +274,7 @@ paths:
   /api/v1/clusters/{id}/brokers/config-gaps:
     get:
       summary: Where the brokers differ on the configuration keys that are followed
-      description: "Compares the brokers on the keys of their configuration that the collection follows (from the latest reading, or the state at `at`; the cluster is never asked). A key that is each broker's own (`broker.rack`, `log.dirs`, `listeners`, `advertised.listeners`, `broker.id`, `node.id`) is left out. `tracked` counts the keys compared, `brokers` the brokers whose configuration was read (a broker without one is left out), `read_at` when it was read (ms, the oldest of those brokers). Each gap names a key, the majority value (`majority_absent` when most brokers do not hold the key) and the brokers that hold another one, with their value (`absent` for a broker that does not hold the key). When two values tie for the most brokers there is no majority: `tie` is true and every broker is listed. With fewer than two brokers read there is no gap."
+      description: "Compares the brokers on every setting of the latest reading (secrets and paths of key stores aside), or, at `at`, on the keys kept by the history; the cluster is never asked. A key that is each broker's own (`broker.id`, `node.id`, `broker.rack`, `process.roles`, `listeners`, `advertised.listeners`, `log.dir`, `log.dirs`, `metadata.log.dir`, `cordoned.log.dirs`, `controller.quorum.voters`, `controller.quorum.bootstrap.servers`, the paths of key stores) is left out, and brokers that all run the default of their release are no gap, whatever the releases. At `at`, a key that a broker does not hold is the default of its release. `tracked` counts the keys compared, `brokers` the brokers whose configuration was read (a broker without one is left out), `read_at` when it was read (ms, the oldest of those brokers). Each gap names a key, the majority value (`majority_absent` when most brokers do not hold the key) and the brokers that hold another one, with their value (`absent` for a broker that does not hold the key). When two values tie for the most brokers there is no majority: `tie` is true and every broker is listed. With fewer than two brokers read there is no gap."
       tags: [brokers]
       security:
         - session: []
@@ -153,13 +295,17 @@ paths:
                       tracked: {type: integer, description: Keys compared.}
                       brokers: {type: integer, description: Brokers whose configuration was read.}
                       read_at: {type: integer, format: int64, description: When the configuration was read (ms), the oldest of the brokers compared.}
+                      unsure: {type: array, items: {type: string}, description: "At a past date only: the keys that cannot be compared, the default of a broker that does not hold them being unknown; absent when there is none."}
                       gaps:
                         type: array
                         items:
                           type: object
-                          required: [key, differ]
+                          required: [key, domain, differ]
                           properties:
                             key: {type: string}
+                            domain: {type: string, enum: [security, groups, replication, storage, network, topics, broker], description: The part of a broker the key tunes.}
+                            hot: {type: boolean, description: Whether the key can change without a restart; absent when Kafka did not say.}
+                            default: {type: string, description: "The default of the releases of the brokers; absent when unknown, when there is none or when the releases differ."}
                             majority: {type: string, description: The value most brokers hold; absent on a tie.}
                             majority_absent: {type: boolean, description: Most brokers do not hold the key.}
                             tie: {type: boolean, description: No majority; every broker is listed.}
@@ -172,6 +318,86 @@ paths:
                                   broker: {type: integer}
                                   value: {type: string}
                                   absent: {type: boolean}
+                                  waits_since: {type: integer, format: int64, description: "The key needs a restart and this broker waits for one: when the others took their value (ms), deduced from the history. Absent otherwise, and when the last start of the broker is not known."}
+                            at_default: {type: array, items: {type: object}, description: "Brokers holding another value than the majority, both at the default of their release (as `differ`: `broker`, `value`, `absent`): not set apart. Absent when there is none."}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/brokers/{broker}/settings:
+    get:
+      summary: Every setting of a broker, against the other brokers
+      description: "From the latest reading of the collection, or at `at` from the keys the history keeps (`complete` false); the cluster is never asked. A secret has no `value`, `readable`, `default` nor `held` (`state: masked`). The path of a key store is shown here only (`path`); it is not kept. `held` says who holds what, for the keys that are `apart` or `waiting`. `set_at` and `waits_since` are read in the history of the last 90 days, and `waiting` is deduced from it: Kafka does not show the file of a broker."
+      tags: [brokers]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: broker
+          in: path
+          required: true
+          schema: {type: integer}
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The settings of the broker.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [counts, complete, compared, settings]
+                    properties:
+                      read_at: {type: integer, format: int64, description: "Last successful reading of the configuration of the broker (ms); absent without one."}
+                      failed:
+                        type: object
+                        description: The last reading failed; absent when it did not.
+                        required: [reason, at]
+                        properties:
+                          reason: {type: string, enum: [denied, unreachable]}
+                          at: {type: integer, format: int64}
+                      right: {type: string, description: "The right that is missing when `reason` is `denied`."}
+                      counts: {type: object, additionalProperties: {type: integer}, description: Settings by state.}
+                      complete: {type: boolean, description: "False when only some settings are given: a past date, or no reading."}
+                      unsure: {type: array, items: {type: string}, description: "At a past date: the keys that cannot be compared."}
+                      compared: {type: array, items: {type: integer}, description: "The brokers whose configuration was read, those the states compare."}
+                      settings:
+                        type: array
+                        items:
+                          type: object
+                          required: [key, domain, state]
+                          properties:
+                            key: {type: string}
+                            domain: {type: string, enum: [security, groups, replication, storage, network, topics, broker]}
+                            value: {type: string, description: Absent for a secret.}
+                            readable: {type: object, description: "The value in its unit, as in the configuration of a topic."}
+                            source: {type: string, description: "As Kafka names it; absent at a past date."}
+                            state: {type: string, enum: [apart, waiting, same, own, default, masked, uncompared], description: "`uncompared`: nothing to compare it with (a key of `unsure`, or fewer than two brokers read)."}
+                            set_at: {type: integer, format: int64, description: "When the broker took this value (ms); absent when the history of the last 90 days has not seen it hold another one."}
+                            waits_since: {type: integer, format: int64, description: "`waiting` only: when the others took the value this broker waits for a restart to take (ms), deduced from the history."}
+                            path: {type: boolean, description: The path of a key store.}
+                            hot: {type: boolean, description: Can change without a restart; absent when Kafka did not say.}
+                            default: {type: string, description: "The default of the release of the broker; absent when unknown or when there is none."}
+                            synonyms:
+                              type: array
+                              description: "What could give the value, in the order of Kafka, from what applies to what would without it; absent with a single origin and at a past date."
+                              items:
+                                type: object
+                                required: [source]
+                                properties:
+                                  source: {type: string, description: As Kafka names it.}
+                                  name: {type: string, description: "The key the value is read under, only when it is not `key`: its unit is its own (log.retention.hours under log.retention.ms)."}
+                                  value: {type: string, description: Absent for a secret.}
+                            held:
+                              type: array
+                              items:
+                                type: object
+                                required: [value, brokers]
+                                properties:
+                                  value: {type: string}
+                                  absent: {type: boolean}
+                                  brokers: {type: array, items: {type: integer}}
         "401":
           $ref: "#/components/responses/Error"
         "404":
@@ -188,7 +414,7 @@ paths:
         - $ref: "#/components/parameters/At"
       responses:
         "200":
-          description: The layout. Live only, `volume` has one row per broker with the bytes per second it takes in (`bytes_in`) and sends out (`bytes_out`). `source` says where they come from, `agent` when the agent of the broker answers (both exact), `agent_down` when it has one that does not answer (`since` is when it went silent, in ms) and `none` when it has none. Without a live agent, `bytes_in` is an estimate (`bytes_in_estimated` set), the sum over the partitions the broker leads of their messages per second (95th percentile over 24 hours) times the mean size of a message, 0 for a broker that leads none; it is absent when no rate is read. `bytes_out` is the agent's alone and is never estimated. `msgs_in` is the messages per second taken in, the agent's when it answers, else the sum over the partitions the broker leads of their messages per second (`msgs_in_estimated` set). `usual` is, for a broker with an agent and once the series are read, the usual of `bytes_in` and `bytes_out` at this hour (the median of the same hour of the 7 days before), each a UsualFigure, with the `now` to compare with it; absent otherwise.
+          description: The layout. Live only, `volume` has one row per broker with the bytes per second it takes in (`bytes_in`) and sends out (`bytes_out`). `source` says where they come from, `agent` when the agent of the broker answers (both exact), `agent_down` when it has one that does not answer (`since` is when it went silent, in ms) and `none` when it has none. Without a live agent, `bytes_in` is an estimate (`bytes_in_estimated` set), the sum over the partitions the broker leads of their messages per second (over the last 6 minutes, as in the lists; the 95th percentile over 24 hours for a partition not measured yet) times the mean size of a message, 0 for a broker that leads none; it is absent when no rate is read. `bytes_in_partial` set says that a partition written to is left out (a compacted topic, or a size not known), so `bytes_in` is a floor. `bytes_out` is the agent's alone and is never estimated. `msgs_in` is the messages per second taken in, the agent's when it answers, else the sum over the partitions the broker leads of their messages per second (`msgs_in_estimated` set; `msgs_in_partial` set says a partition it leads has no rate, so it is a floor). `usual` is, for a broker with an agent and once the series are read, the usual of `bytes_in` and `bytes_out` at this hour (the median of the same hour of the 7 days before), each a UsualFigure, with the `now` to compare with it; absent otherwise.
           content:
             application/json:
               schema:
@@ -363,11 +589,18 @@ paths:
               schema:
                 type: object
                 properties:
+                  from_at: {type: integer, format: int64, description: "Date of the reading compared for `from`, the last one before it, in epoch milliseconds."}
+                  to_at: {type: integer, format: int64, description: "Date of the reading compared for `to`, the last one before it, in epoch milliseconds."}
+                  every_ms: {type: integer, format: int64, description: "Time between two collections of the cluster, in milliseconds. A reading more than three of them before its date does not describe that date."}
                   brokers_joined: {type: object}
                   brokers_left: {type: object}
                   losses:
                     type: array
-                    items: {type: object}
+                    items:
+                      type: object
+                      properties:
+                        replicas: {type: integer, description: "Replicas the broker gone held at the first date."}
+                        held_now: {type: integer, description: "Partitions whose replicas still name it at the second date. 0: it was emptied, there is nothing to restart it for."}
                   topics_created: {type: object}
                   topics_deleted: {type: object}
                   topic_configs: {type: object}
@@ -382,6 +615,64 @@ paths:
                   groups_created: {type: object}
                   groups_deleted: {type: object}
                   group_states: {type: object}
+                  figures:
+                    type: array
+                    description: Every broker present at one of the two dates, with what it holds at each, counted over all partitions.
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        host: {type: string}
+                        rack: {type: string}
+                        was:
+                          type: object
+                          description: Replicas and leaders held at the first date. Absent when the broker was not there.
+                          properties:
+                            replicas: {type: integer}
+                            leaders: {type: integer}
+                        is:
+                          type: object
+                          description: Replicas and leaders held at the second date. Absent when the broker was not there.
+                          properties:
+                            replicas: {type: integer}
+                            leaders: {type: integer}
+                        left_ms: {type: integer, format: int64, description: "Unix ms of the last departure of the broker within the period, whether it came back or not. Absent when none is recorded."}
+                        stale_since: {type: integer, format: int64, description: "Unix ms, the same as on the map, given when the second date is the last reading. Absent for a broker that answers and in a comparison that ends earlier."}
+                        values_at: {type: integer, format: int64, description: "Unix ms. Present with `stale_since` when the date of the values shown for the broker is known."}
+                  topics:
+                    type: object
+                    description: The topics of both dates with a partition whose replicas or leader changed (a change of the ISR alone does not count), the most changed first.
+                    properties:
+                      total: {type: integer}
+                      items:
+                        type: array
+                        description: 10 at most. Absent when none changed.
+                        items:
+                          type: object
+                          properties:
+                            name: {type: string}
+                            partitions: {type: integer, description: "Partitions at the second date."}
+                            changed: {type: integer}
+                            parts:
+                              type: array
+                              description: The changed partitions, 200 at most; `changed` stays exact.
+                              items:
+                                type: object
+                                properties:
+                                  p: {type: integer}
+                                  was: {type: array, items: {type: integer}, description: "Replicas at the first date."}
+                                  is: {type: array, items: {type: integer}, description: "Replicas at the second date."}
+                                  leader_from: {type: integer, description: "-1 is no leader."}
+                                  leader_to: {type: integer, description: "-1 is no leader."}
+                  leads:
+                    type: array
+                    description: "How many leaders went from a broker to another, over all partitions; -1 is no leader. Absent when no leader changed."
+                    items:
+                      type: object
+                      properties:
+                        from: {type: integer}
+                        to: {type: integer}
+                        count: {type: integer}
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -454,9 +745,95 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/place/topics:
+    get:
+      summary: The heaviest topics of each broker of a place
+      description: >-
+        One request for every broker of the cluster, of a rack, of a machine, or for one broker: what each holds of its
+        first topics, internal topics included.
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: scope
+          in: query
+          description: What the brokers are taken from; `cluster` by default.
+          schema: {type: string, enum: [cluster, rack, machine, broker]}
+        - name: name
+          in: query
+          description: Name of the rack or of the machine, or id of the broker; required except with `scope=cluster`, which takes none.
+          schema: {type: string}
+        - name: top
+          in: query
+          description: How many topics each broker gives, 3 by default.
+          schema: {type: integer, minimum: 0, maximum: 20}
+        - name: by
+          in: query
+          description: What the topics are sorted by, `led` by default.
+          schema: {type: string, enum: [led, bytes, copies]}
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The brokers, by id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceTopics"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/exchanges:
+    get:
+      summary: Who writes to the cluster, through which racks and brokers, and who reads it
+      description: >-
+        Every rate is counted by partition, at the leader it has: a rack is the sum of its brokers. Live, the rates of the
+        last 6 minutes (the 24 last readings of the offsets); at a date, those of the 5 minutes that end there, as on the screens of the topics and the flow. A group that nobody reads with is
+        at 0. A broker may measure a few percent more on its own than here. A sum that lacks partitions says how many; in
+        bytes these include the topics without a mean size of a message. At a date, a topic has no mean size when the
+        server started within those 5 minutes (its counters of bytes began again from zero) or when the size of one of its
+        replicas is not known.
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: unit
+          in: query
+          description: Bytes per second (the default, estimated from the mean size of a message) or messages per second.
+          schema: {type: string, enum: [bytes, msgs]}
+        - name: family
+          in: query
+          description: Only the topics of this family (the name that the answer gives it) and the consumer groups that read them; the families are then those topics one by one.
+          schema: {type: string}
+        - name: topic
+          in: query
+          description: Only this topic and the consumer groups that read it; the families are then this topic alone.
+          schema: {type: string}
+        - name: group
+          in: query
+          description: Only what this consumer group reads, the families of the topics it reads and the racks where it reads them; the copies, which are not its own, are empty.
+          schema: {type: string}
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The exchanges.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exchanges"
+        "404":
+          $ref: "#/components/responses/Error"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/exposure:
     get:
-      summary: Simulated loss of a rack, a machine or a broker
+      summary: Simulated loss of a rack, a machine or a broker, or of each of them
       description: For each partition, the ISR replicas left outside the lost domain are compared to the topic's min.insync.replicas. Nothing is written on the cluster.
       tags: [home]
       security:
@@ -467,21 +844,30 @@ paths:
         - name: scope
           in: query
           required: true
+          description: all gives every rack, machine and broker at once, without their topics.
           schema:
             type: string
-            enum: [rack, machine, broker]
+            enum: [rack, machine, broker, all]
         - name: name
           in: query
-          required: true
+          description: Required, except with scope all, which refuses it.
           schema:
             type: string
+        - name: limit
+          in: query
+          description: How many of the most affected topics to give, 100 by default and at most; 0 gives none.
+          schema:
+            type: integer
+            minimum: 0
       responses:
         "200":
           description: What the loss would do.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Exposure"
+                oneOf:
+                  - $ref: "#/components/schemas/Exposure"
+                  - $ref: "#/components/schemas/Exposures"
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -503,6 +889,11 @@ paths:
             type: integer
             format: int32
         - $ref: "#/components/parameters/At"
+        - name: items
+          in: query
+          description: "`false` leaves out the list of the replicas (`items` is then null); `replicas` still counts them."
+          schema:
+            type: boolean
       responses:
         "200":
           description: The broker.
@@ -513,6 +904,215 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/brokers/{broker}/neighbours:
+    get:
+      summary: A broker against its neighbours over time, on what it writes and gives to read
+      description: "Column by column, in bytes per second: `own`, the lowest and highest of the other brokers of `scope` with the median of the whole of it (`rack`: the rack of the broker; `cluster` when the rack has not two other brokers that count), the median and the sum of the cluster. A column takes what the agent of the broker measured (the peak of its readings in the column), else the estimate of the collection (their mean; `estimated`), as `/grid`. The brokers that weigh on the medians are those of `/brokers/lot` at the date of the view (present, read now, one replica at least); under 3 counted values there is no band nor median. A value not measured is null, never 0. `uneven_since` is the start of the last columns, up to the last one, where what the broker writes is twice the median of the cluster or more. Four significant digits are kept. The window is the last 24 hours by default, and ends at `at` for a past date. The cluster is never asked. No estimate is kept of the time the journal says a broker was out of the cluster. A column that cannot be compared is passed over in dating `uneven_since`. The `scope` is `rack` only when the rack has 3 brokers that count, the one looked at included if it counts."
+      tags: [brokers]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: broker
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+        - $ref: "#/components/parameters/At"
+        - name: from
+          in: query
+          required: false
+          description: Start of the window, Unix ms.
+          schema: {type: integer, format: int64}
+        - name: to
+          in: query
+          required: false
+          description: End of the window, Unix ms.
+          schema: {type: integer, format: int64}
+        - name: cols
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 1000, default: 96}
+      responses:
+        "200":
+          description: The broker against its neighbours.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [from, to, cols, scope, estimated, written, written_by]
+                    properties:
+                      from: {type: integer, format: int64, description: "Start of the window, ms. Column i starts at from + i * (to - from) / cols."}
+                      to: {type: integer, format: int64}
+                      cols: {type: integer}
+                      scope: {type: string, enum: [rack, cluster], description: What the `rack` band of the columns holds.}
+                      estimated: {type: boolean, description: One value at least is estimated.}
+                      written:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/NeighbourColumn"
+                      read:
+                        type: array
+                        description: "What it gives out. Absent for a broker without a value of its own whose consumers may read another copy than the leader's, or whose configuration was never read."
+                        items:
+                          $ref: "#/components/schemas/NeighbourColumn"
+                      written_by:
+                        type: array
+                        description: What each broker takes in, column by column.
+                        items:
+                          type: object
+                          required: [id, rack, values]
+                          properties:
+                            id: {type: integer, format: int32}
+                            rack: {type: string}
+                            values:
+                              type: array
+                              nullable: true
+                              description: Null for a lost or isolated broker.
+                              items: {type: number, nullable: true}
+                      uneven_since: {type: integer, format: int64, description: "Ms. Absent when the broker is not twice the median of the cluster at the last column."}
+                      uneven_before: {type: boolean, description: It already was at the first column.}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/brokers/{broker}/changes:
+    get:
+      summary: What touched a broker over a period
+      description: "Newest first: its stops (`stop`, with the leaders that left it), its arrivals without a stop (`joined`), the changes of its settings (`config`), the replicas it received or gave (`moved`), the stretches out of an ISR (`isr`), its log directories (`dirs`) and its disk passing its objective or 95 % (`disk`). All dates are in ms. The window is the last 24 hours by default and ends at `at` for a past date; a change still going on has no `to`. The events of the partitions are those of the whole cluster: their reading stops after 20 pages or one second (`partial`). Kept for a minute. The cluster is never asked."
+      tags: [brokers]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: broker
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int32
+        - $ref: "#/components/parameters/At"
+        - name: from
+          in: query
+          required: false
+          description: Start of the window, Unix ms.
+          schema: {type: integer, format: int64}
+        - name: to
+          in: query
+          required: false
+          description: End of the window, Unix ms.
+          schema: {type: integer, format: int64}
+      responses:
+        "200":
+          description: The changes of the broker.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [changes, total, counts, window]
+                    properties:
+                      changes:
+                        type: array
+                        description: The 200 newest.
+                        items:
+                          type: object
+                          required: [id, kind, from]
+                          properties:
+                            id: {type: string, description: Stable from a reading to the next.}
+                            kind: {type: string, enum: [stop, joined, config, moved, isr, dirs, disk]}
+                            from: {type: integer, format: int64}
+                            to: {type: integer, format: int64, description: Absent while it goes on.}
+                            down_ms: {type: integer, format: int64, description: "`stop`: time away; absent when unknown."}
+                            how: {type: string, enum: [clean, abrupt, unknown], description: "`stop`; absent when nothing was told."}
+                            how_by: {type: string}
+                            led:
+                              type: object
+                              description: "`stop`: the partitions whose leader left the broker; absent when none is told."
+                              required: [count, offline]
+                              properties:
+                                count: {type: integer}
+                                offline: {type: integer, description: Left without another leader.}
+                                peers: {type: array, items: {$ref: "#/components/schemas/BrokerChangePeer"}}
+                            synced_at: {type: integer, format: int64, description: "`stop`: its copies were all back in the ISR; absent when not measured."}
+                            led_at: {type: integer, format: int64, description: "`stop`: it led again all it is the preferred leader of; absent when not measured."}
+                            by: {type: string, description: "`config`, `moved`: who did it. Absent for a reader without the right to the journal, or when nothing matches."}
+                            by_hidden: {type: boolean, description: "Someone is known to have made it and the reader may not have the name; absent otherwise."}
+                            lines:
+                              type: array
+                              description: "`config`."
+                              items:
+                                type: object
+                                required: [key]
+                                properties:
+                                  key: {type: string}
+                                  old: {type: string, description: Absent when the setting was not there.}
+                                  new: {type: string, description: Absent when the setting is gone.}
+                            received: {type: integer, description: "`moved`: partitions received."}
+                            given: {type: integer, description: "`moved`: partitions given."}
+                            topics: {type: integer, description: "`moved`."}
+                            batches: {type: integer, description: "`moved`: the distinct dates of its changes."}
+                            bytes: {type: integer, format: int64, description: "`moved`: size of today of the partitions received; absent when one is not known."}
+                            job: {type: integer, format: int64, description: "`moved` and `config`: the job of Koncierge that explains it; of a `config`, the reassignment that set or took off the replication limit, whose lines alone it holds."}
+                            peers: {type: array, description: "`moved`: the other ends.", items: {$ref: "#/components/schemas/BrokerChangePeer"}}
+                            partitions_max: {type: integer, description: "`isr`: the most partitions out at once."}
+                            cause: {type: string, description: "`isr`: id of the stop that covers it; absent when the cause is not known."}
+                            before: {type: boolean, description: "`isr`: it had begun before the window, at a date not known; `from` is then the start of the window."}
+                            dir: {type: string, description: "`dirs`."}
+                            offline: {type: boolean, description: "`dirs`: the directory failed."}
+                            limit: {type: number, description: "`disk`: the limit passed, 0 to 1."}
+                      total: {type: integer, description: All the changes of the window.}
+                      counts: {type: object, description: Changes by kind., additionalProperties: {type: integer}}
+                      window:
+                        type: object
+                        description: A field is absent when not measured.
+                        properties:
+                          replicas_delta: {type: integer, description: Replicas held at the end less at the start.}
+                          disk_delta: {type: integer, format: int64, description: Bytes used on its disks at the end less at the start.}
+                          isr_max: {type: integer, description: The most replicas out of an ISR at once.}
+                      neighbours:
+                        type: array
+                        description: The other brokers that changed during the window, or exchanged partitions with this one.
+                        items:
+                          type: object
+                          required: [broker, same_machine, same_rack, changes]
+                          properties:
+                            broker: {type: integer, format: int32}
+                            same_machine: {type: boolean}
+                            same_rack: {type: boolean}
+                            changes:
+                              type: array
+                              items:
+                                type: object
+                                required: [kind, from]
+                                properties:
+                                  kind: {type: string, enum: [stop, joined, config, moved, isr, dirs, disk]}
+                                  from: {type: integer, format: int64}
+                                  to: {type: integer, format: int64, description: Absent while it goes on.}
+                                  count: {type: integer, description: "Partitions exchanged with this broker (`stop`: leaders it took over); absent for a change of the neighbour itself."}
+                      groups:
+                        type: object
+                        description: "The consumer groups that rebalanced during a stop, among those that read today a partition the broker led then; during, not because of it. Absent when none did."
+                        required: [count, from, to]
+                        properties:
+                          count: {type: integer}
+                          from: {type: integer, format: int64}
+                          to: {type: integer, format: int64}
+                      reach_from: {type: integer, format: int64, description: "Before this date only stops, settings, directories and disk are known (and the leaders and ISR around the stops of this broker): the history of the partitions is gone, or the reading stopped. Absent when all is known."}
+                      partial: {type: boolean, description: "The reading stopped at its bound: the counts are a floor."}
+                      pending_from: {type: integer, format: int64, description: "Last complete capture, when it is more than two intervals old."}
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
@@ -609,7 +1209,7 @@ paths:
   /api/v1/clusters/{id}/brokers/{broker}/runs:
     get:
       summary: How a broker left and came back
-      description: "The departures and the returns of a broker over the 15 days before `at`, newest first, read from the history: a departure and the return whose window holds it are one line; a departure that has not come back has its own line and is not counted. `restarts_24h` counts the returns of the 24 hours before `at` and is absent while the log of the metadata is not read (`state` not `live`), never 0 then; `at_least` says that a gap of the log or of the collection, or a capture that failed, lies in those 24 hours; `gap_from` and `gap_to` give the latest stretch of the log not read when its bounds are known. `started_at` is the last return known. Nothing is asked of the cluster."
+      description: "The departures and the returns of a broker over the 90 days before `at`, newest first, read from the history: a departure and the return whose window holds it are one line; a departure that has not come back has its own line and is not counted. `restarts_24h` counts the returns of the 24 hours before `at` and is absent while the log of the metadata is not read (`state` not `live`), never 0 then; `at_least` says that a gap of the log or of the collection, or a capture that failed, lies in those 24 hours; `gap_from` and `gap_to` give the latest stretch of the log not read when its bounds are known. `started_at` is the last return known. `from` says where what is known starts when it is less than the 90 days. Nothing is asked of the cluster."
       tags: [home]
       security:
         - session: []
@@ -659,12 +1259,17 @@ paths:
     get:
       summary: The trend of the disks of the brokers and of the hosts, and when they will be full
       description: |
-        For the fullest log directory of each broker (`broker_disk_ratio`) and for each file system of each host (`fs_used_ratio`), the line of least squares through the readings of the last 7 days (or what `retention.aggregates` keeps), followed up to 100 %. The pages of a broker and of a host pick their own. Only the live view has it, read again every 5 minutes at most. A disk that is steady, empties, or fills in more than a year is not listed. With less than 24 hours of readings the item is listed without a date (`insufficient_history`). The problems `disk_saturation` and `host_disk_saturation` are raised from the items that are full in fewer than `days` days. 404 `no_projection` when `alerts.saturation_days` is 0.
+        For the fullest log directory of each broker (`broker_disk_ratio`) and for each file system of each host (`fs_used_ratio`), the line of least squares through the readings of the last 7 days (or what `retention.aggregates` keeps), followed up to 100 %. The pages of a broker and of a host pick their own. Only the live view has it, read again every 5 minutes at most. A disk that is steady, empties, or fills in more than 60 days (or five times the span measured) is listed with `all=true` only (`stable`). Each item also says what its last day says, in `used`, `taken_day`, `full_at_day`, `over_since` and `over_before`. With less than 24 hours of readings the item is listed without a date (`insufficient_history`). The problems `disk_saturation` and `host_disk_saturation` are raised from the items that are full in fewer than `days` days. 404 `no_projection` when `alerts.saturation_days` is 0.
       tags: [home]
       security:
         - session: []
       parameters:
         - $ref: "#/components/parameters/ClusterID"
+        - name: all
+          in: query
+          required: false
+          description: "`true` adds the stable disks."
+          schema: {type: string, enum: ["true"]}
       responses:
         "200":
           description: The projections.
@@ -672,6 +1277,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Saturation"
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "404":
@@ -730,35 +1337,10 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
-  /api/v1/clusters/{id}/brokers/{broker}/config:
-    get:
-      summary: Whole configuration of a broker, as it is now
-      tags: [home]
-      security:
-        - session: []
-      parameters:
-        - $ref: "#/components/parameters/ClusterID"
-        - name: broker
-          in: path
-          required: true
-          schema: {type: integer, format: int32}
-      responses:
-        "200":
-          description: The entries; when the broker does not answer within 5 s or refuses DescribeConfigs, still 200 with `reason` and what the collection knows, dated `stale_at`.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Config"
-        "400":
-          $ref: "#/components/responses/Error"
-        "401":
-          $ref: "#/components/responses/Error"
-        "404":
-          $ref: "#/components/responses/Error"
   /api/v1/fleet:
     get:
       summary: The fleet, for the home screen
-      description: "The clusters where the caller has a role, from the memo that the loop of the alerts keeps (every 30 s): this route computes nothing and reads no cluster. A cluster that has no memo yet is `reading`; one that did not start is `failed`. `state` is `ok` (only it carries the counts by level: `severe`, `warn`, `info`, and the risks to come, `upcoming`, which are not counted with the problems), `unreachable` (the last reading of the topology failed, or the address answers for another cluster, and the history holds data: `last_contact`, `attempt_at`, `error`, and the last figures known in `totals`), `never` (the same with no data at all), `reading` or `failed`. `partial` marks an ok cluster that was read in part. The order is `sort`: `sick` (the default; the high problems, an unreachable or failed cluster counting one more, then the medium, the low, the risks to come; ties by the rank of the environment, then the name; a cluster never joined is last), `env` (the environment, then the sickest of it as in `sick`, then the name), `name` or `activity` (the messages written, the busiest first). `env` keeps the clusters of those environments (`none`: no environment declared). `q` searches, without case: the name, the id and the environment of a cluster keep it whole (`found` is `identity`), the subject and the objects of its problems keep it by those lines (`found` is `lines`). `fleet` and `environments` count what the caller sees, whatever `env` and `q`."
+      description: "The clusters where the caller has a role, from the memo that the loop of the alerts keeps (every 30 s): this route computes nothing and reads no cluster. A cluster that has no memo yet is `reading`; one that did not start is `failed`. `state` is `ok` (only it carries the counts by level: `severe`, `warn`, `info`, and the risks to come, `upcoming`, which are not counted with the problems), `unreachable` (the last reading of the topology failed, or the address answers for another cluster, and the history holds data: `last_contact`, `attempt_at`, `error`, and the last figures known in `totals`), `never` (the same with no data at all), `reading` or `failed`. `partial` marks an ok cluster that was read in part. The order is `sort`: `sick` (the default; the level first: `bad`, `warn`, `mute`, `ok`; then a lost broker, machine or rack, then an unreachable or failed cluster, then the high problems, the medium (a cluster never joined counting one), the risks to come, the low; ties by the rank of the environment, then the name), `env` (the environment, then the sickest of it as in `sick`, then the name), `name` or `activity` (the messages written, the busiest first). `env` keeps the clusters of those environments (`none`: no environment declared). `q` searches, without case: the name, the id and the environment of a cluster keep it whole (`found` is `identity`), the subject and the objects of its problems keep it by those lines (`found` is `lines`). `fleet` and `environments` count what the caller sees, whatever `env` and `q`."
       tags: [clusters]
       security:
         - session: []
@@ -789,7 +1371,7 @@ paths:
                       $ref: "#/components/schemas/FleetEnv"
                   actions:
                     type: object
-                    description: "The next actions of the clusters that `env` and `q` keep, one line per problem or risk to come (a resorbing lag and an operation are not here): the environment first, then the clusters that Koncierge has lost (an unreachable or failed cluster is one high line and comes first; one never joined is a low line at its own level; one being read has none), the marked objects, the level (high, to come, medium, low), then the cluster and the problem. A search that kept a cluster by some of its lines keeps those lines only. `items` is cut at `limit` once ordered; `total` is how many there were."
+                    description: "The next actions of the clusters that `env` and `q` keep, one line per problem or risk to come (a resorbing lag and an operation are not here): the `severe` lines of every environment first, a deadline to come included; then the environment, the clusters that Koncierge has lost (an unreachable or failed cluster is one high line and comes first; one never joined is a medium line at its own rank; one being read has none), the marked objects, the severity, the problem before the risk to come, then the cluster and the problem. A search that kept a cluster by some of its lines keeps those lines only. `items` is cut at `limit` once ordered; `total` is how many there were."
                     required: [items, total]
                     properties:
                       items:
@@ -810,6 +1392,7 @@ paths:
         - session: []
       parameters:
         - {name: ids, in: query, required: true, schema: {type: string}, description: The identifiers of the clusters, separated by commas.}
+        - {name: span, in: query, schema: {type: string, enum: ["24h", "7d"], default: "24h"}, description: "The span of `rates`; the band stays that of 24 hours."}
       responses:
         "200":
           description: The blocks.
@@ -829,6 +1412,14 @@ paths:
           $ref: "#/components/responses/Error"
 components:
   schemas:
+    BrokerChangePeer:
+      type: object
+      required: [broker, count, from, to]
+      properties:
+        broker: {type: integer}
+        count: {type: integer}
+        from: {type: integer, format: int64}
+        to: {type: integer, format: int64}
     Counts:
       type: object
       properties:
@@ -848,6 +1439,8 @@ components:
             cluster_id: {type: string}
             counts:
               $ref: "#/components/schemas/Counts"
+            technical: {type: integer, description: "Among `counts.topics`, the topics that are technical by their name and flag alone: those of Kafka, Kafka Streams, Connect (and MirrorMaker 2) and the registry, as the `nature` of the list of topics tells (anything but `user`). The topics of the applications are `counts.topics` minus this. Measured at the reading of the summary, never absent."}
+            groups_stopped: {type: integer, description: "Among `counts.groups`, the consumer groups that nobody reads (no member, no assigned partition, by the rule of the board of the groups); absent when none is."}
             capture:
               type: object
               description: The stored capture the state comes from (absent live).
@@ -887,6 +1480,18 @@ components:
           description: Before the first capture or in the future; nothing was expected there.
         events: {type: integer}
         severe: {type: integer}
+    Measure:
+      type: object
+      description: "The figure of one object of a problem in plain terms, as measured by the last pass of the alerts. `what` says the quantity and fixes `unit`: `age` (s, age of the oldest unread message) or, when not known, `unread` (messages): growing_lag, group_late; `unread`: stopped_with_lag, group_stuck; `margin` (s before the retention erases unread messages) or `erased` (partitions already caught; `topics` when only the topics that lost messages are known): retention_risk; `used` (ratio 0 to 1): disk_full, host_disk_full, disk_imbalance; `full_in` (s): the two saturations; `idle` (ratio): request_threads_saturated; `partitions`: partitions_offline, under_min_isr, replicas_out_of_isr, leaders_not_preferred, exposed_*; `silent_for` (s): producer_silent; `ahead` (s): future_timestamp; `until` (ms, a date): cert_expiring; `restarts` (restarts of a member in the last hour, the number the threshold is read on): group_rebalancing, or `duration` (s, the longest rebalance of the hour) when its length raised the problem and the restarts did not reach the threshold; `members`: group_member_lagging; `topics`: group_no_position; `factor` (ratio): members_unbalanced; `metric` (the unit of the rule, with `metric`, and `ref` and `change` for a relative rule): rule_crossed. Absent when the kind has no figure, when the figure is not known, and in an answer that is not drawn from the last pass of the alerts."
+      required: [what, value, unit]
+      properties:
+        what: {type: string, enum: [age, unread, margin, erased, used, full_in, idle, partitions, silent_for, ahead, until, restarts, duration, members, topics, factor, metric]}
+        value: {type: number}
+        unit: {type: string}
+        metric: {type: string}
+        ref: {type: number}
+        change: {type: number, description: "Variation from `ref`, in %."}
+        low: {type: boolean, description: "For `metric`, true when the rule is in `<`: the smaller the value, the worse."}
     Issue:
       type: object
       required: [id, kind, severity, focus, counts, total]
@@ -896,7 +1501,7 @@ components:
           description: Stable from a reading to the next.
         kind:
           type: string
-          enum: [rack_lost, machine_lost, broker_lost, broker_mute, controllers_active, group_emptied, partitions_offline, under_min_isr, replicas_out_of_isr, reassignment, exposed_broker, exposed_machine, exposed_rack, stopped_with_lag, growing_lag, retention_risk, no_reader, producer_silent, future_timestamp, disk_full, log_dir_offline, disk_imbalance, collection_failed, collection_partial, storage_failed, move_paused, replay_paused, connector_failed, connect_unreachable, connect_tasks_unassigned, connect_worker_unusable, connector_dlq, metadata_log_unreadable, quorum_unreadable, agent_silent, host_agent_silent, request_threads_saturated, host_disk_full, disk_saturation, host_disk_saturation, rule_crossed, group_rebalancing, group_member_lagging, group_stuck, cert_expiring, controller_lost, broker_fenced, cluster_changed, reading_incomplete, group_no_position, leaders_not_preferred, registry_unreachable, group_coordinator_lost, members_unbalanced, eager_rebalances, streams_single_copy, streams_not_compacted, streams_not_purged, brokers_versions_mixed, leadership_away]
+          enum: [rack_lost, machine_lost, broker_lost, broker_mute, controllers_active, group_emptied, partitions_offline, under_min_isr, replicas_out_of_isr, reassignment, exposed_broker, exposed_machine, exposed_rack, stopped_with_lag, growing_lag, group_late, retention_risk, no_reader, producer_silent, future_timestamp, disk_full, log_dir_offline, disk_imbalance, collection_failed, collection_partial, storage_failed, move_paused, replay_paused, connector_failed, connect_unreachable, connect_tasks_unassigned, connect_worker_unusable, connector_dlq, metadata_log_unreadable, quorum_unreadable, agent_silent, host_agent_silent, request_threads_saturated, host_disk_full, disk_saturation, host_disk_saturation, rule_crossed, group_rebalancing, group_member_lagging, group_stuck, cert_expiring, controller_lost, broker_fenced, cluster_changed, reading_incomplete, group_no_position, leaders_not_preferred, registry_unreachable, group_coordinator_lost, members_unbalanced, eager_rebalances, streams_single_copy, streams_not_compacted, streams_not_purged, brokers_versions_mixed, leadership_away]
         severity:
           type: string
           enum: [severe, warn, info]
@@ -996,6 +1601,8 @@ components:
             type: object
             properties:
               name: {type: string}
+              measure:
+                $ref: "#/components/schemas/Measure"
               value: {type: integer, format: int64, description: "What the kind counts: partitions, messages, a share in percent, or, for disk_saturation and host_disk_saturation, the hours left before the disk is full (always present for these, 0 for a disk full now), or, for producer_silent, the silence in milliseconds, counted at the last reading of the offsets, or, for group_no_position, the number of topics of the group that it has no position on (the length of `topics`)."}
               stalled: {type: integer, description: "group_stuck only: the partitions of the group that lag and do not move (the topics, when only the captures judge). `value` is its lag."}
               of: {type: integer, description: "group_stuck only: the partitions its members hold (the topics, when only the captures judge)."}
@@ -1004,9 +1611,11 @@ components:
               reading: {type: number, description: "rule_crossed: the value of the object in the unit of the metric of the rule (a ratio from 0 to 1, bytes per second, seconds...), the last one known. Zero is a value. producer_silent: the messages per minute the topic usually gets (its mean over 7 days)."}
               reference: {type: number, description: "rule_crossed with `rule.vs` only: the reference the reading is compared with, in the unit of the metric: the measure of the slice of 5 minutes `vs` before the one the reading is from (both from the series kept at 5 minutes, the last slice that is over for the reading). Absent for an absolute rule, and for an object known only by a restart that no reading has confirmed yet (it has no `reading` then)."}
               change: {type: number, description: "rule_crossed with `rule.vs` only: the variation of the reading from the reference, in % (`(reading - reference) / reference * 100`), the quantity that `rule.value` is the threshold of. Zero is a value."}
+              unmeasured: {type: boolean, description: "rule_crossed only: the object is still in the problem but no value of it is read now (its agent is mute, or the reading is old); `reading` is then the last value known. It stays until a measure is under the threshold or the object no longer exists. Absent otherwise."}
+              measured_at: {type: integer, description: "rule_crossed with `unmeasured` only: when `reading` was measured, Unix ms. Absent when not known (the object was taken over after a restart and never read)."}
               added: {type: array, items: {type: number}, description: "rule_crossed with `rule.and` only: the value of the object for each added condition, in the order of `rule.and` and the unit of its metric, the last ones known when the object entered the problem."}
               silence_ms: {type: integer, format: int64, description: "producer_silent only: the silence that applied to the topic, in milliseconds (the threshold it went past)."}
-              trend: {type: string, enum: [rising, stable, falling], description: "growing_lag, stopped_with_lag and retention_risk: the slope of the lag of the group, read in its catch-up (schema CatchUp); absent when the group has none or a speed is not measured."}
+              trend: {type: string, enum: [rising, stable, falling], description: "growing_lag, group_late, stopped_with_lag and retention_risk: the slope of the lag of the group, read in its catch-up (schema CatchUp); absent when the group has none or a speed is not measured."}
               net_pct: {type: number, description: "The same three problems: (production - reading) over production of the topic that decides, in %; positive, the lag rises. Absent when nothing is produced."}
               drain_ms: {type: integer, format: int64, description: "The same three problems: the time the group needs to read what waits, in ms (the catch-up `eta_ms`); absent when it does not catch up."}
               drain_at: {type: integer, format: int64, description: "The same three problems: the hour the group empties at, ms: the date of the reading of the offsets its figures stand on plus `drain_ms`, never the date of the screen. Absent with `drain_ms`."}
@@ -1047,7 +1656,7 @@ components:
           format: int64
         cause:
           type: string
-          enum: [disk_full, unreadable_message, schema_incompatible, message_too_large, plugin_missing, topic_missing, kafka_acl, timeout, target_unreachable, target_auth, target_rejected, invalid_config, data_conversion]
+          enum: [disk_full, unreadable_message, schema_incompatible, message_too_large, plugin_missing, topic_missing, kafka_acl, timeout, target_unreachable, target_auth, target_rejected, invalid_config, data_conversion, target_missing]
           description: "`storage_failed`: `disk_full` when the write that failed was refused for want of room (SQLite \"database or disk is full\" or `ENOSPC`); the `subject` is then the error as the system says it. `connector_failed`: the code of the probable cause that the trace shows (the deepest one recognised), a lead and not a certainty. Absent otherwise."
         disk:
           type: object
@@ -1101,10 +1710,10 @@ components:
     Level:
       type: object
       required: [state]
-      description: "The level of an object (broker, rack, machine, topic, group), judged on its own facts: the level computed by the server, the same on every screen. Live it is the one of the last cycle of the alerts; an object not measured yet (cluster being read or out of reach) is `mute`, its `cause` the state of the cluster; at a past date, a group that no problem colors is `mute` with the cause `past` (the flow of the groups is judged live only)."
+      description: "The level of an object (broker, rack, machine, topic, group), judged on its own facts: the level computed by the server, the same on every screen. Live it is the one of the last cycle of the alerts; an object not measured yet (cluster being read or out of reach) is `mute`, its `cause` the state of the cluster; at a past date, a group that no problem colors is `mute` with the cause `past` (the flow of the groups is judged live only). The level of a cluster is not the one of its objects but the worst of its points of attention (problems and risks to come, a `severe` deadline included): `bad` if one is `severe`, `warn` if one is `warn`, `ok` otherwise, its `cause` the kind of the first of the `lines` of its block; a cluster never joined is `warn` with the cause `never`."
       properties:
         state: {type: string, enum: [ok, warn, bad, mute]}
-        cause: {type: string, description: "The kind of the problem that gave the state; absent for ok."}
+        cause: {type: string, description: "The kind of the problem that gave the state; absent for ok. On a broker, a machine or a rack of the map and on a broker, `uneven` is no problem: the object is `warn` because it takes in, gives out, fills its disks or leads twice the median of its peers or more (as `/brokers/lot` compares them)."}
     MapBroker:
       type: object
       properties:
@@ -1141,6 +1750,28 @@ components:
           type: integer
           format: int64
           description: Bytes still usable on that same log directory.
+        disk_size:
+          type: integer
+          format: int64
+          description: Bytes that all the log directories of the broker can hold, two directories on one disk counted once. Absent while one of them is not read (offline, refused), the sum being then a floor.
+        disk_used:
+          type: integer
+          format: int64
+          description: Bytes that all the log directories of the broker hold, by the same reading as `disk_size`; absent with it.
+        dirs:
+          type: array
+          description: "Every log directory of the broker, sorted by name. Absent when the directories were not read; a directory whose reading was refused is left out."
+          items:
+            type: object
+            properties:
+              dir: {type: string}
+              total: {type: integer, format: int64, description: "Bytes of the file system of the directory. -1 when unknown."}
+              used: {type: integer, format: int64, description: "Bytes used on that file system, by Kafka or not. -1 when unknown."}
+              offline: {type: boolean, description: "The broker reports the directory as failed. Absent otherwise."}
+              same_disk: {type: boolean, description: "Another directory of the broker is, by its figures, on the same disk. Absent otherwise."}
+        led_before:
+          type: integer
+          description: "Lost brokers only, on the map: the partitions the broker led at the last reading where it was there. Absent when its departure or that reading is not found."
         stale_since:
           type: integer
           format: int64
@@ -1165,6 +1796,17 @@ components:
             counts:
               $ref: "#/components/schemas/Counts"
             max_replicas: {type: integer}
+            technical: {type: integer, description: "Among `counts.topics`, the topics that are technical (Kafka, Kafka Streams, Connect, registry): the same number as `technical` of the summary. The topics of the applications are the difference."}
+            groups_stopped: {type: integer, description: "Among `counts.groups`, the consumer groups that nobody reads (no member, no assigned partition, by the rule of the board of the groups); absent when none is."}
+            rates:
+              type: object
+              description: "Messages a second of the whole cluster, internal topics left out: the same figures as `produce` and `read` of the fleet, known without an agent. Absent before two readings of the offsets."
+              required: [produce]
+              properties:
+                produce: {type: number, description: Written into the topics.}
+                produce_partial: {type: boolean, description: "A topic is not measured yet: `produce` is a floor."}
+                read: {type: number, description: Read by the consumer groups; absent when none is measured.}
+                read_partial: {type: boolean, description: "A consumer group is not measured yet: `read` is a floor."}
             config:
               $ref: "#/components/schemas/ConfigState"
             racks:
@@ -1176,6 +1818,12 @@ components:
                   lost: {type: boolean}
                   level:
                     $ref: "#/components/schemas/Level"
+                  state: {$ref: "#/components/schemas/ObjectState"}
+                  advice:
+                    type: array
+                    maxItems: 2
+                    description: "What to do about it, the gravest first. `[]`: nothing to do. Absent: not judged (a past date, a reading older than 5 minutes), which never means nothing to do."
+                    items: {$ref: "#/components/schemas/Advice"}
                   machines:
                     type: array
                     items:
@@ -1185,10 +1833,143 @@ components:
                         lost: {type: boolean}
                         level:
                           $ref: "#/components/schemas/Level"
+                        state: {$ref: "#/components/schemas/ObjectState"}
+                        advice:
+                          type: array
+                          maxItems: 2
+                          description: "What to do about it, the gravest first. `[]`: nothing to do. Absent: not judged (a past date, a reading older than 5 minutes), which never means nothing to do."
+                          items: {$ref: "#/components/schemas/Advice"}
                         brokers:
                           type: array
                           items:
                             $ref: "#/components/schemas/MapBroker"
+    PlaceTopics:
+      type: object
+      required: [at, live, brokers]
+      properties:
+        at: {type: integer, format: int64, description: Epoch milliseconds.}
+        live: {type: boolean}
+        brokers:
+          type: array
+          items:
+            type: object
+            required: [id, topics_total, topics]
+            properties:
+              id: {type: integer}
+              topics_total: {type: integer, description: The topics the broker holds a replica of.}
+              topics:
+                type: array
+                items:
+                  type: object
+                  required: [name, family, led, copies, bytes]
+                  properties:
+                    name: {type: string}
+                    family: {type: string}
+                    led: {type: integer, description: Partitions of the topic that the broker leads.}
+                    copies: {type: integer, description: Its other replicas of the topic.}
+                    bytes: {type: integer, format: int64, description: "Size of these replicas in bytes; -1 when the size of one of them is not known."}
+    Exchanges:
+      type: object
+      required: [at, live, unit, total, families, groups, racks, to_rack, from_rack, copies]
+      description: Rates are per second, in the unit of the answer; an absent rate is not measured.
+      properties:
+        at: {type: integer, format: int64, description: Epoch milliseconds.}
+        live: {type: boolean}
+        unit: {type: string, enum: [bytes, msgs]}
+        traffic: {type: string, enum: [not_kept], description: "The series of that date are gone, or, in bytes, those of the bytes were not kept (`unit=msgs` may still answer); no rate is given."}
+        total:
+          type: object
+          properties:
+            in: {type: number, description: Produced into the cluster.}
+            read: {type: number, description: Read by the consumer groups, a partition counted once for each.}
+            in_unmeasured: {type: integer, description: Partitions that are not in `in`.}
+            read_unmeasured: {type: integer, description: "Partitions read, a group at a time, that are not in `read`."}
+            leaderless: {type: integer, description: "Partitions without a leader, in no rate. Absent when there is none."}
+            topics: {type: integer, description: "All the topics of the cluster, whole whatever the families listed (those are cut to 12)."}
+            technical: {type: integer, description: "Among `topics`, those that are technical (Kafka, Kafka Streams, Connect, registry)."}
+            read_deduced: {type: boolean, description: "Some read was placed at the copy of the reader's rack that a rack-aware broker serves (`replica.selector.class`): deduced from the placement and the racks of the members, never observed. Absent otherwise."}
+        families:
+          type: array
+          description: The 12 families of topics that receive the most, then one line `others` for the rest.
+          items:
+            type: object
+            required: [name, topics]
+            properties:
+              name: {type: string, description: Empty on the line `others`.}
+              others: {type: boolean}
+              topics: {type: integer}
+              technical: {type: integer, description: "Among `topics`, those that are technical; the topics of the applications are `topics` minus this."}
+              rate: {type: number}
+              unmeasured: {type: integer, description: Partitions that are not in `rate`.}
+        groups:
+          type: array
+          description: The 12 consumer groups that read the most, then one line `others` for the rest.
+          items:
+            type: object
+            required: [name, groups]
+            properties:
+              name: {type: string, description: Empty on the line `others`.}
+              others: {type: boolean}
+              groups: {type: integer, description: How many consumer groups the line holds.}
+              rate: {type: number}
+              state: {type: string, enum: [late, stopped, ok], description: "Absent when not judged, and on the line `others`."}
+              unmeasured: {type: integer, description: Partitions that are not in `rate`.}
+        racks:
+          type: array
+          items:
+            type: object
+            required: [name, brokers]
+            properties:
+              name: {type: string, description: Empty for the brokers without a rack.}
+              rate: {type: number, description: What the leaders of the rack receive.}
+              unmeasured: {type: integer}
+              absent: {type: boolean, description: Every broker of the rack is lost; no rate is given.}
+              brokers:
+                type: array
+                items:
+                  type: object
+                  required: [id]
+                  properties:
+                    id: {type: integer}
+                    rate: {type: number}
+                    unmeasured: {type: integer}
+                    absent: {type: boolean, description: The broker is lost; no rate is given.}
+        to_rack:
+          type: array
+          description: From a family to the racks of its leaders.
+          items:
+            type: object
+            required: [rack, rate]
+            properties:
+              family: {type: string, description: Absent on the line `others`.}
+              others: {type: boolean}
+              rack: {type: string}
+              rate: {type: number}
+        from_rack:
+          type: array
+          description: From the racks of the leaders to the consumer groups.
+          items:
+            type: object
+            required: [rack, rate]
+            properties:
+              group: {type: string, description: Absent on the line `others`.}
+              others: {type: boolean}
+              rack: {type: string}
+              rate: {type: number}
+        copies:
+          type: array
+          description: >-
+            What the followers in sync of the rack `to` copy from the leaders of the rack `from`, which may be the same;
+            always estimated, from what is produced.
+          items:
+            type: object
+            required: [from, to, copies, out_of_sync]
+            properties:
+              from: {type: string}
+              to: {type: string}
+              rate: {type: number, description: "Messages per second the link carries, estimated from what is produced; absent when no topic it carries has a known rate (not 0)."}
+              copies: {type: integer, description: "Replicas (partition copies) the link carries, counted now whatever their rate; the same count as `replica.partitions` of a link of the flow by rack."}
+              out_of_sync: {type: integer, description: "Of those, the replicas whose follower is not in the ISR (one being added is not counted); 0 when all are in sync."}
     Exposure:
       allOf:
         - $ref: "#/components/schemas/Dated"
@@ -1199,21 +1980,66 @@ components:
             brokers:
               type: array
               items: {type: integer, format: int32}
-            offline: {type: integer}
-            under_min_isr: {type: integer}
+            offline: {type: integer, description: Partitions left without a replica in sync.}
+            under_min_isr: {type: integer, description: Partitions left under their minimum ISR, not counting the offline ones.}
+            offline_added: {type: integer, description: Partitions that the stop takes offline; those offline before it are not counted.}
+            offline_before: {type: integer, description: "Partitions offline before the stop, without a leader even when a replica is still listed in sync. Absent when there is none."}
+            under_min_isr_added: {type: integer, description: Partitions that the stop takes under their minimum ISR; those closed or offline before it are not counted.}
             under_replicated: {type: integer}
             leaders_moved: {type: integer}
-            topics_total: {type: integer}
+            takers:
+              type: array
+              description: The brokers that take the leaders over, the one that takes most first. A partition that nobody can lead is in none.
+              items:
+                type: object
+                properties:
+                  broker: {type: integer, format: int32}
+                  leaders: {type: integer}
+            quorum:
+              type: object
+              description: What is left of the KRaft metadata quorum; absent when the quorum was not read.
+              properties:
+                voters: {type: integer}
+                kept: {type: integer, description: Voters neither stopped nor already silent.}
+                need: {type: integer, description: The majority.}
+                unknown: {type: integer, description: "Rack and machine only: voters that are no known broker (dedicated controllers), whose place is not known; they are not in `kept`. Absent when there is none."}
+            topics_total: {type: integer, description: Topics that are short of something once the domain is lost.}
+            topics_hit: {type: integer, description: "Topics with a copy on the domain: those `topics` lists, before it is cut."}
+            topics_lost: {type: integer, description: Topics that the stop itself takes offline or under their minimum.}
+            min_unknown: {type: integer, description: "Topics with a copy on the domain whose min.insync.replicas is not read: it counts for 1, so `under_min_isr` is only a floor. Absent when there is none."}
+            quorum_unread: {type: boolean, description: "KRaft: the quorum is not read and the domain may hold controllers of it, so whether it keeps its majority is not known. Absent otherwise, and on ZooKeeper."}
+            topics_unread: {type: integer, description: "Topics whose partitions were not read: no other figure counts them, so every count is a floor. Absent when there is none."}
             topics:
               type: array
+              description: Topics with a copy on the domain, those the stop takes offline or under their minimum first.
               items:
                 type: object
                 properties:
                   name: {type: string}
+                  family: {type: string, description: The family of the topic.}
                   partitions: {type: integer}
                   offline: {type: integer}
                   under_min_isr: {type: integer}
+                  offline_added: {type: integer}
+                  under_min_isr_added: {type: integer}
+                  offline_before: {type: integer, description: "As on the whole. Absent when there is none."}
                   under_replicated: {type: integer}
+                  leaders_moved: {type: integer}
+    Exposures:
+      allOf:
+        - $ref: "#/components/schemas/Dated"
+        - type: object
+          description: What the loss of each failure domain would do (scope all); each item is an Exposure without topics.
+          properties:
+            racks:
+              type: array
+              items: {$ref: "#/components/schemas/Exposure"}
+            machines:
+              type: array
+              items: {$ref: "#/components/schemas/Exposure"}
+            brokers:
+              type: array
+              items: {$ref: "#/components/schemas/Exposure"}
     Agent:
       type: object
       required: [name, address, tried, ok]
@@ -1248,23 +2074,48 @@ components:
           $ref: "#/components/schemas/AgentSet"
         hosts:
           $ref: "#/components/schemas/AgentSet"
+    NeighbourColumn:
+      type: object
+      required: [own, rack, cluster_median, cluster_sum]
+      properties:
+        own: {type: number, nullable: true, description: The broker.}
+        rack:
+          type: object
+          nullable: true
+          description: "Its neighbours of `scope`, itself included."
+          required: [min, median, max]
+          properties:
+            min: {type: number}
+            median: {type: number}
+            max: {type: number}
+        cluster_median: {type: number, nullable: true}
+        cluster_missing: {type: integer, description: "Brokers that were in the cluster and have no value in the column: `cluster_sum` then lacks them, and no share of the cluster is to be told. Absent when none."}
+        cluster_sum: {type: number, nullable: true, description: "Every broker measured, counted or not."}
     SaturationItem:
       type: object
       required: [scope, name, status]
       properties:
         scope: {type: string, enum: [broker, host]}
         name: {type: string, description: The id of the broker, or the name of the host.}
-        item: {type: string, description: The mount point of a file system of a host.}
+        item: {type: string, description: "The mount point of a file system of a host, or the fullest log directory of a broker."}
         brokers:
           type: array
           description: The brokers that run on the host.
           items: {type: integer, format: int32}
-        status: {type: string, enum: [full_in, insufficient_history], description: "`insufficient_history`: the readings cover less than 24 hours, no date."}
-        days_left: {type: number, description: "Days from now to the day the line reaches 100 %, 0 when it is already over. With full_in."}
-        full_at: {type: integer, format: int64, description: That day, ms. With full_in.}
+        status: {type: string, enum: [full_in, insufficient_history, stable], description: "`insufficient_history`: the readings cover less than 24 hours, no date. `stable` (with `all=true` only): the trend does not fill it."}
+        full_on: {type: integer, format: int64, description: "The day the disk is full (Unix ms): the one date that every page, problem and tool tells, the nearer of `full_at_day` (pace of the last 24 hours) and `full_at` (trend of the week), within 60 days. Present with `full_in`, absent otherwise."}
+        full_basis: {type: string, enum: [day, week], description: "Which of the two gave `full_on`: the last day or the week. A tie is `day`."}
+        days_left: {type: number, description: "What the trend of the week alone says: days from now to the day the line reaches 100 %, 0 when it is already over. Only when that trend fills the disk within 60 days and within five times the span measured."}
+        full_at: {type: integer, format: int64, description: "That day, ms; same conditions as `days_left`."}
         per_day: {type: number, description: The share of the disk that the line fills in a day, from 0 to 1. With full_in.}
-        target_days: {type: number, description: "For a broker, with full_in: days from now to the day the line reaches the objective of filling of the cluster (`alerts.disk_target`), 0 when it is already over."}
+        target_days: {type: number, description: "For a broker, with full_in: days from now, at the pace of `full_basis`, from the last reading, to the day the disk reaches the objective of filling of the cluster (`alerts.disk_target`), 0 when it is already over."}
         target_at: {type: integer, format: int64, description: That day, ms. With target_days (the date of the reading when it is already over).}
+        used: {type: number, description: "The share used at the last reading, 0 to 1."}
+        used_at: {type: integer, format: int64, description: "The date of that reading, ms."}
+        taken_day: {type: number, description: "The share taken in 24 hours, negative when the disk empties. Absent with less than 24 hours of readings, or none for an hour."}
+        full_at_day: {type: integer, format: int64, description: "The day it is full if the pace of the last 24 hours holds, ms. Absent when the disk is steady or empties, beyond 60 days, and as `taken_day`."}
+        over_since: {type: integer, format: int64, description: "The last passage over the limit, ms: the objective of filling of the cluster or more for a broker, more than 85 % for a file system. Absent under it, or with `over_before`."}
+        over_before: {type: boolean, description: "Over the limit since the first of the readings (7 days), so the passage was not seen."}
     Saturation:
       type: object
       required: [at, days, items]
@@ -1284,7 +2135,7 @@ components:
         unit: {type: string}
         value: {type: number, nullable: true, description: The latest value within 5 minutes of the date; null when there is none.}
         at: {type: integer, format: int64, description: Its date, ms.}
-        avg_15m: {type: number, nullable: true}
+        avg_15m: {type: number, nullable: true, description: "Mean of the last 15 minutes, in the unit of the metric. Null when there is none, and always null for a percentile (p99): a mean of percentiles is no percentile."}
         trend: {type: string, enum: [rising, falling, steady], description: The mean of the last 15 minutes against the 15 before, when both exist; steady within 10 %.}
         missing: {type: boolean, description: The agent did not give it at its last reading.}
     Metrics:
@@ -1315,6 +2166,12 @@ components:
           properties:
             rack: {type: string}
             machine: {type: string}
+            state: {$ref: "#/components/schemas/ObjectState"}
+            advice:
+              type: array
+              maxItems: 2
+              description: "What to do about it, the gravest first. `[]`: nothing to do. Absent: not judged (a past date, a reading older than 5 minutes), which never means nothing to do."
+              items: {$ref: "#/components/schemas/Advice"}
             config:
               type: object
               additionalProperties: {type: string}
@@ -1366,7 +2223,8 @@ components:
                   same_disk: {type: boolean, description: "Another directory of the broker is on the same disk: the same total and a free space within 0.1 % of it (the total alone would take two disks of one model for one). Absent when false."}
             items:
               type: array
-              description: The replicas; `replicas` is their number.
+              description: "The replicas; `replicas` is their number. Null with `items=false`."
+              nullable: true
               items:
                 type: object
                 properties:
@@ -1540,11 +2398,12 @@ components:
         upcoming: {type: integer, description: "The risks to come: a problem whose deadline is still ahead (a certificate that ends, a disk that fills, a group the retention will catch). Not counted with the problems; one that has ended is a problem."}
     FleetSummary:
       type: object
-      description: What characterizes an ok cluster; each figure is absent when the reading does not give it.
+      description: "What characterizes a cluster; each figure is absent when the reading does not give it. An ok cluster gives that of its reading; an unreachable one that of its last reading (`summary_at` of the line), without `resorbing` nor `leaders_off`, and nothing when Koncierge has not read it since it started."
       properties:
         racks: {type: integer, description: Racks declared by the brokers.}
         produce: {type: number, description: "Messages per second written into the topics that are not internal, the unit of the overview."}
         read: {type: number, description: Messages per second read by the groups.}
+        read_partial: {type: boolean, description: "A group read is not measured yet (share group, group just seen): `read`, when there, is a floor. Internal topics are left out of `read` and `produce` alike. Absent when none is."}
         storage:
           type: object
           required: [used, total]
@@ -1553,6 +2412,7 @@ components:
             total: {type: integer, format: int64}
         replication: {type: number, description: Replicas over partitions, to one decimal.}
         version: {type: string, description: The metadata version, which a KRaft cluster only has.}
+        kafka: {type: array, items: {type: string}, description: "The versions that the brokers in place run, as last read from each, the newest first (`3.9.1`, or `3.9` when its fix is not known): several during a rolling upgrade. Absent when none was read."}
         leaders_off: {type: number, description: "The share of the partitions led away from their preferred replica, in percent with one decimal, while the problem `leaders_not_preferred` stands (it comes after ten minutes of gap); absent otherwise."}
         resorbing_more: {type: integer, description: The groups in resorption that `resorbing` leaves out (it gives three at most).}
         resorbing:
@@ -1603,10 +2463,20 @@ components:
         partial: {type: boolean}
         counts:
           $ref: "#/components/schemas/FleetCounts"
+        attention: {type: integer, description: "The points of attention of an ok cluster: `counts.severe` + `counts.warn` + `counts.upcoming`, the low problems left out. The park and the dashboard measure `cluster_issues` give this number. 0 when the cluster is not read."}
         totals:
           $ref: "#/components/schemas/Counts"
         summary:
           $ref: "#/components/schemas/FleetSummary"
+        summary_at: {type: integer, format: int64, description: "For a cluster that is not ok, the date of the reading that `summary` and `logical` come from, Unix ms; absent for an ok one and when there is none."}
+        logical:
+          type: object
+          description: "The topics that are not internal, and their partitions, of the reading of `summary`; absent when no topology was read since Koncierge started (`totals`, which counts the internal topics, is then all there is)."
+          required: [topics, technical, partitions]
+          properties:
+            topics: {type: integer}
+            technical: {type: integer, description: "Among `topics`, those that are technical (Kafka Streams, Connect, registry and the like, as `nature` of the list of topics says); the topics of the applications are `topics` minus this."}
+            partitions: {type: integer}
         level:
           $ref: "#/components/schemas/Level"
         last_contact: {type: integer, format: int64, description: The last capture that read the cluster, Unix ms.}
@@ -1638,9 +2508,11 @@ components:
     FleetTotals:
       type: object
       description: The clusters of the caller by state and their problems by level. There is no sum of the levels into a score.
-      required: [clusters, severe, warn, info, upcoming, unreachable, never, reading, failed]
+      required: [clusters, topics, technical, severe, warn, info, upcoming, unreachable, never, reading, failed]
       properties:
         clusters: {type: integer}
+        topics: {type: integer, description: "The topics that are not internal on the clusters that were read (the sum of `logical.topics`); the clusters with no topology read add nothing."}
+        technical: {type: integer, description: "Among `topics`, those that are technical (the sum of `logical.technical`)."}
         severe: {type: integer}
         warn: {type: integer}
         info: {type: integer}
@@ -1686,6 +2558,7 @@ components:
             $ref: "#/components/schemas/FleetOperation"
         lines:
           type: array
+          description: "The points of attention, problems and risks to come: by severity (`severe`, `warn`, `info`), then problem before risk, then in the order of the diagnosis. The first one is the cause of the level of the cluster."
           items:
             allOf:
               - $ref: "#/components/schemas/Issue"
@@ -1695,21 +2568,24 @@ components:
                   class: {type: string, enum: [problem, risk]}
         summary:
           $ref: "#/components/schemas/FleetSummary"
+        summary_at: {type: integer, format: int64, description: "For a cluster that is not ok, the date of the reading `summary` comes from (Unix ms); absent for an ok cluster, or without such a reading."}
         band:
           type: array
           items:
             $ref: "#/components/schemas/Bucket"
         rates:
           type: object
-          description: "The last 24 hours of the flow of the cluster in msg/s, 48 points of half an hour, the last one ending now (internal topics left out of `produced`, as in the summary). A point without a measure is null, never zero. Absent when the cluster has no history."
-          required: [produced, read]
+          description: "The flow of the cluster in msg/s over `span`: 48 points of half an hour (24h) or 56 points of 3 hours (7d), the last one ending at `to` (internal topics left out of `produced`, as in the summary). Each point adds up the topics, and the consumer group positions, of the period, those deleted since included. A point without a measure is null, never zero. Absent when the cluster has no history, while it is being computed, or when the last one computed ended more than one point ago (`rates_state` says which): the request never waits; those of 7 days are computed one cluster at a time and kept for an hour."
+          required: [to, produced, read]
           properties:
+            to: {type: integer, format: int64, description: "When the last point ends (Unix ms)."}
             produced:
               type: array
               items: {type: number, nullable: true}
             read:
               type: array
               items: {type: number, nullable: true}
+        rates_state: {type: string, enum: [computing, unavailable], description: "Why `rates` is absent: being computed, or not computable (no history, or it could not be read). Absent with `rates`, and for a cluster that is being read for the first time."}
         topology:
           type: object
           description: "Racks, hosts and brokers of the last reading kept in memory, never read from the cluster. A cluster that declares no rack has one rack whose name is empty. Absent before a first reading."
@@ -1740,7 +2616,7 @@ components:
                               disk: {type: integer, description: "Share used (0-100) of the fullest log directory of the broker in the last reading; absent when not known."}
     FleetOperation:
       type: object
-      description: "Work in progress on a cluster. Neither counted with the problems nor a next action. `reassignment`: the partitions being moved now, whoever started them; `job`, `done`, `of` and `percent` only when Koncierge runs the move (a job of its own), then `eta_state` and the ends `end_ms`, `end_low_ms`, `end_high_ms`: an estimate, computed as on the page of the job (`eta_state` measuring, paused, stalled, interrupted, partial: no end); `external` is true for a move that Koncierge does not run, whose progress and end are not known. `throttle`: a limit on the replication of brokers, `rate` in bytes per second; since when it holds is not said. `declared`: the operation a person declared and that is in progress, always first, worked out by Koncierge alone (so present for a cluster out of reach, then with an old advice): `operation` its number, `op` its kind, `done` of `of` units followed, `advice` and `advice_unit` (the unit it names), `expected` the problems it expects now."
+      description: "Work in progress on a cluster. Neither counted with the problems nor a next action. `reassignment`: the partitions being moved now, whoever started them, or a job of Koncierge in pause with none moving (then no `partitions`, `eta_state` paused); `job`, `done`, `of` and `percent` only when Koncierge runs the move (a job of its own), then `eta_state` and the ends `end_ms`, `end_low_ms`, `end_high_ms`: an estimate, computed as on the page of the job (`eta_state` measuring, paused, stalled, interrupted, partial: no end); `external` is true for a move that Koncierge does not run: it has no `job`, `done` or `percent`, and its `eta_state` and ends are the estimate of `/moves/outside` (the same speed over the last 15 minutes, the same end). `throttle`: a limit on the replication of brokers, `rate` in bytes per second; since when it holds is not said. `declared`: the operation a person declared and that is in progress, always first, worked out by Koncierge alone (so present for a cluster out of reach, then with an old advice): `operation` its number, `op` its kind, `done` of `of` units followed, `advice` and `advice_unit` (the unit it names), `expected` the problems it expects now."
       required: [kind]
       properties:
         kind: {type: string, enum: [declared, reassignment, throttle]}
@@ -1748,6 +2624,7 @@ components:
         op: {type: string}
         advice: {type: string}
         advice_unit: {type: string}
+        advice_reserve: {type: boolean, description: "True when the unit of `advice_unit` can go with a reserve: controllers that decide the quorum run nobody knows where, or the quorum is not read. Absent: no such reserve."}
         expected: {type: integer}
         partitions: {type: integer}
         topics: {type: integer}
@@ -1761,6 +2638,7 @@ components:
         end_ms: {type: integer, format: int64, description: "Estimated end (unix ms), an estimate; absent when not said."}
         end_low_ms: {type: integer, format: int64}
         end_high_ms: {type: integer, format: int64}
+        at_least: {type: boolean, description: "`end_ms` is the soonest the job can end: a receiving broker has no known end."}
         external: {type: boolean, description: "The reassignment was started outside Koncierge."}
         rate: {type: integer, format: int64}
         brokers:
@@ -1858,6 +2736,7 @@ components:
                 end_ms: {type: integer, format: int64}
                 end_low_ms: {type: integer, format: int64}
                 end_high_ms: {type: integer, format: int64}
+                at_least: {type: boolean, description: "`end_ms` is the soonest the job can end: a receiving broker has no known end."}
             items:
               type: array
               items:
@@ -1913,6 +2792,7 @@ components:
         traffic_then: {type: string, enum: [not_kept]}
         total: {type: number}
         total_before: {type: number}
+        unknown: {type: integer, description: "Partitions led, now or at the date compared to, whose rate at that date is not measured: `total` and `total_before` miss them. Absent when all are measured."}
         led: {type: integer}
         heat_keys:
           type: array
@@ -1960,7 +2840,8 @@ components:
         at_least: {type: boolean, description: "The count is a floor (a gap or a failed capture in the 24 hours)."}
         gap_from: {type: integer, format: int64, description: "Unix ms: start of the latest stretch of the log of the metadata not read in the 24 hours; absent when unknown."}
         gap_to: {type: integer, format: int64, description: "Unix ms: end of that stretch."}
-        started_at: {type: integer, format: int64, description: "Unix ms: the last return known in the 15 days."}
+        started_at: {type: integer, format: int64, description: "Unix ms: the last return known in the 90 days."}
+        from: {type: integer, format: int64, description: "Unix ms: where what is known starts, 90 days before `at` or later when the journal (retention.events) or the history is shorter; absent when unknown."}
         items:
           type: array
           items:
@@ -1971,6 +2852,33 @@ components:
               down_ms: {type: integer, format: int64}
               how: {type: string, enum: [clean, abrupt, unknown]}
               how_by: {type: string, enum: [shutdown, fetch]}
+              synced_at: {type: integer, format: int64, description: "Unix ms: all its copies back in the ISR; absent when not measured."}
+              led_at: {type: integer, format: int64, description: "Unix ms: it led again every partition it is the preferred leader of; absent when not measured."}
+              release:
+                type: object
+                description: The change of version that came with this return; absent when the version is the same.
+                properties:
+                  from: {type: string}
+                  to: {type: string}
+        usual:
+          type: object
+          description: Medians of the clean stops of the 90 days; absent when none is known.
+          properties:
+            down_ms: {type: integer, format: int64, description: "Milliseconds away; absent when never measured."}
+            sync_ms: {type: integer, format: int64, description: "Milliseconds from the return to all copies in sync; absent when never measured."}
+            lead_ms: {type: integer, format: int64, description: "Milliseconds from the return to leading again; absent when never measured."}
+            runs: {type: integer, description: Clean stops whose absence was measured; all the clean stops when none was (no `down_ms` then).}
+            of: {type: string, enum: [self, others], description: "This broker, or the others when it has none."}
+        now:
+          type: object
+          description: Where the broker stands at `at` when it is not in place; absent when it is.
+          properties:
+            phase: {type: string, enum: [away, catching]}
+            left_at: {type: integer, format: int64, description: "Unix ms; absent when unknown."}
+            back_at: {type: integer, format: int64, description: "Unix ms; absent while away, or when the return after the latest departure was not seen."}
+            in_sync: {type: integer, description: Its partitions where it is in the ISR.}
+            partitions: {type: integer, description: "Partitions that have a replica on it, those a reassignment is still adding aside."}
+            missing_bytes: {type: integer, format: int64, description: "Bytes its copies out of the ISR lack; absent when not read."}
     BrokerImpact:
       type: object
       required: [at, live, state, modes, mode]
@@ -2001,6 +2909,7 @@ components:
               under_min_isr: {type: integer}
               under_replicated: {type: integer}
         topics_total: {type: integer}
+        min_unknown: {type: integer, description: "Topics of the broker whose min.insync.replicas is not read: `under_min_isr` is then only a floor. Absent when there is none."}
         groups:
           type: array
           description: Potential mode. The groups that read partitions the broker leads, with their lag there (live only).

@@ -118,7 +118,7 @@ func (h *handlers) usualData(ctx context.Context, c *Cluster, b dashboard.Block,
 	loc := c.usualLocation()
 	// The days before the first hour, and a slot more for the first rate of a counter (as usual_band.go does).
 	y, mo, d := from.In(loc).Date()
-	start := time.Date(y, mo, d-usualDays, 0, 0, 0, 0, loc).Unix() - usualSlot
+	start := time.Date(y, mo, d-usualBack, 0, 0, 0, 0, loc).Unix() - usualSlot
 	blk, err := c.coll.Series(ctx, kind, key, collector.StepAgg, start, to.Unix())
 	if err != nil {
 		// the band is extra: a read that fails leaves the curve as it is, said without a band
@@ -129,7 +129,7 @@ func (h *handlers) usualData(ctx context.Context, c *Cluster, b dashboard.Block,
 	if n := int((over-blk.Start)/usualSlot) + 1; n >= 0 && n < len(blk.Vals) {
 		blk.Vals = blk.Vals[:n]
 	}
-	hours := usualBand([]series.Block{blk}, rate, from, to, loc)
+	hours := usualBand(kind, []series.Block{blk}, rate, from, to, loc)
 	// The band is in the unit of the curve: the unit of the store, then the scale of the measure.
 	k := 1 / usualScale(kind)
 	if m.Scale != 0 && m.Scale != 1 {

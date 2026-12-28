@@ -3,6 +3,7 @@
 import type { FleetAction, FleetCounts, FleetItem, FleetLine, FleetSummary, Issue } from './api';
 import { clusterLevel } from './level.ts';
 import { isLostState } from './fleetSummary.ts';
+import { written } from './format';
 export { clusterLevel };
 import { issueTitle, itemPath } from './issues';
 import { t, type Key } from './i18n';
@@ -41,7 +42,7 @@ export function lineTarget(cluster: string, i: Issue | FleetAction): { path: str
 
 /** A share in percent, as the server gives it (one decimal): without the decimal when it is a whole number. */
 export function percentLabel(p: number): string {
-  return (p < 10 ? p.toFixed(1) : Math.round(p).toString()).replace(/\.0$/, '');
+  return written(p, p < 10 ? 1 : 0);
 }
 
 /**

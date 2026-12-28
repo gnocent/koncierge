@@ -172,3 +172,21 @@ func TestChronicleBeforeAnAnnotationOfTheObjectIsOnTheObject(t *testing.T) {
 		t.Errorf("self %+v near %+v late %+v", b.Self, b.Near, b.Late)
 	}
 }
+
+type writtenOthers struct{ noteOthers }
+
+func (w writtenOthers) Annotations(context.Context, string, int64, int64) ([]store.Annotation, error) {
+	return []store.Annotation{{ID: 6, Nature: "change", Scope: "topic", Name: "orders", From: w.at - 60_000, To: w.at, Author: "marc", Text: "new schema"}}, nil
+}
+
+func TestChronicleAnAnnotationSaysWhoWroteWhat(t *testing.T) {
+	at := int64(100 * 60_000)
+	d := chronicleDeps{Hist: beforeHistory{}, Others: writtenOthers{noteOthers{at: at}}, Cluster: "c1", SeenUntil: at + 600_000, Interval: 5 * time.Minute}
+	ans, err := buildChronicle(context.Background(), d, chronicle.Object{Kind: chronicle.KindTopic, Name: "orders"}, false, at-30*60_000, at, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ans.Items) != 1 || ans.Items[0].Author != "marc" || ans.Items[0].Text != "new schema" {
+		t.Errorf("items %+v", ans.Items)
+	}
+}

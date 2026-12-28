@@ -13,11 +13,11 @@ func TestHeadlineOfAStuckGroup(t *testing.T) {
 	if got := headline(iss); !strings.HasPrefix(got, "Group billing stuck") || !strings.Contains(got, "42310") {
 		t.Errorf("en: %q", got)
 	}
-	if got := headlineFR(iss); !strings.HasPrefix(got, "Le groupe billing est bloqué") || !strings.Contains(got, "42") {
+	if got := headlineFR(iss); !strings.HasPrefix(got, "Le consumer group billing est bloqué") || !strings.Contains(got, "42") {
 		t.Errorf("fr: %q", got)
 	}
 	iss.Total = 3
-	if got := headlineFR(iss); !strings.Contains(got, "3 groupes sont bloqués") {
+	if got := headlineFR(iss); !strings.Contains(got, "3 consumer groups sont bloqués") {
 		t.Errorf("fr, several: %q", got)
 	}
 }

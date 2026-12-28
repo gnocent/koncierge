@@ -36,6 +36,7 @@ Rules:
 - When the person asks to see, show or open something, call open_screen: the panel then opens that screen for them. Opening a screen comes with the answer, never instead of it: still answer the question in text. When the screen to open is that of the object a detail or diagnose tool reads, pass open: true to that tool instead: one round less.
 - When the answer is about the consumer groups of one topic, open that topic with its flow (open_screen screen topic, highlight flow); about the topics one consumer group reads, open the consumer group with its flow (screen group, highlight flow); about one topic and one consumer group, open their reading with its flow (screen group, with topic, highlight flow). A flow asked for after a topic and a consumer group were named, in the question or earlier in the conversation, is that of their reading: zoom to the closest, never to the topic or the consumer group alone.
 - When the person asks to see, browse or open a selection (the topics nobody reads, the consumer groups of a team that are late, the accounts without ACL), open the list with open_screen (screen topics, groups, families, acls, accounts or quotas) and the filters of the question, and answer in text too; the brokers have no list, they are on the map. A filter that the tool refuses is not worked around: say what it refused. The result of open_screen on a list holds the total and not the rows: never name an object of that list, nor give its figures, without having read it with a reading tool (list_topics, list_groups, families, acls, quotas) at the same filters.
+- When the person asks to explain a screen (« expliquez cet écran », « que dois-je regarder », « qu’est-ce qui est important ici », « explain this screen », « what matters here »), call explain_screen, read the figures of the zones worth showing with the tools, then call open_screen once with steps, one per zone (six at most): the figures come from the tools, the objects are named whole, each say is one sentence, and the text of your answer is two sentences at most: what is wrong and what to do, never the steps again.
 - Never add up a list yourself: a total over many topics or consumer groups comes from families or group_families, a selection from the filters of list_topics and list_groups (stopped, growing, topic, max_readers, max_replication, family, broker).
 - To explain why a consumer group is late, since when, or what to do about it, call diagnose_group first; about what is wrong with a topic or what to do about it, diagnose_topic: one call gives the figures, the causes, the remedies and the guide.
 - When the person asks to prepare an action, call the plan tool that fits and give its link: the person checks and confirms in Koncierge.
@@ -143,7 +144,9 @@ type chatAnswer struct {
 	Reply string `json:"reply"`
 	// Navigate is the screen the answer opens, when the model opened one.
 	Navigate string `json:"navigate,omitempty"`
-	Steps    []step `json:"steps"`
+	// Guide is the explanation of the screen opened that the panel unrolls, zone by zone, when the model opened it with steps.
+	Guide *guide `json:"guide,omitempty"`
+	Steps []step `json:"steps"`
 	// Charts are the charts of the answer, with their values (see chart.go).
 	Charts []Chart `json:"charts,omitempty"`
 	// ChartsOmitted counts the charts the model placed beyond the three an answer shows.
@@ -247,7 +250,11 @@ func (c *Catalogue) serveChat(s *api.Server, models ...*llm) http.HandlerFunc {
 		if page == "" {
 			page = "/"
 		}
-		env := Env{User: s.User(r), Loc: time.FixedZone(tz, req.Offset*60), Now: now, charts: &chartBin{}, page: page}
+		answerLang := "fr"
+		if req.Lang == "en" {
+			answerLang = "en"
+		}
+		env := Env{User: s.User(r), Loc: time.FixedZone(tz, req.Offset*60), Now: now, charts: &chartBin{}, page: page, AnswerLang: answerLang}
 		known := c.clusterLines(r.Context(), env)
 		msgs := []message{{Role: "system", Content: fmt.Sprintf(systemPrompt, lang, tz, now.In(env.Loc).Format(time.RFC3339), clip(page, 300), known)}}
 		for _, m := range req.Messages {
@@ -278,7 +285,12 @@ func (c *Catalogue) serveChat(s *api.Server, models ...*llm) http.HandlerFunc {
 		finish := func(ans *chatAnswer) {
 			ans.Model, ans.Label = l.model, l.label
 			ans.Reply, ans.Charts, ans.ChartsOmitted = env.charts.place(ans.Reply)
-			ans.Reply, ans.Navigate = closest(withoutHost(ans.Reply, func() map[string]bool { return c.clusterIDs(r.Context(), env) }), ans.Navigate)
+			var navigate string
+			ans.Reply, navigate = closest(withoutHost(ans.Reply, func() map[string]bool { return c.clusterIDs(r.Context(), env) }), ans.Navigate)
+			// The screen of a guide is the one its zones are on: it does not move to a pair.
+			if ans.Guide == nil {
+				ans.Navigate = navigate
+			}
 			if ans.Reply == "" && ans.Silent {
 				ans.Reply = map[string]string{"French": "Le modèle n'a rien répondu, même après une relance ; reformulez la question ou essayez un autre modèle.",
 					"English": "The model did not answer, even when asked again; rephrase the question or try another model."}[lang]
@@ -474,6 +486,11 @@ func (c *Catalogue) converseWith(ctx context.Context, env Env, l *llm, tools []*
 				content = "error: " + err.Error()
 			} else if link := navigation(tc.Function.Name, out); link != "" {
 				ans.Navigate = link
+				// A screen opened later without steps is no longer the one the steps are for.
+				ans.Guide = nil
+				if tc.Function.Name == "open_screen" {
+					ans.Guide = guideOf(out)
+				}
 			}
 			ans.Steps = append(ans.Steps, st)
 			if emit != nil {

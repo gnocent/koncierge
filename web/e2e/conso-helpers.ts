@@ -33,13 +33,13 @@ export const crossingUrl = (cluster: string, group: string, topic: string, view?
 export const connectUrl = (cluster: string, connect?: string, connector?: string, extra: Record<string, string> = {}) =>
   withQuery(`/c/${enc(cluster)}/connect`, { connect, connector, ...extra });
 
-/** The sheet of a connector: its own page; `view` is a pane (`summary`, the opening one, has none in the address; `flow`, `config`, `history`). */
+/** The sheet of a connector: its own page; `view` is a pane (`history`, the opening one, has none in the address; `summary`, `flow`, `config`). */
 export const connectorUrl = (cluster: string, connect: string, connector: string, view?: string, extra: Record<string, string> = {}) =>
-  withQuery(`/c/${enc(cluster)}/connect/${enc(connect)}/${enc(connector)}`, { view: view === 'summary' ? undefined : view, ...extra });
+  withQuery(`/c/${enc(cluster)}/connect/${enc(connect)}/${enc(connector)}`, { view: view === 'history' ? undefined : view, ...extra });
 
-/** A Streams application: `view` is a pane (`summary`, the opening one, has none in the address; `members`, `activity`). */
+/** A Streams application: `view` is a pane (`activity`, the opening one, has none in the address; `summary`, `members`). */
 export const streamUrl = (cluster: string, app: string, view?: string, extra: Record<string, string> = {}) =>
-  withQuery(`/c/${enc(cluster)}/streams/${enc(app)}`, { view: view === 'summary' ? undefined : view, ...extra });
+  withQuery(`/c/${enc(cluster)}/streams/${enc(app)}`, { view: view === 'activity' ? undefined : view, ...extra });
 
 /** Opens the drawer of the filters of the screen, if it has one and it is not open. */
 export async function openFilters(page: Page): Promise<void> {
@@ -146,4 +146,11 @@ export async function readsTwoTopics(page: Page, cluster: string, group: string)
     body.topics = [...(body.topics ?? []), ...(body.topics ?? []).map(copy)];
     await route.fulfill({ response: res, json: body });
   });
+}
+
+/** Opens the choice of what to delete on a group: its deletions are not in the page before. */
+export async function openRemoval(page: Page): Promise<void> {
+  await page.getByTestId('group-action-remove').click();
+  await expect(page.getByTestId('group-action-remove')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('menu')).toBeVisible();
 }

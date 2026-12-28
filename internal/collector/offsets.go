@@ -316,6 +316,9 @@ func (c *Cluster) streamExactFor(topo *source.Topology) (ex *store.Exact, done f
 	}
 	return ex, func() {
 		tr.live, tr.gaps, tr.seq, tr.pending, tr.captures = live, st.Gaps, seq, keep, captures
+		if !covered {
+			c.rebal.markUncovered(to)
+		}
 	}
 }
 

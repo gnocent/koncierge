@@ -1,0 +1,84 @@
+{
+  "id": "topics",
+  "ecran": "topics",
+  "quand": {
+    "tab": "topics"
+  },
+  "essai": "/c/demo/org?tab=topics",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Tous les topics, en quelques chiffres.",
+        "regarder": "La première case : ceux qui ont un problème, s’il y en a."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "All the topics, in a few figures.",
+        "regarder": "The first box: those with a problem, if any."
+      }
+    },
+    {
+      "ancre": "mesure",
+      "fr": {
+        "titre": "La question posée",
+        "quoi": "Le même dessin, selon la place, le débit ou le retard.",
+        "regarder": "Le petit chiffre : combien de topics sont concernés.",
+        "ensuite": "Essayez « Retard »."
+      },
+      "en": {
+        "titre": "The question asked",
+        "quoi": "The same drawing, by space, rate or lag.",
+        "regarder": "The small figure beside it: how many topics are concerned.",
+        "ensuite": "Try “Lag”."
+      }
+    },
+    {
+      "ancre": "topics",
+      "objet": "topic",
+      "fr": {
+        "titre": "Les topics",
+        "quoi": "Un rectangle par topic ; sa surface : sa place sur les disques.",
+        "regarder": "Un cadre rouge : ce topic est lu en retard.",
+        "ensuite": "Cliquez-le."
+      },
+      "en": {
+        "titre": "The topics",
+        "quoi": "One rectangle per topic; its area: its space on the disks.",
+        "regarder": "A red frame: this topic is read late.",
+        "ensuite": "Click it."
+      }
+    },
+    {
+      "ancre": "etats",
+      "fr": {
+        "titre": "Les états",
+        "quoi": "Combien de topics dans chaque état.",
+        "regarder": "« Sans lecteur » : personne ne les lit. C’est voulu ?",
+        "ensuite": "Cliquez un état pour le garder seul."
+      },
+      "en": {
+        "titre": "The states",
+        "quoi": "How many topics in each state.",
+        "regarder": "“No reader”: nobody reads them. Is it on purpose?",
+        "ensuite": "Click a state to keep only that one."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Le topic choisi, et qui le lit.",
+        "regarder": "« Que faire ? » : par où commencer.",
+        "ensuite": "Les liens ouvrent ses messages, ses partitions, ses alertes."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The chosen topic, and who reads it.",
+        "regarder": "“What to do?”: where to start.",
+        "ensuite": "The links open its messages, its partitions, its alerts."
+      }
+    }
+  ]
+}

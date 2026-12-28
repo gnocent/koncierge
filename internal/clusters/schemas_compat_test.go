@@ -614,3 +614,22 @@ func TestTheNamesOfTheSubjectsAreReadAgainAfterAChange(t *testing.T) {
 		t.Errorf("subjects after the change: %d, want 9", n)
 	}
 }
+
+// The test draws the schema against the version it was tested against; nothing is drawn for a new subject or another type.
+func TestATestedSchemaIsDrawn(t *testing.T) {
+	r := compatRig(t)
+	status, got := r.compat("orders-value", map[string]any{"schema": orderIncompatible})
+	d := got.Diff
+	if status != 200 || d == nil || d.From != 2 || d.To != 0 || !d.Comparable || d.Result == nil || len(d.Fields) == 0 || d.Order != orderProducersFirst {
+		t.Fatalf("%d %+v", status, d)
+	}
+	if _, got = r.compat("orders-value", map[string]any{"schema": orderCompatible, "version": 1}); got.Diff == nil || got.Diff.From != 1 {
+		t.Errorf("version 1: %+v", got.Diff)
+	}
+	if _, got = r.compat("brand-new-value", map[string]any{"schema": orderCompatible}); got.Diff != nil {
+		t.Errorf("a new subject: %+v", got.Diff)
+	}
+	if _, got = r.compat("orders-value", map[string]any{"schema": `{"type":"object"}`, "type": "JSON"}); got.Diff != nil {
+		t.Errorf("another type: %+v", got.Diff)
+	}
+}

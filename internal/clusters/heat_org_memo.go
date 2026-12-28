@@ -3,9 +3,11 @@ package clusters
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -18,10 +20,12 @@ const (
 	orgMemoSpan = 7 * 24 * time.Hour
 	// orgMemoEvery is the age from which a key is made again, in the background, when it is asked for.
 	orgMemoEvery = 5 * time.Minute
+	// liveMemoFor is how long an answer of the present over less than orgMemoSpan is given again; it is never made in the background.
+	liveMemoFor = time.Minute
 	// orgMemoForget is how long a key that nobody asks for is kept.
 	orgMemoForget = 15 * time.Minute
-	// orgMemoKeys bounds the memory: at most this many keys, each an answer of 48 rows and one (about 100 KB for 90 columns); the one
-	// asked for least recently goes first. 64 keys are some 6 MB.
+	// orgMemoKeys bounds the memory: at most this many keys, each an answer of 48 rows and one (about 100 KB for 90 columns, four
+	// times that for 200 rows); the one asked for least recently goes first. 64 keys are some 6 to 25 MB.
 	orgMemoKeys = 64
 )
 
@@ -45,6 +49,16 @@ type orgFlight struct {
 	done   chan struct{}
 	body   []byte
 	status int
+}
+
+// getFor is get for an answer that is good for life only: past it, the key is made again and waited for.
+func (m *orgMemo) getFor(ctx context.Context, key string, life time.Duration, now func() time.Time, to int64, compute func(to int64) ([]byte, int)) (body []byte, status int, hit bool) {
+	m.mu.Lock()
+	if e := m.entries[key]; e != nil && e.body != nil && now().Sub(e.computedAt) >= life {
+		delete(m.entries, key)
+	}
+	m.mu.Unlock()
+	return m.get(ctx, key, now, to, compute)
 }
 
 // get gives the answer of a key. compute makes it (the answer and its status, for the date `to` of the window in Unix ms): it runs once
@@ -159,10 +173,24 @@ func (c *captureWriter) Header() http.Header {
 func (c *captureWriter) WriteHeader(status int)      { c.status = status }
 func (c *captureWriter) Write(b []byte) (int, error) { return c.buf.Write(b) }
 
-// orgHeat answers the grid: over a day, at once; over 7 days or more of the present, from the memo.
+// orgHeat answers the grid.
 func (h *handlers) orgHeat(w http.ResponseWriter, r *http.Request) {
+	h.keptOverWeek(w, r, h.orgHeatNow)
+}
+
+// keptOverWeek answers with now: over a day, at once; over 7 days or more of the present, from the memo.
+func (h *handlers) keptOverWeek(w http.ResponseWriter, r *http.Request, now http.HandlerFunc) {
+	h.kept(w, r, now, 0)
+}
+
+// keptLive is keptOverWeek that also keeps, for liveMemoFor, the answers of the present over a shorter period.
+func (h *handlers) keptLive(w http.ResponseWriter, r *http.Request, now http.HandlerFunc) {
+	h.kept(w, r, now, liveMemoFor)
+}
+
+func (h *handlers) kept(w http.ResponseWriter, r *http.Request, now http.HandlerFunc, life time.Duration) {
 	if r.URL.Query().Get("at") != "" {
-		h.orgHeatNow(w, r)
+		now(w, r)
 		return
 	}
 	c, ok := h.cluster(w, r)
@@ -174,18 +202,23 @@ func (h *handlers) orgHeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	span := time.Duration(to-from) * time.Millisecond
-	if span < orgMemoSpan {
-		h.orgHeatNow(w, r)
+	short := span < orgMemoSpan
+	// A short window that does not end now is another question each time.
+	if short && (life == 0 || h.reg.clk.Now().Sub(time.UnixMilli(to)).Abs() > life) {
+		now(w, r)
 		return
 	}
-	// The key is the question without its dates: the window is the same length each time and ends when the answer was made.
+	// The key is the question without its dates (the window is the same length each time and ends when the answer was made),
+	// and what the caller may read.
 	q := url.Values{}
 	for k, v := range r.URL.Query() {
 		if k != "from" && k != "to" {
 			q[k] = v
 		}
 	}
-	key := c.Cfg.ID + "\x00" + q.Encode() + "\x00" + strconv.FormatInt(int64(span/time.Millisecond), 10)
+	u := h.s.User(r)
+	key := strings.Join([]string{c.Cfg.ID, r.URL.Path, q.Encode(), strconv.FormatInt(int64(span/time.Millisecond), 10),
+		fmt.Sprint(u.RoleOn(c.Cfg.ID), u.Unmasked, u.Super)}, "\x00")
 	compute := func(end int64) ([]byte, int) {
 		r2 := r.Clone(context.WithoutCancel(r.Context()))
 		v := r2.URL.Query()
@@ -193,10 +226,16 @@ func (h *handlers) orgHeat(w http.ResponseWriter, r *http.Request) {
 		v.Set("from", strconv.FormatInt(end-int64(span/time.Millisecond), 10))
 		r2.URL.RawQuery = v.Encode()
 		cw := &captureWriter{status: http.StatusOK}
-		h.orgHeatNow(cw, r2)
+		now(cw, r2)
 		return cw.buf.Bytes(), cw.status
 	}
-	body, status, _ := h.reg.orgMemo.get(r.Context(), key, h.reg.clk.Now, to, compute)
+	var body []byte
+	var status int
+	if short {
+		body, status, _ = h.reg.orgMemo.getFor(r.Context(), key, life, h.reg.clk.Now, to, compute)
+	} else {
+		body, status, _ = h.reg.orgMemo.get(r.Context(), key, h.reg.clk.Now, to, compute)
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)

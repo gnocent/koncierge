@@ -268,7 +268,7 @@ func TestAnAgentThatGoesSilentSaysSinceWhenAndComesBack(t *testing.T) {
 
 // Kafka 3.9 has one counter for the request handler threads of every pool of the JVM:
 // the one of a node that is a controller too adds the idle time of two pools.
-func TestTheIdleTimeOfACombinedNodeIsHalved(t *testing.T) {
+func TestTheIdleTimeOfACombinedNodeLosesTheControllerPool(t *testing.T) {
 	r := newAgentRig(t, map[int32]*fakeBroker{
 		1: {pool: "all", idleFactor: 2 * 6e10 * 0.8},                  // 3.9: broker and controller in one JVM (a voter of the simulated quorum)
 		2: {pool: "all", idleFactor: 6e10 * 0.8},                      // 3.9: a broker alone
@@ -278,7 +278,7 @@ func TestTheIdleTimeOfACombinedNodeIsHalved(t *testing.T) {
 	})
 	r.read()
 	r.read()
-	for id, want := range map[int32]float64{1: 0.8, 2: 0.8, 3: 0.8, 4: 1, 5: 1} {
+	for id, want := range map[int32]float64{1: 0.6, 2: 0.8, 3: 0.8, 4: 1, 5: 1} {
 		if got := r.broker(id).Values[brokermetrics.RequestHandlerIdle]; math.Abs(got-want) > 1e-9 {
 			t.Errorf("broker %d: idle %v, want %v (controller %v)", id, got, want, r.broker(id).Controller)
 		}

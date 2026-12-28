@@ -106,11 +106,12 @@ type insideJob struct {
 	EndMs     int64  `json:"end_ms,omitempty"`
 	EndLowMs  int64  `json:"end_low_ms,omitempty"`
 	EndHighMs int64  `json:"end_high_ms,omitempty"`
+	AtLeast   bool   `json:"at_least,omitempty"`
 }
 
 // movesOf says what the reassignments do to a broker, from the last two readings of the sizes.
 func (c *Cluster) movesOf(ctx context.Context, v *view, id int32) (*insideMoves, error) {
-	m := diag.BrokerMovesOf(v.Topology, v.Topology.ReplicaSizes, v.Snapshot.SizesBefore, v.Topology.LogDirsAt, v.Snapshot.SizesBeforeAt, id, insideTopics)
+	m := diag.BrokerMovesOf(v.Topology, v.Topology.ReplicaSizes, v.Snapshot.SteadySizesBefore(), v.Topology.LogDirsAt, v.Snapshot.SizesBeforeAt, id, insideTopics)
 	if m.In+m.Out == 0 {
 		return nil, nil
 	}
@@ -137,7 +138,7 @@ func (c *Cluster) movesOf(ctx context.Context, v *view, id int32) (*insideMoves,
 	}
 	out.Job = &insideJob{ID: job.ID, State: job.State}
 	if p, _, _, err := c.moves.Progress(ctx, *job); err == nil && p.ETA != nil {
-		out.Job.ETAState, out.Job.EndMs, out.Job.EndLowMs, out.Job.EndHighMs = p.ETA.State, p.ETA.EndMs, p.ETA.EndLowMs, p.ETA.EndHighMs
+		out.Job.ETAState, out.Job.EndMs, out.Job.EndLowMs, out.Job.EndHighMs, out.Job.AtLeast = p.ETA.State, p.ETA.EndMs, p.ETA.EndLowMs, p.ETA.EndHighMs, p.ETA.AtLeast
 	}
 	return out, nil
 }
@@ -231,7 +232,7 @@ func (h *handlers) brokerInside(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if v.Live && cmpName == "" {
-		out.OutOfISR = diag.ReplicaGaps(v.Topology, v.Topology.ReplicaSizes, v.Snapshot.SizesBefore, v.Topology.LogDirsAt, v.Snapshot.SizesBeforeAt, int32(id))
+		out.OutOfISR = diag.ReplicaGaps(v.Topology, v.Topology.ReplicaSizes, v.Snapshot.SteadySizesBefore(), v.Topology.LogDirsAt, v.Snapshot.SizesBeforeAt, int32(id))
 	}
 	if v.Live && cmpName == "" && len(out.OutOfISR) > 0 {
 		if out.DirsChange, err = c.dirsChangeOf(r.Context(), v, int32(id), out.OutOfISR); err != nil {
@@ -384,19 +385,32 @@ func exactSizes(t *source.Topology, broker int32) diag.SizeFunc {
 	}
 }
 
-// estimatedSizes gives the size of the replicas of a broker at a date (ms) as the size of their partition (part_bytes, the last point of
-// the hour before the date) divided by the number of replicas of the partition then. A partition with no point is not known.
+// estimatedSizes gives the size of the replicas of a broker at a date (ms), as sizesAt.
 func (c *Cluster) estimatedSizes(ctx context.Context, t *source.Topology, broker int32, at int64) (diag.SizeFunc, error) {
+	return c.sizesAt(ctx, t, at, func(_ source.PartitionRef, p *source.Partition) bool { return slices.Contains(p.Replicas, broker) })
+}
+
+// sizesAt gives the size of a replica of the partitions of t that of keeps, at a date (ms), as the size of the partition (part_bytes,
+// the last point of the hour before the date) divided by its number of replicas in t, the topology of that date. A partition with no
+// point, or with a replica on a broker that t does not list (its bytes are in no sum), is not known.
+func (c *Cluster) sizesAt(ctx context.Context, t *source.Topology, at int64, of func(source.PartitionRef, *source.Partition) bool) (diag.SizeFunc, error) {
+	listed := map[int32]bool{}
+	for _, b := range t.Brokers {
+		listed[b.ID] = true
+	}
 	factor := map[string]int64{}
 	var keys []string
 	for i := range t.Topics {
 		tp := &t.Topics[i]
 		for j := range tp.Partitions {
-			if p := &tp.Partitions[j]; slices.Contains(p.Replicas, broker) && len(p.Replicas) > 0 {
-				k := source.PartitionKey(tp.Name, p.ID)
-				factor[k] = int64(len(p.Replicas))
-				keys = append(keys, k)
+			p := &tp.Partitions[j]
+			if len(p.Replicas) == 0 || !of(source.PartitionRef{Topic: tp.Name, Partition: p.ID}, p) ||
+				slices.ContainsFunc(p.Replicas, func(b int32) bool { return !listed[b] }) {
+				continue
 			}
+			k := source.PartitionKey(tp.Name, p.ID)
+			factor[k] = int64(len(p.Replicas))
+			keys = append(keys, k)
 		}
 	}
 	sec := at / 1000
@@ -418,9 +432,10 @@ func (c *Cluster) estimatedSizes(ctx context.Context, t *source.Topology, broker
 	}, nil
 }
 
-// insideRateWindow is the time over which the write of a partition is measured at a date in the past: the rate between the points of the
-// series of the ends an hour apart.
-const insideRateWindow = time.Hour
+// insideRateWindow is the time over which a rate is measured at a date in the past: the rate between the points of the series
+// five minutes apart, the window of the aggregates that the topics, the flow and the families read at a date (the points of a minute,
+// kept for 72 hours, allow it; the series of 5 minutes after them).
+const insideRateWindow = 5 * time.Minute
 
 // insideWriteOut is the write that a broker receives, by topic (measure msgs or bytes).
 type insideWriteOut struct {
@@ -434,14 +449,16 @@ type insideWriteOut struct {
 	// Estimated: the bytes are the messages per second times the mean size of a message, about.
 	Estimated bool `json:"estimated,omitempty"`
 	// Traffic and TrafficThen say "not_kept" when the series of the ends no longer hold that date (72 h): the disk alone can be told.
-	Traffic     string             `json:"traffic,omitempty"`
-	TrafficThen string             `json:"traffic_then,omitempty"`
-	Total       float64            `json:"total"`
-	TotalBefore float64            `json:"total_before,omitempty"`
-	Led         int                `json:"led"`
-	Topics      []insideWriteTopic `json:"topics"`
-	Others      *InsideOthers      `json:"others,omitempty"`
-	Partitions  []diag.WriteRow    `json:"partitions,omitempty"`
+	Traffic     string  `json:"traffic,omitempty"`
+	TrafficThen string  `json:"traffic_then,omitempty"`
+	Total       float64 `json:"total"`
+	TotalBefore float64 `json:"total_before,omitempty"`
+	// Unknown: the partitions led at either date whose rate is not measured, over all topics.
+	Unknown    int                `json:"unknown,omitempty"`
+	Led        int                `json:"led"`
+	Topics     []insideWriteTopic `json:"topics"`
+	Others     *InsideOthers      `json:"others,omitempty"`
+	Partitions []diag.WriteRow    `json:"partitions,omitempty"`
 	// HeatKeys are the keys ("topic/partition") of the partitions that the broker leads now and that receive the most, at most
 	// insideHeatRows: the lines of the view "in time" (the series of the ends of these partitions, whoever led them then).
 	HeatKeys []string `json:"heat_keys,omitempty"`
@@ -502,7 +519,7 @@ func (h *handlers) brokerInsideWrite(w http.ResponseWriter, r *http.Request, c *
 		}
 	}
 	res := diag.BrokerWrite(nowLoads, thenLoads, id, bytes, thenLoads != nil)
-	out.Total, out.TotalBefore, out.Led = res.Total, res.TotalBefore, len(res.Rows)
+	out.Total, out.TotalBefore, out.Led, out.Unknown = res.Total, res.TotalBefore, len(res.Rows), res.Unknown
 	retention := map[string]int64{}
 	for i := range v.Topology.Topics {
 		if tp := &v.Topology.Topics[i]; tp.RetentionMs != 0 {
@@ -535,8 +552,8 @@ func (h *handlers) brokerInsideWrite(w http.ResponseWriter, r *http.Request, c *
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
-// endRates gives the messages per second written to each partition that broker id leads in topo, over the hour that ends at the date at
-// (ms): the rise of the end offset between the last two points of the series, an hour apart. A partition with no two points is left out.
+// endRates gives the messages per second written to each partition that broker id leads in topo, over the 5 minutes that end at the date at
+// (ms): the rise of the end offset between the last two points of the series, 5 minutes apart. A partition with no two points is left out.
 func (h *handlers) endRates(ctx context.Context, c *Cluster, topo *source.Topology, id int32, at int64) (map[string]float64, error) {
 	var keys []string
 	for i := range topo.Topics {
@@ -547,10 +564,24 @@ func (h *handlers) endRates(ctx context.Context, c *Cluster, topo *source.Topolo
 			}
 		}
 	}
+	return h.ratesOf(ctx, c, keys, at)
+}
+
+// ratesOf is endRates for the partitions named.
+func (h *handlers) ratesOf(ctx context.Context, c *Cluster, keys []string, at int64) (map[string]float64, error) {
+	return h.seriesRates(ctx, c, collector.KindEnd, keys, at)
+}
+
+// seriesRates is ratesOf for the series of one kind: the ends of the partitions or the commits of the groups.
+func (h *handlers) seriesRates(ctx context.Context, c *Cluster, kind string, keys []string, at int64) (map[string]float64, error) {
+	return h.ratesByStep(ctx, c, kind, keys, at, h.partitionStep(c, at/1000-int64(insideRateWindow.Seconds())))
+}
+
+// ratesByStep is seriesRates for series of a given step.
+func (h *handlers) ratesByStep(ctx context.Context, c *Cluster, kind string, keys []string, at int64, step int32) (map[string]float64, error) {
 	sec := at / 1000
 	from := sec - int64(insideRateWindow.Seconds())
-	step := h.partitionStep(c, from)
-	blocks, err := c.coll.SeriesOf(ctx, collector.KindEnd, keys, step, from-2*int64(step), sec+1)
+	blocks, err := c.coll.SeriesOf(ctx, kind, keys, step, from-2*int64(step), sec+1)
 	if err != nil {
 		return nil, err
 	}

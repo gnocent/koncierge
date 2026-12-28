@@ -20,8 +20,8 @@ test.beforeEach(async ({ page }, info) => {
   if (!info.title.startsWith('a reader')) await login(page);
 });
 
-const rows = (page: Page) => page.getByTestId('connector-row');
-const row = (page: Page, name: string) => page.locator(`[data-testid="connector-row"][data-connector="${name}"]`);
+const rows = (page: Page) => page.getByTestId('connect-row');
+const row = (page: Page, name: string) => page.locator(`[data-testid="connect-row"][data-connector="${name}"]`);
 const lines = (page: Page) => page.getByTestId('journal-line');
 const line = (page: Page, text: string) => lines(page).filter({ hasText: text });
 
@@ -30,48 +30,59 @@ test.describe('liste', () => {
     await page.goto('/c/histoire/connect');
     await view(page, 'connect-view-table');
     await expect(rows(page)).toHaveCount(4);
-    await expect(page.getByTestId('connect-now')).toContainText('tâche de fond');
-    // A sink has the group of its consumers (a link) and its lag; a source has neither.
+    // That Connect is read in the background is said by the help of the title; the list says when it was read.
+    await expect(page.getByTestId('connect-now')).toContainText('Lu le');
+    await page.getByTestId('aide-bouton').hover(); // 0.60: the « ? » of the title is the Explain button, with the same words
+    await expect(page.locator('.tip-bubble')).toContainText('tâche de fond');
+    // A sink has its lag, and the group of its consumers in the column (a link); a source has neither.
     const sink = row(page, 'warehouse-sink');
-    await expect(sink.getByTestId('connector-group-link')).toHaveText(/connect-warehouse-sink/);
-    await expect(sink.getByTestId('connector-group-link')).toHaveAttribute('href', /\/g\/connect-warehouse-sink$/);
-    await expect(sink.getByTestId('connector-lag')).not.toHaveAttribute('data-lag', '');
-    await expect(row(page, 'orders-source').getByTestId('connector-lag')).toHaveAttribute('data-lag', '');
-    await expect(row(page, 'orders-source').getByTestId('connector-group-cell')).toContainText('–');
+    await expect(sink.locator('td[data-col="lag"]')).toHaveText(/\d/);
+    await sink.locator('td[data-col="state"]').click();
+    await expect(page.getByTestId('connector-group')).toHaveAttribute('href', /\/g\/connect-warehouse-sink/);
+    await expect(row(page, 'orders-source').locator('td[data-col="lag"]')).toHaveText('–');
+    await row(page, 'orders-source').locator('td[data-col="state"]').click();
+    await expect(page.getByTestId('connector-side-name')).toContainText('orders-source');
+    await expect(page.getByTestId('connector-group')).toHaveCount(0);
     // The failures of the 7 last days come from the journal: the sink that fails every Monday has some, the others none.
-    const failures = async (name: string) => Number(await row(page, name).getByTestId('connector-failures').getAttribute('data-n'));
+    const failures = async (name: string) => Number(await row(page, name).locator('td[data-col="failures"]').innerText());
     expect(await failures('audit-sink')).toBeGreaterThanOrEqual(2);
     expect(await failures('orders-source')).toBe(0);
 
+    // Four connectors have no filter field until a filter is set: the address gives one that keeps them all.
+    await page.goto('/c/histoire/connect?as=table&q=-');
+    await expect(rows(page)).toHaveCount(4);
     await openFilters(page);
     // The type is a block, with how many each holds in its title; no choice « Tout »: no type token.
     await expect(page.getByTestId('connect-type-sink-retirer')).toHaveCount(0);
     await expect(page.getByTestId('connect-type-sink')).toContainText('3');
+    await expect(page.getByTestId('connect-type-source')).toContainText('1');
     await page.getByTestId('connect-type-sink').click();
     await expect(page).toHaveURL(/type=sink/);
     await expect(rows(page)).toHaveCount(3);
-    await expect(page.getByTestId('connect-type-source')).toContainText('1');
+    await page.keyboard.press('Escape');
     await page.getByTestId('connect-type-sink-retirer').click();
     await expect(rows(page)).toHaveCount(4);
 
-    // The class is a bar to click: the most frequent ones, then the others as a count.
-    const bars = page.getByTestId('connect-class-bar');
-    await expect(bars).toHaveCount(4);
-    await page.locator('[data-testid="connect-class-bar"][data-class$="JdbcSourceConnector"]').click();
+    // The class is a choice of the drawer: the most frequent ones.
+    await openFilters(page);
+    const classes = page.getByTestId('filter-drawer').getByRole('group', { name: /^Classe/ }).getByRole('button');
+    await expect(classes).toHaveCount(4);
+    await classes.filter({ hasText: 'JdbcSource' }).click();
     await expect(page).toHaveURL(/class=/);
     await expect(rows(page)).toHaveCount(1);
     await expect(row(page, 'orders-source')).toBeVisible();
-    await page.locator('[data-testid="connect-class-bar"][data-class$="JdbcSourceConnector"]').click();
+    await page.keyboard.press('Escape');
+    await page.getByTestId('connect-class-chosen-retirer').click();
     await expect(rows(page)).toHaveCount(4);
 
     // The sort: by the failures of 7 days the sink that fails comes first; by name, the alphabet.
-    await page.getByTestId('connect-sort-failures').click();
+    await page.getByTestId('sort-failures').click();
     await expect(page).toHaveURL(/sort=failures/);
     await expect(rows(page).first()).toHaveAttribute('data-connector', 'audit-sink');
-    await page.getByTestId('connect-sort-name').click();
+    await page.getByTestId('sort-name').click();
     await expect(rows(page).nth(1)).toHaveAttribute('data-connector', 'clickstream-archive');
     await page.reload();
-    await expect(page.getByTestId('connect-sort-name')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('th[data-head="name"]')).toHaveAttribute('aria-sort', 'ascending');
     await page.screenshot({ path: 'test-results/connect-history/list.png' });
   });
 
@@ -88,101 +99,84 @@ test.describe('liste', () => {
 });
 
 test.describe('détail', () => {
-  test('a connector has a sentence that sums it up, and two views: now and history', async ({ page }) => {
-    await page.goto('/c/histoire/connect');
-    await view(page, 'connect-view-table');
-    await row(page, 'audit-sink').getByTestId('connector-open').click();
-    await page.getByTestId('connector-side-open').click();
+  test('a connector has its failures summed up above its panes, activity then summary', async ({ page }) => {
+    await page.goto(connectorUrl('histoire', 'main', 'audit-sink'));
     await expect(page.getByTestId('connector-name')).toContainText('audit-sink');
-    const sum = page.getByTestId('connector-summary');
-    await expect(sum).toBeVisible();
-    await expect(page.getByTestId('summary-failures')).toContainText('échecs sur 7 jours');
-    expect(Number(await page.getByTestId('summary-failures').getAttribute('data-n'))).toBeGreaterThanOrEqual(2);
-    await expect(page.getByTestId('summary-last')).toContainText('dernier :');
-    await expect(page.getByTestId('summary-last')).toContainText('tâche 1');
-    await expect(page.getByTestId('summary-since')).toContainText('historique complet depuis le');
-    // The view "now" is the screen of before: the tasks, their trace, the topics, the configuration.
-    await connectorPane(page, 'summary');
-    await expect(page.getByTestId('connector-sheet-tasks')).toBeVisible();
-    await expect(page.getByTestId('connector-history')).toHaveCount(0);
-    await connectorPane(page, 'history');
-    await expectConnectorUrl(page, 'histoire', 'main', 'audit-sink', 'history');
+    const failures = page.getByTestId('connector-top-failures');
+    await expect(failures).toContainText(/([2-9]|\d{2,}) échecs/);
     await expect(page.getByTestId('connector-history')).toBeVisible();
-    await expect(page.getByTestId('connector-sheet-tasks')).toHaveCount(0);
-    // The sentence stays in both views.
-    await expect(sum).toBeVisible();
+    await expect(page.getByTestId('connector-task')).toHaveCount(0);
     await connectorPane(page, 'summary');
-    await expect(page.getByTestId('connector-sheet-tasks')).toBeVisible();
+    await expect(page.getByTestId('connector-summary')).toBeVisible();
+    await expect(page.getByTestId('connector-history')).toHaveCount(0);
+    // The figures stay over both panes.
+    await expect(failures).toBeVisible();
+    await connectorPane(page, 'history');
+    await expect(page.getByTestId('connector-history')).toBeVisible();
+    await expect(page.getByTestId('connector-task')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/connect-history/detail.png' });
   });
 
-  test('the topics of a connector are listed with a link, and fold past twelve', async ({ page }) => {
+  test('the topics of a connector are listed with a link, all of them, and a search finds one', async ({ page }) => {
     await page.goto(connectorUrl('histoire', 'main', 'warehouse-sink', 'flow', { flow: 'table' }));
-    await expect(page.getByTestId('connector-topic').first()).toBeVisible();
-    await expect(page.getByTestId('connector-topics-more')).toHaveCount(0);
+    await expect(page.getByTestId('connector-flow-topic').first()).toBeVisible();
+    await expect(page.getByTestId('connector-flow-topic').first()).toHaveAttribute('href', /\/c\/histoire\/t\//);
     const topics = Array.from({ length: 30 }, (_, i) => `orders.v${String(i).padStart(2, '0')}`);
-    await page.route('**/api/v1/clusters/histoire/connect/main/warehouse-sink', async (route) => {
+    await page.route(/\/api\/v1\/clusters\/histoire\/connect\/main\/warehouse-sink(\?.*)?$/, async (route) => {
       const r = await route.fetch();
       const body = await r.json();
-      await route.fulfill({ response: r, json: { ...body, all_topics: topics, topics: topics.slice(0, 5), topics_total: 30 } });
+      await route.fulfill({ response: r, json: { ...body, all_topics: topics, topics: topics.slice(0, 5), topics_total: 30, flows: topics.map((topic) => ({ ...body.flows[0], topic, readers: [] })) } });
     });
     await page.reload();
-    await expect(page.getByTestId('connector-topic')).toHaveCount(12);
-    await expect(page.getByTestId('connector-topics-more')).toContainText('18');
-    await page.getByTestId('connector-topics-more').click();
-    await expect(page.getByTestId('connector-topic')).toHaveCount(30);
-    await page.getByTestId('connector-topics-filter').fill('v07');
-    await expect(page.getByTestId('connector-topic')).toHaveCount(1);
-    await expect(page.getByTestId('connector-topics-count')).toContainText('1 sur 30');
+    await expect(page.getByTestId('connector-flow-topic')).toHaveCount(30);
+    await page.getByTestId('connector-flow-filter').fill('v07');
+    await expect(page.getByTestId('connector-flow-topic')).toHaveCount(1);
+    await expect(page.getByTestId('connector-flow-topic')).toContainText('orders.v07');
   });
 });
 
 test.describe('frise', () => {
-  test('the frise has a line for the connector and one for each task, coloured by state, with the gestures above', async ({ page }) => {
+  test('the drawing has a lane for each task, coloured by state, with the gestures under them', async ({ page }) => {
     await page.goto(HISTORY('audit-sink'));
-    const tl = page.getByTestId('connector-timeline');
-    await expect(tl).toBeVisible();
-    const lanes = page.getByTestId('timeline-lane');
-    await expect(lanes).toHaveCount(3);
-    await expect(lanes.nth(0)).toContainText('Connecteur');
-    await expect(lanes.nth(1)).toContainText('Tâche 0');
-    await expect(lanes.nth(2)).toContainText('Tâche 1');
+    await expect(page.getByTestId('connector-activity')).toBeVisible();
+    const lanes = page.getByTestId('connector-activity-lane');
+    await expect(lanes).toHaveCount(2);
+    await expect(lanes.nth(0)).toContainText('Tâche 0');
+    await expect(lanes.nth(1)).toContainText('Tâche 1');
     // The task that fails every Monday: red stretches between the stretches that run.
-    const failed = lanes.nth(2).locator('[data-cls="FAILED"]');
-    expect(await failed.count()).toBeGreaterThanOrEqual(3);
-    await expect(lanes.nth(2).locator('[data-cls="RUNNING"]').first()).toBeVisible();
-    // The connector line is failed when one of its tasks is.
-    expect(await lanes.nth(0).locator('[data-cls="FAILED"]').count()).toBeGreaterThanOrEqual(3);
-    // A worker is written on each line, that of the last stretch.
-    await expect(lanes.nth(1).locator('.w')).toContainText('connect-');
-    // The gestures of anne and bob, made through Koncierge, are marks above the lines, and the legend names what is drawn.
-    const marks = page.getByTestId('timeline-mark');
+    expect(await lanes.nth(1).locator('[data-cls="FAILED"]').count()).toBeGreaterThanOrEqual(3);
+    await expect(lanes.nth(1).locator('[data-cls="RUNNING"]').first()).toBeAttached();
+    // A worker is written on each lane.
+    await expect(lanes.nth(0)).toContainText('connect-');
+    // The gestures of anne and bob, made through Koncierge, are marks under the lanes, and the legend names what is drawn.
+    const marks = page.getByTestId('connector-activity-gesture');
     expect(await marks.count()).toBeGreaterThanOrEqual(2);
-    await expect(marks.filter({ has: page.locator('[data-icon="claim"]') }).first()).toBeVisible();
-    await expect(page.getByTestId('timeline-legend')).toContainText('En échec');
-    await expect(page.getByTestId('timeline-legend')).toContainText('geste via Koncierge');
-    // The curve of the lag of the sink comes under the lines, on the same stretch of time.
-    await expect(page.getByTestId('timeline-curve')).toBeVisible();
+    await expect(page.locator('[data-testid="connector-activity-gesture"][data-icon="claim"]').first()).toBeVisible();
+    await expect(page.getByTestId('connector-activity')).toContainText('en échec');
+    // What waits for the sink comes under the lanes, on the same stretch of time.
+    await expect(page.getByTestId('connector-activity-lag')).toBeVisible();
     await page.screenshot({ path: 'test-results/connect-history/timeline.png' });
   });
 
   test('a stopped connector, a restart caught half-way, a worker that changed and a paused one have their colour and their mark', async ({ page }) => {
     await page.goto(HISTORY('clickstream-archive'));
-    const lane = page.getByTestId('timeline-lane').first();
+    const lane = page.getByTestId('connector-activity-lane').first();
     await expect(lane.locator('[data-cls="STOPPED"]').first()).toBeVisible();
     await expect(lane.locator('[data-cls="PAUSED"]').first()).toBeVisible();
     await page.goto(HISTORY('orders-source'));
-    await expect(page.getByTestId('timeline-mark').filter({ has: page.locator('[data-icon="reassign"]') }).first()).toBeVisible();
+    await expect(page.locator('[data-testid="connector-activity-gesture"][data-icon="reassign"]').first()).toBeVisible();
     await page.goto(HISTORY('warehouse-sink'));
-    await expect(page.getByTestId('timeline-mark').filter({ has: page.locator('[data-icon="gear"]') }).first()).toBeVisible();
-    await expect(page.getByTestId('timeline-lane').first().locator('[data-cls="RESTARTING"]').first()).toBeVisible();
+    await expect(page.locator('[data-testid="connector-activity-gesture"][data-icon="gear"]').first()).toBeVisible();
+    await expect(page.getByTestId('connector-activity-lane').first().locator('[data-cls="RESTARTING"]').first()).toBeVisible();
   });
 
   test('a source has the rate of its topic under the frise, a sink the lag of its group', async ({ page }) => {
     await page.goto(HISTORY('warehouse-sink'));
-    await expect(page.getByTestId('timeline-curve')).toContainText('Retard du consumer group du sink');
+    // Nothing waits: the area is flat on its axis, and the figure says it.
+    await expect(page.getByTestId('connector-activity-lag')).toBeAttached();
+    await expect(page.getByTestId('connector-activity')).toContainText(/Non lus\s*par son consumer group[\s\S]*non lus/);
     await page.goto(HISTORY('orders-source'));
-    await expect(page.getByTestId('timeline-curve')).toContainText(/Débit écrit dans le topic|pas de courbe/);
+    await expect(page.getByTestId('connector-curve')).toContainText(/Débit écrit dans le topic|pas de courbe/);
   });
 });
 
@@ -193,58 +187,62 @@ test.describe('journal', () => {
     // The failures, with a trace to unfold.
     await page.getByTestId('journal-filter-fail').click();
     expect(await lines(page).count()).toBeGreaterThanOrEqual(3);
-    const trace = lines(page).first().getByTestId('journal-trace');
+    await lines(page).first().click();
+    const trace = page.getByTestId('connector-event-trace');
     await expect(trace).toBeVisible();
     await trace.locator('summary').click();
     await expect(trace.locator('pre')).not.toBeEmpty();
     // The same trace each Monday is said so; the one that follows a recovery is a relapse.
-    await expect(page.getByTestId('journal-sub').filter({ hasText: 'rechute' }).first()).toBeVisible();
-    await expect(page.getByTestId('journal-sub').filter({ hasText: 'même trace que l’échec précédent' }).first()).toBeVisible();
+    await expect(lines(page).filter({ hasText: 'rechute' }).first()).toBeVisible();
+    await expect(lines(page).filter({ hasText: 'même trace que l’échec précédent' }).first()).toBeVisible();
     // The gestures and the recoveries, with who and how it ended.
     await page.getByTestId('journal-filter-gest').click();
     const anne = line(page, 'Redémarrage de la tâche 1');
     await expect(anne.first()).toBeVisible();
-    await expect(anne.first().getByTestId('journal-author')).toHaveText('par anne via Koncierge');
-    await expect(anne.first().getByTestId('journal-result')).toHaveAttribute('data-result', 'relapse');
-    await expect(anne.first().getByTestId('journal-result')).toContainText('rechute après 6 min');
+    await expect(anne.first()).toContainText('par anne via Koncierge');
+    await expect(anne.first()).toHaveAttribute('data-result', 'relapse');
+    await expect(anne.first()).toContainText('rechute après 6 min');
     const bob = line(page, 'Redémarrage du connecteur');
-    await expect(bob.first().getByTestId('journal-author')).toContainText('par bob via Koncierge');
-    await expect(bob.first().getByTestId('journal-result')).toHaveAttribute('data-result', 'held');
+    await expect(bob.first()).toContainText('par bob via Koncierge');
+    await expect(bob.first()).toHaveAttribute('data-result', 'held');
     // A recovery with no gesture of Koncierge names nobody.
     const alone = lines(page).filter({ hasText: 'repartie sans geste de Koncierge' });
     await expect(alone.first()).toBeVisible();
     await expect(alone.first()).not.toContainText(/ par \S+ via Koncierge/);
-    await expect(alone.first().getByTestId('journal-author')).toHaveText(/sans geste de Koncierge, sur (le même|un autre) worker/);
+    await expect(alone.first()).toContainText(/sans geste de Koncierge, sur (le même|un autre) worker/);
     // The gesture that Connect refused is a line of its own.
     await page.goto(JOURNAL('orders-source'));
     await expect(line(page, 'échec du geste').first()).toBeVisible();
-    await expect(line(page, 'échec du geste').first().getByTestId('journal-author')).toContainText('bob');
+    await expect(line(page, 'échec du geste').first()).toContainText('bob');
   });
 
   test('a change of configuration shows its keys before and after, and a secret is told masked', async ({ page }) => {
     await page.goto(JOURNAL('warehouse-sink'));
     await page.getByTestId('journal-filter-chg').click();
     // The two changes that name batch.size: the one made through Connect (the older) and anne's, which put the configuration back.
-    const change = lines(page).filter({ hasText: 'batch.size' }).filter({ hasText: 'hors de Koncierge' }).first();
+    const change = line(page, 'Configuration').filter({ hasText: 'hors de Koncierge' }).first();
     await expect(change).toBeVisible();
-    await expect(change.getByTestId('journal-author')).toHaveText('hors de Koncierge');
-    await change.getByTestId('journal-config').locator('summary').click();
-    await expect(change.getByTestId('journal-config')).toContainText('batch.size');
-    await expect(change.getByTestId('journal-config')).toContainText('ajoutée');
+    await change.click();
+    await expect(page.getByTestId('journal-config')).toContainText('batch.size');
+    await expect(page.getByTestId('journal-config')).toContainText('ajoutée');
     // The password put where a reference stood: masked on one side, not compared, its value written nowhere.
-    await expect(change.getByTestId('journal-masked').first()).toHaveText('masquée, non comparée');
+    await expect(page.getByTestId('journal-masked').first()).toHaveText('masquée, non comparée');
     expect(await page.content()).not.toContain('typed-in-the-clear-by-someone');
     // Put back by anne: a gesture of Koncierge, with its author.
     await page.getByTestId('journal-filter-gest').click();
-    await expect(line(page, 'Configuration changée').first().getByTestId('journal-author')).toHaveText('par anne via Koncierge');
+    await expect(line(page, 'Configuration changée').first()).toContainText('par anne via Koncierge');
   });
 
   test('an operator has the link to the entry of the audit trail, and a reader does not', async ({ page }) => {
     await page.goto(JOURNAL('audit-sink'));
     await page.getByTestId('journal-filter-gest').click();
+    // The link comes with the detail of the event, in the column on the right.
     const links = page.getByTestId('journal-audit');
-    expect(await links.count()).toBeGreaterThanOrEqual(2);
-    await expect(links.first()).toHaveAttribute('href', /\/c\/histoire\/journal\?entry=\d+/);
+    for (const i of [0, 1]) {
+      await line(page, 'Redémarrage').nth(i).click();
+      await expect(links).toHaveCount(1);
+    }
+    await expect(links).toHaveAttribute('href', /\/c\/histoire\/journal\?(.*&)?entry=\d+/);
     const api = await (await page.request.get('/api/v1/clusters/histoire/connect/main/audit-sink/history?from=0&to=99999999999999')).status();
     expect(api).toBe(400);
   });
@@ -255,7 +253,9 @@ test.describe('journal', () => {
     expect(r.status()).toBe(200);
     await page.goto(JOURNAL('audit-sink'));
     await page.getByTestId('journal-filter-gest').click();
-    await expect(line(page, 'Redémarrage de la tâche 1').first().getByTestId('journal-author')).toHaveText('par anne via Koncierge');
+    await expect(line(page, 'Redémarrage de la tâche 1').first()).toContainText('par anne via Koncierge');
+    await line(page, 'Redémarrage de la tâche 1').first().click();
+    await expect(page.getByTestId('connector-event-sheet')).toBeVisible();
     await expect(page.getByTestId('journal-audit')).toHaveCount(0);
     const history = await (await page.request.get('/api/v1/clusters/histoire/connect/main/audit-sink/history?from=' + (Date.now() - 14 * 86400000) + '&to=' + Date.now())).json();
     expect(JSON.stringify(history)).not.toContain('audit_id');
@@ -268,15 +268,14 @@ test.describe('journal', () => {
 
   test('a mark of the frise leads to its line of the journal', async ({ page }) => {
     await page.goto(HISTORY('warehouse-sink'));
-    await page.getByTestId('timeline-mark').filter({ has: page.locator('[data-icon="gear"]') }).first().click();
+    await page.locator('[data-testid="connector-activity-gesture"][data-icon="gear"]').first().click();
     // The v34 sheet shows the event in the right column (charter, rule 20: a click on an object of a drawing opens its detail on the right).
     const sheetOfEvent = page.getByTestId('connector-event-sheet');
     await expect(sheetOfEvent).toHaveCount(1);
     const key = await sheetOfEvent.getAttribute('data-event');
     // The same event is the line that the journal marks as picked.
     await page.goto(JOURNAL('warehouse-sink') + '&event=' + encodeURIComponent(key!));
-    await expect(page.locator('.jl.focus')).toHaveCount(1);
-    await expect(page.locator('.jl.focus')).toHaveAttribute('id', `jl-${key}`);
+    await expect(page.locator('[data-testid="journal-line"].chosen')).toHaveCount(1);
   });
 });
 
@@ -285,9 +284,9 @@ test.describe('bandeau', () => {
     await page.goto(connectorUrl('histoire', 'main', 'audit-sink', 'history'));
     await expect(page.getByTestId('time-band')).toHaveAttribute('data-off', 'false');
     await expect(page.getByTestId('time-band-off')).toHaveCount(0);
-    await expect(page.getByTestId('history-window')).toContainText('maintenant');
-    const span = async () => Number(await page.getByTestId('connector-timeline').getAttribute('data-to')) - Number(await page.getByTestId('connector-timeline').getAttribute('data-from'));
-    await expect(page.getByTestId('connector-timeline')).toBeVisible();
+    await expect(page.getByTestId('connector-activity')).toContainText('maintenant');
+    const span = async () => Number(await page.getByTestId('connector-history').getAttribute('data-to')) - Number(await page.getByTestId('connector-history').getAttribute('data-from'));
+    await expect(page.getByTestId('connector-activity')).toBeVisible();
     expect(Math.round((await span()) / 3_600_000)).toBe(24);
     await timeline(page);
     await page.getByRole('group', { name: 'Fenêtre du bandeau' }).getByRole('button', { name: '7 j' }).click();
@@ -295,10 +294,12 @@ test.describe('bandeau', () => {
     await expect.poll(async () => Math.round((await span()) / 86_400_000)).toBe(7);
     await page.getByRole('group', { name: 'Fenêtre du bandeau' }).getByRole('button', { name: '1 h' }).click();
     await expect.poll(async () => Math.round((await span()) / 3_600_000)).toBe(1);
-    // The list is at the present, and says it under the band.
+    // The list is at the present: it says when it was read, and at a past date that it shows the connectors as they are.
     await page.goto('/c/histoire/connect');
     await view(page, 'connect-view-table');
-    await expect(page.getByTestId('connect-now')).toContainText('la liste montre les connecteurs tels qu’ils sont');
+    await expect(page.getByTestId('connect-now')).toContainText('Lu le');
+    await page.goto(`/c/histoire/connect?as=table&at=${Date.now() - 3_600_000}`);
+    await expect(page.getByTestId('connect-past')).toContainText('la liste montre les connecteurs tels qu’ils sont');
     await expect(rows(page)).toHaveCount(4);
   });
 });
@@ -347,12 +348,11 @@ test.describe('avant', () => {
     await page.goto(HISTORY('audit-sink'));
     await expect(page.getByTestId('history-earlier')).toHaveAttribute('data-kind', 'partial');
     await expect(page.getByTestId('history-earlier')).toContainText('seuls les échecs et leur fin étaient écrits');
-    const lane = page.getByTestId('timeline-lane').first();
+    const lane = page.getByTestId('connector-activity-lane').first();
     await expect(lane.locator('[data-cls="unknown"]')).toHaveCount(1);
     await expect(lane.locator('[data-cls="partial-ok"]')).toHaveCount(2);
     await expect(lane.locator('[data-cls="partial-bad"]')).toHaveCount(1);
     await expect(page.getByTestId('timeline-observed').first()).toBeAttached();
-    await expect(page.getByTestId('summary-since')).toContainText('historique complet depuis le');
     await expect(page.getByTestId('timeline-legend')).toContainText('aucun échec enregistré');
     await page.screenshot({ path: 'test-results/connect-history/before.png' });
   });
@@ -394,9 +394,9 @@ test.describe('avant', () => {
     await expect(page.getByTestId('history-earlier')).toHaveAttribute('data-kind', 'created');
     await expect(page.getByTestId('history-earlier')).toContainText('avant, ce connecteur n’existait pas');
     // Before the creation there is nothing to hatch: the connector was not there.
-    await expect(page.getByTestId('timeline-lane').first().locator('[data-cls="unknown"]')).toHaveCount(0);
+    await expect(page.getByTestId('connector-activity-lane').first().locator('[data-cls="unknown"]')).toHaveCount(0);
     await page.goto(JOURNAL('audit-sink'));
-    await expect(line(page, 'Connecteur créé').getByTestId('journal-author')).toHaveText('par a.martin via Koncierge');
+    await expect(line(page, 'Connecteur créé')).toContainText('par a.martin via Koncierge');
   });
 });
 
@@ -422,13 +422,13 @@ test.describe('états', () => {
       }),
     );
     // The class of the failure is on the list of the connectors; the sheet says it with its own banner.
-    await page.goto('/c/histoire/connect');
+    await page.goto('/c/histoire/connect?as=workers');
     await expect(page.getByTestId('connect-cluster-error')).toHaveAttribute('data-reason', 'unreachable');
     await expect(page.getByTestId('connect-cluster-error')).toContainText('ne répond pas');
     await page.goto(HISTORY('audit-sink'));
     await expect(page.getByTestId('history-unreachable')).toContainText('dernier état connu');
     expect(await page.content()).not.toContain('i/o timeout');
-    await expect(page.getByTestId('timeline-lane').first().locator('[data-cls="gap"]')).toHaveCount(1);
+    await expect(page.getByTestId('connector-activity-lane').first().locator('[data-cls="gap"]')).toHaveCount(1);
     await page.goto(JOURNAL('audit-sink'));
     await expect(lines(page).first()).toContainText('Connect n’a pas répondu pendant');
   });
@@ -438,8 +438,8 @@ test.describe('états', () => {
     await expect(page.getByTestId('connector-gone')).toContainText('supprimé le');
     await expect(page.getByTestId('history-deleted')).toContainText('n’existe plus');
     await expect(page.getByTestId('connector-history')).toBeVisible();
-    await expect(line(page, 'Connecteur créé').getByTestId('journal-author')).toContainText('anne');
-    await expect(line(page, 'Connecteur supprimé').getByTestId('journal-author')).toContainText('bob');
+    await expect(line(page, 'Connecteur créé')).toContainText('anne');
+    await expect(line(page, 'Connecteur supprimé')).toContainText('bob');
     await page.screenshot({ path: 'test-results/connect-history/deleted.png' });
   });
 
@@ -449,7 +449,7 @@ test.describe('états', () => {
     const title = page.getByTestId('connector-name');
     await expect(title).toContainText('…');
     await expect(title).toContainText('com.acme.finance');
-    await expect(title).toContainText('bigquery-sink-v3');
+    await expect(title).toContainText('sink-v3');
     await title.hover();
     await expect(page.locator('.tip-bubble')).toContainText(long);
   });
@@ -472,8 +472,8 @@ test.describe('états', () => {
     await page.goto(HISTORY('audit-sink'));
     await expect(page.getByTestId('history-truncated')).toContainText('Période trop chargée');
     await expect(page.getByTestId('connector-history')).toHaveAttribute('data-truncated', 'true');
-    await expect(page.getByTestId('timeline-lane').first().locator('[data-cls="notloaded"]')).toHaveCount(1);
-    await expect(page.getByTestId('timeline-lane').first().locator('[data-cls="unknown"]')).toHaveCount(0);
+    await expect(page.getByTestId('connector-activity-lane').first().locator('[data-cls="notloaded"]')).toHaveCount(1);
+    await expect(page.getByTestId('connector-activity-lane').first().locator('[data-cls="unknown"]')).toHaveCount(0);
     await expect(page.getByTestId('timeline-legend')).toContainText('non chargé');
   });
 
@@ -527,7 +527,8 @@ test.describe('états', () => {
       }),
     );
     await page.goto(JOURNAL('audit-sink'));
-    await line(page, 'Tâche 1 en échec').getByTestId('journal-trace').locator('summary').click();
+    await line(page, 'Tâche 1 en échec').click();
+    await page.getByTestId('connector-event-trace').locator('summary').click();
     await expect(page.getByTestId('journal-trace-cut')).toContainText('trace coupée');
     await expect(page.getByTestId('journal-trace-cut')).toContainText('sur 11');
   });
@@ -546,8 +547,8 @@ test.describe('états', () => {
       }),
     );
     await page.goto(JOURNAL('audit-sink'));
-    await expect(lines(page).first().getByTestId('journal-author')).toHaveText('Koncierge (résultat inconnu)');
-    await expect(lines(page).first().getByTestId('journal-result')).toContainText('sans réponse de Connect');
+    await expect(lines(page).first()).toContainText('Koncierge (résultat inconnu)');
+    await expect(lines(page).first().locator('td[data-col="result"]')).toContainText('sans réponse de Connect');
     await expect(lines(page).first()).not.toContainText('hors de Koncierge');
   });
 

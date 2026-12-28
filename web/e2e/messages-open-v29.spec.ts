@@ -32,10 +32,11 @@ test('opening a topic, in any of these ways, asks no reading and writes nothing 
     `&where=${encodeURIComponent(JSON.stringify({ and: [{ on: 'key', op: 'eq', value: 'x' }] }))}`,
   ]) {
     await page.goto(base + query);
-    await expect(page.getByTestId('messages-form')).toBeVisible();
+    const say = page.getByTestId('messages-say');
+    await expect(say).toBeVisible();
     // The cost is told: the estimate is asked, and that is all.
-    await expect(page.getByTestId('messages-cost')).toBeVisible();
-    await expect(page.getByTestId('messages-hint')).toBeVisible();
+    await expect(say).toContainText('au plus');
+    await expect(page.getByTestId('messages-top-verdict')).toContainText('Rien n’est lu');
     await page.waitForTimeout(400);
     expect(reads, query || 'no query').toEqual([]);
   }

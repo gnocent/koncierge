@@ -1,6 +1,7 @@
 // What the cleanup screen draws, prepared from the report of the server: pure, the date of the reading comes from the report
 // itself (never from the clock), the texts come from the catalogue.
 import type { CleanupCandidate, CleanupReason, CleanupReport } from './api/cleanup';
+import type { ACL } from './api/security';
 
 const DAY = 86_400_000;
 
@@ -96,9 +97,6 @@ export function offsetsErasedAt(since: string | undefined, retentionMinutes: num
   return s + retentionMinutes * 60_000;
 }
 
-/** The observation is shorter than the delay: only when the days observed are known. */
-export const historyTooShort = (observedDays: number | undefined, idleDays: number): boolean => observedDays !== undefined && observedDays < idleDays;
-
 const cellOf = (c: CleanupCandidate): Cell => ({
   name: c.name,
   bytes: c.bytes ?? 0,
@@ -113,16 +111,15 @@ const cellOf = (c: CleanupCandidate): Cell => ({
 export function prepare(r: CleanupReport, idleDays: number): Menage {
   const ctx = r.context;
   const collectedAt = ms(ctx.collected_at) ?? 0;
-  const tooShort = historyTooShort(ctx.observed_days, idleDays);
-  // A reading too short proposes nothing: the map stays, all grey.
-  const candidates = tooShort ? [] : r.candidates;
+  // Too short: the server proposes nothing, the topics it keeps stay on the map, grey.
+  const tooShort = ctx.too_short === true;
+  // The ACLs have no place on this screen.
+  const candidates = r.candidates.filter((c) => c.kind !== 'acl');
   const topics = candidates.filter((c) => c.kind === 'topic');
-  // Too short: the topics that the server lists stay on the map, grey.
-  const drawn = r.candidates.filter((c) => c.kind === 'topic');
   const groups = candidates.filter((c) => c.kind === 'group');
 
   const entries: { topic: Aside; hasBytes: boolean; unread: boolean }[] = [
-    ...drawn.map((c) => ({ topic: { ...cellOf(c), bytes: c.bytes, candidate: !tooShort, reason: tooShort ? undefined : c.reason } as Aside, hasBytes: c.bytes !== undefined && c.bytes > 0, unread: c.bytes === undefined })),
+    ...topics.map((c) => ({ topic: { ...cellOf(c), bytes: c.bytes } as Aside, hasBytes: c.bytes !== undefined && c.bytes > 0, unread: c.bytes === undefined })),
     ...r.kept.map((k) => ({
       topic: { name: k.name, bytes: k.bytes, partitions: k.partitions, candidate: false } as Aside,
       hasBytes: k.bytes !== undefined && k.bytes > 0,
@@ -175,7 +172,7 @@ export function prepare(r: CleanupReport, idleDays: number): Menage {
     idleDays,
     collectedAt,
   };
-  if (tooShort && ctx.observed_days !== undefined) m.judgeableFrom = collectedAt + (idleDays - ctx.observed_days) * DAY;
+  if (tooShort) m.judgeableFrom = ctx.judgeable_from;
   return m;
 }
 
@@ -185,7 +182,9 @@ export function prepare(r: CleanupReport, idleDays: number): Menage {
 export interface Picked {
   /** `topic:name` or `group:name`, as the page keeps it. */
   key: string;
-  kind: 'topic' | 'group';
+  kind: 'topic' | 'group' | 'acl';
+  /** Kind `acl`: the whole rule, the one the deletion takes. */
+  acl?: ACL;
   name: string;
   reason: CleanupReason;
   /** Topics only: a group gives no disk back here. Absent when the size was not read. */
@@ -217,6 +216,8 @@ export interface PickedTotal {
   partitions: number;
   topics: number;
   groups: number;
+  /** Absent when no rule is ticked. */
+  acls?: number;
   /** Topics whose size was not read: not in `bytes`. */
   unread: number;
 }
@@ -224,6 +225,10 @@ export interface PickedTotal {
 export function pickedTotal(items: Picked[]): PickedTotal {
   const t: PickedTotal = { bytes: 0, partitions: 0, topics: 0, groups: 0, unread: 0 };
   for (const i of items) {
+    if (i.kind === 'acl') {
+      t.acls = (t.acls ?? 0) + 1;
+      continue;
+    }
     if (i.kind === 'group') {
       t.groups++;
       continue;
@@ -247,7 +252,7 @@ const codeOf = (e: unknown): string | undefined => (typeof e === 'object' && e !
  * number of the request created; an error with the code `approval_not_required` is the cluster that would have run it at once; any other
  * error is a refusal (`say` words it) and does not stop the following objects.
  */
-export async function submitEach(items: Picked[], send: (item: Picked) => Promise<number>, say: (e: unknown) => string = (e) => (e instanceof Error ? e.message : String(e)), goOn: () => boolean = () => true): Promise<Outcome[]> {
+export async function submitEach(items: Picked[], send: (item: Picked) => Promise<number>, say: (e: unknown) => string = (e) => (e instanceof Error ? e.message : String(e)), goOn: () => boolean = () => true, each: (o: Outcome) => void = () => {}): Promise<Outcome[]> {
   const out: Outcome[] = [];
   for (const item of items) {
     // The screen left (another cluster, another page): what is left is not sent, nothing is asked where nothing was checked.
@@ -257,6 +262,7 @@ export async function submitEach(items: Picked[], send: (item: Picked) => Promis
     } catch (e) {
       out.push(codeOf(e) === 'approval_not_required' ? { item, state: 'notRequired' } : { item, state: 'refused', message: say(e) });
     }
+    each(out[out.length - 1]);
   }
   return out;
 }

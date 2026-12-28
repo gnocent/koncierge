@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"koncierge/internal/operations"
 	"koncierge/internal/source"
 )
 
@@ -190,5 +191,29 @@ func TestOperationPreviewReadsNothing(t *testing.T) {
 	r.get("/api/v1/clusters/demo/operations", &list)
 	if len(list.Operations) != 0 {
 		t.Fatalf("a preview declared: %+v", list)
+	}
+}
+
+// An upgrade keeps the version it was declared for; a declaration without one is unchanged, and what is no version is refused.
+func TestAnUpgradeKeepsItsVersion(t *testing.T) {
+	r := rigWith(t, openCluster)
+	r.ready()
+	body := opBody("broker", 2, 0)
+	body["kind"], body["version"] = "version_upgrade", "latest"
+	if st, out := r.post("/api/v1/clusters/demo/operations", body); st != http.StatusBadRequest {
+		t.Fatalf("not a version: %d %s", st, out)
+	}
+	body["version"] = "4.0.1"
+	st, out := r.post("/api/v1/clusters/demo/operations", body)
+	var made struct{ ID int64 }
+	_ = json.Unmarshal(out, &made)
+	if st != http.StatusCreated || made.ID == 0 {
+		t.Fatalf("declare: %d %s", st, out)
+	}
+	var d operationDetail
+	r.get("/api/v1/clusters/demo/operations/"+strconv.FormatInt(made.ID, 10), &d)
+	var scope operations.Scope
+	if err := json.Unmarshal(d.Operation.Scope, &scope); err != nil || scope.Version != "4.0.1" || len(scope.Brokers) == 0 {
+		t.Fatalf("%v %+v", err, scope)
 	}
 }

@@ -55,8 +55,8 @@ import (
 //	system.disk.io_time.rate                  1                host.name, system.device
 //	system.network.io.rate                    By/s             host.name, system.device, network.io.direction (receive, transmit)
 var otlpBrokerTable = map[brokermetrics.Metric]*otlpMetric{
-	brokermetrics.BytesIn:                  otlpGauge("kafka.broker.bytes_in_rate", "By/s", "Bytes per second received from producers and followers."),
-	brokermetrics.BytesOut:                 otlpGauge("kafka.broker.bytes_out_rate", "By/s", "Bytes per second sent to consumers and followers."),
+	brokermetrics.BytesIn:                  otlpGauge("kafka.broker.bytes_in_rate", "By/s", "Bytes per second received from producers, replication excluded."),
+	brokermetrics.BytesOut:                 otlpGauge("kafka.broker.bytes_out_rate", "By/s", "Bytes per second sent to consumers, replication excluded."),
 	brokermetrics.BytesRejected:            otlpGauge("kafka.broker.bytes_rejected_rate", "By/s", "Bytes per second of produce requests that the broker rejected."),
 	brokermetrics.MessagesIn:               otlpGauge("kafka.broker.messages_in_rate", "{messages}/s", "Messages received per second."),
 	brokermetrics.ProduceFailed:            otlpGauge("kafka.broker.produce_failed_rate", "{requests}/s", "Produce requests that failed, per second."),
@@ -74,7 +74,7 @@ var otlpBrokerTable = map[brokermetrics.Metric]*otlpMetric{
 	brokermetrics.ProduceP99:               otlpGauge("kafka.broker.produce.p99", "ms", "99th percentile of the total time of the produce requests."),
 	brokermetrics.FetchConsumerP99:         otlpGauge("kafka.broker.fetch_consumer.p99", "ms", "99th percentile of the total time of the consumers' fetch requests."),
 	brokermetrics.FetchFollowerP99:         otlpGauge("kafka.broker.fetch_follower.p99", "ms", "99th percentile of the total time of the followers' fetch requests."),
-	brokermetrics.ProcessCPU:               otlpGauge("kafka.broker.process.cpu", "1", "CPU used by the broker's JVM, as a fraction of the CPU of the machine."),
+	brokermetrics.ProcessCPU:               otlpGauge("kafka.broker.process.cpu", "1", "CPU used by the broker's JVM, as a fraction of the processors it may use (its container's quota or cpuset, the whole machine otherwise)."),
 	brokermetrics.HeapUsed:                 otlpGauge("kafka.broker.heap.used", "By", "Heap used by the broker's JVM."),
 	brokermetrics.ProduceRequests:          otlpGauge("kafka.broker.produce_requests_rate", "{requests}/s", "Produce requests received per second."),
 	brokermetrics.FetchRequests:            otlpGauge("kafka.broker.fetch_requests_rate", "{requests}/s", "Fetch requests received per second."),

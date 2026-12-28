@@ -165,7 +165,7 @@ func TestDiskImbalanceNamesOnlyTheFullestBroker(t *testing.T) {
 	}
 }
 
-func TestJudgeActiveBlockedGroupPastFiveMinutes(t *testing.T) {
+func TestJudgeGroupThatReadsNothingPastFiveMinutes(t *testing.T) {
 	g := GroupLag{Lag: 5, Rate: 0, Behind: &Behind{Lo: 301_000, Open: true}}
 	if _, st := judge(g, true); st != StateBad {
 		t.Errorf("active, blocked 5 min: %q", st)
@@ -175,7 +175,15 @@ func TestJudgeActiveBlockedGroupPastFiveMinutes(t *testing.T) {
 		t.Errorf("active, blocked under 5 min: %q", st)
 	}
 	g.Behind = &Behind{Lo: 301_000, Open: true}
+	if _, st := judge(g, false); st != StateBad {
+		t.Errorf("stopped, late by 5 min: %q", st)
+	}
+	g.Behind = &Behind{Lo: 100_000, Hi: 200_000}
 	if _, st := judge(g, false); st != StateWarn {
-		t.Errorf("stopped keeps warn: %q", st)
+		t.Errorf("stopped, late by less than 5 min: %q", st)
+	}
+	g.Behind = nil
+	if _, st := judge(g, false); st != StateWarn {
+		t.Errorf("stopped, lag of unknown age: %q", st)
 	}
 }

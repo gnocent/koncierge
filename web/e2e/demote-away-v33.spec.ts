@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { baseURL } from './ports';
-import { brokerAct, tableView } from './physique-helpers';
+import { tableView } from './physique-helpers';
 
 // v33, lot F3a, review 2 (cluster `upgrade`, open to actions; independent of demote-v33): what the answer « ready? » offers follows the
 // answer it is read on (the scope, the date, a reading that fails), never the one of before.
@@ -27,7 +27,6 @@ async function readyBroker(page: Page): Promise<number> {
 
 async function ask(page: Page, id: number) {
   await page.goto(`/c/upgrade/b/${id}?tab=restarts`);
-  await brokerAct(page, 'broker-ready-action');
   await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-verdict', /^yes/, { timeout: 60_000 });
 }
 
@@ -44,7 +43,6 @@ test.describe('prêt à redémarrer ?', () => {
       await route.fulfill({ response: r, json: j });
     });
     await page.goto('/c/upgrade/b/1?tab=restarts');
-    await brokerAct(page, 'broker-ready-action');
     await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-verdict', 'yes', { timeout: 60_000 });
     await page.getByTestId('restart-ready-away').click();
     await expect(page.getByTestId('leaders-mode-away')).toHaveAttribute('aria-pressed', 'true');
@@ -58,20 +56,25 @@ test.describe('prêt à redémarrer ?', () => {
     await login(page);
     const id = await readyBroker(page);
     await ask(page, id);
-    await expect(page.getByTestId('restart-ready-map')).toHaveAttribute('data-stale', 'false');
-    // Only the drawing fails (the answer itself is read): the old green is not kept under the new verdict.
+    const rows = page.getByTestId('restart-ready').locator('[data-row]');
+    await expect(rows.first()).toBeVisible();
+    // Only the map fails (the answer itself is read): the old drawing is not kept under the new verdict.
     await page.route('**/api/v1/clusters/upgrade/map*', (r) => r.abort());
     await page.getByTestId('ready-scope-machine').click();
-    await expect(page.getByTestId('restart-ready-map')).toHaveAttribute('data-stale', 'true', { timeout: 60_000 });
-    await expect(page.locator('[data-testid="restart-ready-map"] .cell').first()).toHaveClass(/unk/);
+    await expect(page.getByTestId('restart-ready')).toHaveAttribute('data-scope', 'machine');
+    await expect(page.getByTestId('restart-ready-nomap')).toBeVisible({ timeout: 60_000 });
+    await expect(rows).toHaveCount(0);
   });
 
   test('read at a date, the map does not ask whether a machine is ready', async ({ page }) => {
     await login(page);
-    await page.goto('/c/upgrade');
-    await expect(page.locator('[data-testid^="ready-machine-"]').first()).toBeVisible({ timeout: 60_000 });
-    await page.goto(`/c/upgrade?at=${Date.now() - 600_000}`);
-    await expect(page.locator('[data-testid^="map-machine-"], [data-testid^="map-broker-"]').first()).toBeVisible({ timeout: 60_000 });
+    // The question of a machine is asked on its detail, chosen on the map.
+    const map = (await (await page.request.get(`${url}/map`)).json()).racks as { machines: { name: string }[] }[];
+    const machine = map.flatMap((r) => r.machines)[0]!.name;
+    await page.goto(`/c/upgrade?lu=machine:${encodeURIComponent(machine)}`);
+    await expect(page.getByTestId(`ready-machine-${machine}`)).toBeVisible({ timeout: 60_000 });
+    await page.goto(`/c/upgrade?lu=machine:${encodeURIComponent(machine)}&at=${Date.now() - 600_000}`);
+    await expect(page.getByTestId('board-chosen')).toContainText(machine, { timeout: 60_000 });
     await expect(page.locator('[data-testid^="ready-machine-"]')).toHaveCount(0);
   });
 });
@@ -91,12 +94,12 @@ async function band(page: Page, d: Demo, failAfterFirst = false) {
     j.leaders = { ...j.leaders, '3': 2 };
     await route.fulfill({ response: r, json: j });
   });
-  await page.goto('/c/upgrade/operations');
-  await expect(page.getByTestId('leadership-away-9001')).toBeVisible({ timeout: 90_000 });
+  await page.goto('/c/upgrade/b/3?tab=restarts');
+  await expect(page.getByTestId('leadership-away-9001')).toBeVisible({ timeout: 60_000 });
 }
 
 test.describe('la bande des leaders retirés', () => {
-  test.beforeEach(() => test.setTimeout(240_000));
+  test.beforeEach(() => test.setTimeout(90_000));
 
   test('« give back what is ready » is the whole work: the grids are neither read nor drawn', async ({ page }) => {
     await login(page);
@@ -118,7 +121,9 @@ test.describe('la bande des leaders retirés', () => {
   test('nothing is ready: it is said, and no button gives back what is not', async ({ page }) => {
     await login(page);
     await band(page, demo({ ready: 0, not_ready: 2, held: 2 }));
-    await expect(page.getByTestId('leadership-away-back-why')).toContainText(/Rien n.est prêt/);
+    // The reason is in the bubble of the way back, which stays in place, shut.
+    await expect(page.getByTestId('leadership-away-back')).toHaveAttribute('title', /Rien n.est prêt/);
+    await expect(page.getByTestId('leadership-away-back')).toHaveAttribute('aria-disabled', 'true');
     await expect(page.getByTestId('leadership-away-back-ready')).toHaveCount(0);
   });
 
@@ -126,7 +131,9 @@ test.describe('la bande des leaders retirés', () => {
     await login(page);
     await band(page, demo({ state: 'running' }));
     await expect(page.getByTestId('leadership-away-resume')).toHaveCount(0);
-    await expect(page.getByTestId('leadership-away-back')).toHaveCount(0);
+    // The third step keeps its way back in place: shut while the removal works.
+    await expect(page.getByTestId('leadership-away-back')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByTestId('leadership-away-back-ready')).toHaveCount(0);
   });
 
   test('a paused work offers « resume »', async ({ page }) => {
@@ -138,8 +145,9 @@ test.describe('la bande des leaders retirés', () => {
   test('a reading that fails gives no gesture and no count', async ({ page }) => {
     await login(page);
     await band(page, demo({}), true);
-    await expect(page.getByTestId('leadership-away-failed')).toBeVisible({ timeout: 120_000 });
-    await expect(page.getByTestId('leadership-away-back')).toHaveCount(0);
+    await expect(page.getByTestId('leadership-away-failed')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('leadership-away-9001')).toHaveCount(0);
+    await expect(page.getByTestId('leadership-away-back')).toHaveAttribute('aria-disabled', 'true');
     await expect(page.getByTestId('leadership-away-back-ready')).toHaveCount(0);
   });
 });

@@ -19,7 +19,7 @@
   import { resetFileText } from '../lib/groupGestures';
   import type { PlanLine } from '../lib/planCsv';
   import { num } from '../lib/format';
-  import { namedPartitions, partitionLimit } from '../lib/offsetsScope';
+  import { namedPartitions, partitionLimit, targetState } from '../lib/offsetsScope';
   import { carry, local, localMoment, offsetText } from '../lib/localDate';
   import { clusters } from '../lib/clusters.svelte';
   import { onZoneChange } from '../lib/zoneCarry.svelte';
@@ -119,7 +119,9 @@
   let target = $state('');
   let erase = $state(false);
   let picked = $state<string[]>(untrack(() => (topic ? [topic] : seed?.topics?.length ? seed.topics.filter((x) => topics.includes(x)) : [...topics])));
-  let groups = $state.raw<{ name: string; members: number; active?: string }[]>([]);
+  let groups = $state.raw<{ name: string; members?: number; active?: string }[]>([]);
+  let groupsFailed = $state('');
+  let groupsTry = $state(0);
   // The partitions of the one topic chosen, and those taken of them.
   let ids = $state.raw<number[]>([]);
   let parts = $state<number[] | null>(null);
@@ -130,6 +132,9 @@
   const wanted = $derived(only?.length ? only : partsSeeded ? undefined : seed?.only);
 
   const scoped = $derived(topic ? [topic] : topics);
+  // A transfer takes one topic: that of the crossing, else the only one read, else the one chosen at the head of the form.
+  let chosenTopic = $state('');
+  const moved = $derived(topic ?? (topics.length === 1 ? topics[0] : chosenTopic));
   // The scope of a reset of the whole group: the group, topics (and their partitions, picked below), or the partitions one machine holds.
   let scopeMode = $state<ScopeMode>('topics');
   let scopeHost = $state('');
@@ -145,10 +150,14 @@
   $effect(() => {
     if (kind !== 'align' && kind !== 'transfer') return;
     const ctrl = new AbortController();
+    void groupsTry;
+    groupsFailed = '';
     api
       .groups(cluster, { limit: kind === 'align' ? SOURCES : TARGETS, offset: 0 }, ctrl.signal)
       .then((r) => (groups = (r.items ?? []).filter((g) => g.name !== group).map((g) => ({ name: g.name, members: g.members, active: g.active }))))
-      .catch(() => {});
+      .catch((e) => {
+        if (!ctrl.signal.aborted) groupsFailed = errorText(e);
+      });
     return () => ctrl.abort();
   });
 
@@ -242,7 +251,8 @@
   // Going back is asked by the direction chosen, or was by the plan opened and is still the one asked.
   const forced = $derived(!!relative?.force || (!!seed?.force && !!target_ && target_ === asked));
   // Marked active: with members, or, for a group that assigns its partitions itself, committing.
-  const busy = $derived(groups.filter((g) => g.members > 0 || g.active === 'active').map((g) => g.name));
+  const busy = $derived(groups.filter((g) => targetState(g) === 'active').map((g) => g.name));
+  const unread = $derived(groups.filter((g) => targetState(g) === 'unknown').map((g) => g.name));
 
   // The plan by partition, and what is typed in it by hand. The table keeps the last plan while the draft changes (the preview shown is then
   // away until it is asked again), and the draft is kept as long as what the plan is made of (target, scope) does not change.
@@ -331,12 +341,14 @@
     }
     if (kind === 'align') return source.trim() ? { kind: 'offsets.align', group, source: source.trim(), ...scope } : null;
     if (kind === 'delete') return { kind: 'offsets.delete', group, ...scope, ...limit };
-    if (kind === 'transfer') return topic && target && target !== group ? { kind: 'offsets.transfer', group: target, source: group, topic, ...(erase ? { erase } : {}) } : null;
+    if (kind === 'transfer') return moved && target && target !== group ? { kind: 'offsets.transfer', group: target, source: group, topic: moved, ...(erase ? { erase } : {}) } : null;
     return picked.length ? { kind: 'offsets.clean', topics: picked, ...(keepThis ? { keep: group } : {}) } : null;
   });
 
   const titleKey = $derived((kind === 'delete' ? 'action.title.offsetsDelete' : `action.title.${kind}`) as Key);
-  const plainTitle = $derived(topic && kind !== 'transfer' ? t('action.title.on', { title: t(titleKey, { group }), topic }) : t(titleKey, { group, topic: topic ?? '' }));
+  const plainTitle = $derived(
+    kind === 'transfer' ? (moved ? t(titleKey, { group, topic: moved }) : t('action.transfer')) : topic ? t('action.title.on', { title: t(titleKey, { group }), topic }) : t(titleKey, { group }),
+  );
   const named = $derived(namedPartitions(only, parts === null ? null : ids, parts));
   const title = $derived(
     !named.length ? plainTitle : named.length > 8 ? tn('action.title.partitionCount', named.length, { title: plainTitle }) : tn('action.title.partitions', named.length, { title: plainTitle, list: named.join(', ') }),
@@ -344,7 +356,7 @@
   const help = $derived.by(() => {
     if (kind === 'delete') return t('action.help.offsetsDelete');
     if (kind === 'clean') return t('action.help.clean');
-    if (kind === 'transfer') return t('action.help.transfer', { group, topic: topic ?? '' });
+    if (kind === 'transfer') return moved ? t('action.help.transfer', { group, topic: moved }) : undefined;
     return undefined;
   });
   const choices = (['earliest', 'latest', 'offset', 'date', 'relative'] as const).map((v) => ({ value: v, text: t(`action.reset.${v}`) }));
@@ -410,6 +422,9 @@
   {#if unsupported}
     <p class="banner warn" role="alert" data-testid="offsets-seed-error">{unsupported}</p>
   {/if}
+  {#if groupsFailed && (kind === 'align' || kind === 'transfer')}
+    <p class="banner warn small" role="alert" data-testid="offsets-groups-error">{t('action.offsets.groups.failed', { msg: groupsFailed })} <button type="button" class="link" onclick={() => groupsTry++} data-testid="offsets-groups-retry">{t('action.offsets.retry')}</button></p>
+  {/if}
   {#if showScope}
     <ScopePicker
       {cluster}
@@ -462,7 +477,10 @@
       </datalist>
     </label>
   {:else if kind === 'transfer'}
-    <NamePicker title={t('action.transfer.to')} names={groups.map((g) => g.name)} picked={target ? [target] : []} onchange={(v) => (target = v[0] ?? '')} single free marked={new Set(busy)} markWord={t('action.transfer.active')} name="transfer-target" />
+    {#if !topic && topics.length > 1}
+      <NamePicker title={t('action.transfer.topic')} names={topics} picked={chosenTopic ? [chosenTopic] : []} onchange={(v) => (chosenTopic = v[0] ?? '')} single name="transfer-topic" />
+    {/if}
+    <NamePicker title={t('action.transfer.to')} names={groups.map((g) => g.name)} picked={target ? [target] : []} onchange={(v) => (target = v[0] ?? '')} single free marked={new Set(busy)} markWord={t('action.transfer.active')} unknown={new Set(unread)} unknownWord={t('action.transfer.unknown')} name="transfer-target" />
     <p class="note" data-testid="transfer-stopped">{t('action.transfer.stopped')}</p>
     <label class="check"><input type="checkbox" bind:checked={erase} data-testid="transfer-erase" /> {t('action.transfer.erase', { group })}</label>
   {/if}
@@ -474,7 +492,7 @@
     <p class="note" data-testid="offsets-typed-only">{t('action.seed.typed', { n: num(positions.length) })}</p>
   {/if}
 
-  {#if scoped.length > 1 && !fixedScope && !unsupported && picking}
+  {#if kind !== 'transfer' && scoped.length > 1 && !fixedScope && !unsupported && picking}
     <NamePicker title={t('action.offsets.topics')} names={scoped} {picked} onchange={(v) => (picked = v)} name="offsets-topics" />
   {/if}
 

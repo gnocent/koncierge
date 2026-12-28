@@ -204,6 +204,17 @@ func TestSessionHidesAssistantFromAnonymous(t *testing.T) {
 }
 
 // The session carries dictation only when a transcription is configured.
+func TestSessionSaysSpeech(t *testing.T) {
+	on := newEnv(t, authConfig(auth.ModeNone), Options{Assistant: AssistantInfo{Panel: true, Speech: true}})
+	if info := on.session(nil); info.Assistant == nil || !info.Assistant.Speech {
+		t.Errorf("with a voice: %+v", info.Assistant)
+	}
+	off := newEnv(t, authConfig(auth.ModeNone), Options{Assistant: AssistantInfo{Panel: true}})
+	if info := off.session(nil); info.Assistant == nil || info.Assistant.Speech {
+		t.Errorf("without: %+v", info.Assistant)
+	}
+}
+
 func TestSessionSaysDictation(t *testing.T) {
 	on := newEnv(t, authConfig(auth.ModeNone), Options{Assistant: AssistantInfo{Panel: true, Dictation: true}})
 	if info := on.session(nil); info.Assistant == nil || !info.Assistant.Dictation {

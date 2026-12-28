@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { act, actionCall, after, appearsIn, login, scenario } from './helpers';
 import { listLevel } from './frame-helpers';
-import { crossingTab } from './conso-helpers';
 import { msgSide, topicAct, topicTab } from './donnees-helpers';
 
 // The page of a topic (v4, criterion 3): the open partition is always in
@@ -31,16 +30,17 @@ async function commits(page: Page, group: string, topic: string): Promise<Record
 test('every tab names in the path the partition it shows, and none is shown without', async ({ page }) => {
   // Without a partition, nothing is chosen for the reader.
   await page.goto('/c/demo/t/orders?tab=history');
-  await expect(page.getByTestId('chrono-grid')).toBeVisible();
-  await expect(page.getByTestId('chrono-grid').locator('[aria-pressed="true"]')).toHaveCount(0);
+  const lines = page.getByTestId('topic-past-part');
+  const chosen = page.locator('[data-testid="topic-past-part"][aria-pressed="true"]');
+  await expect(lines.first()).toBeVisible();
+  await expect(chosen).toHaveCount(0);
   await expect(page.locator('[data-testid^="chrono-broker-"]')).toHaveCount(0);
   await expect(line(page)).not.toContainText('partition');
 
   await topicTab(page, 'messages');
-  await expect(page.getByTestId('messages-partition')).toBeVisible();
   // « Toutes » is the one taken, and « Les derniers » reads it.
-  await expect(page.getByTestId('messages-partition').locator('[aria-pressed="true"]')).toHaveCount(1);
-  await expect(page.getByTestId('messages-partition-every')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('messages-say-partitions').click();
+  await expect(page.getByTestId('messages-parts-all')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('messages-read')).toBeEnabled();
   await expect(page.getByTestId('messages-status')).toHaveCount(0);
   expect(partitionOf(page)).toBeNull();
@@ -51,20 +51,23 @@ test('every tab names in the path the partition it shows, and none is shown with
   await expect(page.getByTestId('curve-end')).toHaveCount(0);
   await expect(line(page)).not.toContainText('partition');
 
-  // Chosen once, the partition follows from tab to tab, in the path each time.
+  // Chosen once, the partition follows from tab to tab.
   await topicTab(page, 'messages');
-  await page.getByTestId('messages-partition-3').click();
+  await page.getByTestId('messages-say-partitions').click();
+  await page.getByTestId('messages-parts-none').click();
+  await page.getByTestId('messages-part-3').click();
   await expect(page).toHaveURL(/partition=3/);
-  await expect(page.getByTestId('messages-partition-3')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('messages-part-3')).toHaveAttribute('aria-pressed', 'true');
   // Choosing a partition reads nothing: « Lire » does.
   await expect(page.getByTestId('messages-read')).toBeEnabled();
   await expect(page.getByTestId('messages-status')).toHaveCount(0);
   await expect(crumbs(page)).toContainText('partition 3');
 
+  // In the History the partition is the line chosen and what the column says.
   await topicTab(page, 'history');
-  await expect(page).toHaveURL(/(?=.*tab=activity)(?=.*view=history)(?=.*partition=3)/);
-  await expect(page.getByTestId('chrono-partition')).toHaveText('Partition 3');
-  await expect(crumbs(page)).toContainText('partition 3');
+  await expect(page).toHaveURL(/(?=.*tab=activity)(?=.*parts=1)(?=.*lu=partition(%3A|:)3)/);
+  await expect(chosen).toHaveAttribute('aria-label', 'partition 3');
+  await expect(page.getByTestId('topic-past-detail')).toContainText('partition 3');
 
   await topicTab(page, 'curves');
   await expect(page).toHaveURL(/(?=.*tab=activity)(?=.*view=curves)(?=.*partition=3)/);
@@ -80,27 +83,29 @@ test('every tab names in the path the partition it shows, and none is shown with
   }
 
   // Up from a partition, the same tab for the whole topic.
-  await page.goto('/c/demo/t/orders?tab=history&partition=2');
+  await page.goto('/c/demo/t/orders?tab=activity&view=curves&partition=2');
   await crumbs(page).getByRole('link', { name: /Zoom arrière : topic orders/ }).click();
-  await expect(page).toHaveURL(/\/t\/orders\?tab=activity&view=history$/);
-  await expect(page.getByTestId('chrono-grid')).toBeVisible();
+  await expect(page).toHaveURL(/\/t\/orders\?tab=activity&view=curves$/);
+  await expect(page.getByTestId('partition-heat')).toBeVisible();
 });
 
-test('history without a partition is a grid, the changed ones ringed; a click draws the chronology', async ({ page }) => {
+test('history without a partition has a line each, the changed ones marked; a click says it, and its chronology is drawn', async ({ page }) => {
   const s = await scenario(page);
   // A partition led by the lost machine: its leader moved.
   const moved = await (await page.request.get(`/api/v1/clusters/demo/events?from=${s.lost - 1}&to=${s.lost}&types=leader_changed&limit=1`)).json();
   const [topic, partition] = moved.items[0].subject.split('/');
 
   await page.goto(`/c/demo/t/${topic}?tab=history&at=${after(s)}&win=1h`);
-  const cell = page.getByTestId(`chrono-grid-${partition}`);
+  const cell = page.locator(`[data-testid="topic-past-part"][aria-label="partition ${partition}"]`);
   await expect(cell).toHaveAttribute('data-marked', 'true');
-  await expect(page.getByTestId('chrono-marked')).toContainText(/changé de leader/);
-  expect(Number(await page.getByTestId('chrono-marked').getAttribute('data-count'))).toBeGreaterThan(0);
+  await expect(page.getByTestId('topic-past-show-leaders')).toContainText(/[1-9]/);
 
   await cell.click();
-  await expect(page).toHaveURL(new RegExp(`tab=activity.*view=history.*partition=${partition}`));
-  await expect(crumbs(page)).toContainText(`partition ${partition}`);
+  await expect(page).toHaveURL(new RegExp(`tab=activity.*lu=partition(%3A|:)${partition}`));
+  const detail = page.getByTestId('topic-past-detail');
+  await expect(detail).toContainText(`partition ${partition}`);
+  await expect(detail).toContainText(/broker \d+ → \d+|aucun leader/);
+  await page.getByTestId('topic-past-chrono').click();
   // One row per broker that held a replica, a leader marked, the changes above.
   const rows = page.locator('[data-testid^="chrono-broker-"]');
   await expect(rows.first()).toBeVisible();
@@ -114,10 +119,11 @@ test('history without a partition is a grid, the changed ones ringed; a click dr
   // The list of the states stays, under the drawing.
   await expect(page.getByTestId('chrono-list')).toBeVisible();
 
-  // Another partition: back to the grid, nothing chosen.
+  // Another partition: back to the lines, nothing chosen.
   await page.getByTestId('chrono-other').click();
-  await expect.poll(() => partitionOf(page)).toBeNull();
-  await expect(page.getByTestId('chrono-grid')).toBeVisible();
+  await expect(page).not.toHaveURL(/lu=partition/);
+  await expect(page.getByTestId('topic-past-part').first()).toBeVisible();
+  await expect(page.locator('[data-testid="topic-past-part"][aria-pressed="true"]')).toHaveCount(0);
 });
 
 test('curves without a partition draw them all in a heatmap, say how many, and a click on a row opens one', async ({ page }) => {
@@ -148,14 +154,11 @@ test('curves without a partition draw them all in a heatmap, say how many, and a
 });
 
 test('the path writes the kind before each name: group, topic, partition', async ({ page }) => {
+  // The crossing of a group and a topic is the page of the group with the topic chosen: the group is the title, the column names the topic.
   await page.goto('/c/banc/g/billing/t/orders');
-  await expect(crumbs(page).locator('.type')).toHaveText(['topic']);
-  await expect(crumbs(page).getByRole('link', { name: /Zoom arrière : consumer group billing/ })).toBeVisible();
-  // The group is the title of the page: the way up says « Zoom arrière » alone.
-  await expect(crumbs(page).locator('a.up')).toHaveText('Zoom arrière');
-  await expect(crumbs(page)).toContainText('topic orders');
-  await expect(crumbs(page).getByRole('link', { name: /billing/ })).toBeVisible();
-  await crumbs(page).screenshot({ path: 'test-results/passe2/chemin-croisement.png' });
+  await expect(page).toHaveURL(/\/c\/banc\/g\/billing\?.*lu=topic(%3A|:)orders/);
+  await expect(page.locator('[data-testid="screen"] h1')).toContainText('billing');
+  await expect(page.getByRole('complementary', { name: 'Colonne de droite' })).toContainText('orders');
 
   await page.goto('/c/banc/t/orders?tab=messages&partition=2');
   await expect(crumbs(page).locator('.type')).toHaveText(['partition']);
@@ -176,6 +179,13 @@ test('the groups of a topic align on one of them: keep it alone, align the other
   const preview = page.getByTestId('action-preview-button');
 
   // An active group among the others: Kafka would refuse, the preview says so.
+  // How far apart the groups read depends on the age of the server: the gap the
+  // panel reads is set here, under a minute then over it. The rest is true.
+  let gap = 1_000;
+  await page.route('**/clusters/atelier/topics/*/groups*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), spread_ms: gap, undated_readers: 0 } });
+  });
   await page.goto('/c/atelier/t/orders');
   await topicAct(page, 'topic-align-action');
   await expect(page.getByTestId('align-ref-billing')).toHaveAttribute('data-active', 'true');
@@ -185,6 +195,14 @@ test('the groups of a topic align on one of them: keep it alone, align the other
   await preview.click();
   await expect(page.getByTestId('action-blocker-group_active')).toContainText('billing');
   await expect(page.getByTestId('action-confirm')).toBeDisabled();
+  // Under a minute apart: aligning is off, and the block says why.
+  await expect(page.getByTestId('align-mode-align')).toBeDisabled();
+  await expect(page.getByTestId('align-mode-align')).toHaveAttribute('aria-label', /moins d’une minute d’écart/);
+  await page.getByTestId('action-cancel').click();
+  // Further apart it is offered, and refused for the same group.
+  gap = 120_000;
+  await topicAct(page, 'topic-align-action');
+  await page.getByTestId('align-ref-analytics').click();
   await page.getByTestId('align-mode-align').click();
   await preview.click();
   await expect(page.getByTestId('action-blocker-group_active')).toContainText('billing');
@@ -204,6 +222,8 @@ test('the groups of a topic align on one of them: keep it alone, align the other
   await expect.poll(lagOf, { timeout: 30_000 }).toEqual({ [ref]: 0, [late]: 9, [start]: 12 });
   const want = await commits(page, ref, topic);
   expect(want).toEqual({ 0: 4, 1: 4, 2: 4 });
+
+  // The messages were just written: the gap stays widened, aligning would be off.
 
   await page.goto(`/c/atelier/t/${topic}?tab=placement`);
   await topicAct(page, 'topic-align-action');
@@ -281,34 +301,35 @@ test('the groups of a topic align on one of them: keep it alone, align the other
 });
 
 test('the consumers of a topic, what is wrong first, each leading to the crossing', async ({ page }) => {
-  await page.goto('/c/banc/t/orders?tab=consumers&view=table');
+  await page.goto('/c/banc/t/orders?tab=consumers&form=table');
   const rows = page.getByTestId('consumers').locator('tbody tr');
   await expect(rows).toHaveCount(2);
   // analytics stopped comes before billing up to date.
   await expect(rows.nth(0)).toHaveAttribute('data-testid', 'consumer-analytics');
-  await expect(rows.nth(0)).toHaveAttribute('data-health', 'warn');
-  await expect(rows.nth(0)).toContainText('arrêté');
+  await expect(rows.nth(0).locator('td').nth(1).locator('span').first()).toHaveClass(/\bbad\b/);
+  await expect(rows.nth(0)).toContainText(/arrêté/i);
   await expect(rows.nth(1)).toHaveAttribute('data-testid', 'consumer-billing');
-  await expect(rows.nth(1)).toHaveAttribute('data-health', 'ok');
-  await expect(rows.nth(1)).toContainText('msg/s lus');
+  await expect(rows.nth(1).locator('td').nth(1).locator('span').first()).toHaveClass(/\bok\b/);
+  // The unit of the rate is in the bubble of its cell.
+  await rows.nth(1).locator('td').nth(3).hover();
+  await expect(page.locator('#tip-bubble')).toContainText('msg/s lus');
   await expect(rows.nth(1).locator('td').nth(2)).toHaveText('2');
-  await expect(page.getByTestId('consumers-filter')).toHaveCount(0);
+  await expect(page.getByTestId('consumers-count')).toHaveText('2 consumer groups');
 
+  // The crossing is the page of the group, its lag, the topic chosen.
   await page.getByTestId('consumer-link-billing').click();
-  await expect(page).toHaveURL(/\/c\/banc\/g\/billing\/t\/orders(\?|$)/);
+  await expect(page).toHaveURL(/\/c\/banc\/g\/billing\?(?=.*view=topics)(?=.*lu=topic(%3A|:)orders)/);
   await expect(listLevel(page, 'Consumer groups')).toBeVisible();
-  await expect(crumbs(page).getByRole('link', { name: /billing/ })).toBeVisible();
-  await expect(crumbs(page).locator('strong')).toHaveText('orders');
-  await crossingTab(page, 'partitions');
-  await expect(page.getByTestId('crossing-partitions')).toBeVisible();
-  // At 1280 px the table of the partitions stays in its panel (v28, lot 7): in the page of the group the panel shares its row with a side column,
-  // so the table scrolls in the wrapper of the panel, which stays in it, and the page does not overflow.
+  await expect(page.locator('[data-testid="screen"] h1')).toContainText('billing');
+  await expect(page.getByRole('complementary', { name: 'Colonne de droite' }).getByRole('heading', { name: 'orders' })).toBeVisible();
+  await expect(page.locator('[data-testid="group-lag-line"][data-topic="orders"]')).toHaveCount(6);
+  // At 1280 px the table of the partitions stays in its card (v28, lot 7): it scrolls in its wrapper, and the page does not overflow.
   await page.setViewportSize({ width: 1280, height: 900 });
-  const [panel, table] = await Promise.all([page.getByTestId('crossing-partitions').boundingBox(), page.locator('[data-testid="crossing-partitions"] .scroll').boundingBox()]);
+  await page.getByRole('group', { name: 'Vues' }).getByRole('button', { name: 'Tableau' }).click();
+  await expect(page.getByTestId('group-lag-table')).toBeVisible();
+  const [panel, table] = await Promise.all([page.getByTestId('group-lag-card').boundingBox(), page.locator('[data-testid="group-lag-card"] .scroll').first().boundingBox()]);
   expect((table?.x ?? 0) + (table?.width ?? 0)).toBeLessThanOrEqual((panel?.x ?? 0) + (panel?.width ?? 0));
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-  await crumbs(page).getByRole('link', { name: /billing/ }).click();
-  await expect(page).toHaveURL(/\/c\/banc\/g\/billing(\?|$)/);
 });
 
 test('many consumers are filtered by name', async ({ page }) => {
@@ -321,8 +342,8 @@ test('many consumers are filtered by name', async ({ page }) => {
   await expect(rows).toHaveCount(10);
   await expect(page.getByTestId('consumers-count')).toHaveText('10 sur 30');
   await page.getByTestId('consumers-filter').fill('nobody');
-  await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText('Aucun consumer group');
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByTestId('consumers-nothing')).toContainText('Aucun consumer group');
 });
 
 test('a topic of 1,200 partitions opens its history and its heatmap in under 2 s', async ({ page }) => {
@@ -331,19 +352,18 @@ test('a topic of 1,200 partitions opens its history and its heatmap in under 2 s
   await act(page, { kind: 'topic.create', topic, partitions: 1200, replication: 3 });
   // An hour: within the fine retention, every sample counts, a new topic has rates at once.
   await page.goto(`/c/atelier/t/${topic}?win=1h&tab=placement`);
-  await expect(page.locator('.part').first()).toBeVisible();
+  await expect(page.locator('[data-testid^="partition-row-"]').first()).toBeVisible();
 
-  // From a click on the tab to the whole grid. The times are taken in the page, polled on every
+  // From a click on the tab to the lines by partition. The times are taken in the page, polled on every
   // frame (see readyIn), and the expects only say what the page shows.
   let t0 = Date.now();
   await topicTab(page, 'history');
-  const history = await appearsIn(page, '[data-testid="chrono-grid-1199"]', t0, { visible: false });
-  await expect(page.getByTestId('chrono-grid-1199')).toBeAttached();
-  // A number typed opens it.
-  await page.getByTestId('chrono-grid-entry').fill('1150');
-  await page.getByTestId('chrono-grid-entry').press('Enter');
-  await expect(page).toHaveURL(/partition=1150/);
-  await expect(page.locator('[data-testid="chrono-events"], [data-testid="chrono-empty"]').first()).toBeVisible();
+  const history = await appearsIn(page, '[data-testid="topic-past-part"]', t0, { visible: false });
+  await expect(page.getByTestId('topic-past-part').first()).toBeAttached();
+  // A partition among the 1,200 is chosen on the grid of the Partitions tab.
+  await topicTab(page, 'placement');
+  await page.getByTestId('partition-row-1150').click();
+  await expect(page).toHaveURL(/lu=partition(%3A|:)1150/);
 
   // The tab keeps the partition: from there to all of them in the heatmap.
   await topicTab(page, 'curves');
@@ -381,7 +401,7 @@ test('a topic of 1,200 partitions opens its history and its heatmap in under 2 s
 });
 
 // v16, piste C : « Producteurs » et « Dernière écriture » de la table des partitions, après « Taille ».
-test('the table of partitions says the producers and the last write, and not at a past date', async ({ page }) => {
+test('the detail of a partition says its producers and its last write, and not at a past date', async ({ page }) => {
   test.setTimeout(90_000);
   type P = { id: number; producers?: number; last_write?: number };
   const parts = async (): Promise<P[]> => (await (await page.request.get('/api/v1/clusters/streams/topics/orders.v2.events')).json()).partitions ?? [];
@@ -389,34 +409,23 @@ test('the table of partitions says the producers and the last write, and not at 
   await expect.poll(async () => (await parts()).some((p) => (p.producers ?? 0) >= 1), { timeout: 60_000, intervals: [1000] }).toBe(true);
   const busy = (await parts()).find((p) => (p.producers ?? 0) >= 1) as P;
 
-  await page.goto('/c/streams/t/orders.v2.events?tab=partitions&view=table');
-  const table = page.getByTestId('topic-partitions');
-  await expect(table.locator('tbody tr').first()).toBeVisible();
-  const heads = (await table.locator('th').allInnerTexts()).map((h) => h.trim());
-  const col = (label: string) => heads.findIndex((h) => h.startsWith(label));
-  // After « Taille » and « Consommateurs actifs », in this order.
-  expect(col('Taille')).toBeGreaterThan(0);
-  expect(col('Consommateurs actifs')).toBe(col('Taille') + 1);
-  expect([col('Producteurs'), col('Dernière écriture')]).toEqual([col('Taille') + 2, col('Taille') + 3]);
-  // Kafka knows only the idempotent and transactional producers: the head says so.
-  await expect(page.getByTestId('partitions-producers-head')).toContainText('Producteurs idempotents actifs');
-
+  await page.goto(`/c/streams/t/orders.v2.events?tab=partitions&lu=partition:${busy.id}`);
   await expect(page.getByTestId(`partition-producers-${busy.id}`)).toHaveText(new RegExp(`^\\s*${busy.producers}\\b`));
   await expect(page.getByTestId(`partition-lastwrite-${busy.id}`)).toHaveText(/^(il y a|plus de) /);
   // No transaction is open in the simulator.
   await expect(page.locator('[data-testid^="partition-txn-"]')).toHaveCount(0);
-  // The note is in the bubble of the (i) of the column.
-  const producersInfo = page.getByTestId('partitions-producers-head').getByRole('note');
-  await expect(producersInfo).toHaveAttribute('aria-label', /Producteurs actifs dans les 15 dernières minutes/);
-  await expect(producersInfo).toHaveAttribute('aria-label', /un producteur non idempotent n’est pas compté/);
+  // Kafka knows only the idempotent and transactional producers: the screen says so.
+  await expect(page.getByTestId(`partition-detail-${busy.id}`)).toContainText('Producteurs (15 min)');
+  const producers = page.getByTestId(`partition-producers-${busy.id}`);
+  await expect(producers).toHaveAttribute('aria-description', /Producteurs actifs dans les 15 dernières minutes \(idempotents/);
+  await expect(producers).toHaveAttribute('aria-description', /un producteur non idempotent n’est pas compté/);
 
-  // A past date has neither column nor note.
+  // A past date has neither.
   const past = Date.now() - 600_000;
-  await page.goto(`/c/streams/t/orders.v2.events?tab=partitions&at=${past}&view=table`);
-  await expect(page.getByTestId('topic-partitions').locator('tbody tr').first()).toBeVisible();
-  await expect(page.getByTestId('partitions-producers-head')).toHaveCount(0);
-  await expect(page.getByTestId('partitions-lastwrite-head')).toHaveCount(0);
-  await expect(page.getByTestId('partitions-producers-note')).toHaveCount(0);
+  await page.goto(`/c/streams/t/orders.v2.events?tab=partitions&at=${past}&lu=partition:${busy.id}`);
+  await expect(page.getByTestId(`partition-detail-${busy.id}`)).toBeVisible();
+  await expect(page.getByTestId(`partition-producers-${busy.id}`)).toHaveCount(0);
+  await expect(page.getByTestId(`partition-lastwrite-${busy.id}`)).toHaveCount(0);
 });
 
 test('the button « Produire » of the topic follows the writing of messages, not the actions alone', async ({ page }) => {
@@ -425,15 +434,15 @@ test('the button « Produire » of the topic follows the writing of messages, no
   const button = page.getByTestId('produce-action');
   await expect(button).toBeVisible();
   await expect(button).toBeDisabled();
-  await expect(page.getByTestId('produce-closed')).toContainText('actions.produce');
-  // Where it is open, the button works and the form sends a batch to Messages › Produire.
+  await expect(button).toHaveAttribute('aria-description', /actions\.produce/);
+  await page.goto('/c/partial/t/orders?tab=messages&mode=produce');
+  await expect(page.getByTestId('messages-produce-closed')).toContainText('actions.produce');
+  // Where it is open, the button works and the form of a batch is in the pane.
   await page.goto('/c/atelier/t/orders?tab=messages');
-  await expect(page.getByTestId('produce-closed')).toHaveCount(0);
   await msgSide(page, 'produce');
-  const link = page.getByTestId('produce-form-batch');
-  await expect(link).toHaveAttribute('href', '/c/atelier/messages?mode=produce&topic=orders');
-  await link.click();
-  await expect(page.getByTestId('produce-batch')).toBeVisible();
+  await expect(page).toHaveURL(/\/t\/orders\?.*mode=produce/);
+  await expect(page.getByTestId('messages-produce-closed')).toHaveCount(0);
+  await expect(page.getByTestId('messages-produce')).toBeVisible();
 });
 
 // v34 L1a rest: the header of an object that is not found (a partition of a missing topic, a crossing of a missing group) is the header of an object: the name once, the way up in two words.
@@ -441,7 +450,9 @@ test('a missing topic or group keeps the header of an object: the name once, « 
   for (const [url, id] of [['/c/demo/t/nope?tab=messages&partition=2', 'topic-unknown'], ['/c/demo/g/nope/t/orders', 'group-unknown']] as const) {
     await page.goto(url);
     await expect(page.getByTestId(id)).toBeVisible();
-    await expect(crumbs(page).locator('a.up')).toHaveText('Zoom arrière');
+    // The crossing of a missing group is the page of the group: it is the object itself, and the screens of the domain lead back to the list.
+    if (id === 'topic-unknown') await expect(crumbs(page).locator('a.up')).toHaveText('Zoom arrière');
+    else await expect(page.getByTestId('org-tab-groups')).toHaveText('Consumer groups');
     await expect(page.getByTestId('object-tabs')).toHaveCount(0);
     const words = (await line(page).innerText()).match(/nope/g) ?? [];
     expect(words).toHaveLength(1);

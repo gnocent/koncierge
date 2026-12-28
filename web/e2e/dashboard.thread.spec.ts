@@ -113,7 +113,7 @@ test('the pointer shows the cursor and a bubble with a time and the production',
   const box = (await cell.getByTestId('thread-open').locator('rect').boundingBox()) as { x: number; y: number; width: number; height: number };
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await expect(cell.getByTestId('thread-cursor')).toHaveCount(1);
-  const bubble = page.getByRole('tooltip');
+  const bubble = page.getByTestId('readout');
   await expect(bubble).toContainText(/\d{1,2}:\d{2}/);
   await expect(bubble).toContainText(/production/i);
   await page.mouse.move(2, 2);

@@ -276,7 +276,7 @@ func decimalBytes(v any, dec *avro.DecimalLogicalSchema) ([]byte, error) {
 	}
 	n := r.Num()
 	if digits := len(strings.TrimPrefix(n.String(), "-")); dec.Precision() > 0 && digits > dec.Precision() {
-		return nil, fmt.Errorf("%s has %d digits with the scale of %d, the precision is %d", shown(text), digits, scale, dec.Precision())
+		return nil, fmt.Errorf("%s has %s digits with the scale of %d, the precision is %d", shown(text), num(int64(digits)), scale, dec.Precision())
 	}
 	return twosComplement(n), nil
 }

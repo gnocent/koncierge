@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"koncierge/internal/api"
 	"koncierge/internal/kafkaclient"
@@ -52,7 +53,9 @@ type estimateIn struct {
 	Compacted bool
 	// Partition is the partition asked, nil for all of them.
 	Partition *int32
-	N, Limit  int
+	// Subset is the partitions of a list such as "5,8-15", sorted; nil when the request names none.
+	Subset   []int32
+	N, Limit int
 	// FromMS and UntilMS bound a reading by dates (UntilMS is the time of the request when the caller gives none).
 	FromMS, UntilMS int64
 	Around          int64
@@ -98,6 +101,8 @@ type readEstimate struct {
 	// KeyPartitionCRC32 is the partition of the same key for librdkafka (CRC32 of the key, its default partitioner), told in the same case as
 	// KeyPartition, and to be verified: it is nil when it is the same as KeyPartition (one partition for both).
 	KeyPartitionCRC32 *int `json:"key_partition_crc32,omitempty"`
+	// UnknownPartitions names the partitions whose end is not known: Held leaves them out, and Messages and Bytes are not told.
+	UnknownPartitions []int32 `json:"unknown_partitions,omitempty"`
 	// Refusal is a reason that the request is refused for, a code (too_many_partitions); nothing else is told then.
 	Refusal string   `json:"refusal,omitempty"`
 	Notes   []string `json:"notes,omitempty"`
@@ -113,6 +118,9 @@ func estimateRead(in estimateIn) readEstimate {
 		out.KeyPartitionCRC32 = in.KeyPartitionCRC32
 	}
 	targets := in.Partitions
+	if in.Subset != nil {
+		targets = in.Subset
+	}
 	if in.Partition != nil {
 		targets = []int32{*in.Partition}
 	}
@@ -121,6 +129,8 @@ func estimateRead(in estimateIn) readEstimate {
 		if e, ok := in.End[id]; ok {
 			sizes[id] = max(0, e-in.Start[id])
 			out.Held += sizes[id]
+		} else if in.Mode != modeTail {
+			out.UnknownPartitions = append(out.UnknownPartitions, id)
 		}
 	}
 	out.Partitions = len(targets)
@@ -142,9 +152,8 @@ func estimateRead(in estimateIn) readEstimate {
 	}
 	// rate is the speed of what the reading goes over.
 	if in.RateKnown {
-		rate := in.Rate
-		if in.Partition != nil {
-			rate = perPartition
+		rate := rateOf(in, perPartition, len(targets))
+		if in.Partition != nil || in.Subset != nil {
 			out.Notes = append(out.Notes, noteApproxRate)
 		}
 		out.Rate = &rate
@@ -195,11 +204,26 @@ func estimateRead(in estimateIn) readEstimate {
 		out.DurationMS = tailFor.Milliseconds()
 		window = -1
 	}
+	// What an unknown partition holds is not 0: no total is told, but a window of dates that is empty stays empty.
+	if len(out.UnknownPartitions) > 0 && !(in.Mode == modeDate && in.UntilMS <= in.FromMS) {
+		window = -1
+		if in.Mode == modeLast {
+			out.Partitions, out.Brokers = len(targets), leaderCount(in.Leaders, targets)
+		}
+		if in.Mode != modeDate {
+			out.Kept = nil
+		}
+	}
 	if window >= 0 && in.Mode != modeTail {
 		// Without a filter the reading stops at its page; with one it goes through the whole window.
 		through := window
 		if !in.Filtered && in.Mode != modeLast && in.Kept() > 0 {
-			through = min(window, in.Kept())
+			page := in.Kept()
+			// The first round of several partitions judges a chunk of each, which can exceed the page.
+			if active := activeOf(sizes); in.Partition == nil && active > 0 {
+				page = int64(active * roundChunk(in.Limit, 0, active))
+			}
+			through = min(window, page)
 		}
 		if through > maxScanned {
 			through = maxScanned
@@ -216,6 +240,17 @@ func estimateRead(in estimateIn) readEstimate {
 		}
 	}
 	return out
+}
+
+// activeOf counts the partitions that hold something.
+func activeOf(sizes map[int32]int64) int {
+	n := 0
+	for _, size := range sizes {
+		if size > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // Kept is the most messages that the page of the reading holds.
@@ -238,8 +273,8 @@ func leaderCount(leaders map[int32]int32, ids []int32) int {
 }
 
 func rateOf(in estimateIn, perPartition float64, targets int) float64 {
-	if in.Partition != nil {
-		return perPartition
+	if in.Partition != nil || in.Subset != nil {
+		return perPartition * float64(targets)
 	}
 	return in.Rate
 }
@@ -280,7 +315,22 @@ func (h *handlers) estimate(w http.ResponseWriter, r *http.Request) {
 	in.Filtered = want.any()
 	in.KeyPartition = exactKeyPartition(want, len(tp.Partitions), mv)
 	in.KeyPartitionCRC32 = exactKeyPartitionCRC32(want, len(tp.Partitions), mv)
-	if p := q.Get("partition"); p != "" && p != "all" {
+	if p := q.Get("partition"); strings.ContainsAny(p, ",-") {
+		ranges, ok := partitionRanges(p)
+		if !ok {
+			h.s.Fail(w, r, api.BadRequest("partition is a number, a list such as 5,8-15, or all"))
+			return
+		}
+		ids := make([]int32, len(tp.Partitions))
+		for i := range tp.Partitions {
+			ids[i] = tp.Partitions[i].ID
+		}
+		slices.Sort(ids)
+		if in.Subset, ok = idsInRanges(ranges, ids); !ok {
+			h.s.Fail(w, r, api.NotFound("unknown partition"))
+			return
+		}
+	} else if p != "" && p != "all" {
 		id, err := strconv.ParseInt(p, 10, 32)
 		if err != nil || id < 0 {
 			h.s.Fail(w, r, api.BadRequest("partition is a number, or all"))
@@ -292,6 +342,10 @@ func (h *handlers) estimate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.Partition = &part
+	}
+	if in.Subset != nil && in.Mode == modeTail {
+		h.s.Fail(w, r, api.BadRequest("tail takes one partition, or all"))
+		return
 	}
 	if in.Partition == nil && (in.Mode == modeAround || in.Mode == modeOffset) {
 		h.s.Fail(w, r, api.BadRequest(in.Mode+" needs a partition: an offset means a message on one partition only"))

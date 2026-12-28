@@ -24,20 +24,30 @@ test('the journal tells a refused cancel: number, objects, "and N more", the sen
   await page.goto('/c/annule/journal');
   await view(page, 'audit-view-table');
   const row = (id: number) => page.locator(`[data-testid="journal-entry"][data-id="${id}"]`);
-  const one = row(9_000_001).getByTestId('journal-refusal');
+  // What a line says in full is in the column on the right, once the line is chosen.
+  const open = async (id: number) => {
+    await row(id).locator('td').first().click();
+    const sheet = page.getByTestId('object-detail').filter({ has: page.getByTestId('audit-picked') });
+    await expect(sheet).toHaveCount(1);
+    return sheet;
+  };
+  const first = await open(9_000_001);
+  const one = first.getByTestId('journal-refusal');
   await expect(one).toHaveCount(1);
   await expect(one).toContainText('Kafka a refusé les 5 annulations');
   await expect(one).toContainText('orders/0, orders/1, orders/3 et 2 autres');
   await expect(one).toContainText('Plus rien ne bouge sur cette partition');
-  await expect(row(9_000_001).locator('summary')).toHaveText('Texte d’origine de Kafka');
-  await expect(row(9_000_001).locator('pre')).toHaveText('NO_REASSIGNMENT_IN_PROGRESS: No reassignment is in progress for the partition.');
-  const two = row(9_000_002);
+  await expect(first.locator('summary')).toHaveText('Texte d’origine de Kafka');
+  await expect(first.locator('pre')).toHaveText('NO_REASSIGNMENT_IN_PROGRESS: No reassignment is in progress for the partition.');
+  await expect(first).not.toContainText(/\berror\b/);
+  const two = await open(9_000_002);
   await expect(two.getByTestId('journal-refusal')).toContainText('Les 2 annulations ont échoué');
   await expect(two.getByTestId('journal-refusal')).toContainText('Cause non dite par Kafka.');
   await expect(two.getByTestId('journal-refusal')).toContainText('orders/2, payments.events/5');
   await expect(two.locator('summary')).toHaveText('Texte d’origine');
   await expect(two).not.toContainText('de Kafka »');
-  const three = row(9_000_003);
+  await expect(two).not.toContainText(/\berror\b/);
+  const three = await open(9_000_003);
   await expect(three.getByTestId('journal-sentnothing')).toContainText('Rien n’a été annulé');
   await expect(three.locator('summary')).toHaveText('Texte d’origine');
   for (const id of [9_000_001, 9_000_002, 9_000_003]) await expect(row(id)).not.toContainText(/\berror\b/);

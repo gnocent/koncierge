@@ -17,6 +17,9 @@ import (
 // A restart of Koncierge starts it again, and nothing is ever told sooner than it was seen.
 const noPositionGrace = 5 * time.Minute
 
+// NoPositionGrace is that delay, for who says the threshold.
+const NoPositionGrace = noPositionGrace
+
 // noPositionWatch follows, reading after reading, the pairs group-topic where members are assigned the topic and the
 // group has no position on it: the consumer that stays on a topic deleted and made again, whose commits the broker
 // refuses (UNKNOWN_TOPIC_ID), is the case. It is in memory. A pair is forgotten when a position appears, when the
@@ -165,9 +168,6 @@ func (c *Cluster) followNoPosition(topo *source.Topology, s *source.OffsetsSampl
 	c.bufMu.RLock()
 	defer c.bufMu.RUnlock()
 	c.noPos.observe(topo, s, c.clk.Now().UnixMilli(), func(topic string) (int64, bool) {
-		if tr := c.topics[topic]; tr != nil && len(tr.ends) > 0 {
-			return tr.ends[len(tr.ends)-1].v, true
-		}
-		return 0, false
+		return c.topicEnd(topic)
 	})
 }

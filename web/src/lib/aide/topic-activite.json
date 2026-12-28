@@ -1,0 +1,91 @@
+{
+  "id": "topic-activite",
+  "ecran": "topic",
+  "quand": {
+    "absent": "tab"
+  },
+  "essai": "/c/demo/t/orders",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le résumé",
+        "quoi": "Ce topic en ce moment, en une ligne.",
+        "regarder": "La première case : son état, puis s’il est produit comme d’habitude."
+      },
+      "en": {
+        "titre": "The summary",
+        "quoi": "This topic right now, in one line.",
+        "regarder": "The first box: its state, then whether it is produced as usual."
+      }
+    },
+    {
+      "ancre": "debit",
+      "fr": {
+        "titre": "Produit et lu",
+        "quoi": "En haut ce qui est produit, en bas ce qui est lu.",
+        "regarder": "Le trait fin, s’il est là : son habituel à cette heure."
+      },
+      "en": {
+        "titre": "Produced and read",
+        "quoi": "Above, what is produced; below, what is read.",
+        "regarder": "The thin line, when it is there: its usual at this hour."
+      }
+    },
+    {
+      "ancre": "partitions",
+      "fr": {
+        "titre": "Ses partitions",
+        "quoi": "Toutes sur une même échelle.",
+        "regarder": "Une courbe bien au-dessus des autres : cette partition reçoit plus que sa part."
+      },
+      "en": {
+        "titre": "Its partitions",
+        "quoi": "All on one scale.",
+        "regarder": "A curve well above the others: this partition gets more than its share."
+      }
+    },
+    {
+      "ancre": "lecteurs",
+      "objet": "consumer group",
+      "fr": {
+        "titre": "Ceux qui le lisent",
+        "quoi": "Ce que chaque consumer group lit, sur ce qui est produit.",
+        "regarder": "Le rouge : produit, mais pas lu.",
+        "ensuite": "Cliquez-en un."
+      },
+      "en": {
+        "titre": "Those who read it",
+        "quoi": "What each consumer group reads, out of what is produced.",
+        "regarder": "Red: produced, but not read.",
+        "ensuite": "Click one."
+      }
+    },
+    {
+      "ancre": "retard",
+      "fr": {
+        "titre": "Leur retard",
+        "quoi": "L’âge du plus ancien message pas encore lu.",
+        "regarder": "Vert, à jour ; puis jaune, orange et rouge à mesure qu’il vieillit."
+      },
+      "en": {
+        "titre": "Their lag",
+        "quoi": "The age of the oldest message not read yet.",
+        "regarder": "Green, up to date; then yellow, orange and red as it ages."
+      }
+    },
+    {
+      "ancre": "garde",
+      "fr": {
+        "titre": "Ce qu’il garde",
+        "quoi": "Ce qu’une copie a gagné ou perdu sur la période.",
+        "regarder": "Une courbe qui monte sans cesse : il grossit plus vite que la rétention n’efface."
+      },
+      "en": {
+        "titre": "What it keeps",
+        "quoi": "What one copy gained or lost over the period.",
+        "regarder": "A curve that keeps rising: it grows faster than the retention erases."
+      }
+    }
+  ]
+}

@@ -1,11 +1,14 @@
 package collector
 
 import (
+	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"koncierge/internal/series"
 	"koncierge/internal/sim"
 	"koncierge/internal/source"
 )
@@ -302,5 +305,108 @@ func TestTheReplicationIsCountedAtTheFollowers(t *testing.T) {
 	r.run(8)
 	if now := sum(r.estimated("messages_replicated")); now < kept {
 		t.Errorf("replicated messages %d after the restart, %d before", now, kept)
+	}
+}
+
+// deaf plays a broker that says nothing: the readings name it in their Mute, and the ends of the partitions it leads are
+// not read.
+type deaf struct {
+	source.Source
+	broker int32 // 0 while every broker answers
+	topo   *source.Topology
+}
+
+func (d *deaf) Topology(ctx context.Context) (*source.Topology, error) {
+	t, err := d.Source.Topology(ctx)
+	if err == nil {
+		d.topo = t
+		if d.broker != 0 {
+			t.Mute = []int32{d.broker}
+		}
+	}
+	return t, err
+}
+
+func (d *deaf) Offsets(ctx context.Context, topics, groups []string) (*source.OffsetsSample, error) {
+	s, err := d.Source.Offsets(ctx, topics, groups)
+	if err != nil || d.broker == 0 {
+		return s, err
+	}
+	s.Mute = []int32{d.broker}
+	for _, tp := range d.topo.Topics {
+		for _, p := range tp.Partitions {
+			if p.Leader == d.broker {
+				delete(s.End[tp.Name], p.ID)
+				delete(s.Start[tp.Name], p.ID)
+			}
+		}
+	}
+	return s, nil
+}
+
+// Nothing is written of what a silent broker takes in or gives out: a flat counter would read as 0 bytes a second. What
+// it copies is counted at the other leaders and goes on. Once it answers again, the rise is spread over the silence.
+func TestASilentBrokerIsNotWrittenAsZero(t *testing.T) {
+	r := newRig(t)
+	src := &deaf{Source: r.sim}
+	r.coll = New(r.cfg, src, r.hist, Options{Clock: r.clk})
+	const broker = 7
+	at := func(name string) (int64, int64) {
+		last, v, ok := r.coll.aggBrokerEst.Last(strconv.Itoa(broker) + "|" + name)
+		if !ok {
+			t.Fatalf("no counter %s", name)
+		}
+		return last, v
+	}
+	r.run(81)
+	silentFrom := r.clk.Now().Unix()
+	before := map[string]int64{}
+	for _, name := range estNames {
+		before[name], _ = at(name)
+	}
+	src.broker = broker
+	r.run(120)
+	for _, name := range estNames {
+		last, _ := at(name)
+		if copied := strings.Contains(name, "replicated"); copied && last <= before[name] {
+			t.Errorf("%s of the silent broker is no longer written", name)
+		} else if !copied && last != before[name] {
+			t.Errorf("%s of the silent broker was written at %d, after %d", name, last, before[name])
+		}
+	}
+	// The others are written as before.
+	if last, _, _ := r.coll.aggBrokerEst.Last("1|bytes_in"); last <= before["bytes_in"] {
+		t.Error("broker 1 is no longer written")
+	}
+
+	src.broker = 0
+	r.run(60)
+	speeds := func(from, to int64) (out []float64) {
+		pts := r.points(KindBrokerEst, "7|messages_in", StepAgg, silentFrom-1200, r.clk.Now().Unix())
+		for i := 1; i < len(pts); i++ {
+			if pts[i].T >= from && pts[i].T < to {
+				out = append(out, float64(pts[i].V-pts[i-1].V)/float64(pts[i].T-pts[i-1].T))
+			}
+		}
+		return out
+	}
+	usual, after := speeds(silentFrom-900, silentFrom-300), speeds(silentFrom, r.clk.Now().Unix()-int64(StepAgg))
+	if len(usual) == 0 || usual[0] == 0 || len(after) == 0 {
+		t.Fatalf("speeds before %v, after %v", usual, after)
+	}
+	if top := slices.Max(after); top > 1.3*slices.Max(usual) {
+		t.Errorf("a peak of %.1f msg/s after the silence, %.1f before", top, slices.Max(usual))
+	}
+}
+
+// A broker that answers and takes in nothing keeps its 0.
+func TestABrokerThatTakesInNothingIsWrittenAsZero(t *testing.T) {
+	c := &Cluster{est: map[int32]*brokerEst{1: newBrokerEst(1), 2: newBrokerEst(2)}, aggBrokerEst: series.NewBuffer(StepAgg, spanDay)}
+	c.writeEstimates(600, []int32{2})
+	if v, ok := lastOf(c.aggBrokerEst, "1|bytes_in"); !ok || v != 0 {
+		t.Errorf("broker 1: %d, %v", v, ok)
+	}
+	if _, ok := lastOf(c.aggBrokerEst, "2|bytes_in"); ok {
+		t.Error("broker 2 is silent and written")
 	}
 }

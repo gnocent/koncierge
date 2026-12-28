@@ -5,28 +5,40 @@
   // and the preview of now, which is the one approved, and approves (the action then runs under their name,
   // the name typed again if it is destructive) or refuses, with a reason. Nothing here decides for the server:
   // it recomputes and checks everything again.
-  import { tick, untrack, type Snippet } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
+  import Opened from '../components/approvals/Opened.svelte';
+  import Around from '../components/frame/Around.svelte';
+  import { targetOfGesture } from '../lib/around';
+  import Row from '../components/approvals/Row.svelte';
+  import { allRead } from './approvals/lanes';
+  import { fromPlan, fromSummary, gates, worst, type ReadDetail } from './approvals/shape';
+  import { nextToDecide, oldestOfMine, pills, topline, waiting as waitingOf, familiesSaid } from './approvals/top';
+  import { focusOf, gate as gateOf, send } from './approvals/decide';
+  import { readAddress, serverState, stateParam, translate } from './approvals/address';
+  import { merge, ofCluster, outdated, readPending } from './approvals/reading';
   import type { Etat } from '../lib/frame.svelte';
   import CurveIcon from '../components/CurveIcon.svelte';
   import Screen from '../components/frame/Screen.svelte';
   import ActionBar, { type ActionItem } from '../components/frame/ActionBar.svelte';
-  import ApprovalSheet from '../components/exploitation/ApprovalSheet.svelte';
+  import Column from '../components/approvals/Column.svelte';
   import ActionPanel from '../components/ActionPanel.svelte';
-  import Blocks, { type Choice } from '../components/Blocks.svelte';
-  import ViewSwitch from '../components/frame/ViewSwitch.svelte';
-  import Indicators, { type Indicateur } from '../components/frame/Indicators.svelte';
-  import { approvalsFigures, nextToDecide, oldestOfMine, APPROVALS_PAGE, MEDIAN_DAYS } from '../lib/approvalsFigures';
-  import ApprovalsFrieze from '../components/exploitation/ApprovalsFrieze.svelte';
-  import ApprovalsByKind from '../components/exploitation/ApprovalsByKind.svelte';
-  import ApprovalsBulk from '../components/exploitation/ApprovalsBulk.svelte';
-  import FilterLine from '../components/frame/FilterLine.svelte';
+  import ChoiceLine from '../components/frame/ChoiceLine.svelte';
+  import Empty from '../components/frame/Empty.svelte';
+  import ObjectActs from '../components/ObjectActs.svelte';
+  import PhotoButton from '../components/compose/PhotoButton.svelte';
+  import Summary from '../components/approvals/Summary.svelte';
+  import { screenPhoto } from '../lib/photoObjects';
+  import Indicators from '../components/frame/Indicators.svelte';
+  import Lanes from '../components/approvals/Lanes.svelte';
+  import Tables from '../components/approvals/Tables.svelte';
   import ExportButton from '../components/ExportButton.svelte';
   import { approvalSentence, errorText, leadersAway, noteText } from '../lib/actions';
-  import { api, ApiError, type ActionBody, type ApprovalDetail, type ApprovalRequest, type ActionPlan, type BulkResult, type BulkView } from '../lib/api';
+  import { api, ApiError, type ActionBody, type ApprovalDetail, type ApprovalRequest, type ActionPlan, type ApprovalCheck, type ApprovalStats, type BulkResult, type BulkView } from '../lib/api';
   import { clusters } from '../lib/clusters.svelte';
   import { snapshotJob, type Format } from '../lib/export';
-  import { dateTime, duration, num } from '../lib/format';
-  import { de, t, tk, tn, type Key } from '../lib/i18n';
+  import { bytes, dateTime, duration, num } from '../lib/format';
+  import type { Words } from './topics/top';
+  import { de, t, tk, tn, type Key, type PluralKey } from '../lib/i18n';
   import { refusalGroupsOf, refusedGesture } from '../lib/refusals';
   import { notice } from '../lib/notice.svelte';
   import { prefs } from '../lib/prefs.svelte';
@@ -34,7 +46,6 @@
   import { enc, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import { assistant } from '../lib/assistant.svelte';
-  import { tip } from '../lib/tip';
 
   let {
     cluster,
@@ -55,23 +66,63 @@
 
   const STATES = ['pending', 'running', 'executed', 'refused', 'withdrawn', 'expired', 'failed', 'all'] as const;
   type State = (typeof STATES)[number];
+  /** Who asks, who decides, what changes: the drawing of an empty screen. */
+  const LEGEND = { due: ['cut', 'new', 'kept', 'read'], lanes: ['todo', 'blocked', 'cut', 'kept'] } as const;
+  const FLOW = [['person', 'ask'], ['stamp', 'decide'], ['cluster', 'change']] as const;
 
   const info = $derived(clusters.byId(cluster));
   const operates = $derived(clusters.operates(cluster));
   const me = $derived(session.info?.user);
   const wanted = $derived(router.num('approval'));
-  const status = $derived<State>((STATES as readonly string[]).includes(router.query.get('state') ?? '') ? (router.query.get('state') as State) : 'pending');
+  const address = $derived(readAddress(router.query));
+  // The state read: the three kinds of requests that wait are one reading.
+  const status = $derived(serverState(address.state) as State);
+  onMount(() => {
+    const old = translate(router.query);
+    if (old) router.set(old);
+  });
 
   // --- the list ------------------------------------------------------------------------------
   const poll = new Poll();
+  /** The cluster runs no action: the server serves no request of it. */
+  let closedCluster = $state(false);
   /** The source does not answer: what is shown dates from the last reading. */
   const mute = $derived(poll.status === 'failed');
-  let items = $state.raw<ApprovalRequest[] | null>(null);
-  let counts = $state.raw<Record<string, number>>({});
+  // One reading of the list, with the cluster it is of. `everything` is all the requests, for the band (`items` keeps to the state chosen).
+  let held = $state.raw<{ cluster: string; items: ApprovalRequest[]; everything: ApprovalRequest[]; counts: Record<string, number>; stats?: ApprovalStats; partial: boolean } | null>(null);
+  const current = $derived(ofCluster(held, cluster));
+  const items = $derived(current?.items ?? null);
+  const everything = $derived(current?.everything ?? null);
+  const counts = $derived(current?.counts ?? {});
+  const partial = $derived(current?.partial ?? false);
   // The instant the frieze is drawn at: the one of the last reading.
   let at = $state(Date.now());
-  // All the requests, for the band (the list keeps its reading by state).
-  let everything = $state.raw<ApprovalRequest[] | null>(null);
+  // How the waiting requests stand now, by a second reading that holds nothing back; one with no entry was not read again.
+  let checks = $state.raw<Record<number, ApprovalCheck | undefined>>({});
+  let checking = '';
+  async function check(c: string) {
+    if (checking === c) return;
+    checking = c;
+    try {
+      const r = await api.approvalsCheck(c);
+      if (c === cluster) checks = Object.fromEntries((r.items ?? []).map((i) => [i.id, i.check]));
+    } catch {
+      if (c === cluster) checks = {};
+    } finally {
+      if (checking === c) checking = '';
+    }
+  }
+  $effect(() => {
+    void cluster;
+    checks = {};
+  });
+
+  $effect(() => {
+    void cluster;
+    closedCluster = false;
+    // The failure of the cluster left behind is not the one of the cluster shown.
+    untrack(() => poll.reset());
+  });
 
   $effect(() => {
     const [c, s, ok] = [cluster, status, operates];
@@ -81,46 +132,40 @@
     }
     untrack(() =>
       poll.start(async (signal) => {
-        const [r, every] = await Promise.all([api.approvals(c, s, signal), s === 'all' ? null : api.approvals(c, 'all', signal)]);
+        let read;
+        try {
+          read = await Promise.all([
+            readPending((before) => api.approvals(c, 'pending', signal, before)),
+            api.approvals(c, 'all', signal),
+            s === 'pending' || s === 'all' ? null : api.approvals(c, s, signal),
+          ]);
+        } catch (e) {
+          if (!(e instanceof ApiError && e.code === 'actions_disabled')) throw e;
+          closedCluster = true;
+          return;
+        }
+        const [pending, every, other] = read;
         if (signal.aborted) return;
-        items = r.items ?? [];
-        everything = (every ?? r).items ?? [];
+        closedCluster = false;
+        const all = merge(every.items ?? [], pending.items);
+        held = { cluster: c, items: s === 'pending' ? pending.items : s === 'all' ? all : (other?.items ?? []), everything: all, counts: every.counts ?? {}, stats: every.stats, partial: pending.partial };
         at = Date.now();
-        counts = r.counts ?? {};
+        void check(c);
       }, true, LIVE_MS),
     );
     return () => poll.stop();
   });
 
-  // The band: the figures of all the requests read, each indicator leading to the list that explains it.
-  const fig = $derived(approvalsFigures(everything, at, me));
-  const band = $derived.by<Indicateur[]>(() => {
-    const cap = fig.capped ? t('approval.fig.capped', { n: APPROVALS_PAGE }) : undefined;
-    const link = (state?: State) => keep(`${base}/approvals`, { state, as: view === 'table' ? 'table' : undefined });
-    const d = fig.decided;
-    const make = (id: string, valeur: string, o: Partial<Indicateur> & { state?: State }): Indicateur => {
-      const { state, ...rest } = o;
-      return { id, valeur, libelle: t(`approval.fig.${id}` as Key), bulle: t(`approval.fig.${id}.tip` as Key) + (cap ? ` ${cap}.` : ''), href: link(state), testid: `approvals-figure-${id}`, ...rest };
-    };
-    return [
-      make('todecide', num(fig.toDecide), { niveau: fig.toDecide ? 'warn' : undefined, detail: cap }),
-      make('next', fig.next ? (fig.next.left < 0 ? t('approval.fig.late') : duration(fig.next.left)) : '—', {
-        niveau: fig.next && fig.next.left < 3_600_000 ? 'bad' : undefined,
-        detail: fig.next ? `${fig.next.share} %` : undefined,
-      }),
-      make('mine', num(fig.mine), { detail: cap }),
-      make('decided', num(d.total), { state: 'all', suite: d.total ? stack : undefined, detail: cap }),
-      make('median', fig.median === null ? '—' : duration(fig.median), {
-        state: 'all',
-        serie: { cells: fig.medianCells, from: (at - MEDIAN_DAYS * 86_400_000) / 1000, step: 86_400 },
-      }),
-      make('failed', num(fig.failed), { state: 'failed', niveau: fig.failed ? 'bad' : undefined, detail: cap }),
-    ];
-  });
-
-  const choices = $derived<Choice<State>[]>(
-    STATES.map((s) => ({ value: s, testid: `approval-state-${s}`, text: t(`approval.state.${s}` as Key), tag: String(s === 'all' ? Object.values(counts).reduce((a, b) => a + b, 0) : (counts[s] ?? 0)) })),
+  const fig = $derived({ toDecide: waitingOf(everything ?? []).todo.length, failed: (everything ?? []).filter((r) => r.state === 'failed').length });
+  const words: Words = { t: (k, v) => t(k as Key, v), tn: (k, n, v) => tn(k as PluralKey, n, v) };
+  const seen = $derived(mute ? {} : checks);
+  const head = $derived(everything ? topline({ requests: everything, counts, stats: current?.stats, checks: seen, stale: mute ? at : undefined, partial, now: at, words }) : null);
+  const figures = $derived(
+    (head?.items ?? []).map((i) => ({ ...i, href: ['mine', 'notmine', 'failed'].includes(i.id) ? keep(`${base}/approvals`, { state: i.id, as: view === 'table' ? 'table' : undefined }) : i.id === 'destructive' ? keep(`${base}/approvals`, { as: view === 'table' ? 'table' : undefined, nature: 'destructive' }) : undefined })),
   );
+
+  const chips = $derived(pills(everything ?? [], counts, address.state, partial));
+  const answered = $derived(!['todo', 'mine', 'notmine', 'running'].includes(address.state));
 
   // The requests of the state shown, as the API serves them (what the request kept of its preview is not in the file).
   const exportRows = () =>
@@ -128,15 +173,14 @@
   const exportApprovals = (as: Format, when: number) => snapshotJob({ cluster, view: 'approvals', at: when, filters: { state: status === 'all' ? undefined : status }, format: as === 'csv' ? 'csv' : 'json', items: exportRows });
 
   // The view of the list, kept in the address (`as=table`): the deadlines are the one without it.
-  const view = $derived(router.query.get('as') === 'table' ? 'table' : router.query.get('as') === 'kinds' ? 'kinds' : 'due');
-  const views = $derived([
-    { id: 'due', titre: t('approval.view.due'), picto: 'events' as const, testid: 'approvals-view-due' },
-    { id: 'kinds', titre: t('approval.view.kinds'), picto: 'configuration' as const, testid: 'approvals-view-kinds' },
-    { id: 'table', titre: t('approval.view.table'), picto: 'configuration' as const, testid: 'approvals-view-table' },
-  ]);
-  const as = $derived(view === 'due' ? undefined : view);
-  const to = (id: number) => keep(`${base}/approvals`, { approval: String(id), state: status === 'pending' ? undefined : status, as });
-  const list = $derived(keep(`${base}/approvals`, { state: status === 'pending' ? undefined : status, as }));
+  const view = $derived(address.view === 'table' ? 'table' : address.by === 'kind' ? 'kinds' : address.by);
+  const vues = [
+    { forme: 'drawing' as const, id: 'draw', testid: 'approvals-view-due' },
+    { forme: 'table' as const, id: 'table', testid: 'approvals-view-table' },
+  ];
+  const kept = $derived({ state: stateParam(address.state) ?? undefined, as: view === 'table' ? 'table' : undefined, by: view === 'kinds' ? 'kind' : view === 'who' ? 'who' : undefined, kind: address.kind, who: address.who, nature: address.destructive ? 'destructive' : undefined, q: address.q || undefined });
+  const to = (id: number) => keep(`${base}/approvals`, { approval: String(id), ...kept });
+  const list = $derived(keep(`${base}/approvals`, kept));
   // --- what the list says of a request, and how it is narrowed and sorted (in the browser: the list is the state chosen, already read) ---
   /** The words of an action ("Supprimer un topic"); a kind that has none is shown by its code. */
   const kindWord = (k: string, away?: number[]) => (leadersAway(k, { away }) ? t('approval.kind.placement.leadersAway') : tk(`approval.kind.${k}`, {}, k));
@@ -145,85 +189,79 @@
     const p = k.split('.')[0];
     return GENRE[p] ?? p;
   };
-  let genre = $state('');
-  let who = $state('');
-  let search = $state('');
+  const genre = $derived(address.kind ?? '');
+  const who = $derived(address.who ?? '');
   let sortBy = $state<'created' | 'kind' | 'target' | 'author' | 'expires'>('created');
   let down = $state(true);
-  const sortOn = (c: typeof sortBy) => {
-    if (sortBy === c) down = !down;
-    else {
-      sortBy = c;
-      down = c === 'created';
-    }
-  };
-  const countBy = (vals: string[]) => vals.reduce<Record<string, number>>((m, v) => ((m[v] = (m[v] ?? 0) + 1), m), {});
-  const genreCounts = $derived(countBy((items ?? []).map((r) => genreOf(r.kind))));
-  const whoCounts = $derived(countBy((items ?? []).map((r) => r.author)));
-  // The line « Filtrer »: kind and requester are one choice each, the nature (destructive) a toggle. Choices are the ones of the list read.
-  let destructiveOnly = $state(false);
-  const groupes = $derived([
-    { id: 'genre', titre: t('approval.genre.label'), options: Object.keys(genreCounts).sort().map((g) => ({ id: g, titre: tk(`approval.genre.${g}`, {}, g) })) },
-    { id: 'who', titre: t('approval.who.label'), options: Object.keys(whoCounts).sort().map((a) => ({ id: a, titre: a })) },
-    { id: 'nature', titre: t('approval.nature.label'), options: [{ id: 'destructive', titre: t('approval.destructive') }] },
+  const actifs = $derived([
+    ...(genre ? [{ param: 'kind', testid: `approval-genre-${genre}`, label: tk(`approval.genre.${genre}`, {}, genre) }] : []),
+    ...(who ? [{ param: 'who', testid: `approval-who-${who}`, label: who }] : []),
+    ...(address.destructive ? [{ param: 'nature', testid: 'approval-nature-destructive', label: t('approval.destructive') }] : []),
   ]);
-  const actifs = $derived([...(genre ? [`genre:${genre}`] : []), ...(who ? [`who:${who}`] : []), ...(destructiveOnly ? ['nature:destructive'] : [])]);
-  const TESTIDS: Record<string, string> = { genre: 'approval-genre-{v}', who: 'approval-who-{v}', nature: 'approval-nature-{v}' };
-  const FILTER_TESTIDS = $derived<Record<string, string>>(Object.fromEntries(groupes.flatMap((gr) => gr.options.map((o) => [`${gr.id}:${o.id}`, TESTIDS[gr.id].replace('{v}', o.id)]))));
-  // A group of one choice keeps the option that was just added; the others are as they were.
-  function pick(next: string[]) {
-    const added = next.filter((a) => !actifs.includes(a));
-    const one = (g: string) => {
-      const mine = next.filter((a) => a.startsWith(`${g}:`));
-      return (added.find((a) => a.startsWith(`${g}:`)) ?? mine[0])?.slice(g.length + 1) ?? '';
-    };
-    genre = one('genre');
-    who = one('who');
-    destructiveOnly = next.includes('nature:destructive');
-  }
-  // A click in the view by kind sets (or clears, on the one already set) the choice of the line.
-  const flip = (cur: string, v: string) => (cur === v ? '' : v);
-  const matches = (r: ApprovalRequest, skip?: 'genre' | 'who') => {
-    const q = search.trim().toLowerCase();
-    return (skip === 'genre' || !genre || genreOf(r.kind) === genre) && (skip === 'who' || !who || r.author === who) && (!destructiveOnly || r.destructive) && (!q || r.target.toLowerCase().includes(q) || (r.reason ?? '').toLowerCase().includes(q));
+  // A click on the name of a lane sets (or clears, on the one already set) the choice.
+  const flip = (cur: string, v: string) => (cur === v ? null : v);
+  const matches = (r: ApprovalRequest) => {
+    const q = address.q.trim().toLowerCase();
+    return (!genre || genreOf(r.kind) === genre) && (!who || r.author === who) && (!address.destructive || r.destructive) && (!q || r.target.toLowerCase().includes(q) || (r.reason ?? '').toLowerCase().includes(q) || r.author.toLowerCase().includes(q));
   };
   const shown = $derived.by(() => {
-    const rows = (items ?? []).filter((r) => matches(r));
+    const by = waitingOf(items ?? []);
+    // « To decide » is what the caller may decide; with nothing of the kind, all that waits.
+    const narrowed = address.state === 'mine' || address.state === 'notmine' ? by[address.state] : address.state === 'todo' && by.todo.length ? by.todo : (items ?? []);
+    const rows = narrowed.filter((r) => matches(r));
     const key = (r: ApprovalRequest) => (sortBy === 'kind' ? kindWord(r.kind, r.away).toLowerCase() : sortBy === 'target' ? r.target.toLowerCase() : sortBy === 'author' ? r.author.toLowerCase() : sortBy === 'expires' ? r.expires : r.created);
     const sign = down ? -1 : 1;
     return rows.slice().sort((a, b) => (key(a) < key(b) ? -sign : key(a) > key(b) ? sign : b.id - a.id));
   });
+  const axes = $derived([
+    { value: 'due', testid: 'approvals-by-due', text: t('aps.view.due') },
+    { value: 'kind', testid: 'approvals-view-kinds', text: t('aps.view.kind'), tag: String(new Set(shown.map((r) => genreOf(r.kind))).size) },
+    { value: 'who', testid: 'approvals-view-who', text: t('aps.view.who'), tag: String(new Set(shown.map((r) => r.author)).size) },
+  ]);
   const ago = (ms: number) => duration(Date.now() - ms);
   const left = (r: ApprovalRequest) => (r.state === 'pending' ? duration(r.expires - Date.now()) : '');
 
+  let noteHost = $state<HTMLElement>();
+
   // --- one request -----------------------------------------------------------------------------
-  let detail = $state.raw<ApprovalDetail | null>(null);
+  let detail = $state.raw<ReadDetail | null>(null);
   let missing = $state(false);
   let typed = $state('');
   let why = $state('');
   let busy = $state<'approve' | 'refuse' | 'withdraw' | null>(null);
   let failure = $state('');
   let moved = $state(false);
+  let reading = $state(false);
+  let unreadable = $state(false);
   let asked = 0;
 
   async function open(id: number, quiet = false) {
     const n = ++asked;
+    const failed = untrack(() => unreadable);
     if (!quiet) {
       detail = null;
       missing = false;
     }
+    reading = true;
+    unreadable = false;
     try {
       const d = await api.approval(cluster, id);
-      if (n === asked) detail = d;
+      if (n !== asked) return;
+      detail = { ...d, read_at: Date.now() };
+      if (failed) failure = '';
     } catch (e) {
       if (n !== asked) return;
       if (e instanceof ApiError && e.status === 404) missing = true;
       else failure = errorText(e);
+      unreadable = true;
+    } finally {
+      if (n === asked) reading = false;
     }
   }
 
   $effect(() => {
     const [id, ok] = [wanted, operates];
+    void cluster;
     untrack(() => {
       typed = why = failure = '';
       moved = false;
@@ -235,28 +273,25 @@
     });
   });
 
+  // The open request is read again, what is typed kept, when the list or the second reading no longer agree with it.
+  $effect(() => {
+    const [r, found] = [current, checks];
+    if (!r || mute) return;
+    untrack(() => {
+      const d = detail;
+      if (!d || d.id !== wanted || d.cluster !== cluster || busy || reading) return;
+      if (outdated(d, r.everything.find((x) => x.id === d.id), found[d.id], !r.partial)) void open(d.id, true);
+    });
+  });
+
   const request = $derived(detail);
   const now = $derived(detail?.preview_now);
-  const nowPlan = $derived(now && now.fingerprint ? (now as ActionPlan) : null);
   const mine = $derived(!!detail && !!me && detail.author === me);
   const waiting = $derived(detail?.state === 'pending');
-  // Every caller is an operator, but not every one who cannot decide a request that waits is its author
-  // (a replay onto a cluster that the caller does not operate): only the author withdraws.
-  const deciding = $derived(waiting && !!detail?.can_decide);
-  const confirmName = $derived(nowPlan?.confirm ?? detail?.confirm ?? '');
-  const destructive = $derived(!!(nowPlan?.destructive ?? detail?.destructive));
-  const named = $derived(!destructive || (!!confirmName && typed === confirmName));
-  const canApprove = $derived(!!detail?.can_approve && !!nowPlan && named && busy === null);
+  const gate = $derived(gateOf({ wanted, cluster, detail, me, now: at, mute, reading, unreadable, check: detail ? seen[detail.id] : undefined }));
+  const deciding = $derived(gate.view === 'decide');
+  const nowPlan = $derived(gate.plan);
   const ask = $derived(detail?.preview as ActionPlan | undefined);
-  // The preview of the request has a fingerprint to compare: otherwise, the sentence says it may have changed.
-  // The fingerprint does not move for what follows the log (a replay of the whole log): the content of the two previews is compared too.
-  // A gesture to produce is compared by the server (plan_moved): what the preview of now adds for who may read it (the content, the key) and what the one
-  // that the request kept has of the digests are no change, and the two previews are not served alike.
-  const sameContent = (a: ActionPlan, b: ActionPlan) => JSON.stringify([a.before, a.after, a.changes, a.changes_total]) === JSON.stringify([b.before, b.after, b.changes, b.changes_total]);
-  const changed = $derived(
-    !!ask?.fingerprint && !!nowPlan && (detail?.plan_moved ?? (ask.fingerprint !== nowPlan.fingerprint || !sameContent(ask, nowPlan))),
-  );
-  const unknown = $derived(!ask?.fingerprint && !!nowPlan);
   /** The error that stopped the preview of now, in words. */
   const errorWords = (e: { code: string; error: string }) => tk(`action.error.${e.code}`, { msg: e.error }, e.error);
   const blockedWhy = $derived.by(() => {
@@ -265,35 +300,36 @@
     return text.replace(/[.\s]*$/, '.');
   });
 
-  /** What the server said, in words; a request decided or an aperçu that moved says so, and the view is read again. */
-  async function fail(e: unknown) {
-    const code = e instanceof ApiError ? e.code : '';
-    failure = tk(`approval.error.${code}`, { msg: (e as Error).message }, errorText(e, detail?.kind));
-    moved = code === 'plan_stale' || code === 'plan_blocked';
-    if (detail) await open(detail.id, true);
-    if (code === 'plan_stale' || code === 'plan_blocked') failure = '';
-  }
-
+  // The gesture itself is in `send`: here, what it calls, and what the page says of its answer.
   async function decide(what: 'approve' | 'refuse' | 'withdraw') {
     if (!detail || busy) return;
-    const d = detail;
+    const { id, kind } = detail;
+    const c = cluster;
     busy = what;
     failure = '';
     moved = false;
     try {
-      if (what === 'approve') await api.approve(cluster, d.id, nowPlan!.fingerprint, destructive ? typed : undefined);
-      else if (what === 'refuse') await api.refuse(cluster, d.id, why.trim());
-      else await api.withdraw(cluster, d.id);
-      notice.show({ text: t(`approval.done.${what === 'approve' ? 'executed' : what === 'refuse' ? 'refused' : 'withdrawn'}` as Key, { id: d.id }) });
-      if (wanted === d.id) {
-        typed = why = '';
-        await open(d.id, true);
-      }
-      void clusters.load();
-      if (what === 'approve') void reloadAll();
-    } catch (e) {
-      // The request open is no longer this one: its error and its reopening are not for the one in front of the eyes.
-      if (wanted === d.id) await fail(e);
+      await send(what, gate, { id, typed, why }, {
+        approve: (n, fingerprint, confirm) => api.approve(c, n, fingerprint, confirm),
+        refuse: (n, reason) => api.refuse(c, n, reason),
+        withdraw: (n) => api.withdraw(c, n),
+        done: async () => {
+          notice.show({ text: t(`approval.done.${what === 'approve' ? 'executed' : what === 'refuse' ? 'refused' : 'withdrawn'}` as Key, { id }) });
+          if (wanted === id) {
+            typed = why = '';
+            await open(id, true);
+          }
+          void clusters.load();
+          if (what === 'approve') void reloadAll();
+        },
+        wanted: () => wanted,
+        code: (e) => (e instanceof ApiError ? e.code : ''),
+        say: (e, stale) => {
+          failure = e ? tk(`approval.error.${e instanceof ApiError ? e.code : ''}`, { msg: (e as Error).message }, errorText(e, kind)) : '';
+          moved = stale;
+        },
+        reread: (n) => open(n, true),
+      });
     } finally {
       busy = null;
     }
@@ -322,6 +358,38 @@
   const stateWord = (r: { state: string; result?: string }) => (cut(r) ? t('approval.badge.interrupted') : tk(`approval.badge.${r.state}`, {}, r.state));
   const when = (ms?: number) => (ms ? dateTime(ms) : '');
   const families = $derived(info?.approval ?? []);
+  const last = $derived((everything ?? []).filter((r) => r.decided).sort((a, b) => b.decided! - a.decided!)[0]);
+
+  // --- the drawing: one request open (the one of the address, else the first to expire), the others a line each.
+  const drawn = $derived([...shown].sort((a, b) => Number(b.state === 'pending') - Number(a.state === 'pending') || (a.state === 'pending' ? a.expires - b.expires : (b.decided ?? b.expires) - (a.decided ?? a.expires))));
+  const opened = $derived<ApprovalRequest | undefined>(wanted === undefined ? drawn[0] : (drawn.find((r) => r.id === wanted) ?? detail ?? undefined));
+  // Without one in the address, the detail of the first is read for its drawing, once a minute; a preview that holds messages is left alone.
+  let peek = $state.raw<ReadDetail | null>(null);
+  const peeked = $derived(view !== 'table' && wanted === undefined && opened && opened.kind !== 'message.produce' && opened.kind !== 'topic.replay' ? opened.id : undefined);
+  const minute = $derived(Math.floor(at / 60_000));
+  $effect(() => {
+    const [c, id] = [cluster, peeked];
+    void minute;
+    if (id === undefined) return;
+    const stop = new AbortController();
+    api.approval(c, id, stop.signal).then(
+      (d) => (peek = { ...d, read_at: Date.now() }),
+      () => {
+        if (!stop.signal.aborted) peek = null;
+      },
+    );
+    return () => stop.abort();
+  });
+  // The box of the links of what the request acts on; a request still to be decided keeps it even when it deletes.
+  // What a creation asks for is not there until it has run.
+  const boxed = $derived(opened && (opened.state === 'executed' || !/[._]create$/.test(opened.kind)) ? targetOfGesture(opened.state === 'executed' ? opened.kind : opened.kind.replace(/delete$/, 'change'), opened.target, cluster) : undefined);
+  const read = $derived(opened ? [detail, peek].find((d) => d?.id === opened.id && d.cluster === cluster) ?? null : null);
+  const size = (n: number) => bytes(n);
+  const openedChange = $derived.by(() => {
+    if (!opened) return null;
+    const plan = read?.preview_now?.fingerprint ? read.preview_now : read?.preview;
+    return (plan && fromPlan(opened.kind, plan, words, size)) || fromSummary(opened.kind, opened.summary, words, size);
+  });
 
   // --- the state and what to do: the worst of a silent source, a request that waits for the caller and the requests that failed; else sound.
   // The sentences carry the figures of all the requests read (the list narrowed by a state is not the whole).
@@ -332,16 +400,21 @@
       conseils.push({ texte: t('approval.operators'), texteTestid: 'approvals-operators', testid: 'approvals-operators' });
       return { niveau: 'warn', texte: t('approval.etat.operators'), conseils };
     }
-    if (!everything) return undefined;
+    if (!everything) {
+      if (!mute) return undefined;
+      conseils.push({ texte: t('aps.failed', { msg: poll.message }), texteTestid: 'approvals-advice-mute' });
+      return { niveau: 'mute', texte: t('aps.failed.short'), conseils };
+    }
     const time = dateTime(at);
     const next = nextToDecide(everything);
     if (mute) conseils.push({ texte: t('approval.advice.mute', { time }), texteTestid: 'approvals-advice-mute' });
-    if (fig.toDecide && next) conseils.push({ texte: tn('approval.advice.todecide', fig.toDecide, { n: num(fig.toDecide) }), texteTestid: 'approvals-advice-todecide', href: to(next.id), lien: `${t('approval.advice.open')} ↗`, testid: 'approvals-advice-todecide-link' });
-    if (fig.failed) conseils.push({ texte: tn('approval.advice.failed', fig.failed, { n: num(fig.failed) }), texteTestid: 'approvals-advice-failed', href: keep(`${base}/approvals`, { state: 'failed', as }), lien: `${t('approval.advice.open')} ↗`, testid: 'approvals-advice-failed-link' });
-    if (families.length) conseils.push({ texte: t('approval.empty.families', { families: families.join(', ') }), texteTestid: 'approvals-families', testid: 'approvals-families' });
+    if (fig.toDecide && next) conseils.push({ texte: tn(partial ? 'approval.advice.atleast' : 'approval.advice.todecide', fig.toDecide, { n: num(fig.toDecide) }), texteTestid: 'approvals-advice-todecide', href: to(next.id), voir: { more: t('xway.toDecide') }, testid: 'approvals-advice-todecide-link' });
+    if (fig.failed) conseils.push({ texte: tn('approval.advice.failed', fig.failed, { n: num(fig.failed) }), texteTestid: 'approvals-advice-failed', href: keep(`${base}/approvals`, { ...kept, state: 'failed' }), voir: { more: t('xway.failed') }, testid: 'approvals-advice-failed-link' });
+    if (families.length) conseils.push({ texte: familiesSaid(families, t, tk, prefs.lang), texteTestid: 'approvals-families', testid: 'approvals-families' });
+    if (partial) conseils.push({ texte: t('aps.top.partial.why'), texteTestid: 'approvals-advice-partial' });
     if (!conseils.length) conseils.push({ texte: t('approval.advice.calm'), texteTestid: 'approvals-advice-calm' });
-    const niveau = mute ? 'mute' : fig.failed ? 'bad' : fig.toDecide ? 'warn' : 'ok';
-    const texte = mute ? t('approval.etat.mute', { time }) : fig.failed ? tn('approval.etat.failed', fig.failed, { n: num(fig.failed) }) : fig.toDecide ? tn('approval.etat.late', fig.toDecide, { n: num(fig.toDecide) }) : t('approval.etat.ok');
+    const niveau = mute ? 'mute' : fig.failed ? 'bad' : fig.toDecide || partial ? 'warn' : 'ok';
+    const texte = mute ? t('approval.etat.mute', { time }) : fig.failed ? tn('approval.etat.failed', fig.failed, { n: num(fig.failed) }) : partial ? (fig.toDecide ? tn('approval.etat.atleast', fig.toDecide, { n: num(fig.toDecide) }) : t('aps.top.partial')) : fig.toDecide ? tn('approval.etat.late', fig.toDecide, { n: num(fig.toDecide) }) : t('approval.etat.ok');
     return { niveau, texte, conseils };
   });
 
@@ -382,30 +455,21 @@
     const noDecide = !open ? '' : !waiting ? t('approval.bar.over') : !detail?.can_decide ? ownNote || t('approval.bar.cannot') : '';
     // « Approuver… » gives the focus to the decision section of the sheet (never a button that writes) when there is no name to retype: closed too, with the reason of the sheet, when
     // that button is (no preview of now, a preview that cannot be approved, a decision under way).
-    const approveShut =
-      open && deciding && !(destructive && !blockedWhy) && !canApprove
-        ? nowPlan
-          ? busy
-            ? t('approval.approving')
-            : t('approval.bar.cannotApprove')
-          : t('approval.nopreview', { why: '' }).replace(/[\s:]+$/, '.')
-        : '';
-    const decide1 = (field: 'typed' | 'refuse') => () => {
-      if (open) {
-        if (field === 'refuse') focusIn('approval-refuse-reason');
-        else focusIn(destructive && !blockedWhy ? 'approval-typed' : 'approval-decide');
-      } else if (toDecide) router.go(to(toDecide.id));
+    const approveShut = !open || !gate.approve ? '' : gate.approve === 'mute' ? t('approval.bar.mute') : gate.approve === 'nopreview' ? t('approval.nopreview', { why: '' }).replace(/[\s:]+$/, '.') : busy ? t('approval.approving') : t('approval.bar.cannotApprove');
+    const decide1 = (what: 'approve' | 'refuse') => () => {
+      if (open) focusIn(focusOf(what, gate));
+      else if (toDecide) router.go(to(toDecide.id));
     };
     const closed = loading ? t('common.loading') : broken ? failure : open ? noDecide : toDecide ? '' : t('approval.bar.none');
     const withdraw = (): { ferme: string; onclick?: () => void } => {
       if (loading) return { ferme: t('common.loading') };
       if (broken) return { ferme: failure };
-      if (open && mine && waiting) return { ferme: '', onclick: () => focusIn('approval-withdraw-zone') };
+      if (open && mine && waiting) return { ferme: '', onclick: () => focusIn(focusOf('withdraw', gate)) };
       return theirs ? { ferme: '', onclick: () => router.go(to(theirs.id)) } : { ferme: t('approval.bar.nomine') };
     };
     const w = withdraw();
     return [
-      { id: 'approve', libelle: t('approval.bar.approve'), primaire: true, testid: 'approvals-bar-approve', ferme: closed || (open && blockedWhy ? t('approval.blocked', { why: blockedWhy }) : '') || approveShut || (mute ? t('approval.bar.mute') : '') || undefined, onclick: decide1('typed') },
+      { id: 'approve', libelle: t('approval.bar.approve'), primaire: true, testid: 'approvals-bar-approve', ferme: closed || (open && blockedWhy ? t('approval.blocked', { why: blockedWhy }) : '') || approveShut || (mute ? t('approval.bar.mute') : '') || undefined, onclick: decide1('approve') },
       { id: 'refuse', libelle: t('approval.bar.refuse'), testid: 'approvals-bar-refuse', ferme: closed || undefined, onclick: decide1('refuse') },
       { id: 'withdraw', libelle: t('approval.withdraw'), testid: 'approvals-bar-withdraw', ferme: w.ferme || undefined, onclick: w.onclick },
     ];
@@ -428,136 +492,319 @@
     {/if}
 {/snippet}
 
-{#snippet stack()}
-  <span class="stack" role="img" aria-label={t('approval.fig.decided.tip')} data-testid="approvals-figure-decided-stack">
-    {#each [{ k: 'executed', n: fig.decided.executed }, { k: 'refused', n: fig.decided.refused }, { k: 'failed', n: fig.decided.failed }, { k: 'withdrawn', n: fig.decided.withdrawn }] as { k, n } (k)}
-      {#if n}<i class={k} style="flex-grow: {n}"></i>{/if}
-    {/each}
-  </span>
+{#snippet stateChips()}
+    <div class="pills filtres">
+      {#each chips as p (p.id)}
+        <button type="button" class="pill" aria-pressed={address.state === p.id} data-testid={`approval-state-${serverState(p.id) === 'pending' && p.id !== 'todo' ? p.id : serverState(p.id)}`} onclick={() => router.set({ state: stateParam(p.id) })}>{t(`aps.pill.${p.id}` as Key)} <b>{p.least ? '≥ ' : ''}{p.n}</b></button>
+      {/each}
+    </div>
+{/snippet}
+
+{#snippet foot()}
+  {#if head}<PhotoButton photo={() => screenPhoto(cluster, '/approvals', t('export.what.approvals'), at, head.verdict, head.items)} title={info?.name ?? cluster} object={{ cluster, name: cluster }} testid="approvals-photo" />{/if}
+  <ObjectActs {cluster} object={{ kind: 'cluster', name: '' }} host={noteHost} />
+  <ExportButton {cluster} view="approvals" title={t('export.title.approvals')} at={undefined} filters={{ state: status === 'all' ? undefined : status }} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportApprovals} what={t('export.what.approvals')} />
 {/snippet}
 
 {#snippet acts()}
-  <ActionBar items={barItems}>
-    <ExportButton {cluster} view="approvals" title={t('export.title.approvals')} at={undefined} filters={{ state: status === 'all' ? undefined : status }} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportApprovals} what={t('export.what.approvals')} />
-  </ActionBar>
+  <ActionBar items={barItems} />
 {/snippet}
 
 {#snippet side()}
-  <ApprovalSheet {list} {missing} {failure} {detail} {mine} {waiting} {moved} {kindWord} {stateWord} {when} {left} {cut} {refusedGroups} {bulk} {onretry} retryShut={mute ? t('approval.bar.mute') : ''} {retrying} {deciding} {nowPlan} {blockedWhy} {changed} {unknown} {ownNote} {requiredBy} {cluster} {ask} {now} {errorWords} bind:typed bind:why {busy} {destructive} {confirmName} {canApprove} {decide} />
+  {#if wanted !== undefined && !(mute && items === null && !detail)}
+    <Column {list} {missing} {failure} {detail} {mine} {waiting} {moved} {kindWord} {stateWord} {when} {left} {cut} {refusedGroups} {bulk} {onretry} retryShut={mute ? t('approval.bar.mute') : ''} {retrying} {gate} {blockedWhy} {ownNote} {requiredBy} {cluster} {ask} {now} {errorWords} bind:typed bind:why {busy} {decide} touches={openedChange?.say} />
+  {:else if opened}
+    <Summary {cluster} request={opened} kind={kindWord(opened.kind, opened.away)} {when} now={at} touches={openedChange?.say} />
+  {/if}
+  {#if boxed}<Around {cluster} target={boxed} {keep} at={undefined} />{/if}
 {/snippet}
 
 <!-- The sheet of a request is in the column of the right, the list stays behind it; the way back (`approval-back`) closes the sheet and keeps the state and the view. -->
-<Screen id={screenId} {fil} {etat} aide={t('pagehelp.approvals')} actions={operates && (items?.length || wanted !== undefined) ? acts : undefined} droite={operates && wanted !== undefined ? side : undefined}>
+<Screen id={screenId} {fil} {etat} aide={t('pagehelp.approvals')} actions={operates && !closedCluster && (items?.length || wanted !== undefined) ? acts : undefined} droite={operates && !closedCluster ? side : undefined} droiteSansTitre pied={operates && !closedCluster ? foot : undefined} voies={operates && !closedCluster && !boxed ? [{ href: keep(`${base}/flow`, { view: 'physical' }), testid: 'approvals-flow-physical', title: t('flow.viewHelp') }] : undefined} conseilsEnTete tient>
 {@render banners?.()}
-{#if operates}
-  {#if everything}<Indicators items={band} testid="approvals-indicators" />{/if}
-  <div class="bar">
-    <Blocks label={t('approval.filter')} {choices} value={status} onchange={(v) => router.set({ state: v === 'pending' ? null : v })} name="approvals-state" />
-    <ViewSwitch items={views} valeur={view} onchange={(v) => router.set({ as: v === 'table' || v === 'kinds' ? v : null })} />
-  </div>
-  {#if items === null}
-    <p class="muted loading">{t('common.loading')}</p>
-  {:else if items.length === 0}
-    <div class="panel empty" data-testid="approvals-empty">
-      <CurveIcon name="stamp" size={28} />
-      <p><b>{t(status === 'pending' ? 'approval.empty.pending' : 'approval.empty.other')}</b></p>
-    </div>
-  {:else}
-    <section class="panel flt" data-testid="approvals-filters">
-      <div class="fl"><FilterLine {groupes} {actifs} onchange={pick} testids={FILTER_TESTIDS} /></div>
-      <label class="search"><span class="muted small">{t('approval.search')}</span><input type="search" bind:value={search} placeholder={t('approval.search.hint')} data-testid="approval-search" /></label>
+{#if operates && closedCluster}
+  <div class="empty panel" data-testid="approvals-shut"><CurveIcon name="lock" size={28} /><p><b>{t('aps.shut', { cluster: info?.name ?? cluster })}</b></p></div>
+{:else if operates && mute && items === null}
+  <section class="panel none">
+    <Empty testid="approvals-failed" phrase={t('aps.failed', { msg: poll.message })} action={{ texte: t('aps.retry'), testid: 'approvals-retry', onclick: () => poll.reload() }} />
+  </section>
+{:else if operates}
+  <div class="note-host" bind:this={noteHost} data-testid="note-host"></div>
+  {#if head}<Indicators items={figures} verdict={head.verdict} testid="approvals-indicators" />{/if}
+  {#if items?.length === 0}
+    <section class="panel none">
+      <Empty testid="approvals-empty" picto="stamp" phrase={t(status === 'pending' ? 'approval.empty.pending' : 'approval.empty.other')}>
+        {#snippet exemple()}
+          <ol class="flow" data-testid="approvals-empty-flow">
+            {#each FLOW as [icon, step] (step)}
+              <li><CurveIcon name={icon} size={28} /><span><b>{t(`aps.flow.${step}`)}</b><span class="muted">{t(`aps.flow.${step}.sub`)}</span></span></li>
+            {/each}
+          </ol>
+          {#if (counts.executed ?? 0) + (counts.refused ?? 0) + (counts.withdrawn ?? 0) + (counts.expired ?? 0) + (counts.failed ?? 0) > 0 && address.state !== 'all'}
+            <a class="closed" href={keep(`${base}/approvals`, { state: 'all' })} data-testid="approvals-empty-closed">{t('aps.empty.closed')}</a>
+          {/if}
+          {#if last}<p><a href={to(last.id)} data-testid="approvals-empty-last">{t('aps.empty.last', { target: last.target, state: stateWord(last).toLowerCase(), time: dateTime(last.decided!) })}</a></p>{/if}
+        {/snippet}
+      </Empty>
+      {#if chips.some((p) => p.n)}{@render stateChips()}{/if}
     </section>
-    {#if shown.length === 0}
-      <div class="panel empty" data-testid="approvals-nothing"><p><b>{t('approval.nothing')}</b></p></div>
-    {:else}
-    {#if view === 'due'}
-    <div class="panel" data-testid="approvals-block-due">
-      <ApprovalsFrieze requests={shown} now={at} kindWord={(r) => kindWord(r.kind, r.away)} stateWord={(r) => stateWord(r)} href={to} onopen={(id) => router.go(to(id))} />
+  {:else}
+  <ChoiceLine
+    name="approvals-choice"
+    question={address.state === 'all' ? undefined : t(`aps.pill.${address.state}` as Key)}
+    {axes}
+    axe={address.by}
+    onaxe={(v) => router.set({ as: null, by: v === 'due' ? null : v })}
+    {vues}
+    vue={view === 'table' ? 'table' : 'draw'}
+    onvue={(v) => router.set({ as: v === 'table' ? 'table' : null })}
+  />
+  <section class="panel frame">
+    <div class="heads" data-testid="approvals-filters">
+      {#if view === 'due'}
+        <span>{t('aps.head.who')}</span>
+        <span>{t('aps.head.what')}</span>
+      {/if}
+      <span class="third">
+        {#if view === 'due' && !mute}<span class="name">{t(answered ? 'aps.head.answer' : 'aps.head.gate')}</span>{/if}
+        <input type="search" value={address.q} oninput={(e) => router.set({ q: e.currentTarget.value })} placeholder={t('aps.find')} aria-label={t('aps.find')} data-testid="approval-search" />
+      </span>
     </div>
-    {:else if view === 'kinds'}
-    <div class="panel" data-testid="approvals-block-kinds">
-      <ApprovalsByKind
-        byGenre={(items ?? []).filter((r) => matches(r, 'genre'))}
-        byWho={(items ?? []).filter((r) => matches(r, 'who'))}
-        {genre}
-        {who}
-        genreOf={genreOf}
-        genreWord={(g) => tk(`approval.genre.${g}`, {}, g)}
-        stateWord={(s) => tk(`approval.state.${s}`, {}, s)}
+    {#if actifs.length}
+      <div class="chips">
+        {#each actifs as a (a.param)}
+          <button type="button" class="pill" aria-pressed="true" data-testid={a.testid} onclick={() => router.set({ [a.param]: null })}>{a.label} ×</button>
+        {/each}
+      </div>
+    {/if}
+    {#if items === null}
+      <p class="muted loading">{t('common.loading')}</p>
+    {:else if shown.length === 0}
+      <div class="empty" data-testid="approvals-nothing"><p><b>{t('approval.nothing')}</b></p></div>
+    {:else if view === 'table'}
+    <div class="scroll" data-testid="approvals-block-table">
+      <Tables
+        rows={shown}
+        sort={sortBy}
+        {down}
+        onsort={(c, d) => {
+          sortBy = c as typeof sortBy;
+          down = d;
+        }}
+        href={to}
+        word={(r) => kindWord(r.kind, r.away)}
+        change={(r) => fromSummary(r.kind, r.summary, words, size)?.say ?? '—'}
+        held={(r) => (r.state === 'pending' ? t(`aps.gate.${worst(gates(r, null, seen[r.id]))!.code}` as Key) : (r.decision_reason ?? r.decided_by ?? '—'))}
+        state={stateWord}
+        since={(r) => ago(r.created)}
+        {left}
+        heldTone={(r) => (r.state === 'pending' ? { allow: 'ok', deny: 'bad', unread: 'unk' }[worst(gates(r, null, seen[r.id]))!.state] : undefined)}
         {me}
-        ongenre={(g) => (genre = flip(genre, g))}
-        onwho={(a) => (who = flip(who, a))}
+        stale={mute}
       />
     </div>
     {:else}
-    <div class="panel" data-testid="approvals-block-table">
-      <table class="data dense" data-testid="approvals-list">
-        <thead>
-          <tr>
-            {#each [['kind', 'approval.col.action'], ['target', 'approval.col.target'], ['author', 'approval.col.author'], ['created', 'approval.col.asked'], ['expires', 'approval.col.expires']] as [c, label] (c)}
-              <th aria-sort={sortBy === c ? (down ? 'descending' : 'ascending') : undefined}>
-                <button type="button" class="sortb" data-testid={`approval-sort-${c}`} onclick={() => sortOn(c as typeof sortBy)}>{t(label as Key)}{sortBy === c ? (down ? ' ▼' : ' ▲') : ''}</button>
-              </th>
-            {/each}
-            <th>{t('approval.col.reason')}</th>
-            <th>{t('approval.col.state')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each shown as r (r.id)}
-            <tr data-testid={`approval-row-${r.id}`} data-id={r.id} data-state={r.state} data-target={r.target} data-kind={r.kind}>
-              <td><b>{kindWord(r.kind, r.away)}</b>{#if r.destructive} <span class="badge refused">{t('approval.destructive')}</span>{/if}</td>
-              <td><a class="mono cut" href={to(r.id)} use:tip={r.target} data-testid="approval-open">{r.target}</a></td>
-              <td>{r.author}{#if r.author === me} <span class="me">{t('approval.you')}</span>{/if}</td>
-              <td>{ago(r.created)}</td>
-              <td>{#if r.state === 'pending'}{left(r)}{:else}<span class="muted">—</span>{/if}</td>
-              <td>{#if r.reason}<span class="cut" use:tip={r.reason}>{r.reason}</span>{:else}<span class="muted">—</span>{/if}</td>
-              <td><span class="badge {r.state}">{stateWord(r)}</span></td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+    <div class="drawn" data-testid={`approvals-block-${view}`}>
+      {#if opened}
+        <Opened {cluster} request={opened} detail={mute ? null : read} change={openedChange} gates={gates(opened, mute ? null : read, seen[opened.id], at)} word={kindWord(opened.kind, opened.away)} state={stateWord(opened)} now={at} href={to(opened.id)} />
+      {/if}
+      {#if view === 'due'}
+        {#each drawn.filter((r) => r.id !== opened?.id) as r (r.id)}
+          <Row request={r} change={fromSummary(r.kind, r.summary, words, size)} gates={gates(r, null, seen[r.id])} word={kindWord(r.kind, r.away)} state={stateWord(r)} now={at} href={to(r.id)} />
+        {/each}
+      {:else}
+        <Lanes
+          requests={shown}
+          all={everything ?? []}
+          people={view === 'who'}
+          keyOf={(r) => (view === 'kinds' ? genreOf(r.kind) : r.author)}
+          label={(k) => (view === 'kinds' ? tk(`approval.genre.${k}`, {}, k) : k === me ? `${k} (${t('approval.you')})` : k)}
+          word={(r) => kindWord(r.kind, r.away)}
+          checks={seen}
+          complete={allRead(counts, (everything ?? []).length)}
+          opened={opened?.id}
+          now={at}
+          href={to}
+          onlane={(k) => router.set(view === 'kinds' ? { kind: flip(genre, k) } : { who: flip(who, k) })}
+        />
+      {/if}
     </div>
     {/if}
-    {/if}
+    <div class="foot">
+      {@render stateChips()}
+      {#if view !== 'table' && shown.length}
+        <ul class="legend" data-testid="approvals-legend">
+          {#each view === 'due' ? LEGEND.due : LEGEND.lanes as k (k)}<li><i class={k}></i>{t(`aps.legend.${k}`)}</li>{/each}
+        </ul>
+      {/if}
+    </div>
+  </section>
   {/if}
-  <ApprovalsBulk requests={everything ?? []} href={to} onopen={(id) => router.go(to(id))} {mute} />
 {/if}
 </Screen>
 
 <style>
-  .flt {
+  /* However many requests wait, they scroll in their frame, under its heads and over its foot. */
+  .frame {
+    container-type: inline-size;
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: var(--s2) var(--s4);
-    padding: var(--s2) var(--s2);
-    margin-bottom: var(--s2);
+    flex-direction: column;
+    padding: var(--s3);
   }
-  .search {
+  .frame > * {
+    flex: none;
+  }
+  .frame > .drawn,
+  .frame > .scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+  /* The same columns as the requests below. */
+  .heads {
     display: grid;
-    gap: var(--s1);
+    grid-template-columns: minmax(8rem, 10rem) minmax(0, 1fr) minmax(12rem, 16rem);
+    align-items: center;
+    gap: var(--s5);
+    margin-bottom: var(--s2);
+    color: var(--muted);
+    font-size: var(--t2);
   }
-  .fl {
-    flex: 1 1 20rem;
+  .third {
+    grid-column: 3;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s2);
     min-width: 0;
   }
-  .sortb {
-    all: unset;
-    cursor: pointer;
-    font-weight: inherit;
+  .third .name {
+    margin-right: auto;
+    white-space: nowrap;
   }
-  .sortb:hover,
-  .sortb:focus-visible {
-    text-decoration: underline;
+  .third input {
+    min-width: 0;
+    flex: 0 1 11rem;
   }
-  .bar {
+  @container (max-width: 760px) {
+    .heads {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .heads > span:not(.third),
+    .third .name {
+      display: none;
+    }
+    .third {
+      grid-column: 1;
+    }
+  }
+  .chips,
+  .pills {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--s1) var(--s2);
+    gap: var(--s2);
+  }
+  .chips {
     margin-bottom: var(--s2);
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2) var(--s4);
+    margin-top: var(--s3);
+  }
+  .none .pills {
+    margin-top: var(--s3);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: var(--t2);
+  }
+  .legend li {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+  }
+  .legend i {
+    --c: var(--accent);
+    width: 1.5rem;
+    height: 0.8rem;
+    border: 1px solid var(--c);
+    border-radius: var(--r1);
+    background: linear-gradient(color-mix(in srgb, var(--c) 12%, var(--surface)), color-mix(in srgb, var(--c) 35%, var(--surface)));
+  }
+  .legend .read {
+    --c: var(--series-2);
+  }
+  .legend .blocked {
+    --c: var(--bad);
+    border-width: 2px;
+  }
+  .legend .cut {
+    --c: var(--bad);
+    background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--bad) 55%, var(--surface)) 0 2px, var(--surface) 2px 5px);
+  }
+  .legend .new {
+    border-style: dashed;
+    background: none;
+  }
+  .flow {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s5);
+    margin: var(--s3) 0 var(--s4);
+    padding: 0;
+    list-style: none;
+    font-size: var(--t2);
+  }
+  .flow li {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-width: 13rem;
+    padding: var(--s4);
+    border: 1px dashed var(--accent);
+    border-radius: var(--r2);
+    text-align: left;
+  }
+  .flow li > span {
+    display: grid;
+  }
+  .flow b {
+    color: var(--text);
+  }
+  .closed {
+    display: inline-block;
+    padding: var(--s2) var(--s4);
+    border-radius: var(--r2);
+    background: var(--accent);
+    color: var(--surface);
+    font-size: var(--t2);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .pill {
+    border-radius: 999px;
+    font-size: var(--t2);
+  }
+  .pill[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .none {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    padding: var(--s3);
   }
   .empty {
     display: flex;
@@ -567,66 +814,5 @@
   }
   .empty p {
     margin: 0 0 var(--s1);
-  }
-  .cut {
-    display: inline-block;
-    max-width: 22rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    vertical-align: bottom;
-  }
-  .me {
-    padding: 0 var(--s1);
-    border-radius: 999px;
-    border: 1px solid var(--accent);
-    color: var(--accent);
-    font-size: var(--t1);
-  }
-  .small {
-    font-size: var(--t1);
-  }
-  .stack {
-    display: inline-flex;
-    width: 2.4rem;
-    height: 0.5rem;
-    vertical-align: middle;
-  }
-  .stack i {
-    flex-basis: 0;
-    min-width: 2px;
-    background: var(--muted);
-  }
-  /* The hairline between two parts of the stack: a border, the scale of the charter has no step under 4 px. */
-  .stack i + i {
-    border-left: 1px solid var(--surface);
-  }
-  .stack i.executed {
-    background: var(--ok);
-  }
-  .stack i.refused,
-  .stack i.failed {
-    background: var(--bad);
-  }
-  .stack i.withdrawn {
-    background: var(--warn);
-  }
-  .badge.pending,
-  .badge.running {
-    color: var(--accent);
-    border-color: var(--accent);
-  }
-  .badge.executed {
-    color: var(--ok-ink);
-    border-color: var(--ok);
-  }
-  .badge.refused,
-  .badge.failed {
-    color: var(--bad-ink);
-    border-color: var(--bad);
-  }
-  .badge.expired {
-    color: var(--warn-ink);
-    border-color: var(--warn);
   }
 </style>

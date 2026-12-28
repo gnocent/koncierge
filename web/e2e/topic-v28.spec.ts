@@ -1,17 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
-import { expectSpark } from './communs-lag';
 import { topicTab } from './donnees-helpers';
+import { piece } from './messages-say';
 
 // The page of a topic of v28 (lot 4): the order of the tabs, the shortcut to the flow, and the partitions with their rate.
 
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
-
-/** The axis of time that the page of the partitions reads, as the server answered it. */
-const readTimeline = (page: Page) => page.waitForResponse((r) => r.url().includes('/timeline?') && r.status() === 200);
 
 test('the panes of a topic are the seven of the mock-up, and the views that were tabs are read in their pane', async ({ page }) => {
   await page.goto('/c/demo/t/clickstream');
@@ -21,12 +18,13 @@ test('the panes of a topic are the seven of the mock-up, and the views that were
   // « Évolution du placement » and « Historique » are views of Activity; Placement is the grid of Partitions.
   await topicTab(page, 'curves');
   await expect(page).toHaveURL(/tab=activity&view=curves/);
-  // The views of Activity are icons (D3 c23): their title is the label of the button.
-  await expect(page.getByTestId('topic-tab-history')).toHaveAttribute('aria-label', 'Par partition');
-  await expect(page.getByTestId('topic-tab-curves')).toHaveAttribute('aria-label', 'Courbes');
+  // The curves stand in place of the drawing, with the way back; the lines by partition unfold in the drawing itself.
+  await expect(page.getByTestId('topic-past-curves-back')).toHaveText('← Revenir au dessin');
   await topicTab(page, 'history');
-  await expect(page).toHaveURL(/tab=activity&view=history/);
-  await topicTab(page, 'placement');
+  await expect(page.getByTestId('topic-past-parts')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/tab=activity(?!.*view=curves).*parts=1/);
+  await expect(page.getByTestId('topic-tab-curves')).toContainText('Courbes');
+  await page.getByTestId('topic-tab-partitions').click();
   await expect(page).toHaveURL(/tab=partitions/);
   // `atelier` declares a Schema Registry: its settings carry the Schemas block.
   await page.goto('/c/demo/t/clickstream?tab=config');
@@ -38,55 +36,27 @@ test('the panes of a topic are the seven of the mock-up, and the views that were
 
 test('« Voir dans le flux » has the picto of the flow and an arrow, and leads to the flow of the topic', async ({ page }) => {
   await page.goto('/c/demo/t/clickstream');
-  const link = page.getByTestId('topic-flow');
-  await expect(link).toContainText('Dans le flux ↗');
-  await expect(link.getByTestId('topic-flow-picto')).toHaveAttribute('data-icon', 'flow');
+  // In the box of links of the topic (0.59), with the picto of the flow.
+  const link = page.getByTestId('topic-flow-physical');
+  await expect(link).toContainText('Flux');
+  await expect(link.locator('[data-icon]')).toHaveAttribute('data-icon', 'flow');
   await link.click();
   await expect(page).toHaveURL(/\/c\/demo\/flow\?.*topic=clickstream/);
 });
 
-test('each partition draws its produced rate on the period, from one reading of the axis of time', async ({ page }) => {
-  const read = readTimeline(page);
-  await page.goto('/c/demo/t/clickstream?tab=partitions&win=24h&view=table');
-  const answer = await (await read).json();
-  expect(new URL((await read).url()).searchParams.get('steps')).toBe('96');
-  expect(answer.items.length).toBeGreaterThan(1);
+test('a large topic lists sixty partitions and says how many others there are, which a click shows', async ({ page }) => {
+  await page.goto('/c/timeline/t/wide.events?tab=partitions&form=table');
   const rows = page.locator('[data-testid^="partition-row-"]');
-  await expect(rows).toHaveCount(answer.items.length);
-  for (const it of answer.items as { partition: number; produced: number[] }[]) {
-    await expectSpark(page.getByTestId(`partition-spark-${it.partition}`), it.produced.filter((v) => v >= 0).length);
-    await expect(page.getByTestId(`partition-rate-${it.partition}`)).toContainText('msg/s');
-  }
-  // Before the figure of the size, with a note in the bubble of the head.
-  const heads = (await page.getByTestId('topic-partitions').locator('th').allInnerTexts()).map((h) => h.trim());
-  expect(heads.findIndex((h) => h.startsWith('Débit produit'))).toBe(heads.findIndex((h) => h.startsWith('Taille')) - 1);
-  await expect(page.getByTestId('partitions-rate-head').getByRole('note')).toHaveAttribute('aria-label', /même échelle pour toutes les lignes/);
-  // The note of the producers is in their bubble, not under the table.
-  await expect(page.getByTestId('partitions-producers-note')).toHaveCount(0);
-});
-
-test('on 7 days the axis is read in 84 columns, and the bubble says that the series by partition are kept 72 h', async ({ page }) => {
-  const read = readTimeline(page);
-  await page.goto('/c/demo/t/clickstream?tab=partitions&win=7d&view=table');
-  const response = await read;
-  expect(new URL(response.url()).searchParams.get('range')).toBe('7d');
-  expect(new URL(response.url()).searchParams.get('steps')).toBe('84');
-  await expect(page.getByTestId('partitions-rate-head').getByRole('note')).toHaveAttribute('aria-label', /gardées que 72 h/);
-});
-
-test('beyond 48 partitions the list stops at 48 and says how many others there are, which a click shows', async ({ page }) => {
-  await page.goto('/c/timeline/t/wide.events?tab=partitions&view=table');
-  const rows = page.locator('[data-testid^="partition-row-"]');
-  await expect(rows).toHaveCount(48);
-  await expect(page.getByTestId('partitions-others')).toContainText(/1.152 autres partitions · Les afficher/);
-  await expect(page.getByTestId('partition-spark-0')).toBeVisible();
+  await expect(rows).toHaveCount(60);
+  await expect(page.getByTestId('partitions-show-all')).toContainText(/Afficher les 1.140 autres/);
   await page.getByTestId('partitions-show-all').click();
   await expect(rows).toHaveCount(1200);
-  await expect(page.getByTestId('partitions-others')).toHaveCount(0);
+  await expect(page.getByTestId('partitions-show-all')).toHaveCount(0);
 });
 
 test('the list of the partitions is exported: one line each, with the rate and the size', async ({ page }) => {
-  await page.goto('/c/demo/t/clickstream?tab=partitions&view=table');
+  await page.goto('/c/demo/t/clickstream?tab=partitions&form=table');
+  await expect(page.getByTestId('partition-row-0')).toBeVisible();
   const rows = await page.locator('[data-testid^="partition-row-"]').count();
   expect(rows).toBeGreaterThan(1);
   await page.getByTestId('export-button').click();
@@ -99,9 +69,10 @@ test('the list of the partitions is exported: one line each, with the rate and t
   expect(lines[2]).toMatch(/^partition,leader,replicas,isr,start,end,produced_per_second,size/);
 });
 
-test('the messages have no choice of range and no strip of offsets: the axis follows the period of the band', async ({ page }) => {
+test('the messages have no choice of range and no strip of offsets: the curve of the day keeps its 24 h', async ({ page }) => {
   const span = async () => {
-    const strip = page.getByTestId('time-strip');
+    await piece(page, 'what').click();
+    const strip = page.getByTestId('messages-day-curve');
     await expect(strip).toBeVisible();
     return Number(await strip.getAttribute('data-to')) - Number(await strip.getAttribute('data-from'));
   };
@@ -112,20 +83,12 @@ test('the messages have no choice of range and no strip of offsets: the axis fol
   await expect(page.getByTestId('log-before')).toHaveCount(0);
   for (const [win, hours] of [['1h', 1], ['6h', 6], ['7d', 168], ['15d', 360]] as const) {
     await page.goto(`/c/demo/t/clickstream?tab=messages&win=${win}`);
-    expect(await span()).toBe(hours * 3_600_000);
+    // The period of the band does not read the messages: the curve stays on the last day.
+    expect(await span(), `${hours} h`).toBe(24 * 3_600_000);
   }
   // A range in the address is not a choice any more.
   await page.goto('/c/demo/t/clickstream?tab=messages&win=1h&range=72h');
-  expect(await span()).toBe(3_600_000);
-});
-
-test('the partitions have the band of their rates: lowest, median and highest', async ({ page }) => {
-  await page.goto('/c/demo/t/clickstream?tab=partitions&win=24h&view=table');
-  const band = page.getByTestId('partitions-band');
-  await expect(band).toBeVisible();
-  await expect(band.locator('path.area').first()).toBeAttached();
-  await expect(band.locator('path.mid').first()).toBeAttached();
-  await expect(page.getByTestId('partitions-band-figures')).toHaveText(/^maintenant : min .+ msg\/s · médiane .+ msg\/s · max .+ msg\/s$/);
+  expect(await span()).toBe(24 * 3_600_000);
 });
 
 const REPLAY = 'kafka4-replay'; // 72 hours of history (serve.sh)
@@ -193,127 +156,47 @@ test('on 15 days the heatmap says that the series by partition are kept 72 h', a
   expect(words!.width).toBeGreaterThan(150);
 });
 
-test('the micro-curves say why they are not there: the message of the failure, not a dash alone', async ({ page }) => {
-  await page.route('**/topics/clickstream/timeline?*', (route) => route.fulfill({ status: 500, json: { error: 'the readings are gone' } }));
-  await page.goto('/c/demo/t/clickstream?tab=partitions&view=table');
-  await expect(page.getByTestId('partitions-rate-error')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('partitions-rate-error')).toContainText('Erreur');
-  await expect(page.getByTestId('partition-rate-0')).toContainText('—');
-});
-
-test('the lag in time of a consumer is its lag over its usual read rate, else over what it read on average over the period; the measured age is apart', async ({ page }) => {
+test('the lag in time of a consumer is the age of its oldest unread message, as served, in one column; unknown is a dash', async ({ page }) => {
   const readers = [
-    // With a usual: 6,000 messages over 5 msg/s (the whole of what the group reads goes to this topic) = 20 min.
-    { group: 'with-usual', state: 'Stable', health: 'warn', members: 1, rate: 10, lag: 6000, behind: { lo: 540_000, hi: 600_000 } },
-    // Without: 6,000 messages over the mean of what it read of the topic over the period, 20 msg/s = 5 min.
-    { group: 'without-usual', state: 'Stable', health: 'warn', members: 1, rate: 10, lag: 6000 },
-    // Nothing read of it over the period and no usual: no rate, no time.
-    { group: 'no-rate', state: 'Stable', health: 'warn', members: 1, rate: 0, lag: 100 },
+    { group: 'dated', state: 'Stable', health: 'warn', members: 1, rate: 10, lag: 6000, behind: { lo: 540_000, hi: 660_000, age: 600_000 } },
+    { group: 'open', state: 'Stable', health: 'warn', members: 1, rate: 10, lag: 6000, behind: { lo: 540_000, age: 600_000, open: true } },
+    // Not dated: its age is not known, whatever it reads.
+    { group: 'undated', state: 'Stable', health: 'warn', members: 1, rate: 10, lag: 100 },
     { group: 'up-to-date', state: 'Stable', health: 'ok', members: 1, rate: 3, lag: 0 },
   ];
   await page.route('**/clusters/demo/topics/clickstream/groups*', (route) => route.fulfill({ json: { items: readers } }));
-  await page.route('**/clusters/demo/groups?*', (route) =>
-    route.fulfill({
-      json: { at: Date.now(), live: true, total: 1, items: [{ name: 'with-usual', rate: 10, usual: { read: { value: 5, days: 7 } } }] },
-    }),
-  );
-  await page.route('**/clusters/demo/grid?*', (route) => {
-    const keys = new URL(route.request().url()).searchParams.getAll('key');
-    const rows = keys.filter((k) => k.startsWith('without-usual|')).map((key) => ({ key, cells: [20, null, 20, 20] }));
-    return route.fulfill({ json: { kind: 'group_commit', from: 0, step: 900, cols: 4, speed: true, rows } });
-  });
-  await page.goto('/c/demo/t/clickstream?tab=consumers&view=table');
-  const row = (g: string) => page.getByTestId(`consumer-${g}`);
-  await expect(row('with-usual').getByTestId('consumer-delay')).toHaveText('≈ 20 min');
-  await expect(row('without-usual').getByTestId('consumer-delay')).toHaveText('≈ 5 min');
-  await expect(row('no-rate').getByTestId('consumer-delay')).toHaveText('—');
-  await expect(row('up-to-date').getByTestId('consumer-delay')).toHaveText('à jour');
-  // The tip says which rate it rests on.
-  await row('with-usual').getByTestId('consumer-delay').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('habituel');
-  await row('without-usual').getByTestId('consumer-delay').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('moyen');
-  // The age measured is a quantity of its own, with its own head, and the other rows have none.
-  await expect(page.getByTestId('topic-consumers').locator('th', { hasText: 'Âge du plus ancien non lu' })).toBeVisible();
-  await expect(row('with-usual').getByTestId('consumer-behind')).toContainText('entre');
-  await expect(row('without-usual').getByTestId('consumer-behind')).toHaveText('—');
+  await page.goto('/c/demo/t/clickstream?tab=consumers&form=table');
+  const delay = (g: string) => page.getByTestId(`consumer-${g}`).getByTestId('consumer-delay');
+  await expect(delay('dated')).toHaveText('10 min');
+  await expect(delay('open')).toHaveText('plus de 10 min');
+  await expect(delay('undated')).toHaveText('–');
+  await expect(delay('up-to-date')).toHaveText('à jour');
+  await delay('dated').hover();
+  await expect(page.locator('#tip-bubble')).toContainText('plus ancien message non lu');
+  const heads = page.getByTestId('topic-consumers').locator('th');
+  await expect(heads.filter({ hasText: 'Plus ancien' })).toHaveCount(1);
+  await expect(heads.filter({ hasText: 'Âge du plus ancien non lu' })).toHaveCount(0);
 });
 
 test('the groups of the messages open with the pictogram of the consumers and an arrow', async ({ page }) => {
   await page.goto('/c/banc/t/orders?tab=messages');
-  const link = page.getByTestId('log-open-analytics');
+  // Who reads a message is known from a reading: the piece « lus par » then holds the groups and their links.
+  await page.getByTestId('messages-read').click();
+  await expect(page.getByTestId('messages-read')).toBeEnabled();
+  await expect(piece(page, 'readers')).not.toContainText('positions lues avec les messages');
+  await piece(page, 'readers').click();
+  const link = page.getByTestId('messages-readers-panel').getByRole('link', { name: /analytics/ });
   await expect(link).toBeVisible();
   await expect(link).toContainText('↗');
   await expect(link.getByTestId('curve-icon')).toHaveAttribute('data-icon', 'people');
   await expect(link).toHaveAttribute('href', /\/g\/analytics/);
 });
 
-// --- step 8: the size and the active consumers of each partition, over the period ------------------------------------
-
-test('on three days of history each partition has the curve of its size and of its active consumers, as the grid says them', async ({ page }) => {
-  test.setTimeout(300_000);
-  const topic = 'commandes.v1.validees'; // six partitions, read by commandes-facturation (two members) and a manual group
-  const q = (kind: string, from: number, to: number, cols: number) => `/api/v1/clusters/${REPLAY}/grid?kind=${kind}&topic=${topic}&from=${from}&to=${to}&cols=${cols}`;
-  // The replay of the cluster writes its three days in the first seconds of the server: it is over when a size is held up to now.
-  await expect
-    .poll(async () => ((await (await page.request.get(q('part_bytes', Date.now() - 30 * 60_000, Date.now(), 1))).json()) as { rows: { cells: (number | null)[] }[] }).rows[0]?.cells[0] ?? null, {
-      timeout: 200_000,
-      intervals: [2000],
-    })
-    .not.toBeNull();
-  await page.goto(`/c/${REPLAY}/t/${topic}?tab=partitions&win=24h&view=table`);
-  const heads = (await page.getByTestId('topic-partitions').locator('th').allInnerTexts()).map((h) => h.trim());
-  const col = (label: string) => heads.findIndex((h) => h.startsWith(label));
-  expect(col('Consommateurs actifs')).toBe(col('Taille') + 1);
-  expect(col('Producteurs')).toBe(col('Taille') + 2);
-  for (let p = 0; p < 6; p++) {
-    await expectSpark(page.getByTestId(`partition-size-spark-${p}`), await points(page, `partition-size-spark-${p}`));
-    await expect(page.getByTestId(`partition-size-${p}`).locator('.now')).toHaveText(/[KMG]io|\d o|B/);
-  }
-  // The count of a partition is that of the groups that have it: two at most.
-  for (let p = 0; p < 6; p++) {
-    await expect(page.getByTestId(`partition-readers-spark-${p}`)).toBeVisible();
-    const now = Number(((await page.getByTestId(`partition-readers-${p}`).locator('.now').textContent()) ?? '').replace(/\D/g, ''));
-    expect(now).toBeGreaterThanOrEqual(1);
-    expect(now).toBeLessThanOrEqual(2);
-  }
-  // Both are read in the columns of the period with `topic=`, once each.
+test('the active consumers of a partition are read in the columns of the period, for this topic only', async ({ page }) => {
+  const topic = 'commandes.v1.validees';
   const asked = page.waitForRequest((r) => r.url().includes('kind=part_readers') && r.url().includes(`topic=${topic}`));
   await page.goto(`/c/${REPLAY}/t/${topic}?tab=partitions&win=7d`);
-  const sent = new URL((await asked).url()).searchParams;
-  expect(sent.get('cols')).toBe('84');
-});
-
-const points = async (page: import('@playwright/test').Page, id: string) => Number(await page.getByTestId(id).getAttribute('data-points'));
-
-test('the size has its own scale in each row, the count of consumers one for all, and a cell with no measure is a gap, not a zero', async ({ page }) => {
-  const cols = 12;
-  const grid = (kind: string, rows: Record<string, (number | null)[]>) => ({ kind, from: Math.floor(Date.now() / 1000) - 24 * 3600, step: 7200, cols, speed: false, rows: Object.entries(rows).map(([key, cells]) => ({ key, cells })) });
-  const growing = (k: number) => Array.from({ length: cols }, (_, i) => k * (i + 1));
-  await page.route('**/clusters/demo/grid?*', async (route) => {
-    const kind = new URL(route.request().url()).searchParams.get('kind');
-    if (kind === 'part_bytes') return route.fulfill({ json: grid(kind, { 'clickstream/0': growing(1_000), 'clickstream/1': growing(1_000_000_000), 'clickstream/2': Array(cols).fill(null) }) });
-    if (kind === 'part_readers') {
-      const dip = Array.from({ length: cols }, (_, i) => (i === 5 ? 1 : 2));
-      const unknown = Array.from({ length: cols }, (_, i) => (i < 4 ? null : 2));
-      return route.fulfill({ json: grid(kind, { 'clickstream/0': dip, 'clickstream/1': unknown, 'clickstream/2': Array(cols).fill(null) }) });
-    }
-    return route.continue();
-  });
-  await page.goto('/c/demo/t/clickstream?tab=partitions&win=24h&view=table');
-  const path = (id: string) => page.getByTestId(id).locator('path.ln').getAttribute('d');
-  await expect(page.getByTestId('partition-size-spark-0')).toBeVisible({ timeout: 30_000 });
-  // A thousand bytes and a thousand million: the same curve, each on its own scale.
-  expect(await path('partition-size-spark-0')).toBe(await path('partition-size-spark-1'));
-  // The count of consumers has one scale: a row that is all 2 stands higher than a dip to 1.
-  await expect(page.getByTestId('partition-readers-spark-0')).toHaveAttribute('data-points', String(cols));
-  await expect(page.getByTestId('partition-readers-spark-1')).toHaveAttribute('data-points', String(cols - 4));
-  await expect(page.getByTestId('partition-readers-1').locator('.now')).toHaveText('2');
-  // Nothing known: no curve with points, and a dash.
-  await expect(page.getByTestId('partition-readers-spark-2')).toHaveAttribute('data-points', '0');
-  await expect(page.getByTestId('partition-readers-2').locator('.now')).toHaveText('—');
-  // The size a partition has now stays the one of the list, in text.
-  await expect(page.getByTestId('partition-size-0').locator('.now')).not.toHaveText('');
+  expect(new URL((await asked).url()).searchParams.get('cols')).toBe('84');
 });
 
 test('the series of the partitions say why they are not there when the grid fails', async ({ page }) => {

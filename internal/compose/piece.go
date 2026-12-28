@@ -39,9 +39,10 @@ const (
 	KindFleet    = "fleet"
 	KindEvents   = "events"
 	KindConfig   = "config"
+	KindScreen   = "screen" // the verdict and the figures of a screen, in lines: no bar, no image
 )
 
-var kinds = map[string]bool{KindIssue: true, KindAlert: true, KindGroup: true, KindTopic: true, KindBroker: true, KindCurve: true, KindView: true, KindIncident: true, KindFleet: true, KindEvents: true, KindConfig: true}
+var kinds = map[string]bool{KindIssue: true, KindAlert: true, KindGroup: true, KindTopic: true, KindBroker: true, KindCurve: true, KindView: true, KindIncident: true, KindFleet: true, KindEvents: true, KindConfig: true, KindScreen: true}
 
 // Bar is one bar of a photo: a label, its size (a share of the widest bar, 0 to 1 after Clean) and the text that says it.
 type Bar struct {

@@ -19,10 +19,8 @@ const (
 	commitPeriod = 5 * time.Second
 	// rebalanceTook is how long a simulated rebalance lasts.
 	rebalanceTook = 3 * time.Second
-	// streamWindow is the span of the count of commits by minute, and keptRebalances the length
-	// of the list of a group, as the real stream has them.
-	streamWindow   = 15
-	keptRebalances = 20
+	// streamWindow is the span of the count of commits by minute, as the real stream has it.
+	streamWindow = 15
 	// keptLog bounds the rebalances played, all groups together.
 	keptLog = 1000
 )
@@ -226,7 +224,7 @@ func (s *OffsetStream) Group(name string) (offsetstream.GroupInfo, bool) {
 			gi.Rebalances = append(gi.Rebalances, r)
 		}
 	}
-	gi.Rebalances = gi.Rebalances[max(len(gi.Rebalances)-keptRebalances, 0):]
+	gi.Rebalances = offsetstream.KeptRebalances(gi.Rebalances)
 	if at := s.c.lastRound(g, now); !at.IsZero() {
 		gi.LastCommit, gi.Partitions = at, s.c.groupPartitions(g)
 		gi.LastAdvance, gi.PrevAdvance = s.c.advances(g, at)

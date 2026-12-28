@@ -2,8 +2,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fleetCounters, fleetPhrase, isLostState, lostCount, type Tr } from '../src/lib/fleetSummary.ts';
-import { fleetIndicators } from '../src/lib/fleetIndicators.ts';
-import { nowCounts } from '../src/lib/fleetHorizon.ts';
 import { fr } from '../src/lib/i18n/home.ts';
 import type { Fleet, FleetItem } from '../src/lib/api/home.ts';
 
@@ -20,20 +18,12 @@ test('unreachable, never joined and failed are lost; ok and reading are not', ()
   assert.equal(lostCount({ unreachable: 1 }), 1);
 });
 
-test('a never-joined cluster alone: the phrase does not say everything is under control, the counter and the indicator say 1', () => {
+test('a never-joined cluster alone: the phrase does not say everything is under control, the counter says 1', () => {
   const f = fleet([item('a', 'ok'), item('n', 'never')], { never: 1 });
   const p = fleetPhrase(f, tr);
   assert.equal(p.calm, undefined);
   assert.equal(p.now, '1 demande une action maintenant');
   assert.equal(fleetCounters(f).find((c) => c.key === 'unreachable')?.n, 1);
-  assert.equal(fleetIndicators(f.fleet, [], f.items).find((i) => i.id === 'unreachable')?.value, 1);
-  assert.equal(fleetIndicators(f.fleet, [], f.items).find((i) => i.id === 'unreachable')?.first, 'n');
-});
-
-test('the « now » horizon splits the high points from the clusters that cannot be reached', () => {
-  const l = (kind: string) => ({ action: { kind, level: 'severe' } }) as never;
-  assert.deepEqual(nowCounts([l('disk_full'), l('broker_lost'), l('cluster_unreachable')]), { severe: 2, lost: 1 });
-  assert.deepEqual(nowCounts([l('cluster_never'), l('cluster_failed')]), { severe: 0, lost: 2 });
 });
 
 test('V6: a reading cluster is neither lost nor read, and is mute', async () => {

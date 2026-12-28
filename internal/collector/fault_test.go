@@ -266,6 +266,21 @@ func TestAReplayedClockKeepsThePaceUntilItCatchesUp(t *testing.T) {
 	}
 }
 
+// The last cycle of a replay begins in the past and ends in the present: timed on the clock of the replay, it seems to
+// last minutes, and the collection stopped for up to twenty waits right when the page was opened.
+func TestTheLastCycleOfAReplayDoesNotSlowTheCollectionDown(t *testing.T) {
+	base := clock.NewManual(time.Date(2026, 11, 18, 5, 0, 0, 0, time.UTC))
+	c := New(config.Cluster{ID: "c"}, fakeThrottle{}, nil, Options{Clock: clock.NewScaled(base, 72*time.Hour, 6000), Log: quiet()})
+	over := func(context.Context) { base.Advance(time.Minute) } // 72 hours at 6000 times take 43 seconds
+	if got := c.cycle(context.Background(), 15*time.Second, over, nil); got != 15*time.Second || c.Health().PacedMs != 0 {
+		t.Errorf("the wait after the last cycle of the replay: %s", got)
+	}
+	slow := func(context.Context) { base.Advance(time.Minute) }
+	if got := c.cycle(context.Background(), 15*time.Second, slow, nil); got != 3*time.Minute {
+		t.Errorf("the wait after a cycle of a minute in the present: %s", got)
+	}
+}
+
 // Configurations are asked by batches, a real Kafka failing on one request for
 // thousands of topics, and a lost batch costs no value already known.
 func TestConfigsByBatches(t *testing.T) {

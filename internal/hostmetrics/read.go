@@ -122,6 +122,7 @@ func (b *builder) done() Sample {
 		b.s.Gauges[Key{Metric: CPUCores}] = float64(len(b.cpus))
 	}
 	b.dropMounts()
+	b.dropDoubleCounted()
 	// A metric is present when one of its items survived.
 	present := map[Metric]bool{}
 	for k := range b.s.Gauges {
@@ -218,4 +219,46 @@ func (n *NodeExporter) Read(ctx context.Context, e Endpoint) (Sample, error) {
 		return s, fmt.Errorf("%w: the last line has no line feed", ErrTruncated)
 	}
 	return s, nil
+}
+
+// dropDoubleCounted keeps one count of the bytes that pass a machine: the sums of the network and of the
+// disks would count twice what an aggregate, a LVM volume, a RAID or a partition carries over the devices
+// under it. With a bond or a team, only they stay; a stacked device or a partition goes when a physical
+// disk is read.
+func (b *builder) dropDoubleCounted() {
+	var aggregate bool
+	physical := map[string]bool{}
+	scan := func(k Key) {
+		switch k.Metric {
+		case NetReceived, NetTransmitted:
+			aggregate = aggregate || aggregateNet.MatchString(k.Item)
+		case DiskRead, DiskWritten, DiskIOTime:
+			if !stackedDisk.MatchString(k.Item) {
+				physical[k.Item] = true
+			}
+		}
+	}
+	for k := range b.s.Counters {
+		scan(k)
+	}
+	drop := func(k Key) bool {
+		switch k.Metric {
+		case NetReceived, NetTransmitted:
+			return aggregate && !aggregateNet.MatchString(k.Item)
+		case DiskRead, DiskWritten, DiskIOTime:
+			if stackedDisk.MatchString(k.Item) {
+				return len(physical) > 0
+			}
+			if m := partitionDisk.FindStringSubmatch(k.Item); m != nil {
+				return physical[m[1]]
+			}
+		}
+		return false
+	}
+	for k := range b.s.Counters {
+		if drop(k) {
+			delete(b.s.Counters, k)
+			b.s.Diag.Excluded++
+		}
+	}
 }

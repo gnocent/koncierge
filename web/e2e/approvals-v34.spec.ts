@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { actionCall, login } from './helpers';
-import { todo, view } from './frame-helpers';
+import { todo, view, wholeInColumn } from './frame-helpers';
 import type { ApprovalRequest } from '../src/lib/api';
 
 // v34, lot E3b: the requests for approval as a table or as a frieze of deadlines, the two views of the switch.
@@ -51,94 +51,95 @@ test.beforeEach(async ({ page }) => {
   await login(page, 'approbateur');
 });
 
+/** What the drawing by deadline holds: the request drawn large (the first), then a line for each other. */
+const firstDrawn = (page: Page) => page.locator('[data-testid="approval-open-drawing"], [data-testid^="approval-line-"]');
+const firstOne = (page: Page, id: number) => firstDrawn(page).and(page.locator(`[data-id="${id}"]`));
+const firstIds = (page: Page) => firstDrawn(page).evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-id'))));
+
+test('a creation that has not run offers no box of the topic', async ({ page }) => {
+  await pose(page, [req(1, { kind: 'topic.create', target: 'not-there-yet' })]);
+  await page.goto(`${base}/approvals`);
+  await expect(page.getByTestId('approvals-block-due')).toBeVisible();
+  await expect(firstDrawn(page)).toHaveCount(1);
+  await expect(page.getByTestId('around')).toHaveCount(0);
+});
+
 test('the deadlines are the view of the screen, the table is the other one, kept in the address', async ({ page }) => {
   await pose(page, ALL);
   await page.goto(`${base}/approvals`);
   await expect(page.getByTestId('approvals-view-due')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('approvals-frieze')).toBeVisible();
+  await expect(page.getByTestId('approvals-block-due')).toBeVisible();
   await expect(page.getByTestId('approvals-list')).toHaveCount(0);
 
   await view(page, 'approvals-view-table');
   await expect(page).toHaveURL(/as=table/);
   await expect(page.getByTestId('approvals-list')).toBeVisible();
-  await expect(page.getByTestId('approvals-frieze')).toHaveCount(0);
+  await expect(page.getByTestId('approvals-block-due')).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('approvals-view-table')).toHaveAttribute('aria-pressed', 'true');
 
   await view(page, 'approvals-view-due');
   await expect(page).not.toHaveURL(/as=/);
-  await expect(page.getByTestId('approvals-frieze')).toBeVisible();
+  await expect(page.getByTestId('approvals-block-due')).toBeVisible();
 });
 
-test('the frieze draws the requests of the state chosen, and marks the destructive ones', async ({ page }) => {
+test('the drawing holds the requests of the state chosen, and marks the destructive ones', async ({ page }) => {
   await pose(page, ALL);
-  await page.goto(`${base}/approvals?as=due`);
-  const rows = page.getByTestId('approvals-frieze-row');
+  await page.goto(`${base}/approvals`);
+  const rows = firstDrawn(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toHaveAttribute('data-state', 'pending');
-  await expect(page.getByTestId('approvals-frieze-destructive')).toHaveCount(1);
-  await expect(page.getByTestId('approvals-frieze-rest')).toHaveCount(2);
+  await expect(page.getByTestId('approval-destructive')).toHaveCount(1);
+  // Each request that waits says the time it has left.
+  await expect(firstOne(page, 1)).toContainText(/\d+\s*(h|min)/);
+  await expect(firstOne(page, 2)).toContainText(/\d+\s*(h|min)/);
 
-  await page.goto(`${base}/approvals?as=due&state=all`);
+  await page.goto(`${base}/approvals?state=all`);
   await expect(rows).toHaveCount(ALL.length);
-  await expect(page.getByTestId('approvals-frieze-destructive')).toHaveCount(2);
-  // A closed request ends with a sign (a shape, not only a colour), one that waits has none.
-  await expect(page.getByTestId('approvals-frieze-sign')).toHaveCount(5);
-  for (const [id, sign] of [[3, '✓'], [4, '✕'], [5, '↩'], [6, '∅'], [7, '!']] as const) {
-    await expect(page.locator(`[data-testid="approvals-frieze-row"][data-id="${id}"] [data-testid="approvals-frieze-sign"]`)).toHaveText(sign);
+  await expect(page.getByTestId('approval-destructive')).toHaveCount(2);
+  // A closed request says how it ended in words (not only a colour).
+  for (const [id, word] of [[3, 'Exécutée'], [4, 'Refusée'], [5, 'Retirée'], [6, 'Expirée'], [7, 'Échouée']] as const) {
+    await expect(firstOne(page, id)).toContainText(word);
   }
 
-  await page.goto(`${base}/approvals?as=due&state=failed`);
+  await page.goto(`${base}/approvals?state=failed`);
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute('data-id', String(idOf('failed')));
 });
 
-test('a request opened from the frieze keeps the view (the deadlines carry no mark), and so does the way back', async ({ page }) => {
+test('a request opened from its line keeps the view (the deadlines carry no mark), and so does the way back', async ({ page }) => {
   await pose(page, ALL);
-  await page.goto(`${base}/approvals?as=due`);
-  await page.locator(`[data-testid="approvals-frieze-row"][data-id="${ALL.find((r) => r.state === 'pending')!.id}"]`).getByTestId('approvals-frieze-open').click();
+  await page.goto(`${base}/approvals`);
+  await page.getByTestId(`approval-line-${idOf('pending')}`).click();
   await expect(page).toHaveURL(/approval=1/);
   await expect(page).not.toHaveURL(/as=/);
   await expect(page.getByTestId('approval-back')).not.toHaveAttribute('href', /as=/);
 });
 
-test('no request: the switch is there, both views say there is nothing', async ({ page }) => {
+test('no request: the screen says there is nothing, whatever view the address asks', async ({ page }) => {
   await pose(page, []);
-  await page.goto(`${base}/approvals`);
-  await expect(page.getByTestId('approvals-empty')).toBeVisible();
-  await expect(page.getByTestId('approvals-view-due')).toBeVisible();
-  await expect(page.getByTestId('approvals-view-due')).toHaveAttribute('aria-pressed', 'true');
-  await view(page, 'approvals-view-table');
-  await expect(page.getByTestId('approvals-empty')).toBeVisible();
-  await expect(page.getByTestId('approvals-frieze')).toHaveCount(0);
-  await expect(page.getByTestId('approvals-view-table')).toHaveAttribute('aria-pressed', 'true');
+  for (const address of [`${base}/approvals`, `${base}/approvals?as=table`]) {
+    await page.goto(address);
+    await expect(page.getByTestId('approvals-empty')).toBeVisible();
+    // Nothing to view: no switch, no list, no drawing.
+    await expect(page.getByTestId('approvals-view-due')).toHaveCount(0);
+    await expect(page.getByTestId('approvals-list')).toHaveCount(0);
+    await expect(page.getByTestId('approvals-block-due')).toHaveCount(0);
+  }
 });
 
-test('a name too long for its line is cut: the page does not scroll sideways', async ({ page }) => {
+test('a name too long for its line is whole and wraps: the page does not scroll sideways', async ({ page }) => {
   await pose(page, ALL);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`${base}/approvals?as=due`);
-  const long = page.locator(`[data-testid="approvals-frieze-row"][data-id="${ALL.find((r) => r.destructive && r.state === 'pending')!.id}"]`);
-  await expect(long).toBeVisible();
-  await expect(long.getByTestId('approvals-frieze-open')).toHaveText(LONG);
+  await page.goto(`${base}/approvals`);
+  const long = firstOne(page, ALL.find((r) => r.destructive && r.state === 'pending')!.id);
+  await expect(long).toContainText(LONG);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
-// --- E3b.3: sections, sort in blocks, bubble, click and keyboard -------------------------------
+// --- E3b.3: order of the drawing, sorts of the table, how a request ended, click and keyboard ----
 
-const ids = async (page: Page, section: 'pending' | 'closed') => {
-  const rows = page.getByTestId(`approvals-frieze-section-${section}`).locator('xpath=following-sibling::*');
-  return rows.evaluateAll((els) => {
-    const out: number[] = [];
-    for (const e of els) {
-      if (e.getAttribute('data-testid')?.startsWith('approvals-frieze-section-')) break;
-      out.push(Number(e.getAttribute('data-id')));
-    }
-    return out;
-  });
-};
-
-test('the frieze has two sections and three blocks to sort each one, the order held inside the sections', async ({ page }) => {
+test('the drawing puts the requests that wait first, by deadline, then the closed ones; the table sorts them', async ({ page }) => {
   await pose(page, [
     req(10, { author: 'zoe', created: T0 - HOUR, expires: T0 + 10 * HOUR }),
     req(11, { author: 'alice', created: T0 - 5 * HOUR, expires: T0 + 2 * HOUR }),
@@ -146,64 +147,62 @@ test('the frieze has two sections and three blocks to sort each one, the order h
     req(13, { state: 'executed', author: 'zoe', created: T0 - 6 * HOUR, decided: T0 - 4 * HOUR }),
     req(14, { state: 'refused', author: 'alice', created: T0 - 2 * HOUR, decided: T0 - HOUR }),
   ]);
-  await page.goto(`${base}/approvals?as=due&state=all`);
-  await expect(page.getByTestId('approvals-frieze-section-pending')).toContainText('3');
-  await expect(page.getByTestId('approvals-frieze-section-closed')).toContainText('2');
-  await expect(page.getByTestId('approvals-sort-due')).toHaveAttribute('aria-pressed', 'true');
-  expect(await ids(page, 'pending')).toEqual([11, 10, 12]);
-  expect(await ids(page, 'closed')).toEqual([14, 13]);
+  await page.goto(`${base}/approvals?state=all`);
+  await expect.poll(() => firstIds(page)).toEqual([11, 10, 12, 14, 13]);
+  await expect(page.getByTestId('approval-state-notmine')).toContainText('3');
+  await expect(page.getByTestId('approval-state-executed')).toContainText('1');
+  await expect(page.getByTestId('approval-state-refused')).toContainText('1');
 
-  await page.getByTestId('approvals-sort-created').click();
-  await expect(page.getByTestId('approvals-sort-created')).toHaveAttribute('aria-pressed', 'true');
-  expect(await ids(page, 'pending')).toEqual([10, 12, 11]);
-  expect(await ids(page, 'closed')).toEqual([14, 13]);
-
-  await page.getByTestId('approvals-sort-author').click();
-  expect(await ids(page, 'pending')).toEqual([11, 12, 10]);
-  expect(await ids(page, 'closed')).toEqual([14, 13]);
+  await view(page, 'approvals-view-table');
+  const ids = () => page.locator('[data-testid^="approval-row-"]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-id'))));
+  // The latest asked first, without a click.
+  await expect.poll(ids).toEqual([10, 14, 12, 11, 13]);
+  await page.getByTestId('approval-sort-author').click();
+  await expect.poll(ids).toEqual([14, 11, 12, 13, 10]);
+  await page.getByTestId('approval-sort-expires').click();
+  await expect.poll(ids).toEqual([11, 10, 14, 13, 12]);
 });
 
-test('an expired request ends with its sign, its bar is cut at the left edge, and its bubble says how long ago', async ({ page }) => {
+test('an expired request says that nobody answered, and when it expired', async ({ page }) => {
   await pose(page, ALL);
-  await page.goto(`${base}/approvals?as=due&state=expired`);
-  const row = page.locator('[data-testid="approvals-frieze-row"]').and(page.locator(`[data-id="${idOf('expired')}"]`));
+  await page.goto(`${base}/approvals?state=expired`);
+  const row = firstOne(page, idOf('expired'));
   await expect(row).toHaveAttribute('data-state', 'expired');
-  await expect(row.getByTestId('approvals-frieze-sign')).toHaveText('∅');
-  await expect(row.getByTestId('approvals-frieze-bar')).toHaveClass(/\bcut\b/);
-  await expect(page.getByTestId('approvals-frieze-section-closed')).toBeVisible();
-  await expect(page.getByTestId('approvals-frieze-section-pending')).toContainText('0');
-  await row.getByTestId('approvals-frieze-track').hover();
-  await expect(page.locator('#tip-bubble')).toContainText(/Expirée, il y a/);
+  await expect(row).toContainText('Expirée');
+  // The instant it expired: with its day when that was not today.
+  await expect(row).toContainText(/sans réponse, (le .+ à )?\d{2}:\d{2}/i);
+  await expect(firstDrawn(page)).toHaveCount(1);
 });
 
-test('a failed request ends with its sign, in the red of the failures, among the closed ones', async ({ page }) => {
+test('a failed request says so, in the red of the failures, among the closed ones', async ({ page }) => {
   await pose(page, ALL);
-  await page.goto(`${base}/approvals?as=due&state=failed`);
-  const row = page.locator('[data-testid="approvals-frieze-row"]').and(page.locator(`[data-id="${idOf('failed')}"]`));
-  await expect(row.getByTestId('approvals-frieze-sign')).toHaveText('!');
-  await expect(row.getByTestId('approvals-frieze-sign')).toHaveClass(/\bbad\b/);
-  await expect(row.getByTestId('approvals-frieze-bar')).toHaveClass(/\bbad\b/);
-  await expect(page.getByTestId('approvals-frieze-section-closed').locator('xpath=following-sibling::*[1]')).toHaveAttribute('data-id', String(idOf('failed')));
-  await row.getByTestId('approvals-frieze-track').focus();
-  await expect(page.locator('#tip-bubble')).toContainText(/Échouée, il y a/);
+  await page.goto(`${base}/approvals?state=failed`);
+  const row = firstOne(page, idOf('failed'));
+  await expect(row.getByRole('heading', { name: 'Échouée' })).toHaveClass(/\bbad\b/);
+  await page.goto(`${base}/approvals?state=all`);
+  const line = page.getByTestId(`approval-line-${idOf('failed')}`);
+  await expect(line.getByText('Échouée', { exact: true })).toHaveClass(/\bbad\b/);
+  await expect(line).toContainText(/\d{2}:\d{2}/);
+  const order = await firstIds(page);
+  expect(order.indexOf(idOf('failed'))).toBeGreaterThan(order.indexOf(idOf('pending')));
 });
 
-test('a click on the bar opens the request, so do Enter and Space on the focused bar, and the view (the deadlines carry no mark) stays', async ({ page }) => {
+test('a click on a line opens the request, so does Enter on the focused line or title, and the view (the deadlines carry no mark) stays', async ({ page }) => {
   await pose(page, ALL);
-  const track = (id: number) => page.locator(`[data-testid="approvals-frieze-row"][data-id="${id}"]`).getByTestId('approvals-frieze-track');
-  await page.goto(`${base}/approvals?as=due`);
-  await track(1).click();
+  await page.goto(`${base}/approvals`);
+  await page.getByTestId('approval-line-1').click();
   await expect(page).toHaveURL(/approval=1(&|$)/);
   await expect(page).not.toHaveURL(/as=/);
 
-  await page.goto(`${base}/approvals?as=due`);
-  await track(2).focus();
+  // The first to expire is drawn large: its title is the link.
+  await page.goto(`${base}/approvals`);
+  await firstOne(page, 2).locator('h3 a').focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/approval=2(&|$)/);
 
-  await page.goto(`${base}/approvals?as=due`);
-  await track(1).focus();
-  await page.keyboard.press(' ');
+  await page.goto(`${base}/approvals`);
+  await page.getByTestId('approval-line-1').focus();
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/approval=1(&|$)/);
   await expect(page).not.toHaveURL(/as=/);
 });
@@ -217,56 +216,80 @@ const MIX: ApprovalRequest[] = [
   req(24, { kind: 'quota.set', author: LONG, state: 'failed', decided: T0 - HOUR }),
 ];
 
-test('the filters are on the line, one choice for the kind and one for the requester, and the nature', async ({ page }) => {
-  await pose(page, MIX);
+test('the filters are one choice for the kind and one for the requester, set on the lanes, and the nature', async ({ page }) => {
+  await pose(page, MIX.map((r) => (r.id === 21 ? { ...r, can_decide: true } : r)));
   await page.goto(`${base}/approvals?state=all&as=table`);
   const rows = page.locator('[data-testid^="approval-row-"]');
   await expect(rows).toHaveCount(4);
   await expect(page.getByTestId('approvals-filters')).toBeVisible();
   await expect(page.getByTestId('approval-search')).toBeVisible();
-  await page.getByTestId('filter-drawer-open').click();
+
+  // A click on the name of a lane narrows the screen to it; the chip takes the choice away.
+  const choose = async (axis: 'kinds' | 'who', key: string) => {
+    // The lanes are drawn: « Dessin » (`approvals-view-due`), then the axis.
+    await view(page, 'approvals-view-due');
+    await view(page, `approvals-view-${axis}`);
+    await page.getByTestId(`approvals-lane-${key}`).click();
+    await view(page, 'approvals-view-table');
+  };
+  await choose('kinds', 'topic');
+  await expect(rows).toHaveCount(2);
   await page.getByTestId('approval-genre-topic').click();
+  await expect(rows).toHaveCount(4);
+  await choose('kinds', 'acl');
   await expect(rows).toHaveCount(2);
   await page.getByTestId('approval-genre-acl').click();
-  await expect(rows).toHaveCount(2);
-  await expect(page.getByTestId('approval-genre-topic-retirer')).toHaveCount(0);
-  await page.getByTestId('approval-nature-destructive').click();
-  await expect(rows).toHaveCount(0);
-  await page.getByTestId('approval-genre-topic').click();
+  await choose('who', 'zoe');
   await expect(rows).toHaveCount(1);
-  await page.getByTestId('approval-nature-destructive-retirer').click();
-  await page.getByTestId('approval-genre-topic-retirer').click();
   await page.getByTestId('approval-who-zoe').click();
+  await expect(rows).toHaveCount(4);
+
+  // The nature: by its figure at the head, and combined with the kind.
+  await page.getByTestId('approvals-figure-destructive').click();
+  await expect(page).toHaveURL(/nature=destructive/);
+  await expect(rows).toHaveCount(1);
+  await page.getByTestId('approval-nature-destructive').click();
+  await expect(page).not.toHaveURL(/nature=/);
+  await page.goto(`${base}/approvals?state=all&as=table&kind=acl&nature=destructive`);
+  await expect(page.getByTestId('approvals-nothing')).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await page.goto(`${base}/approvals?state=all&as=table&kind=topic&nature=destructive`);
   await expect(rows).toHaveCount(1);
   await expect(page.getByTestId('approval-genre-all')).toHaveCount(0);
 });
 
-test('the view by kind and requester: blocks and bars, a click sets the filter and the view stays', async ({ page }) => {
+test('the view by kind and requester: lanes and piles, a click sets the filter and the view stays', async ({ page }) => {
   await pose(page, MIX);
   await page.goto(`${base}/approvals?state=all`);
   await view(page, 'approvals-view-kinds');
-  await expect(page).toHaveURL(/as=kinds/);
+  await expect(page).toHaveURL(/by=kind/);
   await expect(page.getByTestId('approvals-kinds')).toBeVisible();
-  const topic = page.getByTestId('approvals-kinds-genre-topic');
+  const topic = page.getByTestId('approvals-lane-topic');
+  const chip = page.getByTestId('approval-genre-topic');
   await expect(topic).toHaveAttribute('data-count', '2');
-  await expect(topic).toHaveAttribute('data-waiting', '1');
-  await expect(topic).toContainText('1 en attente');
-  await expect(topic).toContainText('1 destructives');
-  await expect(page.getByTestId('approvals-kinds-genre-acl')).toHaveAttribute('data-count', '2');
-  await expect(page.getByTestId('approvals-kinds-who-auteur')).toHaveAttribute('data-count', '2');
+  const pile = topic.locator('xpath=..').getByTestId('approvals-kinds-stack');
+  await expect(pile).toHaveAttribute('aria-label', /1 · en attente/);
+  await expect(pile).toHaveAttribute('aria-label', /1 destructrice/);
+  await expect(page.getByTestId('approvals-lane-acl')).toHaveAttribute('data-count', '2');
+  await view(page, 'approvals-view-who');
+  await expect(page).toHaveURL(/by=who/);
+  await expect(page.getByTestId('approvals-lane-auteur')).toHaveAttribute('data-count', '2');
   // The long name is cut and told whole by its bubble: the page does not scroll sideways.
-  await expect(page.getByTestId(`approvals-kinds-who-${LONG}`)).toBeVisible();
+  await expect(page.getByTestId(`approvals-lane-${LONG}`)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
+  await view(page, 'approvals-view-kinds');
   await topic.click();
-  await expect(page).toHaveURL(/as=kinds/);
-  await expect(topic).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('filter-line')).toContainText('Topics');
-  await expect(page.getByTestId('approvals-kinds-who-zoe')).toHaveCount(0);
-  await page.getByTestId('approvals-kinds-who-auteur').click();
-  await expect(page.getByTestId('approval-who-auteur-retirer')).toBeVisible();
+  await expect(page).toHaveURL(/by=kind/);
+  await expect(chip).toContainText('Topics');
+  await view(page, 'approvals-view-who');
+  await expect(page.getByTestId('approvals-lane-auteur')).toBeVisible();
+  await expect(page.getByTestId('approvals-lane-zoe')).toHaveCount(0);
+  await page.getByTestId('approvals-lane-auteur').click();
+  await expect(page.getByTestId('approval-who-auteur')).toBeVisible();
+  await view(page, 'approvals-view-kinds');
   await topic.click();
-  await expect(topic).toHaveAttribute('aria-pressed', 'false');
+  await expect(chip).toHaveCount(0);
 });
 
 test('the view by kind says when nothing matches', async ({ page }) => {
@@ -322,6 +345,10 @@ test('the balance of a bulk on the sheet of a request: « Réessayer » prepares
   await expect.poll(() => asked.filter((a) => a.kind === 'connector.bulk').length).toBeGreaterThan(0);
   for (const a of asked.filter((a) => a.kind === 'connector.bulk')) expect(a.connectors).toEqual(['warehouse-sink', 'ledger-sink']);
   expect(executed).toEqual([]);
+  // Nothing is left to decide for the tests that read the count of the requests after this one.
+  const { csrf } = await (await page.request.get('/api/v1/session')).json();
+  const back = await page.request.post(`/api/v1/clusters/approvals/approvals/${id}/withdraw`, { data: {}, headers: { 'X-Requested-With': 'koncierge', 'X-CSRF-Token': csrf ?? '' } });
+  expect(back.status(), await back.text()).toBe(200);
 });
 
 // --- E3b.12: the decision on the sheet of a request (the guards stay the page's) ---------------------------
@@ -364,6 +391,8 @@ test('the name typed again: a wrong name keeps « Approuver » closed, the right
   await expect(approve).toBeEnabled();
   await expect(page.getByTestId('approval-refuse')).toBeDisabled();
   await page.getByTestId('approval-refuse-reason').fill('   ');
+  // Whoever writes the reason sees the button that sends it.
+  await wholeInColumn(page.getByTestId('approval-refuse'));
   await expect(page.getByTestId('approval-refuse')).toBeDisabled();
   await page.getByTestId('approval-refuse-reason').fill('Pas maintenant');
   await expect(page.getByTestId('approval-refuse')).toBeEnabled();
@@ -552,7 +581,7 @@ test('a decision under way on A does not reopen A nor show its error when the sh
   await page.getByTestId('approval-typed').fill(topicA);
   await page.getByTestId('approval-approve').click();
   await expect.poll(() => held).toBe(true);
-  await page.locator(`[data-testid="approvals-frieze-row"][data-id="${idB}"] [data-testid="approvals-frieze-open"]`).click();
+  await page.getByTestId(`approval-line-${idB}`).click();
   await expect(page).toHaveURL(new RegExp(`approval=${idB}(&|$)`));
   await expect(page.getByTestId('approval-detail')).toHaveAttribute('data-id', String(idB));
   release();
@@ -651,9 +680,9 @@ test('the bar is closed for a request that the account cannot decide, and for «
   expect(sent).toEqual([]);
 });
 
-// --- E3b.15: the balance of the bulks sits under the drawing, its retry opens the sheet ----------------------------------
+// --- E3b.15: the balance of the bulks is on the line of the request, or on the large drawing, which opens the sheet ----------------------------------
 
-test('the balance of the bulks: a line for each bulk that ran, counts with bars, no second « bulk-result », « Réessayer » opens the sheet; nothing without a bulk', async ({ page }) => {
+test('the balance of the bulks: the counts of each bulk that ran, no second « bulk-result », a click opens the sheet; nothing without a bulk', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await as(page, 'auteur');
   const [, id] = await asked(page);
@@ -661,7 +690,8 @@ test('the balance of the bulks: a line for each bulk that ran, counts with bars,
   // Nothing is rendered while no request is a bulk that ran.
   await page.goto(`${base}/approvals?state=all`);
   await expect(page.getByTestId('approvals-indicators')).toBeVisible();
-  await expect(page.getByTestId('approvals-bulk')).toHaveCount(0);
+  await expect(page.getByTestId('approvals-block-due')).toBeVisible();
+  await expect(page.getByTestId('approvals-bulk-line')).toHaveCount(0);
 
   // The real request of the list, told as a bulk of connectors that ran: its `result` is the one the server keeps for such a request.
   const result = {
@@ -679,24 +709,31 @@ test('the balance of the bulks: a line for each bulk that ran, counts with bars,
     skipped: 0,
   };
   await page.route(/\/api\/v1\/clusters\/approvals\/approvals(\?.*)?$/, async (route) => {
-    const real = await (await route.fetch()).json();
-    const state = new URL(route.request().url()).searchParams.get('state') ?? 'pending';
+    const asking = new URL(route.request().url());
+    const state = asking.searchParams.get('state') ?? 'pending';
+    // Every request is read, then narrowed here: the one told as executed still waits for the server.
+    asking.searchParams.set('state', 'all');
+    const real = await (await route.fetch({ url: asking.toString() })).json();
     const items = (real.items ?? []).map((r: ApprovalRequest) => (r.id === id ? { ...r, kind: 'connector.bulk', state: 'executed', decided: Date.now(), decided_by: 'approbateur', result: JSON.stringify(result) } : r));
     await route.fulfill({ json: { ...real, items: items.filter((r: ApprovalRequest) => state === 'all' || r.state === state) } });
   });
   const sent = writes(page);
   await page.goto(`${base}/approvals?state=all`);
   const lines = page.getByTestId('approvals-bulk-line');
-  await expect(page.getByTestId('approvals-bulk')).toBeVisible();
   await expect(lines).toHaveCount(1);
   await expect(lines).toHaveAttribute('data-id', String(id));
   await expect(lines).toHaveAttribute('data-done', '1');
   await expect(lines).toHaveAttribute('data-refused', '2');
   await expect(lines).toHaveAttribute('data-failed', '1');
-  // A bar beside each of the three counts, and the sheet's own balance is not in the list.
-  await expect(lines.locator('.bar')).toHaveCount(3);
+  // The three counts are read in words, and the sheet's own balance is not in the list.
+  for (const t of ['Faits 1', 'Refusés 2', 'En échec 1']) await expect(lines).toContainText(new RegExp(t, 'i'));
   await expect(page.getByTestId('bulk-result')).toHaveCount(0);
-  await page.getByTestId('approvals-bulk-retry').click();
+  // Among the executed ones alone it is the latest: drawn large, it keeps its balance.
+  await page.goto(`${base}/approvals?state=executed`);
+  const drawn = page.getByTestId('approval-open-drawing');
+  await expect(drawn).toHaveAttribute('data-id', String(id));
+  await expect(drawn.getByTestId('approvals-bulk-line')).toHaveAttribute('data-refused', '2');
+  await drawn.locator('h3 a').click();
   await expect(page).toHaveURL(new RegExp(`approval=${id}(&|$)`));
   await expect(page.getByTestId('approval-detail')).toHaveAttribute('data-id', String(id));
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
@@ -711,7 +748,7 @@ test.describe('critères de l’écran', () => {
     await pose(page, ALL.map((r) => (r.state === 'pending' ? { ...r, can_decide: true } : r)));
     await page.goto(`${base}/approvals`);
     await expect(page.getByTestId('action-bar')).toBeVisible();
-    await expect(page.getByTestId('approvals-frieze')).toBeVisible();
+    await expect(page.getByTestId('approvals-block-due')).toBeVisible();
   };
 
   test('the state and « Que faire ? » say what waits and which families ask for an approval; the help is a bubble, not a section', async ({ page }) => {
@@ -741,13 +778,13 @@ test.describe('critères de l’écran', () => {
     await as(page, 'approbateur');
     await open(page);
     const bar = (await page.getByTestId('action-bar').boundingBox())!;
-    const frieze = (await page.getByTestId('approvals-frieze').boundingBox())!;
+    const drawing = (await page.getByTestId('approvals-block-due').boundingBox())!;
     expect(bar.y + bar.height, 'bottom of the bar').toBeLessThanOrEqual(900);
-    expect(frieze.y, 'top of the drawing').toBeLessThan(900);
+    expect(drawing.y, 'top of the drawing').toBeLessThan(900);
     const n = await page
       .getByTestId('screen')
       .locator('button:visible, a:visible, input:visible, select:visible')
-      .evaluateAll((els) => els.filter((e) => !e.closest('[data-testid="approvals-frieze"]')).length);
+      .evaluateAll((els) => els.filter((e) => !e.closest('[data-testid="approvals-block-due"], [data-testid="around"]')).length);
     expect(n, 'visible commands').toBeLessThanOrEqual(35);
   });
 

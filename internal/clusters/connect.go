@@ -69,6 +69,8 @@ type connectReading struct {
 	// them and what Connect says it has worked on.
 	topics   map[string][]string
 	topicsAt map[string]int64 // when Connect was asked for them
+	// topicsFailed are those whose topics Connect failed to give at this reading: topics then holds the ones known before.
+	topicsFailed map[string]bool
 	// offsets are those of the sources, by connector (connect_offsets.go).
 	offsets map[string]sourceOffsets
 	// failedSince is when each failed connector was first seen failed; downSince
@@ -230,6 +232,7 @@ func (c *Cluster) readConnect(ctx context.Context, cc *connectCluster, prev, bas
 	next.err, next.info, next.list, next.ok, next.okAt = nil, info, list, true, base.at
 	next.topics = make(map[string][]string, len(list))
 	next.topicsAt = make(map[string]int64, len(list))
+	next.topicsFailed = map[string]bool{}
 	next.failedSince = map[string]int64{}
 	var ask []int
 	for i, cn := range list {
@@ -281,7 +284,7 @@ func (c *Cluster) readConnect(ctx context.Context, cc *connectCluster, prev, bas
 				next.topicsAt[name] = next.at
 			}
 		} else {
-			next.topics[name] = prev.topics[name]
+			next.topics[name], next.topicsFailed[name] = prev.topics[name], true
 		}
 	}
 	// The offsets of the sources come last: a reading cut short keeps what it has, and the offsets it did not reach.
@@ -454,14 +457,15 @@ var healthRank = map[string]int{healthFailed: 0, healthOther: 1, healthPaused: 2
 
 // healthOf says where a connector stands: failed, itself or by a task, paused,
 // running (it and all its tasks), or in between (unassigned, restarting, stopped: of the
-// connector, or of one of its tasks, which a worker that left leaves with nowhere to run).
+// connector, or of one of its tasks, which a worker that left leaves with nowhere to run;
+// or running with no task at all, which moves nothing).
 func healthOf(cn connect.Connector) string {
 	switch {
 	case cn.Failed():
 		return healthFailed
 	case cn.State == connect.Paused:
 		return healthPaused
-	case cn.State == connect.Running:
+	case cn.State == connect.Running && len(cn.Tasks) > 0:
 		for _, t := range cn.Tasks {
 			if t.State != connect.Running {
 				return healthOther
@@ -497,10 +501,36 @@ type connectorItem struct {
 	// Cause is the code of the probable cause that the trace of its failure shows, the deepest one recognised (see connect.Classify);
 	// absent when it did not fail or no pattern is recognised in its trace.
 	Cause string `json:"cause,omitempty"`
+	// CauseText is what the trace of the first of what failed says in its own words; Setting the key of the configuration that
+	// the cause is about. Both absent when not found.
+	CauseText string `json:"cause_text,omitempty"`
+	Setting   string `json:"setting,omitempty"`
+	// FailedSince is when the oldest of what is failed now was seen to fail, Unix ms, by the marks of the journal;
+	// FailedSinceAtLeast says that it was failed already at the first reading. Absent: not failed, or never kept.
+	FailedSince        int64 `json:"failed_since,omitempty"`
+	FailedSinceAtLeast bool  `json:"failed_since_at_least,omitempty"`
+	// TaskList is its tasks, without their traces; the detail has them with, under the same name.
+	TaskList []connectItemTask `json:"tasks"`
+	// Outside is the system at the other end of it; absent for a connector never read.
+	Outside *outsideOut `json:"outside,omitempty"`
+	// BehindMs is the estimated age of the oldest message the group of a sink has not read, over its partitions, 0 when
+	// nothing waits; nil when it is not dated. For the connectors of the page and the detail.
+	BehindMs *int64 `json:"behind_ms,omitempty"`
+	// Week is its last 7 days, when the list is asked for them (week=1); absent when not asked or not wholly read.
+	Week []weekSegment `json:"week,omitempty"`
 	// DLQ is the dead letter queue of a sink that names one (nil for a source and for a sink with none): its hours, for the list.
 	DLQ *connectDLQOut `json:"dlq,omitempty"`
 	// cn is the connector, for the queue computed once the page is cut (not part of the answer).
 	cn connect.Connector
+}
+
+// connectItemTask is a task of a connector in a list.
+type connectItemTask struct {
+	ID                 int    `json:"id"`
+	State              string `json:"state"`
+	Worker             string `json:"worker,omitempty"`
+	FailedSince        int64  `json:"failed_since,omitempty"`
+	FailedSinceAtLeast bool   `json:"failed_since_at_least,omitempty"`
 }
 
 // groupOf names the consumer group of a sink: the one it sets, connect-<name> by
@@ -523,9 +553,14 @@ func topicsOfConnector(cn connect.Connector, known []string) []string {
 }
 
 func (c *Cluster) connectorItem(connectName string, cn connect.Connector, known []string, topo *source.Topology) (connectorItem, []string) {
-	it := connectorItem{Connect: connectName, Name: cn.Name, Type: cn.Type, Class: cn.Class, State: cn.State, Health: healthOf(cn), TaskStates: map[string]int{}, Cause: causeCodeOf(cn)}
-	for _, t := range cn.Tasks {
+	it := connectorItem{Connect: connectName, Name: cn.Name, Type: cn.Type, Class: cn.Class, State: cn.State, Health: healthOf(cn), TaskStates: map[string]int{}, CauseText: causeTextOf(cn), Outside: outsideOf(cn)}
+	if cause := causeOf(cn); cause != nil {
+		it.Cause, it.Setting = cause.Code, settingOf(cn, *cause)
+	}
+	it.TaskList = make([]connectItemTask, len(cn.Tasks))
+	for i, t := range cn.Tasks {
 		it.TaskStates[t.State]++
+		it.TaskList[i] = connectItemTask{ID: t.ID, State: t.State, Worker: t.Worker}
 	}
 	topics := topicsOfConnector(cn, known)
 	it.TopicsTotal = len(topics)
@@ -570,6 +605,8 @@ type connectListOut struct {
 	Types        map[string]int `json:"types"`
 	Classes      []classCount   `json:"classes"`
 	OtherClasses int            `json:"other_classes"`
+	// Totals are those of all the connectors, before any filter, sort or page.
+	Totals connectTotals `json:"totals"`
 	api.Page[connectorItem]
 }
 
@@ -591,6 +628,8 @@ func (h *handlers) connectList(w http.ResponseWriter, r *http.Request) {
 	}
 	out := connectListOut{Clusters: []connectClusterOut{}, Counts: map[string]int{"ALL": 0, healthFailed: 0, healthPaused: 0, healthRunning: 0, healthOther: 0}, Types: map[string]int{connect.Source: 0, connect.Sink: 0}}
 	classes := map[string]int{}
+	// The topics each group of a sink is there to read, its dead letter queues aside.
+	read := map[string][]string{}
 	var items []connectorItem
 	tried := false
 	shares := c.dlqShares()
@@ -608,16 +647,36 @@ func (h *handlers) connectList(w http.ResponseWriter, r *http.Request) {
 		if f.only == "" || f.only == cc.cfg.Name {
 			failures = c.failures7d(r.Context(), cc.cfg.Name)
 		}
+		marks := c.failedMarks(r.Context(), cc.cfg.Name)
+		var groups []source.Group
+		if topo != nil {
+			groups = topo.Groups
+		}
+		out.Totals.addWorkers(groups, rd.list)
+		lagsOf := map[string][]diag.GroupLag{}
+		if c.coll != nil && snap != nil {
+			for _, l := range c.coll.Live().Lags {
+				lagsOf[l.Group] = append(lagsOf[l.Group], l)
+			}
+		}
 		for _, cn := range rd.list {
 			if cn.Failed() {
 				co.Failed++
 			}
+			it, topics := c.connectorItem(cc.cfg.Name, cn, rd.topics[cn.Name], topo)
+			it.sayFailedSince(marks[cn.Name], cn)
+			it.Lag = sinkLagOf(it, snap, lagsOf[it.Group])
+			if it.Group != "" {
+				dlq := dlqTopicOf(cn)
+				read[it.Group] = append(read[it.Group], slices.DeleteFunc(slices.Clone(topics), func(t string) bool { return t == dlq })...)
+			}
+			out.Totals.add(it)
 			if f.only != "" && cc.cfg.Name != f.only {
 				continue
 			}
-			it, topics := c.connectorItem(cc.cfg.Name, cn, rd.topics[cn.Name], topo)
 			switch {
-			case f.text != "" && !strings.Contains(strings.ToLower(it.Name), f.text) && !strings.Contains(strings.ToLower(it.Class), f.text):
+			case f.text != "" && !strings.Contains(strings.ToLower(it.Name), f.text) && !strings.Contains(strings.ToLower(it.Class), f.text) &&
+				!slices.ContainsFunc(topics, func(t string) bool { return strings.Contains(strings.ToLower(t), f.text) }):
 				continue
 			case f.topic != "" && !slices.Contains(topics, f.topic):
 				continue
@@ -625,7 +684,7 @@ func (h *handlers) connectList(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			it.cn = cn
-			it.Failures7d, it.Lag = failures[cc.cfg.Name+"/"+cn.Name], sinkLagOf(it, snap)
+			it.Failures7d = failures[cc.cfg.Name+"/"+cn.Name]
 			typeOK, classOK := f.typ == "" || it.Type == f.typ, f.class == "" || it.Class == f.class
 			healthOK := len(f.healths) == 0 || slices.Contains(f.healths, it.Health)
 			if typeOK && classOK {
@@ -654,10 +713,40 @@ func (h *handlers) connectList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The queue (the sinks that share it) is computed for the connectors of the page only, and its names are bounded.
+	var behind func(group, topic string, p int32) (int64, bool)
+	if snap != nil {
+		behind = c.behindOf(&view{Snapshot: *snap})
+	}
+	if worst := out.Totals.Worst; worst != nil && out.Totals.late(worst.group) {
+		worst.BehindMs = wholeBehind(worst.group, read[worst.group], snap, behind)
+	}
+	for group := range out.Totals.counted {
+		out.Totals.addAge(group, wholeBehind(group, read[group], snap, behind))
+	}
 	for i := range page.Items {
+		page.Items[i].BehindMs = wholeBehind(page.Items[i].Group, read[page.Items[i].Group], snap, behind)
 		if it := &page.Items[i]; dlqTopicOf(it.cn) != "" {
 			it.DLQ = c.dlqOutFrom(shares, it.Connect, it.cn)
 			it.DLQ.SharedWith = it.DLQ.SharedWith[:min(len(it.DLQ.SharedWith), dlqSharedShown)]
+		}
+	}
+	if r.URL.Query().Get("week") == "1" {
+		for _, cc := range c.connects {
+			var names []string
+			for _, it := range page.Items {
+				if it.Connect == cc.cfg.Name {
+					names = append(names, it.Name)
+				}
+			}
+			if len(names) == 0 {
+				continue
+			}
+			week := c.weekOf(r.Context(), cc, names)
+			for i := range page.Items {
+				if it := &page.Items[i]; it.Connect == cc.cfg.Name {
+					it.Week = week[it.Name]
+				}
+			}
 		}
 	}
 	out.Page = page
@@ -666,10 +755,10 @@ func (h *handlers) connectList(w http.ResponseWriter, r *http.Request) {
 
 // connectTaskOut is a task of a connector in its detail.
 type connectTaskOut struct {
-	ID     int    `json:"id"`
-	State  string `json:"state"`
-	Worker string `json:"worker,omitempty"`
-	Trace  string `json:"trace,omitempty"`
+	connectItemTask
+	Trace string `json:"trace,omitempty"`
+	// CauseText is what the trace says in its own words, for a task that failed.
+	CauseText string `json:"cause_text,omitempty"`
 }
 
 // connectorOut is a connector, read from Connect when it is asked for.
@@ -698,6 +787,14 @@ type connectorOut struct {
 	Sink *connectSinkOut `json:"sink,omitempty"`
 	// Flows is, by topic of the connector, what the collection saw of it (connect_flow.go); from the series, never from Connect.
 	Flows []connectFlowOut `json:"flows"`
+	// ReadersCut is how many topics have their readers left out, and Others counts the other groups that read them (readers=1 only,
+	// connect_readers.go).
+	ReadersCut int            `json:"readers_cut,omitempty"`
+	Others     *connectOthers `json:"others,omitempty"`
+	// FirstLoss is the nearest loss of a sink over all its topics (readers=1); absent when nothing waits.
+	FirstLoss *diag.RetentionLeftOut `json:"first_loss,omitempty"`
+	// Producers is how many distinct producers write to the topics of a sink (readers=1); absent when not known.
+	Producers *int `json:"producers,omitempty"`
 }
 
 // connectDetail serves one connector from the last reading of Connect, as the list does: it asks Connect for nothing.
@@ -746,6 +843,7 @@ func (h *handlers) connectDetail(w http.ResponseWriter, r *http.Request) {
 	out := c.connectorOutOf(cc.cfg.Name, rd.list[i], rd.topics[name], topo, rd.okAt)
 	out.Offsets = rd.offsetsOut(rd.list[i])
 	c.fillReadDetail(r.Context(), &out, rd.list[i])
+	c.fillFlowReaders(r.Context(), &out, rd.list[i], r.URL.Query().Get("readers") == "1")
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -788,7 +886,10 @@ func (c *Cluster) connectorOutOf(connectName string, cn connect.Connector, known
 	out.Causes = causesOf(cn)
 	out.DLQ = c.dlqOutOf(connectName, cn)
 	for i, t := range cn.Tasks {
-		out.Tasks[i] = connectTaskOut{ID: t.ID, State: t.State, Worker: t.Worker, Trace: t.Trace}
+		out.Tasks[i] = connectTaskOut{connectItemTask: it.TaskList[i], Trace: t.Trace}
+		if t.State == connect.Failed {
+			out.Tasks[i].CauseText = connect.Words(t.Trace)
+		}
 	}
 	return out
 }

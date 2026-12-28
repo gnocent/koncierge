@@ -8,7 +8,15 @@
   import Blocks, { type Choice } from './Blocks.svelte';
   import Icon from './Icon.svelte';
 
-  let { cluster, subject, type, level, onclose }: { cluster: string; subject: string; type: SchemaType; level: string; onclose: () => void } = $props();
+  let { cluster, subject, type, level, onclose, onresult }: {
+    cluster: string;
+    subject: string;
+    type: SchemaType;
+    level: string;
+    onclose: () => void;
+    /** The answer about the text on screen, for the page to draw; null once there is none. */
+    onresult: (r: SchemaCompat | null) => void;
+  } = $props();
 
   const TYPES: SchemaType[] = ['AVRO', 'PROTOBUF', 'JSON'];
 
@@ -26,6 +34,16 @@
   const key = $derived(`${kind}\n${text}`);
   const shown = $derived(result && tested === key ? result : null);
   const choices = $derived(TYPES.map((v): Choice<SchemaType> => ({ value: v, text: t(`schemas.type.${v}` as Key) })));
+
+  $effect(() => {
+    onresult(shown);
+    return () => onresult(null);
+  });
+  let area = $state<HTMLTextAreaElement>();
+  function another() {
+    text = '';
+    area?.focus();
+  }
 
   async function run(e: SubmitEvent) {
     e.preventDefault();
@@ -47,7 +65,7 @@
   }
 </script>
 
-<section class="panel test rise" aria-label={t('schemas.test.title', { subject })} data-testid="schema-test">
+<section class="panel test rise" aria-label={t('schemas.test.title', { subject })} data-tall data-testid="schema-test">
   <header>
     <h3>{t('schemas.test.title', { subject })}</h3>
     <span class="spacer"></span>
@@ -59,7 +77,7 @@
     <Blocks label={t('schemas.test.type')} {choices} value={kind} onchange={(v: SchemaType) => (picked = v)} name="schema-test-type" />
     <label class="schema">
       <span>{t('schemas.test.schema')}</span>
-      <textarea class="mono" rows="10" spellcheck="false" autocomplete="off" placeholder={t('schemas.test.placeholder')} bind:value={text} data-testid="schema-test-text"></textarea>
+      <textarea class="mono" rows="8" spellcheck="false" autocomplete="off" placeholder={t('schemas.test.placeholder')} bind:value={text} bind:this={area} data-testid="schema-test-text"></textarea>
     </label>
     <div class="go">
       <button type="submit" class="run" disabled={!text.trim() || busy} data-testid="schema-test-run">{busy ? t('schemas.test.running') : t('schemas.test.run')}</button>
@@ -87,6 +105,12 @@
       {/if}
       {#if shown.compatible && shown.level === 'NONE' && !shown.note}<p class="muted small" data-testid="schema-test-none">{t('schemas.test.none')}</p>{/if}
       <p class="muted small" data-testid="schema-test-level" data-level={shown.level}>{t('schemas.test.level', { level: shown.level })}</p>
+      {#if shown.diff?.fields}
+        <p class="again">
+          <button type="button" class="act sm" onclick={() => area?.focus()} data-testid="schema-test-fix">{t('sch.test.fix')}</button>
+          <button type="button" class="act sm" onclick={another} data-testid="schema-test-another">{t('sch.test.another')}</button>
+        </p>
+      {/if}
     </div>
   {/if}
 </section>
@@ -191,6 +215,12 @@
   .verdict.bad {
     color: var(--bad-ink);
     background: color-mix(in srgb, var(--bad) 10%, transparent);
+  }
+  .again {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    margin: var(--s2) 0 0;
   }
   ul {
     margin: 0;

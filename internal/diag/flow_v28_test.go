@@ -7,6 +7,7 @@ import (
 
 	"koncierge/internal/config"
 	"koncierge/internal/model"
+	"koncierge/internal/source"
 )
 
 // nodeIDs lists the ids of nodes.
@@ -323,12 +324,20 @@ func TestTheCurveOfAMemberFollowsTheMeasuredShares(t *testing.T) {
 		if m.Group != "billing" || m.Count == 0 {
 			continue
 		}
-		var w float64
-		for _, p := range series[m.ID].Read {
-			w += p.Weight
+		// Its curves add up its own partitions: no share of the series of the group.
+		ns := series[m.ID]
+		if len(ns.Read) != 0 || !ns.Lag || len(ns.Held) != m.Partitions {
+			t.Errorf("%s: %d weighted series, %d held for %d partitions", m.ID, len(ns.Read), len(ns.Held), m.Partitions)
 		}
-		if !near(w*billing, m.Rate) {
-			t.Errorf("%s: weight %v of the read %v, its figure is %v", m.ID, w, billing, m.Rate)
+		var held []string
+		for _, h := range ns.Held {
+			if h.Commit != "billing|"+h.End {
+				t.Errorf("%s: the position %q of the log %q", m.ID, h.Commit, h.End)
+			}
+			held = append(held, h.End)
+		}
+		if !slices.Equal(held, m.Assigned) {
+			t.Errorf("%s: holds %v, curves of %v", m.ID, m.Assigned, held)
 		}
 		checked++
 	}
@@ -372,5 +381,181 @@ func TestFlowOfTheCrossingOfAGroupAndATopic(t *testing.T) {
 	}
 	if len(cross.Brokers) != len(whole.Brokers) {
 		t.Errorf("the partitions of the topic stay: %d, %d", len(cross.Brokers), len(whole.Brokers))
+	}
+}
+
+// splitInput is one group of two members, a partition each, of one topic, and what each partition has late (messages)
+// and reads (msg/s); a value left out is not known.
+func splitInput(lags map[int32]int64, reads map[int32]float64) (Input, FlowQuery) {
+	in := Input{
+		Topology: &source.Topology{
+			Topics: []source.Topic{{Name: "orders", Partitions: []source.Partition{{ID: 0}, {ID: 1}}}},
+			Groups: []source.Group{{Name: "billing", State: "Stable", Members: []source.Member{
+				{ID: "m0", Assigned: map[string][]int32{"orders": {0}}},
+				{ID: "m1", Assigned: map[string][]int32{"orders": {1}}},
+			}}},
+		},
+		Rates: map[string]float64{"orders": 8},
+		Lags:  []GroupLag{{Group: "billing", Topic: "orders", Lag: 100, Rate: 4}},
+	}
+	return in, FlowQuery{
+		Group:   "billing",
+		Members: true,
+		LagOf: func(_, _ string, p int32) (int64, bool) {
+			v, ok := lags[p]
+			return v, ok
+		},
+		ReadOf: func(_, _ string, p int32) (float64, bool) {
+			v, ok := reads[p]
+			return v, ok
+		},
+	}
+}
+
+func TestAMemberCarriesTheLagOfItsOwnPartitions(t *testing.T) {
+	in, q := splitInput(map[int32]int64{0: 100, 1: 0}, map[int32]float64{0: 1, 1: 3})
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), q)
+	for id, want := range map[string]struct {
+		lag  int64
+		rate float64
+	}{"m:billing/m0": {100, 1}, "m:billing/m1": {0, 3}} {
+		n := node(fl.Members, id)
+		if n == nil || n.Lag != want.lag || !near(n.Rate, want.rate) || n.Even {
+			t.Errorf("%s: %+v, want %+v", id, n, want)
+		}
+	}
+	if g := node(fl.Groups, "g:billing"); g.Lag != 100 || !near(g.Rate, 4) || g.Even {
+		t.Errorf("group: %+v", g)
+	}
+}
+
+func TestAMissingPartitionSaysEven(t *testing.T) {
+	in, q := splitInput(map[int32]int64{0: 100}, map[int32]float64{0: 1, 1: 3})
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), q)
+	for _, n := range fl.Members {
+		if !n.Even || n.Lag != 50 || !near(n.Rate, 2) {
+			t.Errorf("%s: %+v", n.ID, n)
+		}
+	}
+	if len(fl.Members) != 2 {
+		t.Errorf("members: %v", nodeIDs(fl.Members))
+	}
+}
+
+func TestTheMemberHoldingTheLatePartitionCarriesTheLag(t *testing.T) {
+	in, q := splitInput(map[int32]int64{0: 0, 1: 100}, map[int32]float64{0: 2, 1: 2})
+	q.Group, q.Topic = "", "orders"
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), q)
+	for id, want := range map[string]int64{"m:billing/m0": 0, "m:billing/m1": 100} {
+		if n := node(fl.Members, id); n == nil || n.Lag != want {
+			t.Errorf("%s: %+v, want a lag of %d", id, n, want)
+		}
+	}
+	for id, want := range map[string]int64{"pa:orders/0": 0, "pa:orders/1": 100} {
+		if n := node(fl.Brokers, id); n == nil || n.Lag != want {
+			t.Errorf("%s: %+v, want a lag of %d", id, n, want)
+		}
+	}
+	for _, l := range readLinks(fl) {
+		if want := map[string]int64{"pa:orders/0": 0, "pa:orders/1": 100}[l.Source]; l.Lag != want {
+			t.Errorf("link %s -> %s: lag %d, want %d", l.Source, l.Target, l.Lag, want)
+		}
+	}
+}
+
+func TestAMemberUpToDateIsNotRedForItsNeighbour(t *testing.T) {
+	in, q := splitInput(map[int32]int64{0: 100, 1: 0}, map[int32]float64{0: 1, 1: 3})
+	in.Lags[0].Growing = true
+	q.BehindOf = func(_, _ string, p int32) (int64, bool) { return []int64{600_000, 0}[p], true }
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), q)
+	for id, want := range map[string]struct {
+		state string
+		delay float64
+	}{"m:billing/m0": {StateBad, 600}, "m:billing/m1": {StateOK, 0}} {
+		n := node(fl.Members, id)
+		if n == nil || n.State != want.state || n.Delay == nil || *n.Delay != want.delay {
+			t.Errorf("%s: %+v, want %+v", id, n, want)
+		}
+	}
+	for _, l := range append(linksOf(fl, LinkMember), readLinks(fl)...) {
+		member, want := l.Source, StateBad
+		if l.Kind == LinkRead {
+			member = l.Target
+		}
+		if member == "m:billing/m1" {
+			want = StateOK
+		}
+		if l.State != want || l.Delay == nil {
+			t.Errorf("link %s -> %s: %s, delay %v", l.Source, l.Target, l.State, l.Delay)
+		}
+	}
+}
+
+// A late partition that is not dated leaves its member without a delay, not at 0.
+func TestAMemberWhoseLatePartitionIsNotDatedHasNoDelay(t *testing.T) {
+	in, q := splitInput(map[int32]int64{0: 100, 1: 0}, map[int32]float64{0: 1, 1: 3})
+	q.BehindOf = func(_, _ string, p int32) (int64, bool) { return 0, p == 1 }
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), q)
+	if n := node(fl.Members, "m:billing/m0"); n == nil || n.Delay != nil || n.State == "" {
+		t.Errorf("late, not dated: %+v", n)
+	}
+}
+
+// A member with nothing to read on a pair is up to date there, whatever its neighbour does.
+func TestAMemberUpToDateCatchesUpWhileItsNeighbourNeverDoes(t *testing.T) {
+	in, q := splitInput(map[int32]int64{0: 100, 1: 0}, map[int32]float64{0: 1, 1: 3})
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), q)
+	for id, want := range map[string]string{"m:billing/m0": CatchNever, "m:billing/m1": CatchUpToDate} {
+		if n := node(fl.Members, id); n == nil || n.CatchUp == nil || n.CatchUp.State != want {
+			t.Errorf("%s: %+v, want %s", id, n, want)
+		}
+	}
+	for _, l := range append(linksOf(fl, LinkMember), readLinks(fl)...) {
+		late := l.Source == "m:billing/m0" || l.Target == "m:billing/m0"
+		if l.CatchUp == nil || (l.CatchUp.State == CatchUpToDate) == late {
+			t.Errorf("link %s -> %s: %+v", l.Source, l.Target, l.CatchUp)
+		}
+	}
+}
+
+// no_reader counts, on a node, the topics holding data that no group reads; a family with readers says its unread one.
+func TestFlowCountsTheTopicsNobodyReads(t *testing.T) {
+	topics := []source.Topic{{Name: "__consumer_offsets", Internal: true}}
+	for _, name := range []string{"orders.eu.a", "orders.eu.b", "orders.eu.c", "orders.eu.d", "orders.eu.empty"} {
+		topics = append(topics, source.Topic{Name: name, Partitions: []source.Partition{{}}})
+	}
+	in := Input{
+		Topology: &source.Topology{Topics: topics},
+		Ends:     map[string]int64{"orders.eu.a": 1, "orders.eu.b": 1, "orders.eu.c": 1, "orders.eu.d": 1},
+		Lags:     []GroupLag{{Group: "g", Topic: "orders.eu.a"}, {Group: "g", Topic: "orders.eu.b"}, {Group: "g", Topic: "orders.eu.c"}},
+	}
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), FlowQuery{NoReader: NoReaderTopics(in)})
+	if n := node(fl.Topics, "f:orders.eu"); n == nil || n.NoReader != 1 {
+		t.Errorf("family: %+v", n)
+	}
+
+	// The others of a column add up those of the nodes folded into it.
+	in = Input{Topology: &source.Topology{}, Lags: []GroupLag{}}
+	for i := 0; i < 41; i++ {
+		in.Topology.Topics = append(in.Topology.Topics, source.Topic{Name: fmt.Sprintf("f%02d.x.y", i), Partitions: []source.Partition{{}}})
+	}
+	fl = BuildFlow(in, model.NewFamilies(config.Families{}), FlowQuery{NoReader: NoReaderTopics(in)})
+	if n := node(fl.Topics, "others:topics"); n == nil || n.NoReader != 41-maxFamilies {
+		t.Errorf("others: %+v", n)
+	}
+}
+
+func TestWhenNoPartitionHasAMeasuredPartTheRateIsSharedEvenlyAndSaidSo(t *testing.T) {
+	in, q := splitInput(map[int32]int64{0: 100, 1: 0}, map[int32]float64{0: 0, 1: 0})
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), q)
+	var sum float64
+	for _, n := range fl.Members {
+		sum += n.Rate
+		if !n.Even {
+			t.Errorf("%s is not said to be an estimate: %+v", n.ID, n)
+		}
+	}
+	if !near(sum, 4) {
+		t.Errorf("the members add up to %v, the group reads 4", sum)
 	}
 }

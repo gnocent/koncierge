@@ -171,3 +171,26 @@ func TestTheClassCountsFollowTheFilterBroker(t *testing.T) {
 		t.Errorf("class counts miss %q: %v", classNone, l.Counts.Class)
 	}
 }
+
+// What a broker, a machine or a rack says « late » is what the board that its link opens calls late.
+func TestTheLateCountIsThatOfTheBoard(t *testing.T) {
+	r := topologieRig(t)
+	r.run(120)
+	l, s := r.groupList(t, "&limit=1")
+	if s != 200 {
+		t.Fatalf("list: %d", s)
+	}
+	var b boardOut
+	if s := r.get("/api/v1/clusters/demo/consumers/board", &b); s != 200 {
+		t.Fatalf("board: %d", s)
+	}
+	late := 0
+	for i := range b.Rows {
+		if b.Rows[i].Behind != nil && b.Rows[i].Behind.Age() >= lateAgeMs {
+			late++
+		}
+	}
+	if late == 0 || l.Counts.Late != late {
+		t.Errorf("counts.late %d, late rows of the board %d", l.Counts.Late, late)
+	}
+}

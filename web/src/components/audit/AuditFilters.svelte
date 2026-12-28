@@ -15,6 +15,7 @@
     fixedCluster = false,
     mine = false,
     platform = false,
+    bare = false,
   }: {
     filters: AuditFilters;
     onchange: (f: AuditFilters) => void;
@@ -28,6 +29,8 @@
     mine?: boolean;
     /** The journal of one platform access: no change (a change has no access). */
     platform?: boolean;
+    /** In the head of a card: no panel of its own. */
+    bare?: boolean;
   } = $props();
 
   const set = (patch: Partial<AuditFilters>) => onchange({ ...filters, ...patch });
@@ -122,7 +125,7 @@
 
 </script>
 
-<section class="panel filters" data-testid="audit-filters">
+<section class="filters" class:panel={!bare} class:bare data-testid="audit-filters">
   <FilterLine {groupes} {actifs} onchange={pick} {testids}>
     {#if withClusters && searching}
       <input type="search" class="search" bind:value={search} placeholder={t('audit.clusters.search')} aria-label={t('audit.clusters.search')} data-testid="audit-cluster-search" />
@@ -154,6 +157,12 @@
     gap: var(--s2) var(--s4);
     padding: var(--s2) var(--s3);
     margin-bottom: var(--s2);
+  }
+  .filters.bare {
+    flex: 1 1 20rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
   }
   .period,
   .typed {

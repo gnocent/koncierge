@@ -28,7 +28,7 @@ func TestTeamsFlowOfAdjacentTeams(t *testing.T) {
 		{Group: "sg-3", Topic: "s-b", RateUnknown: true, Rate: 9},
 		{Group: "sg-4", Topic: "p-x", Rate: 10}, // sales reads the topic of pay
 	}
-	flow := teamsFlow(flowTeams(), topics, lags, rates)
+	flow := teamsFlow(flowTeams(), topics, lags, rates, nil)
 	if len(flow) != 3 || flow[0].Name != "sales" || flow[1].Name != "pay" || flow[2].Name != "" {
 		t.Fatalf("teams in the order of the configuration, then none: %+v", flow)
 	}
@@ -50,7 +50,7 @@ func TestTeamsFlowOfAdjacentTeams(t *testing.T) {
 	for _, g := range sales.Groups {
 		by[g.Name] = g
 	}
-	if g := by["sg-1"]; g.Other || g.Rate != 8 || len(g.Reads) != 1 || g.Reads[0] != (flowRead{"s-b", 7}) {
+	if g := by["sg-1"]; g.Other || g.Rate != 8 || len(g.Reads) != 1 || g.Reads[0] != (flowRead{Topic: "s-b", Rate: 7}) {
 		t.Errorf("a group of the team: %+v", g)
 	}
 	if g := by["pg-1"]; !g.Other || g.Team != "pay" {
@@ -78,11 +78,23 @@ func TestTeamsFlowCapsTheGroupsAndNeedsTheRates(t *testing.T) {
 	for i := range 8 {
 		lags = append(lags, diag.GroupLag{Group: fmt.Sprintf("sg-%d", i), Topic: "s-a", Rate: float64(i)})
 	}
-	flow := teamsFlow(flowTeams(), []string{"s-a"}, lags, map[string]float64{"s-a": 1})
+	flow := teamsFlow(flowTeams(), []string{"s-a"}, lags, map[string]float64{"s-a": 1}, nil)
 	if g := flow[0].Groups; len(g) != 5 || g[0].Name != "sg-7" || flow[0].MoreGroups != 3 {
 		t.Errorf("the 5 most read and the others: %+v, %d more", g, flow[0].MoreGroups)
 	}
-	if teamsFlow(flowTeams(), []string{"s-a"}, lags, nil) != nil {
+	if teamsFlow(flowTeams(), []string{"s-a"}, lags, nil, nil) != nil {
 		t.Error("without the written rates there is no flow")
+	}
+}
+
+func TestTeamsFlowSaysWhatItDoesNotKnow(t *testing.T) {
+	lags := []diag.GroupLag{{Group: "sg-1", Topic: "s-a", RateUnknown: true}, {Group: "pg-1", Topic: "p-x", Rate: 1}}
+	flow := teamsFlow(flowTeams(), []string{"s-a", "p-x"}, lags, map[string]float64{"s-a": 0, "p-x": 2}, map[string]bool{"s-a": true})
+	sales, pay, none := flow[0], flow[1], flow[2]
+	if !sales.WrittenUnknown || !sales.Topics[0].RateUnknown || !sales.Groups[0].RateUnknown || !sales.Groups[0].Reads[0].RateUnknown {
+		t.Errorf("nothing of sales is measured: %+v", sales)
+	}
+	if pay.WrittenUnknown || pay.Topics[0].RateUnknown || pay.Groups[0].RateUnknown || pay.Groups[0].Reads[0].RateUnknown || none.WrittenUnknown {
+		t.Errorf("measured, or nothing to write: %+v %+v", pay, none)
 	}
 }

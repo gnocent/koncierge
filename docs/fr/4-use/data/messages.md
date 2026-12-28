@@ -1,32 +1,48 @@
 # Messages
 
-Lire le contenu d'un topic.
+Que contient un topic, et qu'est-ce qui y cloche ?
 
-## Ce qu'ils montrent
+## Ce que l'écran montre
 
-L'écran Messages d'un cluster, et le volet Messages d'un topic, lisent une partition ou toutes. Choisissez un mode : **Les
-derniers** (les N derniers, répartis entre les partitions), **Depuis une date**, **Autour d'un offset** (une partition),
-**Depuis un offset**, ou **En continu** (10 minutes au plus). Les boutons **Lire** et **Produire**, sous **Mode**, sont en haut. L'ouverture ne lit
-rien : le bouton Lire est le seul geste qui demande des messages à Kafka, et chaque mode dit son coût avant de s'exécuter.
+L'écran Messages d'un cluster et l'onglet Messages d'un topic sont le même lecteur, avec **Lire**, **Produire**, 
+**Analyser les clés**, **Lectures enregistrées** et le Journal des lectures. La demande se compose en une phrase : quoi (les derniers, **Depuis
+une date**, **Autour d’un offset**, **En continu**), de quel topic, sur quelles partitions (toutes, une, ou par exemple
+`5,8-15`), avec quelle condition.
 
-Trois vues, qui changent sans relire : **Liste** (JSON), **Tableau** (colonnes tirées des champs décodés, les plus fréquents
-d'abord ; les groupes de champs se replient en une colonne) et **Brut** (les octets tels que Kafka les a donnés). Brut est grisé
-quand une règle de masquage vise le topic. Une bande du log montre les partitions et permet de cliquer une position.
+Rien n'est lu avant le bouton **Lire**, qui dit son coût avant de s'exécuter. La liste a des colonnes au choix, et la colonne de
+droite détaille le message choisi, jusqu'à ses **Octets**. Les messages sont décodés par le Schema Registry (Avro, Protobuf,
+JSON Schema) et passent par les règles de masquage.
 
-Le suivi en direct admet 32 flux en tout et 4 par personne (sans authentification, tout le monde partage la limite de 4) ; au-delà, la réponse est 429. Les droits d'un flux ouvert sont revérifiés toutes les 30 secondes. Le téléchargement brut d'un message n'est jamais mis en cache (`Cache-Control: private, no-store`).
+## Ce que tu peux faire
 
-Les messages sont décodés par le Schema Registry (Avro, Protobuf, JSON Schema) et passent par les règles de masquage.
+- Filtrer sur la clé, la valeur, un en-tête ou un champ décodé (ET, et un groupe OU).
+- Arrêter une lecture et garder ce qu'elle a trouvé ; reprendre là où elle s'est arrêtée.
+- Chercher dans les messages affichés, et les trier par date ou par taille.
+- **Exporter** la sélection, la page ou toute la lecture, en CSV ou en JSON (une entrée d'audit). Deux exports à la fois au
+  plus : le troisième reçoit 429. Un export coupé par l'arrêt du serveur répond 503.
+- Analyser les clés, enregistrer la lecture, rejouer une plage vers un topic du même cluster ou d'un autre.
 
-## Ce que vous pouvez faire
+La lecture du contenu est réservée aux opérateurs par défaut, et chaque lecture va dans la piste d'audit. Une page pèse 8 Mio au
+plus. En continu s'arrête au bout de 10 minutes ; il admet 32 flux en tout et 4 par personne (sans authentification, tout le
+monde partage la limite de 4), au-delà la réponse est 429. Les droits d'un flux ouvert sont revérifiés toutes les 30 secondes.
+Le téléchargement brut d'un message n'est jamais mis en cache (`Cache-Control: private, no-store`).
 
-- Filtrer en blocs sur la clé, la valeur, un en-tête ou un champ décodé (ET, et un groupe OU).
-- Arrêter une lecture en cours et garder ce qu'elle a trouvé ; reprendre là où elle s'est arrêtée.
-- **Exporter le résultat** en CSV ou en JSON (une entrée d'audit). Deux exports à la fois au plus : le troisième reçoit 429. Un export coupé par l'arrêt du serveur répond 503.
-- Analyser les clés et **Enregistrer cette lecture** ; rejouer une plage vers un topic du même cluster ou d'un autre.
-- Produire des messages, encodés par un schéma si vous en choisissez un. Fermé par défaut ; l'aperçu montre les octets encodés
-  et la partition cible.
+## Produire
 
-La lecture du contenu est réservée aux opérateurs par défaut, et chaque lecture va dans la piste d'audit. Une page pèse 8 Mio au plus.
+Fermé par défaut, et réservé aux opérateurs : 100 messages au plus, 1 Mio en tout, vers la partition de la clé ou une partition
+choisie. Chaque message se saisit en texte, ou champ par champ quand un schéma est choisi ; **Coller du JSON** et **Partir d’un
+message lu** le remplissent. Le dessin montre les partitions visées et les consumer groups qui les liront.
+
+Trois étapes : **Saisie**, **Aperçu**, **Écriture**. **Voir l’aperçu** montre les octets encodés et la partition de chaque
+message ; lui seul peut être écrit, et toute modification de la saisie le retire. Sur un cluster à double accord, l'écriture
+devient une demande d'approbation.
+
+Une fois écrit, chaque message dit son offset, son refus, ou qu'il est resté sans réponse (Kafka l'a peut-être écrit : lis la
+fin de la partition avant de le renvoyer). **Reprendre le refusé** ne reprend jamais les messages sans réponse.
+
+## Raccourcis
+
+Un topic ouvre ses messages ; un message mène à ses lecteurs et à son schéma.
 
 ## Voir aussi
 

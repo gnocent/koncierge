@@ -13,7 +13,7 @@
 # a channel the Alerts screen still shows them.
 # alerts:
 #   min_duration: 2m
-#   exclude: [no_reader, disk_imbalance, collection_partial, leaders_not_preferred, members_unbalanced, leadership_away, eager_rebalances]
+#   exclude: [no_reader, disk_imbalance, collection_partial, leaders_not_preferred, members_unbalanced, leadership_away, eager_rebalances, group_member_lagging, group_late]
 #   # A disk that the trend of the last 7 days fills within this many days is a problem
 #   # (disk_saturation, host_disk_saturation); 0 turns the whole projection off.
 #   saturation_days: 7
@@ -256,7 +256,8 @@
 # stays the default. A model without its own url shares the endpoint and the
 # key above; with its own url, it takes only its own key. timeout bounds a
 # whole answer, 2m by default, up to 9m: a model that reasons before it
-# answers, or a slow endpoint, needs more.
+# answers, or a slow endpoint, needs more. A model that reasons on and on
+# without a word is stopped and asked again, once.
 # With url, each alert that is confirmed also gets a short comment of the
 # assistant (default model, read tools only, nothing is ever started), after
 # its diagnosis: alert_comments is the most per hour, 20 by default, 0 for
@@ -264,6 +265,10 @@
 # transcription turns on the dictation in the panel (microphone button): the
 # audio goes to an OpenAI-compatible speech-to-text endpoint (/audio/transcriptions
 # is added to url), for instance Speaches; it needs url and model, and the panel.
+# speech gives the read-aloud a voice of the server (instead of the voices
+# installed in the browser): an OpenAI-compatible text-to-speech endpoint
+# (/audio/speech is added to url, mp3 asked); it needs url, model and voice;
+# voices (optional) gives a voice to a language of the interface, en or fr, and voice reads the others.
 # assistant:
 #   mcp: true
 #   url: https://llm.internal.example/v1
@@ -277,6 +282,12 @@
 #     model: Systran/faster-whisper-large-v3-turbo
 #     api_key_file: stt.key
 #     language: en
+#   speech:
+#     url: http://kokoro:8880/v1
+#     model: kokoro
+#     voice: ff_siwis
+#     voices: {en: af_heart}
+#     api_key_file: tts.key
 #   models:
 #     - name: qwen3.8-27b
 #       label: Qwen 3.8 27B
@@ -403,6 +414,8 @@ clusters:
     # twenty months, then every gesture), for the screens of the history of a schema.
     # sim_contexts: true (simulator only, like sim_history; not a production option) gives it two
     # contexts (.paris, .reprise-2025) besides the default one, for the demonstration and the tests.
+    # sim_subjects: 20 (simulator only, with sim_history) gives it that many subjects, named after the topics of the cluster
+    # (two a topic and three more at most), instead of the few of the demonstration.
     # The dates of the versions: Koncierge reads the topic where the registry keeps its
     # schemas (history_topic, _schemas when absent; empty: none is read, and the dates
     # then come from what Koncierge sees between two readings), on this cluster or on

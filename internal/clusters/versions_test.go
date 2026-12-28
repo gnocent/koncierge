@@ -2,11 +2,13 @@ package clusters
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"testing"
 	"time"
 
+	"koncierge/internal/kafkaclient"
 	"koncierge/internal/store"
 )
 
@@ -238,5 +240,49 @@ func TestVersionsUpgradeFlagFollowsTheDeclaredOperation(t *testing.T) {
 	end(up)
 	if flag() {
 		t.Errorf("an ended version_upgrade expects nothing")
+	}
+}
+
+// The route carries the climb, the finalised line and the lines to reach; a past date says nothing of what is to come.
+func TestVersionsCarriesTheClimb(t *testing.T) {
+	r := rigWith(t, openCluster)
+	r.ready()
+	topo := r.c.coll.Latest().Topology
+	topo.Features = &kafkaclient.Features{Levels: map[string]int16{"metadata.version": 21}, MetadataVersion: "3.9-IV0"}
+	now := r.clk.Now().UnixMilli()
+	for i, b := range topo.Brokers {
+		rels := []store.BrokerRelease{{Cluster: "demo", Broker: b.ID, From: now - 3_600_000, Line: "3.9", Source: "features"}}
+		if i < 2 {
+			rels = append(rels, store.BrokerRelease{Cluster: "demo", Broker: b.ID, From: now - 60_000*int64(20-i*10), Line: "4.0", Source: "features"})
+		}
+		for _, rel := range rels {
+			if err := r.server.Store().AddRelease(r.ctx, rel); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	body := opBody("broker", 2, 0)
+	body["kind"], body["version"] = "version_upgrade", "4.0"
+	if st, out := r.post("/api/v1/clusters/demo/operations", body); st != http.StatusCreated {
+		t.Fatalf("%d %s", st, out)
+	}
+	var out VersionsOut
+	if code := r.get("/api/v1/clusters/demo/versions", &out); code != 200 {
+		t.Fatalf("%d", code)
+	}
+	c := out.Climb
+	if c == nil || c.State != ClimbGoing || c.From != "3.9" || c.To != "4.0" || len(c.Done) != 2 || len(c.Left) != len(topo.Brokers)-2 ||
+		c.Declared == nil || c.Declared.Version != "4.0" || c.Next == nil || c.Next.Ready.Verdict == "" || len(c.Order) != len(c.Left) {
+		t.Fatalf("climb: %+v", c)
+	}
+	if out.Finalized == nil || out.Finalized.Line != "3.9" || out.Finalized.Can != "" || len(out.Nexts) == 0 || out.Nexts[0].Line != "4.0" || len(out.Nexts[0].Brings) == 0 {
+		t.Fatalf("lines: %+v", out.KafkaLines)
+	}
+	var past VersionsOut
+	if code := r.get(fmt.Sprintf("/api/v1/clusters/demo/versions?to=%d", r.clk.Now().UnixMilli()), &past); code != 200 {
+		t.Fatalf("%d", code)
+	}
+	if past.Climb == nil || past.Climb.Next != nil || past.Climb.Order != nil || past.Climb.End != 0 || past.Finalized != nil {
+		t.Fatalf("past: %+v %+v", past.Climb, past.KafkaLines)
 	}
 }

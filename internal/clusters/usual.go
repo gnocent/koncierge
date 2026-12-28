@@ -17,7 +17,7 @@ import (
 // of 5 minutes the collection keeps: the value of a gauge (group_lag, group_total), the rate per second of
 // a counter (topic_end, group_commit), the difference of two slots that follow each other over their length.
 //
-// Median and not mean, so that a day of incident does not become the habit; the hour and not the day,
+// Median and not mean, so that a day of incident does not become the habit (for a delay, see usualIsDelay); the hour and not the day,
 // because a night is not a noon; a day of the 7 counts when half the slots of the hour have a measure, so that a hole of
 // the collection takes a day out and not the hour of every day. The hour the clocks skip has no point that
 // day, so the day is not counted; the hour that is lived twice has both passes in its mean.
@@ -26,6 +26,15 @@ import (
 // is compared with is the usual of the very hour the figure covers (usual_window.go).
 const (
 	usualDays = 7
+	// usualBack is how many days are read: the same hour of the 14 days before, so that the usual of a Saturday or a Sunday
+	// is taken on the weekend days known, and that of a working day on the working days (usualPick).
+	usualBack = 14
+	// usualMinSameDays is how many days of the same kind (the working days, the weekend days) must be known to take the
+	// usual on them alone; else it is the median of the last 7 days.
+	usualMinWorkDays, usualMinWeekendDays = 4, 2
+	// usualMinHistory is how many days a series must be old, the day of the hour compared not counted, for the days of the
+	// same kind to be used (8 days and a part of the 9th): younger, the rule is that of the 7 days.
+	usualMinHistory = 9
 	// usualMinDays is how many of the 7 days must have points for the reference to exist: a hole of a
 	// day or two does not take it away.
 	usualMinDays = 5
@@ -45,6 +54,9 @@ type Usual struct {
 	Lo, Hi float64
 	Days   int
 	Known  bool
+	// Weekly says that the usual is the median of the days of the same kind (weekend or working) of the 14 days before; false:
+	// of the last 7 days, the days of that kind being too few or the history too short.
+	Weekly bool
 }
 
 // UsualHour is the usual value for the hour of the day that starts at Start (Unix seconds).
@@ -57,12 +69,16 @@ type UsualHour struct {
 // (a p99 or a ratio of a pool would say nothing of it). Their value is already per second, kept in thousandths.
 var usualMetrics = map[string]bool{"bytes_in": true, "bytes_out": true, "messages_in": true, "process_cpu": true}
 
+// usualTopicRead asks for the usual of what the readers of a topic read together: no series is kept under this kind, it
+// is made of those of group_commit (topicReadBand).
+const usualTopicRead = "topic_read"
+
 // usualIsRate says whether the usual value of a kind of series is the rate of a counter (true) or the
 // value of a gauge (false); ok is false for a kind that has no usual value. A metric of a broker (key
 // "<broker>|<metric>") has one for the four of usualMetrics, as a gauge.
 func usualIsRate(kind, key string) (rate, ok bool) {
 	switch kind {
-	case collector.KindTopicEnd, collector.KindGroupCommit:
+	case collector.KindTopicEnd, collector.KindGroupCommit, usualTopicRead:
 		return true, true
 	case collector.KindGroupLag, collector.KindGroupTotal:
 		return false, true
@@ -80,6 +96,17 @@ func usualIsRate(kind, key string) (rate, ok bool) {
 		return false, found && usualMetrics[name]
 	}
 	return false, false
+}
+
+// usualIsDelay says whether a kind of series is a delay, in messages or in time. An incident can only make
+// a delay rise, so its usual is a quiet day of the week, the second smallest of the means of the days (a
+// median would take an incident of 4 days for the habit), and not the median.
+func usualIsDelay(kind string) bool {
+	switch kind {
+	case collector.KindGroupLag, collector.KindGroupTotal, collector.KindGroupBehind, collector.KindGroupPairBehind:
+		return true
+	}
+	return false
 }
 
 // usualScale is the divisor of the integers of a kind of series: the metrics of the agents are kept in thousandths.
@@ -132,6 +159,7 @@ func hourStart(t int64, loc *time.Location) int64 {
 type usualAcc struct {
 	loc  *time.Location
 	rate bool
+	low  bool  // the series is a delay (usualIsDelay)
 	base int64 // the local day of the first cell
 	days int
 	sum  []float32 // by (day-base)*24+hour
@@ -152,7 +180,7 @@ type usualAcc struct {
 func newUsualAcc(from, to time.Time, loc *time.Location, rate bool) *usualAcc {
 	d0, _ := localDay(from.Unix(), loc)
 	d1, _ := localDay(to.Unix(), loc)
-	a := &usualAcc{loc: loc, rate: rate, base: d0 - usualDays, days: int(d1-d0) + usualDays + 1}
+	a := &usualAcc{loc: loc, rate: rate, base: d0 - usualBack, days: int(d1-d0) + usualBack + 1}
 	a.sum, a.cnt = make([]float32, a.days*24), make([]uint8, a.days*24)
 	return a
 }
@@ -232,26 +260,37 @@ func localMidnight(day int64, loc *time.Location) int64 {
 // usual is the usual value of the hour of the local day: the series must hold the 7 days before that day
 // (usualOldEnough).
 func (a *usualAcc) usual(day int64, hour int) Usual {
-	var means [usualDays]float64
+	var means [usualBack]float64
+	var has [usualBack]bool
 	n := 0
-	for k := int64(1); k <= usualDays; k++ {
+	for k := int64(1); k <= usualBack; k++ {
 		i := int(day-k-a.base)*24 + hour
 		if i < 0 || i >= len(a.sum) || int(a.cnt[i]) < usualMinSlots {
 			continue
 		}
-		means[n] = float64(a.sum[i]) / float64(a.cnt[i])
-		n++
+		means[k-1], has[k-1] = float64(a.sum[i])/float64(a.cnt[i]), true
+		if k <= usualDays {
+			n++
+		}
 	}
 	u := Usual{Days: n}
 	if n < usualMinDays || !a.any || !usualOldEnough(a.first, localMidnight(day-usualDays, a.loc)) {
 		return u
 	}
-	m := means[:n]
+	old := a.any && usualOldEnough(a.first, localMidnight(day-usualMinHistory, a.loc))
+	m, weekly := usualPick(usualKinds(day), means, has, old)
+	n = len(m)
 	slices.Sort(m)
-	u.Value, u.Known = m[n/2], true
-	u.Lo, u.Hi = m[1], m[n-2]
+	u.Value, u.Known, u.Weekly = m[n/2], true, weekly
+	u.Lo, u.Hi = m[min(1, n-1)], m[max(n-2, 0)]
+	if n < 4 {
+		u.Lo, u.Hi = m[0], m[n-1]
+	}
 	if n%2 == 0 {
 		u.Value = (m[n/2-1] + m[n/2]) / 2
+	}
+	if a.low {
+		u.Value = m[min(1, n-1)]
 	}
 	return u
 }
@@ -275,10 +314,11 @@ func usualOf(blocks []series.Block, rate bool, at time.Time, loc *time.Location)
 	return a.At(at)
 }
 
-// usualBand gives the usual value of each hour of [from, to) of the series made of the blocks, in time
-// order; the blocks must hold the 7 days before from.
-func usualBand(blocks []series.Block, rate bool, from, to time.Time, loc *time.Location) []UsualHour {
+// usualBand gives the usual value of each hour of [from, to) of the series of a kind made of the blocks, in
+// time order; the blocks must hold the 7 days before from.
+func usualBand(kind string, blocks []series.Block, rate bool, from, to time.Time, loc *time.Location) []UsualHour {
 	a := newUsualAcc(from, to, loc, rate)
+	a.low = usualIsDelay(kind)
 	for _, b := range blocks {
 		a.AddBlock(b)
 	}

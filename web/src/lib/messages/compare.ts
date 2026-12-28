@@ -85,6 +85,12 @@ export function scalarText(c: TableCell | undefined): string | undefined {
   }
 }
 
+/** The two sides as they are written on a line: without the quotes of a text, kept when they alone tell a number from a text. */
+export function sides<T extends string | null | undefined>(a: T, b: T): [T, T] {
+  const bare = (x: T) => (typeof x === 'string' ? x.replace(/^"(.*)"$/, '$1') : x) as T;
+  return a !== b && bare(a) === bare(b) ? [a, b] : [bare(a), bare(b)];
+}
+
 /** A number as a double when it is written with 15 digits or fewer: above, two writings are never said equal. */
 function exactNumber(text: string): number | null {
   const digits = text.replace(/[-+.]|[eE][-+]?\d+$/g, '').replace(/^0+/, '');

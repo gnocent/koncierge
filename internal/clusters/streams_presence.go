@@ -24,8 +24,38 @@ func (c *Cluster) streamsPresenceOf(ctx context.Context, app string, now int64) 
 	if err != nil {
 		return nil, "history_unreadable"
 	}
-	return streamsPresenceFrom(spans, first, now), ""
+	p := streamsPresenceFrom(spans, first, now)
+	p.CountedAt = c.countedRebalancesOf(ctx, app, p.From, now)
+	return p, ""
 }
+
+// countedRebalancesOf are the dates of the rebalances that the journal of a group counts in [from, to], oldest first; nil when
+// the journal has none for the group, cannot be read or was cut (a count that may be short is not told).
+func (c *Cluster) countedRebalancesOf(ctx context.Context, group string, from, to int64) []int64 {
+	evs, next, err := c.hist.SearchEvents(ctx, from, to, store.EventFilter{Types: []string{store.EvGroupRebalanced}, Subject: group}, presenceEventsMax, nil)
+	if err != nil || next != nil {
+		return nil
+	}
+	return countedDates(evs)
+}
+
+// countedDates are the dates of the events that count as a rebalance, oldest first, from a list newest first; nil for an empty list
+// (the journal says nothing), an empty slice when it has events and none counts.
+func countedDates(evs []store.Event) []int64 {
+	if len(evs) == 0 {
+		return nil
+	}
+	at := []int64{}
+	for i := len(evs) - 1; i >= 0; i-- {
+		if evs[i].Counted() {
+			at = append(at, evs[i].TsHi)
+		}
+	}
+	return at
+}
+
+// presenceEventsMax bounds the rebalance events read for a week of one group.
+const presenceEventsMax = 5000
 
 // streamsPresenceFrom turns the intervals of a group into its presence. An interval whose protocol type is empty is unknown
 // (the group was listed but not described): it is no presence, and no rebalance is told across it. first is the date of the

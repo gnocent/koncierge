@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { apart, put, rect } from './dashboard-fit';
 
@@ -458,4 +458,121 @@ test('the gallery is shown in its four families; the quadrant opens its two line
   await expect(options.locator('h4')).toHaveCount(2);
   await expect(options.locator('[data-testid^=editor-measure-y-pick-]').first()).toBeVisible();
   await expect(options.getByTestId('editor-measure-size-none')).toBeVisible();
+});
+
+// ---- The five new forms in the sheet (parallel and its axes) ----
+type Saved = { id: string; form: string; object: string; measure: string; measures?: string[]; measure_y?: string };
+const savedBlocks = async (page: Page) => ((await (await page.request.get(base)).json()) as { blocks: Saved[] }).blocks;
+
+/** The sheet of a new block with the top brokers at the present, in the form `parallel`. */
+async function openParallel(page: Page) {
+  await page.goto(`/c/${BOARD}/dashboard`);
+  await page.getByTestId('dashboard-add-block').click();
+  const sheet = page.getByTestId('block-editor');
+  await expect(sheet).toBeVisible();
+  await sheet.getByTestId('editor-object-pick-broker').click();
+  await sheet.getByTestId('editor-selection-pick-top').click();
+  await sheet.getByTestId('editor-window-pick-now').click();
+  await sheet.getByTestId('editor-form-parallel').click();
+  await expect(sheet.getByTestId('editor-form-parallel')).toHaveAttribute('aria-checked', 'true');
+  return sheet;
+}
+const axisBlocks = (sheet: Locator) => sheet.getByTestId('editor-measure').locator('[data-testid^=editor-measure-pick-]');
+/** The measures of the axis blocks matched, as their test identifiers name them, in the order of the screen. */
+const axisNames = (blocks: Locator) => blocks.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid!.replace('editor-measure-pick-', '')));
+
+test('the gallery ranges the five new forms in their families, a refused one included with its reason', async ({ page }) => {
+  await page.goto(`/c/${BOARD}/dashboard`);
+  await page.getByTestId('dashboard-add-block').click();
+  const sheet = page.getByTestId('block-editor');
+  await expect(sheet).toBeVisible();
+  // Brokers at the present: cumulative and marimekko take neither, so they are refused.
+  await sheet.getByTestId('editor-object-pick-broker').click();
+  await sheet.getByTestId('editor-selection-pick-top').click();
+  await sheet.getByTestId('editor-window-pick-now').click();
+
+  const families = { cumulative: 'time', candles: 'time', ridges: 'time', parallel: 'compare', marimekko: 'structure' };
+  for (const [form, family] of Object.entries(families)) {
+    const row = sheet.locator(`h4[data-testid="editor-form-group-${family}"] + .row`);
+    await expect(row.getByTestId(`editor-form-${form}`), `${form} is under ${family}`).toBeVisible();
+  }
+  for (const form of ['cumulative', 'marimekko']) {
+    const thumb = sheet.getByTestId(`editor-form-${form}`);
+    await expect(thumb).toHaveAttribute('aria-disabled', 'true');
+    const why = await thumb.getAttribute('aria-describedby');
+    expect(why).toBeTruthy();
+    await expect(page.locator(`[id="${why}"]`)).not.toHaveText('');
+  }
+});
+
+test('parallel: 3 to 6 axes ticked, saved in the order they were ticked, and a fourth one added reads the block again', async ({ page }) => {
+  const sheet = await openParallel(page);
+  const pressed = axisBlocks(sheet).and(sheet.locator('[aria-pressed=true]'));
+  const tick = (m: string) => sheet.getByTestId(`editor-measure-pick-${m}`).click();
+  const save = sheet.getByTestId('editor-save');
+  await expect(pressed).toHaveCount(4);
+  await expect(save).toBeEnabled();
+
+  const proposed = await axisNames(pressed);
+  const others = (await axisNames(axisBlocks(sheet))).filter((m) => !proposed.includes(m));
+  const [a, b, c, d] = proposed;
+  const e = others[0];
+  expect(e, 'a measure is left to tick as a fifth axis').toBeTruthy();
+  await tick(e);
+  await expect(pressed).toHaveCount(5);
+  // Unticked then ticked again, `a` goes last: the order left (d, e, a) is that of the ticks, whatever the screen shows.
+  await tick(a);
+  await tick(a);
+  await tick(b);
+  await tick(c);
+  await expect(pressed).toHaveCount(3);
+  for (const m of [d, e, a]) await expect(sheet.getByTestId(`editor-measure-pick-${m}`)).toBeDisabled();
+  await sheet.getByTestId('editor-measure').locator('span[tabindex="0"]').filter({ has: page.getByTestId(`editor-measure-pick-${d}`) }).hover();
+  await expect(page.locator('#tip-bubble')).toContainText(/3 axes au moins|At least 3 axes/);
+
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(sheet).toHaveCount(0);
+  const [saved] = await savedBlocks(page);
+  expect(saved.form).toBe('parallel');
+  expect([saved.measure, ...(saved.measures ?? [])]).toEqual([d, e, a]);
+
+  // Reopened, a fourth axis: the data is read again, with four axes.
+  const dataOf = () => page.waitForResponse((r) => r.url().includes(`/blocks/${saved.id}/data`) && r.ok());
+  const first = dataOf();
+  const again = await openEdit(page, saved.id);
+  await first;
+  await again.getByTestId(`editor-measure-pick-${b}`).click();
+  await expect(again.getByTestId('editor-save')).toBeEnabled();
+  const second = dataOf();
+  await again.getByTestId('editor-save').click();
+  const data = (await (await second).json()) as { parallel: { axes: { measure: string }[] } };
+  expect(data.parallel.axes.map((x) => x.measure)).toEqual([d, e, a, b]);
+});
+
+test('changing the object in parallel, then in quadrant, leaves a block that can be sent, with the measures of the new object', async ({ page }) => {
+  const sheet = await openParallel(page);
+  const save = sheet.getByTestId('editor-save');
+  await expect(save).toBeEnabled();
+  // The verdict of the server on the new object is awaited: before it, the button still speaks of the old one.
+  const change = async (object: string) => {
+    const judged = page.waitForResponse((r) => r.url().endsWith('/draft') && r.request().postDataJSON().object === object && r.ok());
+    await sheet.getByTestId(`editor-object-pick-${object}`).click();
+    await judged;
+    await expect(save).toBeEnabled();
+  };
+  await change('topic');
+  await expect(sheet.getByTestId('editor-form-parallel')).toHaveAttribute('aria-checked', 'true');
+  await sheet.getByTestId('editor-form-quadrant').click();
+  await expect(sheet.getByTestId('editor-form-quadrant')).toHaveAttribute('aria-checked', 'true');
+  await expect(save).toBeEnabled();
+  await change('broker');
+  await save.click();
+  await expect(sheet).toHaveCount(0);
+
+  const [saved] = await savedBlocks(page);
+  expect(saved).toMatchObject({ form: 'quadrant', object: 'broker' });
+  const cat = (await (await page.request.get(`${base}/catalogue`)).json()) as { measures: { name: string; object: string }[] };
+  const brokers = cat.measures.filter((m) => m.object === 'broker').map((m) => m.name);
+  expect(brokers).toContain(saved.measure_y);
 });

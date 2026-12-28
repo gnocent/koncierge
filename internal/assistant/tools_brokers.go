@@ -1,15 +1,20 @@
 package assistant
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"koncierge/internal/diag"
+	"koncierge/internal/source"
 )
 
 // brokerTools are the tools on the brokers.
@@ -20,7 +25,8 @@ func brokerTools() []*Tool {
 			Description: "The brokers of a cluster with their rack and machine, leaders, replicas, replicas out of the ISR, and disk used and free; " +
 				"rack or q narrow a large cluster. chart (leaders, replicas or disk) compares the brokers on that measure as a chart. " +
 				"group_by rack totals them by rack (\"the throughput rack by rack\", \"which rack holds the most replicas?\") in one call, " +
-				"never add up the brokers yourself. measure and sort=deviation say which broker stands out on a figure (\"which broker produces the most compared with the others?\")." + chartHint,
+				"never add up the brokers yourself. measure and sort=deviation say which broker, rack or machine (by) stands out over its neighbours on a figure (\"which broker produces the most compared with the others?\"). " +
+				"racks and their machines carry state (the pill of their page) and advice (what to do about it, two at most): advice absent means not judged, [] means nothing to do." + chartHint,
 			Params: object(nil, map[string]any{
 				"cluster": argCluster,
 				"rack":    prop("string", "Only the brokers of this rack."),
@@ -28,11 +34,12 @@ func brokerTools() []*Tool {
 				"limit":   argLimit,
 				"at":      argAt,
 				"chart":   enum("Compare the brokers on one measure as a chart: leaders, replicas, or disk (share used).", "leaders", "replicas", "disk"),
-				"measure": enum("One measure of the brokers, with each one's gap to the mean of the brokers online (deviation_pct: +80 means 80 % above it; "+
-					"none for a lost broker, for a single broker online or when the mean is 0), and the mean, lowest and highest (spread). produced and read are the bytes per "+
-					"second taken in and sent out, live only; produced is estimated (estimated: true) for a broker without agent, read is the agent's alone.",
-					"replicas", "leaders", "disk", "produced", "read"),
-				"sort": enum("deviation: from the broker furthest from the mean, above or below, to the nearest (needs measure).", "deviation"),
+				"measure": enum("One measure of the brokers against their neighbours: each one's value, times (how many times the median it is) and out (over: twice the median or more, "+
+					"or a part over its threshold; under: half the median or less), with the median of those that count. disk, cpu and ram are percentages; produced and read are the bytes per "+
+					"second taken in and sent out (estimated: true without agent). Nothing is said of a broker that is not measured.",
+					"replicas", "leaders", "disk", "produced", "read", "cpu", "ram"),
+				"by":   enum("With measure: compare brokers (default), racks or machines.", "broker", "rack", "machine"),
+				"sort": enum("deviation: those that stand out first, the worst of them first, then by times the median (needs measure).", "deviation"),
 				"group_by": enum("rack: one line per rack instead of one per broker, with its brokers, leaders, replicas, disk and what it is produced "+
 					"(messages and bytes per second, estimated when no agent measures it), and a chart of the rate by rack; the brokers with no rack are one more line.", "rack"),
 			}),
@@ -44,14 +51,42 @@ func brokerTools() []*Tool {
 				"holds the most partitions or bytes of, its replicas out of the ISR, its identity on the network (announced addresses, what sets it apart from its " +
 				"peers), live the lag of the consumer groups on the partitions it leads (led_lag) and the messages per second that retention removes from them, " +
 				"and the problems that name it. config_gaps says on which of the configuration keys that are followed it differs from the other brokers (the majority value, " +
-				"its own, none when the brokers split evenly; keys of each broker such as rack and directories are left out). It also gives the departures and returns of the broker over 15 days (runs: how it left, restarts_24h, at_least when the " +
+				"its own, none when the brokers split evenly; keys of each broker such as rack and directories are left out). It also gives the departures and returns of the broker over 90 days (runs: how it left, restarts_24h, at_least when the " +
 				"log of the metadata has a gap, started_at; the state says when they are not read), what each log directory holds (log_dirs: replicas, led, bytes, " +
 				"same_disk), live the bytes it takes in and sends out against their usual of the hour (usual) and, over 6 hours, the lowest, median and highest of " +
 				"the 99th percentile of its produce and fetch requests with the mean of each interval, not weighted by its requests (mean_of_intervals_ms; latency, from its agent). " +
 				"leaders_by_topic gives the 5 topics it leads the most partitions of, the others counted and the total, and a flow from the topics to the broker is a chart. " +
-				"broker_inside and broker_impact go deeper." + chartHint,
-			Params: object([]string{"broker"}, map[string]any{"cluster": argCluster, "broker": prop("integer", "Id of the broker."), "at": argAt, "open": argOpen}),
-			run:    brokerDetail,
+				"neighbours says where it stands in the last column of the last 24 hours, in bytes per second written and read (its own, the lowest, median and highest of " +
+				"its rack or of the cluster, the median and sum of the cluster; null is not measured; no median under 3 brokers that count) and uneven_since, from when " +
+				"it writes twice the median of the cluster or more. disk_pace, of now only, says what its fullest directory takes in a day (negative when it empties), " +
+				"the day it is full at that pace and since when it is over the objective; a field absent is not measured or does not apply. " +
+				"With changes=true, changes lists what touched it over from..to (the last 24 hours by default): stops with the leaders that left, returns, configuration changes, " +
+				"replicas moved, ISR left, log directories and disk limits, newest first; partial and reach_from say the counts are a minimum. " +
+				"state (the pill of its page) and advice (what to do about it, two at most, the most serious first): advice absent means not judged, [] means nothing to do. " +
+				"broker_inside and broker_impact go deeper; through says what goes through it over a period." + chartHint,
+			Params: object([]string{"broker"}, map[string]any{"cluster": argCluster, "broker": prop("integer", "Id of the broker."), "at": argAt, "open": argOpen,
+				"changes": prop("boolean", "Also list what touched the broker over a period (from, to)."),
+				"from":    prop("string", "With changes: start of the period (RFC 3339, or a duration before now such as -72h); 24 hours before its end by default."),
+				"to":      prop("string", "With changes: end of the period; now, or the date of at, by default."),
+			}),
+			run: brokerDetail,
+		},
+		{
+			Name: "broker_configuration",
+			Description: "The configuration of one broker, key by key, beside its peers: those on which it holds another value than the others come first " +
+				"(state apart, or waiting when a restart is needed to take the value of the others; held says who has which value), then what was set on it, " +
+				"then the defaults. state: apart, waiting, same, own (each broker's own), default, uncompared. hot says whether a key changes without restart, " +
+				"default the value of the release, set_at when the broker took its value (absent when the history does not prove it). counts counts the keys by state; " +
+				"compared are the brokers read, unsure the keys that could not be compared, failed why the last reading did not succeed, complete false when only some " +
+				"keys are known (a past date, or no reading). q narrows by key. Secrets and paths of key stores are left out. " +
+				"From the last capture, never from the cluster. Reading only.",
+			Params: object([]string{"broker"}, map[string]any{
+				"cluster": argCluster,
+				"broker":  prop("integer", "Id of the broker."),
+				"q":       prop("string", "Only the keys that contain this."),
+				"at":      argAt,
+			}),
+			run: brokerConfiguration,
 		},
 		{
 			Name: "broker_inside",
@@ -64,18 +99,66 @@ func brokerTools() []*Tool {
 				"With dir (live, measure disk, no comparison) only the replicas of that log directory of the broker, with their roles and disk; a directory can hold the " +
 				"replicas of another on the same disk (same_disk in broker_detail). Live, dirs_change says when the broker came back with other directories and what " +
 				"its replicas still out of the ISR lack (an estimate, never attributed replica by replica to a directory). " +
-				"\"What takes the disk of broker 3?\", \"what grew on it today?\", \"is the replica catching up?\".",
+				"\"What takes the disk of broker 3?\", \"what grew on it today?\", \"is the replica catching up?\". " +
+				"measure=flow gives what it carries instead: the messages written to the partitions it leads and copied to and from the other racks, by topic " +
+				"(by family above 40 topics), the bytes it takes in and gives out, its log directories with the day the fullest is full, and the consumer groups " +
+				"that read from it, with their delay. The bytes of a topic, a rack or a group are estimated (messages times the mean size of a message of the topic); " +
+				"a value not measured is absent, never 0, and \"partial\" makes a sum a floor. It takes at and no other argument of one broker; " +
+				"left_out says what was cut to fit the answer. " +
+				"With rack or machine in place of broker, the first topics of each of its brokers (the partitions it leads, its other replicas and their " +
+				"size in bytes, -1 when not known), ranked by measure disk (default), leaders or copies, with none of the other arguments.",
+			Params: object(nil, map[string]any{
+				"cluster": argCluster,
+				"broker":  prop("integer", "Id of the broker; one of broker, rack and machine is required."),
+				"rack":    prop("string", "Name of a rack: every broker of it."),
+				"machine": prop("string", "Name of a machine: every broker of it."),
+				"measure": enum("What to rank the topics on: disk (default), growth (24 hours), msgs (messages per second received as a leader) or bytes (bytes per second, estimated); "+
+					"flow (what it carries: topics, copies by rack, disks and consumer groups); with rack or machine: disk, leaders or copies.", "disk", "growth", "msgs", "bytes", "flow", "leaders", "copies"),
+				"cmp":   enum("Compare with an hour, a day or a week before.", "hour", "day", "week"),
+				"then":  prop("string", "With cmp: the date to compare with (RFC 3339, or a duration before now such as -3h), in place of the one cmp names."),
+				"topic": prop("string", "List the partitions of this topic on the broker (the first 50)."),
+				"dir":   prop("string", "Only the replicas of this log directory of the broker (a path of log_dirs of broker_detail); live, with measure disk."),
+				"at":    argAt, "open": argOpen,
+			}),
+			run: brokerInside,
+		},
+		{
+			Name: "through",
+			Description: "What goes through a broker, a machine or a rack over a period (the last 24 hours by default, or from since; ending at at), in 24 columns from from to to, " +
+				"in bytes per second: flow (written to the partitions it leads, read, copied as a follower, usual of the same hour, the median of the days of the same kind (working or weekend) of the 14 days before or of the last 7 days when they are too few, ratio of the last hour to it), " +
+				"the brokers of a machine or a rack, the topics it leads (the 5 first, by family above 24 topics; family opens one; share, ratio, odd_since), " +
+				"the consumer groups that read them (late, stopped; rows for a broker only) and, for a rack, the part of each rack (racks) and the copies across racks (crossing). " +
+				"Rates of topics and groups are estimated. A value not collected is null and a field not measured is absent, never 0; partial makes a sum a minimum (partial_cols: in these columns). " +
+				"left_out says what was cut to fit the answer: a series cut is given as its last value (name_last). \"What goes through broker 3 since this morning?\", " +
+				"\"which rack writes more than usual?\".",
+			Params: object([]string{"scope", "name"}, map[string]any{
+				"cluster": argCluster,
+				"scope":   enum("What name is.", "broker", "machine", "rack"),
+				"name":    prop("string", "Id of the broker, or name of the machine or of the rack."),
+				"since":   prop("string", "Start of the period (RFC 3339, or a duration before now such as -72h); 24 hours before its end by default."),
+				"family":  prop("string", "Give the topics of this family instead of one line per family."),
+				"at":      argAt,
+			}),
+			run: through,
+		},
+		{
+			Name: "broker_replicas",
+			Description: "The replicas a broker holds and what stopping it would cost: summary (replicas by role, late = out of the ISR, those of partitions " +
+				"then read only = closed or without a leader = offline, size, growth, what is produced, the heaviest partitions), brokers (what it copies from and to each), " +
+				"and the topics, those at fault first then the largest by by (20 at most, topics_left_out counts the others; replicas_left_out counts those cut " +
+				"in a topic). as=time gives instead a row by topic (by family past 24 topics) over the last 24 hours, in 24 columns. \"Which replicas of broker 11 are late?\", " +
+				"\"what closes if I stop it?\". A field that is absent is not measured, never 0.",
 			Params: object([]string{"broker"}, map[string]any{
 				"cluster": argCluster,
 				"broker":  prop("integer", "Id of the broker."),
-				"measure": enum("What to rank the topics on: disk (default), growth (24 hours), msgs (messages per second received as a leader) or bytes (bytes per second, estimated).", "disk", "growth", "msgs", "bytes"),
+				"by":      enum("The measure that ranks the topics: size (default), growth (since cmp, a day by default) or produced (messages per second, partitions led).", "size", "growth", "produced"),
+				"as":      enum("time: the measure by over time.", "time"),
 				"cmp":     enum("Compare with an hour, a day or a week before.", "hour", "day", "week"),
-				"then":    prop("string", "With cmp: the date to compare with (RFC 3339, or a duration before now such as -3h), in place of the one cmp names."),
-				"topic":   prop("string", "List the partitions of this topic on the broker (the first 50)."),
-				"dir":     prop("string", "Only the replicas of this log directory of the broker (a path of log_dirs of broker_detail); live, with measure disk."),
-				"at":      argAt, "open": argOpen,
+				"dir":     prop("string", "Only the replicas of this log directory of the broker (a path of log_dirs of broker_detail); live only."),
+				"q":       prop("string", "Only the topics or partitions that this names (orders, orders/3, p3) or that this broker shares (9, br 9); summary stays that of the whole broker."),
+				"at":      argAt,
 			}),
-			run: brokerInside,
+			run: brokerReplicas,
 		},
 		{
 			Name: "broker_impact",
@@ -135,7 +218,70 @@ func brokerRoute(x *exec, a args, route string, params ...string) (any, error) {
 	return opening(a, ans, link), nil
 }
 
+// placeInside is broker_inside for a rack or a machine: the first topics of each of its brokers.
+func placeInside(x *exec, a args, scope, name string) (any, error) {
+	for _, k := range []string{"cmp", "then", "topic", "dir"} {
+		if a.str(k) != "" {
+			return nil, fmt.Errorf("%s is of one broker: give broker", k)
+		}
+	}
+	by := map[string]string{"": "bytes", "disk": "bytes", "leaders": "led", "copies": "copies"}[a.str("measure")]
+	if by == "" {
+		return nil, fmt.Errorf("measure of a %s must be disk, leaders or copies", scope)
+	}
+	id, err := x.cluster(a)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{"scope": {scope}, "name": {name}, "by": {by}, "top": {"10"}}
+	if err := x.at(a, q); err != nil {
+		return nil, err
+	}
+	var ans map[string]any
+	if err := x.get("/clusters/"+esc(id)+"/place/topics", q, &ans); err != nil {
+		return nil, err
+	}
+	link := url.Values{}
+	if v := q.Get("at"); v != "" {
+		link.Set("at", v)
+	}
+	ans["cluster"], ans[scope] = id, name
+	ans["link"] = x.link("/c/"+esc(id)+map[string]string{"rack": "/rack/", "machine": "/m/"}[scope]+esc(name), link)
+	// A large rack does not fit with ten topics by broker: every broker stays, with fewer of them.
+	brokers, _ := ans["brokers"].([]any)
+	for n := 10; n > 0; n-- {
+		if b, err := json.Marshal(ans); err != nil || len(b) <= MaxResult-256 {
+			return opening(a, ans, ans["link"].(string)), nil
+		}
+		for _, b := range brokers {
+			if m, ok := b.(map[string]any); ok {
+				if topics, ok := m["topics"].([]any); ok {
+					m["topics"] = top(topics, n-1)
+				}
+			}
+		}
+		ans["cut"] = fmt.Sprintf("%d topics by broker at most, to fit the answer: ask for one broker to see more", n-1)
+	}
+	return opening(a, fit(ans, "brokers", brokers), ans["link"].(string)), nil
+}
+
 func brokerInside(x *exec, a args) (any, error) {
+	rack, machine := a.str("rack"), a.str("machine")
+	_, one := a.num("broker")
+	switch {
+	case rack != "" && (machine != "" || one) || machine != "" && one:
+		return nil, fmt.Errorf("give one of broker, rack and machine")
+	case rack != "":
+		return placeInside(x, a, "rack", rack)
+	case machine != "":
+		return placeInside(x, a, "machine", machine)
+	}
+	if m := a.str("measure"); m == "leaders" || m == "copies" {
+		return nil, fmt.Errorf("measure %s is of a rack or a machine", m)
+	}
+	if a.str("measure") == "flow" {
+		return brokerFlow(x, a)
+	}
 	for _, k := range []string{"measure", "cmp"} {
 		v := a.str(k)
 		ok := v == "" || (k == "measure" && slices.Contains([]string{"disk", "growth", "msgs", "bytes"}, v)) || (k == "cmp" && slices.Contains([]string{"hour", "day", "week"}, v))
@@ -144,6 +290,164 @@ func brokerInside(x *exec, a args) (any, error) {
 		}
 	}
 	return brokerRoute(x, a, "inside", "measure", "cmp", "topic", "then", "dir")
+}
+
+// brokerFlow is broker_inside with measure flow: what the broker carries, of one date and nothing else.
+func brokerFlow(x *exec, a args) (any, error) {
+	for _, k := range []string{"cmp", "then", "topic", "dir"} {
+		if a.str(k) != "" {
+			return nil, fmt.Errorf("measure flow takes at only, not %s", k)
+		}
+	}
+	ans, err := brokerRoute(x, a, "flow")
+	if m, ok := ans.(map[string]any); ok {
+		fitFlow(m)
+	}
+	return ans, err
+}
+
+// fitFlow keeps the answer of the flow of a broker within its bound: the partitions of the rows are left out first, then the rows
+// that each group reads from.
+func fitFlow(ans map[string]any) {
+	var left []string
+	for _, cut := range []struct{ list, key string }{{"rows", "parts"}, {"groups", "from"}} {
+		if b, err := json.Marshal(ans); err != nil || len(b) <= MaxResult-256 {
+			return
+		}
+		items, _ := ans[cut.list].([]any)
+		for _, it := range items {
+			if m, ok := it.(map[string]any); ok {
+				delete(m, cut.key)
+			}
+		}
+		left = append(left, cut.list+"[]."+cut.key)
+		ans["left_out"] = strings.Join(left, ", ") + ", to fit the answer"
+	}
+}
+
+func through(x *exec, a args) (any, error) {
+	scope, name := a.str("scope"), a.str("name")
+	if n, ok := a.num("name"); name == "" && ok {
+		name = fmt.Sprint(int(n))
+	}
+	page := map[string]string{"broker": "/b/", "machine": "/m/", "rack": "/rack/"}[scope]
+	if page == "" || name == "" {
+		return nil, fmt.Errorf("scope (broker, machine or rack) and name are required")
+	}
+	id, err := x.cluster(a)
+	if err != nil {
+		return nil, err
+	}
+	link := url.Values{}
+	if err := x.at(a, link); err != nil {
+		return nil, err
+	}
+	q := url.Values{"scope": {scope}, "name": {name}, "cols": {"24"}}
+	for k, v := range link {
+		q[k] = v
+	}
+	since, err := x.when(a, "since")
+	if err != nil {
+		return nil, err
+	}
+	if since > 0 {
+		q.Set("from", fmt.Sprint(since))
+	}
+	if v := a.str("family"); v != "" {
+		q.Set("family", v)
+	}
+	var ans map[string]any
+	if err := x.get("/clusters/"+esc(id)+"/through", q, &ans); err != nil {
+		return nil, err
+	}
+	ans["cluster"], ans["scope"], ans["name"] = id, scope, name
+	ans["link"] = x.link("/c/"+esc(id)+page+esc(name), link)
+	roundSeries(ans)
+	fitThrough(ans)
+	return ans, nil
+}
+
+// roundSeries drops the decimals that a series does not need: three are kept for the shares of the racks.
+func roundSeries(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		for _, e := range v {
+			roundSeries(e)
+		}
+	case []any:
+		for i, e := range v {
+			if f, ok := e.(float64); ok {
+				if math.Abs(f) >= 100 {
+					v[i] = math.Round(f)
+				} else {
+					v[i] = math.Round(f*1000) / 1000
+				}
+			} else {
+				roundSeries(e)
+			}
+		}
+	}
+}
+
+// throughCuts are the series of through in the order they give way: the usual first, then by line, those of the whole scope last.
+var throughCuts = []struct{ at, key string }{
+	{"brokers", "usual"}, {"topics.rows", "usual"}, {"topics.others", "usual"}, {"racks.rows", "usual"},
+	{"brokers", "read"}, {"brokers", "written"}, {"topics.rows", "read"}, {"topics.rows", "written"},
+	{"topics.others", "read"}, {"topics.others", "written"}, {"groups.rows", "wanted"}, {"groups.rows", "read"},
+	{"groups.others", "wanted"}, {"groups.others", "read"}, {"racks.rows", "share"}, {"crossing", "sent"}, {"crossing", "received"},
+	{"flow.usual", "read"}, {"flow.usual", "written"}, {"flow", "copied"}, {"flow", "read"}, {"flow", "written"},
+}
+
+// fitThrough keeps what goes through within its bound: a series gives way to its last value, then the brokers of a large rack are cut.
+func fitThrough(ans map[string]any) {
+	fits := func() bool {
+		b, err := json.Marshal(ans)
+		return err != nil || len(b) <= MaxResult-256
+	}
+	var left []string
+	for _, c := range throughCuts {
+		if fits() {
+			return
+		}
+		var v any = ans
+		for _, k := range strings.Split(c.at, ".") {
+			m, _ := v.(map[string]any)
+			v = m[k]
+		}
+		lines, ok := v.([]any)
+		if !ok {
+			lines = []any{v}
+		}
+		cut := false
+		for _, l := range lines {
+			m, _ := l.(map[string]any)
+			s, ok := m[c.key].([]any)
+			if !ok {
+				continue
+			}
+			delete(m, c.key)
+			cut = true
+			for i := len(s) - 1; i >= 0; i-- {
+				if s[i] != nil {
+					m[c.key+"_last"] = s[i]
+					break
+				}
+			}
+		}
+		if cut {
+			name := c.at
+			if ok {
+				name += "[]"
+			}
+			left = append(left, name+"."+c.key)
+			ans["left_out"] = strings.Join(left, ", ") + ": only their last value is kept, to fit the answer"
+		}
+	}
+	brokers, _ := ans["brokers"].([]any)
+	for n := len(brokers); n > 0 && !fits(); {
+		n = n * 3 / 4
+		ans["brokers"], ans["brokers_left_out"] = brokers[:n], len(brokers)-n
+	}
 }
 
 func brokerImpact(x *exec, a args) (any, error) {
@@ -198,10 +502,30 @@ type mapBroker struct {
 	Bytes      int64       `json:"bytes"`
 	DiskTotal  int64       `json:"disk_total"`
 	DiskUsable int64       `json:"disk_usable"`
+	// DiskSize and DiskUsed are those of all its log directories; absent while one is not read.
+	DiskSize int64 `json:"disk_size"`
+	DiskUsed int64 `json:"disk_used"`
 }
 
 // mapRack and mapMachine are the racks of the map and their machines.
+// judged is the pill of a broker, a machine or a rack and what to do about it, passed as the API serves them.
+type judged struct {
+	State  json.RawMessage `json:"state,omitempty"`
+	Advice json.RawMessage `json:"advice,omitempty"`
+}
+
+// putAdvice adds the pill and the advice when the API serves them.
+func putAdvice(ans map[string]any, key string, state, advice json.RawMessage) {
+	if len(state) > 0 {
+		ans[key] = state
+	}
+	if len(advice) > 0 {
+		ans["advice"] = advice
+	}
+}
+
 type mapRack struct {
+	judged
 	Level    *diag.Level  `json:"level"`
 	Name     string       `json:"name"`
 	Lost     bool         `json:"lost"`
@@ -209,6 +533,7 @@ type mapRack struct {
 }
 
 type mapMachine struct {
+	judged
 	Level   *diag.Level `json:"level"`
 	Name    string      `json:"name"`
 	Brokers []mapBroker `json:"brokers"`
@@ -218,7 +543,13 @@ func diskUsed(total, usable int64) any {
 	if total <= 0 || usable < 0 {
 		return nil
 	}
-	return float64(int(1000*float64(total-usable)/float64(total))) / 10
+	return float64(diag.Percent(float64(total-usable)/float64(total), diag.DiskFullWarn, diag.DiskFullSevere))
+}
+
+// machineSum is the pill and the advice of a machine in list_brokers.
+type machineSum struct {
+	Name string `json:"name"`
+	judged
 }
 
 func listBrokers(x *exec, a args) (any, error) {
@@ -238,8 +569,15 @@ func listBrokers(x *exec, a args) (any, error) {
 		return nil, fmt.Errorf("chart must be leaders, replicas or disk")
 	}
 	measure, sortBy := a.str("measure"), a.str("sort")
-	if measure != "" && !slices.Contains([]string{"replicas", "leaders", "disk", "produced", "read"}, measure) {
-		return nil, fmt.Errorf("measure must be replicas, leaders, disk, produced or read")
+	if measure != "" && lotID[measure] == "" {
+		return nil, fmt.Errorf("measure must be replicas, leaders, disk, produced, read, cpu or ram")
+	}
+	lotBy := a.str("by")
+	if lotBy != "" && lotBy != "broker" && lotBy != "rack" && lotBy != "machine" {
+		return nil, fmt.Errorf("by must be broker, rack or machine")
+	}
+	if lotBy != "" && measure == "" {
+		return nil, fmt.Errorf("by needs a measure")
 	}
 	if sortBy != "" && sortBy != "deviation" {
 		return nil, fmt.Errorf("sort must be deviation")
@@ -253,6 +591,9 @@ func listBrokers(x *exec, a args) (any, error) {
 	q := url.Values{}
 	if err := x.at(a, q); err != nil {
 		return nil, err
+	}
+	if lotBy == "rack" || lotBy == "machine" {
+		return groupsAgainst(x, id, a, q, measure, lotBy)
 	}
 	var m struct {
 		At    int64     `json:"at"`
@@ -276,22 +617,21 @@ func listBrokers(x *exec, a args) (any, error) {
 		OutOfISR    int    `json:"out_of_isr,omitempty"`
 		DiskUsedPct any    `json:"disk_used_pct,omitempty"`
 		DiskFree    int64  `json:"disk_free_bytes,omitempty"`
-		// Value is the figure of the measure asked for (disk in percent), Estimated says it is an estimate, DeviationPct its gap to the mean.
-		Value        *float64 `json:"value,omitempty"`
-		Estimated    bool     `json:"estimated,omitempty"`
-		DeviationPct *float64 `json:"deviation_pct,omitempty"`
-		Link         string   `json:"link"`
+		// Value is the figure of the measure asked for, Times and Out where it stands among the neighbours.
+		lotCellOut
+		Link string `json:"link"`
 	}
-	var spread *diag.Spread
-	gaps := map[int32]diag.BrokerGap{}
-	estimated := map[int32]bool{}
+	var lot *lotOut
+	cells := map[int32]lotCellOut{}
 	if measure != "" {
 		var err error
-		if spread, estimated, err = brokersSpread(x, id, a, q, measure, m.Racks); err != nil {
+		if lot, err = readLot(x, id, q, "broker"); err != nil {
 			return nil, err
 		}
-		for _, g := range spread.Brokers {
-			gaps[g.ID] = g
+		for _, b := range lot.Brokers {
+			if c, ok := b.Cells[lotID[measure]]; ok {
+				cells[b.ID] = lotCell(measure, c)
+			}
 		}
 	}
 	rack, sub := a.str("rack"), strings.ToLower(a.str("q"))
@@ -303,11 +643,14 @@ func listBrokers(x *exec, a args) (any, error) {
 		Brokers  int    `json:"brokers"`
 		Lost     int    `json:"lost,omitempty"`
 		OutOfISR int    `json:"out_of_isr,omitempty"`
+		judged
+		Machines []machineSum `json:"machines,omitempty"`
 	}
 	var racks []rackSum
 	for _, r := range m.Racks {
-		rs := rackSum{Rack: r.Name}
+		rs := rackSum{Rack: r.Name, judged: r.judged}
 		for _, mc := range r.Machines {
+			rs.Machines = append(rs.Machines, machineSum{mc.Name, mc.judged})
 			for _, b := range mc.Brokers {
 				rs.Brokers++
 				if b.Lost {
@@ -327,8 +670,8 @@ func listBrokers(x *exec, a args) (any, error) {
 				lvl, cause := levelOfRow(b.Level)
 				res = append(res, out{ID: b.ID, Rack: r.Name, Machine: mc.Name, Level: lvl, Cause: cause, Lost: b.Lost, Leaders: b.Leaders, Replicas: b.Replicas,
 					OutOfISR: b.OutOfISR, DiskUsedPct: diskUsed(b.DiskTotal, b.DiskUsable), DiskFree: max(b.DiskUsable, 0),
-					Value: gaps[b.ID].Value, Estimated: estimated[b.ID], DeviationPct: pct1(gaps[b.ID].Gap),
-					Link: x.link(fmt.Sprintf("/c/%s/b/%d", esc(id), b.ID), q)})
+					lotCellOut: cells[b.ID],
+					Link:       x.link(fmt.Sprintf("/c/%s/b/%d", esc(id), b.ID), q)})
 			}
 		}
 	}
@@ -345,23 +688,18 @@ func listBrokers(x *exec, a args) (any, error) {
 		return a.ID < b.ID
 	})
 	if sortBy == "deviation" {
-		// The widest gap first, whatever its side; a broker with none (lost, no figure) last.
-		sort.SliceStable(res, func(i, j int) bool {
-			gi, gj := gaps[res[i].ID].Gap, gaps[res[j].ID].Gap
-			if (gi == nil) != (gj == nil) {
-				return gi != nil
-			}
-			if gi != nil && math.Abs(*gi) != math.Abs(*gj) {
-				return math.Abs(*gi) > math.Abs(*gj)
-			}
-			return res[i].ID < res[j].ID
-		})
+		sort.SliceStable(res, func(i, j int) bool { return standsOutMore(res[i].lotCellOut, res[j].lotCellOut) })
 	}
 	ans := map[string]any{"cluster": id, "at": x.date(m.At), "total": total, "matched": len(res), "racks": racks}
-	if spread != nil {
-		unit := map[string]string{"replicas": "replicas", "leaders": "partitions", "disk": "percent", "produced": "bytes_per_s", "read": "bytes_per_s"}[measure]
-		ans["measure"] = map[string]any{"name": measure, "unit": unit, "online": spread.Online, "mean": spread.Mean, "min": spread.Min, "max": spread.Max,
-			"note": "The gap is to the mean of the brokers online that have a figure; the deviation is a distance from that mean, not a fault: the aim of a placement rule stays the one of the rule."}
+	// Hundreds of machines would leave no room for the brokers: the pills stay on the racks.
+	if b, err := json.Marshal(racks); err == nil && len(b) > MaxResult/2 {
+		for i := range racks {
+			racks[i].Machines = nil
+		}
+		ans["machines_left_out"] = "their state and advice, to fit the answer: broker_detail or a rack gives them"
+	}
+	if lot != nil {
+		ans["measure"] = lot.said(measure)
 	}
 	matched := len(res)
 	// The brokers drawn as a ranking, when the question asks to compare one measure of them: from the whole list,
@@ -421,8 +759,23 @@ func brokerDetail(x *exec, a args) (any, error) {
 	if err := x.at(a, q); err != nil {
 		return nil, err
 	}
+	changes := a.flag("changes")
+	period := url.Values{}
+	for _, k := range []string{"from", "to"} {
+		ms, err := x.when(a, k)
+		if err != nil {
+			return nil, err
+		}
+		if ms > 0 {
+			if !changes {
+				return nil, fmt.Errorf("%s is the period of the changes: give changes=true", k)
+			}
+			period.Set(k, fmt.Sprint(ms))
+		}
+	}
 	var b struct {
 		mapBroker
+		judged
 		At      int64             `json:"at"`
 		Rack    string            `json:"rack"`
 		Machine string            `json:"machine"`
@@ -560,10 +913,34 @@ func brokerDetail(x *exec, a args) (any, error) {
 		"link": link,
 	}
 	putLevel(ans, b.Level)
+	putAdvice(ans, "state", b.State, b.Advice)
 	if flowID != "" {
 		ans["chart_id"] = flowID
 	}
-	return opening(a, ans, link), nil
+	if around, err := x.neighbours(id, b.ID, q); err != nil {
+		ans["neighbours_unavailable"] = err.Error()
+	} else {
+		ans["neighbours"] = around
+	}
+	if a.str("at") != "" {
+		ans["disk_pace_unavailable"] = "the pace of a disk is told of now only"
+	} else if pace, err := x.diskPace(id, "broker", strconv.Itoa(int(b.ID))); err != nil {
+		ans["disk_pace_unavailable"] = err.Error()
+	} else if len(pace) == 0 {
+		ans["disk_pace_unavailable"] = "no reading of its disk is kept"
+	} else {
+		ans["disk_pace"] = pace[0]
+	}
+	ans = opening(a, ans, link)
+	if changes {
+		if at := q.Get("at"); at != "" {
+			period.Set("at", at)
+		}
+		if err := x.brokerChanges(ans, id, b.ID, period); err != nil {
+			ans["changes_unavailable"] = err.Error()
+		}
+	}
+	return ans, nil
 }
 
 // pct1 is a fraction as a percentage rounded to a tenth; nil stays nil.
@@ -575,58 +952,149 @@ func pct1(f *float64) *float64 {
 	return &v
 }
 
-// brokersSpread reads one measure of every broker of the map and gives its spread (diag.Deviation). produced and read come from
-// /brokers, live only: none at a date in the past, said as an error rather than as zeros. The second answer says which figures are estimates.
-func brokersSpread(x *exec, id string, a args, q url.Values, measure string, racks []mapRack) (*diag.Spread, map[int32]bool, error) {
-	type vol struct {
-		ID               int32    `json:"id"`
-		BytesIn          *float64 `json:"bytes_in"`
-		BytesInEstimated bool     `json:"bytes_in_estimated"`
-		BytesOut         *float64 `json:"bytes_out"`
+// lotID names, for each measure of the tool, the one of the route of the lot.
+var lotID = map[string]string{"replicas": "replicas", "leaders": "leaders", "disk": "disk", "produced": "bytes_in", "read": "bytes_out", "cpu": "cpu", "ram": "ram"}
+
+type lotRead struct {
+	Value     float64  `json:"value"`
+	Estimated bool     `json:"estimated"`
+	Times     *float64 `json:"times"`
+	Out       string   `json:"out"`
+	Level     string   `json:"level"`
+}
+
+// lotCellOut is what a row says of the measure asked for; absent for what is not measured.
+type lotCellOut struct {
+	Value     *float64 `json:"value,omitempty"`
+	Estimated bool     `json:"estimated,omitempty"`
+	Times     *float64 `json:"times,omitempty"`
+	Out       string   `json:"out,omitempty"`
+	// MeasureLevel is the level of the figure, Level of a row being that of the object.
+	MeasureLevel string `json:"measure_level,omitempty"`
+}
+
+// lotOut is what the tool reads of the route of the lot.
+type lotOut struct {
+	Measures []diag.LotMeasure `json:"measures"`
+	Brokers  []struct {
+		ID    int32              `json:"id"`
+		Cells map[string]lotRead `json:"cells"`
+	} `json:"brokers"`
+	Groups []struct {
+		Name    string             `json:"name"`
+		Rack    string             `json:"rack"`
+		Brokers []int32            `json:"brokers"`
+		Cells   map[string]lotRead `json:"cells"`
+		Partial map[string]int     `json:"partial"`
+	} `json:"groups"`
+}
+
+func readLot(x *exec, id string, q url.Values, by string) (*lotOut, error) {
+	lq := url.Values{"by": {by}}
+	if at := q.Get("at"); at != "" {
+		lq.Set("at", at)
 	}
-	vols := map[int32]vol{}
-	if measure == "produced" || measure == "read" {
-		if a.str("at") != "" {
-			return nil, nil, fmt.Errorf("produced and read are live: the bytes per second of a date in the past are not read here")
-		}
-		var live struct {
-			Volume []vol `json:"volume"`
-		}
-		if err := x.get("/clusters/"+esc(id)+"/brokers", url.Values{}, &live); err != nil {
-			return nil, nil, err
-		}
-		for _, v := range live.Volume {
-			vols[v.ID] = v
-		}
+	var l lotOut
+	return &l, x.get("/clusters/"+esc(id)+"/brokers/lot", lq, &l)
+}
+
+// isPart says that a measure is a part of a whole, served from 0 to 1 and said as a percentage.
+func isPart(measure string) bool { return measure == "disk" || measure == "cpu" || measure == "ram" }
+
+func inUnit(measure string, v *float64) *float64 {
+	if isPart(measure) {
+		return pct1(v)
 	}
-	var in []diag.BrokerReading
-	est := map[int32]bool{}
-	for _, r := range racks {
-		for _, mc := range r.Machines {
-			for _, b := range mc.Brokers {
-				var v *float64
-				switch measure {
-				case "replicas":
-					f := float64(b.Replicas)
-					v = &f
-				case "leaders":
-					f := float64(b.Leaders)
-					v = &f
-				case "disk":
-					if p, ok := diskUsed(b.DiskTotal, b.DiskUsable).(float64); ok {
-						v = &p
-					}
-				case "produced":
-					v, est[b.ID] = vols[b.ID].BytesIn, vols[b.ID].BytesInEstimated
-				case "read":
-					v = vols[b.ID].BytesOut
-				}
-				in = append(in, diag.BrokerReading{ID: b.ID, Online: !b.Lost, Value: v})
+	return v
+}
+
+func lotCell(measure string, c lotRead) lotCellOut {
+	return lotCellOut{Value: inUnit(measure, &c.Value), Estimated: c.Estimated, Times: c.Times, Out: c.Out, MeasureLevel: c.Level}
+}
+
+// said is the measure as the answer gives it: the median of those that count and why figures are missing.
+func (l *lotOut) said(measure string) map[string]any {
+	unit := map[string]string{"replicas": "replicas", "leaders": "partitions", "disk": "percent", "cpu": "percent", "ram": "percent"}[measure]
+	if unit == "" {
+		unit = "bytes_per_s"
+	}
+	out := map[string]any{"name": measure, "unit": unit,
+		"note": "The times are to the median of those present, read now and holding a replica; under 3 of them nothing is judged. To stand out is a gap, not a fault."}
+	for _, m := range l.Measures {
+		if m.ID != lotID[measure] {
+			continue
+		}
+		out["counted"] = m.Counted
+		for name, v := range map[string]*float64{"median": m.Median, "max": m.Max} {
+			if v != nil {
+				out[name] = *inUnit(measure, v)
 			}
 		}
+		if m.Why != "" {
+			out["why"] = m.Why
+		}
 	}
-	s := diag.Deviation(in)
-	return &s, est, nil
+	return out
+}
+
+// standsOutMore orders the figures as the lot picks the worst: the bad ones, those over, then by times the median; what
+// is not measured last.
+func standsOutMore(a, b lotCellOut) bool {
+	rank := func(c lotCellOut) int {
+		switch {
+		case c.MeasureLevel == diag.LevelBad:
+			return 0
+		case c.Out == diag.LotOver:
+			return 1
+		case c.Value != nil:
+			return 2
+		}
+		return 3
+	}
+	if x, y := rank(a), rank(b); x != y {
+		return x < y
+	}
+	if (a.Times == nil) != (b.Times == nil) {
+		return a.Times != nil
+	}
+	if a.Times != nil && *a.Times != *b.Times {
+		return *a.Times > *b.Times
+	}
+	return a.Value != nil && b.Value != nil && *a.Value > *b.Value
+}
+
+// groupsAgainst answers one measure of the racks or of the machines against one another.
+func groupsAgainst(x *exec, id string, a args, q url.Values, measure, by string) (any, error) {
+	lot, err := readLot(x, id, q, by)
+	if err != nil {
+		return nil, err
+	}
+	type row struct {
+		Name    string  `json:"name"`
+		Rack    string  `json:"rack,omitempty"`
+		Brokers []int32 `json:"brokers"`
+		// Partial counts the brokers without a figure of now: the group is then not judged.
+		Partial int `json:"partial,omitempty"`
+		lotCellOut
+	}
+	rows := []row{}
+	for _, g := range lot.Groups {
+		if rack := a.str("rack"); rack != "" && !strings.EqualFold(g.Rack, rack) {
+			continue
+		}
+		r := row{Name: g.Name, Brokers: g.Brokers, Partial: g.Partial[lotID[measure]]}
+		if by == "machine" {
+			r.Rack = g.Rack
+		}
+		if c, ok := g.Cells[lotID[measure]]; ok {
+			r.lotCellOut = lotCell(measure, c)
+		}
+		rows = append(rows, r)
+	}
+	if a.str("sort") != "" {
+		sort.SliceStable(rows, func(i, j int) bool { return standsOutMore(rows[i].lotCellOut, rows[j].lotCellOut) })
+	}
+	return fit(map[string]any{"cluster": id, "by": by, "measure": lot.said(measure)}, by+"s", rows), nil
 }
 
 // brokerUsual is the usual of the bytes in and out of a broker at this hour, as /brokers says it; nil without agent or before a week of series.
@@ -727,4 +1195,199 @@ func brokerLatency(x *exec, id string, broker int32) any {
 	out["window"] = "6h"
 	out["note"] = "min, median and max are those of the columns of the band of the 99th percentile (a column needs 3 measures); mean_ms is the mean of the interval means, the highest of each column of the curve."
 	return out
+}
+
+const (
+	replicaTopicsKept = 20
+	replicaRowsKept   = 60 // shared by the topics kept, three each at least
+	replicaTimeCols   = 24
+)
+
+func brokerReplicas(x *exec, a args) (any, error) {
+	over := a.str("as") == "time"
+	by := cmp.Or(a.str("by"), diag.ByDisk)
+	if by != diag.ByDisk && by != diag.ByGrowth && by != diag.ByProduced {
+		return nil, fmt.Errorf("by must be size, growth or produced")
+	}
+	route, params := "replicas", []string{"cmp", "dir"}
+	if over {
+		route, params = "replicas/time", []string{"by", "cmp", "dir", "q", "cols"}
+		a["cols"] = float64(replicaTimeCols)
+	}
+	out, err := brokerRoute(x, a, route, params...)
+	if err != nil {
+		return nil, err
+	}
+	ans := out.(map[string]any)
+	link := url.Values{"tab": {"replicas"}}
+	if err := x.at(a, link); err != nil {
+		return nil, err
+	}
+	ans["link"] = x.link(fmt.Sprintf("/c/%s/b/%v", esc(fmt.Sprint(ans["cluster"])), ans["broker"]), link)
+	if over {
+		return timeCut(ans), nil
+	}
+	return replicasCut(ans, by, a.str("q"), int32(ans["broker"].(int))), nil
+}
+
+// timeCut keeps the first rows of the view over time, already ordered with the late copies first, and rounds their cells.
+func timeCut(ans map[string]any) map[string]any {
+	rows, _ := ans["rows"].([]any)
+	for _, r := range rows {
+		m, _ := r.(map[string]any)
+		for _, k := range []string{"values", "before"} {
+			cells, _ := m[k].([]any)
+			for i, v := range cells {
+				if f, ok := v.(float64); ok {
+					cells[i], _ = strconv.ParseFloat(strconv.FormatFloat(f, 'g', 4, 64), 64)
+				}
+			}
+		}
+	}
+	ans = fit(ans, "rows", top(rows, replicaTopicsKept))
+	left := 0
+	for _, r := range rows[len(ans["rows"].([]any)):] {
+		m, _ := r.(map[string]any)
+		n, _ := m["topics"].(float64)
+		left += int(n)
+	}
+	if left > 0 {
+		ans["topics_left_out"] = left
+	}
+	return ans
+}
+
+var replicaBroker = regexp.MustCompile(`^(?:(?:broker|br\.?)\s*)?(\d+)$`)
+
+// replicasCut keeps the topics of the tab that q names, those at fault first and then the largest by the measure by, and a few
+// replicas of each.
+func replicasCut(ans map[string]any, by, q string, broker int32) map[string]any {
+	term := strings.ToLower(strings.TrimSpace(q))
+	other := -1.0
+	if m := replicaBroker.FindStringSubmatch(term); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		other = float64(n)
+	}
+	named := func(topic string, r map[string]any) bool {
+		id := fmt.Sprint(r["id"])
+		others, _ := r["others"].([]any)
+		return term == "" || strings.Contains(strings.ToLower(topic)+"/"+id, term) || term == "p"+id ||
+			other >= 0 && (r["leader"] == other || other != float64(broker) && slices.Contains(others, any(other)))
+	}
+	fault := func(r map[string]any) int {
+		switch {
+		case r["role"] == diag.RoleOutOfISR:
+			return 2
+		case r["was"] != nil:
+			return 1
+		}
+		return 0
+	}
+	measure := func(r map[string]any) float64 {
+		if by == diag.ByProduced && r["role"] != diag.RoleLeader {
+			return 0
+		}
+		v, _ := r[map[string]string{diag.ByDisk: "size", diag.ByGrowth: "growth", diag.ByProduced: "rate"}[by]].(float64)
+		return math.Abs(v)
+	}
+	type entry struct {
+		topic map[string]any
+		rows  []map[string]any
+		fault int
+		sum   float64
+	}
+	var kept []entry
+	topics, _ := ans["topics"].([]any)
+	for _, t := range topics {
+		e := entry{topic: t.(map[string]any)}
+		name, _ := e.topic["topic"].(string)
+		replicas, _ := e.topic["replicas"].([]any)
+		for _, x := range replicas {
+			r := x.(map[string]any)
+			if !named(name, r) {
+				continue
+			}
+			e.rows = append(e.rows, r)
+			e.fault = max(e.fault, fault(r))
+			e.sum += measure(r)
+		}
+		// A topic whose replicas all left has no row, and stays unless a search names something else.
+		if len(e.rows) > 0 || term == "" {
+			kept = append(kept, e)
+		}
+	}
+	slices.SortStableFunc(kept, func(a, b entry) int { return cmp.Or(b.fault-a.fault, cmp.Compare(b.sum, a.sum)) })
+	perTopic := max(3, replicaRowsKept/max(1, min(len(kept), replicaTopicsKept)))
+	list := []any{}
+	for _, e := range top(kept, replicaTopicsKept) {
+		slices.SortStableFunc(e.rows, func(a, b map[string]any) int {
+			return cmp.Or(fault(b)-fault(a), cmp.Compare(measure(b), measure(a)))
+		})
+		if n := len(e.rows) - perTopic; n > 0 {
+			e.topic["replicas_left_out"] = n
+		}
+		e.topic["replicas"] = top(e.rows, perTopic)
+		list = append(list, e.topic)
+	}
+	ans = fit(ans, "topics", list)
+	if n := len(kept) - len(ans["topics"].([]any)); n > 0 {
+		ans["topics_left_out"] = n
+	}
+	return ans
+}
+
+// brokerConfiguration tells what the tab of a broker shows of its configuration, without the keys it masks or gives a path of.
+func brokerConfiguration(x *exec, a args) (any, error) {
+	id, err := x.cluster(a)
+	if err != nil {
+		return nil, err
+	}
+	n, ok := a.num("broker")
+	if !ok {
+		return nil, fmt.Errorf("broker is required: the id of a broker")
+	}
+	q := url.Values{}
+	if err := x.at(a, q); err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := x.get("/clusters/"+esc(id)+"/brokers/"+strconv.Itoa(int(n))+"/settings", q, &out); err != nil {
+		return nil, err
+	}
+	all, _ := out["settings"].([]any)
+	delete(out, "settings")
+	like := strings.ToLower(a.str("q"))
+	entries, counts, hidden := []map[string]any{}, map[string]int{}, map[string]bool{}
+	for _, v := range all {
+		e, _ := v.(map[string]any)
+		key, _ := e["key"].(string)
+		state, _ := e["state"].(string)
+		if e["path"] == true || state == diag.ConfigMasked {
+			hidden[key] = true
+			continue
+		}
+		counts[state]++
+		if strings.Contains(strings.ToLower(key), like) {
+			entries = append(entries, e)
+		}
+	}
+	// The gaps first, then what was set, then the defaults; by key within each, as the route gives them.
+	rank := func(e map[string]any) int {
+		switch e["state"] {
+		case diag.ConfigApart, diag.ConfigWaiting:
+			return 0
+		case diag.ConfigAtStd:
+			return 2
+		}
+		if e["source"] == source.ConfigDefault {
+			return 2
+		}
+		return 1
+	}
+	slices.SortStableFunc(entries, func(a, b map[string]any) int { return cmp.Compare(rank(a), rank(b)) })
+	out["counts"] = counts
+	if unsure, ok := out["unsure"].([]any); ok {
+		out["unsure"] = slices.DeleteFunc(unsure, func(k any) bool { s, _ := k.(string); return hidden[s] })
+	}
+	return fit(out, "entries", entries), nil
 }

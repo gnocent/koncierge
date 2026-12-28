@@ -1,35 +1,37 @@
-# Time travel
+# Travelling in time
 
-This page answers: how do I look at the cluster as it was, and compare two moments?
+How do I look at the cluster as it was, and compare two moments?
 
-## The time bar
+## The time strip
 
-At the foot of every cluster screen, the time bar shows a window from 1 hour to 15 days. Each slice takes the colour of
-the worst cluster health seen in it; small bars count events (red when some are severe); an empty slice has no history,
-a hatched one is a gap. Unfold or fold it with its toggle.
+At the bottom of every cluster screen, a pill says the date shown and the window (**Now** · 24 h), next to a small health
+band. A click unfolds the strip, Escape folds it. Each slice takes the colour of the worst cluster health seen during that
+slice; small bars count the events (red when some are to handle); an empty slice has no history, a hatched slice could not
+be read.
 
-- Drag, or click, to choose the date: "State shown:" tells the date in force.
-- Choose the window (1h, 6h, 24h, 7d, 15d); it also sets the columns of heatmaps and curves.
-- Play replays quickly the 30 minutes before the date, or around a selected issue; pause, resume, stop.
-- A rail lists annotations and declared changes of the period.
+- Drag, or click, to choose the date: **State shown:** gives the date in force. **Now** returns to live.
+- Choose the window (1 h, 6 h, 24 h, 7 d, 15 d), or type a date.
+- **Play** replays quickly the 30 minutes before the date, or 15 minutes on each side of a chosen problem.
+- A rail lists the annotations and declared changes of the period.
 
 ## The date in the address
 
-The date is in the address (`at=`) with the window (`win=`): copy the link and a colleague sees the same moment.
-Links between screens keep it.
+The date is in the address (`at=`) with the window (`win=`): copy the link and a colleague sees the same moment. Links between
+screens keep it.
+
+## Comparing
+
+**Compare with**, at the foot, says what the curves on screen are read against. On a screen read whole against an older
+date, it offers an hour, a day, a week before, or **Other date**.
+[Comparing two dates](physical/compare.md) puts “Before” and “After” side by side.
 
 ## Screens that ignore the date
 
-Alerts, Replays, Approvals, Reassignments and Messages read the present; the Journal lists every action; Compare has two dates of its own.
-Security is always read now. The bar says so.
-
-## Compare two dates
-
-[Compare two dates](physical/compare.md) puts "Before" and "After" side by side (presets: an hour ago, the day before,
-now, or a free date): brokers gone, replicas moved, leaders changed, partitions and groups changed.
+Alerts (except History), the Journal as a Table, Comparing two dates (which has its own), Reassignments, Replays, Messages,
+Approvals, Cleanup, Checks, Security and Schemas. The strip is then greyed and says why.
 
 ## See also
 
 - [Events](operations/events.md)
-- [Use Koncierge](README.md)
-- [Broker down](../5-journeys/broker-down.md)
+- [Using Koncierge](README.md)
+- [A broker is down](../5-journeys/broker-down.md)

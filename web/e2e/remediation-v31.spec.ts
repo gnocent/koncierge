@@ -1,7 +1,18 @@
 import { test, expect } from '@playwright/test';
-import { during, login, scenario } from './helpers';
+import { during, login, scenario, titleHelpWords } from './helpers';
 import { en, fr } from '../src/lib/i18n/remedies';
 import { crossingUrl } from './conso-helpers';
+import { problems } from './physique-helpers';
+
+/** Takes a problem of the map (the column lists them): its line unfolds, with « what to do » beside it. */
+async function take(page: import('@playwright/test').Page, kind: string, timeout = 90_000) {
+  await expect(page.getByTestId('issues-panel').or(page.getByTestId('board-elsewhere'))).toBeVisible({ timeout });
+  await problems(page, kind);
+  const issue = page.getByTestId(`issue-${kind}`);
+  await issue.click();
+  await expect(issue).toHaveAttribute('aria-pressed', 'true');
+  return issue;
+}
 
 // "What to do" of v31 (lot D3a), a describe for each step of the interface. `retard` and `saturation` are the clusters of the
 // problems that have gestures; nothing a block opens writes on the cluster.
@@ -38,10 +49,9 @@ test.describe('encadré', () => {
 
   test('the button next to the line opens the box, folded by default; the line keeps its click', async ({ page }) => {
     await page.goto('/c/retard');
-    const issue = page.getByTestId('issue-growing_lag');
-    await expect(issue).toBeVisible({ timeout: 90_000 });
+    const issue = await take(page, 'growing_lag');
     await expect(page.getByTestId('remedy-box')).toHaveCount(0);
-    const ask = page.locator('li', { has: issue }).getByTestId('issue-ask');
+    const ask = page.getByTestId('issue-ask');
     await expect(ask).toHaveAttribute('aria-expanded', 'false');
     // The button is beside the line, never inside it.
     await expect(issue.getByTestId('issue-ask')).toHaveCount(0);
@@ -69,9 +79,8 @@ test.describe('encadré sans procédure', () => {
     test.setTimeout(150_000);
     await login(page, 'supa');
     await page.goto('/c/retard');
-    const issue = page.getByTestId('issue-growing_lag');
-    await expect(issue).toBeVisible({ timeout: 90_000 });
-    await page.locator('li', { has: issue }).getByTestId('issue-ask').click();
+    await take(page, 'growing_lag');
+    await page.getByTestId('issue-ask').click();
     const box = page.getByTestId('remedy-box');
     await expect(box.getByTestId('remedy-procedures-title')).toHaveCount(0);
     await expect(box.getByTestId('remedy-no-procedure').getByRole('link')).toHaveAttribute('href', /\/settings\?section=alerts/);
@@ -105,14 +114,17 @@ test.describe('geste', () => {
   test('the configuration of the topic opens on the proposed retention, and nothing is written', async ({ page }) => {
     const g = await gestureOf(page, 'retard', 'retention_risk', 'retention_risk.extend');
     const topic = g.page!.replace(/^t\//, '');
-    const before = await (await page.request.get(`/api/v1/clusters/retard/topics/${topic}/config`)).text();
+    // The settings alone: what the answer says of their effect is measured, and moves from one reading to the next.
+    const settings = async () => (await (await page.request.get(`/api/v1/clusters/retard/topics/${topic}/config`)).json()).items.map((i: { key: string; value: string; source: string }) => [i.key, i.value, i.source]);
+    const before = await settings();
+    expect(before.length).toBeGreaterThan(0);
     await page.goto(`/c/retard/${g.page}?remedy=retention_risk.extend&issue=retention_risk&item=${encodeURIComponent(g.item!)}`);
     await expect(page).toHaveURL(/tab=config/);
     await expect(page).not.toHaveURL(/remedy=/);
     await expect(page).not.toHaveURL(/issue=/);
     await expect(page.getByTestId('remedy-origin')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('remedy-origin')).not.toHaveAttribute('data-gone', 'true');
-    expect(await (await page.request.get(`/api/v1/clusters/retard/topics/${topic}/config`)).text()).toBe(before);
+    expect(await settings()).toEqual(before);
   });
 
   test('more copies open the replication form of the topic, a gesture that is gone says so', async ({ page }) => {
@@ -139,8 +151,10 @@ test.describe('alerte', () => {
     await page.goto('/c/banc/alerts');
     const card = page.getByTestId('alert').first();
     await expect(card).toBeVisible({ timeout: 90_000 });
-    await card.getByTestId('alert-detail-toggle').click();
-    const sheet = page.getByTestId('side-detail');
+    await card.click();
+    const sheet = page.getByTestId('side-panel');
+    // The remedy is in the section folded under the alert chosen.
+    await sheet.getByTestId('alert-more-why').locator('summary').click();
     const column = sheet.getByTestId('alert-remedies');
     await expect(column.getByTestId('remedy-box')).toBeVisible();
     const [boxed, sheeted] = await Promise.all([column.getByTestId('remedy-box').boundingBox(), sheet.boundingBox()]);
@@ -158,9 +172,8 @@ test.describe('états', () => {
   test('a reader sees the gestures and the reason why none opens', async ({ page }) => {
     await login(page, 'lecteur');
     await page.goto('/c/gestes');
-    const issue = page.getByTestId('issue-exposed_broker');
-    await expect(issue).toBeVisible({ timeout: 120_000 });
-    await page.locator('li', { has: issue }).getByTestId('issue-ask').click();
+    await take(page, 'exposed_broker', 120_000);
+    await page.getByTestId('issue-ask').click();
     await expect(page.getByTestId('remedy-cant')).toHaveAttribute('data-reason', 'role', { timeout: 30_000 });
     await expect(page.getByTestId('remedy-prepare')).toHaveCount(0);
     await expect(page.getByTestId('remedy-prepare-off').first()).toBeVisible();
@@ -172,9 +185,8 @@ test.describe('états', () => {
     const asked: string[] = [];
     page.on('request', (r) => asked.push(new URL(r.url()).pathname));
     await page.goto(`/c/demo?at=${during(s)}&win=1h`);
-    const issue = page.getByTestId('issue-machine_lost');
-    await expect(issue).toBeVisible({ timeout: 60_000 });
-    await page.locator('li', { has: issue }).getByTestId('issue-ask').click();
+    await take(page, 'machine_lost', 60_000);
+    await page.getByTestId('issue-ask').click();
     await expect(page.getByTestId('remedy-past')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('remedy-entry').first()).toBeVisible();
     await expect(page.getByTestId('remedy-prepare')).toHaveCount(0);
@@ -186,9 +198,8 @@ test.describe('états', () => {
     await login(page);
     await page.route(/\/clusters\/retard\/remedies\?/, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x","code":"internal"}' }));
     await page.goto('/c/retard');
-    const issue = page.getByTestId('issue-growing_lag');
-    await expect(issue).toBeVisible({ timeout: 120_000 });
-    await page.locator('li', { has: issue }).getByTestId('issue-ask').click();
+    await take(page, 'growing_lag', 120_000);
+    await page.getByTestId('issue-ask').click();
     await expect(page.getByTestId('remedy-failed')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('remedy-failed')).not.toContainText('internal');
     await page.unroute(/\/clusters\/retard\/remedies\?/);
@@ -198,36 +209,33 @@ test.describe('états', () => {
 });
 
 test.describe('piste', () => {
-  test('under the verdict, four steps that are shortcuts: no message is read, the jump keeps its button', async ({ page }) => {
+  test('in the detail of the stuck partition, the shortcuts of the trail: no message is read, the jump keeps its button', async ({ page }) => {
     test.setTimeout(240_000);
     await login(page);
     const reads: string[] = [];
     page.on('request', (r) => {
       if (/\/topics\/[^/]+\/messages(\/|\?|$)/.test(new URL(r.url()).pathname + new URL(r.url()).search)) reads.push(r.url());
     });
-    // The date from which the verdict says that the group stands still: the window of the events must end there.
-    let since = 0;
-    page.on('response', async (r) => {
-      if (!/\/groups\/billing-sink\/topics\/orders(\?|$)/.test(r.url())) return;
-      const v = ((await r.json().catch(() => ({}))) as { verdict?: { since?: number } }).verdict;
-      if (v?.since) since = v.since;
-    });
+    // The partition that the verdict names, and the date from which it stands still: the window of the events must end there.
+    const { verdict } = (await (await page.request.get('/api/v1/clusters/gestes/groups/billing-sink/topics/orders')).json()) as { verdict: { partition: number; since: number } };
+    expect(verdict.since).toBeGreaterThan(0);
+    // The crossing is the group page filtered on the topic: the detail of the partition that the verdict names holds the trail.
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders'));
-    const trail = page.getByTestId('crossing-trail');
-    await expect(trail).toBeVisible({ timeout: 120_000 });
-    // The address of the message is filled; it does not read by itself (an offset alone would).
-    const href = await trail.getByTestId('crossing-trail-read-link').getAttribute('href');
-    expect(href).toMatch(/tab=messages/);
-    expect(href).toMatch(/partition=\d+/);
+    await page.getByRole('button', { name: `orders · p${verdict.partition}`, exact: true }).click({ timeout: 120_000 });
+    const trail = page.getByTestId('group-part-sheet');
+    await expect(trail).toHaveAttribute('data-partition', String(verdict.partition));
+    // The address of the message is filled: its partition and its offset.
+    const href = await trail.locator(`a[href*="/messages?"][href*="offset="]`).first().getAttribute('href', { timeout: 30_000 });
+    expect(href).toMatch(/topic=orders/);
+    expect(href).toMatch(new RegExp(`partition=${verdict.partition}(&|$)`));
     expect(href).toMatch(/offset=\d+/);
-    expect(href).toMatch(/last=/);
     // The events page shows [at - win, at]: the hour that ends at the stop, not centred around it.
-    const ev = (await trail.getByTestId('crossing-trail-events').getAttribute('href')) ?? '';
+    const ev = (await trail.getByTestId('group-part-sheet-cause').locator('a[href*="/events?"]').getAttribute('href', { timeout: 30_000 })) ?? '';
     expect(ev).toMatch(/\/c\/gestes\/events\?at=\d+&win=1h/);
-    expect(since).toBeGreaterThan(0);
-    expect(Number(new URL(ev, 'http://x').searchParams.get('at'))).toBe(since);
-    // The jump is where it was, with the same address, now in the trail.
-    await expect(trail.getByTestId('crossing-verdict-skip')).toBeVisible();
+    expect(Number(new URL(ev, 'http://x').searchParams.get('at'))).toBe(verdict.since);
+    // Who to warn, and the jump, which keeps its button.
+    await expect(trail.getByTestId('group-part-sheet-team')).toBeVisible();
+    await expect(trail.getByTestId('group-part-sheet-skip')).toBeVisible();
     expect(reads).toEqual([]);
   });
 });
@@ -242,7 +250,7 @@ test.describe('procédures', () => {
     };
     const baseline = ((await (await call('GET', '/settings')).json()) as { saved: number }).saved;
     try {
-      await page.goto('/settings?section=alerts');
+      await page.goto('/settings?section=alerts&edit=1');
       await expect(page.getByTestId('settings-form')).toBeVisible();
       await page.getByTestId('settings-group:procedures').locator('summary').click();
       await page.getByTestId('settings-procedure-add').click();
@@ -270,23 +278,23 @@ test.describe('procédures', () => {
 });
 
 test.describe('aide', () => {
-  test('the four screens say how to read them', async ({ page }) => {
+  test('the screens say how to read them', async ({ page }) => {
     test.setTimeout(150_000);
     await login(page);
     // Alerts and events say it in the bubble of the title (the other screens still have their section).
     await page.goto('/c/banc/alerts');
-    await expect(page.locator('[data-testid="screen"] .entete .info').first()).toHaveAttribute('aria-label', /Que faire \?/, { timeout: 90_000 });
+    await expect.poll(() => titleHelpWords(page), { timeout: 90_000 }).toMatch(/Que faire \?/);
     await expect(page.locator('details.help')).toHaveCount(0);
     // The events too (the other screens still have their section).
     await page.goto('/c/banc/events');
-    await expect(page.locator('[data-testid="screen"] .entete .info').first()).toHaveAttribute('aria-label', /Ce qui s’est passé/, { timeout: 90_000 });
+    await expect.poll(() => titleHelpWords(page), { timeout: 90_000 }).toMatch(/Ce qui s’est passé/);
     await expect(page.locator('details.help')).toHaveCount(0);
-    // The crossing is a block of the page of the group since C3b: the help of a topic opened there is in the bubble of the title.
+    // The screen of the crossing is gone with its help: its address lands on the group page, which folds no section either.
     await page.goto(crossingUrl('gestes', 'billing-sink', 'orders'));
-    await expect(page.locator('[data-testid="screen"] .entete .info').first()).toHaveAttribute('aria-label', /La lecture d’un topic/, { timeout: 90_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'billing-sink' })).toBeVisible({ timeout: 90_000 });
     await expect(page.locator('details.help')).toHaveCount(0);
     await page.goto('/c/banc/approvals');
-    await expect(page.locator('[data-testid="screen"] .entete .info').first()).toHaveAttribute('aria-label', /Les demandes qui attendent un second opérateur/, { timeout: 90_000 });
+    await expect.poll(() => titleHelpWords(page), { timeout: 90_000 }).toMatch(/Les demandes qui attendent un second opérateur/);
     await expect(page.locator('details.help')).toHaveCount(0);
   });
 });

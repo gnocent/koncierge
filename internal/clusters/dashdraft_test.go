@@ -232,3 +232,17 @@ func TestDraftBareFormIgnoresTheMeasureOfTheBlock(t *testing.T) {
 	}
 	r.nothingStored()
 }
+
+// Over « now » the partitions draw no measure: the one still chosen in the menu does not refuse them.
+func TestDraftPartitionsNowWithAMeasureOverTime(t *testing.T) {
+	r := newRig(t)
+	r.run(4)
+	b := dashBlock("demo")
+	b["id"], b["form"], b["object"], b["measure"], b["window"] = "n1", "partitions", "topic", "topic_rate", "now"
+	b["selection"] = map[string]any{"mode": "names", "names": []string{"orders"}}
+	code, a, raw := r.draft(dashAlice, dashPath, b)
+	if code != 200 || a.Error != nil || a.Block == nil || a.Block.Form != "partitions" || a.Data == nil || len(a.Cells) != 1 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	r.nothingStored()
+}

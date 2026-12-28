@@ -121,6 +121,7 @@ func (h *History) load(ctx context.Context) (*cstate, error) {
 	cs.lastSeenTs, _ = strconv.ParseInt(markers["last_seen_ts"], 10, 64)
 	cs.movesAt, _ = strconv.ParseInt(markers["moves_at"], 10, 64)
 	cs.kafkaID = markers["cluster_id"]
+	cs.keptAll = markers["kept_all"] != ""
 	cs.runs = parseRuns(markers["broker_runs"])
 	if markers["broker_runs"] != "" {
 		cs.runsSaved, cs.runsWeek = encodeRuns(cs.runs), cs.week.Key

@@ -1,7 +1,8 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { login, scenario } from './helpers';
-import { domain, prefs } from './frame-helpers';
+import { login, scenario, titleHelp } from './helpers';
+import { domain, prefs, showColumns } from './frame-helpers';
 import { crossingUrl } from './conso-helpers';
+import { chosen } from './flow-panel';
 
 // A rate says by its gesture what it is (v4, criterion 1): produced into
 // a topic, or read by groups. The unit of a rate must have one of these words
@@ -9,9 +10,12 @@ import { crossingUrl } from './conso-helpers';
 // a curve, the facts of a block) or in the head of its column. The throttle of
 // a reassignment, a copy between brokers, is neither: it is named a throttle
 //. What retention purges (v16, column « Purgé » of the topics) is a
-// third gesture, named as such.
-const UNIT = /msg\/s|\b[KMGTP]?i?B\/s|\b[KMGT]?io\/s/;
-const GESTURE = /\b(produits?|lus?|produced|read)\b/i;
+// third gesture, named as such; how fast a lag grows (« Prend du retard ») is the difference of the two, and its label says it.
+const UNIT = /msg\/s|\b[KMGTP]?i?B\/s|\b(?:[KMGT]?io|o)\/s/;
+// « lit » (a consumer group), « entrent » and « sortent » (the families) name the same two gestures; in English the
+// heads « In, msg/s » and « Out, msg/s ».
+// « écrits » (a broker) is what is produced into it.
+const GESTURE = /(?<![\p{L}])(produits?|lus?|lit|lisent|écrits?|écritures?|entrent|sortent|produced|reads?|written|writes|unread)(?![\p{L}])|\b(in|out), (msg|bytes)\/s/iu;
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -27,8 +31,8 @@ async function audit(page: Page): Promise<Seen> {
   return page.locator('main').evaluate(
     (top, [unit, gesture]) => {
       const U = new RegExp(unit);
-      const G = new RegExp(gesture, 'i');
-      const named = (s: string | null | undefined) => G.test(s ?? '') || /throttle|purg(é|e)|r(é|e)plication/i.test(s ?? '');
+      const G = new RegExp(gesture, 'iu');
+      const named = (s: string | null | undefined) => G.test(s ?? '') || /throttle|purg(é|e)|r(é|e)plication|prend du retard|fall(s|ing) behind/i.test(s ?? '');
       // The texts of an element apart: a figure and its label are not one word.
       const words = (e: Element | null | undefined) => {
         const out: string[] = [];
@@ -43,15 +47,25 @@ async function audit(page: Page): Promise<Seen> {
         const lines = (n.textContent ?? '').split('\n').filter((l) => U.test(l));
         if (!lines.length) continue;
         const el = n.parentElement as Element;
-        const scope = el.closest('.rate, .figure, figure, td, .facts, .ind, .lay, .tile');
+        const scope = el.closest('.rate, .figure, figure, td, .facts, .ind, .lay, .tile, g[role="button"]');
         let head = '';
+        // The bubble of a figure.
+        const told = el.closest('[aria-description]')?.getAttribute('aria-description');
+        // The activity of a topic paints what is produced and what is read, one colour each: the legend of its card names the first,
+        // and the second as soon as a group is drawn.
+        const card = el.closest('[data-testid="frieze"]') && el.closest('[data-testid="topic-live"]');
+        const legend = card ? words(card.querySelector('.legende')) : '';
+        const painted = /\bprodu/i.test(legend) && (/\b(lu|read)\b/i.test(legend) || !card?.querySelector('[data-testid^="frieze-group:"]'));
+        // A row of facts: its term is its head.
+        const dd = el.closest('dd');
+        if (dd) head = words(dd.previousElementSibling);
         if (scope instanceof HTMLTableCellElement) {
           const rows = scope.closest('table')?.tHead?.rows;
           head = words(rows?.[rows.length - 1]?.cells[scope.cellIndex]);
         }
         for (const line of lines) {
           out.rates++;
-          if (named(line) || named(words(scope)) || named(head)) continue;
+          if (named(line) || named(words(scope)) || named(head) || named(told) || painted) continue;
           const where = scope ? `${scope.tagName.toLowerCase()}.${scope.getAttribute('class')}` : 'no known container';
           out.bad.push(`« ${line.trim()} » in ${el.tagName.toLowerCase()}.${el.getAttribute('class')} (${where})`);
         }
@@ -78,17 +92,18 @@ async function bubble(tip: Locator, what: string) {
 
 async function walk(page: Page) {
   await page.goto('/c/demo');
-  await expect(page.getByTestId('cluster-map')).toBeVisible();
+  await expect(page.getByTestId('summary-band')).toBeVisible();
+  await expect(page.getByTestId('board-card')).toBeVisible();
   await labelled(page, 'cluster overview', 0);
 
   await page.goto('/c/demo/b/1?tab=health');
-  await expect(page.getByTestId('curve-broker_disk_ratio')).toBeVisible();
+  await expect(page.getByTestId('broker-health-side')).toBeVisible();
   await labelled(page, 'broker', 0);
 
   // A topic: produced on the left, read on the right by its groups, added up.
   await page.goto('/c/demo/t/clickstream');
-  await expect(page.getByTestId('topic-produced')).toBeVisible();
-  await expect(page.getByTestId('topic-read')).toBeVisible();
+  await expect(page.getByTestId('topic-live-produced')).toBeVisible();
+  await expect(page.getByTestId('topic-live-read')).toBeVisible();
   await labelled(page, 'topic', 3);
   await page.goto('/c/demo/t/clickstream?tab=description');
   await expect(page.getByTestId('topic-reader-clickstream-agg')).toContainText(UNIT);
@@ -101,47 +116,43 @@ async function walk(page: Page) {
   await labelled(page, 'consumers of a topic');
 
   await page.goto('/c/demo/g/clickstream-agg?view=topics');
-  await expect(page.getByTestId('group-read')).toBeVisible();
+  await expect(page.getByTestId('group-lag-reads')).toBeVisible();
   await labelled(page, 'group');
   await page.goto(crossingUrl('demo', 'clickstream-agg', 'clickstream'));
-  await expect(page.getByTestId('crossing-read')).toBeVisible();
+  await expect(page.getByTestId('group-lag-reads')).toBeVisible();
   await labelled(page, 'crossing of a group and a topic', 2);
 
   // The flow at each level, and what a ribbon says.
   for (const zoom of ['', '?family=clickstream', '?topic=clickstream', '?group_family=clickstream', '?group=clickstream-agg']) {
     await page.goto(`/c/demo/flow${zoom}`);
-    // A ribbon between two nodes face to face is a flat line: the nodes tell it is drawn.
-    await expect(page.locator('[data-testid="flow-link"]').first()).toBeAttached();
-    await expect(page.locator('[data-testid^="flow-node-g"]').first()).toBeVisible();
-    await labelled(page, `flow${zoom}`, 2);
+    // The rates are written in the drawing, with their unit in the words: there is no `.rate` element left to audit there.
+    await expect(page.locator('[data-testid="flow"] g.ribbon').first()).toBeAttached();
+    await expect(page.getByTestId('flow-group').first()).toBeVisible();
   }
   await page.goto('/c/demo/flow');
-  const ribbon = page.locator('[data-testid="flow-link"][data-target="gf:clickstream"]').first();
-  const box = await ribbon.boundingBox();
-  await page.mouse.move((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
-  await bubble(page.getByTestId('flow-tip'), 'tip of a ribbon');
+  await page.locator('[data-testid="flow"] g.ribbon path').first().hover({ force: true });
+  await bubble(page.locator('#tip-bubble'), 'tip of a ribbon');
 
-  // The organization: three views, every measure of the blocks, and the tables.
+  // The organization: two views, every measure of the blocks, and the tables.
   const views: [string, string, string[]][] = [
-    ['families', 'org-family-clickstream', ['size', 'produced', 'read', 'lag']],
     ['topics', 'org-topic-clickstream', ['size', 'produced', 'read', 'lag']],
-    ['groups', 'org-group-clickstream-agg', ['size', 'read', 'lag']],
   ];
   for (const [tab, block, measures] of views) {
     await page.goto(`/c/demo/org?tab=${tab}`);
     await expect(page.getByTestId(block)).toBeVisible();
-    await expect(page.getByTestId('org-by-produced')).toHaveCount(tab === 'groups' ? 0 : 1);
-    await page.getByTestId(block).hover();
-    await bubble(page.locator('#tip-bubble'), `tip of a block of ${tab}`);
+    await expect(page.getByTestId('org-by-produced')).toHaveCount(1);
+    // A block says its rates in the column, once chosen: no bubble of figures.
+    await page.getByTestId(block).click();
+    await expect(page.getByRole('complementary')).toContainText(UNIT);
+    await labelled(page, `detail of a block of ${tab}`);
     for (const by of measures) {
       await page.goto(`/c/demo/org?tab=${tab}&by=${by}`);
       await expect(page.getByTestId(`org-by-${by}`)).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByTestId('org-blocks-note')).toBeVisible();
       await expect(page.getByTestId(block)).toBeVisible();
       await labelled(page, `${tab} by ${by}`, by === 'size' ? 0 : 1);
     }
     await page.goto(`/c/demo/org?tab=${tab}&as=table`);
-    await expect(page.locator('[data-testid="org"] tbody tr').first()).toBeVisible();
+    await expect(page.getByTestId('org-topics').locator('tbody tr').first()).toBeVisible();
     await labelled(page, `table of ${tab}`, 2);
   }
 }
@@ -152,23 +163,31 @@ test('no rate on screen without produced or read', async ({ page }) => {
   await walk(page);
 });
 
-test('nor in English', async ({ page }) => {
-  test.setTimeout(150_000);
-  await scenario(page);
-  await page.goto('/c/demo');
-  // The language stays in the account: the next page must find it saved.
-  const saved = page.waitForResponse((r) => r.url().endsWith('/me/prefs') && r.request().method() === 'PUT');
-  await prefs(page).lang('en');
-  await saved;
-  await domain(page, 'consommation');
-  await expect(page.getByTestId('tab-flow')).toHaveText(/Flow/);
-  try {
-    await walk(page);
-  } finally {
-    const back = page.waitForResponse((r) => r.url().endsWith('/me/prefs') && r.request().method() === 'PUT');
+test.describe('in English', () => {
+  let english = false;
+  // The language is that of the account: given back even when the test fails or runs out of time.
+  test.afterEach(async ({ page }) => {
+    if (!english) return;
+    await page.goto('/c/demo', { timeout: 15_000 });
+    const back = page.waitForResponse((r) => r.url().endsWith('/me/prefs') && r.request().method() === 'PUT', { timeout: 15_000 });
     await prefs(page).lang('fr');
     await back;
-  }
+    english = false;
+  });
+
+  test('nor in English', async ({ page }) => {
+    test.setTimeout(150_000);
+    await scenario(page);
+    await page.goto('/c/demo');
+    // The language stays in the account: the next page must find it saved.
+    const saved = page.waitForResponse((r) => r.url().endsWith('/me/prefs') && r.request().method() === 'PUT');
+    english = true;
+    await prefs(page).lang('en');
+    await saved;
+    await domain(page, 'consommation');
+    await expect(page.getByTestId('tab-flow')).toHaveText(/Flow/);
+    await walk(page);
+  });
 });
 
 test('the families and the topics have a read rate, the groups only that one', async ({ page }) => {
@@ -177,17 +196,20 @@ test('the families and the topics have a read rate, the groups only that one', a
   await page.goto('/c/demo/org?tab=families&as=table&sort=read&dir=desc');
   const first = page.getByTestId('org-families').locator('tbody tr').first();
   await expect(first).toContainText('clickstream');
-  await expect(page.getByTestId('sort-produced')).toContainText('Débit produit');
-  await expect(page.getByTestId('sort-read')).toContainText('Débit lu');
+  await expect(page.getByTestId('sort-produced')).toContainText('Entrent, msg/s');
+  await expect(page.getByTestId('sort-read')).toContainText('Sortent, msg/s');
   await page.goto('/c/demo/org?tab=topics&by=read');
-  await expect(page.getByTestId('org-topic-clickstream')).toContainText(/msg\/s lus par 1 consumer group/);
-  // Nobody reads hot-events: no read rate, and no block for it.
-  await expect(page.getByTestId('org-topic-hot-events')).toHaveCount(0);
-  await page.goto('/c/demo/org?tab=groups&by=read');
-  await expect(page.getByTestId('org-group-clickstream-agg')).toContainText(/msg\/s lus/);
+  await expect(page.getByTestId('org-topic-clickstream')).toContainText(/[\d,.]+ msg\/s.*1 consumer group lit/);
+  // Nobody reads hot-events: its block says so, with no read rate. The longer « personne ne lit » is only written where the block
+  // has the room, which depends on what the topics weigh.
+  await expect(page.getByTestId('org-topic-hot-events')).toContainText(/aucun\s*sans lecteur/);
+  await expect(page.getByTestId('org-topic-hot-events')).not.toContainText(UNIT);
+  await page.goto('/c/demo/org?tab=groups&lu=group:clickstream-agg');
+  await expect(page.getByTestId('groups-detail-read')).toContainText('msg/s');
   await page.goto('/c/demo/t/clickstream');
-  // 0.38: the tile names the consumer group it follows; the reads of several groups are never added up there.
-  await expect(page.getByTestId('topic-read')).toContainText(/msg\/s\s*lu par clickstream-agg/);
+  // With a late reader it is its share of what is produced, and the lag beside names it.
+  await expect(page.getByTestId('topic-live-read')).toContainText(/%\s*lus\s*\S+ sur \S+ msg\/s/);
+  await expect(page.getByTestId('topic-live-lag')).toContainText('clickstream-agg');
 });
 
 // v20 (T6.1): one topic had several rates, each over its own time. Each says over which: beside the figure where there
@@ -196,11 +218,6 @@ test('each rate says the time it is computed over', async ({ page }) => {
   test.setTimeout(400_000);
   await scenario(page);
 
-  // The head of a topic: what is produced over the last two readings, what its groups read over the window of the flow.
-  await page.goto('/c/demo/t/clickstream');
-  // 0.38: on the band of five tiles the window is the tooltip of the figure, the long forms being in bubbles there.
-  await expect(page.getByTestId('topic-produced-fig')).toHaveAttribute('title', /deux dernières lectures/);
-  await expect(page.getByTestId('topic-read-fig')).toHaveAttribute('title', /24 derniers relevés/);
   // The head of its curve: a slice of 5 minutes.
   await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
   const curve = page.getByTestId('curve-topic_end');
@@ -211,7 +228,7 @@ test('each rate says the time it is computed over', async ({ page }) => {
   await page.goto('/c/demo/org?tab=topics&as=table');
   await expect(page.getByTestId('sort-produced')).toBeVisible();
   await page.getByTestId('sort-produced').hover();
-  await expect(page.locator('#tip-bubble')).toContainText('deux dernières lectures');
+  await expect(page.locator('#tip-bubble')).toContainText('24 derniers relevés');
   // The read column of the topics folds under 1400 px (its figure stays in the bubble of the row): a wide screen shows it.
   await page.setViewportSize({ width: 1700, height: 900 });
   await page.goto('/c/demo/org?tab=topics&as=table');
@@ -229,32 +246,54 @@ test('each rate says the time it is computed over', async ({ page }) => {
   await page.getByTestId('sort-read').hover();
   await expect(page.locator('#tip-bubble')).toContainText('24 derniers relevés');
 
-  // What a group reads, on its page, on its crossing with a topic (and what is produced into it), in the readers of a
-  // topic and in its table of consumers: the window of the flow, by the tooltip of the rate.
+  // What a group reads, on its page, on its crossing with a topic (beside what is produced into it), in the readers of a
+  // topic and in its table of consumers: the window of the flow, by the bubble of the rate.
   const flux = /24 derniers relevés/;
-  await page.goto('/c/demo/g/clickstream-agg?view=topics');
-  await expect(page.getByTestId('group-read').locator('.rate')).toHaveAttribute('title', flux);
-  await page.goto(crossingUrl('demo', 'clickstream-agg', 'clickstream'));
-  await expect(page.getByTestId('crossing-produced').locator('.rate')).toHaveAttribute('title', flux);
-  await expect(page.getByTestId('crossing-read').locator('.rate')).toHaveAttribute('title', flux);
-  await page.goto('/c/demo/t/clickstream?tab=description');
-  await expect(page.getByTestId('topic-reader-clickstream-agg').locator('.rate')).toHaveAttribute('title', flux);
-  await page.goto('/c/demo/t/clickstream?tab=consumers&view=table');
-  await expect(page.getByTestId('consumer-clickstream-agg').locator('.rate')).toHaveAttribute('title', flux);
+  for (const url of ['/c/demo/g/clickstream-agg?view=topics', crossingUrl('demo', 'clickstream-agg', 'clickstream')]) {
+    await page.goto(url);
+    const reads = page.getByTestId('group-lag-reads');
+    await expect(reads).toContainText(/lit .* sur /);
+    await page.mouse.move(0, 0);
+    await reads.hover();
+    await expect(page.locator('#tip-bubble')).toContainText(flux);
+  }
 
-  // The flow: said once for the page, and on each rate of a node.
+  // The flow: said once for the page, behind the bubble of the title.
   await page.goto('/c/demo/flow');
-  await expect(page.getByTestId('flow-rate-window')).toHaveText('Débits sur 24 relevés');
-  await expect(page.locator('[data-testid^="flow-node-"] .rate[data-window="flux"]').first()).toHaveAttribute('title', /24 derniers relevés/);
+  await titleHelp(page).hover();
+  await expect(page.locator('#tip-bubble')).toContainText('Débits sur les 6 dernières minutes');
+  await expect(page.locator('#tip-bubble')).toContainText('24 derniers relevés');
 
   // The card of a relative rule says over what the reading was taken (the replay of kafka4-replay lasts a few minutes).
   await page.goto('/c/kafka4-replay');
   const card = page.locator('[data-testid="issue-rule_crossed"][data-issue="rule_crossed:chute-production"]');
-  await expect(card).toBeVisible({ timeout: 300_000 });
+  // The map opens on an object: the list of problems is behind « Ailleurs », the lesser ones folded under the severe.
+  const elsewhere = page.getByTestId('board-elsewhere');
+  await expect(elsewhere.or(page.getByTestId('issues-panel')).first()).toBeVisible({ timeout: 60_000 });
+  if (await elsewhere.isVisible()) await elsewhere.click();
+  await expect(card).toBeAttached({ timeout: 300_000 });
+  if (!(await card.isVisible())) await page.getByTestId('issues-lesser').click();
   await card.click();
-  const window = page.getByTestId('issue-reading-window').first();
-  await expect(window).toHaveText('sur 5 min');
-  await expect(window).toHaveAttribute('title', /tranche de 5 minutes/);
+  const reading = page.getByRole('complementary').getByTestId('issue-reading-window').first();
+  await expect(reading).toHaveText('sur 5 min');
+  await expect(reading).toHaveAttribute('title', /tranche de 5 minutes/);
+
+  // The head of a topic: what is produced and what its groups read, over the same window of the flow,
+  // each in the bubble of its tile.
+  await page.goto('/c/demo/t/clickstream');
+  for (const [id, over] of [['topic-live-produced', flux], ['topic-live-read', flux]] as const) {
+    await page.mouse.move(0, 0);
+    await page.getByTestId(id).hover();
+    await expect(page.locator('#tip-bubble')).toContainText(over);
+  }
+
+  // The readers of a topic and its table of consumers: the window of the flow, by the bubble of the rate.
+  await page.goto('/c/demo/t/clickstream?tab=description');
+  await expect(page.getByTestId('topic-reader-clickstream-agg').locator('title', { hasText: flux })).toHaveCount(2); // what is produced and what it reads, over the same window
+  await page.goto('/c/demo/t/clickstream?tab=consumers&view=table&form=table');
+  await page.mouse.move(0, 0);
+  await page.getByTestId('consumer-clickstream-agg').locator('[data-col="rate"]').hover();
+  await expect(page.locator('#tip-bubble')).toContainText(flux);
 });
 
 // v25 (25-3, « Volume »): the bytes per second beside the messages per second. By topic they are an estimate and say
@@ -264,16 +303,18 @@ test.describe('the bytes per second beside the messages per second', () => {
     await scenario(page);
     await page.goto('/c/demo/org?tab=topics&as=table');
     const row = page.locator('tr', { hasText: 'clickstream' }).first();
-    const cell = row.locator('[data-col="produced"]');
-    await expect(cell).toContainText('msg/s');
+    await expect(row.locator('[data-col="produced"]')).toContainText('msg/s');
+    // The bytes are their own column, folded until ticked.
+    await showColumns(page, 'org-topics', 'bytes_rate');
+    const cell = row.locator('[data-col="bytes_rate"]');
     const est = cell.getByTestId('volume');
-    await expect(est).toHaveText(/^≈ .*B\/s$/);
+    await expect(est).toHaveText(/^≈ .*o\/s$/);
     await expect(est).toHaveAttribute('data-estimate', 'true');
     await est.hover();
     await expect(page.locator('#tip-bubble')).toContainText(/Estimation : .* × taille moyenne d’un message/);
     await expect(page.locator('#tip-bubble')).toContainText('Kafka ne mesure les octets que par broker');
     // A compacted topic has none, and says why: its size does not follow its messages.
-    const compacted = page.locator('tr', { hasText: 'audit-log' }).first().locator('[data-col="produced"]').getByTestId('volume');
+    const compacted = page.locator('tr', { hasText: 'audit-log' }).first().locator('[data-col="bytes_rate"]').getByTestId('volume');
     await expect(compacted).toHaveText('—');
     await compacted.hover();
     await expect(page.locator('#tip-bubble')).toContainText('Topic compacté');
@@ -281,17 +322,18 @@ test.describe('the bytes per second beside the messages per second', () => {
     const sorted = page.waitForResponse((r) => r.url().includes('/topics?') && r.url().includes('sort=bytes_rate') && r.ok());
     await page.getByTestId('sort-produced-bytes').click();
     await sorted;
-    await expect(page.getByTestId('sort-produced-bytes')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('th[data-head="bytes_rate"]')).toHaveAttribute('aria-sort', 'descending');
     expect(new URL(page.url()).searchParams.get('sort')).toBe('bytes_rate');
-    await expect(page.getByTestId('sort-produced')).toContainText('Débit produit');
+    await expect(page.getByTestId('sort-produced')).toContainText('Produits');
     await labelled(page, 'topics sorted on the bytes/s', 3);
 
-    await page.goto('/c/demo/org?tab=families&as=table');
-    await expect(page.locator('tr', { hasText: 'clickstream' }).first().locator('[data-col="produced"]').getByTestId('volume')).toHaveText(/^[≈≥] .*B\/s$/);
-    const families = page.waitForResponse((r) => r.url().includes('/families?') && r.url().includes('sort=bytes_rate') && r.ok());
-    await page.getByTestId('sort-produced-bytes').click();
-    await families;
-    await expect(page.getByTestId('sort-produced-bytes')).toHaveAttribute('aria-pressed', 'true');
+    // The families: the unit of what comes in is chosen at the foot; in bytes the column sorts on them.
+    await page.goto('/c/demo/org?tab=families&as=table&unit=bytes');
+    await expect(page.locator('tr', { hasText: 'clickstream' }).first().locator('[data-col="produced"]').getByTestId('volume')).toHaveText(/^[≈≥] .*o\/s$/);
+    await expect(page.getByTestId('sort-produced')).toContainText('Entrent, octets/s');
+    await page.getByTestId('sort-produced').click();
+    await expect(page.locator('th[data-head="produced"]')).toHaveAttribute('aria-sort', 'descending');
+    expect(new URL(page.url()).searchParams.get('sort')).toBe('bytes_rate');
     // The groups have no column of bytes/s: nothing is written to them.
     await page.goto('/c/demo/org?tab=groups&as=table');
     await expect(page.getByTestId('sort-read')).toBeVisible();
@@ -308,7 +350,8 @@ test.describe('the bytes per second beside the messages per second', () => {
       await route.fulfill({ response: res, json: body });
     });
     await page.goto('/c/demo/org?tab=topics&as=table');
-    const unmeasured = page.locator('tr', { hasText: 'clickstream' }).first().locator('[data-col="produced"]').getByTestId('volume');
+    await showColumns(page, 'org-topics', 'bytes_rate');
+    const unmeasured = page.locator('tr', { hasText: 'clickstream' }).first().locator('[data-col="bytes_rate"]').getByTestId('volume');
     await expect(unmeasured).toHaveText('—');
     await unmeasured.hover();
     await expect(page.locator('#tip-bubble')).toContainText('pas encore mesuré');
@@ -316,48 +359,56 @@ test.describe('the bytes per second beside the messages per second', () => {
 
   test('the head of a topic and the nodes of the flow', async ({ page }) => {
     await scenario(page);
+    // The flow: the volume is a row of the detail, an estimate for a topic as for a group; a broker has none.
+    await page.goto('/c/demo/flow?topic=clickstream&lu=topic%3Aclickstream');
+    await expect(chosen(page)).toContainText(/Volume\s*≈ [^/]*o\/s/);
+    await page.goto('/c/demo/flow?topic=clickstream&lu=group%3Aclickstream-agg');
+    await expect(chosen(page)).toContainText(/Volume\s*[≈≥] [^/]*o\/s/);
+    await page.goto('/c/demo/flow?view=physical&lu=broker%3A1');
+    await expect(chosen(page)).toContainText('Produits');
+    await expect(chosen(page)).not.toContainText('Volume');
+    // The head of a topic: the bytes are in the bubble of what is produced, an estimate; a compacted topic says why it has none.
     await page.goto('/c/demo/t/clickstream');
-    await expect(page.getByTestId('topic-produced').getByTestId('volume')).toHaveText(/^≈ .*B\/s$/);
+    await page.getByTestId('topic-live-produced').hover();
+    await expect(page.locator('#tip-bubble')).toContainText(/≈ [\d,.\s]+ ?[KMGT]?i?o\/s · Estimation : .* × taille moyenne d’un message/);
     await labelled(page, 'head of a topic', 3);
     await page.goto('/c/demo/t/audit-log');
-    await expect(page.getByTestId('topic-produced').getByTestId('volume')).toHaveText('—');
-    // The flow: a topic is written, a group reads, and the figure is an estimate in both; the broker nodes have none.
-    await page.goto('/c/demo/flow?topic=clickstream');
-    await expect(page.getByTestId('flow-node-t:clickstream').getByTestId('volume')).toHaveText(/^≈ .*B\/s$/);
-    await expect(page.getByTestId('flow-node-g:clickstream-agg').getByTestId('volume')).toHaveText(/^[≈≥] .*B\/s$/);
-    await expect(page.locator('[data-kind="broker"] [data-testid="volume"]')).toHaveCount(0);
-    await page.getByTestId('flow-node-t:clickstream').locator('.facts').first().hover(); // the words of a middle node, not the blank beside them
-    await page.getByTestId('flow-node-t:clickstream').getByTestId('volume').hover();
-    await expect(page.locator('#tip-bubble')).toContainText('Estimation');
-    await page.goto('/c/demo/flow');
-    await expect(page.locator('[data-testid^="flow-node-f:"] [data-testid="volume"]').first()).toHaveText(/^[≈≥] .*B\/s$/);
-    await labelled(page, 'flow with the bytes/s', 2);
+    await page.mouse.move(0, 0);
+    await page.getByTestId('topic-live-produced').hover();
+    await expect(page.locator('#tip-bubble')).toContainText('Topic compacté');
+    await expect(page.locator('#tip-bubble')).not.toContainText('o/s ·');
   });
 
-  test('the cards of the brokers: exact from an agent, estimated without', async ({ page }) => {
+  test('the table of the brokers: exact from an agent, estimated without', async ({ page }) => {
     test.setTimeout(120_000);
-    // The cluster `agents`: the agent of broker 3 is silent, the others answer.
-    await page.goto('/c/agents');
-    const one = page.getByTestId('tile-produced-1');
-    await expect(one).toHaveText(/^[\d,.\s  ]+ ?[KMGT]?i?B\/s$/, { timeout: 60_000 });
-    await expect(one).not.toContainText('≈');
-    await expect(page.getByTestId('tile-read-1')).toBeVisible();
-    await one.hover();
-    await expect(page.locator('#tip-bubble')).toContainText('mesurés par son agent');
-    await expect(page.getByTestId('tile-produced-3')).toHaveText(/^≈ /);
-    await expect(page.getByTestId('tile-read-3')).toHaveText(/^≈ /);
-    await page.getByTestId('tile-read-3').hover();
-    await expect(page.locator('#tip-bubble')).toContainText('estimés d’après la hausse des positions');
-    await expect(page.getByTestId('broker-agent-mute-3')).toBeVisible();
+    const cell = (id: number, col: 'in' | 'out') => page.getByTestId(`board-row-${id}`).locator(`[data-col="${col}"]`);
+    const bubbleSays = async (at: Locator, words: string) => {
+      await page.mouse.move(0, 0);
+      await at.hover();
+      await expect(page.locator('#tip-bubble')).toContainText(words);
+    };
+    // The cluster `agents`: the agent of broker 3 is silent, the others answer. A measure of an agent is written alone,
+    // an estimate says so in the bubble of its cell.
+    await page.goto('/c/agents?as=table');
+    await showColumns(page, 'board-table', 'out');
+    await expect(cell(1, 'in')).toHaveText(/^\s*[\d,.\s]+ ?[KMGT]?i?[Bo]\/s\s*$/, { timeout: 60_000 });
+    await cell(1, 'in').hover();
+    await expect(page.locator('#tip-bubble', { hasText: 'estimé' })).toHaveCount(0);
+    await expect(cell(1, 'out')).toContainText('/s');
+    await bubbleSays(cell(3, 'in'), 'estimé');
+    await bubbleSays(cell(3, 'out'), 'Lu estimé d’après la hausse des positions');
     await labelled(page, 'brokers with agents', 3);
+    await page.getByTestId('board-row-3').locator('b').click();
+    await expect(page.getByRole('complementary')).toContainText('agent muet');
 
     // A cluster without any agent: what it takes in is an estimate.
-    await page.goto('/c/demo');
-    await expect(page.getByTestId('tile-produced-1')).toHaveText(/^≈ /, { timeout: 60_000 });
+    await page.goto('/c/demo?as=table');
+    await showColumns(page, 'board-table', 'out');
+    await expect(cell(1, 'in')).toContainText('/s', { timeout: 60_000 });
+    await bubbleSays(cell(1, 'in'), 'estimé');
     // `demo` reads from the replica of the rack: no read is estimated for a leader, and the bubble says why.
-    await expect(page.getByTestId('tile-read-1')).toHaveText('—');
-    await page.getByTestId('tile-read-1').hover();
-    await expect(page.locator('#tip-bubble')).toContainText('RackAwareReplicaSelector');
+    await expect(cell(1, 'out')).toHaveText('–');
+    await bubbleSays(cell(1, 'out'), 'RackAwareReplicaSelector');
     await labelled(page, 'brokers without agents', 3);
   });
 });

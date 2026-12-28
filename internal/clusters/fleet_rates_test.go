@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -53,7 +54,7 @@ func TestFleetRatesFromTheHistory(t *testing.T) {
 // A counter that goes down (a reset) counts for nothing; no key gives null points, never zeros.
 func TestFleetRatesWithoutDataAreNull(t *testing.T) {
 	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
-	pts, err := r.c.counterRates(r.ctx, "topic_end", []string{"nothing"}, r.clk.Now().Unix())
+	pts, err := r.c.counterRates(r.ctx, "topic_end", []string{"nothing"}, r.clk.Now().Unix(), ratesBucket, bandBuckets)
 	if err != nil || len(pts) != bandBuckets {
 		t.Fatalf("%v %d", err, len(pts))
 	}
@@ -107,7 +108,7 @@ func TestFleetBlockCarriesRatesAndTopology(t *testing.T) {
 func TestFleetRatesIgnoreOutOfOrderPoints(t *testing.T) {
 	to := int64(1_000_000)
 	from := to - 24*3600
-	acc := newRatesAcc(from, to)
+	acc := newRatesAcc(from, to, bandBuckets)
 	step := int32(300)
 	acc.add("a", series.Block{Start: to - 3000, Step: step, Vals: []int64{0, 3000}}) // 10 msg/s
 	acc.add("a", series.Block{Start: to - 3000, Step: step, Vals: []int64{9000}})    // same date again: ignored
@@ -177,5 +178,76 @@ func TestFleetRatesRequestNeverComputes(t *testing.T) {
 	}
 	if fresh := r.c.ratesNow(); fresh == got {
 		t.Error("the refresh did not replace the rates")
+	}
+}
+
+// The week of the fleet: 56 points of 3 hours, kept for an hour, served by the blocks with span=7d.
+func TestFleetRatesOverAWeek(t *testing.T) {
+	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
+	r.run(2)
+	slot := r.clk.Now().Truncate(5 * time.Minute)
+	r.seedProduction("orders", slot.Add(-6*24*time.Hour), slot.Add(-20*time.Minute), func(time.Time) float64 { return 10 }, func(time.Time) bool { return false })
+
+	got := r.c.ratesOver(r.ctx, "7d")
+	if got == nil || len(got.Produced) != 56 || len(got.Read) != 56 {
+		t.Fatalf("%+v", got)
+	}
+	for _, k := range []int{10, 30, 54} {
+		if p := got.Produced[k]; p == nil || math.Abs(*p-10) > 0.01 {
+			t.Errorf("point %d: %v, want 10", k, fmtRate(p))
+		}
+	}
+	if got.Produced[0] != nil {
+		t.Errorf("before the history: %v, want null", *got.Produced[0])
+	}
+	r.clk.Advance(30 * time.Minute)
+	if r.c.ratesOver(r.ctx, "7d") != got {
+		t.Error("read again inside the hour")
+	}
+	if day := r.c.ratesOver(r.ctx, "24h"); day == nil || len(day.Produced) != 48 {
+		t.Errorf("the 24 hours: %+v", day)
+	}
+	b := r.c.blockOver(r.ctx, true, "7d")
+	if b.Rates != nil && len(b.Rates.Produced) != 56 {
+		t.Errorf("block: %d points", len(b.Rates.Produced))
+	}
+}
+
+// Each cluster asked once for its week is served, and no week is computed while another one holds the queue.
+func TestTheWeeksOfTheFleetWaitTheirTurn(t *testing.T) {
+	yaml := "clusters:\n"
+	for i := range 12 {
+		yaml += fmt.Sprintf("  - id: c%d\n    name: C%d\n    sim: small\n", i, i)
+	}
+	yaml += "  - id: demo\n    name: Demo\n    sim: small\n"
+	r := rigWith(t, yaml)
+	var all []*Cluster
+	for i := range 12 {
+		c, _ := r.reg.Get(fmt.Sprintf("c%d", i))
+		c.coll.CollectTopology(r.ctx)
+		all = append(all, c)
+	}
+	weekSlot <- struct{}{} // a computation under way
+	for _, c := range all {
+		if c.ratesFor("7d") != nil {
+			t.Errorf("%s: rates before its turn", c.Cfg.ID)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	for _, c := range all {
+		c.weekRates.mu.Lock()
+		if c.weekRates.items != nil {
+			t.Errorf("%s: computed beside another one", c.Cfg.ID)
+		}
+		c.weekRates.mu.Unlock()
+	}
+	<-weekSlot
+	for _, c := range all {
+		c.SettleRates()
+		c.weekRates.mu.Lock()
+		if c.weekRates.items == nil || c.weekRates.runs != 1 {
+			t.Errorf("%s: not served (%d runs)", c.Cfg.ID, c.weekRates.runs)
+		}
+		c.weekRates.mu.Unlock()
 	}
 }

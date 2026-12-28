@@ -3,7 +3,7 @@
   import type { Operation, OperationAdvice, OperationDetail } from '../../lib/api';
   import { timeOfDay } from '../../lib/format';
   import { t } from '../../lib/i18n';
-  import { adviceText, doneUnits, totalUnits } from '../../lib/operations';
+  import { adviceLevel, adviceText, doneUnits, totalUnits } from '../../lib/operations';
   import Icon from '../Icon.svelte';
 
   let { op, detail, advice }: { op: Operation; detail: OperationDetail; advice: OperationAdvice | undefined } = $props();
@@ -11,10 +11,10 @@
   const units = $derived(detail.units ?? []);
   const first = $derived(units.length > 0 && units.every((u) => u.state === 'pending'));
   const stopped = $derived((advice?.touch ?? []).join(', '));
-  const back = $derived(units.find((u) => (advice?.touch ?? []).includes(u.unit) && u.back)?.back);
+  const back = $derived(units.find((u) => (advice?.touch ?? []).includes(u.unit) && u.back && !u.synced)?.back);
   const done = $derived(units.filter((u) => u.state === 'checked' || u.state === 'worse' || u.state === 'marked').length);
   const total = $derived(units.length || totalUnits(op) || doneUnits(op));
-  const tone = $derived(!advice ? 'none' : advice.kind === 'go' || advice.kind === 'done' ? 'go' : advice.kind === 'blocked' || advice.kind === 'over' ? 'bad' : 'wait');
+  const tone = $derived(!advice ? 'none' : ({ ok: 'go', warn: 'wait', bad: 'bad' } as const)[adviceLevel(advice)]);
 </script>
 
 <div class="adv {tone}" role="status" data-testid="operation-advice" data-kind={advice?.kind ?? 'none'}>

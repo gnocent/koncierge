@@ -27,10 +27,18 @@ func TestOpenScreen(t *testing.T) {
 		`{"screen":"spread"}`:                                                      "/c/demo/spread",
 		`{"screen":"overview","map":"spread","layer":"disk"}`:                      "/c/demo/spread",
 		`{"screen":"overview","problem":"no_reader","highlight":"map"}`:            "/c/demo?focus=no_reader&hl=map",
+		`{"screen":"overview","by":"disk","as":"time","unit":"msgs"}`:              "/c/demo?as=time&by=disk&unit=msgs",
+		`{"screen":"overview","by":"flow","lu":"broker:1"}`:                        "/c/demo?lu=broker%3A1",
+		`{"screen":"overview","map":"flow"}`:                                       "/c/demo?by=exchanges",
+		`{"screen":"overview","map":"evolution","layer":"disk"}`:                   "/c/demo?as=time&by=disk",
+		`{"screen":"overview","map":"table","layer":"flow"}`:                       "/c/demo?as=table",
+		`{"screen":"rack","rack":"` + rack + `","by":"leaders","lu":"topic:t"}`:    "/c/demo/rack/" + rack + "?by=leaders&lu=topic%3At",
+		`{"screen":"machine","machine":"` + machine + `","lu":"broker:1"}`:         "/c/demo/m/" + machine + "?lu=broker%3A1",
 		`{"screen":"topic","topic":"clickstream","tab":"curves","partition":3}`:    "/c/demo/t/clickstream?partition=3&tab=activity&view=curves",
 		`{"screen":"group","group":"clickstream-agg","view":"time"}`:               "/c/demo/g/clickstream-agg?view=time",
 		`{"screen":"group","group":"clickstream-agg","topic":"clickstream"}`:       "/c/demo/g/clickstream-agg/t/clickstream",
 		`{"screen":"broker","broker":2,"highlight":"disks"}`:                       "/c/demo/b/2?hl=disks",
+		`{"screen":"broker","broker":2,"highlight":"curves"}`:                      "/c/demo/b/2?hl=curves&tab=health&view=curves",
 		`{"screen":"broker","broker":2,"tab":"replicas","view":"rank"}`:            "/c/demo/b/2?tab=replicas&view=rank",
 		`{"screen":"broker","broker":2,"tab":"health"}`:                            "/c/demo/b/2?tab=health",
 		`{"screen":"broker","broker":2,"tab":"health","view":"repl"}`:              "/c/demo/b/2?tab=health&view=repl",
@@ -42,6 +50,9 @@ func TestOpenScreen(t *testing.T) {
 		`{"screen":"flow","group":"billing","physical":true}`:                      "/c/demo/flow?group=billing&view=physical",
 		`{"screen":"flow","topic":"orders","members":true}`:                        "/c/demo/flow?members=1&topic=orders",
 		`{"screen":"flow","as":"table"}`:                                           "/c/demo/flow?as=table",
+		`{"screen":"flow","view":"path"}`:                                          "/c/demo/flow?view=path",
+		`{"screen":"flow","view":"path","broker":"2"}`:                             "/c/demo/flow?broker=2&lu=broker%3A2&view=path",
+		`{"screen":"flow","view":"path","member":"billing/m-1"}`:                   "/c/demo/flow?member=billing%2Fm-1&view=path",
 		`{"screen":"topic","topic":"orders","highlight":"flow"}`:                   "/c/demo/t/orders?hl=flow&tab=consumers",
 		`{"screen":"group","group":"billing","topic":"orders","highlight":"flow"}`: "/c/demo/g/billing/t/orders?hl=flow&sub=flow&view=topics",
 		// The closest zoom: billing reads orders only, clickstream-agg alone
@@ -78,6 +89,7 @@ func TestOpenScreen(t *testing.T) {
 		`{"screen":"messages","topic":"orders"}`:                  "/c/demo/messages?topic=orders",
 		`{"screen":"messages","topic":"orders","mode":"read"}`:    "/c/demo/messages?topic=orders",
 		`{"screen":"messages","topic":"orders","mode":"produce"}`: "/c/demo/messages?mode=produce&topic=orders",
+		`{"screen":"messages","topic":"orders","view":"json"}`:    "/c/demo/messages?topic=orders&view=json",
 		`{"screen":"schemas"}`:                                    "/c/demo/schemas",
 		`{"screen":"schemas","as":"table"}`:                       "/c/demo/schemas?as=table",
 		`{"screen":"streams"}`:                                    "/c/demo/streams",
@@ -119,6 +131,12 @@ func TestOpenScreen(t *testing.T) {
 		`{"screen":"group","group":"billing","view":"members","sub":"cube"}`: "sub must be one of",
 		`{"screen":"overview","layer":"cpu"}`:                                "layer must be one of",
 		`{"screen":"topic","topic":"orders","layer":"disk"}`:                 "layer goes with the screen overview",
+		`{"screen":"overview","by":"rack"}`:                                  "by of the screen overview must be",
+		`{"screen":"overview","as":"list"}`:                                  "as of the screen overview must be",
+		`{"screen":"rack","rack":"` + rack + `","by":"exchanges"}`:           "by of the screen rack must be",
+		`{"screen":"machine","machine":"` + machine + `","lu":"topic:t"}`:    "lu of the screen machine must be",
+		`{"screen":"rack","rack":"` + rack + `","unit":"msgs"}`:              "unit goes with the screen overview",
+		`{"screen":"topic","topic":"orders","unit":"msgs"}`:                  "unit goes with the screen overview",
 		`{"screen":"messages","topic":"nope"}`:                               "not_found",
 		`{"screen":"schemas","view":"history"}`:                              "needs a subject",
 		`{"screen":"schemas","as":"list"}`:                                   "must be table",
@@ -172,7 +190,7 @@ func TestOpenScreenStream(t *testing.T) {
 	if out := b.run("open_screen", `{"cluster":"demo","screen":"stream","app":"orders-enricher"}`); out["link"] != "/c/demo/streams/orders-enricher" {
 		t.Errorf("stream: %v", out["link"])
 	}
-	for _, v := range []string{"members", "activity"} {
+	for _, v := range []string{"summary", "members", "activity"} {
 		if out := b.run("open_screen", `{"cluster":"demo","screen":"stream","app":"orders-enricher","view":"`+v+`"}`); out["link"] != "/c/demo/streams/orders-enricher?view="+v {
 			t.Errorf("stream view %s: %v", v, out["link"])
 		}
@@ -191,7 +209,7 @@ func TestOpenScreenSchemas(t *testing.T) {
 	b.collect(4)
 	for args, want := range map[string]string{
 		`{"screen":"schemas","subject":"orders-value"}`:                            "/c/demo/schemas?subject=orders-value",
-		`{"screen":"schemas","subject":"orders-value","view":"usage"}`:             "/c/demo/schemas?subject=orders-value&view=usage",
+		`{"screen":"schemas","subject":"orders-value","view":"usage"}`:             "/c/demo/schemas?subject=orders-value&view=full",
 		`{"screen":"schemas","subject":"orders-value","view":"diff","as":"table"}`: "/c/demo/schemas?as=table&subject=orders-value&view=diff",
 	} {
 		if out := b.run("open_screen", `{"cluster":"demo",`+args[1:]); out["link"] != want {
@@ -228,9 +246,11 @@ func TestSchemasAddress(t *testing.T) {
 		{`{}`, "", false},
 		{`{"as":"table"}`, "as=table", false},
 		{`{"subject":"orders-value","view":"history"}`, "view=history", false},
-		{`{"subject":"orders-value","view":"version"}`, "view=version", false},
+		{`{"subject":"orders-value","view":"version"}`, "view=text", false},
+		{`{"subject":"orders-value","view":"text"}`, "view=text", false},
+		{`{"subject":"orders-value","view":"full"}`, "view=full", false},
 		{`{"subject":"orders-value","view":"diff","as":"table"}`, "as=table&view=diff", false},
-		{`{"subject":"orders-value","view":"usage"}`, "view=usage", false},
+		{`{"subject":"orders-value","view":"usage"}`, "view=full", false},
 		{`{"view":"history"}`, "needs a subject", true},
 		{`{"subject":"orders-value","view":"raw"}`, "must be one of", true},
 		{`{"as":"blocks"}`, "must be table", true},
@@ -330,5 +350,35 @@ func TestOpenScreenConnectorTwoClusters(t *testing.T) {
 	}
 	if out := b.run("open_screen", `{"cluster":"demo","screen":"connect","connect":"west","peek":"orders-source"}`); out["link"] != "/c/demo/connect?connect=west&in=west&peek=orders-source" {
 		t.Errorf("peek west: %v", out["link"])
+	}
+}
+
+func TestTopicParams(t *testing.T) {
+	for _, c := range []struct {
+		tab, view string
+		partition int
+		want      string
+	}{
+		{"", "", -1, ""},
+		{"", "", 3, "partition=3"},
+		{"partitions", "table", -1, "form=table&tab=partitions"},
+		{"partitions", "balance", -1, "by=size&tab=partitions"},
+		{"partitions", "lag", 3, "by=lag&lu=partition%3A3&tab=partitions"},
+		{"placement", "", -1, "tab=partitions"},
+		{"partitions", "placement", -1, "tab=partitions"},
+		{"config", "table", -1, "form=table&tab=config"},
+		{"config", "batches", -1, "tab=config&view=batches"},
+		{"history", "", -1, "parts=1&tab=activity"},
+		{"activity", "changes", -1, "tab=activity"},
+		{"activity", "", 0, "lu=partition%3A0&parts=1&tab=activity"},
+		{"curves", "", 3, "partition=3&tab=activity&view=curves"},
+		{"messages", "table", 2, "partition=2&tab=messages&view=table"},
+		{"messages", "json", -1, "tab=messages&view=json"},
+		{"consumers", "table", -1, "form=table&tab=consumers"},
+	} {
+		q, err := topicParams(c.tab, c.view, c.partition)
+		if err != nil || q.Encode() != c.want {
+			t.Errorf("%s/%s/%d: %q (%v), want %q", c.tab, c.view, c.partition, q.Encode(), err, c.want)
+		}
 	}
 }

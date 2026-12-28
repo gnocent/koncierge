@@ -1,7 +1,7 @@
 // Unit tests of the plain-language description of a dashboard block (fr and en): `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describe, titleOf, type Tr } from '../src/lib/dashboardDescribe.ts';
+import { agreement, describe, lowerFirst, titleOf, type Tr } from '../src/lib/dashboardDescribe.ts';
 import { en, fr } from '../src/lib/i18n/dashboard.ts';
 import type { DashboardBlock } from '../src/lib/api/dashboard.ts';
 
@@ -67,6 +67,18 @@ test('top 1 is singular', () => {
   assert.equal(titleOf(b, TEN), 'The broker with the highest disk');
 });
 
+test('a ranking by another measure says the measure of the numbers, with its unit', () => {
+  const b = block({ form: 'heat', object: 'topic', measure: 'topic_rate', selection: { mode: 'top', n: 5, by: 'topic_size' } });
+  assert.equal(titleOf(b, TR), 'Débit entrant (msg/s) · les 5 topics au plus fort volume sur disque');
+  assert.equal(titleOf(b, TEN), 'Incoming rate (msg/s) · the 5 topics with the highest size on disk');
+});
+
+test('a ranking by the measure drawn says its unit once', () => {
+  const b = block({ object: 'topic', measure: 'topic_rate', selection: { mode: 'top', n: 5 } });
+  assert.equal(titleOf(b, TR), 'Les 5 topics au plus fort débit entrant (msg/s)');
+  assert.equal(titleOf(b, TEN), 'The 5 topics with the highest incoming rate (msg/s)');
+});
+
 test('topic growth has its own feminine-safe wording', () => {
   const b = block({ object: 'topic', measure: 'topic_growth', selection: { mode: 'top', n: 3, by: 'topic_growth' } });
   assert.equal(titleOf(b, TR), 'Les 3 topics qui grossissent le plus');
@@ -97,7 +109,7 @@ test('thread, events and saturation: default title and line, fr and en, without 
   assert.equal(titleOf(sa, TR), 'Machines de prod-paris : plein quand ?');
   assert.equal(titleOf({ ...sa, object: 'rack' }, TR), 'Racks de prod-paris : plein quand ?');
   assert.equal(titleOf({ ...sa, object: 'broker' }, TEN), 'Disks of prod-paris: full when?');
-  assert.equal(describe(th, TR), "Production, lecture et retard d'un topic ou d'un groupe · orders.paid · 24 h");
+  assert.equal(describe(th, TR), "Production, lecture et retard d'un topic ou d'un consumer group · orders.paid · 24 h");
   assert.equal(describe(ev, TEN), 'The alerts, brokers, topics, operations and notes of the cluster · 7 d');
   assert.equal(describe(sa, TR), 'Dans combien de temps chaque disque est plein · machines · maintenant');
 });
@@ -118,11 +130,11 @@ test('partitions, matrix, calendar and usual: title and line', () => {
 
 test('the seven cross-cutting forms, saturation limits, timed partitions and matrix: title and line', () => {
   const q = block({ form: 'quadrant', object: 'topic', measure: 'topic_rate', measure_y: 'topic_size', selection: { mode: 'all' }, window: 'now' });
-  assert.equal(titleOf(q, TR), 'topics : Débit entrant (msg/s) contre Taille sur disque');
+  assert.equal(titleOf(q, TR), 'Topics : débit entrant (msg/s) contre taille sur disque');
   assert.equal(describe(q, TR), 'Débit entrant (msg/s) · Taille sur disque · Un point par objet, placé par deux mesures · maintenant');
   assert.match(describe({ ...q, measure_size: 'topic_readers' }, TEN), /as big as Reading groups · now$/);
   const sat = block({ form: 'saturation', object: 'group', measure: '', selection: { mode: 'all' }, window: 'now' });
-  assert.equal(titleOf(sat, TR), 'Rétention des groupes de prod-paris : perdu quand ?');
+  assert.equal(titleOf(sat, TR), 'Rétention des consumer groups de prod-paris : perdu quand ?');
   assert.equal(describe(sat, TR), 'Dans combien de temps la rétention efface des messages non lus · consumer groups · maintenant');
   assert.equal(titleOf({ ...sat, object: 'broker', measure: 'broker_fd_used_ratio' }, TEN), 'File descriptors of the brokers of prod-paris: exhausted when?');
   assert.equal(titleOf({ ...sat, object: 'host', measure: 'host_memory_used_ratio' }, TR), 'Mémoire des machines de prod-paris : pleine quand ?');
@@ -139,4 +151,74 @@ test('the seven cross-cutting forms, saturation limits, timed partitions and mat
     assert.ok(!describe(b, TR).includes('dashboard.'), form);
     assert.ok(!titleOf(b, TEN).startsWith('dashboard.'), form);
   }
+});
+
+test('cumulative flow and marimekko: title and line', () => {
+  const c = block({ form: 'cumulative', measure: '', window: '24h' });
+  assert.equal(titleOf(c, TR), 'billing-service : écrits et lus');
+  assert.equal(titleOf(c, TEN), 'billing-service: written and read');
+  assert.equal(describe(c, TR), '24 h');
+  assert.equal(describe(c, TEN), '24 h');
+  const m = block({ form: 'marimekko', object: 'topic', measure: 'topic_size', selection: { mode: 'all' }, window: 'now' });
+  assert.equal(titleOf(m, TR), 'Topics : taille par broker');
+  assert.equal(titleOf(m, TEN), 'Topics: size per broker');
+  assert.equal(describe(m, TR), 'maintenant');
+  assert.equal(describe(m, TEN), 'now');
+});
+
+test('candles and ridges: title and line, of one object and of a cluster, the four candle widths', () => {
+  const c = block({ form: 'candles', object: 'topic', measure: 'topic_rate', selection: { mode: 'names', names: ['orders'] }, window: '24h' });
+  assert.equal(titleOf(c, TR), 'orders : Débit entrant (msg/s)');
+  assert.equal(titleOf(c, TEN), `orders: ${en['dashboard.measure.topic_rate']}`);
+  const widths = [
+    ['24h', '24 h · une bougie par heure', '24 h · one candle per hour'],
+    ['72h', '72 h · une bougie par 3 h', '72 h · one candle per 3 h'],
+    ['7d', '7 j · une bougie par 6 h', '7 d · one candle per 6 h'],
+    ['15d', '15 j · une bougie par 12 h', '15 d · one candle per 12 h'],
+  ] as const;
+  for (const [window, wantFr, wantEn] of widths) {
+    assert.equal(describe({ ...c, window }, TR), wantFr);
+    assert.equal(describe({ ...c, window }, TEN), wantEn);
+  }
+  const r = { ...c, form: 'ridges', window: '15d' as const };
+  assert.equal(titleOf(r, TR), 'orders : Débit entrant (msg/s), un jour par ligne');
+  assert.equal(titleOf(r, TEN), `orders: ${en['dashboard.measure.topic_rate']}, one day per line`);
+  assert.equal(describe(r, TR), '15 j · par heure');
+  assert.equal(describe(r, TEN), '15 d · per hour');
+  for (const form of ['candles', 'ridges']) {
+    const k = block({ form, object: 'cluster', measure: 'cluster_partitions', selection: { mode: 'all' }, window: '7d' });
+    assert.ok(titleOf(k, TR).startsWith('prod-paris : '), form);
+    assert.ok(titleOf(k, TEN).startsWith('prod-paris: '), form);
+    assert.ok(!titleOf(k, TR).includes('dashboard.'), form);
+  }
+});
+
+test('parallel: the number of measures in words, from three to six', () => {
+  const axes = ['broker_out', 'broker_partitions', 'broker_leaders', 'broker_disk', 'broker_fd_used_ratio'];
+  const words = [['trois', 'three'], ['quatre', 'four'], ['cinq', 'five'], ['six', 'six']];
+  words.forEach(([wantFr, wantEn], i) => {
+    const p = block({ form: 'parallel', object: 'broker', measure: 'broker_in', measures: axes.slice(0, i + 2), selection: { mode: 'top', n: 5, by: 'broker_in' }, window: 'now' });
+    assert.equal(titleOf(p, TR), `Brokers : ${wantFr} mesures`);
+    assert.equal(titleOf(p, TEN), `Brokers: ${wantEn} measures`);
+    assert.equal(describe(p, TR), 'maintenant');
+    assert.equal(describe(p, TEN), 'now');
+  });
+});
+
+test('a sum the server answered with the worst value says it, fr and en', () => {
+  const b = block({ object: 'broker', measure: 'broker_cpu', reduce: 'sum', selection: { mode: 'all' } });
+  assert.match(describe(b, TR, true), /au pire : cette mesure ne s’additionne pas/);
+  assert.match(describe(b, TEN, true), /at worst: this measure does not add up/);
+  assert.match(describe(b, TR), /la somme/);
+});
+
+test('an adjective agrees with the measure it is said of, an initialism keeps its capitals', () => {
+  assert.equal(agreement('Taille sur disque'), '.f');
+  assert.equal(agreement('Entrée (octets/s)'), '.f');
+  assert.equal(agreement('Partitions menées'), '.fp');
+  assert.equal(agreement('Réplicas hors ISR'), '.p');
+  assert.equal(agreement('Retard en messages'), '');
+  assert.equal(agreement('Temps d’entrées-sorties'), '');
+  assert.equal(lowerFirst('Débit entrant'), 'débit entrant');
+  assert.equal(lowerFirst('CPU du broker'), 'CPU du broker');
 });

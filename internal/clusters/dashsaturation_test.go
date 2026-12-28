@@ -117,6 +117,7 @@ func TestDashSaturationHostListsTheFileSystemThatFills(t *testing.T) {
 	for _, m := range []string{"/", "/data/broker-6", "/data/broker-7", "/data/broker-8"} {
 		r.fills(collector.KindHostMetric, collector.HostSeriesKey("kafka-b", hostmetrics.Key{Metric: collector.HostFSUsed, Item: m}), 72*time.Hour, 0.30, 0)
 	}
+	r.runAgents(1) // the series above moved the clock: the agents speak again, of now
 	d := r.satBlockOf("h1", "host", map[string]any{"mode": "names", "names": []string{"kafka-b"}})
 	if a := d.Saturation; a.State != "on" || a.Days != 7 {
 		t.Errorf("%+v", a)
@@ -243,6 +244,27 @@ func TestDashSaturationGroupsListTheRetentionThatReachesThem(t *testing.T) {
 			t.Errorf("lost comes first: %+v", d.Objects)
 		}
 		seenOther = seenOther || o.Status != "lost"
+	}
+}
+
+// A group stopped for longer than alerts.abandoned_days is judged no more, but what it has not read is erased all the same: it is never calm.
+func TestDashSaturationAGroupStoppedForDaysIsNotCalm(t *testing.T) {
+	r := newRig(t)
+	r.run(9)
+	row := func(after time.Duration) dataObject {
+		r.clk.Advance(after)
+		r.run(3)
+		d := r.satBlockOf("g1", "group", map[string]any{"mode": "names", "names": []string{"analytics"}})
+		if a := d.Saturation; a.Followed != 1 || a.Calm != 0 || len(d.Objects) != 1 {
+			t.Fatalf("after %s: %+v %+v", after, a, d.Objects)
+		}
+		return d.Objects[0]
+	}
+	if o := row(4 * 24 * time.Hour); o.Status != "full_in" || o.DaysLeft == nil || *o.DaysLeft > 3.1 {
+		t.Errorf("stopped for 4 days, 7 kept: %+v", o)
+	}
+	if o := row(5 * 24 * time.Hour); o.Status != "lost" {
+		t.Errorf("stopped for 9 days, 7 kept: %+v", o)
 	}
 }
 

@@ -84,3 +84,24 @@ func TestJSONAllOfAndArrays(t *testing.T) {
 		t.Error("an unreadable text was compared")
 	}
 }
+
+// The root has no line of its own: a change of its type or of its values is said of the schema, and so is what stands beside a $ref.
+func TestJSONRootAndSiblingsOfARefAreSaid(t *testing.T) {
+	for name, c := range map[string]struct{ older, newer, kind string }{
+		"type":            {`{"type":"string"}`, `{"type":"integer"}`, TypeChanged},
+		"enum":            {`{"type":"string","enum":["a","b"]}`, `{"type":"string","enum":["a"]}`, SymbolsRemoved},
+		"enum appears":    {`{"type":"string"}`, `{"type":"string","enum":["a"]}`, ConstraintsChanged},
+		"beside a ref":    {`{"type":"object","properties":{"a":{"$ref":"#/$defs/A"}},"$defs":{"A":{"type":"string"}}}`, `{"type":"object","properties":{"a":{"$ref":"#/$defs/A","maxLength":3}},"$defs":{"A":{"type":"string"}}}`, ConstraintsChanged},
+		"beside in allOf": {`{"allOf":[{"$ref":"#/$defs/A"}],"$defs":{"A":{"type":"object"}}}`, `{"allOf":[{"$ref":"#/$defs/A","minProperties":1}],"$defs":{"A":{"type":"object"}}}`, ConstraintsChanged},
+	} {
+		r := diffJ(t, c.older, c.newer)
+		if len(r.Changes) != 1 || r.Changes[0].Kind != c.kind || len(r.General) == 0 {
+			t.Errorf("%s: changes %+v, general %v", name, r.Changes, r.General)
+		}
+		for _, f := range r.Fields {
+			if f.Old != nil && f.Old.Path == "" || f.New != nil && f.New.Path == "" {
+				t.Errorf("%s: the root has a line", name)
+			}
+		}
+	}
+}

@@ -1,45 +1,34 @@
 # Racks et brokers
 
-Le premier écran de la Vue physique : à quoi ressemble le cluster maintenant, et ce qui ne va pas.
+Le premier écran de la Vue physique : où est le travail, qui sort du lot, et ce que l'on perdrait si quelque chose s'arrêtait.
 
-## Ce qu'il montre
+## Ce que l'écran montre
 
-Une bande de chiffres en haut : brokers en ligne, topics, consumer groups, débits produit et lu, stockage. C'est le bandeau unique du produit : des tuiles de 150 px au moins, qui se replient sur deux rangées égales à 1280 px quand la colonne de droite est ouverte ; un clic n'importe où sur une tuile mène où mène sa flèche.
+En haut, le verdict, puis les topics, les consumer groups, ce qui est produit et lu par seconde, et le disque occupé.
 
-Quatre vues de la même synthèse, en bascule (icônes) :
+**Voir** choisit ce que la carte met en avant : **Débit**, **Disque**, **Leaders**, **Charge**, **Réplication**, **Requêtes** ou
+**Échanges**. Trois formes :
 
-- **Carte** : une colonne par rack, une boîte par machine, une carte par broker. Une carte montre le disque, le CPU et la RAM en
-  demi-cadrans, puis des barres pour les réplicas (leaders, followers, hors ISR), le produit et le lu. Un sélecteur de
-  **Calque** (Débit, Disque, Leaders, Réplication, Requêtes) règle ce que les barres soulignent ; un calque sans chiffre est
-  grisé. Un broker très au-dessus de la moyenne est un « point chaud ». Au-delà de quelques dizaines de brokers, la carte
-  devient dense : une ligne par machine, une cellule par broker.
-- **Flux** : les débits dessinés en flux, des producteurs (par famille) aux brokers par rack, puis aux lecteurs (consumer
-  groups), avec le trafic de réplication de chaque rack ; Débit et Réplication sont ses deux choix.
-- **Évolution** : une grille, une ligne par broker, sur la période ; choisissez la **Mesure** (Réplicas, Leaders, Disque,
-  Croissance, Produit, Lu, CPU, RAM). Une cellule est le pic de son pas, colorée par rapport à la médiane des brokers.
-- **Tableau** : une ligne par broker : rack, machine, état, disque, entrée, sortie, leaders, courbe.
+- **Dessin** : une colonne par rack, une boîte par machine, une carte par broker, avec son débit sur la période, son disque, ses
+  leaders et réplicas, son processeur et la marque du contrôleur. Un broker à deux fois ses voisins ou plus est encadré. Sous
+  chaque rack : peut-il s'arrêter sans rien perdre. **Échanges** dessine les topics, les leaders par rack, les consumer groups et
+  la copie d'un rack à l'autre.
+- **Temps** : une courbe par broker, produit au-dessus et lu en dessous, à la même échelle.
+- **Tableau** : une ligne par broker.
 
-Un lien **Écarts ↗** près des bascules ouvre l'écran des Écarts ([gaps.md](gaps.md)).
+Au-delà de 14 brokers, un champ filtre la carte.
 
-À côté du dessin, le panneau **Détail** dit « Rien de grave » ou combien de points sont à surveiller, compte ce qui est hors
-ligne, sous-répliqué ou sous `min.insync.replicas`, puis liste les **Éléments à risque**, groupés par cause (un rack, une
-machine ou un broker perdu, un disque qui se remplit, des consumer groups en retard, des topics sans lecteur...). Chacun a
-« Que faire ? », « Juste avant » et « Photo ». Un cluster lu de façon incomplète le dit, et les aperçus qui dépendent d'une
-lecture complète sont refusés tant qu'elle ne l'est pas.
+## Ce que tu peux faire
 
-## Ce que vous pouvez en faire
-
-- Ouvrir un rack, une machine ou un broker ([zoom.md](zoom.md)).
-- Demander ce qui se passe si ce rack, cet hôte ou ce broker tombe (« Si ça tombe », ou **Simuler une perte** dans la barre
-  d'actions) : la perte est simulée sur la carte, rien n'est envoyé à Kafka.
-- Utiliser **Juste avant** sur un élément à risque pour voir les minutes qui précèdent.
-- Lancer **Rééquilibrer** ou **Leaders** depuis la barre d'actions, ou relire et exporter la carte en JSON.
-- Ouvrir les réassignations ([reassignments.md](reassignments.md)) depuis un problème qui appelle un déplacement.
+- Cliquer sur un broker : la colonne de droite dit ce qui se passe **S'il s'arrête**, et mène à ses réplicas, à sa santé et aux
+  consumer groups exposés.
+- **Simuler une perte** : la perte d'un rack, d'une machine ou d'un broker s'affiche sur la carte, avec les leaders à réélire et
+  les partitions touchées. Rien n'est envoyé à Kafka. **Quitter la simulation** revient à la carte.
+- **Rééquilibrer** ou **Élire les leaders** depuis la barre d'actions ([reassignments.md](reassignments.md)).
 
 ## Raccourcis
 
-Un broker mène à sa page (réplicas, santé, redémarrages) ; une machine à ses brokers et à sa santé ; les chiffres de la bande
-mènent à Données, Consommation et au flux ; un élément à risque aux topics et aux groupes qu'il touche.
+Un rack, une machine ou un broker ouvre sa page ([zoom.md](zoom.md)) ; les chiffres du haut marqués ↗ mènent à leur écran.
 
 ## Voir aussi
 

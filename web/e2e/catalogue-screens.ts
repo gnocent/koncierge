@@ -182,17 +182,16 @@ export const screens: Screen[] = [
   { name: 'broker-inside-agents', cluster: 'agents', path: '/c/agents/b/1?tab=replicas&win=1h', ready: testid('broker-inside'), act: async (page) => void (await page.getByTestId('inside-measure-disk').click()) },
   { name: 'broker-inside-compare-agents', cluster: 'agents', path: '/c/agents/b/1?tab=replicas&win=1h', ready: testid('broker-inside-compare'), act: async (page) => void (await page.getByTestId('inside-view-compare').click()) },
   { name: 'broker-inside-time-agents', cluster: 'agents', path: '/c/agents/b/1?tab=replicas&win=1h', ready: testid('inside-time'), act: async (page) => void (await page.getByTestId('inside-view-time').click()) },
-  { name: 'broker-lost-demo', cluster: D, path: (s) => `/c/demo/b/5?tab=restarts&at=${during(s)}`, ready: testid('broker-impact') },
-  // v34, lot P3a: the Santé pane of a broker, one block per gauge (the four views), and Redémarrages (the impact as a sankey, then as the table of its groups).
+  { name: 'broker-lost-demo', cluster: D, path: (s) => `/c/demo/b/5?tab=restarts&at=${during(s)}`, ready: testid('broker-restarts-indicators') },
+  // v34, lot P3a: the Santé pane of a broker, one block per gauge (the four views), and Redémarrages (the table of what a stop touches).
   { name: 'broker-health-disk-agents', cluster: 'agents', path: '/c/agents/b/1?tab=health&view=disk&win=1h', ready: testid('broker-gauges') },
   { name: 'broker-health-rate-agents', cluster: 'agents', path: '/c/agents/b/1?tab=health&view=rate&win=1h', ready: testid('broker-curves') },
   { name: 'broker-health-sat-agents', cluster: 'agents', path: '/c/agents/b/1?tab=health&view=sat&win=1h', ready: testid('agent-metrics') },
   { name: 'broker-health-repl-agents', cluster: 'agents', path: '/c/agents/b/1?tab=health&view=repl&win=1h', ready: testid('broker-replication') },
-  { name: 'broker-restarts-flow-demo', cluster: D, path: (s) => `/c/demo/b/5?tab=restarts&at=${during(s)}`, ready: testid('impact-view-flow') },
-  { name: 'broker-restarts-table-demo', cluster: D, path: (s) => `/c/demo/b/5?tab=restarts&as=table&at=${during(s)}`, ready: testid('impact-view-table') },
+  { name: 'broker-restarts-table-demo', cluster: D, path: (s) => `/c/demo/b/5?tab=restarts&as=table&at=${during(s)}`, ready: testid('broker-restarts-table') },
   // v34, lot P3b: Réglages (the gaps to the peers, then the whole list, read from the cluster only when it opens) and Activité.
-  { name: 'broker-config-gaps-demo', cluster: D, path: '/c/demo/b/1?tab=config', ready: testid('peer-gaps') },
-  { name: 'broker-config-all-demo', cluster: D, path: '/c/demo/b/1?tab=config&view=all', ready: testid('config-entry-broker.rack') },
+  { name: 'broker-config-gaps-demo', cluster: D, path: '/c/demo/b/1?tab=config', ready: testid('broker-settings-band') },
+  { name: 'broker-config-all-demo', cluster: D, path: '/c/demo/b/1?tab=config&view=all', ready: testid('broker-settings-all') },
   { name: 'broker-activity-chronique', cluster: 'chronique', path: '/c/chronique/b/1?tab=activity&win=1h', ready: testid('broker-activity') },
   { name: 'machine-agents', cluster: 'agents', path: '/c/agents/m/kafka-b?win=1h', ready: map },
   { name: 'machine-activity-agents', cluster: 'agents', path: '/c/agents/m/kafka-b?pane=activity&win=1h', ready: testid('place-fil-flux') },
@@ -219,13 +218,13 @@ export const screens: Screen[] = [
   { name: 'flow-lagtime-demo', cluster: D, path: '/c/demo/flow?lag=time', ready: testid('flow') },
   // v34 L2.13: the flow of the lag at 1280 px (the names of the nodes are read whole), and the card of a node at the hover.
   { name: 'flow-retard-1280', cluster: 'retard', path: '/c/retard/flow', ready: testid('flow'), widths: [1280] },
-  { name: 'flow-node-tip', cluster: D, path: '/c/demo/flow?topic=orders', ready: testid('flow'), act: async (p) => { await p.locator('[data-testid^="flow-node-"] .name').first().hover(); await p.getByTestId('flow-node-tip').waitFor(); }, widths: [1280, 1500] },
+  { name: 'flow-node-tip', cluster: D, path: '/c/demo/flow?topic=orders', ready: testid('flow'), act: async (p) => { await p.getByTestId('flow-topic').first().hover(); await p.locator('#tip-bubble').waitFor(); }, widths: [1280, 1500] },
   { name: 'flow-physical-large', cluster: 'large', path: '/c/large/flow?view=physical', ready: testid('flow'), timeout: SLOW },
   { name: 'flow-family-large', cluster: 'large', path: '/c/large/flow?family=sales.orders', ready: testid('flow'), timeout: SLOW },
   { name: 'flow-group-wide', cluster: 'wide', path: '/c/wide/flow?group=audit', ready: testid('flow'), timeout: SLOW },
   // v30, lot H0: the filter « En difficulté », and the comparison of two dates of the history (the machine lost, then healed).
   { name: 'flux-difficulte', cluster: D, path: '/c/demo/flow?level=topics&trouble=1', ready: testid('flow') },
-  { name: 'flux-comparaison', cluster: D, path: (s) => `/c/demo/flow?level=topics&at=${after(s)}&vs=${during(s)}`, ready: testid('flow-compare-row') },
+  { name: 'flux-comparaison', cluster: D, path: (s) => `/c/demo/flow?level=topics&at=${after(s)}&vs=${during(s)}`, ready: testid('flow-compare-summary') },
   // v34 (lot C1): « Liste » (the table of the rule 12), and the detail of a node in the column on the right.
   { name: 'flux-liste', cluster: D, path: '/c/demo/flow?level=topics&as=table', ready: testid('flow') },
   {
@@ -234,14 +233,14 @@ export const screens: Screen[] = [
     path: '/c/demo/flow?level=topics',
     ready: testid('flow'),
     act: async (page) => {
-      await page.locator('[data-testid^="flow-node-"]').first().locator('.name').first().click();
-      await page.getByTestId('flow-panel').waitFor();
+      await page.getByTestId('flow-topic').first().click();
+      await page.getByTestId('flow-detail').waitFor();
     },
   },
 
   // --- Families, Topics, Groups (Blocks, Time, Table), Teams, Notes --------------------------------------------------------
   // v34 (lot D1): Topics and Families open on the map (`as=map` is implicit); Time, Split and Table by `as`. Groups keep the v33 views.
-  { name: 'org-families-blocks-demo', cluster: D, path: '/c/demo/org?tab=families', ready: '[data-testid="family-tile"]' },
+  { name: 'org-families-blocks-demo', cluster: D, path: '/c/demo/org?tab=families', ready: '[data-testid^="org-family-"]' },
   { name: 'org-families-time-demo', cluster: D, path: '/c/demo/org?tab=families&as=time', ready: testid('org-time') },
   { name: 'org-families-table-demo', cluster: D, path: '/c/demo/org?tab=families&as=table', ready: testid('org-families') },
   { name: 'org-topics-blocks-demo', cluster: D, path: '/c/demo/org?tab=topics', ready: '[data-testid^="org-topic-"], [data-testid="topics-map-family"]' },
@@ -253,12 +252,12 @@ export const screens: Screen[] = [
     { name: `org-${tab}-table-demo`, cluster: D, path: `/c/demo/org?tab=${tab}&as=table`, ready: testid('org') },
     // v34 (C2.17): the fourth view of the groups, and the drawer of their filters open.
     { name: `org-${tab}-topology-demo`, cluster: D, path: `/c/demo/org?tab=${tab}&as=topology`, ready: '[data-testid="topo-nets"], [data-testid^="topo-empty"]' },
-    { name: `org-${tab}-drawer-demo`, cluster: D, path: `/c/demo/org?tab=${tab}`, ready: testid('org-blocks'), act: openFilters },
+    { name: `org-${tab}-drawer-demo`, cluster: D, path: `/c/demo/org?tab=${tab}`, ready: testid(tab === 'groups' ? 'groups-row' : 'org-blocks'), act: openFilters },
   ] satisfies Screen[]),
   // v34 (a28): the map with the measure « produit », the table, the map of the families, the block of the orphan sheets unfolded.
   { name: 'topics-map-demo', cluster: D, path: '/c/demo/org?tab=topics&by=produced', ready: '[data-testid^="org-topic-"], [data-testid="topics-map-family"]' },
   { name: 'topics-table-demo', cluster: D, path: '/c/demo/org?tab=topics&as=table', ready: testid('org-topics') },
-  { name: 'families-map-demo', cluster: D, path: '/c/demo/org?tab=families&as=map', ready: '[data-testid="family-tile"]' },
+  { name: 'families-map-demo', cluster: D, path: '/c/demo/org?tab=families&as=map', ready: '[data-testid^="org-family-"]' },
   // The cluster demo refuses actions, so the orphan sheet is made on atelier (topic created, sheet written, topic deleted).
   { name: 'topics-orphans-atelier', cluster: 'atelier', path: '/c/atelier/org?tab=topics', ready: testid('catalog-orphans'), act: seedOrphan },
   { name: 'org-teams-demo', cluster: D, path: '/c/demo/org?tab=teams&as=objects', ready: testid('org') },
@@ -275,10 +274,10 @@ export const screens: Screen[] = [
   { name: 'org-families-time-agents', cluster: 'agents', path: '/c/agents/org?tab=families&as=time', ready: testid('org') },
   { name: 'org-topics-table-wide', cluster: 'wide', path: '/c/wide/org?tab=topics&as=table', ready: testid('org'), timeout: SLOW },
   // v31 (lot C3a): the distribution and the verdict on the partitions, the view Découpage, on the preset split31.
-  { name: 'topic-partitions-heavy-split31', cluster: 'split31', path: '/c/split31/t/commandes.validees?tab=partitions&view=balance', ready: testid('dist-say') },
-  { name: 'topic-partitions-band-split31', cluster: 'split31', path: '/c/split31/t/gros.volume?tab=partitions&view=balance', ready: testid('dist-band') },
-  { name: 'topic-partitions-under-split31', cluster: 'split31', path: '/c/split31/t/clics.web?tab=partitions&view=balance', ready: testid('topic-split') },
-  { name: 'topic-partitions-over-split31', cluster: 'split31', path: '/c/split31/t/audit.connexions?tab=partitions&view=balance', ready: testid('split-steps') },
+  { name: 'topic-partitions-heavy-split31', cluster: 'split31', path: '/c/split31/t/commandes.validees?tab=partitions&by=size', ready: testid('topic-parts-said') },
+  { name: 'topic-partitions-band-split31', cluster: 'split31', path: '/c/split31/t/gros.volume?tab=partitions&by=size', ready: '[data-testid^="partition-row-"]' },
+  { name: 'topic-partitions-under-split31', cluster: 'split31', path: '/c/split31/t/clics.web?tab=partitions&lu=split', ready: testid('topic-split') },
+  { name: 'topic-partitions-over-split31', cluster: 'split31', path: '/c/split31/t/audit.connexions?tab=partitions&lu=split', ready: testid('split-steps') },
   { name: 'org-topics-split-split31', cluster: 'split31', path: '/c/split31/org?tab=topics&as=split', ready: testid('osplit-tiles') },
   { name: 'org-topics-time-wide', cluster: 'wide', path: '/c/wide/org?tab=topics&as=time&win=1h', ready: testid('org'), timeout: SLOW },
   { name: 'org-groups-table-large', cluster: 'large', path: '/c/large/org?tab=groups&as=table', ready: testid('org'), timeout: SLOW },
@@ -290,12 +289,12 @@ export const screens: Screen[] = [
     path: `/c/demo/t/orders?${query}`,
     ready: testid(`topic-tab-${pane}`),
   })),
-  { name: 'topic-activity-demo', cluster: D, path: '/c/demo/t/orders', ready: async (p) => { await p.getByTestId('topic-fil').waitFor(); await p.getByTestId('topic-partitions-figure').waitFor(); } },
+  { name: 'topic-activity-demo', cluster: D, path: '/c/demo/t/orders', ready: async (p) => { await p.getByTestId('topic-live').waitFor(); await p.getByTestId('topic-partitions-figure').waitFor(); } },
   { name: 'topic-description-demo', cluster: D, path: '/c/demo/t/orders?tab=description', ready: async (p) => { await p.getByTestId('topic-description').waitFor(); await p.getByTestId('topic-desc-placement').waitFor(); } },
   { name: 'topic-schemas-atelier', cluster: 'atelier', path: '/c/atelier/t/orders?tab=config&view=schemas', ready: testid('topic-tab-config') },
   { name: 'topic-messages-table-demo', cluster: D, path: '/c/demo/t/orders?tab=messages&partition=2&offset=100&view=table', ready: testid('topic-tab-messages') },
   { name: 'topic-messages-raw-demo', cluster: D, path: '/c/demo/t/orders?tab=messages&partition=2&offset=100&view=raw', ready: testid('topic-tab-messages') },
-  { name: 'topic-placement-noreader-demo', cluster: D, path: '/c/demo/t/audit-log?tab=partitions', ready: testid('topic-tab-placement') },
+  { name: 'topic-placement-noreader-demo', cluster: D, path: '/c/demo/t/audit-log?tab=partitions', ready: testid('topic-partitions') },
   { name: 'topic-consumers-noreader-demo', cluster: D, path: '/c/demo/t/audit-log?tab=consumers&view=table', ready: testid('topic-tab-consumers') },
   { name: 'topic-curves-long-replay', cluster: 'kafka4-replay', path: '/c/kafka4-replay/t/prod.paiements.ordres-v2?tab=activity&view=curves&win=24h', ready: testid('topic-tab-curves') },
   { name: 'topic-partitions-timeline', cluster: 'timeline', path: '/c/timeline/t/wide.events?tab=partitions', ready: testid('topic-tab-partitions'), timeout: SLOW },
@@ -346,19 +345,19 @@ export const screens: Screen[] = [
   { name: 'streams-list-streams', cluster: 'streams', path: '/c/streams/streams', ready: testid('stream-row') },
   { name: 'streams-probable-streams', cluster: 'streams', path: '/c/streams/streams?conf=probable', ready: testid('stream-row') },
   { name: 'streams-none-demo', cluster: D, path: '/c/demo/streams', ready: testid('streams-empty') },
-  { name: 'stream-app-streams', cluster: 'streams', path: '/c/streams/streams/orders-enricher', ready: testid('stream-back') },
-  { name: 'stream-app-probable-streams', cluster: 'streams', path: '/c/streams/streams/legacy-billing-sync', ready: testid('stream-back') },
+  { name: 'stream-app-streams', cluster: 'streams', path: '/c/streams/streams/orders-enricher', ready: testid('stream-indicators') },
+  { name: 'stream-app-probable-streams', cluster: 'streams', path: '/c/streams/streams/legacy-billing-sync', ready: testid('stream-indicators') },
   // v34 (lot C1): the list in cards (office) and in a table, the application by pane, the detail of a node on the right.
   { name: 'streams-cards-streams', cluster: 'streams', path: '/c/streams/streams', ready: testid('streams-cards') },
   { name: 'streams-table-streams', cluster: 'streams', path: '/c/streams/streams?as=table', ready: testid('streams-table') },
-  { name: 'stream-app-summary-streams', cluster: 'streams', path: '/c/streams/streams/orders-enricher', ready: testid('stream-drawing') },
-  { name: 'stream-app-members-streams', cluster: 'streams', path: '/c/streams/streams/orders-enricher?view=members', ready: testid('stream-band') },
-  { name: 'stream-presence-streams', cluster: 'streams', path: '/c/streams/streams/orders-enricher?view=members', ready: testid('streams-presence'), widths: [1280, 1500] },
+  { name: 'stream-app-summary-streams', cluster: 'streams', path: '/c/streams/streams/orders-enricher?view=summary', ready: testid('stream-drawing') },
+  { name: 'stream-app-members-streams', cluster: 'streams', path: '/c/streams/streams/orders-enricher?view=members', ready: testid('stream-presence') },
+  { name: 'stream-presence-streams', cluster: 'streams', path: '/c/streams/streams/orders-enricher?view=members', ready: testid('stream-presence'), widths: [1280, 1500] },
   { name: 'stream-app-activity-streams', cluster: 'streams', path: '/c/streams/streams/orders-enricher?view=activity', ready: testid('stream-life') },
   {
     name: 'stream-node-streams',
     cluster: 'streams',
-    path: '/c/streams/streams/orders-enricher',
+    path: '/c/streams/streams/orders-enricher?view=summary',
     ready: testid('stream-drawing'),
     act: async (page) => {
       await page.locator('[data-testid="stream-source"]').first().click();
@@ -367,7 +366,7 @@ export const screens: Screen[] = [
   },
   { name: 'group-flow-app-streams', cluster: 'streams', path: '/c/streams/g/orders-enricher', ready: 'main h1' },
   { name: 'streams-list-streams33', cluster: 'streams33', path: '/c/streams33/streams', ready: testid('stream-row') },
-  { name: 'stream-app-streams33', cluster: 'streams33', path: '/c/streams33/streams/orders-enricher', ready: testid('stream-back') },
+  { name: 'stream-app-streams33', cluster: 'streams33', path: '/c/streams33/streams/orders-enricher', ready: testid('stream-indicators') },
 
   // --- Messages (the tab of the cluster), events, comparison, journal, alerts -----------------------------------------------
   // The form of a reading of messages (v29, C1): each mode, the filters as blocks, the follow. Nothing is read: the form is what is taken.
@@ -713,47 +712,47 @@ export const screens: Screen[] = [
   { name: 'security-principal-touches-atelier', cluster: 'atelier', path: '/c/atelier/security?open=p:User:contractor', ready: testid('principal-touches'), widths: [1280, 1500] },
   // v34 (A5): the menu of the objects, shown open: « Autres actions ▾ » of the card of a principal (the right click is withdrawn since the human pass of 10/12).
   { name: 'security-principal-menu-atelier', cluster: 'atelier', path: '/c/atelier/security?open=p:User:contractor', ready: testid('principal-sheet-menu-more'), act: async (p) => { await p.getByTestId('principal-sheet-menu-more').click(); await p.locator('[role="menu"]:popover-open').waitFor(); }, widths: [1280, 1500] },
-  { name: 'schemas-atelier', cluster: 'atelier', path: '/c/atelier/schemas', ready: testid('schemas-blocks') },
+  { name: 'schemas-atelier', cluster: 'atelier', path: '/c/atelier/schemas', ready: testid('schemas-card') },
   { name: 'schemas-table-atelier', cluster: 'atelier', path: '/c/atelier/schemas?as=table', ready: testid('schemas-table') },
   { name: 'schemas-subject-atelier', cluster: 'atelier', path: '/c/atelier/schemas?subject=orders-value', ready: testid('schema-detail') },
   { name: 'schemas-none-banc', cluster: 'banc', path: '/c/banc/schemas' },
   // v30 (lot E2): `schemas30` keeps the history of its registry in _schemas; the sub-views of a subject, on a subject that has two versions.
-  { name: 'schemas-history-schemas30', cluster: 'schemas30', path: '/c/schemas30/schemas?subject=orders-value', ready: testid('schema-timeline') },
-  { name: 'schemas-version-schemas30', cluster: 'schemas30', path: '/c/schemas30/schemas?subject=orders-value&view=version&v=2', ready: testid('schema-text') },
+  { name: 'schemas-history-schemas30', cluster: 'schemas30', path: '/c/schemas30/schemas?subject=orders-value&view=history', ready: testid('schema-timeline') },
+  { name: 'schemas-version-schemas30', cluster: 'schemas30', path: '/c/schemas30/schemas?subject=orders-value&view=text&v=2', ready: testid('schema-text') },
   { name: 'schemas-diff-schemas30', cluster: 'schemas30', path: '/c/schemas30/schemas?subject=orders-value&view=diff&v=2&with=1', ready: testid('schema-verdict') },
-  { name: 'schemas-usage-schemas30', cluster: 'schemas30', path: '/c/schemas30/schemas?subject=orders-value&view=usage', ready: testid('schema-usage-topic') },
-  { name: 'schemas-usage-none-schemas30', cluster: 'schemas30', path: '/c/schemas30/schemas?subject=common-money&view=usage', ready: testid('schema-usage-none') },
-  { name: 'connect-atelier', cluster: 'atelier', path: '/c/atelier/connect?as=table', ready: testid('connector-row') },
+  { name: 'schemas-usage-schemas30', cluster: 'schemas30', path: '/c/schemas30/schemas?subject=orders-value&view=full', ready: testid('schema-usage-topic') },
+  { name: 'schemas-usage-none-schemas30', cluster: 'schemas30', path: '/c/schemas30/schemas?subject=common-money&view=full', ready: testid('schema-usage-none') },
+  { name: 'connect-atelier', cluster: 'atelier', path: '/c/atelier/connect?as=table', ready: testid('connect-row') },
   { name: 'connect-failed-atelier', cluster: 'atelier', path: '/c/atelier/connect?connect=main&peek=warehouse-sink&as=table', ready: testid('connector-side-name') },
   { name: 'connect-none-banc', cluster: 'banc', path: '/c/banc/connect' },
   // The v34 (lot C4b): the three views of the list, the health of a Connect cluster in the right column, the drawer of the filters open.
-  { name: 'connect-tiles-atelier', cluster: 'atelier', path: '/c/atelier/connect', ready: testid('connector-tile') },
-  { name: 'connect-workers-atelier', cluster: 'atelier', path: '/c/atelier/connect?as=workers', ready: testid('connect-workers') },
-  { name: 'connect-table-atelier', cluster: 'atelier', path: '/c/atelier/connect?as=table', ready: testid('connector-row') },
+  { name: 'connect-tiles-atelier', cluster: 'atelier', path: '/c/atelier/connect', ready: testid('connect-row') },
+  { name: 'connect-workers-atelier', cluster: 'atelier', path: '/c/atelier/connect?as=workers', ready: testid('connect-worker') },
+  { name: 'connect-table-atelier', cluster: 'atelier', path: '/c/atelier/connect?as=table', ready: testid('connect-row') },
   { name: 'connect-health-right-atelier', cluster: 'atelier', path: '/c/atelier/connect?health=main', ready: testid('connect-health') },
-  { name: 'connect-drawer-atelier', cluster: 'atelier', path: '/c/atelier/connect', ready: testid('connector-tile'), act: openFilters },
+  { name: 'connect-drawer-atelier', cluster: 'atelier', path: '/c/atelier/connect?q=-', ready: testid('connect-row'), act: openFilters },
   // The v30 (lot E1): the history of a connector, on `histoire`, whose past is written by web/e2e/seed.
-  { name: 'connect-history-histoire', cluster: 'histoire', path: '/c/histoire/connect/main/audit-sink?view=history&win=15d', ready: testid('connector-timeline') },
-  { name: 'connect-history-warehouse-histoire', cluster: 'histoire', path: '/c/histoire/connect/main/warehouse-sink?view=history&win=7d', ready: testid('connector-timeline') },
+  { name: 'connect-history-histoire', cluster: 'histoire', path: '/c/histoire/connect/main/audit-sink?view=history&win=15d', ready: testid('connector-activity') },
+  { name: 'connect-history-warehouse-histoire', cluster: 'histoire', path: '/c/histoire/connect/main/warehouse-sink?view=history&win=7d', ready: testid('connector-activity') },
   { name: 'connect-history-deleted-histoire', cluster: 'histoire', path: '/c/histoire/connect/main/tmp-export?view=history&win=15d', ready: testid('connector-history') },
   // The v31 (lot E3a): a failed sink with its causes and its group, a source with its offsets, the bar of the gestures in bulk, on `pilote`.
   // The v34 (lot C5): the sheet of a connector, its four panes, a source and a sink, one that failed, one that a repository drives, and the list with its summary.
-  { name: 'connector-summary-pilote', cluster: 'pilote', path: '/c/pilote/connect/main/audit-sink', ready: testid('connector-sheet-band') },
+  { name: 'connector-summary-pilote', cluster: 'pilote', path: '/c/pilote/connect/main/audit-sink?view=summary', ready: testid('connector-sheet-band') },
   { name: 'connector-flow-sink-pilote', cluster: 'pilote', path: '/c/pilote/connect/main/audit-sink?view=flow', ready: testid('connector-sankey') },
   { name: 'connector-flow-source-pilote', cluster: 'pilote', path: '/c/pilote/connect/main/orders-source?view=flow', ready: testid('connector-sankey') },
-  { name: 'connector-config-pilote', cluster: 'pilote', path: '/c/pilote/connect/main/audit-sink?view=config', ready: testid('connector-config-readable') },
-  { name: 'connector-history-histoire', cluster: 'histoire', path: '/c/histoire/connect/main/audit-sink?view=history&win=15d', ready: testid('connector-timeline') },
+  { name: 'connector-config-pilote', cluster: 'pilote', path: '/c/pilote/connect/main/audit-sink?view=config', ready: testid('connector-config-families') },
+  { name: 'connector-history-histoire', cluster: 'histoire', path: '/c/histoire/connect/main/audit-sink?view=history&win=15d', ready: testid('connector-activity') },
   { name: 'connector-failed-atelier', cluster: 'atelier', path: '/c/atelier/connect/main/warehouse-sink', ready: testid('connector-sheet-band') },
   { name: 'connector-managed-depot', cluster: 'pilote-depot', path: '/c/pilote-depot/connect/main/clickstream-archive', ready: testid('connector-managed') },
   { name: 'connect-peek-atelier', cluster: 'atelier', path: '/c/atelier/connect?as=table&peek=audit-sink', ready: testid('connector-side-name') },
-  { name: 'connect-causes-pilote', cluster: 'pilote', path: '/c/pilote/connect/main/audit-sink', ready: testid('connector-causes') },
+  { name: 'connect-causes-pilote', cluster: 'pilote', path: '/c/pilote/connect/main/audit-sink', ready: testid('connector-side-todo') },
   { name: 'connect-offsets-pilote', cluster: 'pilote', path: '/c/pilote/connect/main/orders-source?view=config', ready: testid('connector-action-offsets') },
   { name: 'connect-bulk-pilote', cluster: 'pilote', path: '/c/pilote/connect?connect=main&as=table', ready: testid('bulk-count') },
   // The lag of v30 (lot B1), on `retard`: the table by priority with its slope, drain time, deadline and classes; the blocks coloured by slope; a
   // slope chosen in the filters; the consumers of a topic; the alert of a lag that grows with what the live problem says of each group.
-  { name: 'groups-retard-table', cluster: 'retard', path: '/c/retard/org?tab=groups&as=table&sort=priority', ready: testid('org-group-trend') },
-  { name: 'groups-retard-blocks-trend', cluster: 'retard', path: '/c/retard/org?tab=groups&color=trend', ready: testid('org-group-ledger-writer') },
-  { name: 'groups-retard-filtered', cluster: 'retard', path: '/c/retard/org?tab=groups&as=table&trend=rising', ready: testid('org-group-trend') },
+  { name: 'groups-retard-table', cluster: 'retard', path: '/c/retard/org?tab=groups&as=table&sort=priority', ready: testid('org-groups') },
+  { name: 'groups-retard-drawing', cluster: 'retard', path: '/c/retard/org?tab=groups', ready: testid('groups-row') },
+  { name: 'groups-retard-filtered', cluster: 'retard', path: '/c/retard/org?tab=groups&as=table&trend=rising', ready: testid('org-groups') },
   { name: 'topic-consumers-retard', cluster: 'retard', path: '/c/retard/t/retard.orders?tab=consumers&view=table', ready: testid('consumers') },
   // Since v34 (E1.13) the ledger of the lag per object is in the sheet of the alert, not on its card: the sheet of the first alert is opened.
   {
@@ -775,9 +774,9 @@ export const screens: Screen[] = [
   },
 
   // --- v30, lot C2: the configuration and the retention of a topic, the technical topics of the list (the preset topics30) ------
-  { name: 'topic-config-topics30', cluster: 'topics30', path: '/c/topics30/t/paiements.transactions?tab=config', ready: testid('retention-effective') },
-  { name: 'topic-config-96-topics30', cluster: 'topics30', path: '/c/topics30/t/clics.web.bruts?tab=config', ready: testid('retention-band') },
-  { name: 'topic-config-compacted-topics30', cluster: 'topics30', path: '/c/topics30/t/audit-log?tab=config', ready: testid('retention-effective') },
+  { name: 'topic-config-topics30', cluster: 'topics30', path: '/c/topics30/t/paiements.transactions?tab=config', ready: testid('topic-kept-0') },
+  { name: 'topic-config-96-topics30', cluster: 'topics30', path: '/c/topics30/t/clics.web.bruts?tab=config', ready: testid('topic-kept-shape') },
+  { name: 'topic-config-compacted-topics30', cluster: 'topics30', path: '/c/topics30/t/audit-log?tab=config', ready: testid('topic-kept-0') },
   { name: 'topic-config-long-topics30', cluster: 'topics30', path: `/c/topics30/t/${encodeURIComponent(Topics30LongTopic)}?tab=config&view=list`, ready: testid('config-list') },
   { name: 'org-topics-table-topics30', cluster: 'topics30', path: '/c/topics30/org?tab=topics&as=table', ready: testid('org-filters') },
   { name: 'org-topics-streams-topics30', cluster: 'topics30', path: '/c/topics30/org?tab=topics&as=table&nature=streams', ready: testid('org-filters') },
@@ -799,7 +798,7 @@ export const screens: Screen[] = [
     // The job lasts at 1 KiB/s: left running it would hold the cluster for the screens and the specs that follow.
     done: cancelJobs,
   },
-  { name: 'settings-alerts-objective', cluster: '-', path: '/settings?section=alerts', who: 'supa', ready: '[data-testid^="settings-target:"]' },
+  { name: 'settings-alerts-objective', cluster: '-', path: '/settings?section=alerts&edit=1', who: 'supa', ready: testid('settings-group:target') },
   { name: 'journal-changes-atelier', cluster: 'atelier', path: '/c/atelier/journal?show=changes&period=all&as=table', ready: '[data-testid="journal"], [data-testid="journal-none-shown"], [data-testid="journal-empty"]' },
   // v50: the cleanup screen on the preset `cleanup` (replayed over 40 days), at the default delay of 30 days: the map, once its history is long enough to judge.
   { name: 'menage-cleanup', cluster: 'cleanup', path: '/c/cleanup/cleanup', ready: '[data-testid="menage-map"]' },
@@ -876,43 +875,43 @@ export const screens: Screen[] = [
   { name: 'connect-recurrence-histoire', cluster: 'histoire', path: '/c/histoire/connect/main/audit-sink?view=history&win=15d', ready: testid('recurrence-map') },
 
   // --- v31, lot B3: the topology of the consumers, the coordinator and the leader, the share between the members (the preset topologie) ---
-  { name: 'topology-machines-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&as=topology', ready: testid('topo-nets') },
-  { name: 'topology-machine-panel-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&as=topology&pick=10.20.2.99', ready: testid('topo-panel') },
+  { name: 'topology-machines-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&by=host', ready: testid('groups-row') },
+  { name: 'topology-machine-panel-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&by=host&lu=host:10.20.2.99', ready: testid('topo-panel') },
   // --- v33, lot B3c: the clients new or gone, the new addresses, "held since" (the preset clients: ten days of readings, seeded) ---
-  { name: 'clients-topology-clients', cluster: 'clients', path: '/c/clients/org?tab=groups&as=topology', ready: testid('topo-nets') },
+  { name: 'clients-topology-clients', cluster: 'clients', path: '/c/clients/org?tab=groups&by=host', ready: testid('groups-row') },
   { name: 'clients-members-new-clients', cluster: 'clients', path: '/c/clients/g/checkout-api', ready: testid('group-clients') },
   { name: 'clients-members-gone-clients', cluster: 'clients', path: '/c/clients/g/report-builder', ready: testid('group-clients') },
   { name: 'clients-history-clients', cluster: 'clients', path: '/c/clients/g/checkout-api?view=activity&sub=curves&win=7d', ready: testid('group-moments') },
-  { name: 'topology-machines-16-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&as=topology&group_by=16&tsort=members', ready: testid('topo-nets') },
-  { name: 'topology-brokers-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&as=topology&side=brokers', ready: testid('topo-racks') },
-  { name: 'topology-broker-panel-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&as=topology&side=brokers&pick=7', ready: testid('topo-panel') },
-  { name: 'topology-empty-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&as=topology&type=share&balance=unbalanced', ready: testid('topo-empty-filtered') },
+  { name: 'topology-subnets-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&by=subnet', ready: testid('groups-row') },
+  { name: 'topology-brokers-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&by=broker', ready: testid('groups-row') },
+  { name: 'topology-broker-panel-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&by=broker&lu=broker:7', ready: testid('topo-panel') },
+  { name: 'topology-empty-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&by=host&type=share&balance=unbalanced', ready: testid('groups-empty') },
   { name: 'groups-coordinator-table-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&as=table', ready: COORDINATOR_COLUMN },
-  { name: 'groups-coordinated-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&as=table&coordinator=7', ready: testid('org-chip-coordinator') },
+  { name: 'groups-coordinated-topologie', cluster: 'topologie', path: '/c/topologie/org?tab=groups&as=table&coordinator=7', ready: testid('critere') },
   { name: 'group-roles-unbalanced-topologie', cluster: 'topologie', path: groupUrl('topologie', 'orders-enricher', 'members'), ready: testid('group-balance-banner') },
   { name: 'group-roles-idle-topologie', cluster: 'topologie', path: groupUrl('topologie', 'notifications-dispatcher', 'members'), ready: testid('group-balance-idle') },
   { name: 'group-roles-consumer-topologie', cluster: 'topologie', path: '/c/topologie/g/inventory-sync', ready: testid('group-leader-none') },
   { name: 'group-members-convergence', cluster: 'convergence', path: groupUrl('convergence', 'orders-enrichment', 'members', { sub: 'balance' }), ready: async (p) => { await p.getByTestId('balance-member').nth(3).waitFor(); await p.getByTestId('group-epoch-rail-since').waitFor(); }, act: async (p) => { await p.getByTestId('balance-member').nth(2).click(); await p.getByTestId('group-member-target').waitFor(); await p.locator('[data-testid="group-target-cell"][data-kind="give"]').first().waitFor(); } },
   { name: 'group-members-delays-topologie', cluster: 'topologie', path: '/c/topologie/g/report-builder?view=members&sub=balance', ready: testid('balance-member'), act: async (p) => { await p.getByTestId('balance-member').first().click(); await p.getByTestId('group-member-rebalance').waitFor(); } },
-  { name: 'flow-physical-roles-topologie', cluster: 'topologie', path: '/c/topologie/flow?group=orders-enricher&view=physical&members=1', ready: '[data-testid^="flow-coordinator-"]' },
+  { name: 'flow-physical-roles-topologie', cluster: 'topologie', path: '/c/topologie/flow?group=orders-enricher&view=physical&members=1', ready: testid('flow-detail') },
   // --- v32, lot B3b: the zoom on a rack and its groups, the shortcut of the page of a broker, the page of a group with its brokers (the preset suite) ---
-  { name: 'zoom-groups-rack-suite', cluster: 'suite', path: '/c/suite/rack/dc-a', ready: testid('zoom-groups-sentence') },
-  { name: 'zoom-groups-machine-suite', cluster: 'suite', path: '/c/suite/m/kafka-a', ready: testid('zoom-groups-sentence') },
+  { name: 'zoom-groups-rack-suite', cluster: 'suite', path: '/c/suite/rack/dc-a', ready: testid('board-groups') },
+  { name: 'zoom-groups-machine-suite', cluster: 'suite', path: '/c/suite/m/kafka-a', ready: testid('board-groups') },
   { name: 'broker-to-topology-suite', cluster: 'suite', path: '/c/suite/b/1', ready: testid('broker-to-topology') },
   { name: 'group-brokers-suite', cluster: 'suite', path: groupUrl('suite', 'invoice-batcher', 'members'), ready: testid('group-brokers-phrase') },
 
   // --- v32, lot A2b: the broker, the sequel (cluster jbod): runs, directories, the view Spread, the usual of the bytes ---------------
-  { name: 'broker-runs-jbod', cluster: 'jbod', path: '/c/jbod/b/2?tab=restarts', ready: testid('broker-runs') },
+  { name: 'broker-runs-jbod', cluster: 'jbod', path: '/c/jbod/b/2?tab=restarts', ready: testid('broker-restarts-past') },
   { name: 'broker-disks-jbod', cluster: 'jbod', path: '/c/jbod/b/1?tab=health&view=disk', ready: testid('broker-disks') },
   { name: 'overview-spread-jbod', cluster: 'jbod', path: '/c/jbod/spread', ready: testid('spread') },
   // The v34 (lot P5c): the screen of the gaps: the bars by rack, the table, the card of a broker in the column, a cluster with no agent.
   { name: 'spread-rack-jbod', cluster: 'jbod', path: '/c/jbod/spread?by=rack', ready: testid('spread') },
   { name: 'spread-table-jbod', cluster: 'jbod', path: '/c/jbod/spread?as=table', ready: testid('spread-table') },
-  { name: 'spread-sheet-jbod', cluster: 'jbod', path: '/c/jbod/spread?b=1', ready: testid('broker-sheet') },
-  { name: 'spread-noagent-atelier', cluster: 'atelier', path: '/c/atelier/spread?measure=cpu', ready: testid('spread-noagent') },
+  { name: 'spread-sheet-jbod', cluster: 'jbod', path: '/c/jbod/spread?b=1', ready: testid('spread-detail') },
+  { name: 'spread-noagent-atelier', cluster: 'atelier', path: '/c/atelier/spread?measure=cpu', ready: testid('spread') },
   // The v34 (lot P5d): the section of the settings that differ (a shortcut to the checks, whatever the cluster's collect read) and the mixed versions of the climb.
-  { name: 'spread-configs-jbod', cluster: 'jbod', path: '/c/jbod/spread', ready: testid('spread-configs') },
-  { name: 'spread-configs-upgrade', cluster: 'upgrade', path: '/c/upgrade/spread', ready: testid('spread-configs') },
+  { name: 'spread-configs-jbod', cluster: 'jbod', path: '/c/jbod/spread', ready: testid('spread-ind-cfg') },
+  { name: 'spread-configs-upgrade', cluster: 'upgrade', path: '/c/upgrade/spread', ready: testid('spread-ind-cfg') },
   { name: 'spread-versions-upgrade', cluster: 'upgrade', path: '/c/upgrade/spread', ready: testid('spread-versions-line') },
   { name: 'broker-latency-band-agents', cluster: 'agents', path: '/c/agents/b/1?tab=health&win=24h&spread=1&mean=1&view=sat', ready: testid('curve-spread'), timeout: 480_000 },
   { name: 'broker-usual-band-agents', cluster: 'agents', path: '/c/agents/b/4?tab=health&win=1h&usual=band', ready: testid('broker-curves') },
@@ -931,7 +930,7 @@ export const screens: Screen[] = [
   { name: 'moves-outside-unthrottle-flotte', cluster: 'flotte', path: '/c/flotte/moves', ready: testid('outside-unthrottle'), act: async (p) => { await p.getByTestId('outside-unthrottle').click(); await p.getByTestId('plan-unthrottle').waitFor(); }, timeout: 240_000 },
   // --- v32, lot C3b: the latest timestamp, the message dated in the future, the batches, the profile, the growth (the preset topics32) ---
   // The first reading of the timestamps runs in the background (a slice a minute): the screens that wait for it have a long timeout.
-  { name: 'topic-last-message-topics32', cluster: 'topics32', path: '/c/topics32/t/archive-2023', ready: testid('topic-last-message'), timeout: 240_000 },
+  { name: 'topic-last-message-topics32', cluster: 'topics32', path: '/c/topics32/t/archive-2023?tab=description', ready: testid('topic-last-message'), timeout: 240_000 },
   { name: 'topic-future-topics32', cluster: 'topics32', path: '/c/topics32/t/paiements.transactions', ready: testid('topic-future'), timeout: 240_000 },
   { name: 'topic-future-purge-topics32', cluster: 'topics32', path: '/c/topics32/t/paiements.transactions', ready: testid('topic-future'), act: async (p) => { await p.getByTestId('topic-future-purge-3').click(); await p.getByTestId('purge-offset').waitFor(); }, timeout: 240_000 },
   { name: 'issue-future-topics32', cluster: 'topics32', path: '/c/topics32', ready: testid('issue-future_timestamp'), timeout: 240_000 },
@@ -1052,7 +1051,7 @@ function planPreviews(): Screen[] {
           // Only a topic that is already there is let go; any other failure stops the capture.
           if (!/topic_exists|existe déjà|already exists/i.test(String(e?.message))) throw e;
         });
-        await p.goto('/c/atelier/t/plan-config-catalogue?tab=config&view=list');
+        await p.goto('/c/atelier/t/plan-config-catalogue?tab=config&lu=setting:retention.ms');
         await p.getByTestId('config-pen-retention.ms').first().click();
         await p.getByTestId('config-value-0').fill('3600000');
       },

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"koncierge/internal/alerts"
 	"koncierge/internal/api"
 	"koncierge/internal/brokermetrics"
 	"koncierge/internal/collector"
@@ -17,6 +18,7 @@ import (
 	"koncierge/internal/model"
 	"koncierge/internal/rules"
 	"koncierge/internal/source"
+	"koncierge/internal/store"
 )
 
 // The thresholds of the operators (alerts.rules): each cycle reads the last values the cluster
@@ -26,6 +28,9 @@ import (
 // ruleSet is the rules that a cluster follows, and what its tracker remembers of them.
 type ruleSet struct {
 	rules []*rules.Rule
+	// cut are the rules that are off in the environment of the cluster: listed, so that they can be put back on, and
+	// never stepped.
+	cut   []*rules.Rule
 	track rules.Tracker
 	rel   relCache // what the relative rules read in the series, for the slice of 5 minutes it is in
 }
@@ -60,17 +65,21 @@ func (r *Registry) PrepareRules(specs []rules.Spec) (func(), error) {
 	}
 	sets := make(map[*Cluster]*ruleSet, len(r.list))
 	for _, c := range r.list {
-		var mine []*rules.Rule
+		var mine, cut []*rules.Rule
 		for _, rule := range compiled {
-			if rule.Applies(c.Cfg.ID) && rule.AppliesEnv(c.Cfg.Environment) {
+			switch {
+			case !rule.Applies(c.Cfg.ID):
+			case rule.AppliesEnv(c.Cfg.Environment):
 				mine = append(mine, rule)
+			case !rule.IsShippedThreshold(): // the shipped ones are listed from shippedRules
+				cut = append(cut, rule)
 			}
 		}
-		if len(mine) == 0 {
+		if len(mine)+len(cut) == 0 {
 			sets[c] = nil
 			continue
 		}
-		set := &ruleSet{rules: mine}
+		set := &ruleSet{rules: mine, cut: cut}
 		r.seedRules(c.Cfg.ID, set, c.rules.Load())
 		sets[c] = set
 	}
@@ -206,7 +215,9 @@ func (c *Cluster) ruleIssues(v *view, in diag.Input) []diag.Issue {
 	src := &ruleSources{c: c, v: v, in: in, now: now}
 	var out []diag.Issue
 	for _, rule := range set.rules {
-		hits := set.track.Step(rule, now, src.readings(rule))
+		readings := src.readings(rule)
+		src.stamp(rule, readings)
+		hits := set.track.StepExisting(rule, now, readings, src.gone(rule))
 		if len(hits) > 0 {
 			out = append(out, src.issue(rule, hits))
 		}
@@ -241,8 +252,15 @@ type groupReading struct {
 
 // fresh says whether a measure of that date (ms) is recent enough to be one of now.
 func (s *ruleSources) fresh(at int64) bool {
-	return at > 0 && s.now-at <= staleAfter.Milliseconds()
+	return recent(s.now, at)
 }
+
+// present says whether an agent that was read at that date (ms) speaks of now: what a rule says of the load of a broker or
+// of a machine rests on nothing older (presentFor).
+func (s *ruleSources) present(at int64) bool { return presentValue(true, at, s.now) }
+
+// recent says whether what was read at that date (ms) still holds at now (ms).
+func recent(now, at int64) bool { return at > 0 && now-at <= staleAfter.Milliseconds() }
 
 func (s *ruleSources) agentsNow() *collector.Agents {
 	if s.agents == nil {
@@ -301,7 +319,7 @@ func (s *ruleSources) brokerValues(name string) map[int32]float64 {
 	out := map[int32]float64{}
 	for _, b := range s.agentsNow().Brokers {
 		id, err := strconv.Atoi(b.Name)
-		if err != nil || !s.fresh(b.ValuesAt) {
+		if err != nil || !s.present(b.ValuesAt) {
 			continue
 		}
 		if v, ok := b.Values[metric]; ok {
@@ -319,7 +337,7 @@ func (s *ruleSources) hostReadings(r *rules.Rule) []rules.Reading {
 		}
 	}
 	for _, h := range s.agentsNow().Hosts {
-		if !r.WantsAny(h.Brokers) || !s.fresh(h.ValuesAt) {
+		if !r.WantsAny(h.Brokers) || !s.present(h.ValuesAt) {
 			continue
 		}
 		switch r.Def.Name {
@@ -370,10 +388,8 @@ func netSum(h collector.HostAgent, m hostmetrics.Metric) (float64, bool) {
 	return sum, found
 }
 
-func (s *ruleSources) groupReadings(r *rules.Rule) []rules.Reading {
-	if !s.offsetsFresh() {
-		return nil
-	}
+// groupSums is what each group that has a lag line has, summed over its topics.
+func (s *ruleSources) groupSums() map[string]groupReading {
 	if !s.groupsOK {
 		s.groupsOK = true
 		s.groups = map[string]groupReading{}
@@ -391,8 +407,15 @@ func (s *ruleSources) groupReadings(r *rules.Rule) []rules.Reading {
 			s.groups[l.Group] = g
 		}
 	}
+	return s.groups
+}
+
+func (s *ruleSources) groupReadings(r *rules.Rule) []rules.Reading {
+	if !s.offsetsFresh() {
+		return nil
+	}
 	var out []rules.Reading
-	for name, g := range s.groups {
+	for name, g := range s.groupSums() {
 		if !r.Wants(name) || g.unreadable {
 			continue
 		}
@@ -413,7 +436,8 @@ func (s *ruleSources) topicReadings(r *rules.Rule) []rules.Reading {
 			return nil
 		}
 		for topic, rate := range s.in.Rates {
-			if r.Wants(topic) {
+			// A rate that is not measured yet reads 0: that is no reading of a topic that is not written to.
+			if r.Wants(topic) && !s.in.RateUnknown[topic] {
 				out = append(out, rules.Reading{Object: topic, Value: rate})
 			}
 		}
@@ -466,11 +490,10 @@ func topicBytes(t *source.Topology) map[string]int64 {
 		}
 	}
 	out := make(map[string]int64, len(t.Topics))
-	for i := range t.ReplicaSizes {
-		out[t.ReplicaSizes[i].Topic] += t.ReplicaSizes[i].Size
-	}
-	for _, topic := range t.SizeGaps {
-		delete(out, topic)
+	for n, z := range diag.TopicSizes(t) {
+		if z.State != diag.SizeMissing {
+			out[n] = z.Bytes
+		}
 	}
 	return out
 }
@@ -480,7 +503,7 @@ func topicBytes(t *source.Topology) map[string]int64 {
 func (s *ruleSources) issue(r *rules.Rule, hits []rules.Hit) diag.Issue {
 	cross := make([]diag.Crossing, len(hits))
 	for i, h := range hits {
-		cross[i] = diag.Crossing{Object: h.Object, Value: h.Value, Added: h.Added}
+		cross[i] = diag.Crossing{Object: h.Object, Value: h.Value, Added: h.Added, Unread: h.Unread, Unmeasured: h.Unmeasured, MeasuredAt: h.MeasuredAt}
 		if r.Relative() && h.Ref != nil {
 			cross[i].Ref = h.Ref
 			if c, ok := r.Change(h.Value, h.Ref); ok {
@@ -599,20 +622,15 @@ type ruleOut struct {
 	OffIn  []string `json:"off_in,omitempty"`
 	// Clusters are the clusters the rule is limited to, those that the reader sees; absent for the rules of all clusters.
 	Clusters []string `json:"clusters,omitempty"`
+	// Active says that the cluster follows the rule; false for one that is off in its environment, which has no state
+	// and no replay.
+	Active bool `json:"active"`
 	// StateNow is whether the rule is crossed as the last reading of the cluster has it, and Replay
 	// what it would have done over the history kept (rules_replay.go).
 	StateNow *ruleStateOut `json:"state_now,omitempty"`
 	Replay   *replayOut    `json:"replay,omitempty"`
-}
-
-// ruleStateOut is the state of a threshold now: "calm", or "crossed" since a date (ms; absent when
-// Koncierge did not see it begin) by that many objects. SinceBefore: the rule was already crossed at
-// the first reading, so it began before Since.
-type ruleStateOut struct {
-	State       string `json:"state"`
-	Since       int64  `json:"since,omitempty"`
-	SinceBefore bool   `json:"since_before,omitempty"`
-	Objects     int    `json:"objects"`
+	// Tells are the channels that an alert of the rule would reach now; absent without alerts.
+	Tells []string `json:"tells,omitzero"`
 }
 
 // eventRuleOut is a rule of alerts.events as the route of the rules lists it: no threshold, the types
@@ -626,9 +644,13 @@ type eventRuleOut struct {
 	Except   string   `json:"except,omitempty"`
 	OffIn    []string `json:"off_in,omitempty"`
 	Severity string   `json:"severity"`
+	// Active is that of ruleOut.
+	Active bool `json:"active"`
 	// Clusters are the clusters the rule is limited to, those that the reader sees; absent for the rules of all clusters.
 	Clusters []string   `json:"clusters,omitempty"`
 	Replay   *replayOut `json:"replay,omitempty"`
+	// Tells is that of ruleOut.
+	Tells []string `json:"tells,omitzero"`
 }
 
 // scopeClusters is what the reader may be told of the clusters a rule is limited to: those of the list that
@@ -665,6 +687,22 @@ func (r *Registry) eventRulesOf(cluster string) []config.EventRule {
 	return out
 }
 
+// cutEventRulesOf gives the rules of alerts.events that name a cluster (or no cluster) and are off in its environment: the
+// route of the rules lists them, nothing follows them.
+func (r *Registry) cutEventRulesOf(cluster string) []config.EventRule {
+	c, ok := r.byID[cluster]
+	if r.events == nil || !ok {
+		return nil
+	}
+	var out []config.EventRule
+	for _, rule := range *r.events.rules.Load() {
+		if (len(rule.Clusters) == 0 || slices.Contains(rule.Clusters, cluster)) && !rule.AppliesEnv(c.Cfg.Environment) {
+			out = append(out, rule)
+		}
+	}
+	return out
+}
+
 // silentSince is the date of the last reading of the topology that went through, when the last attempt did not:
 // the cluster no longer answers. 0 when it answers, or has never been tried.
 func (c *Cluster) silentSince() int64 {
@@ -679,6 +717,71 @@ func (c *Cluster) silentSince() int64 {
 		return t.At
 	}
 	return hl.LastTopologyAt
+}
+
+// ruleChannel is a channel of the alerts as the view of the rules says it.
+type ruleChannel struct {
+	Channel     string `json:"channel"`
+	MinSeverity string `json:"min_severity"`
+	Failing     bool   `json:"failing"`
+}
+
+// ruleChannels lists the channels, nil without alerts; a failure is one of the alerts of this cluster.
+func (h *handlers) ruleChannels(ctx context.Context, cluster string) []ruleChannel {
+	eng, st := h.reg.alerts, h.s.Store()
+	if eng == nil || st == nil {
+		return nil
+	}
+	states, err := st.ChannelStates(ctx, []string{cluster})
+	if err != nil {
+		return nil
+	}
+	out := []ruleChannel{}
+	for _, ch := range eng.Channels() {
+		min, _ := eng.ChannelSetting(ch)
+		_, failing := states[ch]
+		out = append(out, ruleChannel{Channel: ch, MinSeverity: min, Failing: failing})
+	}
+	return out
+}
+
+// reach gives the channels that the alert of a threshold that is written would reach now, nil without alerts, and
+// takes off now the date it would ring when a silence or an operation holds it back.
+func (h *handlers) reach(c *Cluster, set *ruleSet, rule *rules.Rule, now *ruleStateOut, silences []store.Silence) []string {
+	eng := h.reg.alerts
+	if eng == nil {
+		return nil
+	}
+	a := store.Alert{Cluster: c.Cfg.ID, ID: diag.KindRuleCrossed + ":" + rule.Name, Kind: diag.KindRuleCrossed, Subject: rule.Name}
+	var hits []rules.Hit
+	if set != nil {
+		for _, o := range set.track.Overs(rule) {
+			hits = append(hits, o.Hit)
+			a.Items = append(a.Items, o.Object)
+		}
+	}
+	a.Total = len(a.Items)
+	if now != nil && now.RingsAt != 0 && eng.Held(a, silences) {
+		now.RingsAt = 0
+	}
+	var teams []string
+	switch rule.Def.Scope {
+	case rules.ScopeGroup:
+		teams = ownerTeams(c.teamsNow(), hits, func(t *model.Teams, name string) string { return t.Group(name) })
+	case rules.ScopeTopic:
+		teams = ownerTeams(c.teamsNow(), hits, func(t *model.Teams, name string) string { return t.Topic(name) })
+	}
+	return eng.Tells(diag.KindRuleCrossed, rule.Severity, a.Items, teams)
+}
+
+// silences gives the silences in force on a cluster, none when the store cannot be read.
+func (h *handlers) silences(ctx context.Context, c *Cluster) []store.Silence {
+	st := h.s.Store()
+	if st == nil {
+		return nil
+	}
+	out, _ := st.Silences(ctx, c.Cfg.ID, c.clk.Now().UnixMilli())
+	return out
 }
 
 // rules gives the thresholds of alerts.rules that are about the cluster, then the rules of
@@ -701,24 +804,55 @@ func (h *handlers) rules(w http.ResponseWriter, r *http.Request) {
 	events := h.reg.eventRulesOf(c.Cfg.ID)
 	replays := c.ruleReplays(thresholds, events)
 	items := make([]any, 0, len(thresholds)+len(events))
+	thresholdOut := func(rule *rules.Rule) ruleOut {
+		return ruleOut{Name: rule.Name, Kind: "threshold", Metric: rule.Def.Name, Op: rule.Op, Value: rule.Value, Unit: rule.Def.Unit,
+			For: rule.For.Milliseconds(), Severity: rule.Severity, Brokers: rule.BrokersListed(), Match: rule.MatchListed(), Except: rule.ExceptListed(), OffIn: rule.OffInListed(),
+			Vs: rule.Vs, Floor: rule.Floor, And: andInfo(rule), Clusters: h.scopeClusters(r, rule.ClustersListed(), c.Cfg.ID)}
+	}
+	eventOut := func(rule config.EventRule) eventRuleOut {
+		return eventRuleOut{Name: rule.Name, Kind: "event", Types: rule.Types, Match: rule.Match, Except: rule.Except, OffIn: rule.OffIn, Severity: rule.Level(), Clusters: h.scopeClusters(r, rule.Clusters, c.Cfg.ID)}
+	}
+	silences := h.silences(r.Context(), c)
+	// A rule that is cut here, or of events, holds nothing: its channels are those of its severity.
+	eventTells := func(rule config.EventRule) []string {
+		if eng := h.reg.alerts; eng != nil {
+			return eng.Tells(alerts.KindEvent, rule.Level(), nil, nil)
+		}
+		return nil
+	}
 	for _, rule := range thresholds {
 		rep := replays[rule.Name]
 		rep.Top = nil // the curve is for the replay of a draft (rules/replay): the list stays small
-		objects, since := set.track.Standing(rule)
-		state := &ruleStateOut{State: "calm"}
-		if objects > 0 {
-			state = &ruleStateOut{State: "crossed", Since: since, SinceBefore: set.track.StandingBefore(rule), Objects: objects}
+		o := thresholdOut(rule)
+		o.Active, o.StateNow, o.Replay = true, c.ruleNow(set, rule, rep), &rep
+		o.Tells = h.reach(c, set, rule, o.StateNow, silences)
+		items = append(items, o)
+	}
+	if set != nil {
+		for _, rule := range set.cut {
+			o := thresholdOut(rule)
+			if h.reg.alerts != nil {
+				o.Tells = []string{} // nothing is told here
+			}
+			items = append(items, o)
 		}
-		items = append(items, ruleOut{Name: rule.Name, Kind: "threshold", Metric: rule.Def.Name, Op: rule.Op, Value: rule.Value, Unit: rule.Def.Unit,
-			For: rule.For.Milliseconds(), Severity: rule.Severity, Brokers: rule.BrokersListed(), Match: rule.MatchListed(), Except: rule.ExceptListed(), OffIn: rule.OffInListed(),
-			Vs: rule.Vs, Floor: rule.Floor, And: andInfo(rule), Clusters: h.scopeClusters(r, rule.ClustersListed(), c.Cfg.ID), StateNow: state, Replay: &rep})
 	}
 	for _, rule := range events {
 		rep := replays[rule.Name]
-		items = append(items, eventRuleOut{Name: rule.Name, Kind: "event", Types: rule.Types, Match: rule.Match, Except: rule.Except, OffIn: rule.OffIn, Severity: rule.Level(), Clusters: h.scopeClusters(r, rule.Clusters, c.Cfg.ID), Replay: &rep})
+		o := eventOut(rule)
+		o.Active, o.Replay, o.Tells = true, &rep, eventTells(rule)
+		items = append(items, o)
 	}
-	shipped := h.shippedOf(r.Context(), c)
-	thresholdsOut := h.shippedThresholdsOf(c, set)
+	for _, rule := range h.reg.cutEventRulesOf(c.Cfg.ID) {
+		o := eventOut(rule)
+		if h.reg.alerts != nil {
+			o.Tells = []string{}
+		}
+		items = append(items, o)
+	}
+	tz, _ := strconv.Atoi(r.URL.Query().Get("tz")) // minutes east of UTC, as the audit says it; 0 (UTC) when not given
+	shipped := h.shippedOf(r.Context(), c, silences, max(-14*60, min(tz, 14*60)))
+	thresholdsOut := h.shippedThresholdsOf(c, set, silences)
 	var cover *coverageOut
 	if g := r.URL.Query().Get("group"); g != "" {
 		cover = h.coverageOf(r.Context(), c, g, thresholds, shipped)
@@ -735,5 +869,9 @@ func (h *handlers) rules(w http.ResponseWriter, r *http.Request) {
 		// SilentSince is the date of the last reading of the cluster (ms) when it no longer answers, absent when it does:
 		// the rules and their replays are those of the history kept up to then.
 		SilentSince int64 `json:"silent_since,omitempty"`
-	}{items, c.Cfg.Environment, h.s.User(r).Super, slices.Concat(anyOf(shipped), anyOf(thresholdsOut)), cover, c.silentSince()})
+		// MinDuration is how long a problem must last before its alert opens (ms), absent without alerts.
+		MinDuration *int64 `json:"min_duration_ms,omitempty"`
+		// Channels are those of the alerts, absent without alerts.
+		Channels []ruleChannel `json:"channels,omitzero"`
+	}{items, c.Cfg.Environment, h.s.User(r).Super, slices.Concat(anyOf(shipped), anyOf(thresholdsOut)), cover, c.silentSince(), h.minDurationMs(), h.ruleChannels(r.Context(), c.Cfg.ID)})
 }

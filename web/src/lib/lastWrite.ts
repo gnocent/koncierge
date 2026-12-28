@@ -28,6 +28,9 @@ export function newestWords(r: WriteMark): string {
   return t('topic.newest', { d: fullDate(n.at) }) + (clock ? ` (${clock})` : '');
 }
 
+/** There is more to say than an age: the last write is open, unknown or never was, or the messages carry a date of their own. */
+export const lastWriteOdd = (r: WriteMark): boolean => !!r.never_written || !r.last_write || !!r.last_write_open || newestWords(r) !== '';
+
 /** The last write in words and, where the API gives it, the latest timestamp after it. */
 export function lastWriteFull(r: WriteMark, now: number): string {
   const n = newestWords(r);

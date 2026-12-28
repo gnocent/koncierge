@@ -90,6 +90,22 @@ func (h *History) archiveBefore() (string, []any) {
 	return q.String(), args
 }
 
+// JournalSince is the date (ms) of the oldest thing the journal holds, in the archive or in a week: 0 when it holds nothing.
+func (h *History) JournalSince(ctx context.Context) (int64, error) {
+	var archived sql.NullInt64
+	if err := h.marks.QueryRowContext(ctx, `SELECT MIN(ts_hi) FROM event_archive`).Scan(&archived); err != nil {
+		return 0, err
+	}
+	first, err := h.FirstCapture(ctx)
+	if err != nil || !archived.Valid {
+		return first, err
+	}
+	if first == 0 {
+		return archived.Int64, nil
+	}
+	return min(first, archived.Int64), nil
+}
+
 // eventSource is a place the journal is read from: a week file, or the archive.
 type eventSource struct {
 	db    *sql.DB

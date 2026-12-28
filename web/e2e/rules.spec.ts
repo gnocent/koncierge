@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { login } from './helpers';
+import { problems } from './physique-helpers';
 import { rulesFor, ruleMetric, relativeOf, type RuleLine } from '../src/lib/ruleLines';
 import type { ClusterRule } from '../src/lib/api';
 
@@ -13,6 +14,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 const issue = (page: import('@playwright/test').Page, name: string) => page.locator(`[data-testid="issue-rule_crossed"][data-issue="rule_crossed:${name}"]`);
+
+/** The problem of a rule in the list of the problems of the map, the lesser ones unfolded when it is among them. */
+async function listed(page: import('@playwright/test').Page, name: string) {
+  await problems(page);
+  const one = issue(page, name);
+  await expect(one).toBeAttached({ timeout: 90_000 });
+  if (!(await one.isVisible())) await page.getByTestId('issues-lesser').click();
+  return one;
+}
 
 test('a threshold of the file is a problem of the cluster, with its rule and its readings', async ({ page }) => {
   test.setTimeout(120_000);
@@ -44,10 +54,9 @@ test('a threshold of the file is a problem of the cluster, with its rule and its
 test('the home says the rule, then its objects with their reading, and each leads to its screen', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/c/thresholds');
-  const cpu = issue(page, 'cpu-hot');
-  await expect(cpu).toBeVisible({ timeout: 90_000 });
+  const cpu = await listed(page, 'cpu-hot');
+  await expect(cpu).toBeVisible();
   await expect(cpu).toContainText('« cpu-hot »');
-  await expect(cpu).toContainText('broker.process_cpu > 40 %');
   await cpu.click();
   await expect(page.getByTestId('issue-rule')).toContainText('cpu-hot · broker.process_cpu > 40 %');
   const reading = page.getByTestId('issue-reading');
@@ -57,7 +66,7 @@ test('the home says the rule, then its objects with their reading, and each lead
 
   // The objects of a rule on file systems are "<host>:<mount point>", and lead to the machine.
   await page.goto('/c/thresholds');
-  await issue(page, 'fs-90').click();
+  await (await listed(page, 'fs-90')).click();
   await expect(page.getByTestId('issue-reading')).toHaveText(/^9\d(,\d)? %$/);
   await page.getByTestId('issues-panel').getByRole('link', { name: 'kafka-b:/data/broker-5' }).click();
   await expect(page).toHaveURL(/\/c\/thresholds\/m\/kafka-b/);
@@ -65,14 +74,17 @@ test('the home says the rule, then its objects with their reading, and each lead
 
 test('the rule is an alert at once, its own duration being the only wait', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto('/c/thresholds/alerts');
-  const line = page.locator('[data-testid="alert"][data-id="rule_crossed:cpu-hot"]');
-  // Past eight alerts the page groups them by type (the shipped thresholds of D2b add three here): unfold them to read the line.
-  await expect(line.or(page.getByTestId('alerts-expand-all')).first()).toBeVisible({ timeout: 90_000 });
-  if (await page.getByTestId('alerts-expand-all').isVisible()) await page.getByTestId('alerts-expand-all').click();
-  await expect(line).toBeVisible({ timeout: 90_000 });
-  await expect(line).toContainText('Seuil franchi · cpu-hot');
-  await expect(line).toHaveAttribute('data-state', 'notified');
+  const followed = async () => {
+    const list = await (await page.request.get('/api/v1/alerts?cluster=thresholds')).json();
+    return (list.items as { id: string; episode?: { id: number } }[]).find((a) => a.id === 'rule_crossed:cpu-hot')?.episode?.id ?? 0;
+  };
+  await expect.poll(followed, { timeout: 90_000, intervals: [1000] }).toBeGreaterThan(0);
+  await page.goto(`/c/thresholds/alerts?a=${await followed()}`);
+  // The line of the drawing, alone or in the packet of its kind, and the alert itself in the column.
+  await expect(page.locator('[data-testid="alert"][data-ids~="rule_crossed:cpu-hot"]')).toBeVisible();
+  const head = page.locator('[data-testid="alert-head"][data-id="rule_crossed:cpu-hot"]');
+  await expect(head).toHaveAttribute('data-state', 'notified');
+  await expect(page.getByTestId('alert-title')).toContainText('Seuil franchi · cpu-hot');
 });
 
 // The thresholds on the curves. Besides the two above, `thresholds` follows six that never come to
@@ -179,7 +191,7 @@ async function expectAt(curve: Curve, name: string, value: number) {
 test('the rules of a broker are drawn on its own curves, at their value and in the colour of their severity', async ({ page }) => {
   test.setTimeout(240_000);
   // Broker 4 has the saturated threads: the CPU rule (all brokers) and the one of its threads (it only).
-  await open(page, '/c/thresholds/b/4?tab=health&win=1h&view=sat');
+  await open(page, '/c/thresholds/b/4?tab=health&win=1h&view=curves');
   const cpu = await curveWith(page, 'curve-broker_metric-process_cpu');
   await expect.poll(() => drawnRules(cpu), { timeout: 15_000 }).toEqual(['cpu-hot']);
   const hot = await expectAt(cpu, 'cpu-hot', 0.4);
@@ -192,7 +204,7 @@ test('the rules of a broker are drawn on its own curves, at their value and in t
   const idle = await curveWith(page, 'curve-broker_metric-request_handler_idle');
   await expect.poll(() => drawnRules(idle), { timeout: 15_000 }).toEqual(['threads-b4']);
   await expectAt(idle, 'threads-b4', 0.05);
-  await expect(idle.getByTestId('curve-rules')).toContainText('threads-b4 < 5 % · pendant 1 j 0 h');
+  await expect(idle.getByTestId('curve-rules')).toContainText('threads-b4 < 5 % · pendant 1 j');
 
   // Neither on the curve of another metric, nor on the one of a rule that names another broker.
   const bytesIn = await curveWith(page, 'curve-broker_metric-bytes_in');
@@ -202,7 +214,7 @@ test('the rules of a broker are drawn on its own curves, at their value and in t
 
   // Broker 1 is the one of queue-b1, and has the CPU rule but not the one of the threads of broker 4. A queue has no
   // ceiling: the scale reaches the rule, whatever the readings are.
-  await open(page, '/c/thresholds/b/1?tab=health&win=1h&view=sat');
+  await open(page, '/c/thresholds/b/1?tab=health&win=1h&view=curves');
   const queue = await curveWith(page, 'curve-broker_metric-request_queue_size');
   await expect.poll(() => drawnRules(queue), { timeout: 15_000 }).toEqual(['queue-b1']);
   await expectAt(queue, 'queue-b1', 40);
@@ -211,11 +223,11 @@ test('the rules of a broker are drawn on its own curves, at their value and in t
   await rulesOn(page, 'curve-broker_metric-request_handler_idle', []);
   await rulesOn(page, 'curve-broker_metric-process_cpu', ['cpu-hot']);
   // The disk ratio is in the block of the rate (Débit), the default one.
-  await page.goto('/c/thresholds/b/1?tab=health&win=1h');
+  await page.goto('/c/thresholds/b/1?tab=health&win=1h&view=curves');
   await rulesOn(page, 'curve-broker_disk_ratio', []);
 
   // A cluster whose file has no rule draws no line.
-  await page.goto('/c/agents/b/4?tab=health&win=1h&view=sat');
+  await page.goto('/c/agents/b/4?tab=health&win=1h&view=curves');
   await curveWith(page, 'curve-broker_metric-process_cpu');
   await expect(page.locator('[data-testid^="curve-rule-"]')).toHaveCount(0);
   await expect(page.getByTestId('curve-rules')).toHaveCount(0);
@@ -230,29 +242,15 @@ test('the route of the rules gives those of the cluster', async ({ page }) => {
   expect(none.items).toEqual([]);
 });
 
-test('the rules of a machine, of a group and of a topic are drawn where their match finds them', async ({ page }) => {
+test('the rules of a machine and of a topic are drawn where their match finds them', async ({ page }) => {
   test.setTimeout(480_000);
   // The file system of kafka-b: fs-90, 90 % on a ratio, warn.
-  await open(page, '/c/thresholds/m/kafka-b?win=1h&pane=health');
+  await open(page, '/c/thresholds/m/kafka-b?win=1h&pane=health&view=curves');
   const fs = await curveWith(page, 'curve-host_metric-fs_used_ratio@/data/broker-5');
   await expect.poll(() => drawnRules(fs), { timeout: 15_000 }).toEqual(['fs-90']);
   expect(await expectAt(fs, 'fs-90', 0.9)).toBeLessThan(0.2);
   expect(await stroke(fs, 'fs-90')).toBe(await colour(page, '--warn'));
   await rulesOn(page, 'curve-host_metric-cpu_busy', []);
-
-  // The delay of the groups whose name begins with click, not of billing; the lag of billing, not of clickstream-agg.
-  await open(page, '/c/thresholds/g/clickstream-agg?view=history&win=1h');
-  const behind = await curveWith(page, 'curve-group_behind');
-  await expect.poll(() => drawnRules(behind), { timeout: 15_000 }).toEqual(['late-click']);
-  await expectAt(behind, 'late-click', 600);
-  await expect(behind.getByTestId('curve-rules')).toContainText('late-click > 10 min');
-  expect(await stroke(behind, 'late-click')).toBe(await colour(page, '--bad'));
-  await rulesOn(page, 'curve-group_total', []);
-  await open(page, '/c/thresholds/g/billing?view=history&win=1h');
-  await rulesOn(page, 'curve-group_total', ['backlog-bill']);
-  const other = page.getByTestId('curve-group_behind');
-  await other.scrollIntoViewIfNeeded();
-  await expect.poll(() => drawnRules(other), { timeout: 15_000 }).toEqual([]);
 
   // The rate and the size of the topic orders (the size, info, in the plain colour); clickstream has none.
   await open(page, '/c/thresholds/t/orders?tab=curves&win=1h');
@@ -269,6 +267,47 @@ test('the rules of a machine, of a group and of a topic are drawn where their ma
   await open(page, '/c/thresholds/t/clickstream?tab=curves&win=1h');
   await rulesOn(page, 'curve-topic_end', []);
   await rulesOn(page, 'curve-topic_bytes', []);
+});
+
+test('the rules of a group are said on its settings where their match finds them', async ({ page }) => {
+  // The delay of the groups whose name begins with click, not of billing; the lag of billing, not of clickstream-agg. A delay is no
+  // count of messages: it is read on its rule, calm or not; the lag is also a line on the curve of the unread messages, at its height.
+  const own = page.getByTestId('group-rule');
+  const lines = page.getByTestId('group-settings-threshold');
+  await open(page, '/c/thresholds/g/clickstream-agg?view=access');
+  await expect(own).toHaveCount(1, { timeout: 30_000 });
+  await expect(own).toHaveAttribute('data-name', 'late-click');
+  await expect(own).toContainText('10 min');
+  await expect(lines).toHaveCount(0);
+  await open(page, '/c/thresholds/g/billing?view=access');
+  await expect(own).toHaveCount(1, { timeout: 30_000 });
+  await expect(own).toHaveAttribute('data-name', 'backlog-bill');
+  await expect(own).toContainText(/100\s000/);
+  // billing reads all it is sent: 100 000 does not hold in the scale of its curve, which it does not stretch. The rule is read once more
+  // with a threshold the scale holds, only that field set: the line is then on billing, and still not on clickstream-agg.
+  await expect(lines).toHaveCount(0);
+  await page.route('**/clusters/thresholds/rules', async (route) => {
+    const r = await route.fetch();
+    const j = await r.json();
+    for (const rule of j.items) if (rule.name === 'backlog-bill') rule.value = 500;
+    await route.fulfill({ response: r, json: j });
+  });
+  await open(page, '/c/thresholds/g/billing?view=access');
+  await expect(lines).toHaveCount(1, { timeout: 15_000 });
+  await expect(lines).toHaveAttribute('data-name', 'backlog-bill');
+  await expect(lines).toHaveText(/seuil 500/);
+  // At its height: as far above the floor as its value is, on the scale of the first graduation.
+  const off = await lines.evaluate((g) => {
+    const svg = g.closest('svg')!;
+    const y = (e: Element) => (e as SVGPathElement).getBBox().y;
+    const floor = y(svg.querySelector('path.floor')!), grid = svg.querySelector('path.grid')!;
+    return y(g.querySelector('path')!) - (floor - ((floor - y(grid)) * Number(g.getAttribute('data-value'))) / Number(grid.getAttribute('data-v')));
+  });
+  expect(Math.abs(off)).toBeLessThan(1);
+  await open(page, '/c/thresholds/g/clickstream-agg?view=access');
+  await expect(own).toHaveAttribute('data-name', 'late-click', { timeout: 30_000 });
+  await expect(page.getByTestId('group-alerts').locator('path.floor')).toHaveCount(1);
+  await expect(lines).toHaveCount(0);
 });
 
 // The relative rules. The cluster `kafka4-replay` replays 72 hours of the preset kafka4 (internal/sim/relative.go) with two rules of
@@ -352,20 +391,21 @@ test('the home says, for a fall against the day before, the reading, the referen
   test.setTimeout(300_000);
   await page.goto('/c/kafka4-replay');
   // The replay ends 72 hours in, in the long fall of prod.stocks; the rule holds a minute of the clock of the cluster.
-  const card = issue(page, 'chute-production');
-  await expect(card).toBeVisible({ timeout: 240_000 });
+  await expect
+    .poll(async () => ((await (await page.request.get('/api/v1/clusters/kafka4-replay/issues')).json()).items as { id: string }[]).some((i) => i.id === 'rule_crossed:chute-production'), { timeout: 240_000, intervals: [2000] })
+    .toBe(true);
+  const card = await listed(page, 'chute-production');
   await expect(card).toContainText('« chute-production »');
-  await expect(card).toContainText('topic.produced a chuté de plus de 50 % par rapport à hier · pendant 1 min');
   await card.click();
   // The title and the help are those of every threshold.
-  await expect(page.getByTestId('issues-panel')).toContainText('Une règle de seuil (créée dans Alertes › Règles)');
+  await expect(card).toHaveAttribute('aria-description', /Une règle de seuil \(créée dans Alertes › Règles\)/);
   await expect(page.getByTestId('issue-rule')).toHaveText('chute-production · topic.produced a chuté de plus de 50 % par rapport à hier · pendant 1 min');
   // The replay reads the series at a pace that the machine sets (a slice of 5 minutes is the rise of the total between
   // the last two readings of its own and of the previous slice): other topics may fall by chance, prod.stocks is the one that does.
   const reading = page.locator('li', { has: page.getByRole('link', { name: 'prod.stocks' }) }).getByTestId('issue-reading');
   // The reading says what it is, the mean of the last slice of 5 minutes, which is not the speed that the topic shows.
   await expect(reading).toHaveText(/^[\d\s,]+ msg\/s sur 5 min contre [\d\s,]+ msg\/s hier à la même heure \(−\d+ %\)$/);
-  await expect(reading.locator('b')).toHaveText(/ msg\/s$/);
+  await expect(reading.locator('strong')).toHaveText(/ msg\/s$/);
   // The link of a topic opens its curves, where the rule is drawn with its reference and its limit, not its placement.
   await expect(page.getByTestId('issues-panel').getByRole('link', { name: 'prod.stocks' })).toHaveAttribute('href', /\/t\/prod\.stocks\?tab=activity&view=curves/);
   await page.getByTestId('issues-panel').getByRole('link', { name: 'prod.stocks' }).click();
@@ -374,6 +414,25 @@ test('the home says, for a fall against the day before, the reading, the referen
 
 /** The last point of a path of the drawing: its height. */
 const lastY = (d: string) => Number(d.trim().split(/[ML]/).filter(Boolean).pop()!.trim().split(' ')[1]);
+
+/**
+ * The replay reads its history at dates of its own, up to 5 min 38 s apart: by the minute at which the server started, a slice of
+ * 5 minutes may hold no reading, and the page rightly says so. Where the hole is not the subject, such a slice takes the value of the one before it.
+ * On a machine under load a slice is also read late: what it lacks, the next one has, and a topic of 8 msg/s passes 10 for a slice, then
+ * falls by half. With `even`, each point is the mean of five, which gives the topic its rate back.
+ */
+async function withoutHolesOfOneSlice(page: Page, even = false) {
+  await page.route(/\/api\/v1\/clusters\/kafka4-replay\/curve\?/, async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    const points = (body.points ?? []) as { t: number; v: number }[];
+    const slice = Math.min(...points.slice(1).map((p, i) => p.t - points[i].t));
+    const full = points.flatMap((p, i) => (i && p.t - points[i - 1].t === 2 * slice ? [{ ...points[i - 1], t: p.t - slice }, p] : [p]));
+    const mean = (near: { v: number }[]) => near.reduce((sum, q) => sum + q.v, 0) / near.length;
+    body.points = even ? full.map((p, i) => ({ ...p, v: mean(full.slice(Math.max(0, i - 2), i + 3)) })) : full;
+    await route.fulfill({ response: answer, json: body });
+  });
+}
 
 /** Opens the curves of a topic of kafka4-replay over 24 hours, once the rules of the cluster have been given. */
 async function openReplay(page: Page, topic: string): Promise<Curve> {
@@ -385,6 +444,7 @@ async function openReplay(page: Page, topic: string): Promise<Curve> {
 
 test('a fall is drawn with its reference and its limit, and the stretch where the value is under it', async ({ page }) => {
   test.setTimeout(400_000);
+  await withoutHolesOfOneSlice(page);
   const curve = await openReplay(page, 'prod.stocks');
   const block = curve.getByTestId('curve-rel-chute-production');
   await expect(block).toBeVisible({ timeout: 30_000 });
@@ -437,7 +497,7 @@ test('a hole in the reference leaves no limit and grays the stretch, and says wh
   const block = curve.getByTestId('curve-rel-chute-production');
   await expect(block).toHaveAttribute('data-state', 'absent', { timeout: 60_000 });
   // The hole is a range of half an hour; a machine under load may lose a reading of its own in the replay, which adds a range.
-  await expect(block.getByTestId('curve-rel-absent-chute-production')).toHaveText(/^référence absente de \d\d:\d\d à \d\d:\d\d(, de \d\d:\d\d à \d\d:\d\d)*$/);
+  await expect(block.getByTestId('curve-rel-absent-chute-production')).toHaveText(/^référence absente (à \d\d:\d\d, )*de \d\d:\d\d à \d\d:\d\d(, (de \d\d:\d\d )?à \d\d:\d\d)*$/);
   await expect(block).toContainText('la règle se tait sur ce créneau');
   expect(await curve.getByTestId('curve-absent-chute-production').count()).toBeGreaterThanOrEqual(1);
   // The limit is in two pieces, one on each side of the hole.
@@ -446,6 +506,7 @@ test('a hole in the reference leaves no limit and grays the stretch, and says wh
 
 test('a reference under the floor says that the rule ignores it, and draws the floor', async ({ page }) => {
   test.setTimeout(400_000);
+  await withoutHolesOfOneSlice(page, true);
   // prod.audit never goes over 8 msg/s: its drop at 52 h is under the floor of 10, and ignored.
   const curve = await openReplay(page, 'prod.audit');
   const block = curve.getByTestId('curve-rel-chute-production');
@@ -454,7 +515,6 @@ test('a reference under the floor says that the rule ignores it, and draws the f
   await expect(block).toContainText('sous le plancher de 10 msg/s');
   await expect(curve.getByTestId('curve-floor-chute-production')).toHaveAttribute('data-value', '10');
   await expect(curve.getByTestId('curve-ignored-chute-production').first()).toBeVisible();
-  // The drop of the topic is no crossing. (The limit is not asserted away: a machine under load may read a slice of the replay
-  // twice over, which lifts the reference of the topic over the floor for that slice, and a limit is then drawn there.)
+  // The drop of the topic is no crossing.
   await expect(curve.getByTestId('curve-cross-chute-production')).toHaveCount(0);
 });

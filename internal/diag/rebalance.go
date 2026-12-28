@@ -1,6 +1,11 @@
 package diag
 
-import "time"
+import (
+	"time"
+
+	"koncierge/internal/offsetstream"
+	"koncierge/internal/store"
+)
 
 // RebalanceWindow is the span over which rebalances are judged, and so kept: an hour.
 const RebalanceWindow = time.Hour
@@ -16,6 +21,9 @@ const (
 	// RebalanceEpoch: the epoch of a group of the consumer protocol (KIP-848), which the stream does
 	// not tell; Events is then empty.
 	RebalanceEpoch = "epoch"
+	// RebalanceJournal: the rebalances that the journal of the cluster counts, for a date in the past (nothing is held in
+	// memory for it); the stream or the captures wrote them.
+	RebalanceJournal = "journal"
 )
 
 // RebalanceEvent is one rebalance of a group.
@@ -71,6 +79,14 @@ type GroupRebalancing struct {
 	// Described says that the last capture described the group: only then are its Lagging dates judged, as a group
 	// the capture did not describe (or did not list) keeps its dates but says nothing new of its members.
 	Described bool
+	// CoveredFrom is the date (Unix ms) from which Events are whole: before it the stream was not read, or lost its data, or
+	// Koncierge was not running. 0 when nothing is missing. Events before it are not counted: the journal tells them (Journal).
+	CoveredFrom int64
+	// Journal are the dates (Unix ms, oldest first) that the journal counts as rebalances in the part of the window that
+	// CoveredFrom leaves out, or in the whole window for the journal source. JournalRead says that the journal was read whole
+	// over that span (not cut, and kept that far back); without it a span that is missing says the count is a minimum.
+	Journal     []int64
+	JournalRead bool
 }
 
 // KindRebalancing: groups that rebalance too often or too long.
@@ -78,32 +94,30 @@ const KindRebalancing = "group_rebalancing"
 
 // Thresholds of the problem of the rebalances.
 const (
-	// rebalancesMany: this many rebalances in the window make a loop of restarts.
+	// rebalancesMany: this many restarts in the window make a loop of restarts, in both protocols. A restart is a member
+	// that leaves and comes back: two rebalances of a classic group, two rises of the epoch of a group of the consumer protocol.
 	rebalancesMany = 5
 	// rebalanceLong: a rebalance, or a stay in PreparingRebalance, that lasts longer than this is a
 	// group that cannot settle.
 	rebalanceLong = 5 * time.Minute
-	// epochGapMany: a gap of the group epoch of this many in the window (a group of the consumer
-	// protocol). The epoch rises by 2 for a member that restarts, one when it leaves and one when
-	// it comes back, so this is five restarts: the threshold of a classic group.
-	epochGapMany = 10
 	// memberLaggingAfter: a member that stays behind the epoch of its group for this long is a member that does not
 	// converge (group_member_lagging).
 	memberLaggingAfter = 60 * time.Second
 )
 
-// emptyStayMax is how long a group may stay without member before its way back stops being a restart
-// to count: a job run by cron leaves its group empty for minutes, a consumer that restarts for a few
-// seconds.
-const emptyStayMax = 60 * time.Second
+// RebalancesMany is rebalancesMany, for who says the threshold.
+const RebalancesMany = rebalancesMany
 
-// countsAsRebalance says that a rebalance is one to count. One that reaches a group without member
-// never is (the way back carries the restart); one that leaves it only after a short stay empty.
+// MemberLaggingAfter is memberLaggingAfter, for who says the threshold.
+const MemberLaggingAfter = memberLaggingAfter
+
+// emptyStayMax is how long a group may stay without member before its way back stops being a restart to count.
+const emptyStayMax = store.EmptyStayMax
+
+// countsAsRebalance says that a rebalance is one to count: the rule of store.CountsAsRebalance, the same for every number of
+// rebalances the product shows.
 func (e RebalanceEvent) countsAsRebalance() bool {
-	if e.ToEmpty {
-		return false
-	}
-	return !e.FromEmpty || (e.EmptyMs > 0 && e.EmptyMs < emptyStayMax.Milliseconds())
+	return store.CountsAsRebalance(e.Baseline, e.FromEmpty, e.ToEmpty, e.EmptyMs)
 }
 
 // statePreparing is the state of a classic group that waits for its members to join.
@@ -121,6 +135,14 @@ type RebalanceSummary struct {
 	// Count is the number of rebalances of the window. For the epoch source it is the gap of the
 	// group epoch, a number of changes of assignment: one restart makes two of them.
 	Count int `json:"count"`
+	// Restarts is how many restarts the window holds, the number the threshold is read on: the members that left, a
+	// start from empty counting one, when the stream names them; else half of Count, rounded down (a restart is
+	// two rebalances, or two rises of the epoch).
+	Restarts int `json:"restarts"`
+	// AtLeast says that Count is a minimum: the list the stream keeps was cut at its ceiling within the hour, or part of the
+	// hour was not seen and the journal does not say it (a restart of Koncierge, a loss of the stream, a date in the past), or
+	// the source is the captures, which miss the rebalances between two of them.
+	AtLeast bool `json:"at_least,omitempty"`
 	// LongestMs is the longest of them, a lower bound, counting the stay in PreparingRebalance that
 	// goes on; 0 when none was seen lasting. For the epoch source it is the stay in progress in
 	// Assigning or Reconciling.
@@ -134,6 +156,9 @@ type RebalanceSummary struct {
 	TopMember string `json:"top_member,omitempty"`
 	// TopMemberMoves is how many times it came or went in the window (at least 2); left out with TopMember.
 	TopMemberMoves int `json:"top_member_moves,omitempty"`
+	// Threshold is the number of Restarts in the window from which the group is in the problem (RebalancesMany, whatever
+	// the protocol): the screens draw it, they do not write it again.
+	Threshold int `json:"threshold,omitempty"`
 	// Over says that the group is in the problem group_rebalancing (the page draws its banner from it).
 	Over bool `json:"over,omitempty"`
 	// Source is where it was read: RebalanceStream, RebalanceCaptures or RebalanceEpoch.
@@ -145,11 +170,8 @@ type RebalanceSummary struct {
 func (in Input) RebalancesOf(group string) (RebalanceSummary, bool) {
 	s, ok := in.summaryOf(group)
 	if ok {
-		many := rebalancesMany
-		if s.Source == RebalanceEpoch {
-			many = epochGapMany
-		}
-		s.Over = s.Count >= many || s.LongestMs > rebalanceLong.Milliseconds()
+		s.Threshold = rebalancesMany
+		s.Over = s.Restarts >= rebalancesMany || s.LongestMs > rebalanceLong.Milliseconds()
 	}
 	return s, ok
 }
@@ -173,24 +195,60 @@ func (in Input) summaryOf(group string) (RebalanceSummary, bool) {
 	}
 	switch r.Source {
 	case RebalanceEpoch:
-		return epochSummary(r, in.Topology.At), true
-	case RebalanceStream, RebalanceCaptures:
+		es := epochSummary(r, in.Topology.At)
+		// The rises of the epoch before the first sample were not seen, and the journal does not count them.
+		es.AtLeast = r.CoveredFrom > 0 && r.CoveredFrom > in.Topology.At-RebalanceWindow.Milliseconds()
+		es.Restarts = es.Count / 2
+		return es, true
+	case RebalanceStream, RebalanceCaptures, RebalanceJournal:
 	default:
 		return RebalanceSummary{}, false
 	}
 	now := in.Topology.At
 	cut := now - RebalanceWindow.Milliseconds()
 	s := RebalanceSummary{Source: r.Source}
+	// The events of the stream are those of its list that are within the hour: as many as the list holds at most
+	// say that it was cut, and that its oldest one is within the hour.
+	s.AtLeast = r.Source == RebalanceStream && len(r.Events) >= offsetstream.MaxRebalances && now-r.Events[0].At < RebalanceWindow.Milliseconds()
+	s.AtLeast = s.AtLeast || r.Source == RebalanceCaptures
+	// What was not seen: before CoveredFrom for a live source, the whole window for the journal. The journal gives its dates.
+	unseen := r.Source == RebalanceJournal || (r.CoveredFrom > 0 && r.CoveredFrom > cut)
+	if unseen && !r.JournalRead {
+		s.AtLeast = true
+	}
+	// The journal and the captures name nobody: a restart is half of their rebalances.
+	var unnamed int
+	for _, at := range r.Journal {
+		if at >= cut && (now <= 0 || at <= now) && (r.CoveredFrom == 0 || at < r.CoveredFrom) {
+			s.Count++
+			unnamed++
+			s.Last = max(s.Last, at)
+		}
+	}
 	moves := map[string]int{}
+	var left, joined, fromEmpty int
 	for _, e := range r.Events {
-		if (now > 0 && e.At < cut) || !e.countsAsRebalance() {
+		if (now > 0 && e.At < cut) || e.At < r.CoveredFrom || !e.countsAsRebalance() {
 			continue
 		}
 		s.Count++
 		s.Last = max(s.Last, e.At)
 		s.LongestMs = max(s.LongestMs, e.DurationMs)
 		if r.Source != RebalanceStream {
+			unnamed++
 			continue
+		}
+		// A restart is a member that leaves and comes back: a leaver that never returns (a group scaled down) is none, so the
+		// restarts are the lesser of the leavers and the arrivals. The one that was alone leaves an empty group, and its way
+		// back carries it.
+		switch {
+		case len(e.Left) > 0:
+			left += len(e.Left)
+		case e.FromEmpty:
+			fromEmpty++
+		}
+		if !e.FromEmpty && !e.Baseline {
+			joined += len(e.Joined)
 		}
 		// On a baseline every member is said to have joined, some were there already.
 		if !e.Baseline {
@@ -202,6 +260,7 @@ func (in Input) summaryOf(group string) (RebalanceSummary, bool) {
 			moves[m]++
 		}
 	}
+	s.Restarts += min(left, joined) + fromEmpty + unnamed/2
 	if r.State == statePreparing && r.StateSince > 0 && now > r.StateSince {
 		s.LongestMs = max(s.LongestMs, now-r.StateSince)
 	}
@@ -252,15 +311,15 @@ func epochSummary(r GroupRebalancing, now int64) RebalanceSummary {
 }
 
 // rebalanceIssue lists the groups that rebalance too often or too long. A classic group: at least
-// rebalancesMany rebalances in the window, or one, or a stay in PreparingRebalance, longer than
-// rebalanceLong. A group of the consumer protocol: a gap of the epoch of at least epochGapMany in
+// rebalancesMany restarts in the window, or one, or a stay in PreparingRebalance, longer than
+// rebalanceLong. A group of the consumer protocol: as many restarts (two rises of the epoch each) in
 // the window, or a stay in Assigning or Reconciling longer than rebalanceLong. It holds while one
-// of them does, and is gone when none does: nothing is kept. The value of an item is its count.
+// of them does, and is gone when none does: nothing is kept. The value of an item is its number of restarts.
 func rebalanceIssue(in Input) (Issue, bool) {
 	var items []Item
 	for name := range in.Rebalancing {
 		if s, ok := in.RebalancesOf(name); ok && s.Over {
-			items = append(items, Item{Name: name, Value: int64(s.Count), LongestMs: s.LongestMs})
+			items = append(items, Item{Name: name, Value: int64(s.Restarts), LongestMs: s.LongestMs})
 		}
 	}
 	if len(items) == 0 {

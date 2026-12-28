@@ -10,6 +10,7 @@ import { openFilters as openSecurityFilters } from './organisation-helpers';
 // endpoint of fake-llm.mjs picks the screen and the filters from the words of the question.
 
 type Row = { name: string };
+type Acl = { principal: string; resource_type: string; name: string; operation: string; permission: string };
 
 const route = (path: string) => `/api/v1/clusters/banc/${path}`;
 
@@ -60,21 +61,43 @@ test('the groups that are late: the list opened is the API’s at the same thres
   const answer = await ask(page, 'Ouvre la liste des groupes en retard');
   await expect(answer).toContainText('Voici la liste : ');
   await expect(page).toHaveURL(/\/c\/banc\/org\?tab=groups&min_lag=100$/);
-  const tiles = page.locator('[data-testid^="org-group-"]');
-  await expect.poll(async () => (await tiles.evaluateAll((l) => l.map((e) => e.getAttribute('data-testid')!.slice('org-group-'.length)))).sort()).toEqual(api);
+  // The list opens on its drawing: the whole of it is read in the table.
+  await view(page, 'org-as-table');
+  const names = page.getByTestId('org-groups').locator('tbody tr a.nm');
+  await expect.poll(async () => (await names.evaluateAll((l) => l.map((e) => e.getAttribute('title')!))).sort()).toEqual(api);
   await openFilters(page);
   await expect(page.getByTestId('org-min-lag-words')).toContainText('≥ 100');
 });
 
 test('the ACLs of a team: the list of the Security opens at the team, with the rows of the API', async ({ page }) => {
-  const api = (await listed(page, 'security/acls?team=sales')) as unknown as { principal: string }[];
+  const api = (await listed(page, 'security/acls?team=sales')) as unknown as Acl[];
   expect(api.length).toBeGreaterThan(0);
   const answer = await ask(page, 'Ouvre la liste des ACL de sales');
   await expect(answer).toContainText(`Voici la liste : ${api.length} éléments.`);
-  await expect(page).toHaveURL(/\/c\/banc\/security\?tab=acls&team=sales&as=table$/);
+  await expect(page).toHaveURL(/\/c\/banc\/security\?tab=acls&team=sales&as=table&by=account$/);
   await view(page, 'security-view-table');
+  // A line an account, the chosen one opened into its ACLs: each account is opened in turn, and its rows are read.
+  const accounts = page.getByTestId('acl-principal');
+  const principals = [...new Set(api.map((a) => a.principal))];
+  await expect.poll(() => accounts.count()).toBe(principals.length);
   const rows = page.getByTestId('acl-row');
-  await expect.poll(() => rows.count()).toBe(api.length);
+  const shown: string[] = [];
+  for (let i = 0; i < principals.length; i++) {
+    const account = accounts.nth(i);
+    if ((await account.getAttribute('aria-expanded')) !== 'true') await account.click();
+    await expect(account).toHaveAttribute('aria-expanded', 'true');
+    let read: string[] = [];
+    // The rows of the account opened before stay until those of this one are read.
+    await expect
+      .poll(async () => {
+        read = await rows.evaluateAll((l) => l.map((e) => ['principal', 'resource', 'name', 'operation', 'permission'].map((k) => e.getAttribute(`data-${k}`)).join(' ')));
+        const of = new Set(read.map((r) => r.split(' ')[0]));
+        return of.size === 1 && !shown.some((s) => s.startsWith(`${[...of][0]} `));
+      })
+      .toBe(true);
+    shown.push(...read);
+  }
+  expect(shown.sort()).toEqual(api.map((a) => [a.principal, a.resource_type, a.name, a.operation, a.permission].join(' ')).sort());
   await openSecurityFilters(page);
   await expect(page.getByTestId('security-team-sales')).toHaveAttribute('aria-pressed', 'true');
 });

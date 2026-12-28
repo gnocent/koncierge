@@ -34,12 +34,16 @@ func (c *Cluster) checksInput(t *source.Topology) checks.Input {
 	}
 	declared := c.declaredTopics()
 	fams := model.NewFamilies(c.Cfg.Families)
+	sizes := topicBytes(t)
 	for i := range t.Topics {
 		tp := &t.Topics[i]
 		// A topic not described or not checked (Err) was not read either: its minimum is not the default.
 		unread := tp.ConfigUnread || tp.Err != ""
 		ct := checks.Topic{Name: tp.Name, ConfigUnread: unread, Set: tp.Config, Partitions: len(tp.Partitions),
 			Skip: declared.natureOf(tp) != NatureUser}
+		if n, ok := sizes[tp.Name]; ok {
+			ct.Bytes = &n
+		}
 		ct.Family, ct.FamilyDeclared = fams.TopicDeclared(tp.Name)
 		for _, p := range tp.Partitions {
 			// The replicas being added are not yet part of the factor; without a reading of the moves it is unknown (0).
@@ -82,14 +86,11 @@ func brokersRead(t *source.Topology) bool {
 	return slices.ContainsFunc(t.Brokers, func(b source.Broker) bool { return len(b.Config) > 0 })
 }
 
-// brokerGapFindings turns the gaps between brokers into findings, one per key; the throttle rates and lists are
-// transient and process.roles is each broker's own: neither is a gap.
+// brokerGapFindings turns the gaps between brokers into findings, one per key; diag.ComparePeers already leaves out
+// the throttle keys and process.roles, which are not gaps.
 func brokerGapFindings(p diag.ConfigPeers) []checks.Finding {
 	var out []checks.Finding
 	for _, g := range p.Gaps {
-		if g.Key == "process.roles" || slices.Contains(source.ThrottleKeys, g.Key) {
-			continue
-		}
 		val := func(v diag.PeerValue) string {
 			if v.Absent {
 				return g.Key + " not set"
@@ -126,7 +127,7 @@ func brokerGapFindings(p diag.ConfigPeers) []checks.Finding {
 		}
 		f.Tie = g.Tie
 		if !g.Tie {
-			f.MajorityValue, f.MajorityAbsent, f.MajorityCount = g.Majority, g.MajorityAbsent, p.Brokers-len(g.Differ)
+			f.MajorityValue, f.MajorityAbsent, f.MajorityCount = g.Majority, g.MajorityAbsent, p.Brokers-len(g.Differ)-len(g.AtDefault)
 		}
 		out = append(out, f)
 	}
@@ -179,7 +180,11 @@ func listenerValues(bySet map[string][]string) []checks.Value {
 type checksAnswer struct {
 	At   int64 `json:"at"`
 	Live bool  `json:"live"`
+	// AnsweredAt is the clock of the server: the age of the reading is taken against it.
+	AnsweredAt int64        `json:"answered_at"`
+	Checks     []checkState `json:"checks"`
 	checks.Report
+	Population *checksPopulation `json:"population,omitempty"`
 }
 
 // checks lists the configurations found abnormal on the cluster, from the view the collection holds.
@@ -196,7 +201,13 @@ func (h *handlers) checks(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	api.WriteJSON(w, http.StatusOK, checksAnswer{At: v.At, Live: v.Live, Report: c.checksReport(v.Topology)})
+	rep := c.checksReport(v.Topology)
+	out := checksAnswer{At: v.At, Live: v.Live, AnsweredAt: h.reg.clk.Now().UnixMilli(),
+		Checks: c.checkStates(v.Topology, rep), Report: rep}
+	if r.URL.Query().Get("population") == "1" {
+		out.Population = c.checksPopulation(v.Topology, rep)
+	}
+	api.WriteJSON(w, http.StatusOK, out)
 }
 
 // morningCluster is one cluster of the morning check: what the memo of the fleet holds, the alerts going on, and how

@@ -241,7 +241,7 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 		models = append(models, api.ModelInfo{Name: m.Name, Label: m.Label})
 	}
 	srv := api.New(api.Options{Log: log, Clock: clk, Store: st, Auth: svc, TLS: tls, UI: ui, DataDir: cfg.Server.DataDir,
-		Assistant: api.AssistantInfo{Panel: cfg.Assistant.Panel(), MCP: cfg.Assistant.MCP, Dictation: cfg.Assistant.Dictation(), Models: models}})
+		Assistant: api.AssistantInfo{Panel: cfg.Assistant.Panel(), MCP: cfg.Assistant.MCP, Dictation: cfg.Assistant.Dictation(), Speech: cfg.Assistant.SpeechOn(), Models: models}})
 	srv.SetSettingsBase(cfg.Settings.File, cfg.Settings.Applied, cfg.Settings.FromYAML)
 	srv.SetSettingsFallback(cfg.Settings.Fallback)
 	srv.SetBootstrap(cfg, bootstrapPassword != "")
@@ -343,6 +343,7 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 	var bg sync.WaitGroup
 	bg.Go(func() { watch.Run(rctx) })
 	bg.Go(func() { watch.RunRights(rctx) })
+	bg.Go(func() { srv.RunHabits(rctx) })
 	defer func() {
 		stopLoops()
 		<-collectors
@@ -630,7 +631,8 @@ func userRole(ctx context.Context, st *store.Store, name, global string, onClust
 		fmt.Fprintf(stdout, ", %s", ownRoles(roles))
 	}
 	fmt.Fprintln(stdout)
-	return st.Audit(ctx, "cli", "user.role", name, map[string]any{"role": role, "clusters": roles})
+	return st.Audit(ctx, "cli", "user.role", name, map[string]any{"role": role, "clusters": roles,
+		"before": map[string]any{"role": u.Role, "clusters": before}})
 }
 
 // ownRoles writes the roles on the clusters that have their own, by cluster:

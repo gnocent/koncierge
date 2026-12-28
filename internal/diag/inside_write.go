@@ -37,6 +37,8 @@ type Write struct {
 	Rows        []WriteRow   `json:"-"`
 	Total       float64      `json:"total"`
 	TotalBefore float64      `json:"total_before"`
+	// Unknown counts the partitions led, now or at the date compared to, whose rate at that date is not measured: the totals miss them.
+	Unknown int `json:"unknown,omitempty"`
 }
 
 // BrokerWrite sums, topic by topic, the write of the partitions that broker id leads (msg/s, or bytes/s when bytes is true), and
@@ -57,6 +59,16 @@ func BrokerWrite(now, then []PartitionLoad, id int32, bytes bool, compare bool) 
 		return by[name]
 	}
 	var out Write
+	unknown := map[string]map[int32]bool{}
+	miss := func(l PartitionLoad) {
+		if unknown[l.Topic] == nil {
+			unknown[l.Topic] = map[int32]bool{}
+		}
+		if !unknown[l.Topic][l.Partition] {
+			unknown[l.Topic][l.Partition] = true
+			out.Unknown++
+		}
+	}
 	held := map[string]bool{} // topics of which the broker held a replica before
 	for _, l := range then {
 		if slices.Contains(l.Replicas, id) {
@@ -73,6 +85,7 @@ func BrokerWrite(now, then []PartitionLoad, id int32, bytes bool, compare bool) 
 		out.Rows = append(out.Rows, WriteRow{Topic: l.Topic, Partition: l.Partition, Rate: max(v, 0), Known: ok})
 		if !ok {
 			t.Unknown++
+			miss(l)
 			continue
 		}
 		t.Rate += v
@@ -87,6 +100,8 @@ func BrokerWrite(now, then []PartitionLoad, id int32, bytes bool, compare bool) 
 		if v, ok := rate(l); ok {
 			t.RateBefore += v
 			out.TotalBefore += v
+		} else {
+			miss(l)
 		}
 	}
 	for i := range out.Rows {

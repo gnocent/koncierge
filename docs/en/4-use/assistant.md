@@ -6,12 +6,11 @@ The assistant is optional and off by default. It is a block of the interface tha
 
 ## Where it is
 
-The assistant is the last block of the right column, under the overview, the detail and "What to do?". A click on its
-title unfolds it; the page stays readable next to it. Folded, its title says where it stands: the question being
-answered, or the number of exchanges. Folding the block does not stop the answer.
+The assistant is the **Assistant** (✦) block of the right column, under “What to do?” and the chosen object. A click on its
+title unfolds it; the page stays readable next to it, and choosing an object folds it. Folded, its title says where it
+stands: the question in progress, or the number of exchanges. Folding the block does not stop the answer.
 
-On a screen where the column has nothing else to say, it stays folded as a rail: the "Assistant" button of the header
-opens it, and the column goes back to the rail once the block is folded.
+The **Assistant** button of the header opens it too.
 
 Each question makes an exchange, with the answers that follow it. The last exchange is open, the earlier ones are
 folded under their question and open again with a click. A question left without an answer (an error of the model, an
@@ -47,6 +46,7 @@ do. Every call of a tool goes to the [Journal](operations/journal.md).
 ## What it can propose
 
 - Open a screen, filtered, with a link you follow.
+- Explain a screen zone by zone (`explain_screen`, then `open_screen` with steps): the zones light up one after the other, each with what to look at and the figures of the moment.
 - Prepare a plan (an ACL, a reassignment, a reset...): the link opens the usual panel with the form filled in.
 - Comment a confirmed alert in three to five sentences, signed with the model name.
 - Compose your personal dashboard: it writes only that dashboard, and every write can be undone. See [My dashboard](dashboard.md).
@@ -67,6 +67,7 @@ are served over MCP, listed in [MCP tools](../reference/mcp-tools.md).
 
 - [The assistant with a local model](assistant-local-model.md): plugging it in, and what a trial on a processor alone gave
 - [Voice dictation](voice-dictation.md): speaking to the assistant, through a local transcription server
+- [Read aloud](read-aloud.md): the explanations and the answers, with the voice of the browser or of the server
 - [MCP tools](../reference/mcp-tools.md)
 - [Alerts](operations/alerts.md)
 - [Notes](organization/notes.md)

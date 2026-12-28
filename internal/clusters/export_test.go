@@ -100,7 +100,12 @@ func compareWithTheAPI(t *testing.T, r *rig, f export.Frame, step int) {
 			t.Errorf("topic %s: not in the API", tp.Name)
 			continue
 		}
-		same("topic "+tp.Name+" bytes", tp.Bytes, o.Bytes)
+		// A size that the list does not give, or gives as a floor, is one that the frame does not know.
+		size := int64(export.Unknown)
+		if o.Bytes != nil && (!o.SizePartial || tp.Bytes != export.Unknown) {
+			size = *o.Bytes
+		}
+		same("topic "+tp.Name+" bytes", tp.Bytes, size)
 		same("topic "+tp.Name+" partitions", tp.Partitions, o.Partitions)
 		same("topic "+tp.Name+" under replicated", tp.UnderReplicated, o.UnderReplicated)
 		same("topic "+tp.Name+" rate", tp.Rate, unknownOr(o.Rate))
@@ -124,16 +129,16 @@ func compareWithTheAPI(t *testing.T, r *rig, f export.Frame, step int) {
 			continue
 		}
 		name := fmt.Sprintf("partition %s/%d ", p.Topic, p.ID)
-		same(name+"size", p.Bytes, o.Size)
-		same(name+"leader", p.Leader, o.Leader)
-		if !slices.Equal(p.Replicas, o.Replicas) || !slices.Equal(p.ISR, o.ISR) {
-			t.Errorf("%s: replicas %v in sync %v, the API %v %v", name, p.Replicas, p.ISR, o.Replicas, o.ISR)
-		}
 		orUnknown := func(p *int64) int64 {
 			if p == nil {
 				return export.Unknown
 			}
 			return *p
+		}
+		same(name+"size", p.Bytes, orUnknown(o.Size))
+		same(name+"leader", p.Leader, o.Leader)
+		if !slices.Equal(p.Replicas, o.Replicas) || !slices.Equal(p.ISR, o.ISR) {
+			t.Errorf("%s: replicas %v in sync %v, the API %v %v", name, p.Replicas, p.ISR, o.Replicas, o.ISR)
 		}
 		same(name+"newest", p.Newest, orUnknown(o.End))
 		same(name+"oldest", p.Oldest, orUnknown(o.Start))

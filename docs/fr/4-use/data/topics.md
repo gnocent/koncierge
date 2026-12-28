@@ -1,16 +1,18 @@
 # Topics
 
-La liste des topics, en blocs ou en tableau.
+Les topics : lesquels sont à traiter, et lesquels pèsent ?
 
-## Ce qu'ils montrent
+## Ce que montre l'écran
 
-Un bloc par topic, mêmes règles de dessin que les familles : surface selon la taille, le débit produit, le débit lu, le retard
-ou la croissance ; couleur pour la santé. Vues : **Carte**, **Temps**, **Découpage**, **Tableau**.
+Trois vues : **Dessin**, **Temps**, **Tableau**. L'axe choisit ce qui compte : **Taille**, débit produit, débit lu,
+**Retard**, rétention ou **Découpage** (la rétention et le découpage ne sont pas gardés dans le passé). Dans le dessin, une
+tuile par topic, regroupée par famille ; au-delà de 60 topics, une boîte par famille et ses topics dedans. Les pastilles sous
+le dessin filtrent par état ; un topic qu'aucun consumer group ne lit est marqué **Sans lecteur**.
 
-Le tableau ajoute ce que les blocs ne peuvent pas porter : dernière écriture, taille moyenne des messages, partitions,
-réplication, équipe propriétaire, étiquettes. Un topic habituellement écrit qui ne reçoit plus rien est un problème (« topic
-silencieux »). Un topic qu'aucun groupe ne lit est marqué **Sans lecteur**. La vue **Découpage** juge si le nombre de
-partitions convient au trafic (sous-partitionné, sur-partitionné, adapté) et liste les partitions les plus lourdes du cluster.
+Un clic choisit un topic : la colonne de droite le détaille et mène à sa fiche. Le Tableau ajoute ce que le dessin ne porte
+pas (dernière écriture, taille moyenne des messages, partitions, réplication, équipe, étiquettes). L'axe **Découpage** juge si
+le nombre de partitions convient au trafic (sous-partitionné, sur-partitionné, concentré) et montre les partitions les plus
+lourdes.
 
 ## Ce que vous pouvez faire
 

@@ -4,7 +4,7 @@
   // absent when there is nothing to say.
   import { tick, untrack } from 'svelte';
   import { api, type BrokerInside, type GapState } from '../lib/api';
-  import { aboutClock, bytes, num, timeOfDay } from '../lib/format';
+  import { aboutClock, aroundClock, bytes, num, timeOfDay } from '../lib/format';
   import { t, tn, type Key } from '../lib/i18n';
   import { Poll } from '../lib/poll.svelte';
   import { dirsCost } from '../lib/dirsChange';
@@ -48,7 +48,7 @@
   const asTable = $derived(router.query.get('as') === 'table');
   const views = $derived<ViewItem[]>([
     { id: 'flow', titre: t('phys.cf.view.flow'), picto: 'flow', testid: 'repl-view-flow' },
-    { id: 'table', titre: t('phys.cf.view.table'), picto: 'queue', testid: 'repl-view-table' },
+    { id: 'table', titre: t('phys.cf.view.table'), picto: 'table', testid: 'repl-view-table' },
   ]);
   const flow = $derived(inside ? catchupFlow(inside.at, inside.out_of_isr ?? [], inside.moves) : undefined);
   const toGaps = async (e: MouseEvent) => {
@@ -140,7 +140,7 @@
         <p class="small" data-testid="repl-job">
           {#if moves.job}
             <a href={moveHref}>{t('repl.job', { id: moves.job.id })} ↗</a>
-            {#if moves.job.end_ms}<span class="muted">{t('repl.jobEnd', { clock: aboutClock(moves.job.end_ms, 0) })}</span>{/if}
+            {#if moves.job.end_ms}<span class="muted">{t('repl.jobEnd', { clock: aroundClock(moves.job.end_ms) })}</span>{/if}
           {:else if moves.outside}
             <span class="muted">{t('repl.outside')}</span>
           {/if}

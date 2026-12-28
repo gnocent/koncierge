@@ -1,9 +1,11 @@
 package operations
 
 import (
+	"cmp"
 	"slices"
 
 	"koncierge/internal/diag"
+	"koncierge/internal/source"
 	"koncierge/internal/store"
 )
 
@@ -37,6 +39,14 @@ type Candidate struct {
 	Offline     int    `json:"offline"`       // partitions that would go offline
 	UnderMinISR int    `json:"under_min_isr"` // partitions that would go under their minimum
 	Structural  int    `json:"structural"`    // of them, partitions of a topic whose minimum equals its factor: counted apart
+	// AtMercy are the partitions it holds that have, or would be left with, a single replica in sync.
+	AtMercy int `json:"at_mercy,omitempty"`
+	// Unknown: nothing refuses the unit, but the topology, an ISR, the configuration of a broker, the minimum of a topic it holds or the quorum is not read.
+	// Never Safe then.
+	Unknown bool `json:"unknown,omitempty"`
+	// QuorumUnplaced: Safe, with a reserve. Controllers that run nobody knows where, or that a quorum not read may hide, are
+	// for the person to check: the rule of Judge ("yes, but").
+	QuorumUnplaced bool `json:"quorum_unplaced,omitempty"`
 }
 
 // Advice is what to say now: "you can go on" or "wait, the ISR are not back".
@@ -46,7 +56,7 @@ type Advice struct {
 	Touch []string `json:"touch,omitempty"`
 	// Beyond are the units in progress that the declared parallelism does not cover (over).
 	Beyond []string `json:"beyond,omitempty"`
-	// Go are the units that can go on (go), those of the rack of the last one done first.
+	// Go are the units that can go on (go), in the order to take them (Order).
 	Go []string `json:"go,omitempty"`
 	// ETA is the estimated moment when the ISR are whole (wait_isr), 0 when the rate does not tell.
 	ETA        int64       `json:"eta,omitempty"`
@@ -100,43 +110,37 @@ func Advise(a AdviseInput) Advice {
 		}
 		return Advice{Kind: AdviceWaitLeaders, Touch: touch}
 	}
-	var pend []UnitDef
-	last := ""
-	for _, u := range a.Units {
+	var pend, done []UnitDef
+	// By the moment they came back: the last one done says the rack to go on with.
+	byBack := slices.Clone(a.Units)
+	slices.SortStableFunc(byBack, func(x, y store.OperationUnit) int { return cmp.Compare(x.Back, y.Back) })
+	for _, u := range byBack {
 		switch u.State {
 		case store.UnitPending:
 			pend = append(pend, def[u.Unit])
 		case store.UnitChecked, store.UnitWorse, store.UnitMarked:
-			if def[u.Unit].Rack != "" {
-				last = def[u.Unit].Rack
-			}
+			done = append(done, def[u.Unit])
 		}
 	}
 	if len(pend) == 0 {
 		return Advice{Kind: AdviceDone}
 	}
 	adv := Advice{Kind: AdviceBlocked}
+	safe := map[string]bool{}
 	for _, d := range pend {
-		adv.Candidates = append(adv.Candidates, candidate(a.In, d))
-		if c := adv.Candidates[len(adv.Candidates)-1]; c.Safe {
+		c := candidate(a.In, d)
+		adv.Candidates = append(adv.Candidates, c)
+		safe[d.ID] = c.Safe
+	}
+	for _, d := range Order(pend, done, a.In.Topology.Quorum) {
+		if safe[d.ID] {
 			adv.Go = append(adv.Go, d.ID)
 		}
-	}
-	// The rack of the last unit done goes first.
-	if last != "" {
-		slices.SortStableFunc(adv.Go, func(x, y string) int { return rackFirst(def[x].Rack, last) - rackFirst(def[y].Rack, last) })
 	}
 	if len(adv.Go) > 0 {
 		adv.Kind = AdviceGo
 	}
 	return adv
-}
-
-func rackFirst(rack, last string) int {
-	if rack == last {
-		return 0
-	}
-	return 1
 }
 
 // Evaluate says what the loss of each unit would do now (at most maxUnits are evaluated).
@@ -149,28 +153,72 @@ func Evaluate(in diag.Input, defs []UnitDef) []Candidate {
 }
 
 // candidate says what the loss of a unit would do, from the ISR now, the partitions of the topics whose minimum equals the
-// factor counted apart (they go under their minimum with any replica lost, a state of the topic, not of the unit).
+// factor counted apart (they go under their minimum with any replica lost, a state of the topic, not of the unit). A unit
+// that leaves the metadata quorum without its majority is never safe; where only voters of unknown place decide, it is safe
+// with a reserve.
 func candidate(in diag.Input, d UnitDef) Candidate {
 	c := Candidate{Unit: d.ID}
+	if in.Topology == nil {
+		c.Unknown = true
+		return c
+	}
 	ex, ok := diag.Expose(in, d.Kind, d.ID)
 	if !ok {
 		return c
 	}
-	structural := map[string]bool{}
-	for i := range in.Topology.Topics {
-		tp := &in.Topology.Topics[i]
-		if len(tp.Partitions) > 0 && int(max(tp.MinISR, 1)) >= len(tp.Partitions[0].Replicas) {
-			structural[tp.Name] = true
-		}
+	scope := map[int32]bool{}
+	for _, b := range ex.Brokers {
+		scope[b] = true
 	}
 	c.Offline, c.UnderMinISR = ex.Offline, ex.UnderMinISR
-	for _, t := range ex.Topics {
-		if structural[t.Name] {
-			c.Structural += t.UnderMinISR
+	// Counted on the topology: the topics of the exposure are only those with a copy on the unit, and cut.
+	bounded := in.Topology.MinBounded()
+	for i := range in.Topology.Topics {
+		tp := &in.Topology.Topics[i]
+		if len(tp.Partitions) == 0 || int(tp.Partitions[0].Need(tp.MinISR, bounded)) < len(tp.Partitions[0].Replicas) {
+			continue
+		}
+		for _, p := range tp.Partitions {
+			left := int32(0)
+			for _, r := range p.ISR {
+				if !scope[r] {
+					left++
+				}
+			}
+			if left > 0 && left < p.Need(tp.MinISR, bounded) {
+				c.Structural++
+			}
 		}
 	}
-	c.Safe = c.Offline == 0 && c.UnderMinISR-c.Structural == 0
+	mercy, unreadISR := atMercy(in.Topology, scope)
+	c.AtMercy = mercy
+	quorumKept := ex.Quorum == nil || ex.Quorum.Kept+ex.Quorum.Unknown >= ex.Quorum.Need
+	c.Safe = quorumKept && c.Offline == 0 && c.UnderMinISR-c.Structural == 0 && c.AtMercy == 0
+	if unreadISR > 0 || unreadBrokerConfig(in.Topology, ex.Brokers) {
+		c.Safe, c.Unknown = false, true
+	}
+	if c.Safe && (diag.QuorumUnread(in.Topology) || unreadMinimum(in.Topology, ex.Brokers)) {
+		c.Safe, c.Unknown = false, true
+	}
+	c.QuorumUnplaced = c.Safe && (diag.QuorumBlind(in.Topology, d.Kind, scope) || ex.Quorum != nil && ex.Quorum.Kept < ex.Quorum.Need)
 	return c
+}
+
+// unreadMinimum says whether a topic with a replica on the brokers has a minimum that is not read: it counts for one above,
+// which is then only a floor.
+func unreadMinimum(t *source.Topology, brokers []int32) bool {
+	for i := range t.Topics {
+		tp := &t.Topics[i]
+		if !tp.ConfigUnread && tp.MinISR > 0 {
+			continue
+		}
+		for _, p := range tp.Partitions {
+			if slices.ContainsFunc(p.Replicas, func(b int32) bool { return slices.Contains(brokers, b) }) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // eta estimates when the replicas out of the ISR are all back, at the rate of the last five minutes: 0 when they do not come

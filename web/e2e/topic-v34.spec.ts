@@ -4,8 +4,6 @@ import { msgMode } from './donnees-helpers';
 import { redirected } from '../src/lib/redirects';
 import { paneQuery } from '../src/lib/topicPanes';
 import { match } from '../src/lib/routes';
-import { placement } from '../src/lib/topics/placement';
-import { gaps } from '../src/lib/config/gaps';
 import { ecrans, screenOf } from '../src/lib/tree';
 import { readFileSync } from 'node:fs';
 
@@ -23,97 +21,6 @@ test.describe('the table of the topic', () => {
       const r = match('/c/demo/t/orders');
       expect(screenOf(r.name, new URLSearchParams(q), r.params)?.id, q).toBe('topic');
     }
-  });
-});
-
-// The placement of a topic (D3 c1), pure: the cells of a partition by rack, its log and its facts.
-test.describe('the placement of the partitions', () => {
-  const brokers = (ids: number[], lost = false) => ids.map((id) => ({ id, host: `h${id}`, port: 9092, lost }) as never);
-  const map = {
-    racks: [
-      { name: 'dc-a', lost: false, machines: [{ name: 'm1', lost: false, brokers: brokers([1, 2]) }] },
-      { name: 'dc-b', lost: false, machines: [{ name: 'm2', lost: false, brokers: brokers([5, 6]) }] },
-    ],
-  } as never;
-  const part = (o: object) => ({ id: 0, leader: 1, replicas: [1, 5], isr: [1, 5], ...o }) as never;
-
-  test('a replica sits under the rack of its broker, with its role', () => {
-    const r = placement([part({ id: 3, leader: 5, replicas: [1, 5, 6], isr: [5, 1], preferred: 1 })], map).rows[0];
-    expect(r.id).toBe(3);
-    expect(Object.keys(r.byRack).sort()).toEqual(['dc-a', 'dc-b']);
-    expect(r.byRack['dc-b'].map((c) => [c.broker, c.role, c.machine])).toEqual([[5, 'leader', 'm2'], [6, 'out_of_isr', 'm2']]);
-    expect(r.byRack['dc-a'][0]).toMatchObject({ broker: 1, role: 'follower', preferred: true, inIsr: true });
-    expect(r.facts.leaderMoved).toBe(1);
-    expect(r.facts.underReplicated).toBe(true);
-  });
-
-  test('the columns hold every broker of the cluster, those without a copy too, in the order of the map, and a broker the map lacks closes the grid', () => {
-    const p = placement([part({ replicas: [6, 1, 9], isr: [6, 1], leader: 6 })], map);
-    expect(p.columns.map((c) => [c.rack, c.brokers.map((b) => b.id)])).toEqual([['dc-a', [1, 2]], ['dc-b', [5, 6]], ['', [9]]]);
-    expect(p.columns.flatMap((c) => c.brokers).map((b) => [b.id, b.copies])).toEqual([[1, 1], [2, 0], [5, 0], [6, 1], [9, 1]]);
-    expect(p.columns[2]).toMatchObject({ lost: true });
-    expect(p.rows[0].byRack[''][0]).toMatchObject({ broker: 9, lost: true });
-  });
-
-  test('the role order: leader, then in the ISR, then on its way, then eligible, else out', () => {
-    const r = placement([part({ leader: 1, replicas: [1, 2, 5, 6], isr: [1, 2], adding: [5], elr: [6] })], map).rows[0];
-    expect(r.cells.map((c) => c.role)).toEqual(['leader', 'follower', 'adding', 'elr']);
-    expect(r.facts).toMatchObject({ adding: 1, elr: 1, noLeader: false });
-  });
-
-  test('the log is unknown when not read, empty when it holds nothing, and the rule is the server\'s', () => {
-    const p = placement([part({ id: 0 }), part({ id: 1, start: 4, end: 4 }), part({ id: 2, start: 10, end: 25, size: 900, rule: 'rack', open_txn_offset: 20, leader: -1 })], map);
-    expect(p.rows.map((r) => r.log.state)).toEqual(['unknown', 'empty', 'filled']);
-    expect(p.rows[2].log).toEqual({ state: 'filled', start: 10, end: 25, messages: 15 });
-    expect(p.rows[2]).toMatchObject({ size: 900, facts: { rule: 'rack', openTransaction: 20, noLeader: true } });
-    expect(p.ruleBroken).toBe(1);
-  });
-
-  test('a cluster without racks is one unnamed column', () => {
-    const flat = { racks: [{ name: '', lost: false, machines: [{ name: 'm', lost: false, brokers: brokers([1, 5]) }] }] } as never;
-    expect(placement([part({})], flat).columns.map((c) => c.rack)).toEqual(['']);
-  });
-
-  test('a cluster without racks and a broker the map lacks: two columns, two keys, only the second is outside the cluster', () => {
-    const flat = { racks: [{ name: '', lost: false, machines: [{ name: 'm', lost: false, brokers: brokers([1, 5]) }] }] } as never;
-    const p = placement([part({ replicas: [1, 9], isr: [1], leader: 1 })], flat);
-    expect(p.columns.map((c) => [c.key, c.unknown, c.lost, c.brokers.map((b) => b.id)])).toEqual([['r:', false, false, [1, 5]], ['!unknown', true, true, [9]]]);
-    expect(new Set(p.columns.map((c) => c.key)).size).toBe(2);
-  });
-});
-
-// The gap of each setting to its default (D3 c14), pure: the answer that ConfigPanel receives, no browser.
-test.describe('the gap of the settings to their defaults', () => {
-  const OWN = 'DYNAMIC_TOPIC_CONFIG';
-  const entry = (key: string, source: string, value: string, def?: { value: string; kind: string; n?: number; code?: string }, n?: number, code?: string) =>
-    ({ key, value, source, readable: { kind: def?.kind ?? 'count', value: n, code }, default: def && { name: key, value: def.value, source: 'DEFAULT_CONFIG', readable: { kind: def.kind, value: def.n, code: def.code } } }) as never;
-  const answer = (...items: never[]) => ({ items });
-
-  test('a setting set to more than its default says by how much; a setting that follows the default is inherited', () => {
-    const g = gaps(answer(entry('retention.ms', OWN, '1209600000', { value: '604800000', kind: 'duration', n: 604800000 }, 1209600000), entry('segment.ms', 'DEFAULT_CONFIG', '1', { value: '1', kind: 'duration', n: 1 }, 1)));
-    expect(g.map((x) => [x.key, x.kind])).toEqual([['retention.ms', 'differs'], ['segment.ms', 'inherited']]);
-    expect(g[0]).toMatchObject({ value: 1209600000, base: 604800000, ratio: 2 });
-  });
-
-  test('a setting set to its default is the same, and one without a known default is unknown', () => {
-    const g = gaps(answer(entry('a', OWN, '5', { value: '5', kind: 'count', n: 5 }, 5), entry('b', OWN, '7')));
-    expect(g.map((x) => [x.key, x.kind])).toEqual([['b', 'unknown'], ['a', 'same']]);
-  });
-
-  test('a special value (no limit) differs without a ratio', () => {
-    const g = gaps(answer(entry('retention.bytes', OWN, '-1', { value: '1000', kind: 'bytes', n: 1000 }, undefined, 'unlimited')));
-    expect(g[0]).toMatchObject({ kind: 'differs' });
-    expect(g[0].ratio).toBeUndefined();
-  });
-
-  test('the widest gap comes first, on a log scale: a half weighs as much as a double', () => {
-    const e = (k: string, n: number) => entry(k, OWN, String(n), { value: '100', kind: 'count', n: 100 }, n);
-    expect(gaps(answer(e('x', 150), e('y', 25), e('z', 200))).map((x) => x.key)).toEqual(['y', 'z', 'x']);
-  });
-
-  test('no answer, no gap', () => {
-    expect(gaps(null)).toEqual([]);
-    expect(gaps({ items: [] })).toEqual([]);
   });
 });
 
@@ -165,15 +72,20 @@ test.describe('the panes follow the address', () => {
     expect(kept('partitions')).toEqual(['before', 'broker', 'tab']);
     expect(kept('consumers')).toEqual(['before', 'broker', 'tab']);
     expect(kept('config')).toEqual(['before', 'broker', 'tab']);
-    // « Just before » goes with the curves: the pane Activité opens them.
-    expect(kept('activity')).toEqual(['before', 'broker', 'marks', 'partition', 'tab', 'view']);
-    expect(paneQuery('activity', q).view).toBe('curves');
+    // « Just before » is said in the column of Activity: the pane opens on its drawing, not on the curves.
+    expect(kept('activity')).toEqual(['before', 'broker', 'marks', 'partition', 'tab']);
+    expect(paneQuery('activity', q).view).toBeUndefined();
   });
 
   test('« Just before » is let go from the feed of Activité', () => {
     const feed = new URLSearchParams('tab=activity&before=500');
     for (const p of PANES) expect(paneQuery(p, feed).before, p).toBeUndefined();
     expect(paneQuery('activity', feed).view).toBeUndefined();
+  });
+
+  test('Messages and Activity take the chosen partition', () => {
+    const chosen = new URLSearchParams('tab=partitions&lu=partition:3');
+    for (const p of PANES) expect(paneQuery(p, chosen).partition, p).toBe(p === 'messages' || p === 'activity' ? '3' : undefined);
   });
 
   test('an address without those parameters adds none', () => {
@@ -189,7 +101,8 @@ test.describe('the awkward states of the page of a topic', () => {
   test('an unknown topic says its name and leads to the list', () => {
     expect(words).toMatch(/'topic\.unknown': '[^']*\{name\}/);
     expect(words).toContain("'topic.unknownList':");
-    expect(page).toMatch(/topic-unknown[\s\S]*topic-unknown-list/);
+    // `Absent` names the link to the list after its own identifier.
+    expect(page).toMatch(/<Absent testid="topic-unknown"[^>]*\slist=/);
   });
 
   test('a topic that lost Describe says undescribable or nonexistent, not unknown, in the page and in the browser', async ({ page }) => {
@@ -233,19 +146,19 @@ test.describe('the page of a topic in the browser', () => {
     expect(ids.filter((id) => PANES.includes(id))).toEqual(PANES);
   });
 
-  // Each address of v33 arrives on its pane and on its view (the view is a pressed or an expanded command, never read from the clock).
-  const ARRIVALS: [string, string, [string, 'aria-pressed' | 'aria-expanded', string] | null][] = [
+  // Each address of v33 arrives on its pane and on its view (the view is a pressed or an expanded command, or the block it draws; never read from the clock).
+  const ARRIVALS: [string, string, [string, 'aria-pressed' | 'aria-expanded' | 'visible', string] | null][] = [
     ['description', 'description', null],
-    ['placement', 'partitions', ['topic-tab-placement', 'aria-pressed', 'true']],
-    ['history', 'activity', ['topic-tab-history', 'aria-pressed', 'true']],
-    ['curves', 'activity', ['topic-tab-curves', 'aria-pressed', 'true']],
-    ['schemas', 'config', ['topic-tab-schemas', 'aria-expanded', 'true']],
-    ['access', 'config', ['topic-tab-access', 'aria-expanded', 'true']],
-    ['masking', 'config', ['topic-tab-masking', 'aria-expanded', 'true']],
+    ['placement', 'partitions', ['topic-parts-form-map', 'aria-pressed', 'true']],
+    ['history', 'activity', ['topic-past-parts', 'aria-pressed', 'true']],
+    ['curves', 'activity', ['topic-curves', 'visible', '']],
+    ['schemas', 'config', ['topic-tab-schemas', 'aria-pressed', 'true']],
+    ['access', 'config', ['topic-tab-access', 'aria-pressed', 'true']],
+    ['masking', 'config', ['topic-tab-masking', 'aria-pressed', 'true']],
     ['messages', 'messages', null],
     ['consumers', 'consumers', null],
-    ['config', 'config', ['config-view-settings', 'aria-pressed', 'true']],
-    ['activity', 'activity', ['activity-view-feed', 'aria-pressed', 'true']],
+    ['config', 'config', ['config-form-drawing', 'aria-pressed', 'true']],
+    ['activity', 'activity', ['topic-past-form-drawing', 'aria-pressed', 'true']],
     ['partitions', 'partitions', null],
   ];
   for (const [tab, to, view] of ARRIVALS) {
@@ -253,7 +166,9 @@ test.describe('the page of a topic in the browser', () => {
       // The view of the schemas exists only on a cluster with a Schema Registry: atelier has one, demo none.
       await page.goto(`${tab === 'schemas' ? '/c/atelier/t/orders' : TOPIC}?tab=${tab}`);
       await on(page, `topic-tab-${to}`, 'aria-current', 'page');
-      if (view) await on(page, view[0], view[1], view[2]);
+      if (!view) return;
+      if (view[1] === 'visible') await expect(page.getByTestId(view[0])).toBeVisible();
+      else await on(page, view[0], view[1], view[2]);
     });
   }
 
@@ -275,28 +190,25 @@ test.describe('the page of a topic in the browser', () => {
 
   test('S-1 answers a click: a node opens its panel', async ({ page }) => {
     await page.goto(`${TOPIC}?tab=description`);
-    const pick = page.getByTestId('topic-flow-pick').first();
+    const pick = page.getByTestId('topic-reader-billing');
     await expect(pick).toBeVisible();
     await pick.click();
-    await expect(page.getByTestId('flow-panel')).toBeVisible();
+    await expect(page.getByTestId('topic-about-side').locator('a[href*="/g/billing"]').first()).toBeVisible();
   });
 
-  test('1440 x 900: the indicators and the fil are in the first screen', async ({ page }) => {
+  test('1440 x 900: the indicators and the drawing are in the first screen', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(TOPIC);
-    const strip = page.getByTestId('topic-indicators');
+    const strip = page.getByTestId('topic-live-top');
     await expect(strip).toBeVisible();
     expect((await strip.boundingBox())!.y + (await strip.boundingBox())!.height, 'bottom of the indicators').toBeLessThanOrEqual(900);
-    await expect(page.getByTestId('topic-fil')).toBeVisible();
-    await expect(page.getByTestId('topic-fil')).toBeInViewport();
+    await expect(page.getByTestId('topic-live')).toBeVisible();
+    await expect(page.getByTestId('topic-live')).toBeInViewport();
   });
 
-  test('no indicator is a bare value: each carries a mark, and the profile follows the period of the address', async ({ page }) => {
+  test('no indicator is a bare value: each says what it measures, and the profile follows the period of the address', async ({ page }) => {
     await page.goto(TOPIC);
-    const tiles = page.locator('[data-testid="topic-indicators"] > .tile');
-    await expect(tiles.first()).toBeVisible();
-    await expect(tiles).toHaveCount(5);
-    for (let i = 0; i < 5; i++) await expect(tiles.nth(i).locator('.cap [data-testid^="topic-mark-"]'), `tile ${i}`).toHaveCount(1);
+    for (const id of ['produced', 'read', 'partitions', 'kept']) await expect(page.getByTestId(`topic-live-${id}`), id).toHaveText(/\p{L}{3,}[\s\S]*\p{L}{3,}/u);
     // The profile follows the period of the address: its request spans less than the 7 days it had before.
     const asked = page.waitForRequest((r) => /\/topics\/orders\/profile\?/.test(r.url()));
     await page.goto(`${TOPIC}?tab=activity&view=curves&win=6h`);
@@ -307,21 +219,27 @@ test.describe('the page of a topic in the browser', () => {
   // Rule 16 (D3 c27): the date and the period of the address are those of every temporal view of the sheet, or the view says it does not follow.
   // A date of the collection (just after the scenario of the test cluster): a page at a date without data says so and shows no indicator.
 
-  test('the Activity pane reads its indicators over the date and the period of the address, and the Frise links to the events', async ({ page }) => {
+  test('the Activity pane reads its indicators over the date and the period of the address, and links to the events', async ({ page }) => {
     const PAST = after(await scenario(page));
     const asked = page.waitForRequest((r) => /\/topics\/orders\/timeline\?/.test(r.url()));
-    await page.goto(`${TOPIC}?tab=activity&at=${PAST}&win=6h`);
+    const flow = page.waitForRequest((r) => /\/clusters\/demo\/flow\?.*series=1/.test(r.url()));
+    await page.goto(`${TOPIC}?tab=activity&parts=1&at=${PAST}&win=6h`);
     const q = new URL((await asked).url()).searchParams;
     expect(q.get('range')).toBe('6h');
     expect(q.get('at')).toBe(String(PAST));
-    await expect(page.getByTestId('activity-indicators')).toBeVisible();
+    const f = new URL((await flow).url()).searchParams;
+    expect(f.get('to')).toBe(String(PAST));
+    expect(Number(f.get('to')) - Number(f.get('from'))).toBe(6 * 3_600_000);
+    await expect(page.getByTestId('topic-past-top')).toBeVisible();
     await expect(page.getByTestId('activity-events-link')).toHaveAttribute('href', /\/events\?.*subject=orders/);
   });
 
   test('the summary says that its rates are those of the moment, and its profile follows the date and the period', async ({ page }) => {
     const PAST = after(await scenario(page));
     await page.goto(`${TOPIC}?tab=description&at=${PAST}&win=6h`);
-    await expect(page.getByTestId('topic-flow-instant')).toBeVisible();
+    // With a date or a period chosen, the verdict says in its bubble that the rates are those of the moment.
+    await page.getByTestId('topic-about-top-verdict').hover();
+    await expect(page.locator('#tip-bubble')).toContainText('Débits de l’instant');
     const asked = page.waitForRequest((r) => /\/topics\/orders\/profile\?/.test(r.url()));
     await page.goto(`${TOPIC}?tab=activity&view=curves&at=${PAST}&win=6h`);
     const q = new URL((await asked).url()).searchParams;
@@ -329,18 +247,18 @@ test.describe('the page of a topic in the browser', () => {
     expect(Number(q.get('to')) - Number(q.get('from'))).toBeLessThan(7 * 86_400_000);
     await expect(page.getByTestId('topic-profile-block')).toBeVisible();
     await page.goto(`${TOPIC}?tab=description`);
-    await expect(page.getByTestId('topic-flow-block')).toBeVisible();
-    await expect(page.getByTestId('topic-flow-instant')).toHaveCount(0);
+    await expect(page.getByTestId('topic-about-card')).toBeVisible();
+    await page.getByTestId('topic-about-top-verdict').hover();
+    await expect(page.getByText('Débits de l’instant')).toHaveCount(0);
   });
 
-  test('at a past date the indicators read live only say so and go mute, and the profile is dimmed only when a date or a period is chosen', async ({ page }) => {
+  test('at a past date the settings read live only say so, the history gives the size of that date, and the profile is dimmed only when a date or a period is chosen', async ({ page }) => {
     const PAST = after(await scenario(page));
     await page.goto(`${TOPIC}?tab=config&at=${PAST}`);
-    await expect(page.getByTestId('config-ind-size')).toHaveAttribute('data-niveau', 'mute');
-    await expect(page.getByTestId('config-ind-size-detail')).not.toHaveText('');
+    await expect(page.getByTestId('topic-settings-size')).toHaveAttribute('data-indisponible', 'true');
     await page.goto(`${TOPIC}?tab=activity&at=${PAST}`);
-    await expect(page.getByTestId('activity-ind-size')).toHaveAttribute('data-niveau', 'mute');
-    await expect(page.getByTestId('activity-ind-size-detail')).not.toHaveText('');
+    await expect(page.getByTestId('topic-past-size')).toContainText(/\d\s?([KMGT]i)?o/);
+    await expect(page.getByTestId('topic-past-size')).not.toHaveAttribute('data-indisponible', 'true');
     const asked = page.waitForRequest((r) => /\/topics\/orders\/profile\?/.test(r.url()));
     await page.goto(`${TOPIC}?tab=activity&view=curves&win=6h`);
     const q = new URL((await asked).url()).searchParams;
@@ -351,20 +269,19 @@ test.describe('the page of a topic in the browser', () => {
   // The settings of a topic (D3 c15, c16): the bars of gap are the way in, the list is the last view, and the pane does not wait for the cluster.
   const CONFIG = '**/api/v1/clusters/demo/topics/orders/config';
 
-  test('the settings open on the bars of gap, and the list is the last view, with its search', async ({ page }) => {
+  test('the settings open on the drawing, and the table is the other view, with its search', async ({ page }) => {
     await page.goto(`${TOPIC}?tab=config`);
-    await expect(page.getByTestId('config-gaps')).toHaveAttribute('data-state', 'ready');
+    await expect(page.getByTestId('config-box-retention.ms')).toBeVisible();
     await expect(page.getByTestId('config-list')).toHaveCount(0);
-    await page.getByTestId('config-gaps-more').click();
-    await expect(page).toHaveURL(/view=list/);
+    await page.getByTestId('config-form-table').click();
+    await expect(page).toHaveURL(/form=table/);
     await expect(page.getByTestId('config-list')).toBeVisible();
     await expect(page.getByTestId('config-search')).toBeVisible();
-    await expect(page.getByTestId('config-gaps')).toHaveCount(0);
-    await page.getByTestId('config-gaps-back').click();
-    await expect(page.getByTestId('config-gaps')).toHaveAttribute('data-state', 'ready');
+    await page.getByTestId('config-form-drawing').click();
+    await expect(page.getByTestId('config-box-retention.ms')).toBeVisible();
   });
 
-  test('while the cluster has not answered, the bars are greyed and the rest of the pane is drawn', async ({ page }) => {
+  test('while the cluster has not answered, the card says it is reading and the figures are drawn', async ({ page }) => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     await page.route(CONFIG, async (route) => {
@@ -372,14 +289,11 @@ test.describe('the page of a topic in the browser', () => {
       await route.continue();
     });
     await page.goto(`${TOPIC}?tab=config`);
-    await expect(page.getByTestId('config-gaps')).toHaveAttribute('data-state', 'waiting');
-    await expect(page.getByTestId('config-gaps-wait')).toBeVisible();
-    await expect(page.getByTestId('config-indicators')).toBeVisible();
-    await expect(page.locator('[data-block="retention"]')).toBeVisible();
-    await expect(page.locator('[data-block="batches"]')).toBeVisible();
+    await expect(page.getByTestId('topic-settings-reading')).toBeVisible();
+    await expect(page.getByTestId('topic-settings-top-verdict')).toBeVisible();
     release();
-    await expect(page.getByTestId('config-gaps')).toHaveAttribute('data-state', 'ready');
-    await expect(page.getByTestId('config-gaps-wait')).toHaveCount(0);
+    await expect(page.getByTestId('config-box-retention.ms')).toBeVisible();
+    await expect(page.getByTestId('topic-settings-reading')).toHaveCount(0);
   });
 
   test('when the reading fails, the reason and a retry are said, and the retry reads again', async ({ page }) => {
@@ -389,69 +303,68 @@ test.describe('the page of a topic in the browser', () => {
       else await route.continue();
     });
     await page.goto(`${TOPIC}?tab=config`);
-    await expect(page.getByTestId('config-gaps')).toHaveAttribute('data-state', 'failed');
-    await expect(page.getByTestId('config-gaps-reason')).not.toHaveText('');
-    await expect(page.getByTestId('config-gaps-read-at')).toContainText('Aucune lecture');
-    await expect(page.getByTestId('config-indicators')).toBeVisible();
+    await expect(page.getByTestId('topic-settings-failed')).toContainText('le cluster de test refuse');
     fail = false;
-    await page.getByTestId('config-gaps-retry').click();
-    await expect(page.getByTestId('config-gaps')).toHaveAttribute('data-state', 'ready');
-    await expect(page.getByTestId('config-gaps-failed')).toHaveCount(0);
+    await page.getByTestId('topic-settings-retry').click();
+    await expect(page.getByTestId('config-box-retention.ms')).toBeVisible();
+    await expect(page.getByTestId('topic-settings-failed')).toHaveCount(0);
   });
-  // The awkward states of the settings (D3 c22): each block says its state in a sentence, in its place; the pane stays drawn.
-  test('a refusal of the reading with nothing collected says so in the bars\' place, and the rest of the pane stays', async ({ page }) => {
+  // The awkward states of the settings: each is said in its place; the screen stays drawn.
+  test('a refusal of the reading with nothing collected says so in the place of the boxes, and what is kept stays', async ({ page }) => {
     await page.route(CONFIG, (route) => route.fulfill({ json: { items: [], reason: 'denied', right: 'DescribeConfigs' } }));
     await page.goto(`${TOPIC}?tab=config`);
-    await expect(page.getByTestId('config-denied')).toContainText('DescribeConfigs');
-    await expect(page.getByTestId('config-gaps-unread')).toHaveAttribute('data-why', 'denied');
-    await expect(page.getByTestId('config-gaps-failed')).toHaveCount(0);
-    await expect(page.getByTestId('config-indicators')).toBeVisible();
-    await expect(page.locator('[data-block="batches"]')).toBeVisible();
+    await expect(page.getByTestId('topic-settings')).toContainText('DescribeConfigs');
+    await expect(page.locator('[data-testid^="topic-kept-"]').first()).toBeVisible();
   });
 
-  test('a cluster that does not answer, with nothing collected, says it in the bars\' place', async ({ page }) => {
+  test('a cluster that does not answer, with nothing collected, shuts « Modifier »', async ({ page }) => {
     await page.route(CONFIG, (route) => route.fulfill({ json: { items: [], reason: 'unreachable' } }));
     await page.goto(`${TOPIC}?tab=config`);
-    await expect(page.getByTestId('config-stale')).toBeVisible();
-    await expect(page.getByTestId('config-gaps-unread')).toHaveAttribute('data-why', 'unreachable');
-    await expect(page.getByTestId('config-gaps-failed')).toHaveCount(0);
+    await expect(page.getByTestId('config-edit')).toBeDisabled();
+    await expect(page.locator('[data-testid^="config-pen-"]')).toHaveCount(0);
   });
 
   test('a cluster without a registry says so on the view of the schemas, and the pane stays', async ({ page }) => {
     await page.goto(`${TOPIC}?tab=config&view=schemas`);
     await expect(page.getByTestId('config-schemas-absent')).toBeVisible();
-    await expect(page.getByTestId('config-indicators')).toBeVisible();
+    await expect(page.getByTestId('topic-settings-top-verdict')).toBeVisible();
     await expect(page.getByTestId('topic-tab-schemas')).toHaveCount(0);
   });
 
   test('at a past date the bars give way to a sentence when the collection kept no setting', () => {
-    const src = readFileSync(new URL('../src/pages/topic/Config.svelte', import.meta.url), 'utf8');
-    expect(src).toMatch(/p\.reason \|\| at !== undefined/);
-    expect(src).toMatch(/unread\.\$\{p\.reason \?\? 'past'\}/);
+    const src = readFileSync(new URL('../src/pages/topic/settings/Settings.svelte', import.meta.url), 'utf8');
+    expect(src).toMatch(/testid="topic-settings-unmeasured" phrase=\{t\(at === undefined \? 'tset\.top\.unmeasuredWhy' : 'tset\.top\.pastWhy'\)\}/);
+    expect(src).toMatch(/class="unmeasured"[^>]*>\{t\(at === undefined \? 'tset\.top\.unmeasuredWhy' : 'tset\.top\.pastWhy'\)\}/);
   });
-  // Activity (D3 c23): indicators, then the switch (Frise, Courbes, Historique, Changements), the table of the changes last.
-  test('Activity opens on its indicators and the switch in the order Frise, Courbes, Historique, Changements', async ({ page }) => {
+  // Activity (v0.59): the figures, then the drawing and its table of the changes; the curves and the lines by partition are reached from there.
+  test('Activity opens on its figures and its drawing, the table of the changes is the other view', async ({ page }) => {
     await page.goto(`${TOPIC}?tab=activity`);
-    await expect(page.getByTestId('activity-indicators')).toBeVisible();
-    const views = page.locator('[data-testid="activity-view-feed"], [data-testid="topic-tab-curves"], [data-testid="topic-tab-history"], [data-testid="activity-view-changes"]');
-    await expect(views).toHaveText(['', '', '', '']);
-    await expect(views).toHaveCount(4);
-    await expect(page.getByTestId('activity-view-feed')).toHaveAttribute('aria-pressed', 'true');
-    await page.getByTestId('activity-view-changes').click();
-    await expect(page).toHaveURL(/tab=activity&view=changes/);
-    await expect(page.getByTestId('activity-view-changes')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('activity-view-feed')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByTestId('activity-indicators')).toBeVisible();
+    await expect(page.getByTestId('topic-past-top')).toBeVisible();
+    const views = page.locator('[data-testid="topic-past-form-drawing"], [data-testid="topic-past-form-table"]');
+    await expect(views).toHaveCount(2);
+    expect(await views.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(['topic-past-form-drawing', 'topic-past-form-table']);
+    await expect(page.getByTestId('topic-past-form-drawing')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('topic-past-parts')).toBeVisible();
+    await expect(page.getByTestId('topic-tab-curves')).toBeVisible();
+    await page.getByTestId('topic-past-form-table').click();
+    await expect(page).toHaveURL(/tab=activity.*form=table/);
+    await expect(page.getByTestId('topic-past-form-table')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('topic-past-form-drawing')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('topic-past-top')).toBeVisible();
   });
 
   test('the shared state follows the views of Activity: the partition stays on the curves, the history and the changes', async ({ page }) => {
     await page.goto(`${TOPIC}?tab=activity&view=curves&partition=0`);
-    await page.getByTestId('topic-tab-history').click();
-    await expect(page).toHaveURL(/partition=0/);
-    await page.getByTestId('activity-view-changes').click();
-    await expect(page).toHaveURL(/view=changes/);
-    await expect(page).toHaveURL(/partition=0/);
-    await expect(page.getByTestId('chrono-changes').or(page.getByTestId('chrono-changes-none'))).toBeVisible();
+    await page.getByTestId('topic-past-curves-back').click();
+    await expect(page).toHaveURL(/lu=partition(%3A|:)0/);
+    await expect(page.locator('[data-testid="topic-past-part"][aria-pressed="true"]')).toHaveAttribute('aria-label', 'partition 0');
+    await page.getByTestId('topic-past-form-table').click();
+    await expect(page).toHaveURL(/form=table/);
+    await expect(page).toHaveURL(/lu=partition(%3A|:)0/);
+    await expect(page.getByTestId('topic-past-one')).toHaveText('partition 0');
+    await expect(page.getByTestId('topic-past-table').or(page.getByTestId('topic-past-no-change'))).toBeVisible();
+    await page.getByTestId('topic-tab-curves').click();
+    await expect(page).toHaveURL(/(?=.*view=curves)(?=.*partition=0)/);
   });
 });
 
@@ -459,29 +372,28 @@ test.describe('the page of a topic in the browser', () => {
 // One line per zone: its identifier, the address of its pane or view, the `data-testid` that proves it, the topic that has it. A zone that the product does not draw keeps its line with `fixme`.
 interface Place { id: string; at: string; testid: string; cluster?: string; topic?: string; before?: 'date' | 'batches' | 'critical'; fixme?: string }
 const PLACES: Place[] = [
-  { id: 'TO-1', at: '', testid: 'topic-produced' },
+  { id: 'TO-1', at: '', testid: 'topic-live-produced' },
   { id: 'TO-2', at: '', testid: 'topic-leaderless', cluster: 'kafka4', topic: 'prod.paiements.ordres-v2' },
-  { id: 'TO-3', at: '?tab=description', testid: 'connector-mentions' },
+  { id: 'TO-3', at: '?tab=description&lu=topic', testid: 'connector-mention' },
   { id: 'TO-4', at: '', testid: 'critical-badge', before: 'critical' },
   { id: 'TO-5', at: '?tab=description', testid: 'topic-catalog' },
   { id: 'TO-6', at: '?tab=consumers', testid: 'topic-consumers' },
   { id: 'TO-7', at: '?tab=messages', testid: 'messages-from', before: 'date' },
-  { id: 'TO-8', at: '?tab=partitions&view=table', testid: 'topic-partitions' },
-  { id: 'TO-9', at: '?tab=partitions&view=balance', testid: 'topic-distribution' },
-  // The legend `map-legend-np` of the registry exists only when a leader is not the preferred one: the grid itself proves the place.
-  { id: 'TO-10', at: '?tab=partitions', testid: 'topic-grid' },
-  { id: 'TO-11', at: '?tab=activity&view=history', testid: 'chrono' },
+  { id: 'TO-8', at: '?tab=partitions&form=table', testid: 'topic-parts-table' },
+  { id: 'TO-9', at: '?tab=partitions&by=size', testid: 'topic-parts-by-size' },
+  { id: 'TO-10', at: '?tab=partitions', testid: 'partition-row-0' },
+  { id: 'TO-11', at: '?tab=activity&lu=partition:0&form=chrono', testid: 'chrono' },
   { id: 'TO-12', at: '?tab=activity&view=curves', testid: 'topic-curves' },
-  { id: 'TO-13', at: '?tab=config', testid: 'retention-effective' },
+  { id: 'TO-13', at: '?tab=config', testid: 'topic-settings' },
   { id: 'TO-14', at: '?tab=config&view=list', testid: 'config-list' },
   { id: 'TO-15', at: '?tab=config', testid: 'topic-batches', before: 'batches' },
   { id: 'TO-16', at: '?tab=config&view=schemas', testid: 'topic-schemas' },
   { id: 'TO-17', at: '?tab=config&view=access', testid: 'access' },
   { id: 'TO-18', at: '?tab=config&view=masking', testid: 'topic-masking' },
-  { id: 'TO-19', at: '?tab=activity', testid: 'activity' },
+  { id: 'TO-19', at: '?tab=activity', testid: 'topic-past' },
   { id: 'TO-20', at: '?tab=description', testid: 'topic-readers' },
   { id: 'TO-21', at: '', testid: 'topic-align-action' },
-  { id: 'TO-22', at: '?tab=description', testid: 'topic-flow-block' },
+  { id: 'TO-22', at: '?tab=description', testid: 'topic-about-card' },
 ];
 const SHEET = '/c/atelier/t/clickstream';
 
@@ -503,11 +415,7 @@ test.describe('the zones of the sheet of a topic', () => {
       }
       await page.goto(`${z.cluster ? `/c/${z.cluster}/t/${z.topic}` : SHEET}${z.at}`);
       if (z.before === 'date') await msgMode(page, 'date');
-      if (z.before === 'batches') {
-        const fold = page.getByTestId('config-batches-fold');
-        await expect(fold).toBeVisible();
-        if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click();
-      }
+      if (z.before === 'batches') await page.getByTestId('config-batches-link').click();
       await expect(page.getByTestId(z.testid).first(), z.id).toBeVisible();
     });
   }
@@ -529,15 +437,14 @@ test.describe('the weight of the panes of a topic', () => {
   // `clics.web.bruts` of the cluster `topics30` has 96 partitions, the largest of the simulated clusters of the suite that is not a fleet.
   test('Partitions of a topic of 96 partitions holds in a page and a half', async ({ page }) => {
     await page.goto('/c/topics30/t/clics.web.bruts?tab=partitions');
-    await expect(page.getByTestId('topic-grid')).toBeVisible();
-    await expect(page.getByTestId('topic-grid-row-0')).toBeVisible();
+    await expect(page.getByTestId('topic-partitions').locator('svg.draw')).toBeVisible();
+    await expect(page.getByTestId('partition-row-0')).toBeVisible();
     expect(await bottomOf(page), 'bottom of the pane').toBeLessThanOrEqual(1350);
   });
 
   test('Settings hold in a page and a half', async ({ page }) => {
     await page.goto(`${SHEET}?tab=config`);
-    await expect(page.getByTestId('config-gaps')).toHaveAttribute('data-state', 'ready');
-    await expect(page.locator('[data-block="batches"]')).toBeVisible();
+    await expect(page.getByTestId('config-box-retention.ms')).toBeVisible();
     expect(await bottomOf(page), 'bottom of the pane').toBeLessThanOrEqual(1350);
   });
 
@@ -548,7 +455,8 @@ test.describe('the weight of the panes of a topic', () => {
     test(`${id}: 35 commands at most in the first screen, the rows aside`, async ({ page }) => {
       await page.goto(id === 'summary' ? SHEET : `${SHEET}?tab=${id}`);
       await on(page, `topic-tab-${id}`, 'aria-current', 'page');
-      await expect(page.getByTestId('action-bar')).toBeVisible();
+      // Description and Activity carry no gesture: their bar is not shown, their drawing says that the pane is there.
+      await expect(page.getByTestId(id === 'description' ? 'topic-about-card' : id === 'activity' ? 'topic-past' : 'action-bar')).toBeVisible();
       const n = await page
         .getByTestId('screen')
         .locator('button:visible, a:visible, input:visible, select:visible')

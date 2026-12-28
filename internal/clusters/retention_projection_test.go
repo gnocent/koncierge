@@ -101,7 +101,7 @@ func (r *rig) marksSay(at, lo, hi int64, open bool) {
 	r.c.commitDates = func(group, topic string) map[int32]collector.Bracket {
 		out := map[int32]collector.Bracket{}
 		for p := int32(0); p < 64; p++ {
-			out[p] = collector.Bracket{Since: (at - hi) * 1000, Until: (at - lo) * 1000, Open: open}
+			out[p] = collector.Bracket{Since: (at - hi) * 1000, Until: (at - lo) * 1000, At: (at - hi) * 1000, Open: open}
 		}
 		return out
 	}

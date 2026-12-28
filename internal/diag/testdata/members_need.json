@@ -1,0 +1,10 @@
+[
+  {"written": 394, "read": 380, "members": 3, "partitions": 12, "need": 4, "capped": false},
+  {"written": 600, "read": 240, "members": 4, "partitions": 24, "need": 11, "capped": false},
+  {"written": 100, "read": 97, "members": 2, "partitions": 6, "need": 3, "capped": false},
+  {"written": 600, "read": 120, "members": 2, "partitions": 6, "need": 6, "capped": true},
+  {"written": 120, "read": 60, "members": 6, "partitions": 6, "need": 6, "capped": true},
+  {"written": 400, "read": 100, "members": 4, "assignor": "range", "topics": [12, 12, 12], "need": 12, "capped": true, "cap": 12, "by": "widest_topic"},
+  {"written": 400, "read": 100, "members": 4, "assignor": "roundrobin", "topics": [12, 12, 12], "need": 17, "capped": false, "cap": 36, "by": "partitions"},
+  {"written": 400, "read": 100, "members": 4, "assignor": "stream", "topics": [16, 16, 16], "tasks": 6, "need": 6, "capped": true, "cap": 6, "by": "tasks"}
+]

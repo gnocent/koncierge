@@ -25,10 +25,10 @@ func TestClusterMeasureReadsMemoAndAlerts(t *testing.T) {
 		t.Fatalf("without memo: %+v %v", v, err)
 	}
 
-	r.c.fleet.Store(&fleetMemo{At: 1234, State: StateOK, Counts: FleetCounts{Severe: 1, Warn: 2, Info: 4},
+	r.c.fleet.Store(&fleetMemo{At: 1234, State: StateOK, Counts: FleetCounts{Severe: 1, Warn: 2, Info: 4, Upcoming: 2},
 		Totals: source.Counts{Partitions: 50, Offline: 1, UnderReplicated: 3, UnderMinISR: 2}})
 	v, _ = h.clusterMeasure(ctx, r.c, "cluster_issues")
-	if v.State != StateOK || v.Value != 7 || v.Parts["warn"] != 2 || v.At != 1234 {
+	if v.State != StateOK || v.Value != 5 || v.Parts["warn"] != 2 || v.Parts["info"] != 4 || v.Parts["upcoming"] != 2 || v.At != 1234 {
 		t.Errorf("issues: %+v", v)
 	}
 	v, _ = h.clusterMeasure(ctx, r.c, "cluster_partitions")
@@ -41,9 +41,14 @@ func TestClusterMeasureReadsMemoAndAlerts(t *testing.T) {
 		if err := r.server.Store().PutAlert(ctx, a); err != nil {
 			t.Fatal(err)
 		}
+		if a.ID != "b" { // b has not lasted: no episode yet, it is not an open alert
+			if _, err := r.server.Store().EnsureEpisode(ctx, a); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	v, err = h.clusterMeasure(ctx, r.c, "cluster_alerts")
-	if err != nil || v.Value != 2 || v.Parts["severe"] != 1 || v.Parts["warn"] != 1 {
+	if err != nil || v.Value != 1 || v.Parts["severe"] != 1 || v.Parts["warn"] != 0 {
 		t.Errorf("alerts: %+v %v", v, err)
 	}
 

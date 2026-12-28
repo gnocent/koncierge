@@ -48,7 +48,7 @@
                 <b>{m.partition}</b> <span class="muted small">{t(`produce.preview.by.${m.partition_by}`)}</span>
               {/if}
             </td>
-            <td class="num mono" data-testid={`produce-preview-bytes-${m.index}`} title={after.sizes_rounded ? undefined : t('produce.preview.bytesTitle', { key: bytes(m.key_size ?? 0), value: bytes(m.size ?? 0), headers: bytes(m.header_size ?? 0) })}>{after.sizes_rounded ? '≤ ' : ''}{bytes(m.bytes)}</td>
+            <td class="num mono" data-testid={`produce-preview-bytes-${m.index}`} title={after.sizes_rounded ? undefined : t('produce.preview.bytesTitle', { key: bytes(m.key_size ?? 0), value: bytes(m.size ?? 0), headers: bytes(m.header_size ?? 0) }) + (m.sha256 ? ` · ${t('action.produce.sha')} ${m.sha256}` : '')}>{after.sizes_rounded ? '≤ ' : ''}{bytes(m.bytes)}</td>
             <td class="mono" data-testid={`produce-preview-schema-${m.index}`}>{schemaOf(m) || t('produce.preview.noSchema')}</td>
             <td data-testid={`produce-preview-conformity-${m.index}`}>
               {#if m.conformity === 'refused'}

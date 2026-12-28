@@ -1,6 +1,7 @@
 // Layout of the miniature of a cluster (racks → hosts → brokers), pure: the same topology and width
 // give the same boxes, so that nothing overlaps and the tests can say so.
 import type { FleetTopology } from './api/home.ts';
+import { DISK_WARN, brokerDisk, level } from './limits.ts';
 
 export const MAX_BROKERS = 60;
 export const MAX_RACKS = 6;
@@ -41,11 +42,12 @@ export interface MiniLayout {
   watch: number;
 }
 
-export function brokerState(b: { online: boolean; disk?: number }): BrokerState {
+/** The disk of a broker is judged as its problem is: from the objective of its cluster (a share, 0 to 1), severe from the common level. */
+export function brokerState(b: { online: boolean; disk?: number }, objective: number = DISK_WARN): BrokerState {
   if (!b.online) return 'off';
-  if (b.disk !== undefined && b.disk >= 90) return 'full';
-  if (b.disk !== undefined && b.disk >= 80) return 'hot';
-  return 'ok';
+  if (b.disk === undefined) return 'ok';
+  const l = level(b.disk / 100, brokerDisk(objective));
+  return l === 'bad' ? 'full' : l === 'warn' ? 'hot' : 'ok';
 }
 
 type Item = { id: number; online: boolean; disk?: number } | { more: number };
@@ -78,7 +80,7 @@ function reduce(topology: FleetTopology): { name: string; hosts: HostIn[] }[] {
   });
 }
 
-export function layoutMiniature(topology: FleetTopology, width = 300): MiniLayout {
+export function layoutMiniature(topology: FleetTopology, width = 300, objective: number = DISK_WARN, maxCell = MAX_CELL, maxContent = MAX_CONTENT): MiniLayout {
   const racks = reduce(topology);
   const R = Math.max(1, racks.length);
   const named = racks.some((r) => r.name !== '');
@@ -91,14 +93,14 @@ export function layoutMiniature(topology: FleetTopology, width = 300): MiniLayou
     return { rows, cols: Math.ceil(n / rows) };
   };
   const contentH = (s: number, hosts: HostIn[]) => hosts.reduce((sum, ho) => sum + colsOf(s, ho.items.length).rows * (s + G) - G + 6, 0) + (hosts.length - 1) * G;
-  let s = MAX_CELL;
-  while (s > MIN_CELL && racks.some((r) => contentH(s, r.hosts) > MAX_CONTENT)) s--;
+  let s = maxCell;
+  while (s > MIN_CELL && racks.some((r) => contentH(s, r.hosts) > maxContent)) s--;
   const content = Math.max(...racks.map((r) => contentH(s, r.hosts)));
   const rackH = head + content + 8;
   let offline = 0;
   let brokers = 0;
   let watch = 0;
-  for (const r of topology.racks) for (const h of r.hosts) for (const b of h.brokers) { brokers++; if (!b.online) offline++; if (brokerState(b) !== 'ok') watch++; }
+  for (const r of topology.racks) for (const h of r.hosts) for (const b of h.brokers) { brokers++; if (!b.online) offline++; if (brokerState(b, objective) !== 'ok') watch++; }
   const out: MiniRack[] = racks.map((r, ri) => {
     const x = PAD + ri * (rw + GAP);
     let y = TOP + head + (content - contentH(s, r.hosts)) / 2;
@@ -112,7 +114,7 @@ export function layoutMiniature(topology: FleetTopology, width = 300): MiniLayou
           const inRow = Math.min(cols, h.items.length - row * cols);
           const rowW = inRow * (s + G) - G;
           const c = { x: x + (rw - rowW) / 2 + (i % cols) * (s + G), y: y + 3 + row * (s + G), size: s };
-          return 'more' in it ? { ...c, more: it.more } : { ...c, id: it.id, state: brokerState(it), disk: it.disk };
+          return 'more' in it ? { ...c, more: it.more } : { ...c, id: it.id, state: brokerState(it, objective), disk: it.disk };
         }),
       };
       y += hh + G;

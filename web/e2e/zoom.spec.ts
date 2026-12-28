@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { login, scenario } from './helpers';
-import { zoomOn } from './flow-panel';
-import { goList, listLevel, openMenu } from './frame-helpers';
+import { chosen, line } from './flow-panel';
+import { goList, listLevel } from './frame-helpers';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -9,31 +9,32 @@ test.beforeEach(async ({ page }) => {
 
 test('the zoom goes down from a broker to the messages of a partition, and comes back the same way', async ({ page }) => {
   await page.goto('/c/banc/b/1?tab=replicas');
-  const canvas = page.getByTestId('replica-canvas');
-  await expect(canvas).toBeVisible();
-  // The first tile of the first block, under its label.
-  const box = await canvas.boundingBox();
-  if (!box) throw new Error('no canvas');
-  await page.mouse.move(box.x + 6, box.y + 24);
-  await expect(page.getByTestId('replica-tip')).toBeVisible();
-  await page.mouse.click(box.x + 6, box.y + 24);
-  // Since the v34 (P2 b25) a click on a tile opens its detail in the column; the shortcut of the sheet goes down to the topic.
-  await expect(page.getByTestId('replica-sheet')).toBeVisible();
-  await expect(page).toHaveURL(/rep=/);
-  await openMenu(page.getByTestId('replica-sheet'));
-  await page.getByTestId('replica-sheet-topic').click();
+  // A tile of the drawing opens its detail in the column, in the address.
+  const tile = page.getByRole('button', { name: / p\d+, / }).first();
+  await tile.click();
+  await expect(page).toHaveURL(/lu=partition/);
+  await expect(page.getByTestId('broker-replicas-detail')).toBeVisible();
+  // The line of its topic leads to the topic, seen through this broker.
+  const topic = decodeURIComponent(new URL(page.url()).searchParams.get('lu')!.replace(/^partition:/, '').replace(/\/\d+$/, ''));
+  await page.getByTestId('broker-replicas-as-table').click();
+  await page.getByTestId(`broker-replicas-line-${topic}`).click();
+  await page.getByTestId('broker-replicas-detail').getByRole('link', { name: 'Topic', exact: true }).click();
   await expect(page).toHaveURL(/\/c\/banc\/t\/[^?]+\?broker=1$/);
 
   const crumbs = page.locator('nav.crumbs');
   await expect(crumbs.getByRole('link', { name: /Zoom arrière : broker 1/ })).toBeVisible();
   await expect(crumbs).toContainText('broker 1');
-  // The topic opens on its Résumé: the tiles of the placement are on the pane Partitions.
+  // The topic opens on its Résumé: the lines of the partitions are on the pane Partitions.
   await page.getByTestId('topic-tab-partitions').click();
-  const tile = page.locator('.part[data-partition]').first();
-  const partition = await tile.getAttribute('data-partition');
-  await tile.click();
-  // Since the v34 (D3) a click on a partition opens its sheet in the column; its shortcut goes down to the messages.
-  await expect(page).toHaveURL(new RegExp(`tab=partitions&partition=${partition}&broker=1$`));
+  // There the broker is a filter: the way up shows every partition again.
+  const whole = crumbs.getByRole('link', { name: /Zoom arrière : topic / });
+  await expect(whole).toHaveAttribute('href', /tab=partitions/);
+  await expect(whole).not.toHaveAttribute('href', /broker=/);
+  const line = page.locator('[data-testid^="partition-row-"]').first();
+  const partition = (await line.getAttribute('data-testid'))!.replace('partition-row-', '');
+  await line.click();
+  // A click on a partition opens its detail in the column; its shortcut goes down to the messages.
+  await expect(page).toHaveURL(new RegExp(`^(?=.*tab=partitions)(?=.*lu=partition(%3A|:)${partition}(&|$))(?=.*broker=1(&|$))`));
   await page.getByTestId(`partition-messages-${partition}`).click();
   await expect(page).toHaveURL(new RegExp(`tab=messages&partition=${partition}&broker=1$`));
   await expect(crumbs).toContainText(`partition ${partition}`);
@@ -48,35 +49,45 @@ test('the zoom goes down from a broker to the messages of a partition, and comes
 });
 
 test('back up the path of the flow, its level, its view and its search stay', async ({ page }) => {
-  await page.goto('/c/banc/flow?level=topics&view=physical&q=orders');
-  await zoomOn(page, page.getByTestId('flow-node-t:orders'));
-  await expect(page).toHaveURL(/[?&]topic=orders/);
   const crumbs = page.locator('nav.crumbs');
-  // Human pass of the frame: the zoomed flow names its object once, as the title of the line of the object; the trail keeps the way up only.
-  await expect(page.locator('[data-testid="screen"] .entete').getByRole('heading', { level: 1 })).toContainText('orders');
+  const kept = (...keys: string[]) => keys.map((k) => new URL(page.url()).searchParams.get(k));
+  // A zoom goes through the column on the right.
+  await page.goto('/c/banc/flow?level=topics&q=orders');
+  await line(page, 'topic', 'orders').click();
+  await chosen(page).getByRole('button', { name: 'Ne montrer que lui' }).click();
+  await expect(page).toHaveURL(/[?&]topic=orders/);
+  // The zoomed object ends the way back, which stands for the title of the page.
+  await expect(crumbs).toContainText('orders');
   await crumbs.getByRole('link', { name: 'Zoom arrière : Flux', exact: true }).click();
   await expect(page).not.toHaveURL(/[?&]topic=/);
-  const kept = new URL(page.url()).searchParams;
-  expect([kept.get('level'), kept.get('view'), kept.get('q')]).toEqual(['topics', 'physical', 'orders']);
-  await expect(page.getByTestId('flow-view-physical')).toHaveAttribute('aria-pressed', 'true');
+  expect(kept('level', 'q')).toEqual(['topics', 'orders']);
+
+  // The Broker axis has no line of a topic to choose: the zoomed address is opened, and the way up keeps the axis.
+  await page.goto('/c/banc/flow?topic=orders&view=physical&q=orders');
+  await crumbs.getByRole('link', { name: 'Zoom arrière : Flux', exact: true }).click();
+  await expect(page).not.toHaveURL(/[?&]topic=/);
+  expect(kept('view', 'q')).toEqual(['physical', 'orders']);
+  await expect(page.getByTestId('flow-by-broker')).toHaveAttribute('aria-pressed', 'true');
 
   // From a family down to a topic, the family on the way back keeps them too.
-  await page.goto('/c/banc/flow?view=physical&q=orders');
-  const family = page.locator('[data-testid^="flow-node-f:"]').first();
-  const name = (await family.getAttribute('data-testid'))?.replace('flow-node-f:', '') ?? '';
-  await zoomOn(page, family);
+  await page.goto('/c/banc/flow?q=orders');
+  const family = page.getByTestId('flow-topic').first();
+  const name = (await family.getAttribute('aria-label')) ?? '';
+  await family.click();
+  await chosen(page).getByRole('button', { name: 'Ouvrir cette famille' }).click();
   await expect(page).toHaveURL(new RegExp(`[?&]family=${name}`));
-  await zoomOn(page, page.getByTestId('flow-node-t:orders'));
+  await line(page, 'topic', 'orders').click();
+  await chosen(page).getByRole('button', { name: 'Ne montrer que lui' }).click();
   await expect(page).toHaveURL(/[?&]topic=orders/);
   await crumbs.getByRole('link', { name: new RegExp(`^Zoom arrière : (\\S+ )*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).click();
   await expect(page).not.toHaveURL(/[?&]topic=/);
-  const back = new URL(page.url()).searchParams;
-  expect([back.get('family'), back.get('view'), back.get('q')]).toEqual([name, 'physical', 'orders']);
+  expect(kept('family', 'q')).toEqual([name, 'orders']);
 });
 
 test('the list of the partitions opens the messages of one', async ({ page }) => {
-  await page.goto('/c/banc/t/orders?tab=partitions&view=table');
-  await page.getByTestId('partition-row-2').getByRole('link', { name: '2', exact: true }).click();
+  await page.goto('/c/banc/t/orders?tab=partitions&form=table');
+  await page.getByTestId('partition-row-2').click();
+  await page.getByTestId('partition-messages-2').click();
   await expect(page).toHaveURL(/tab=messages&partition=2$/);
   await expect(page.locator('nav.crumbs')).toContainText('partition 2');
   await expect(page.locator('nav.crumbs').getByRole('link', { name: /Zoom arrière : topic orders/ })).toBeVisible();
@@ -97,14 +108,15 @@ test('the menus stay in place when zooming, and the path comes under them', asyn
 });
 
 test('the partitions of a topic are a grid of the brokers', async ({ page }) => {
-  await page.goto('/c/banc/t/orders?tab=partitions&view=table');
-  const grid = page.getByTestId('topic-partitions');
-  await expect(grid.locator('.rack-head')).toHaveCount(3);
-  await expect(page.getByTestId('partition-row-0').locator('.part[data-role="leader"]')).toHaveCount(1);
-  await expect(page.getByTestId('partition-row-0').locator('.part[data-broker]')).toHaveCount(3);
-  await page.getByTestId('partition-row-0').locator('.part[data-role="leader"]').click();
+  await page.goto('/c/banc/t/orders?tab=partitions');
+  const drawing = page.getByTestId('topic-partitions').locator('svg.draw');
+  await expect(drawing.locator('text', { hasText: /^rack / })).toHaveCount(3);
+  // Three copies on the line of a partition, one of them crowned as its leader.
+  await expect(page.getByTestId('partition-row-0').locator('rect.paper')).toHaveCount(3);
+  await page.getByTestId('partition-row-0').click();
+  await page.getByTestId('partition-inbroker-0').click();
   // The broker opens with the partition framed (U-81, v32).
-  await expect(page).toHaveURL(/\/c\/banc\/b\/\d+\?focus=orders%2F0$/);
+  await expect(page).toHaveURL(/\/c\/banc\/b\/\d+\?lu=partition%3Aorders%2F0&tab=replicas$/);
 });
 
 test('a replica on its way has its own colour, on the map and on the topic', async ({ page }) => {
@@ -119,7 +131,7 @@ test('a replica on its way has its own colour, on the map and on the topic', asy
   }
   expect(at).toBeGreaterThan(0);
   await page.goto(`/c/demo?at=${at}`);
-  await expect(page.getByTestId(`map-broker-${id}`)).not.toHaveAttribute('data-adding', '0');
-  await page.goto(`/c/demo/t/legacy-events?at=${at}&tab=placement`);
-  await expect(page.locator('.part[data-role="adding"]').first()).toBeVisible();
+  await expect(page.getByTestId(`board-broker-${id}`)).not.toHaveAttribute('data-adding', '0');
+  await page.goto(`/c/demo/t/legacy-events?at=${at}&tab=partitions`);
+  await expect(page.locator('[data-testid^="partition-row-"] rect[stroke="var(--series-1)"]').first()).toBeVisible();
 });
