@@ -448,6 +448,8 @@ var thresholdInputs = map[string][]brokermetrics.Metric{
 	rules.ProduceFailures: {brokermetrics.ProduceRequests, brokermetrics.ProduceFailed},
 	rules.FetchFailures:   {brokermetrics.FetchRequests, brokermetrics.FetchFailed},
 	rules.FileDescriptors: {brokermetrics.OpenFDs, brokermetrics.MaxFDs},
+	rules.WritesThrottled: {brokermetrics.ProduceThrottleMean},
+	rules.SlowWrites:      {brokermetrics.ProduceMean},
 }
 
 func anyOf[T any](in []T) []any {

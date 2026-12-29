@@ -28,6 +28,7 @@
   import { EXPORT_PAGE, listJob, offsetPages, type Format } from '../../lib/export';
   import { health as konciergeHealth } from '../../lib/health.svelte';
   import type { Etat } from '../../lib/frame.svelte';
+  import { shortTime } from '../../lib/format';
   import { t, tn, tk, tnk } from '../../lib/i18n';
   import { tint } from '../../lib/groupDraw';
   import { count, span } from '../../lib/groupSay';
@@ -48,6 +49,12 @@
   import Drawing from './Map.svelte';
   import { MANY } from './map';
   import Heavy from './Heavy.svelte';
+  import Batches, { batchesHeight } from './batches/Batches.svelte';
+  import BatchesTable from './batches/BatchesTable.svelte';
+  import { BatchesData } from './batches/data.svelte';
+  import { lotAdvice, lotSentence } from './batches/lotAdvice';
+  import LotsDetail from './batches/LotsDetail.svelte';
+  import LotsSuite from './batches/LotsSuite.svelte';
   import Split from './Split.svelte';
   import { faultyCount, heaviestRows, listed, splitAlone, splitCause, splitLines, splitRest, SPLIT_ALONE_H, SPLIT_LINE_H, SPLIT_NARROW } from './split';
   import SplitAlone from './SplitAlone.svelte';
@@ -93,10 +100,27 @@
     get time() { return timed; },
     get split() { return splitting; },
   });
+  const lots = new BatchesData({ get cluster() { return cluster; }, get at() { return at; }, get keep() { return lotsKeep; } });
+  // The filters of the screen narrow the axis Lots: by the names of the list when it is read whole, else by the text searched in the name.
+  const lotsKeep = $derived.by((): ((name: string) => boolean) | undefined => {
+    if (!filtered || !page || !settled) return undefined;
+    if (rows.length >= page.total) {
+      const names = new Set(rows.map((r) => r.name));
+      return (n) => names.has(n);
+    }
+    const needle = q.trim().toLowerCase();
+    return needle ? (n) => n.toLowerCase().includes(needle) : undefined;
+  });
   const OFFERED = ['size', 'produced', 'read', 'lag', 'retention'] as const;
   const axis = $derived(OFFERED.find((a) => a === address.axis) ?? 'size');
   const splittable = $derived(!!data.page?.summary?.split);
   const splitting = $derived(address.axis === 'split' && splittable);
+  // The batches are read for the tag of their axis; the axis is drawn while they are read, then only when they are measured.
+  const lotting = $derived(address.axis === 'batches' && (lots.pending || lots.measured));
+  const lotSay = (k: string, v?: Record<string, string | number>) => tk(k, v);
+  const lotsChosen = $derived(lots.chosen(address.lu?.kind === 'topic' ? address.lu.name : undefined, address.view === 'table'));
+  const lotA = $derived(lotting && lots.batching ? lotAdvice(lotsChosen.topic, !lots.toRegroup.length && !address.lu ? lots.nothing : undefined, lotSay, lots.batching.regroup) : undefined);
+  const staleAt = $derived(lots.stale === undefined ? undefined : t('tboard.lots.stale', { h: shortTime(lots.stale) }));
   const gathered = $derived(data.page?.summary?.split?.concentrated);
   $effect(() => {
     void [cluster, at];
@@ -130,7 +154,7 @@
     for (const r of rows) held.set(r.family ?? r.name, (held.get(r.family ?? r.name) ?? 0) + 1);
     return [...held.values()].includes(1);
   });
-  const wanted: 'read' | 'produced' | 'lag' | null = $derived(page && !inTime && !splitting && (!crowded || lone) ? (axis === 'retention' ? null : axis === 'read' || axis === 'lag' ? axis : ('produced' as const)) : null);
+  const wanted: 'read' | 'produced' | 'lag' | null = $derived(page && !inTime && !splitting && !lotting && (!crowded || lone) ? (axis === 'retention' ? null : axis === 'read' || axis === 'lag' ? axis : ('produced' as const)) : null);
   const heat = $derived(data.heat(data.curvesKey({ cluster, at, curves: wanted, time: null, split: false, query: { q: q || undefined, ...filters, state: states } })));
   const curves = $derived(new Map<string, FootCurve>(heat.map((r) => [r.name, r])));
   const usual = $derived(new Map<string, { now: number; value: number }>(heat.flatMap((r) => (r.usual?.rate?.now !== undefined && r.usual.rate.value !== undefined ? [[r.name, { now: r.usual.rate.now, value: r.usual.rate.value }]] : []))));
@@ -173,6 +197,10 @@
     // A source that no longer answers comes first: every other sentence would rest on what it last said.
     const silent = muted[0];
     if (silent) return { texte: t('donnees.topics.advice.mute'), texteTestid: 'topics-advice-mute', href: href('/koncierge/health', { cluster, source: silent.source }), testid: 'topics-advice-mute-link' };
+    // On the lots, it is about the lots of the topic chosen, and of nothing else.
+    // A topic asked for by the address and not measured is named too.
+    const lotName = lotsChosen.name ?? (address.lu?.kind === 'topic' ? address.lu.name : undefined);
+    if (lotA) return { texte: lotSentence(lotA, lotName ?? '', lotSay), gras: [lotName], texteTestid: `topics-advice-lots-${lotA.kind}`, suite: lotsSuite };
     // On the partitioning, the advice is about the topic to take up again.
     if (splitting && lines.length && at === undefined && stale === undefined) {
       const l = lines.find((x) => x.topic === chosen?.name) ?? lines[0];
@@ -199,7 +227,7 @@
   const filtered = $derived(!!q || states !== undefined || FILTER_PARAMS.some((p) => !!router.query.get(p)));
   // A family chosen on the map takes the column: no topic is then chosen.
   const family = $derived(address.lu?.kind === 'family' && rows.some((r) => r.family === address.lu!.name) ? address.lu.name : undefined);
-  const chosen = $derived(page?.summary && !family ? choose(rows, page.summary, address.lu ?? (splitting && (alone || lines.length) ? { kind: 'topic', name: alone?.topic ?? lines[0].topic } : null)) : undefined);
+  const chosen = $derived(page?.summary && !family && !(lotting && !lotsChosen.name) ? choose(rows, page.summary, lotting ? { kind: 'topic', name: lotsChosen.name! } : address.lu ?? (splitting && (alone || lines.length) ? { kind: 'topic', name: alone?.topic ?? lines[0].topic } : null)) : undefined);
   const row = $derived(chosen && rows.find((r) => r.name === chosen.name));
   // Said only of a list read whole: a topic out of the filters or of the page may well exist.
   const gone = $derived(address.lu?.kind === 'topic' && page && !filtered && rows.length >= page.total && !rows.some((r) => r.name === address.lu!.name) ? address.lu.name : undefined);
@@ -273,7 +301,7 @@
       : [{ signe: washSign, texte: t(axis === 'read' ? 'tboard.sign.washRead' : 'tboard.sign.wash') }, ...(curves.size && !crowded ? [{ signe: daySign, texte: t(axis === 'read' ? 'tboard.sign.dayRead' : 'tboard.sign.dayProduced') }] : [])])]
   );
 
-  const tabled = $derived(!splitting && address.view === 'table');
+  const tabled = $derived(!splitting && !lotting && address.view === 'table');
 
   // The entries of the catalogue whose topic is gone are listed under the table: from the drawing, the advice counts them and leads there.
   let orphansRead = $state.raw({ cluster: '', n: 0 });
@@ -293,7 +321,7 @@
   const teams = $derived(clusters.byId(cluster)?.teams ?? []);
   const DRAWING = { forme: 'drawing' as const, id: 'drawing', testid: 'org-as-blocks' };
   const TABLE = { forme: 'table' as const, id: 'table', testid: 'org-as-table' };
-  const views = $derived(splitting || axis === 'retention' ? [DRAWING, TABLE] : [DRAWING, { forme: 'time' as const, id: 'time', testid: 'org-as-time' }, TABLE]);
+  const views = $derived(splitting || lotting || axis === 'retention' ? [DRAWING, TABLE] : [DRAWING, { forme: 'time' as const, id: 'time', testid: 'org-as-time' }, TABLE]);
 
   const risk = $derived(counts?.retention ? t('tboard.axis.atRisk', { n: count(counts.retention) }) : undefined);
 
@@ -368,17 +396,21 @@
   {#if gone}<p class="gone" data-testid="topics-detail-gone">{t('frame.gone', { name: gone })}</p>{/if}
   {#if family}
     <FamilyDetail name={family} topics={rows.filter((r) => r.family === family)} whole={rows.length >= page!.total} {filtered} {cluster} {keep} {at} />
+  {:else if lotting && lotsChosen.topic}<LotsDetail topic={lotsChosen.topic} {cluster} {keep} {at} />
   {:else if row}<Detail {row} {cluster} {base} {keep} {at} />{/if}
+{/snippet}
+{#snippet lotsSuite()}
+  {#if lotA}<LotsSuite advice={lotA} />{/if}
 {/snippet}
 
 <svelte:window onkeydown={zoom.escape} />
 
-<Screen id="topics" criteres={topicCriteres(router.query)} {fil} {etat} aide={aged} actions={acts} pied={foot} droite={row || family ? detail : undefined} droiteSansTitre conseilsEnTete tient>
+<Screen id="topics" criteres={topicCriteres(router.query)} {fil} {etat} aide={aged} actions={acts} pied={foot} droite={row || family || (lotting && lotsChosen.topic) ? detail : undefined} droiteSansTitre conseilsEnTete tient>
   {@render banners?.()}
   <div class="figures" bind:clientWidth={width}>{#if top}<Indicators testid="summary-band" verdict={top.verdict} {items} />{/if}</div>
   <div bind:this={noteHost} data-testid="note-host"></div>
   {#if creating}<TopicCreate {cluster} onclose={() => (creating = false)} />{/if}
-  <ChoiceLine name="org-by" question={t('tboard.by.question')} axes={[{ value: 'size', text: t('donnees.area.size'), testid: 'org-by-size' }, { value: 'produced', text: t('tboard.axis.produced'), testid: 'org-by-produced' }, { value: 'read', text: t('tboard.axis.read'), testid: 'org-by-read' }, { value: 'lag', text: t('tboard.axis.lag'), tag: late, testid: 'org-by-lag' }, { value: 'retention', text: t('tboard.axis.retention'), tag: risk, off: at !== undefined, why: at === undefined ? undefined : t('tboard.axis.pastWhy'), testid: 'org-by-retention' }, ...(splittable || at !== undefined ? [{ value: 'split', text: t('tboard.axis.split'), tag: counts?.split ? t('tboard.axis.of', { n: counts.split, total: page!.summary!.total }) : undefined, off: at !== undefined, why: at === undefined ? undefined : t('tboard.axis.pastWhy'), testid: 'org-by-split' }] : [])]} axe={splitting ? 'split' : axis} onaxe={(v) => router.set({ by: v === 'size' ? null : v, lu: null, sort: null, dir: null, offset: null })} vues={views} vue={inTime ? 'time' : address.view === 'table' ? 'table' : 'drawing'} onvue={(v) => router.set({ as: v === 'drawing' ? null : v, sort: null, dir: null, offset: null })} />
+  <ChoiceLine name="org-by" question={t('tboard.by.question')} axes={[{ value: 'size', text: t('donnees.area.size'), testid: 'org-by-size' }, { value: 'produced', text: t('tboard.axis.produced'), testid: 'org-by-produced' }, { value: 'read', text: t('tboard.axis.read'), testid: 'org-by-read' }, { value: 'lag', text: t('tboard.axis.lag'), tag: late, testid: 'org-by-lag' }, { value: 'retention', text: t('tboard.axis.retention'), tag: risk, off: at !== undefined, why: at === undefined ? undefined : t('tboard.axis.pastWhy'), testid: 'org-by-retention' }, ...(splittable || at !== undefined ? [{ value: 'split', text: t('tboard.axis.split'), tag: counts?.split ? t('tboard.axis.of', { n: counts.split, total: page!.summary!.total }) : undefined, off: at !== undefined, why: at === undefined ? undefined : t('tboard.axis.pastWhy'), testid: 'org-by-split' }] : []), { value: 'batches', text: t('tboard.axis.batches'), tag: lots.tag, off: !lots.measured && !lots.pending, why: lots.measured || lots.pending ? undefined : t('tboard.axis.batchesWhy'), testid: 'org-by-batches' }]} axe={lotting ? 'batches' : splitting ? 'split' : axis} onaxe={(v) => router.set({ by: v === 'size' ? null : v, lu: null, sort: null, dir: null, offset: null })} vues={views} vue={inTime ? 'time' : address.view === 'table' ? 'table' : 'drawing'} onvue={(v) => router.set({ as: v === 'drawing' ? null : v, sort: null, dir: null, offset: null })} />
   <!-- The table has its own reading: it stays when the whole one fails, and the failure is said above it. -->
   {#if failed && (tabled ? says !== 'none' : says === 'rows' || says === 'none')}
     <p class="failed" role="alert">{page ? '' : `${t('tboard.failed')} `}{data.poll.message} <button type="button" onclick={() => data.poll.reload()} data-testid="org-list-retry">{t('tboard.retry')}</button></p>
@@ -386,9 +418,9 @@
   <Card
     testid="org"
     plein={!tabled}
-    filtres={splitting ? undefined : pills.map((p) => ({ id: p.word, texte: t(stateKey(p.codes[0])), compte: count(p.count), signe: crowded && p.codes.includes('late') ? dotSign : SIGNS[p.stroke], on: p.on, testid: `org-state-${p.word}` }))}
+    filtres={splitting || lotting ? undefined : pills.map((p) => ({ id: p.word, texte: t(stateKey(p.codes[0])), compte: count(p.count), signe: crowded && p.codes.includes('late') ? dotSign : SIGNS[p.stroke], on: p.on, testid: `org-state-${p.word}` }))}
     onfiltre={onstate}
-    legende={rows.length && !splitting && !tabled ? (inTime ? timeLegend : legend) : undefined}
+    legende={rows.length && !splitting && !lotting && !tabled ? (inTime ? timeLegend : legend) : undefined}
   >
     {#snippet filtre()}
       <div class="field" bind:clientWidth={fieldW}><Filters teams={teams} counts={{ natures: page?.natures, readIdles: page?.read_idles, splits: at === undefined ? page?.summary?.split : undefined }} hidden={page?.hidden} past={at !== undefined} /></div>
@@ -446,6 +478,26 @@
               </g>
             {/snippet}
           </DrawBox>
+        {/if}
+      </div>
+    {:else if lotting}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="drawing" data-testid="org-batches-view" onclick={zoom.outside}>
+        {#if lots.batching}
+          {@const got = lots.batching}
+          {#if filtered && !lots.all.length}
+            <Empty testid="org-no-match" phrase={t('tboard.noMatch')} action={{ texte: t('tboard.clearFilters'), testid: 'topics-map-clear', onclick: clearFilters }} />
+          {:else if address.view === 'table'}
+            <BatchesTable rows={lots.all} chosen={lotsChosen.name} stale={staleAt} {onpick} />
+          {:else}
+            <DrawBox label={t('tboard.lots.draw')} minW={900} minH={batchesHeight(lots.toRegroup.length)}>
+              {#snippet children(w, h)}
+                <Batches batching={got} list={lots.toRegroup} chosen={lotsChosen.name} little={lots.little} nothing={lots.nothing} filtered={lots.filtered} stale={staleAt} {onpick} onmore={() => router.set({ as: 'table', sort: null, dir: null, offset: null })} {w} {h} />
+              {/snippet}
+            </DrawBox>
+          {/if}
+        {:else}
+          <Empty testid="topics-batches-reading" phrase={t('tboard.lots.reading')} />
         {/if}
       </div>
     {:else if inTime}

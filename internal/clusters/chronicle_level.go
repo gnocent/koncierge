@@ -47,7 +47,7 @@ var raisedBy = map[string][]string{
 	diag.KindRebalancing: nil, diag.KindGroupNoPosition: nil, diag.KindProducerSilent: nil, diag.KindRuleCrossed: nil,
 	diag.KindRetentionRisk: nil, diag.KindGroupCoordinatorLost: nil, diag.KindConnectorDLQ: nil,
 	diag.KindBrokerMute: nil, diag.KindLeadersNotPreferred: nil, diag.KindLeadershipAway: nil, diag.KindControllerLost: nil,
-	diag.KindThreadsSaturated: nil, diag.KindConnectUnreachable: nil,
+	diag.KindThreadsSaturated: nil, diag.KindNetworkThreadsSaturated: nil, diag.KindConnectUnreachable: nil,
 	diag.KindMembersUnbalanced: nil, diag.KindMemberLagging: nil, diag.KindEagerRebalances: nil, diag.KindControllersActive: nil,
 	diag.KindDiskFull: nil, diag.KindDiskImbalance: nil, diag.KindDiskSaturation: nil, diag.KindHostDiskFull: nil,
 	diag.KindHostDiskSaturation: nil, diag.KindCertExpiring: nil, diag.KindBrokersVersionsMixed: nil,

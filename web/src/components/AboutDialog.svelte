@@ -3,13 +3,13 @@
   // the links are for the browser, nothing is fetched.
   import { PANEL, onEscape } from '../lib/keys';
   import { session } from '../lib/session.svelte';
+  import { GITHUB } from '../lib/project';
   import { prefs } from '../lib/prefs.svelte';
   import { t } from '../lib/i18n';
   import BrandMark from './BrandMark.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
 
-  const GITHUB = 'https://github.com/gnocent/koncierge';
   const lang = $derived(prefs.lang === 'en' ? 'en' : 'fr');
   const version = $derived((session.info?.version ?? '').replace(/^v/, ''));
   const built = $derived(session.info?.built_ms);

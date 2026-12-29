@@ -3,14 +3,16 @@
 # ago), or they read the events of the last hour only. In one run of the whole suite (more than two hours on the
 # development VM) they come too late and fail; alone, on a fresh server, they pass (measured on 28/11, v31).
 # scripts/verif.sh runs them first, in a run of their own with its own server (KONCIERGE_E2E_YOUNG=only), then the rest
-# (KONCIERGE_E2E_YOUNG=skip). One file name per line, relative to web/e2e.
+# (KONCIERGE_E2E_YOUNG=skip). One file name per line, relative to web/e2e, in the order they are played.
+# First, those that fail once the server is about 13 minutes old: the static member that is gone has a session of 30 minutes, half
+# spent when the server starts (topologie-suite-v32), and the bubble of a group that catches up then speaks of the habit (retard-v30).
 retard-v30.spec.ts
-offsets.spec.ts
-rewind.spec.ts
-retention.spec.ts
-repartition-c3.spec.ts
-operations-v31.spec.ts
 topologie-suite-v32.spec.ts
+offsets.spec.ts
+operations-v31.spec.ts
+repartition-c3.spec.ts
+retention.spec.ts
+rewind.spec.ts
 # These read the verdict of Koncierge on itself, which counts the day the volume of its data is full: the volume of the tests
 # is in memory (26 GB), and what a server has written after an hour of the whole suite would fill it within the 30 days that
 # colour it (18 days, measured on 28/12).

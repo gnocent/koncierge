@@ -110,6 +110,28 @@ func (p *usualPass) broker(id int32) *BrokerUsual {
 	return &BrokerUsual{BytesIn: in.out(), BytesOut: out.out()}
 }
 
+// BrokerWrite is the usual of the time a write takes on a broker, in milliseconds, at this hour. Usual is nil for a broker with no series.
+type BrokerWrite struct {
+	Usual *UsualOut
+}
+
+type brokerWrite struct {
+	ref *usualRef
+}
+
+// writeMeans gives, for every broker that has an agent and a series of produce_mean_ms, its usual;
+// the pass has read it, nothing is calculated here. The map is empty when there is no pass.
+func (p *usualPass) writeMeans() map[int32]BrokerWrite {
+	out := map[int32]BrokerWrite{}
+	if p == nil {
+		return out
+	}
+	for id, w := range p.writes {
+		out[id] = BrokerWrite{Usual: w.ref.out()}
+	}
+	return out
+}
+
 // usualPass is the result of a reading.
 type usualPass struct {
 	at     time.Time
@@ -120,6 +142,8 @@ type usualPass struct {
 	p95    map[string]Usual
 	// bytesIn and bytesOut are the usual of the bytes taken in and sent out by each broker that has an agent.
 	bytesIn, bytesOut map[int32]*usualRef
+	// writes is, for each broker that has an agent, the usual of the time a write takes (produce_mean_ms, a delay).
+	writes map[int32]*brokerWrite
 	// slow says that the pass took more than usualBound.
 	slow bool
 }
@@ -238,6 +262,7 @@ func (c *Cluster) usualPassNow() *usualPass {
 		return m.pass
 	}
 	m.running, m.tried, m.retry = true, now, usualEvery
+	replay := c.replaying() // the rules start passes during a replay as well
 	if !c.background(func() {
 		read := m.read
 		if read == nil {
@@ -256,7 +281,7 @@ func (c *Cluster) usualPassNow() *usualPass {
 			m.retry = usualRetry
 			return
 		}
-		p.slow = took > usualBound
+		p.slow = took > usualBound && !replay
 		if p.slow && !m.slow {
 			c.log.Warn("usual values: the reading took too long, the lists do not show them", "cluster", c.Cfg.ID, "took", took, "bound", usualBound)
 		}
@@ -289,7 +314,7 @@ func (c *Cluster) readUsual(ctx context.Context, at time.Time) (*usualPass, erro
 		p.lag, errs[1] = c.usualOfKind(ctx, collector.KindGroupTotal, false, w, from, to)
 	}()
 	go func() { defer wg.Done(); p.read, p.p95, errs[2] = c.usualOfReads(ctx, at, w, from, to, loc) }()
-	go func() { defer wg.Done(); p.bytesIn, p.bytesOut, errs[3] = c.usualOfBrokers(ctx, w, from, to) }()
+	go func() { defer wg.Done(); p.bytesIn, p.bytesOut, p.writes, errs[3] = c.usualOfBrokers(ctx, w, from, to) }()
 	wg.Wait()
 	for _, err := range errs {
 		if err != nil {
@@ -308,7 +333,7 @@ func (c *Cluster) usualOfKind(ctx context.Context, kind string, rate bool, w *us
 		if cur == nil || key != last {
 			if cur = accs[key]; cur == nil {
 				cur = newUsualWin(w, rate)
-				cur.low = usualIsDelay(kind)
+				cur.low = usualIsDelay(kind, "")
 				accs[key] = cur
 			}
 			last = key
@@ -417,31 +442,48 @@ func (c *Cluster) usualOfReads(ctx context.Context, at time.Time, w *usualWindow
 	return reads, p95, nil
 }
 
-// usualOfBrokers reads the bytes in and out of each broker that has an agent, the two keys of each one by one
-// (never the whole kind of the metrics of the agents, which holds a series for each metric of each broker). The
-// values are kept in thousandths (MetricScale) and given as they are said.
-func (c *Cluster) usualOfBrokers(ctx context.Context, w *usualWindows, from, to int64) (in, out map[int32]*usualRef, err error) {
-	in, out = map[int32]*usualRef{}, map[int32]*usualRef{}
+// usualOfBrokers reads the bytes in and out and the time of a write of each broker that has an agent, the keys of each
+// one by one (never the whole kind of the metrics of the agents, which holds a series for each metric of each
+// broker). The values are kept in thousandths (MetricScale) and given as they are said. The time of a write is a
+// delay: its usual is a quiet day (usualIsDelay).
+func (c *Cluster) usualOfBrokers(ctx context.Context, w *usualWindows, from, to int64) (in, out map[int32]*usualRef, writes map[int32]*brokerWrite, err error) {
+	in, out, writes = map[int32]*usualRef{}, map[int32]*usualRef{}, map[int32]*brokerWrite{}
 	for _, a := range c.coll.Agents().Brokers {
 		n, err := strconv.Atoi(a.Name)
 		if err != nil {
 			continue
 		}
-		for name, into := range map[string]map[int32]*usualRef{"bytes_in": in, "bytes_out": out} {
-			b, err := c.coll.Series(ctx, collector.KindBrokerMetric, strconv.Itoa(n)+"|"+name, collector.StepAgg, from, to)
+		for _, name := range []string{"bytes_in", "bytes_out", usualProduceMean} {
+			key := strconv.Itoa(n) + "|" + name
+			b, err := c.coll.Series(ctx, collector.KindBrokerMetric, key, collector.StepAgg, from, to)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
-			win := newUsualWin(w, false)
-			for i, v := range b.Vals {
-				if t := b.Start + int64(i)*int64(b.Step); v != series.Missing && t >= from && t <= to {
-					win.AddValue(t, float64(v)/collector.MetricScale)
-				}
-			}
-			if r := win.Ref(); r != nil {
-				into[int32(n)] = r
+			r, _, _ := usualOfBlock(b, w, usualIsDelay(collector.KindBrokerMetric, key), from, to)
+			switch {
+			case r == nil:
+			case name == usualProduceMean:
+				writes[int32(n)] = &brokerWrite{ref: r}
+			case name == "bytes_in":
+				in[int32(n)] = r
+			default:
+				out[int32(n)] = r
 			}
 		}
 	}
-	return in, out, nil
+	return in, out, writes, nil
+}
+
+// usualOfBlock is the usual of a series of a broker kept in thousandths, as a pass reads it, and the value of its slice at to when it
+// has one. delay says the usual is that of a quiet day (usualIsDelay).
+func usualOfBlock(b series.Block, w *usualWindows, delay bool, from, to int64) (ref *usualRef, last float64, hasLast bool) {
+	win := newUsualWin(w, false)
+	win.low = delay
+	for i, v := range b.Vals {
+		if t := b.Start + int64(i)*int64(b.Step); v != series.Missing && t >= from && t <= to {
+			win.AddValue(t, float64(v)/collector.MetricScale)
+			last, hasLast = float64(v)/collector.MetricScale, t == to
+		}
+	}
+	return win.Ref(), last, hasLast
 }

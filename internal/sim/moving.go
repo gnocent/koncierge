@@ -17,6 +17,8 @@ const (
 	VideoPar1Moving = "video-prod-par1-moving"
 	// VideoPar1Throttled has a throttle that stayed set on a broker, with nothing moving.
 	VideoPar1Throttled = "video-prod-par1-throttled"
+	// VideoPar1Writes has the disk of broker 5 slow for the last 2 h 40 of the replay, and a topic of logs of 10 KiB at one message a batch.
+	VideoPar1Writes = "video-prod-par1-writes"
 )
 
 const (
@@ -87,4 +89,12 @@ func (c *Cluster) moveWithinRack(name string, to int32, n int) source.TopicThrot
 		_ = c.Reassign(name, id, moves[id])
 	}
 	return source.TopicThrottle{Leader: strings.Join(leaders, ","), Follower: strings.Join(followers, ",")}
+}
+
+func videoPar1Writes() videoCluster {
+	m := videoPar1()
+	m.Spec.Groups = append(m.Spec.Groups, GroupSpec{Name: "logs-indexer-consumer", Topics: []string{"logs.application.v1"}, Members: 2})
+	m.Topics = append(m.Topics, videoTopic{TopicSpec: TopicSpec{Name: "logs.application.v1", Partitions: 24, RF: 3, MsgBytes: 10 << 10, PerBatch: 1}, Peak: 240})
+	m.Events = append(m.Events, beforeEnd(writesSlowFor, func(c *Cluster) { c.SetSlowDisk(writesSlowBroker, writesSlowLeader, writesWait) }))
+	return m
 }

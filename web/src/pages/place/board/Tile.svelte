@@ -19,11 +19,13 @@
   import { BOX, isBig, zoom, type TilePlace } from './plan';
   import Squares from './Squares.svelte';
   import Tank from './Tank.svelte';
+  import WriteTile from './WriteTile.svelte';
+  import type { WriteDraw } from './writeDraw';
   import { littleRoom, loadTone, squares, toneOf, wavePaths, type TileData } from './tiles';
 
   import { cpuSaid, floorSign } from '../map/top';
-  interface Props { /** The present of the view (ms). */ now: number; little: string; period: string; pair: [number | null, number | null]; pairMost: number; pairShare: number | null; mostReplicas: number; at: TilePlace; b: BrokerFact; data: TileData; most: number; grid: { from: number; step: number } | null; share: number | null; msgs: number | null; msgsRead: number | null; unit: 'bytes' | 'msgs'; axis: BoardAxis; memory: number | null; cpuPeak: number | null; growth: number | null; mostIn: number; rack: string; chosen: boolean; loud: boolean; onopen: (id: number) => void; noDisk?: boolean; /** Its bytes come from the estimate. */ estimated?: boolean }
-  let { little, period, pair, pairMost, pairShare, mostReplicas, at, b, data, most, grid, share, msgs, msgsRead, unit, axis, memory, cpuPeak, growth, mostIn, rack, chosen, loud, onopen, noDisk = false, estimated = false, now }: Props = $props();
+  interface Props { /** The present of the view (ms). */ now: number; little: string; period: string; pair: [number | null, number | null]; pairMost: number; pairShare: number | null; mostReplicas: number; at: TilePlace; b: BrokerFact; data: TileData; most: number; grid: { from: number; step: number } | null; share: number | null; msgs: number | null; msgsRead: number | null; unit: 'bytes' | 'msgs'; axis: BoardAxis; memory: number | null; cpuPeak: number | null; growth: number | null; mostIn: number; rack: string; chosen: boolean; loud: boolean; onopen: (id: number) => void; noDisk?: boolean; /** Its bytes come from the estimate. */ estimated?: boolean; /** The axis Write: what the tile draws. */ write?: WriteDraw }
+  let { little, period, pair, pairMost, pairShare, mostReplicas, at, b, data, most, grid, share, msgs, msgsRead, unit, axis, memory, cpuPeak, growth, mostIn, rack, chosen, loud, onopen, noDisk = false, estimated = false, now, write }: Props = $props();
 
   const big = $derived(isBig(at));
   const x = $derived(at.x), y = $derived(at.y), w = $derived(at.w), h = $derived(at.h);
@@ -49,6 +51,7 @@
   const goneAt = (s: number) => (now / 1000 - s < 86_400 ? hour(s) : date(s));
   const said = $derived.by((): [string, string] => {
     if (late) return [tnk('pb.tile.late', b.map.out_of_isr, { n: count(b.map.out_of_isr) }), 'bad'];
+    if (axis === 'write' && write) return write.silent && b.map.values_at !== undefined ? [t('wr.line.silentSince', { time: goneAt(b.map.values_at / 1000) }), ''] : [write.line.short && textWidth(write.line.text, '600 13px sans-serif') > x1 - x0 ? write.line.short : write.line.text, write.line.warn ? 'warn' : ''];
     // What is not read now comes before any measure of it.
     if (b.stale && b.map.values_at !== undefined) return [t('pb.tile.readAt', { when: endedAt(b.map.values_at / 1000, now / 1000) }), ''];
     if (b.lot?.agent?.state === 'down') return [t('pb.tile.mute'), 'warn'];
@@ -58,7 +61,7 @@
       if (worst) return [t(`pb.tile.times.${worst}`, { x: ratio(Math.floor(b.cells[worst]!.times!)) }), 'warn'];
       return [pairShare === null ? '–' : t('pb.tile.ofLeaders', { p: part(pairShare) }), ''];
     }
-    if (axis === 'replication' || axis === 'requests') return [pairShare === null ? '–' : t(axis === 'replication' ? 'pb.tile.ofCopies' : 'pb.tile.ofRequests', { p: part(pairShare) }), ''];
+    if (axis === 'replication') return [pairShare === null ? '–' : t('pb.tile.ofCopies', { p: part(pairShare) }), ''];
     if (axis === 'disk') {
       if (b.disk) return [t(b.disk === 'bad' ? 'pb.tile.nearlyFull' : 'pb.tile.filling'), b.disk];
       const held = b.map.disk_total > 0 ? { v: bytes(b.map.disk_total - b.map.disk_usable), total: bytes(b.map.disk_total) } : null;
@@ -73,8 +76,8 @@
     if (share === null) return ['–', ''];
     return [t('pb.tile.share', { p: part(share) }), ''];
   });
-  const amount = (v: number | null) => (v === null ? '–' : axis === 'requests' ? t('pb.reqRate', { v: count(v) }) : t('pb.rate', { v: bytes(v) }));
-  const rows = $derived((axis === 'requests' ? ['pb.tile.written', 'pb.tile.readReq'] : ['pb.tile.sends', 'pb.tile.receives']) as ['pb.tile.sends', 'pb.tile.receives']);
+  const amount = (v: number | null) => (v === null ? '–' : t('pb.rate', { v: bytes(v) }));
+  const rows = $derived(['pb.tile.sends', 'pb.tile.receives'] as const);
   // The bubble ends with what is wrong, unless the tile writes it word for word.
   const waveRead = (i: number) => {
     const line = (key: 'up' | 'down', colour: string, name: string, v: number | null | undefined, floor: boolean) => ({ key, colour, name, value: v === null || v === undefined ? null : unit === 'msgs' ? t('pb.msgRate', { v: count(v) }) : `${floor ? '≥ ' : estimated ? '≈ ' : ''}${t('pb.rate', { v: bytes(v) })}` });
@@ -99,7 +102,7 @@
   const up = $derived(big ? wavePaths(data.up, x0, x1, a + half, half - 2, most, 1) : wavePaths(data.up, lx0, lx1, (la + lz) / 2, (lz - la) / 2 - 1, most, 1));
   const down = $derived(big ? wavePaths(data.down, x0, x1, a + half, half - 2, most, -1) : wavePaths(data.down, lx0, lx1, (la + lz) / 2, (lz - la) / 2 - 1, most, -1));
   const base = $derived(big ? a + half : (y + 22 + y + h - (w >= 56 ? 21 : 6)) / 2);
-  const others = $derived((({ flow: ['disk', 'crown', 'cpu'], disk: ['in', 'cpu', 'crown'], load: ['in', 'disk', 'crown'], leaders: ['in', 'disk', 'cpu'], replication: ['in', 'disk', 'crown'], requests: ['in', 'disk', 'crown'] } as Record<string, string[]>)[axis] ?? ['in', 'disk', 'crown']).filter((n) => !noDisk || n !== 'disk'));
+  const others = $derived((({ flow: ['disk', 'crown', 'cpu'], disk: ['in', 'cpu', 'crown'], load: ['in', 'disk', 'crown'], leaders: ['in', 'disk', 'cpu'], replication: ['in', 'disk', 'crown'], write: ['in', 'disk', 'crown'] } as Record<string, string[]>)[axis] ?? ['in', 'disk', 'crown']).filter((n) => !noDisk || n !== 'disk'));
   const tankW = $derived(Math.min(110, w * (narrow ? 0.38 : 0.44)));
   const radius = $derived(Math.min((w - 40) / 2, z - a - 26));
   const word = $derived(t('pb.legend.disk'));
@@ -195,7 +198,9 @@
         <DrawPicto name="crown" x={x0} y={z - 14} size={15} />
         <text class="b" x={x0 + 20} y={z - 2}>{count(b.map.leaders)}</text>
         <text class="m" x={x1} y={z - 2} text-anchor="end">{tnk('pb.replicas', b.map.replicas, { n: count(b.map.replicas) })}</text>
-      {:else if axis === 'replication' || axis === 'requests'}
+      {:else if axis === 'write' && write}
+        <WriteTile d={write} big {x} {y} {w} {h} {x0} {x1} top={a} bottom={z} />
+      {:else if axis === 'replication'}
         {#each pair as v, i (i)}
           {@const top = a + 14 + (i * (z - a)) / 2}
           {@const small = textWidth(t(rows[i]), '13px sans-serif') + textWidth(amount(v), '600 13px sans-serif') + 6 > x1 - x0}
@@ -242,6 +247,8 @@
         <Dial cx={mid} cy={lz - 2} r={Math.min((lx1 - lx0) / 2 - 3, lz - la - 4)} cpu={data.cpu} mem={memory} />
       {:else if axis === 'leaders' && squared <= 12}
         <Squares x={lx0} y={la} w={littleRoom(at).w} h={littleRoom(at).h} replicas={b.map.replicas} leaders={b.map.leaders} late={b.map.out_of_isr} most={mostReplicas} colour={rack} />
+      {:else if axis === 'write' && write}
+        <WriteTile d={write} big={false} {x} {y} {w} {h} x0={lx0} x1={lx1} top={la} bottom={lz} />
       {:else if axis !== 'flow' || !wide}
         {#each vessels as v, i (i)}
           {@const bx = vx + i * (vw + 4)}

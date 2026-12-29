@@ -145,7 +145,7 @@ func TestRecordedOfficialExamplesHaveEverythingButTheCPU(t *testing.T) {
 			// The examples have no rule for java.lang:OperatingSystem, and the agent's own
 			// process_cpu_seconds_total is a number of cores, not a share of the machine. Nor do
 			// they have the mean of the requests: only the rules file of Koncierge does.
-			if !slices.Equal(s.Missing, []Metric{LeaderElections, ProcessCPU, ProduceMean, FetchConsumerMean, FetchFollowerMean}) || !slices.Equal(s.MissingRequired(), []Metric{ProcessCPU}) {
+			if !slices.Equal(s.Missing, append([]Metric{LeaderElections, ProcessCPU, ProduceMean, FetchConsumerMean, FetchFollowerMean}, since061...)) || !slices.Equal(s.MissingRequired(), []Metric{ProcessCPU}) {
 				t.Errorf("%s: missing %v", file, s.Missing)
 			}
 			if s.Diag.Entries < 3000 || s.Diag.Skipped != 0 {

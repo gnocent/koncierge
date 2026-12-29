@@ -14,7 +14,7 @@ baisse avec l'âge. Chaque intervalle ci-dessous est la valeur par défaut ; le
 | Configurations | réglages des topics et des brokers | DescribeConfigs | 30 s à 10 min, selon la taille |
 | Disques | log dirs, taille de chaque réplica | DescribeLogDirs | 30 s à 2 min, selon la taille |
 | ACL | règles d'accès | API Admin | comme les configurations |
-| Métriques des brokers | 21 mesures de la JVM (requêtes, ISR, disque, réseau…) | agent JMX exporter ou Jolokia | 1 min |
+| Métriques des brokers | 34 mesures de la JVM (requêtes, ISR, disque, réseau…) | agent JMX exporter ou Jolokia | 1 min |
 | Métriques des hôtes | CPU, mémoire, disques, réseau de chaque machine | node_exporter | 1 min |
 | Registre de schémas | subjects, versions, compatibilité | son API REST | 1 min |
 | Kafka Connect | connecteurs, tâches, états | son API REST | 30 s |

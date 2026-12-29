@@ -23,10 +23,15 @@
   import type { BoardGrids } from './read.svelte';
   import Tank from './Tank.svelte';
   import Tile from './Tile.svelte';
+  import WriteDefs from './WriteDefs.svelte';
+  import WriteWaits from './WriteWaits.svelte';
+  import { scaleOfWrites, weightedMean, wires, writeDraw } from './writeDraw';
+  import type { Writes } from '../../../lib/api/writes';
+  import { duration } from '../../../lib/writes/said';
   import { cpuPeak, diskGrowth, latest, littleRoom, pairOf, squareRoom, squares, tileData, toneOf } from './tiles';
 
-  interface Props { facts: Facts; /** The present of the view (ms). */ now: number; grids: BoardGrids | null; exposure: Exposures | null; unit: 'bytes' | 'msgs'; axis: BoardAxis; disks: DiskItem[] | null; win: string; q: string; width: number; height: number; chosen: Read | null; /** The chosen rack or machine that a second click shows alone. */ open?: Read | null; lit?: Set<number> | null; stopped?: Set<number> | null; verdict?: number; onchoose: (read: Read) => void; only?: string; machine?: string; agent?: string; inside?: Snippet<[MachineRoom]>; under?: Snippet<[(Box & { id: number })[]]> }
-  let { facts, now: present, grids, exposure, unit, axis, disks, win, q, width, height, chosen, open = null, lit = null, stopped = null, verdict, onchoose, only, machine, agent, inside, under }: Props = $props();
+  interface Props { facts: Facts; /** The present of the view (ms). */ now: number; grids: BoardGrids | null; exposure: Exposures | null; unit: 'bytes' | 'msgs'; axis: BoardAxis; disks: DiskItem[] | null; win: string; q: string; width: number; height: number; chosen: Read | null; /** The chosen rack or machine that a second click shows alone. */ open?: Read | null; lit?: Set<number> | null; stopped?: Set<number> | null; verdict?: number; /** The answer of the route writes, for the axis Write. */ writes?: Writes | null; onchoose: (read: Read) => void; only?: string; machine?: string; agent?: string; inside?: Snippet<[MachineRoom]>; under?: Snippet<[(Box & { id: number })[]]> }
+  let { facts, now: present, grids, exposure, unit, axis, disks, win, q, width, height, chosen, open = null, lit = null, stopped = null, verdict, writes = null, onchoose, only, machine, agent, inside, under }: Props = $props();
 
   const LEGEND = 30;
   const shape = $derived(facts.racks.map((r) => ({ name: r.name, machines: r.machines.map((m) => ({ name: m.name, brokers: m.brokers.map((b) => b.id) })) })));
@@ -72,11 +77,11 @@
   const growthOf = (id: number, total: number) => diskGrowth(disks?.find((d) => d.scope === 'broker' && d.name === String(id))?.taken_day, total);
   const most = $derived(Math.max(1, ...[...data.values()].flatMap((d) => [...d.up, ...d.down].filter((v): v is number => v !== null))));
   const period = $derived(t(`pb.win.${win}` as Key));
-  const paired = $derived(axis === 'replication' || axis === 'requests' ? axis : null);
-  const pairs = $derived(new Map(facts.brokers.map((b) => [b.id, paired ? pairOf(b.id, b.cells.copied_in?.value, grids, paired) : ([null, null] as [number | null, number | null])])));
+  const paired = $derived(axis === 'replication' ? axis : null);
+  const pairs = $derived(new Map(facts.brokers.map((b) => [b.id, paired ? pairOf(b.id, b.cells.copied_in?.value, grids) : ([null, null] as [number | null, number | null])])));
   const pairMost = $derived(Math.max(1, ...live.flatMap((b) => pairs.get(b.id)!.map((v) => v ?? 0))));
   // What a broker is of the whole: its leaders, the copies it sends, the requests it takes.
-  const weigh = (b: (typeof facts.brokers)[number]) => (axis === 'leaders' ? b.map.leaders : axis === 'replication' ? pairs.get(b.id)![0] : axis === 'requests' ? sumOf(pairs.get(b.id)!) : null);
+  const weigh = (b: (typeof facts.brokers)[number]) => (axis === 'leaders' ? b.map.leaders : axis === 'replication' ? pairs.get(b.id)![0] : null);
   const sumOf = (vs: (number | null)[]) => (vs.every((v) => v === null) ? null : vs.reduce<number>((x, v) => x + (v ?? 0), 0));
   const whole = $derived(sumOf(live.map(weigh)));
   const mostReplicas = $derived(Math.max(1, ...live.map((b) => b.map.replicas)));
@@ -89,6 +94,12 @@
     })));
     return all.includes(0) ? 0 : Math.max(1, ...all);
   });
+  // The axis Write: the answer of the route by broker, the scale of every column, and the mean of a rack or of a machine.
+  const writeOf = $derived(new Map((writes?.brokers ?? []).map((b) => [b.id, b])));
+  const writeScale = $derived(scaleOfWrites(writes?.brokers));
+  const drawOf = (id: number) => (axis === 'write' ? writeDraw(writeOf.get(id), writes, writeScale, { t: (k: string, v?: Record<string, string | number>) => t(k as Key, v), tn: (k: string, n: number, v?: Record<string, string | number>) => tnk(k, n, v) }) : undefined);
+  const meanSaid = (ids: number[]) => { const m = duration(weightedMean(ids.map((id) => writeOf.get(id)))); return m ? t('wr.rack.mean' as Key, { ms: m }) : undefined; };
+  const spots = $derived(axis === 'write' ? places.flatMap((r) => r.machines.flatMap((m) => m.tiles)) : []);
   const part = (v: number | null) => (v === null ? '–' : pct(v * 100));
   // The value of the axis, as a small tile and the head of its machine say it.
   const littleOf = (b: (typeof facts.brokers)[number]) => {
@@ -96,7 +107,7 @@
     if (axis === 'load') return part(data.get(b.id)!.cpu);
     if (axis === 'leaders') return count(b.map.leaders);
     if (axis === 'replication') { const v = pairs.get(b.id)![0]; return v === null ? '–' : bytes(v); }
-    if (axis === 'requests') { const v = sumOf(pairs.get(b.id)!); return v === null ? '–' : count(v); }
+    if (axis === 'write') return duration(writeOf.get(b.id)?.mean_ms) ?? '–';
     if (unit === 'msgs') { const v = msgsOf(b.id, 'in'); return v === null ? '–' : count(v); }
     return b.cells.bytes_in ? `${floorSign(b, 'bytes_in')}${bytes(b.cells.bytes_in.value)}` : '–';
   };
@@ -128,9 +139,10 @@
       const n = brokers.reduce((x, b) => x + b.map.leaders, 0);
       return tnk('pb.leaders', n, { n: count(n) });
     }
+    if (axis === 'write') return meanSaid(brokers.map((b) => b.id));
     if (paired) {
-      const got = sumOf(brokers.flatMap((b) => (paired === 'replication' ? pairs.get(b.id)![1] : sumOf(pairs.get(b.id)!))));
-      return got === null ? undefined : paired === 'replication' ? t('pb.receives', { v: bytes(got) }) : t('pb.reqRate', { v: count(got) });
+      const got = sumOf(brokers.flatMap((b) => pairs.get(b.id)![1]));
+      return got === null ? undefined : t('pb.receives', { v: bytes(got) });
     }
     if (unit === 'msgs') {
       const sum = (ids: number[]) => ids.flatMap((id) => msgsOf(id, 'in') ?? []);
@@ -159,8 +171,10 @@
   };
   const fits = (s: string, w: number) => fitMiddle(s, w, '600 13px sans-serif');
 
+  // Drawn once; each rack and each machine draws those that cross its frame.
+  const wired = $derived(axis === 'write' ? wires(spots, writes?.brokers ?? []) : []);
   const legend = $derived.by(() => {
-    type Kind = 'high' | 'full' | 'held' | 'lead' | 'follow' | 'late' | 'copy' | 'req' | 'in' | 'out' | 'hot' | 'lost' | 'disk' | 'limit' | 'net-in' | 'crown' | 'cpu' | 'mem' | 'brain';
+    type Kind = 'high' | 'full' | 'held' | 'lead' | 'follow' | 'late' | 'copy' | 'step-queue' | 'step-leader' | 'step-copies' | 'step-reply' | 'full-step' | 'wire' | 'in' | 'out' | 'hot' | 'lost' | 'disk' | 'limit' | 'net-in' | 'crown' | 'cpu' | 'mem' | 'brain';
     const items: { kind: Kind; text: string }[] = [];
     if (axis === 'flow') items.push({ kind: 'in', text: now ? t('pb.legend.inNow') : t('pb.legend.in', { d: period }) }, { kind: 'out', text: now ? t('pb.legend.outNow') : t('pb.legend.out', { d: period }) }, { kind: 'hot', text: t('pb.legend.hot') });
     if (axis === 'disk' && machine === undefined) items.push({ kind: 'held', text: t('pb.legend.held') }, ...(big ? [{ kind: 'limit' as const, text: t('pb.legend.limits') }] : [{ kind: 'high' as const, text: t('pb.legend.high') }, { kind: 'full' as const, text: t('pb.legend.full') }]));
@@ -171,14 +185,18 @@
       items.push({ kind: 'hot', text: t('pb.legend.hot') });
     }
     if (axis === 'replication') items.push({ kind: 'copy', text: t('pb.legend.copies') });
-    if (axis === 'requests') items.push({ kind: 'req', text: t('pb.legend.requests') });
+    if (axis === 'write') {
+      items.push({ kind: 'step-queue', text: t('wr.step.queue') }, { kind: 'step-leader', text: t('wr.step.leader') }, { kind: 'step-copies', text: t('wr.step.copies') }, { kind: 'step-reply', text: t('wr.step.response') }, { kind: 'full-step', text: t('wr.legend.full' as Key, { ms: duration(writeScale) ?? '' }) });
+      if (wired.length) items.push({ kind: 'wire', text: t('wr.legend.waits' as Key) });
+    }
+    
     if (facts.brokers.some((b) => b.lost)) items.push({ kind: 'lost', text: t('pb.tile.lost') });
     if (big) {
       if (axis !== 'flow') items.push({ kind: 'net-in', text: t('pb.legend.made') });
       if (machine !== undefined) items.push({ kind: 'held', text: t('pb.legend.held') }, { kind: 'limit', text: t('pb.legend.limits') });
       else if (axis !== 'disk') items.push({ kind: 'disk', text: t('pb.legend.disk') });
       if (axis !== 'leaders') items.push({ kind: 'crown', text: t('pb.legend.leaders') });
-      if (axis !== 'load') items.push({ kind: 'cpu', text: t('pb.legend.cpu') });
+      if (axis !== 'load' && axis !== 'write') items.push({ kind: 'cpu', text: t('pb.legend.cpu') });
     }
     items.push({ kind: 'brain', text: t('pb.legend.controller') });
     // Closer together before an item is left out. The measure of a text is an estimate: a margin stays on the right.
@@ -197,6 +215,7 @@
 </script>
 
 <DrawDefs />
+
 <svg {width} {height} viewBox="0 0 {width} {height}" data-testid="board-plan">
   <defs>
     <linearGradient id="pb-glass" x1="0" x2="1"><stop offset="0" class="g-shade" /><stop offset="0.4" class="g-paper" /><stop offset="1" class="g-shade" /></linearGradient>
@@ -208,6 +227,7 @@
       </linearGradient>
     {/each}
   </defs>
+  {#if axis === 'write'}<WriteDefs />{/if}
   {#if crowd}
     <text x="14" y="27">{#if q.trim()}<tspan class="b">{tnk('pb.brokers', shownCount, { n: count(shownCount) })}</tspan> {t('pb.crowd.of', { n: count(facts.brokers.length) })}{#if hidden > 0 && shown.length}, {tnk('pb.crowd.hidden', hidden, { n: count(hidden) })}{/if}{:else}<tspan class="b">{tnk('pb.brokers', facts.brokers.length, { n: count(facts.brokers.length) })}</tspan>, {tnk('pb.machines', machineCount, { n: count(machineCount) })}, {tnk('pb.racks', facts.racks.length, { n: count(facts.racks.length) })}{/if}</text>
   {/if}
@@ -226,6 +246,7 @@
     {@const name = fits(title(r.name), r.w - 48 - rightRoom - (!r.strip && say ? 24 : 0))}
     <g data-testid={`board-rack-${r.name}`} data-anchor="rack" data-objet={r.name}>
       <Zone x={r.x} y={r.y} w={r.w} h={r.h} tint={rackTint(r.name, names)} icon={r.name ? 'rack' : undefined} title={name} right={rightText} edge="top" />
+      {#if axis === 'write'}<WriteWaits wires={wired} clip={{ x: r.x - 6, y: r.y, w: r.w + 12, h: r.h }} />{/if}
       <g fill={colour} opacity="0.32">
         {#each Array.from({ length: Math.max(0, Math.floor((r.h - 50) / 14)) }) as _, k (k)}
           <rect x={r.x + 3.5} y={r.y + 40 + k * 14} width="4" height="5" rx="1.5" /><rect x={r.x + r.w - 7.5} y={r.y + 40 + k * 14} width="4" height="5" rx="1.5" />
@@ -249,7 +270,7 @@
         {@const loud = tiny ? own.map((b) => ({ b, tone: toneOf(b, axis, data.get(b.id)!.cpu) })).filter((x) => x.tone).sort((x, y) => (x.tone === y.tone ? 0 : x.tone === 'bad' ? -1 : 1))[0] : undefined}
         {@const aside = loud ? littleOf(loud.b) : tiny && lost ? t('pb.tile.lost') : ''}
         {@const memory = memoryOf(m.name)}
-        {@const headText = machine !== undefined ? (agent ?? '') : only !== undefined && axis !== 'load' && m.w > 250 ? uses(m.name) : m.w > 250 ? (memory !== null && axis !== 'load' ? t('pb.memory', { p: pct(memory * 100) }) : axis === 'flow' && severalMachines && total(own, 'bytes_in') !== null ? said(`${floorOf(own, 'bytes_in') ? '≥ ' : ''}${t('pb.rate', { v: bytes(total(own, 'bytes_in')!) })}`) : '') : ''}
+        {@const headText = machine !== undefined ? (agent ?? '') : axis === 'write' && m.w > 250 ? (meanSaid(own.map((b) => b.id)) ?? '') : only !== undefined && axis !== 'load' && m.w > 250 ? uses(m.name) : m.w > 250 ? (memory !== null && axis !== 'load' ? t('pb.memory', { p: pct(memory * 100) }) : axis === 'flow' && severalMachines && total(own, 'bytes_in') !== null ? said(`${floorOf(own, 'bytes_in') ? '≥ ' : ''}${t('pb.rate', { v: bytes(total(own, 'bytes_in')!) })}`) : '') : ''}
         {@const stop = loss('machines', m.name)}
         {@const headRoom = m.w - (slim ? 30 : 36)}
         {@const nameWidth = textWidth(m.name, '600 13px sans-serif')}
@@ -260,6 +281,7 @@
         {@const taken = value ? textWidth(value, '600 13px sans-serif') + 14 : 0}
         {@const fitting = nameWidth + taken <= nameRoom}
         <rect class="machine" class:lost class:on={picked('machine', m.name)} x={m.x} y={m.y} width={m.w} height={m.h} rx="9" />
+        {#if axis === 'write'}<WriteWaits wires={wired} clip={{ x: m.x, y: m.y, w: m.w, h: m.h }} />{/if}
         <DrawPicto name="host" x={m.x + 8} y={m.y + (slim ? 4 : 6)} size={slim ? 13 : 16} />
         <text class="b" class:slim x={m.x + (slim ? 25 : 30)} y={m.y + (slim ? 15 : 19)}>{fits(m.name, fitting ? nameRoom - taken : nameRoom)}</text>
         {#if !fitting}<!-- The name before the value: the tiles say it too. -->
@@ -278,7 +300,7 @@
         {#each m.tiles as tile (tile.id)}
           {@const b = brokerOf.get(tile.id)!}
           <g class:unlit={lit && !lit.has(b.id)} class:stopped={stopped?.has(b.id)}>
-            <Tile now={present} little={littleOf(b)} {period} pair={pairs.get(tile.id)!} {pairMost} pairShare={whole && weigh(b) !== null ? weigh(b)! / whole : null} {mostReplicas} at={tile} {b} data={data.get(tile.id)!} {most} grid={grids?.rates ?? null} share={shareIn(facts.brokers, b)} msgs={msgsOf(tile.id, 'in')} msgsRead={msgsOf(tile.id, 'out')} {unit} {axis} memory={memory} cpuPeak={cpuPeak(b, grids)} growth={growthOf(tile.id, b.map.disk_total)} {mostIn} rack={colour} chosen={picked('broker', String(tile.id))} loud={verdict === tile.id || (only !== undefined && machine === undefined)} noDisk={machine !== undefined} estimated={grids?.estimated.includes(tile.id)} onopen={(id) => onchoose({ kind: 'broker', name: String(id) })} />
+            <Tile write={drawOf(tile.id)} now={present} little={littleOf(b)} {period} pair={pairs.get(tile.id)!} {pairMost} pairShare={whole && weigh(b) !== null ? weigh(b)! / whole : null} {mostReplicas} at={tile} {b} data={data.get(tile.id)!} {most} grid={grids?.rates ?? null} share={shareIn(facts.brokers, b)} msgs={msgsOf(tile.id, 'in')} msgsRead={msgsOf(tile.id, 'out')} {unit} {axis} memory={memory} cpuPeak={cpuPeak(b, grids)} growth={growthOf(tile.id, b.map.disk_total)} {mostIn} rack={colour} chosen={picked('broker', String(tile.id))} loud={verdict === tile.id || (only !== undefined && machine === undefined)} noDisk={machine !== undefined} estimated={grids?.estimated.includes(tile.id)} onopen={(id) => onchoose({ kind: 'broker', name: String(id) })} />
           </g>
         {/each}
       {/each}
@@ -308,10 +330,13 @@
       {:else if it.kind === 'high' || it.kind === 'full'}<rect x="0" y="-10" width="18" height="11" rx="3" fill="url(#pb-tank-{it.kind === 'high' ? 'warn' : 'bad'})" />
       {:else if it.kind === 'held'}<rect x="0" y="-10" width="18" height="11" rx="3" fill="url(#pb-tank)" />
       {:else if it.kind === 'lead' || it.kind === 'follow' || it.kind === 'late'}<rect class="sq {it.kind}" x="0" y="-9" width="10" height="10" rx="2" />
-      {:else if it.kind === 'copy' || it.kind === 'req'}<rect class="copy" x="0" y="-10" width="18" height="11" rx="3" />
+      {:else if it.kind === 'copy'}<rect class="copy" x="0" y="-10" width="18" height="11" rx="3" />
+      {:else if it.kind.startsWith('step-')}<DrawPicto name={it.kind === 'step-reply' ? 'reply' : it.kind === 'step-leader' ? 'disk' : it.kind === 'step-queue' ? 'queue' : 'copies'} x={1} y={-11} size={14} />
+      {:else if it.kind === 'full-step'}<rect x="3" y="-11" width="11" height="13" rx="2.5" fill="var(--border)" opacity="0.5" stroke="var(--border-strong)" stroke-width="0.8" />
+      {:else if it.kind === 'wire'}<path d="M0 -4.5H19" stroke="var(--warn)" stroke-width="6" opacity="0.5" />
       {:else if it.kind === 'cpu' || it.kind === 'mem'}<path class="dial" class:pale={it.kind === 'mem'} d="M2 0A8 8 0 0 1 18 0" />
       {:else if it.kind === 'limit'}<path class="warnline" d="M2 -1h14" /><path class="badline" d="M2 -7h14" />
-      {:else}<DrawPicto name={it.kind} x={1} y={-11} size={14} />{/if}
+      {:else}<DrawPicto name={it.kind as never} x={1} y={-11} size={14} />{/if}
       <text class="m" x="24" y="0">{it.text}</text>
     </g>
   {/each}

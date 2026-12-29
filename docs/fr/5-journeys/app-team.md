@@ -11,5 +11,6 @@ Qui et quand : les développeurs qui possèdent des topics et des consommateurs
 ## Voir aussi
 
 - [Un groupe prend du retard](group-falls-behind.md)
+- [Vos producteurs écrivent lentement](../4-use/physical/slow-writes.md)
 - [Rejeux](../4-use/operations/replays.md)
 - [Équipes et catalogue](../3-configure/teams-and-catalogue.md)

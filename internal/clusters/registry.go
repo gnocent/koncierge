@@ -83,6 +83,7 @@ type Cluster struct {
 	rates     rateMemo      // the messages per second of its partitions, lately
 	purges    purgeMemo     // the messages purged per second by retention, lately
 	sums      summaries     // the spreads that a rebalance left, by job and capture
+	named     namedMemo     // the follower each slow broker waited for at the last pass of the rules, by limit (writes_rule.go)
 	writes    writeMemo     // the marks of the last write of its partitions and topics
 	reads     readMemo      // the marks of the last read of its pairs group|topic (lastread.go)
 	batches   batchMemo     // the last count of the batches of each topic (K-33), in memory only

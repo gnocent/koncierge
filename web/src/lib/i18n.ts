@@ -93,6 +93,7 @@ import * as topicReaders from './i18n/topicReaders';
 import * as topicPast from './i18n/topicPast';
 import * as groupsBoard from './i18n/groupsBoard';
 import * as placeBoard from './i18n/placeBoard';
+import * as writes from './i18n/writes';
 import * as spreadScreen from './i18n/spreadScreen';
 import * as versionsScreen from './i18n/versionsScreen';
 import * as streamsDraw from './i18n/streamsDraw';
@@ -203,6 +204,7 @@ const fr = {
   ...topicPast.fr,
   ...groupsBoard.fr,
   ...placeBoard.fr,
+  ...writes.fr,
   ...spreadScreen.fr,
   ...versionsScreen.fr,
   ...streamsDraw.fr,
@@ -320,6 +322,7 @@ const en: Record<Key, string> = {
   ...topicPast.en,
   ...groupsBoard.en,
   ...placeBoard.en,
+  ...writes.en,
   ...spreadScreen.en,
   ...versionsScreen.en,
   ...streamsDraw.en,

@@ -220,8 +220,8 @@
           add('read', r.key, r.unit === 'msgs' ? 'msg/s' : 'bytes/s', r.read);
         }
         for (const g of groups?.rows ?? []) add('group_read', g.name, 'bytes/s', g.read);
-        add('produce_requests', name, '1/s', read.requests?.written);
-        add('fetch_requests', name, '1/s', read.requests?.read);
+        add('produce_requests', name, 'batches/s', read.requests?.written);
+        add('fetch_requests', name, 'partitions_read/s', read.requests?.read);
         for (const d of disks ?? []) add('disk', String(d.id), 'bytes', d.cells);
         return rows;
       },

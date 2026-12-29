@@ -25,9 +25,22 @@ clusters:
 - Secrets are read from files only. A page over 16 MiB is refused.
 - Jolokia 1.7 and 2.x are read. Rates come from counters, never from `OneMinuteRate`.
 
-## The 28 metrics
+## The 34 metrics of the agent
 
-Same names whatever the agent: byte and message rates, failed and total requests, ISR changes, leader elections, idle share of request and network threads, queue size, under-replicated and offline partitions, active controller, p99 and mean latencies, JVM CPU (the share of the processors the broker may use: those of its container, quota or cpuset, else those of the whole machine) and heap, file descriptors. The list with units is in the [thresholds catalogue](thresholds-catalogue.md). Some are optional: they need the rules file of Koncierge for the jmx_exporter and are named "absent" otherwise. For a machine: CPU, memory, each file system, disk and network interface (Docker, tmpfs, loop and virtual ones are left out).
+Same names whatever the agent: byte and message rates, failed and total requests, ISR changes, leader elections, idle share of request and network threads, queue size, under-replicated and offline partitions, active controller, p99 and mean latencies, JVM CPU (the share of the processors the broker may use: those of its container, quota or cpuset, else those of the whole machine) and heap, file descriptors, and, for a write, the duration of each of its steps. Koncierge works out 5 more (3 ratios, restarts, slow write): 39 per broker in the catalogue. The list with units is in the [thresholds catalogue](thresholds-catalogue.md). Some are optional: they need the rules file of Koncierge for the jmx_exporter and are named "absent" otherwise. For a machine: CPU, memory, each file system, disk and network interface (Docker, tmpfs, loop and virtual ones are left out).
+
+## The steps of a write
+
+Kafka times each write: queue, leader, copies, response queue, sending, and the wait imposed by a quota. They feed the **Write**
+axis ([Slow writes](../4-use/physical/slow-writes.md)). With the jmx_exporter, **update the [rules file](../../../bench/collect/jmx-exporter-kafka.yml)** of Koncierge to get
+them: with an old file, the total duration of a write is shown without its steps (the axis is greyed out only without an agent).
+
+## Reading by topic
+
+The batches per topic come from a second request of Jolokia, for 50 topics at most per broker and per reading. With the
+jmx_exporter, **uncomment the per-topic lines** of the [rules file](../../../bench/collect/jmx-exporter-kafka.yml) of Koncierge: three at
+the top, one rule at the end. They add three series for each topic that the broker leads. The original jmx_exporter example already
+has these series, but not the duration of a write: with it alone, **Write** stays “not measured” and `slow_writes` cannot ring.
 
 ## Where it shows
 
@@ -37,6 +50,7 @@ The page of a broker has an *Internal metrics* section: agent state, then curves
 
 - `agent_silent`, `host_agent_silent` (warning).
 - `request_threads_saturated`: threads idle under 20 % over 5 minutes (warning, severe under 10 %).
+- `network_threads_saturated`: network threads idle under 20 % over 5 minutes (warning, severe under 10 %).
 - `host_disk_full`: a file system over 85 % (warning, severe over 95 %). The file system of a log directory whose broker says its size is left to the problem of the broker (`disk_full`, `disk_saturation`): a disk counts once. It stays a problem of the machine if the broker does not say its size, and for every other file system (`/`, `/var`).
 
 They go through the [alerts](alerts-and-thresholds.md). You can also write [thresholds](thresholds-catalogue.md) on any of these metrics.

@@ -8,6 +8,7 @@ Use it when the question is "where": where the problem is, what a loss would tou
 |---|---|---|
 | Racks and brokers | Where is the work, who stands out, what is lost if something stops? | [overview.md](overview.md) |
 | Rack, machine and broker | What does this exact place hold, and can it stop? | [zoom.md](zoom.md) |
+| Slow writes | Does Kafka slow my writes down, and what to change? | [slow-writes.md](slow-writes.md) |
 | Reassignments | When will it be done, and what holds it back? | [reassignments.md](reassignments.md) |
 | Versions | Where is the upgrade, and who can be stopped now? | [versions.md](versions.md) |
 | Spread | Which broker does not carry the same thing as the others? | [gaps.md](gaps.md) |

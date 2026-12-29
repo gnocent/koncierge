@@ -135,7 +135,7 @@ func TestTheMetricsOfABrokerAndTheirTrend(t *testing.T) {
 	if !a.Live || a.Source != "jolokia" || a.State == nil || !a.State.OK {
 		t.Fatalf("%+v", a)
 	}
-	if len(a.Items) != 28 {
+	if len(a.Items) != 34 {
 		t.Errorf("%d metrics", len(a.Items))
 	}
 	for _, name := range []string{"bytes_in", "bytes_out", "messages_in", "request_handler_idle", "network_idle", "produce_mean_ms", "heap_used_bytes", "process_cpu"} {

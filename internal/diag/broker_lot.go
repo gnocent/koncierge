@@ -47,7 +47,7 @@ var lotMeasures = []struct {
 	{id: "bytes_in", floor: 10 << 10},
 	{id: "bytes_out", floor: 10 << 10},
 	{id: "copied_in", floor: 10 << 10},
-	{id: "cpu", floor: 0.10, warn: 0.70, bad: 0.85, machine: true},
+	{id: "cpu", floor: 0.10, warn: CPUWarn, bad: 0.85, machine: true},
 	{id: "ram", floor: 0.10, warn: 0.70, bad: 0.85, machine: true},
 }
 

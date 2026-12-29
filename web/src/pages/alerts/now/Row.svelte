@@ -11,6 +11,8 @@
   import { shortDate, shortTime } from '../../../lib/format';
   import { t, tn, type Key } from '../../../lib/i18n';
   import { measureSaid } from '../../../lib/alertMeasure';
+  import type { WriteWords } from '../../../lib/writes/said';
+  import { isWriteAlert, writeAlertLine, type WriteFacts } from '../../../lib/writes/alertSaid';
   import { PICTOS } from './pictos';
   import type { Line } from './rows';
   import type { Scale } from './scale';
@@ -19,7 +21,7 @@
   import { objectSaid } from './top';
   import { whoSaid } from './who';
 
-  let { line, y, h, c, s, now, minDuration, channels, font, chosen, onpick, zoom }: { line: Line; y: number; h: number; c: Columns; s: Scale; now: number; minDuration: number; channels?: ChannelSetting[] | null; font: string; chosen: boolean; onpick: (line: Line) => void; /** Chosen, and a second click shows its object alone. */ zoom?: string } = $props();
+  let { facts, line, y, h, c, s, now, minDuration, channels, font, chosen, onpick, zoom }: { facts?: WriteFacts; line: Line; y: number; h: number; c: Columns; s: Scale; now: number; minDuration: number; channels?: ChannelSetting[] | null; font: string; chosen: boolean; onpick: (line: Line) => void; /** Chosen, and a second click shows its object alone. */ zoom?: string } = $props();
 
   const words = { t, tn };
   const a = $derived(line.alerts[0]);
@@ -36,7 +38,8 @@
   const said = $derived.by(() => {
     const kind = about?.kind ?? 'cluster';
     const m = measureSaid(a, tn(`anow.objects.${kind}` as Parameters<typeof tn>[0], a.total), now, words);
-    return { ...m, text: many > 1 ? t(`alerts.kind.${a.kind}` as Key) : m.text };
+    const write = many === 1 && isWriteAlert(a) ? writeAlertLine(a, facts, words as unknown as WriteWords) : null;
+    return { ...m, text: many > 1 ? t(`alerts.kind.${a.kind}` as Key) : (write ?? m.text) };
   });
   const measure = $derived(said.measured ? said.text : `${said.text} · ${t('anow.unmeasured')}`);
   const x = $derived(s.x(a.since));

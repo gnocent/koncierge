@@ -44,7 +44,7 @@ func (c *Cluster) shippedLimit(kind string) *ruleLimit {
 		v = c.producerSilent().DefaultSilence().Seconds()
 	case diag.KindFutureTimestamp:
 		v = c.futureAhead().Seconds()
-	case diag.KindThreadsSaturated:
+	case diag.KindThreadsSaturated, diag.KindNetworkThreadsSaturated:
 		v, unit = diag.IdleWarn, "ratio"
 	case diag.KindDiskImbalance:
 		v, unit = diag.DiskSpread, "ratio"

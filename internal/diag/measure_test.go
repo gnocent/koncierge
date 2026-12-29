@@ -31,6 +31,7 @@ func TestMeasureOfEveryKind(t *testing.T) {
 		"disk_saturation":           {What: "full_in", Value: 180000, Unit: "s"},
 		"host_disk_saturation":      {What: "full_in", Value: 180000, Unit: "s"},
 		"request_threads_saturated": {What: "idle", Value: 0.5, Unit: "ratio"},
+		"network_threads_saturated": {What: "idle", Value: 0.5, Unit: "ratio"},
 		"partitions_offline":        {What: "partitions", Value: 50, Unit: "partitions"},
 		"under_min_isr":             {What: "partitions", Value: 50, Unit: "partitions"},
 		"replicas_out_of_isr":       {What: "partitions", Value: 2, Unit: "partitions"},

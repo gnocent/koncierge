@@ -150,20 +150,20 @@ test.describe('livrés', () => {
   test('the zone of the shipped problems says where each is followed, here ringed, and folds the quiet ones', async ({ page }) => {
     await login(page, 'supa');
     const view = await (await page.request.get('/api/v1/clusters/banc/rules')).json();
-    // 60 problems (46, the 2 of B3b and the 3 of E3b, future_timestamp of C3b, the 3 of E4, eager_rebalances of R34 B21, group_member_lagging of the 0.54, group_late) and, since the v31 (lot D2b), the 4 shipped thresholds (3, and broker_restarts of A2b) that the route lists with them.
-    expect(view.shipped).toHaveLength(64);
+    // 61 problems (46, the 2 of B3b and the 3 of E3b, future_timestamp of C3b, the 3 of E4, eager_rebalances of R34 B21, group_member_lagging of the 0.54, group_late, network_threads_saturated of the 0.61) and, since the v31 (lot D2b), the 6 shipped thresholds (3, broker_restarts of A2b, and the two of the writes of the 0.61) that the route lists with them.
+    expect(view.shipped).toHaveLength(67);
     expect(view.environment).toBe('production');
     await page.goto('/c/banc/alerts?view=rules');
     const squares = page.getByTestId('rules-square');
-    await expect(page.getByTestId('rules-families').locator('h3')).toHaveText('Les 64 livrées');
+    await expect(page.getByTestId('rules-families').locator('h3')).toHaveText('Les 67 livrées');
     // The figures count the problems: all of them, and those that do not alert here, left out by alerts.exclude or cut.
     const active = view.shipped.filter((r: { active: boolean }) => r.active).length;
-    await expect(page.getByTestId('rules-top-shipped')).toContainText('64 livrées');
-    await expect(page.getByTestId('rules-top-muted')).toContainText(`${64 - active} n’alertent pas`);
+    await expect(page.getByTestId('rules-top-shipped')).toContainText('67 livrées');
+    await expect(page.getByTestId('rules-top-muted')).toContainText(`${67 - active} n’alertent pas`);
     // The lines keep the shipped rules that ring; the families hold all of them.
-    await expect(squares).toHaveCount(64);
-    await expect(page.locator('[data-testid="rules-square"][data-tone="off"], [data-testid="rules-square"][data-tone="hot"]')).toHaveCount(64 - active);
-    expect(await page.locator('[data-testid="rules-lane"][data-id^="shipped:"]').count()).toBeLessThan(64);
+    await expect(squares).toHaveCount(67);
+    await expect(page.locator('[data-testid="rules-square"][data-tone="off"], [data-testid="rules-square"][data-tone="hot"]')).toHaveCount(67 - active);
+    expect(await page.locator('[data-testid="rules-lane"][data-id^="shipped:"]').count()).toBeLessThan(67);
     // Each family says how many of its rules alerts.exclude leaves out.
     const excluded = (view.shipped as { kind: string; family: string; excluded: boolean }[]).filter((r) => r.excluded);
     expect(excluded.length).toBeGreaterThan(0);

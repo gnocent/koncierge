@@ -12,14 +12,16 @@
   import { t, type Key } from '../../../lib/i18n';
   import { router } from '../../../lib/router.svelte';
   import { bytesPerSecond } from '../../../lib/volume';
-  import type { Read } from '../board/address';
+  import type { Writes } from '../../../lib/api/writes';
+  import { duration, perSecond, stepSaid } from '../../../lib/writes/said';
+  import type { BoardAxis, Read } from '../board/address';
   import type { Facts } from '../board/facts';
   import type { BoardReading } from '../board/read.svelte';
   import { loadTone, wavePaths } from '../board/tiles';
-  import { sorted, tableRows, type TableRow } from './table';
+  import { sorted, sortedWrites, tableRows, writeRows, type TableRow, type WriteRow } from './table';
 
-  interface Props { facts: Facts; board: BoardReading; exposure: Exposures | null; unit: 'bytes' | 'msgs'; chosen: Read | null; /** The chosen broker that a second click opens. */ open?: Read | null; onchoose: (read: Read) => void }
-  let { facts, board, exposure, unit, chosen, open = null, onchoose }: Props = $props();
+  interface Props { facts: Facts; board: BoardReading; exposure: Exposures | null; unit: 'bytes' | 'msgs'; /** The axis looked at: Write has its own columns. */ axis?: BoardAxis; writes?: Writes | null; chosen: Read | null; /** The chosen broker that a second click opens. */ open?: Read | null; onchoose: (read: Read) => void }
+  let { facts, board, exposure, unit, axis = 'flow', writes = null, chosen, open = null, onchoose }: Props = $props();
 
   const all = $derived(tableRows(facts, board.grids, exposure, unit));
   const rows = $derived(sorted(all, router.query.get('sort'), router.query.get('dir')));
@@ -33,6 +35,26 @@
   const part = (v: number | null) => (v === null ? DASH : pct(v * 100));
   const num = (v: number | null) => (v === null ? DASH : count(v));
   const estimated = (on: boolean) => (on ? t('pb.table.estimated') : undefined);
+
+  const writing = $derived(axis === 'write');
+  const writeAll = $derived(writing ? writeRows(facts, writes) : []);
+  const writeSorted = $derived(sortedWrites(writeAll, router.query.get('sort'), router.query.get('dir')));
+  const words = { t: (k: string, v?: Record<string, string | number>) => t(k as Key, v), tn: (k: string, n: number, v?: Record<string, string | number>) => t(`${k}.${n <= 1 ? 'one' : 'other'}` as Key, { n, ...v }) };
+  const said = (v: string | null) => v ?? DASH;
+  const writeColumns: Column<WriteRow>[] = $derived(
+    ([
+      { id: 'id', text: (r) => r.id, num: false },
+      { id: 'rack', text: (r) => r.rack || DASH, fold: true },
+      { id: 'machine', text: (r) => r.machine, fold: 'panel' },
+      { id: 'state', text: (r) => t(`pb.table.state.${r.state}` as Key) },
+      { id: 'write', text: (r) => said(duration(r.write)), num: true },
+      { id: 'usual', text: (r) => said(duration(r.usual)), num: true, fold: 'wide' },
+      { id: 'step', text: (r) => said(stepSaid(r.step ?? undefined, words)), fold: 'panel' },
+      { id: 'waits', text: (r) => (r.waits === null ? DASH : t('wr.col.broker', { id: r.waits })), num: true },
+      { id: 'lots', text: (r) => said(perSecond(r.lots, words)), num: true, fold: true },
+      { id: 'partitions', text: (r) => said(perSecond(r.partitions, words)), num: true, fold: 'wide' },
+    ] as Omit<Column<WriteRow>, 'label'>[]).map((c) => ({ ...c, label: t((c.id === 'id' || c.id === 'rack' || c.id === 'machine' || c.id === 'state' ? `pb.col.${c.id}` : `wr.col.${c.id}`) as Key), sort: c.id })),
+  );
 
   const columns: Column<TableRow>[] = $derived(
     ([
@@ -97,12 +119,28 @@
     <span>{@render mark('ok')} {r.before ? t('pb.table.noMore', { n: count(r.before) }) : t('pb.table.safe')}</span>
   {/if}
 {/snippet}
-{#snippet name(r: TableRow)}
+{#snippet name(r: { id: number })}
   <span class="broker"><svg width="16" height="16" aria-hidden="true"><DrawPicto name="broker" x={0} y={0} size={16} /></svg><b>{r.id}</b></span>
 {/snippet}
 
 <DrawDefs />
 <div class="list">
+  {#if writing}
+    <DataTable
+      columns={writeColumns}
+      rows={writeSorted}
+      cle={(r) => String(r.id)}
+      {name}
+      sort={router.query.get('sort') ?? 'write'}
+      down={router.query.get('dir') !== 'asc'}
+      onsort={(sort, down) => router.set({ sort, dir: down ? null : 'asc' })}
+      testid="board-table"
+      rowAttrs={(r) => ({ 'data-testid': `board-row-${r.id}` })}
+      choisi={chosen?.kind === 'broker' ? chosen.name : undefined}
+      onchoisi={(id) => onchoose({ kind: 'broker', name: id })}
+      zoom={open?.kind === 'broker' ? { key: open.name, name: t('pb.tile.name', { id: open.name }), open: true } : undefined}
+    />
+  {:else}
   <DataTable
     {columns}
     {rows}
@@ -117,6 +155,7 @@
     onchoisi={(id) => onchoose({ kind: 'broker', name: id })}
     zoom={open?.kind === 'broker' ? { key: open.name, name: t('pb.tile.name', { id: open.name }), open: true } : undefined}
   />
+  {/if}
 </div>
 
 <style>

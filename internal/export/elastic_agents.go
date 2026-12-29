@@ -62,6 +62,12 @@ var esBrokerFields = map[brokermetrics.Metric]string{
 	brokermetrics.ProduceMean:              "request.produce.mean_ms",
 	brokermetrics.FetchConsumerMean:        "request.fetch_consumer.mean_ms",
 	brokermetrics.FetchFollowerMean:        "request.fetch_follower.mean_ms",
+	brokermetrics.ProduceQueueMean:         "request.produce.queue_ms",
+	brokermetrics.ProduceLocalMean:         "request.produce.local_ms",
+	brokermetrics.ProduceRemoteMean:        "request.produce.remote_ms",
+	brokermetrics.ProduceResponseQueueMean: "request.produce.response_queue_ms",
+	brokermetrics.ProduceSendMean:          "request.produce.send_ms",
+	brokermetrics.ProduceThrottleMean:      "request.produce.throttle_ms",
 }
 
 // esSet puts v at a dotted path of a nested document.

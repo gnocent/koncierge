@@ -137,7 +137,7 @@ func (x *exec) objects(cluster string, it issue, items []json.RawMessage) []ref 
 		screen = ruleScreen(it.Rule)
 	case slices.Contains(groupKinds, kind):
 		screen = "/g/"
-	case kind == "leaders_not_preferred" || kind == "disk_full" || kind == "disk_imbalance" || kind == "disk_saturation" || kind == "agent_silent" || kind == "request_threads_saturated" || kind == "broker_mute":
+	case kind == "leaders_not_preferred" || kind == "disk_full" || kind == "disk_imbalance" || kind == "disk_saturation" || kind == "agent_silent" || kind == "request_threads_saturated" || kind == "network_threads_saturated" || kind == "broker_mute":
 		screen = "/b/"
 	case kind == "controller_lost":
 		screen = "" // the objects are controllers, which have no screen
@@ -239,6 +239,8 @@ var meanings = map[string]string{
 	"host_agent_silent":        "The node_exporter of some hosts does not answer: their CPU, memory, disks and network are stale. The objects are hosts.",
 	"request_threads_saturated": "The request handler threads of some brokers are idle less than 20 % of the time (under 10 %: severe), over the last five minutes: " +
 		"requests queue up. The objects are brokers, with their idle share in percent.",
+	"network_threads_saturated": "The network threads of some brokers (they read the requests and send the answers) are idle less than 20 % of the time (under 10 %: severe), over the last five minutes: " +
+		"requests wait to be read, answers to be sent. The objects are brokers, with their idle share in percent.",
 	"host_disk_full":       "A file system of a host is over 85 % used (over 95 %: severe). The objects are the host and the mount point, with the share used in percent.",
 	"host_disk_saturation": "The trend of the last days fills a file system of a host within the delay of alerts.saturation_days (7 days by default); under 2 days: severe. The objects are the host and the mount point, with the hours left.",
 	"metadata_log_unreadable": "The cluster declares its controllers, and the log of the metadata (__cluster_metadata) cannot be read: the controller refuses the account (the subject is the right it lacks, ClusterAction or Describe) or does not answer (no subject). " +

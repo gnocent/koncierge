@@ -70,11 +70,11 @@ func TestTheShippedThresholdsAreRulesWithTheirDefaultsAndSettings(t *testing.T) 
 		t.Fatal(err)
 	}
 	specs := cfg.Alerts.RuleSpecs()
-	if len(specs) != 5 || specs[0].Name != "mine" || specs[1].Name != "produce_failures" || specs[3].Name != "file_descriptors" || specs[4].Name != "broker_restarts" {
+	if len(specs) != 7 || specs[0].Name != "mine" || specs[1].Name != "produce_failures" || specs[3].Name != "file_descriptors" || specs[4].Name != "broker_restarts" {
 		t.Fatalf("%+v", specs)
 	}
 	compiled, err := rules.CompileSet(specs)
-	if err != nil || len(compiled) != 5 {
+	if err != nil || len(compiled) != 7 {
 		t.Fatal(err)
 	}
 	if r := compiled[1]; r.Value != 0.1 || r.For.Minutes() != 5 || r.Severity != "warn" || r.Def.Name != "broker.produce_failed_ratio" || !r.IsShippedThreshold() {

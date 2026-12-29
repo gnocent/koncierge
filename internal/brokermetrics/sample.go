@@ -50,7 +50,12 @@ type Sample struct {
 	// (an agent without that rule, or a Jolokia reader, which does not read it): the
 	// version is then not read, which is not the absence of an agent.
 	Version string
-	Diag    Diag
+	// Topics holds the counters of the topics that were asked (ReadTopics), the ones the agent
+	// gave; a topic that the broker never wrote is not there. TopicsProblem says why the reading
+	// of the topics failed (it never fails the reading of the rest).
+	Topics        map[string]TopicCount
+	TopicsProblem string
+	Diag          Diag
 }
 
 // Diag says how the read went, for the line that explains a surprise.

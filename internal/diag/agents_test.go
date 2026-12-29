@@ -122,3 +122,36 @@ func TestAFileSystemOfALogDirTakesTheObjectiveOfTheCluster(t *testing.T) {
 		t.Errorf("82 %% is over an objective of 80 %%: %+v", got)
 	}
 }
+
+func TestSaturatedNetworkThreadsAreAProblemOfTheirOwn(t *testing.T) {
+	// Above the threshold, and the request threads alone: nothing for the network threads.
+	if got := AgentIssues(AgentInput{NetIdle: map[int32]float64{1: 0.5, 2: 0.2}}); len(got) != 0 {
+		t.Errorf("above 20 %%: %+v", got)
+	}
+	if got := AgentIssues(AgentInput{Idle: map[int32]float64{1: 0.05}}); len(got) != 1 || got[0].Kind != KindThreadsSaturated {
+		t.Errorf("request threads alone: %+v", got)
+	}
+	// Between 20 and 10 %: a warning, the most saturated first, its idle share in percent.
+	warn := AgentIssues(AgentInput{NetIdle: map[int32]float64{1: 0.19, 2: 0.12, 3: 0.5}})
+	if len(warn) != 1 || warn[0].Kind != KindNetworkThreadsSaturated || warn[0].ID != KindNetworkThreadsSaturated || warn[0].Severity != Warn || warn[0].Total != 2 {
+		t.Fatalf("%+v", warn)
+	}
+	if it := warn[0].Items; it[0].Name != "2" || it[0].Value != 12 || it[1].Name != "1" || it[1].Value != 19 {
+		t.Errorf("items %+v", it)
+	}
+	if f := warn[0].Focus.Brokers; len(f) != 2 || f[0] != 1 || f[1] != 2 {
+		t.Errorf("focus %v", f)
+	}
+	// Under 10 %: severe; and the two kinds come apart.
+	both := AgentIssues(AgentInput{Idle: map[int32]float64{1: 0.5}, NetIdle: map[int32]float64{1: 0.0999}})
+	if len(both) != 1 || both[0].Kind != KindNetworkThreadsSaturated || both[0].Severity != Severe {
+		t.Errorf("%+v", both)
+	}
+	// The edges: 20 % idle is not a problem, 10 % is only a warning.
+	if got := AgentIssues(AgentInput{NetIdle: map[int32]float64{1: 0.1}}); len(got) != 1 || got[0].Severity != Warn {
+		t.Errorf("10 %%: %+v", got)
+	}
+	if ItemsOf(KindNetworkThreadsSaturated) != "" {
+		t.Error("an agent is no team's")
+	}
+}

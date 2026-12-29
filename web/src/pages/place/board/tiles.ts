@@ -116,9 +116,8 @@ export function squares(w: number, h: number, b: { replicas: number; leaders: nu
 /** The room of the squares in a big tile: between its word and the line of its leaders. */
 export const squareRoom = (t: { w: number; h: number }) => ({ w: t.w - (t.w < 150 ? 16 : 22), h: t.h - 140 });
 
-/** The two amounts a broker shows side by side: copies sent and received (bytes/s), or requests written and read (req/s). */
-export function pairOf(id: number, copiedIn: number | undefined, grids: BoardGrids | null, axis: 'replication' | 'requests'): [number | null, number | null] {
-  if (axis === 'requests') return [latest(grids?.metrics, `${id}|produce_requests`), latest(grids?.metrics, `${id}|fetch_requests`)];
+/** The two amounts a broker shows side by side on the axis Replication: copies sent and received (bytes/s). */
+export function pairOf(id: number, copiedIn: number | undefined, grids: BoardGrids | null): [number | null, number | null] {
   return [latest(grids?.served, `${id}|bytes_served`), copiedIn ?? null];
 }
 

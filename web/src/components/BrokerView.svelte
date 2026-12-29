@@ -263,7 +263,8 @@
   const said = $derived.by<Etat | undefined>(() => {
     if (!broker || !reading) return undefined;
     const own = headed && !described && todo ? [{ texte: '', texteTestid: todoId, suite: todo }] : [];
-    const notices = unsaidBy(reading.conseils ?? [], broker.advice);
+    // On the axis Write the pane says what to do about a write; the advice about the load of the broker is on the other axis.
+    const notices = healthDraws && router.query.get('by') === 'write' && todo ? [] : unsaidBy(reading.conseils ?? [], broker.advice);
     const served = objectEtat(broker, 'broker', {
       href: adviceHref,
       gesture: shut === null ? adviceGesture : undefined,
@@ -272,7 +273,9 @@
       tr: { t, tn, num, since: (ms) => sinceClock(ms, at ?? broker!.at), lang: prefs.lang },
     });
     // The isolated broker keeps the icon of its v33 flag.
-    const conseils = served.conseils?.map((c) => {
+    // On the axis Write only the advice of the pane stays: the one of the resources is said on the other axis.
+    const only = healthDraws && router.query.get('by') === 'write' && todo;
+    const conseils = (only ? served.conseils?.filter((c) => c.texteTestid === todoId) : served.conseils)?.map((c) => {
       const object = c.action && objects.get(c.action.run);
       const said = object ? { ...c, action: { ...c.action!, texte: t(object) } } : c;
       return c.texteTestid === 'broker-fenced' ? { ...said, suite: fencedIcon } : said;

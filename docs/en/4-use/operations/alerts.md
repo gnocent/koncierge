@@ -44,8 +44,8 @@ Nothing is written on the cluster without your click on a prepared action.
 
 ## Shortcuts
 
-The right column opens the object, the course of the alert, its rule, the [events](events.md) of the same moment and the
-setting of the channels.
+The right column opens the rule, the [events](events.md) of the same moment, the object of the alert with its other views, and the
+**Channels** for alerts. For [slow writes](../physical/slow-writes.md), **Physical view** opens the map on the broker at fault.
 
 ## See also
 

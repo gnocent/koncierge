@@ -332,6 +332,11 @@ func headline(iss diag.Issue) string {
 			return fmt.Sprintf("The request handler threads of broker %s are saturated: %d%% idle.", iss.Items[0].Name, iss.Items[0].Value)
 		}
 		return fmt.Sprintf("The request handler threads of %d brokers are saturated.", iss.Total)
+	case diag.KindNetworkThreadsSaturated:
+		if one {
+			return fmt.Sprintf("The network threads of broker %s are saturated: %d%% idle.", iss.Items[0].Name, iss.Items[0].Value)
+		}
+		return fmt.Sprintf("The network threads of %d brokers are saturated.", iss.Total)
 	case diag.KindHostDiskFull:
 		if one {
 			return fmt.Sprintf("The file system %s is almost full: %d%% used.", iss.Items[0].Name, iss.Items[0].Value)

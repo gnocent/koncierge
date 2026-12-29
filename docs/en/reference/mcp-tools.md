@@ -17,8 +17,8 @@ at most reader, naming the person on each request in the `X-Koncierge-On-Behalf-
 
 | For | Tools |
 |---|---|
-| State | `list_clusters`, `next_actions`, `cluster_status`, `list_brokers`, `broker_detail`, `broker_metrics`, `broker_inside`, `through`, `broker_configuration`, `broker_replicas`, `broker_impact`, `what_if_lost`, `rack_exchanges`, `restart_ready`, `versions`, `koncierge_health` |
-| Topics and groups | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `list_groups`, `groups_board`, `group_detail`, `cleanup_candidates`, `lag_grid`, `consumer_topology`, `families`, `group_families`, `search` |
+| State | `list_clusters`, `next_actions`, `cluster_status`, `list_brokers`, `broker_detail`, `broker_metrics`, `broker_inside`, `through`, `broker_configuration`, `broker_replicas`, `broker_impact`, `brokers_writes`, `what_if_lost`, `rack_exchanges`, `restart_ready`, `versions`, `koncierge_health` |
+| Topics and groups | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `topics_batching`, `list_groups`, `groups_board`, `group_detail`, `cleanup_candidates`, `lag_grid`, `consumer_topology`, `families`, `group_families`, `search` |
 | Flow and history | `flow`, `activity`, `history` (a broker, a rack or a machine; the bytes produced into a topic), `compare` (2 to 4 series of one unit on one curve), `events`, `chronicle`, `changes_between`, `moves`, `leadership_away` |
 | Diagnosis | `diagnose_group`, `diagnose_topic`, `remedies`, `config_checks`, `morning_check` |
 | Alerts | `alerts`, `alert_channels`, `rules` (with `limits`, the thresholds of the settings on every cluster), `rule_trial` (what an unsaved rule would have done; on an agent measure, replayed by the minute over 72 h), `approvals`, `audit` |

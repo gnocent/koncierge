@@ -15,6 +15,8 @@ const (
 	KindHostAgentSilent = "host_agent_silent"
 	// KindThreadsSaturated: the request handler threads of some brokers are seldom idle.
 	KindThreadsSaturated = "request_threads_saturated"
+	// KindNetworkThreadsSaturated: the network threads of some brokers are seldom idle.
+	KindNetworkThreadsSaturated = "network_threads_saturated"
 	// KindHostDiskFull: a file system of a host is nearly full.
 	KindHostDiskFull = "host_disk_full"
 	// KindHostDiskSaturation: the trend of a file system of a host fills it within the delay
@@ -70,6 +72,8 @@ type AgentInput struct {
 	// Idle is the mean of the idle time of the request handler threads of the brokers that
 	// have one, from 0 (saturated) to 1 (idle).
 	Idle map[int32]float64
+	// NetIdle is the same for the network threads.
+	NetIdle map[int32]float64
 	// Filesystems lists those of the hosts.
 	Filesystems []HostFS
 	// Fills are the file systems that the trend of the last days fills, with their date,
@@ -89,7 +93,10 @@ func AgentIssues(in AgentInput) []Issue {
 	if iss, ok := silentIssue(KindHostAgentSilent, in.SilentHosts, in.KeepObjects); ok {
 		out = append(out, iss)
 	}
-	if iss, ok := threadsIssue(in.Idle); ok {
+	if iss, ok := threadsIssue(KindThreadsSaturated, in.Idle); ok {
+		out = append(out, iss)
+	}
+	if iss, ok := threadsIssue(KindNetworkThreadsSaturated, in.NetIdle); ok {
 		out = append(out, iss)
 	}
 	if iss, ok := hostDiskIssue(in.Filesystems); ok {
@@ -153,7 +160,9 @@ func silentIssue(kind string, agents []SilentAgent, keep bool) (Issue, bool) {
 	return iss, true
 }
 
-func threadsIssue(idle map[int32]float64) (Issue, bool) {
+// threadsIssue is the problem of the threads of a kind (request handler or network): the brokers
+// whose mean idle share is under idleWarn.
+func threadsIssue(kind string, idle map[int32]float64) (Issue, bool) {
 	var items []Item
 	var levels []ObjLevel
 	severity := Warn
@@ -179,14 +188,14 @@ func threadsIssue(idle map[int32]float64) (Issue, bool) {
 	})
 	total := len(items)
 	slices.Sort(ids)
-	return Issue{ID: KindThreadsSaturated, Kind: KindThreadsSaturated, Severity: severity, Levels: levels, Focus: Focus{Brokers: ids},
+	return Issue{ID: kind, Kind: kind, Severity: severity, Levels: levels, Focus: Focus{Brokers: ids},
 		Counts: Counts{Brokers: total}, Items: items[:min(total, maxItems)], Total: total}, true
 }
 
 // HostDiskWarn is the share above which a file system of a host is a problem.
 const HostDiskWarn = hostDiskWarn
 
-// IdleWarn is the idle share of the request handler threads under which a broker is a problem.
+// IdleWarn is the idle share of the request handler threads, or of the network threads, under which a broker is a problem.
 const IdleWarn = idleWarn
 
 func hostDiskIssue(fs []HostFS) (Issue, bool) {

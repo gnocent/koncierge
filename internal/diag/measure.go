@@ -36,7 +36,7 @@ func Measured(iss Issue, in Input, now int64) []Item {
 			it.Measure = &Measure{What: "used", Value: float64(it.Value) / 100, Unit: "ratio"}
 		case KindDiskSaturation, KindHostDiskSaturation:
 			it.Measure = &Measure{What: "full_in", Value: float64(it.Value) * 3600, Unit: "s"}
-		case KindThreadsSaturated:
+		case KindThreadsSaturated, KindNetworkThreadsSaturated:
 			it.Measure = &Measure{What: "idle", Value: float64(it.Value) / 100, Unit: "ratio"}
 		case KindOutOfISR:
 			// The value of the item adds up the late copies; the figure is in partitions.

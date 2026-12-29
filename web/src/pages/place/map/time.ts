@@ -7,6 +7,8 @@ import type { BrokerFact, Facts } from '../board/facts.ts';
 import { clamp, filterRacks } from '../board/plan.ts';
 import type { BoardGrids } from '../board/read.svelte.ts';
 import { cpuCells, toneOf, type Cells } from '../board/tiles.ts';
+import type { Writes } from '../../../lib/api/writes.ts';
+import { sinceColumn, writePlan, writeShapes, type StackShape, type WriteLines, type WritePlan } from './writeTime.ts';
 
 export type TimeKind = 'up' | 'down' | 'disk' | 'replicas' | 'leaders' | 'cpu' | 'mem';
 
@@ -25,6 +27,8 @@ export interface TimeRow {
   unmeasured: boolean;
   /** Up to where nothing was collected yet, at the start of the window. */
   blind?: number;
+  /** The axis Write: the steps stacked above `base`, the bytes under it, and what the pointer reads. */
+  write?: { stack: StackShape[]; bytes: { area: string; line: string }[]; base: number; lines: WriteLines };
 }
 
 export interface TimeColumn {
@@ -44,6 +48,11 @@ export interface TimeLayout {
   low: number;
   height: number;
   shown: number;
+  /** The axis Write: the plan of the durations (one scale), and the x of `since` on each column. */
+  plan?: WritePlan;
+  since?: (c: TimeColumn) => number | null;
+  /** ms: when the amber line stands. */
+  sinceMs?: number;
 }
 
 /**
@@ -63,7 +72,8 @@ export function series(b: BrokerFact, grids: BoardGrids, axis: BoardAxis, unit: 
   if (axis === 'disk') return [['disk', rowOf(grids.diskRatio, String(b.id))]];
   if (axis === 'leaders') return [['replicas', rowOf(grids.replicas, String(b.id))], ['leaders', rowOf(grids.leaders, String(b.id))]];
   if (axis === 'load') return [['mem', rowOf(grids.memory, `${b.machine}|memory_used_ratio|`)], ['cpu', cpuCells(b, grids)]];
-  if (axis === 'requests') return [['up', rowOf(grids.metrics, `${b.id}|produce_requests`)], ['down', rowOf(grids.metrics, `${b.id}|fetch_requests`)]];
+  // The axis Write is drawn by `writeTime.ts`.
+  if (axis === 'write') return [];
   const what = unit === 'msgs' ? 'messages' : 'bytes';
   return [['up', rowOf(grids.rates, `${b.id}|${what}_in`)], ['down', rowOf(grids.rates, `${b.id}|${what}_out`)]];
 }
@@ -93,7 +103,7 @@ function curve(kind: TimeKind, cells: Cells, x0: number, x1: number, base: numbe
   });
 }
 
-export function timeLayout({ facts, grids, axis, unit, width, height, q }: { facts: Facts; grids: BoardGrids; axis: BoardAxis; unit: 'bytes' | 'msgs'; width: number; height: number; q: string }): TimeLayout {
+export function timeLayout({ facts, grids, axis, unit, width, height, q, writes }: { facts: Facts; grids: BoardGrids; axis: BoardAxis; unit: 'bytes' | 'msgs'; width: number; height: number; q: string; writes?: Writes | null }): TimeLayout {
   const brokerOf = new Map(facts.brokers.map((b) => [b.id, b]));
   const shape = facts.racks.map((r) => ({ name: r.name, machines: r.machines.map((m) => ({ name: m.name, brokers: m.brokers.map((b) => b.id) })) }));
   const racks = filterRacks(shape, q).map((r) => ({ name: r.name, brokers: r.machines.flatMap((m) => m.brokers.map((id) => brokerOf.get(id)!)) }));
@@ -113,7 +123,11 @@ export function timeLayout({ facts, grids, axis, unit, width, height, q }: { fac
   // One scale for all the brokers, filtered or not.
   const all = new Map(facts.brokers.map((b) => [b.id, series(b, grids, axis, unit)]));
   const scale = Math.max(...[...all.values()].flatMap((s) => s.map(([, c]) => highest(c))), 0) || 1;
-  const two = axis === 'flow' || axis === 'requests';
+  const two = axis === 'flow';
+  const plan = axis === 'write' ? writePlan(facts.brokers.map((b) => b.id), grids.metrics, grids.rates, rowH < 20 ? 72 : 200) : undefined;
+  // The first slow broker gives the moment that the amber line marks.
+  const slowSince = axis === 'write' ? (writes?.since ?? Math.min(Infinity, ...(writes?.brokers ?? []).flatMap((b) => (b.state === 'slow' && b.since !== undefined ? [b.since] : [])))) : undefined;
+  const writeOf = new Map((writes?.brokers ?? []).map((b) => [b.id, b]));
   const peaks = (id: number) => all.get(id)!.map(([, c]) => highest(c));
   // In one column, a line of rates is as tall as what its broker does; those shown take together the height of the other axes. When none
   // of them does anything, the lines are even.
@@ -140,7 +154,8 @@ export function timeLayout({ facts, grids, axis, unit, width, height, q }: { fac
   const start = air.gap ? top + Math.max(0, bottom - top - Math.max(0, ...heights)) / 3 : top;
   const columns = perColumn.map((list, c): TimeColumn => {
     const x = 14 + c * (cw + gutter);
-    const x0 = x + (headed ? 44 : narrow ? 176 : 196), x1 = x + cw - (headed ? 74 : narrow ? 168 : 196);
+    const wide = axis === 'write';
+    const x0 = x + (headed ? 44 : wide ? (narrow ? 150 : 170) : narrow ? 176 : 196), x1 = x + cw - (headed ? 74 : wide ? (narrow ? 232 : 244) : narrow ? 168 : 196);
     let y = start;
     return {
       x, w: cw, x0, x1,
@@ -151,7 +166,13 @@ export function timeLayout({ facts, grids, axis, unit, width, height, q }: { fac
           at += h;
           const s = all.get(b.id)!, unmeasured = s.every(([, cells]) => cells.every((v) => v === null));
           const row: TimeRow = { b, cy, h, shapes: [], stripes: [], unmeasured, tone: toneOf(b, axis, b.lost ? null : (axis === 'load' ? (s[1][1].filter((v) => v !== null).at(-1) ?? null) : null)) };
-          if (two && !wavy) {
+          if (plan) {
+            const lines = plan.of(b.id), top = cy - room / 2, up = room * 0.74, below = room * 0.2, base = top + up;
+            const w = writeOf.get(b.id), fault = w?.state === 'slow' ? w.step : undefined;
+            row.write = { ...writeShapes(lines, { x0, x1, base, k: up / plan.scale, below, bytesMax: plan.bytesMax, fault, amberFrom: sinceColumn(w?.since ?? (Number.isFinite(slowSince) ? slowSince : undefined), plan) }), base, lines };
+            row.unmeasured = lines.first >= 1;
+            row.stripes = [];
+          } else if (two && !wavy) {
             row.stripes = s.flatMap(([kind, cells], k) => {
               const n = Math.min(48, cells.length), per = cells.length / (n || 1), w = (x1 - x0) / (n || 1);
               return Array.from({ length: n }, (_, j) => {
@@ -168,8 +189,8 @@ export function timeLayout({ facts, grids, axis, unit, width, height, q }: { fac
             row.shapes = s.flatMap(([kind, cells]) => curve(kind, cells, x0, x1, base, (2 * half) / max, 1));
             if (axis === 'disk') row.full = base - 2 * half;
           }
-          const first = Math.min(...s.map(([, cells]) => { const i = cells.findIndex((v) => v !== null); return i < 0 ? 1 : i / cells.length; }));
-          if (!unmeasured && first > 0) row.blind = x0 + first * (x1 - x0);
+          const first = row.write ? row.write.lines.first : Math.min(...s.map(([, cells]) => { const i = cells.findIndex((v) => v !== null); return i < 0 ? 1 : i / cells.length; }));
+          if (!row.unmeasured && first > 0) row.blind = x0 + first * (x1 - x0);
           const since = b.lot?.lost_since, grid = grids.rates ?? grids.replicas ?? grids.diskRatio;
           if (b.lost && grid) {
             const span = grid.cols * grid.step;
@@ -187,7 +208,12 @@ export function timeLayout({ facts, grids, axis, unit, width, height, q }: { fac
   const ends = columns.flatMap((c) => c.racks.map((r) => r.y + r.h));
   // With room to spare, the hours come up under the last rack.
   const low = air.gap ? Math.max(top, ...ends) : Math.max(bottom, ...ends);
-  return { columns, headed, wavy, low, height: Math.max(height, low + 54), shown };
+  // The line stands at the start of the column where the amber starts: the same column for both.
+  const sinceAt = (c: TimeColumn) => {
+    const i = plan && Number.isFinite(slowSince) ? sinceColumn(slowSince, plan) : null;
+    return plan && i !== null ? c.x0 + (i / plan.n) * (c.x1 - c.x0) : null;
+  };
+  return { columns, headed, wavy, low, height: Math.max(height, low + 54), shown, plan, since: plan ? sinceAt : undefined, sinceMs: slowSince !== undefined && Number.isFinite(slowSince) ? slowSince : undefined };
 }
 
 /** The moments of work within the window, on a column of hours: an open one runs to now. */

@@ -9,7 +9,7 @@ import { estimated } from '../../lib/volume.ts';
 import type { Axis } from './address.ts';
 import type { TopicFact, Words } from './top.ts';
 
-export type SaysAxis = Exclude<Axis, 'split'>;
+export type SaysAxis = Exclude<Axis, 'split' | 'batches'>;
 
 export type SaidFact = TopicFact & { bytes_rate?: number; mean_size?: number; lag?: number; purge_rate?: number; retention_set_ms?: number; retention_kept_ms?: number; retention_by?: string };
 

@@ -206,7 +206,7 @@
   }
   .filtres {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
     flex-wrap: wrap;
     gap: var(--s2);
     max-width: 100%;

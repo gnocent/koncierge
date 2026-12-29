@@ -27,7 +27,8 @@ Sept volets. La barre d'actions offre **Simuler son arrêt**, **Déplacer ses r�
 - **Réplicas** : ses partitions par topic, celles qu'il mène et celles qu'il suit, d'où il recopie et vers qui. **Réplicas par**
   Disque, Croissance ou Produit ; **Dessin**, **Temps** ou **Tableau**.
 - **Santé** : le disque, sa place face aux autres en écritures, puis sur un même axe Kafka face à son rack, la réplication et
-  l'ISR, les leaders, le processeur et la mémoire, le disque.
+  l'ISR, les leaders, le processeur et la mémoire, le disque. Le choix **Écriture** montre le trajet d'une écriture et la durée de
+  chaque étape, la règle du temps, puis trois bandes dans le temps (écriture, threads, lots) : voir [Écritures lentes](slow-writes.md).
 - **Redémarrages** : peut-il s'arrêter maintenant, pour le broker, sa machine ou son rack (minimum de copies, quorum,
   contrôleur, autres arrêtés). Trois étapes : **Retirer** ses leaders, redémarrer Kafka à la main, **Rendre** ses leaders.
   Dessous, ses redémarrages passés.

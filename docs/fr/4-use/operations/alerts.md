@@ -43,8 +43,8 @@ Rien n'est écrit sur le cluster sans ton clic sur une action préparée.
 
 ## Raccourcis
 
-La colonne de droite ouvre l'objet, le déroulé de l'alerte, sa règle, les [événements](events.md) au même moment et
-**Régler les canaux**.
+La colonne de droite ouvre la règle, les [événements](events.md) au même moment, l'objet de l'alerte avec ses autres vues, et les
+**Canaux** d'alerte. Pour des [écritures lentes](../physical/slow-writes.md), **Vue physique** ouvre la carte sur le broker en cause.
 
 ## Voir aussi
 

@@ -27,6 +27,7 @@
   import { unitFoot } from '../../../lib/unitFoot.svelte';
   import { addressPatch, AXES, readAddress, type BoardAxis, type BoardView, type Read } from '../board/address';
   import { boardAxes } from '../board/axes';
+  import { axisTag, writeTop } from '../../../lib/writes/said';
   import { facts as factsOf } from '../board/facts';
   import Plan from '../board/Plan.svelte';
   import { BoardReading } from '../board/read.svelte';
@@ -35,6 +36,8 @@
   import { messagesNow, messagesUnread } from '../board/tiles';
   import type { PlaceProps } from '../screen';
   import Detail from './Detail.svelte';
+  import WriteCommand from './WriteCommand.svelte';
+  import { writeEtat, writeOld } from './writeSide';
   import Problems from './Problems.svelte';
   import Sim from './Sim.svelte';
   import { simSubject, simTop } from './sim';
@@ -68,8 +71,8 @@
   const board = new BoardReading();
 
   $effect(() => {
-    const [c, d, win, by] = [props.cluster, props.at, router.query.get('win'), axis];
-    return untrack(() => board.watch(c, d, { win, axis: by }));
+    const [c, d, win, by, withAgents] = [props.cluster, props.at, router.query.get('win'), axis, agents];
+    return untrack(() => board.watch(c, d, { win, axis: by, agents: withAgents }));
   });
   // The frame reads the banners and the way back from the common reading, and is told of both polls.
   $effect(() => {
@@ -99,7 +102,9 @@
   const ratesOld = $derived(board.lotFailed ? { at: board.lotAt } : undefined);
   const calm = $derived(!!board.map?.racks.length && board.map.racks.every((r) => r.state?.level === 'ok' && r.machines.every((m) => m.state?.level === 'ok')));
   const judged = $derived(facts && board.map ? fitted({ now: props.at ?? Date.now(), calm, ratesOld, facts, counts: board.map.counts, technical: board.map.technical, groupsStopped: board.map.groups_stopped, clusterRates: board.map.rates, messages: messagesNow(board.grids, 'messages_in', gone), unit, messagesRead: messagesNow(board.grids, 'messages_out', gone), messagesMissing: messagesUnread(board.grids, 'messages_in', live), messagesReadMissing: messagesUnread(board.grids, 'messages_out', live), quorum: whole.quorum && issueTitle(whole.quorum), incomplete: whole.incomplete && issueTitle(whole.incomplete), disksSevere: severeDisks(board.issues?.items ?? []), words }, lineWidth) : null);
-  const top = $derived(judged && behind ? pending(judged, words.t) : judged);
+  // On the axis Write the head says how long a write takes; a map of another date is not said under this one.
+  const writing = $derived(axis === 'write' && !behind ? writeOld(board.writes ? writeTop(board.writes, words) : null, board.writesFailed, board.writesAt, words) : null);
+  const top = $derived(writing ?? (judged && behind ? pending(judged, words.t) : judged));
   // A stop played: its exposure comes with the common reading, which reads `sim` from the address.
   const sim = $derived(parseSim(router.query.get('sim')));
   const exposure = $derived(sim && props.reading.exposure?.scope === sim.scope && props.reading.exposure.name === sim.name ? props.reading.exposure : null);
@@ -167,7 +172,7 @@
   // With nothing asked: the absent broker, else that of the verdict, else the one that takes the most.
   const first = $derived.by(() => {
     if (!facts) return null;
-    const b = facts.brokers.find((x) => x.lost)?.id ?? about ?? [...facts.brokers].sort((x, y) => (y.cells.bytes_in?.value ?? 0) - (x.cells.bytes_in?.value ?? 0))[0]?.id;
+    const b = facts.brokers.find((x) => x.lost)?.id ?? about ?? (axis === 'write' && !behind ? board.writes?.cause?.broker : undefined) ?? [...facts.brokers].sort((x, y) => (y.cells.bytes_in?.value ?? 0) - (x.cells.bytes_in?.value ?? 0))[0]?.id;
     return b === undefined ? null : ({ kind: 'broker', name: String(b) } as Read);
   });
   let listed = $state(false);
@@ -190,9 +195,12 @@
     'summary-read': () => props.keep(`${props.base}/flow`),
     'summary-storage': () => props.keep(`${props.base}/spread`, { measure: 'disk' }),
   };
-  const items = $derived<Indicateur[]>(top?.items.map((i) => ({ ...i, href: HREFS[i.testid](), valeur: i.indisponible ? i.valeur : `${i.valeur} ↗` })) ?? []);
+  const items = $derived<Indicateur[]>(top?.items.map((i) => { const href = HREFS[i.testid]?.(); return { ...i, href, valeur: i.indisponible || !href ? i.valeur : `${i.valeur} ↗` }; }) ?? []);
   // The brokers, machines and racks an advice may cite.
   const cited = $derived((facts?.brokers ?? []).flatMap((b) => [`broker ${b.id}`, `Broker ${b.id}`, b.machine, b.rack]));
+  // « Que faire ? » of the axis Write: an advice of now, never of a past date.
+  const moveOf = (id: number) => (shut !== null || whole.quorum ? undefined : () => { initial = { kind: 'placement.rebalance', avoid: [id] }; acting = 'rebalance'; });
+  const writeSaid = $derived(axis === 'write' && board.writes && !behind && !sim && !exposure && props.at === undefined ? writeEtat(board.writes, words, live, moveOf, command) : null);
   const etat = $derived.by(() => {
     if (!top) return undefined;
     const niveau = top.verdict.niveau === 'note' ? ('ok' as const) : top.verdict.niveau;
@@ -200,7 +208,7 @@
     // The broker spoken of was not judged: said, rather than that there is no advice.
     const unjudged = served !== null && served.id === about && served.broker.advice === undefined;
     const rien = unjudged ? t('oadv.unjudged') : niveau === 'ok' && about === undefined && board.map?.counts.under_replicated === 0 ? t('pb.advice.calm') : undefined;
-    return { niveau, texte: t(`pb.state.${niveau}` as Key), rien, conseils: [...(advice ? [{ texte: advice, gras: cited }] : []), ...ofBroker, ...origin] };
+    return { niveau, texte: t(`pb.state.${niveau}` as Key), rien: writeSaid && !writeSaid.conseils.length && writeSaid.rien ? writeSaid.rien : rien, conseils: [...(writeSaid?.conseils ?? []), ...(advice ? [{ texte: advice, gras: cited }] : []), ...ofBroker, ...origin] };
   });
 
   // What the figures come from when it is not normal (late, silent brokers, silent agents), each with the way to Koncierge's own health.
@@ -230,7 +238,7 @@
   const agents = $derived(!!clusters.byId(props.cluster)?.agents);
   const onaxis = (v: string) => router.set(addressPatch({ ...address, by: v as BoardAxis }));
   const onview = (v: string) => router.set(addressPatch({ ...address, as: v as BoardView }));
-  const axes = $derived(boardAxes(AXES, facts?.brokers ?? null, board.grids, agents, facts?.compared).map((a) => (address.as === 'time' && still(a.value) ? { ...a, tag: undefined, off: true, why: t('pb.axis.noTime') } : a)));
+  const axes = $derived(boardAxes(AXES, facts?.brokers ?? null, board.grids, agents, facts?.compared, axisTag(board.writes)).map((a) => (address.as === 'time' && still(a.value) ? { ...a, tag: undefined, off: true, why: t('pb.axis.noTime') } : a)));
   const views = $derived([
     { forme: 'drawing' as const, id: 'drawing', testid: 'board-view-drawing' },
     { forme: 'time' as const, id: 'time', testid: 'board-view-time' },
@@ -261,6 +269,15 @@
     untrack(() => {
       if (props.at === undefined) acting = 'leaders';
       router.set({ act: null });
+    });
+  });
+  // The address asks to prepare the move of a broker (from the page of a rack or of a machine): the form opens on the map.
+  $effect(() => {
+    if (router.query.get('act') !== 'rebalance') return;
+    const avoid = Number(router.query.get('avoid'));
+    untrack(() => {
+      if (props.at === undefined && Number.isInteger(avoid)) [initial, acting] = [{ kind: 'placement.rebalance', avoid: [avoid] }, 'rebalance'];
+      router.set({ act: null, avoid: null });
     });
   });
   const toggle = (kind: 'rebalance' | 'leaders') => () => ([initial, acting] = [undefined, acting === kind ? null : kind]);
@@ -333,6 +350,8 @@
   };
 </script>
 
+{#snippet command()}<WriteCommand command={writeSaid?.command} />{/snippet}
+
 {#snippet bar()}
   <ActionBar items={actions}>
     {#if shut === 'past'}<p class="muted past" data-testid="actions-past">{t('action.past')}</p>{/if}
@@ -353,7 +372,7 @@
   {:else if pickedOf(xlu) && facts}
     <ExchangeDetail cluster={props.cluster} lu={xlu!} {unit} at={props.at} keep={props.keep} onclose={() => router.set({ lu: null })} />
   {:else if chosen && facts && !sim}
-    <Detail read={chosen} {facts} {board} {unit} at={props.at} keep={props.keep} base={props.base} {ready} onready={(name) => (ready = ready === name ? null : name)} extra={own && elsewhere.length ? elsewhereWay.map((w) => ({ ...w, name: t('pb.elsewhere.own'), more: undefined })) : undefined} onclose={own ? list : undefined} />
+    <Detail read={chosen} {facts} {board} {unit} {axis} writes={behind ? null : board.writes} at={props.at} keep={props.keep} base={props.base} {ready} onready={(name) => (ready = ready === name ? null : name)} extra={own && elsewhere.length ? elsewhereWay.map((w) => ({ ...w, name: t('pb.elsewhere.own'), more: undefined })) : undefined} onclose={own ? list : undefined} />
   {:else}
     <div data-anchor="problems"><Problems issues={board.issues} selected={focusId} keep={props.keep} base={props.base} cluster={props.cluster} past={props.at !== undefined} canElect={shut === null} onselect={(id) => router.set({ focus: id })} /></div>
   {/if}
@@ -418,7 +437,7 @@
           </div>
         {:else if facts && room.w && address.as === 'table'}
           <div class="drawn">
-            <Table exposure={exposed} {facts} {board} {unit} {chosen} {open} onchoose={choose} />
+            <Table exposure={exposed} {facts} {board} {unit} {axis} writes={behind ? null : board.writes} {chosen} {open} onchoose={choose} />
           </div>
         {:else if facts && room.w && axis === 'exchanges'}
           <div class="drawn">
@@ -428,7 +447,7 @@
           {@render find(facts.brokers.length)}
           <div class="drawn">
             {#if board.grids}
-              <Time cluster={props.cluster} at={props.at} {facts} grids={board.grids} {unit} {axis} disks={board.disks} q={address.q} width={room.w} height={Math.max(room.h, 460)} {chosen} {open} onchoose={choose} />
+              <Time cluster={props.cluster} at={props.at} writes={axis === 'write' ? board.writes : null} {facts} grids={board.grids} {unit} {axis} disks={board.disks} q={address.q} width={room.w} height={Math.max(room.h, 460)} {chosen} {open} onchoose={choose} />
             {:else}
               <p class="muted wait">{t('pb.time.loading')}</p>
             {/if}
@@ -438,7 +457,7 @@
           <div class="drawn">
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <div class="void" onclick={(e) => own && inVoid(e) && list()}>
-              <Plan {facts} now={props.at ?? Date.now()} grids={board.grids} exposure={exposed} {unit} {axis} disks={board.disks} win={router.query.get('win') ?? '24h'} q={address.q} width={room.w} height={room.w < 600 ? facts.racks.length * 420 : Math.max(room.h, 460)} {chosen} {open} {lit} stopped={exposure ? new Set(exposure.brokers) : null} verdict={top?.about} onchoose={choose} />
+              <Plan {facts} now={props.at ?? Date.now()} grids={board.grids} exposure={exposed} {unit} {axis} disks={board.disks} win={router.query.get('win') ?? '24h'} q={address.q} width={room.w} height={room.w < 600 ? facts.racks.length * 420 : Math.max(room.h, 460)} {chosen} {open} {lit} stopped={exposure ? new Set(exposure.brokers) : null} verdict={top?.about} writes={behind ? null : board.writes} onchoose={choose} />
             </div>
           </div>
         {/if}

@@ -52,6 +52,15 @@ const (
 	ProduceMean       Metric = "produce_mean_ms"
 	FetchConsumerMean Metric = "fetch_consumer_mean_ms"
 	FetchFollowerMean Metric = "fetch_follower_mean_ms"
+	// Added in 0.61, at the end of the catalog: where the time of a produce request goes
+	// (MeanOf, one per step of its life in the broker), the time it was throttled, and the
+	// lag of the slowest replica fetcher. All optional.
+	ProduceQueueMean         Metric = "produce_queue_ms"
+	ProduceLocalMean         Metric = "produce_local_ms"
+	ProduceRemoteMean        Metric = "produce_remote_ms"
+	ProduceResponseQueueMean Metric = "produce_response_queue_ms"
+	ProduceSendMean          Metric = "produce_send_ms"
+	ProduceThrottleMean      Metric = "produce_throttle_ms"
 )
 
 // Kind says how a metric is read and what Rates makes of it.
@@ -163,6 +172,19 @@ func meanOf(m Metric, request, who string) Def {
 		CountPrometheus: []PromSource{ours("koncierge_broker_request_time_requests_total", "request", request)}}
 }
 
+// produceStep is the definition of the mean of one step of the produce requests: its own
+// MBean (RequestMetrics, name=<step>, request=Produce), same genre as meanOf.
+func produceStep(m Metric, step, what string) Def {
+	mb := "kafka.network:type=RequestMetrics,name=" + step + ",request=Produce"
+	return Def{Metric: m, Kind: MeanOf, Unit: "ms", Optional: true,
+		Doc: "Mean of " + what + " of the produce requests, over the interval between two readings (cumulative mean and count worked out like the mean of the total time). " +
+			"No value at the first reading, after a restart, or when no request came in between.",
+		Jolokia:         []JolokiaSource{{MBean: mb, Attribute: "Mean"}},
+		Prometheus:      []PromSource{ours("koncierge_broker_produce_step_mean_ms", "step", step)},
+		CountJolokia:    []JolokiaSource{{MBean: mb, Attribute: "Count"}},
+		CountPrometheus: []PromSource{ours("koncierge_broker_produce_step_requests_total", "step", step)}}
+}
+
 // allPoolsFrom is the rank, among the sources of RequestHandlerIdle, from which a source
 // counts every request handler pool of the JVM and not the broker's own (see
 // Sample.AllPools).
@@ -248,10 +270,10 @@ var catalog = []Def{
 		Jolokia: []JolokiaSource{{MBean: "java.lang:type=Memory", Attribute: "HeapMemoryUsage", Path: "used"}},
 		Prometheus: []PromSource{ours("koncierge_broker_heap_used_bytes"), upstream("jvm_memory_used_bytes", "area", "heap"),
 			upstream("java_lang_memory_heapmemoryusage_used")}},
-	{Metric: ProduceRequests, Kind: Counter, Unit: "requests/s", Optional: true, Doc: "Produce requests received (the total that the failed ones are a part of).",
+	{Metric: ProduceRequests, Kind: Counter, Unit: "requests/s", Optional: true, Doc: "Produce batches written: Kafka counts one per partition written, not one per request received (the total that the failed ones are a part of).",
 		Jolokia:    []JolokiaSource{count(topicMetrics + "TotalProduceRequestsPerSec")},
 		Prometheus: []PromSource{ours("koncierge_broker_produce_requests_total"), upstream("kafka_server_brokertopicmetrics_totalproducerequests_total")}},
-	{Metric: FetchRequests, Kind: Counter, Unit: "requests/s", Optional: true, Doc: "Fetch requests received (the total that the failed ones are a part of).",
+	{Metric: FetchRequests, Kind: Counter, Unit: "requests/s", Optional: true, Doc: "Reads of a partition: Kafka counts one per partition read, not one per fetch request received (the total that the failed ones are a part of).",
 		Jolokia:    []JolokiaSource{count(topicMetrics + "TotalFetchRequestsPerSec")},
 		Prometheus: []PromSource{ours("koncierge_broker_fetch_requests_total"), upstream("kafka_server_brokertopicmetrics_totalfetchrequests_total")}},
 	{Metric: OpenFDs, Kind: Gauge, Unit: "descriptors", Optional: true,
@@ -266,6 +288,12 @@ var catalog = []Def{
 	meanOf(ProduceMean, "Produce", "produce requests"),
 	meanOf(FetchConsumerMean, "FetchConsumer", "consumers' fetch requests"),
 	meanOf(FetchFollowerMean, "FetchFollower", "followers' fetch requests"),
+	produceStep(ProduceQueueMean, "RequestQueueTimeMs", "the time spent waiting in the request queue"),
+	produceStep(ProduceLocalMean, "LocalTimeMs", "the time spent in the leader (log append)"),
+	produceStep(ProduceRemoteMean, "RemoteTimeMs", "the time spent waiting for the followers (acks=all)"),
+	produceStep(ProduceResponseQueueMean, "ResponseQueueTimeMs", "the time spent waiting in the response queue"),
+	produceStep(ProduceSendMean, "ResponseSendTimeMs", "the time spent sending the response"),
+	produceStep(ProduceThrottleMean, "ThrottleTimeMs", "the time the broker throttled the client (quota)"),
 }
 
 // Catalog lists the normalized metrics, in a stable order. The slices inside the

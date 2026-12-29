@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"koncierge/internal/promtext"
 )
@@ -79,16 +80,125 @@ type answer struct {
 // that of the call (network, status, timeout, an answer that is not the expected
 // list), or ErrNoMetric when no read gave a usable value.
 func (j *Jolokia) Read(ctx context.Context, e Endpoint) (Sample, error) {
+	return j.ReadTopics(ctx, e, nil)
+}
+
+// topicGrace is how long the reading of the topics may go on once the main reading is over.
+const topicGrace = 2 * time.Second
+
+// ReadTopics is Read, with the counters of the topics read by a second bulk request, made at
+// the same time as the main one. Its failure, or its delay beyond topicGrace, is in
+// Sample.TopicsProblem and changes nothing to the main reading; it never lasts longer than
+// the timeout of the agent.
+func (j *Jolokia) ReadTopics(ctx context.Context, e Endpoint, topics []string) (Sample, error) {
 	if e.Path == "" {
 		e.Path = DefaultJolokiaPath
 	}
+	topics = cleanTopics(topics)
+	var done chan struct{}
+	var got map[string]TopicCount
+	var problem string
+	cancelTopics := func() {}
+	if len(topics) > 0 {
+		tctx, cancel := context.WithTimeout(ctx, agentTimeout(e))
+		cancelTopics = cancel
+		done = make(chan struct{})
+		go func() {
+			defer close(done)
+			got, problem = j.readTopics(tctx, e, topics)
+		}()
+	}
+	s, err := j.read(ctx, e)
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(topicGrace):
+			cancelTopics()
+			<-done
+			if problem == "" {
+				problem = "the reading of the topics was too slow"
+			}
+		}
+		cancelTopics()
+		if err == nil {
+			s.Topics, s.TopicsProblem = got, problem
+		}
+	}
+	return s, err
+}
+
+// JolokiaTopicsRequest is the body of the second request: three reads per topic, in the order
+// of the topics (messages, bytes, produce requests). Exported for the tools that record answers.
+func JolokiaTopicsRequest(topics []string) []byte {
+	type read struct {
+		Type      string   `json:"type"`
+		MBean     string   `json:"mbean"`
+		Attribute []string `json:"attribute"`
+	}
+	reqs := make([]read, 0, 3*len(topics))
+	for _, t := range topics {
+		for _, m := range []string{topicMessagesMBean, topicBytesMBean, topicLotsMBean} {
+			reqs = append(reqs, read{"read", m + t, []string{"Count"}})
+		}
+	}
+	body, err := json.Marshal(reqs)
+	if err != nil {
+		panic(err)
+	}
+	return body
+}
+
+// readTopics posts the second request. A read answered 404 (the broker never wrote the topic) is
+// normal; the topics for which the three counters came are returned.
+func (j *Jolokia) readTopics(ctx context.Context, e Endpoint, topics []string) (map[string]TopicCount, string) {
+	var answers []answer
+	err := j.fetch.Do(ctx, e, promtext.Request{
+		Method:      http.MethodPost,
+		Query:       "canonicalNaming=true&includeStackTrace=false",
+		Body:        JolokiaTopicsRequest(topics),
+		ContentType: "application/json",
+		Accept:      "application/json",
+	}, func(body io.Reader) error {
+		max := j.limit()
+		data, err := io.ReadAll(io.LimitReader(body, max+1))
+		if err != nil {
+			return err
+		}
+		if int64(len(data)) > max {
+			return promtext.ErrTooLarge
+		}
+		return json.Unmarshal(data, &answers)
+	})
+	if err != nil {
+		return nil, "topics: " + err.Error()
+	}
+	if len(answers) != 3*len(topics) {
+		return nil, fmt.Sprintf("topics: %d answers for %d reads", len(answers), 3*len(topics))
+	}
+	set := topicSet{}
+	problem := ""
+	for i, a := range answers {
+		if a.Status != http.StatusOK {
+			if a.Status != http.StatusNotFound && problem == "" {
+				problem = fmt.Sprintf("topics: status %d %s", a.Status, a.Error)
+			}
+			continue
+		}
+		if v, ok := number(a.Value, "Count", ""); ok {
+			set.put(topics[i/3], i%3, v)
+		}
+	}
+	return set.counts(), problem
+}
+
+func (j *Jolokia) read(ctx context.Context, e Endpoint) (Sample, error) {
 	start := j.now()
 	b := newBuilder(SourceJolokia)
 	var size int64
 	var answers []answer
 	err := j.fetch.Do(ctx, e, promtext.Request{
 		Method:      http.MethodPost,
-		Query:       "canonicalNaming=true",
+		Query:       "canonicalNaming=true&includeStackTrace=false",
 		Body:        jolokiaBody,
 		ContentType: "application/json",
 		Accept:      "application/json",
@@ -175,4 +285,12 @@ func number(value json.RawMessage, attribute, path string) (float64, bool) {
 		return 0, false
 	}
 	return *f, true
+}
+
+// agentTimeout is the delay that bounds a call to the agent.
+func agentTimeout(e Endpoint) time.Duration {
+	if e.Timeout > 0 {
+		return e.Timeout
+	}
+	return promtext.DefaultTimeout
 }

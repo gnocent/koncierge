@@ -30,6 +30,7 @@ var coveredByKinds = func() map[string][]string {
 		"host_disk_full":            {"host_agent_silent"},
 		"host_disk_saturation":      {"host_disk_full", "host_agent_silent"},
 		"request_threads_saturated": {"agent_silent"},
+		"network_threads_saturated": {"agent_silent"},
 	}
 	for _, kind := range []string{"connector_failed", "connector_dlq", "connect_tasks_unassigned", "connect_worker_unusable"} {
 		out[kind] = []string{"connect_unreachable"}

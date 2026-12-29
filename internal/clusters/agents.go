@@ -34,14 +34,19 @@ func (c *Cluster) agentIssues(ctx context.Context, keepObjects bool) []diag.Issu
 	if !a.BrokersOn && !a.HostsOn {
 		return nil
 	}
-	in := diag.AgentInput{Idle: map[int32]float64{}, KeepObjects: keepObjects}
+	in := diag.AgentInput{Idle: map[int32]float64{}, NetIdle: map[int32]float64{}, KeepObjects: keepObjects}
 	for _, b := range a.Brokers {
 		id, _ := strconv.Atoi(b.Name)
 		switch {
 		case b.Tried && !b.OK:
 			in.SilentBrokers = append(in.SilentBrokers, diag.SilentAgent{Name: b.Name, Brokers: []int32{int32(id)}, Since: b.Since, Detail: b.Address + ": " + b.Error})
-		case b.OK && b.IdleN >= collector.IdleSamples:
-			in.Idle[int32(id)] = b.Idle
+		case b.OK:
+			if b.IdleN >= collector.IdleSamples {
+				in.Idle[int32(id)] = b.Idle
+			}
+			if b.NetIdleN >= collector.IdleSamples {
+				in.NetIdle[int32(id)] = b.NetIdle
+			}
 		}
 	}
 	var topo *source.Topology

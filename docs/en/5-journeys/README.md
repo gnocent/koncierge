@@ -12,6 +12,7 @@ These journeys answer: in my role, or in this situation, which screens do I open
 ## By situation
 
 - [A group falls behind](group-falls-behind.md)
+- [Producers write slowly](../4-use/physical/slow-writes.md)
 - [A broker is down](broker-down.md)
 - [A disk is filling](disk-filling.md)
 - [A rebalance of replicas](rebalance.md)

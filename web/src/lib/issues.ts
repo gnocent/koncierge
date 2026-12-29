@@ -9,6 +9,8 @@ import { aboutClock, bytes, duration, fullDate, num, pct, sinceClock, timeOfDay 
 import { t, tk, tn, type PluralKey, type Key } from './i18n';
 import { eachBroker } from './reading.svelte';
 import { windowHelp } from './flow';
+import { writeIssueLine } from './writes/alertSaid';
+import type { WriteWords } from './writes/said';
 import { isShippedRule, relativeReading, ruleCondition, ruleFact, ruleHost, ruleScope, ruleSubject } from './rules';
 import { factorWords } from './topologyText';
 import { SATURATION_SEVERE_DAYS, fullDelayHours } from './saturation';
@@ -142,7 +144,8 @@ export function issueTitle(i: Issue, at: number = Date.now()): string {
     case 'host_agent_silent':
       return tn('issue.host_agent_silent', i.total);
     case 'request_threads_saturated':
-      return tn('issue.request_threads_saturated', i.total);
+    case 'network_threads_saturated':
+      return tn(`issue.${i.kind}`, i.total);
     case 'host_disk_full':
       return tn('issue.host_disk_full', i.total);
     case 'disk_saturation':
@@ -150,7 +153,7 @@ export function issueTitle(i: Issue, at: number = Date.now()): string {
     case 'host_disk_saturation':
       return tn('issue.host_disk_saturation', i.total);
     case 'rule_crossed':
-      return tn(`issue.rule_crossed.${ruleScope(i)}`, i.total, { subject: ruleSubject(i) });
+      return writeIssueLine(i, { t, tn } as unknown as WriteWords) ?? tn(`issue.rule_crossed.${ruleScope(i)}`, i.total, { subject: ruleSubject(i) });
     case 'cert_expiring':
       return certTitle(i, at);
     case 'controller_lost':
@@ -392,6 +395,7 @@ export function issueFacts(i: Issue): Fact[] {
     case 'agent_silent':
       return (i.items ?? []).slice(0, 2).map((it) => ({ text: t('fact.brokerName', { name: it.name }) }));
     case 'request_threads_saturated':
+    case 'network_threads_saturated':
       return (i.items ?? []).slice(0, 2).map((it) => ({ text: t('fact.threadsIdle', { name: it.name, n: num(it.value ?? 0) }), tone: it.value !== undefined && it.value < 10 ? 'severe' : 'warn' }));
     case 'host_disk_full':
       return (i.items ?? []).slice(0, 2).map((it) => ({ text: t('fact.mountUsed', { name: it.name, n: num(it.value ?? 0) }), tone: it.value !== undefined && it.value > 95 ? 'severe' : 'warn' }));
@@ -416,7 +420,7 @@ export function issueFacts(i: Issue): Fact[] {
 }
 
 /** The kinds whose facts only name, again, the objects listed under them. */
-const LISTED = new Set(['disk_full', 'disk_imbalance', 'log_dir_offline', 'retention_risk', 'members_unbalanced', 'leaders_not_preferred', 'collection_partial', 'agent_silent', 'request_threads_saturated', 'host_disk_full', 'disk_saturation', 'host_disk_saturation', 'rule_crossed']);
+const LISTED = new Set(['disk_full', 'disk_imbalance', 'log_dir_offline', 'retention_risk', 'members_unbalanced', 'leaders_not_preferred', 'collection_partial', 'agent_silent', 'request_threads_saturated', 'network_threads_saturated', 'host_disk_full', 'disk_saturation', 'host_disk_saturation', 'rule_crossed']);
 
 /** The facts of a problem above the list of its objects: each thing is said once. */
 export function factsBeyondItems(i: Issue): Fact[] {
@@ -470,6 +474,7 @@ export function itemUnit(i: Issue): PluralKey | 'percent' | 'duration' | 'hours'
     case 'disk_full':
     case 'disk_imbalance':
     case 'request_threads_saturated':
+    case 'network_threads_saturated':
     case 'host_disk_full':
       return 'percent';
     case 'disk_saturation':
@@ -560,6 +565,7 @@ export function itemPath(i: Issue, base: string, name: string): { path: string; 
     case 'agent_silent':
     case 'controllers_active':
     case 'request_threads_saturated':
+    case 'network_threads_saturated':
       return { path: brokerPath(base, name) };
     case 'log_dir_offline':
       // The object is a path: it leads to the broker that holds the directory, the subject.

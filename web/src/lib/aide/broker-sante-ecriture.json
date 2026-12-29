@@ -1,0 +1,68 @@
+{
+  "id": "broker-sante-ecriture",
+  "ecran": "broker",
+  "quand": {
+    "tab": "health",
+    "by": "write"
+  },
+  "essai": "/c/agents/b/1?tab=health&by=write",
+  "outil": "brokers_writes",
+  "zones": [
+    {
+      "ancre": "trajet",
+      "fr": {
+        "titre": "Le trajet d’une écriture",
+        "quoi": "Elle attend son tour, s’écrit chez le leader, attend les copies, puis la réponse repart.",
+        "regarder": "Un cadre orange : l’étape qui prend le temps.",
+        "ensuite": "Cliquez-la."
+      },
+      "en": {
+        "titre": "The path of a write",
+        "quoi": "It waits its turn, is written by the leader, waits for copies, then the response leaves.",
+        "regarder": "An orange frame: the slow step.",
+        "ensuite": "Click it."
+      }
+    },
+    {
+      "ancre": "regle",
+      "fr": {
+        "titre": "La règle du temps",
+        "quoi": "La durée de chaque étape, bout à bout.",
+        "regarder": "Au-delà du trait orange, l’écriture est lente.",
+        "ensuite": "Kafka ne voit ni le réseau, ni le producteur."
+      },
+      "en": {
+        "titre": "The time ruler",
+        "quoi": "The duration of each step, end to end.",
+        "regarder": "Beyond the orange line, the write is slow.",
+        "ensuite": "Kafka sees neither the network nor the producer."
+      }
+    },
+    {
+      "ancre": "bandes",
+      "fr": {
+        "titre": "Dans le temps",
+        "quoi": "La durée, les threads occupés et les lots écrits, dans le temps.",
+        "regarder": "Quand la durée monte, ce qui change avec elle."
+      },
+      "en": {
+        "titre": "Over time",
+        "quoi": "The duration, the busy threads and the batches written, over time.",
+        "regarder": "When the duration rises, what changes with it."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "L’étape choisie, en chiffres.",
+        "regarder": "Certains producteurs n’attendent pas les copies : la durée affichée les mêle tous."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The step chosen, in figures.",
+        "regarder": "Some producers do not wait for the copies: the duration shown mixes them all."
+      }
+    }
+  ]
+}

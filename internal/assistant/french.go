@@ -290,6 +290,11 @@ func headlineFR(iss diag.Issue) string {
 			return fmt.Sprintf("Les threads de requêtes du broker %s sont saturés : %s %% d’inactivité.", iss.Items[0].Name, frInt(iss.Items[0].Value))
 		}
 		return fmt.Sprintf("Les threads de requêtes de %s brokers sont saturés.", frInt(iss.Total))
+	case diag.KindNetworkThreadsSaturated:
+		if one {
+			return fmt.Sprintf("Les threads réseau du broker %s sont saturés : %s %% d’inactivité.", iss.Items[0].Name, frInt(iss.Items[0].Value))
+		}
+		return fmt.Sprintf("Les threads réseau de %s brokers sont saturés.", frInt(iss.Total))
 	case diag.KindHostDiskFull:
 		if one {
 			return fmt.Sprintf("Le système de fichiers %s est presque plein : %s %% occupé.", iss.Items[0].Name, frInt(iss.Items[0].Value))

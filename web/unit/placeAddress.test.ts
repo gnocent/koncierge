@@ -48,3 +48,10 @@ test('Escape takes off the thing chosen, then the family, before it leaves the p
   assert.deepEqual(letGo(q('pane=activity&family=f')), { family: null, q: null });
   assert.equal(letGo(q('pane=activity')), null);
 });
+
+test('the axis of the requests is the axis of the writes: its old addresses lead to it', () => {
+  assert.equal(read('by=requests').by, 'write');
+  assert.equal(read('layer=requests').by, 'write');
+  assert.equal(read('by=write').by, 'write');
+  assert.equal(addressPatch(read('by=requests')).by, 'write');
+});

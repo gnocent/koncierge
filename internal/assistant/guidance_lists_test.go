@@ -37,6 +37,7 @@ func TestOpenScreenLists(t *testing.T) {
 		`{"screen":"topics"}`:                                                                "/c/demo/org?tab=topics",
 		`{"screen":"topics","as":"map","color":"Under_Replicated"}`:                          "/c/demo/org?tab=topics&as=map&color=under_replicated",
 		`{"screen":"topics","as":"split","split":"over"}`:                                    "/c/demo/org?tab=topics&split=over&by=split",
+		`{"screen":"topics","by":"batches"}`:                                                 "/c/demo/org?tab=topics&by=batches",
 		`{"screen":"topics","by":"Lag","as":"time"}`:                                         "/c/demo/org?tab=topics&by=lag&as=time",
 		`{"screen":"families","by":"lag","as":"table"}`:                                      "/c/demo/org?tab=families&by=lag&as=table",
 		`{"screen":"groups","as":"topology","team":"billing"}`:                               "/c/demo/org?tab=groups&team=billing&by=host",

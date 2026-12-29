@@ -176,6 +176,10 @@ func TestTheAgentsOfTheBrokersGiveRatesAndFeedTheSeries(t *testing.T) {
 	if !b.OK || b.Values[brokermetrics.NetworkIdle] != 0.9 || b.Values[brokermetrics.ProduceP99] != 12 {
 		t.Fatalf("first reading: %+v", b)
 	}
+	// One reading of the network threads is not a mean yet (under IdleSamples).
+	if b.NetIdleN != 1 || b.NetIdleN >= IdleSamples {
+		t.Errorf("network idle after one reading: %v over %d", b.NetIdle, b.NetIdleN)
+	}
 	if _, ok := b.Values[brokermetrics.BytesIn]; ok {
 		t.Errorf("a rate from a single reading: %v", b.Values[brokermetrics.BytesIn])
 	}
@@ -195,6 +199,9 @@ func TestTheAgentsOfTheBrokersGiveRatesAndFeedTheSeries(t *testing.T) {
 	}
 	if b.IdleN != 2 || math.Abs(b.Idle-0.9) > 1e-9 {
 		t.Errorf("idle mean %v over %d readings", b.Idle, b.IdleN)
+	}
+	if b.NetIdleN != 3 || math.Abs(b.NetIdle-0.9) > 1e-9 {
+		t.Errorf("network idle mean %v over %d readings", b.NetIdle, b.NetIdleN)
 	}
 	// Broker 2 says what it lacks.
 	if m := r.broker(2).Missing; !slices.Equal(m, []string{"process_cpu"}) {

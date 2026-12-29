@@ -73,6 +73,11 @@ func rigWith(t *testing.T, yaml string) *rig {
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	c, _ := reg.Get("demo")
+	t.Cleanup(func() { // the rates are read in the background: a reading that outlives the test opens the history in a directory being removed
+		for _, x := range reg.list {
+			x.SettleRates()
+		}
+	})
 	sc, _ := c.src.(*sim.Cluster) // nil on a fake broker
 	return &rig{t: t, ctx: ctx, clk: clk, reg: reg, c: c, sim: sc, http: srv, server: s}
 }
@@ -535,15 +540,20 @@ func TestReplayCatchesUp(t *testing.T) {
 		defer close(done)
 		reg.Run(ctx)
 	}()
-	time.Sleep(3 * time.Second) // 15 min at speed 600 take 1.5 s
+	// 15 min at speed 600 take 1.5 s, more on a loaded machine or under -race: the end of the replay is waited for, the topology
+	// being then at most one interval old.
+	c, _ := reg.Get("demo")
+	for end := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		if topo := c.Collector().Latest().Topology; topo != nil && time.Now().UnixMilli()-topo.At <= 30_000 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the replay did not catch up in a minute")
+		}
+	}
 	cancel()
 	<-done
-
-	c, _ := reg.Get("demo")
 	now := time.Now()
-	if at := c.Collector().Latest().Topology.At; now.UnixMilli()-at > 30_000 {
-		t.Errorf("last reading %d ms ago", now.UnixMilli()-at)
-	}
 	items, err := c.History().Timeline(context.Background(), now.Add(-16*time.Minute).UnixMilli(), now.UnixMilli(), 16)
 	if err != nil {
 		t.Fatal(err)

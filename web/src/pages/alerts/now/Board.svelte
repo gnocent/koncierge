@@ -22,13 +22,14 @@
   import type { AlertsNow, ChannelSetting, FollowedAlert } from '../../../lib/api/alerts';
   import { t, tn } from '../../../lib/i18n';
   import { router } from '../../../lib/router.svelte';
+  import type { WriteFacts } from '../../../lib/writes/alertSaid';
   import Causes from './Causes.svelte';
   import Row from './Row.svelte';
   import Sendings from './Sendings.svelte';
   import { layout, ROW, stack, type Line } from './rows';
   import { scale } from './scale';
 
-  let { items, summary, now, minDuration, channels, chosen, onpick, onbrowse, filtre, filtres, onfiltre, zoom }: { /** The alert chosen that a second click shows alone. */ zoom?: { id: string; name: string }; filtre: Snippet; filtres: { id: string; texte: string; compte: string; on: boolean; testid: string }[]; onfiltre: (id: string) => void; /** Absent with a server that does not say them: no strip. */ channels?: ChannelSetting[] | null; items: FollowedAlert[]; summary?: AlertsNow; now: number; minDuration: number; chosen?: string; onpick: (line: Line) => void; /** A line reached with the arrows. */ onbrowse: (line: Line) => void } = $props();
+  let { writeFacts = {}, items, summary, now, minDuration, channels, chosen, onpick, onbrowse, filtre, filtres, onfiltre, zoom }: { /** What makes the writes wait, by id of alert. */ writeFacts?: Record<string, WriteFacts>; /** The alert chosen that a second click shows alone. */ zoom?: { id: string; name: string }; filtre: Snippet; filtres: { id: string; texte: string; compte: string; on: boolean; testid: string }[]; onfiltre: (id: string) => void; /** Absent with a server that does not say them: no strip. */ channels?: ChannelSetting[] | null; items: FollowedAlert[]; summary?: AlertsNow; now: number; minDuration: number; chosen?: string; onpick: (line: Line) => void; /** A line reached with the arrows. */ onbrowse: (line: Line) => void } = $props();
 
   const HEAD = 34;
   /** The room of the strip of the sendings, under the lines. */
@@ -138,7 +139,7 @@
             <text class="b" x="28" y={f.rest.y + f.rest.h / 2 + 4.5}>{t(f.linked ? 'anow.others' : 'anow.nolink')}</text>
           {/if}
           {#each [...f.blocks.flatMap((b) => b.rows), ...f.rows] as r (r.line.key)}
-            <Row line={r.line} y={r.y} h={f.rh} c={f.c} s={f.s} {now} {minDuration} {channels} {font} chosen={r.line.alerts.some((a) => a.id === chosen)} {onpick} zoom={zoom && r.line.alerts[0].id === zoom.id ? zoom.name : undefined} />
+            <Row facts={writeFacts[r.line.alerts[0].id]} line={r.line} y={r.y} h={f.rh} c={f.c} s={f.s} {now} {minDuration} {channels} {font} chosen={r.line.alerts.some((a) => a.id === chosen)} {onpick} zoom={zoom && r.line.alerts[0].id === zoom.id ? zoom.name : undefined} />
           {/each}
           {#if f.more}<text class="more" x={f.c.name} y={f.moreY + 4.5} role="button" tabindex="0" onclick={more} onkeydown={(e) => e.key === 'Enter' && more()}>{tn('anow.more', f.more)} ↗</text>{/if}
           {#if channels}<Sendings {channels} {now} y={h - 46} width={w} {font} />{/if}

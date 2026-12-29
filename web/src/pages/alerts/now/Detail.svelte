@@ -18,6 +18,8 @@
   import { sentSaid } from '../sent';
   import type { Take } from '../take.svelte';
   import { PICTOS } from './pictos';
+  import type { WriteWords } from '../../../lib/writes/said';
+  import { isWriteAlert, writeAlertRows, type WriteFacts } from '../../../lib/writes/alertSaid';
   import { objectOfAlert } from '../../../lib/alertKinds';
   import { atTime, objectSaid, timeSaid } from './top';
 
@@ -27,6 +29,7 @@
     now,
     channels,
     issue,
+    facts,
     take,
     busy,
     writeBlocked,
@@ -40,6 +43,8 @@
     channels: ChannelSetting[];
     /** The live problem of a rule with added conditions: what each condition reads on each object. */
     issue?: Issue;
+    /** What makes the writes wait, for an alert of the writes. */
+    facts?: WriteFacts;
     take: Take;
     busy: boolean;
     writeBlocked: boolean;
@@ -60,20 +65,25 @@
   const sent = $derived(sentSaid(a, channels, now, words));
   // A broker is served by its number alone.
   const names = $derived((a.items ?? []).slice(0, 3).map((n) => (about?.kind === 'broker' && /^\d+$/.test(n) ? t('anow.name.broker', { name: n }) : n)));
+  const wa = $derived(isWriteAlert(a));
+  const wrows = $derived(wa ? writeAlertRows(a, facts, words as unknown as WriteWords) : { head: [], tail: [] });
   const phase = $derived(a.gone ? 'ending' : a.link && !a.link.ended && a.link.held.length ? 'held' : a.notified ? 'notified' : 'waiting');
 
   type Row = { label: string; value: string; tone?: 'warn' | 'bad'; testid?: string; whole?: boolean };
   const rows = $derived.by(() => {
     const l: Row[] = [
-      { label: t('anow.det.alert'), value: `${kind}${a.subject ? ` · ${subject}` : ''}`, testid: 'alert-title', whole: true },
-      { label: t('anow.det.measure'), value: said.measured ? said.text : t('anow.unmeasured'), whole: true },
+      { label: t('anow.det.alert'), value: wa ? t(`wr.alert.name.${a.subject}` as Key) : `${kind}${a.subject ? ` · ${subject}` : ''}`, testid: 'alert-title', whole: true },
+      ...(wa && wrows.head.length ? wrows.head : [{ label: t('anow.det.measure'), value: said.measured ? said.text : t('anow.unmeasured'), whole: true }]),
       { label: t('anow.det.severity'), value: t(`events.severity.${a.severity}` as Key), tone: a.severity === 'severe' ? 'bad' : 'warn' },
     ];
     // A lone object that the title names is not said a second time.
     if (names.length && !(a.total === 1 && names[0] === objectSaid(a, words) && cutMiddle(names[0]) === names[0])) l.push({ label: t('anow.det.objects'), value: `${names.map((n) => cutMiddle(n)).join(', ')}${a.total > names.length ? ` +${num(a.total - names.length)}` : ''}`, testid: 'alert-objects', whole: true, ...(names.some((n) => cutMiddle(n) !== n) ? { title: names.join(', ') } : {}) });
-    const older = a.problem_since ? ` · ${t('anow.det.problemSince', { at: when(a.problem_since / 1000, now / 1000) })}` : '';
+    // The writes say since when they are slow: the screens say the same.
+    const began = wa && a.subject === 'slow_writes' && facts?.since ? facts.since : a.problem_since;
+    const older = began && began < a.since ? ` · ${t('anow.det.problemSince', { at: when(began / 1000, now / 1000) })}` : '';
     // Not lasted long enough to be an alert: seen, not opened yet.
     l.push({ label: t(ep ? 'anow.det.opened' : 'anow.det.seen'), value: `${atTime(a.since, now)} (${duration((closed ? (a.gone ?? now) : now) - a.since)})${older}`, testid: 'alert-opened', whole: !!older });
+    l.push(...wrows.tail);
     if (a.link) {
       const root = `${tk(`alerts.kind.${a.link.root_kind}`, {}, a.link.root_kind)}${a.link.root_subject ? ` · ${cutMiddle(a.link.root_subject, 30)}` : ''}`;
       const text = a.link.ended ? (a.link.root_ended ? t('al.link.was.at', { root, at: timeSaid(a.link.root_ended, now) }) : t('al.link.was', { root })) : t('al.link.mark', { root });
@@ -95,7 +105,11 @@
   const ruleAt = $derived(own ? `rule:${own}` : a.kind !== 'rule_crossed' ? `shipped:${a.kind}` : thresholdShipped ? `shipped:${a.subject}` : undefined);
   const page = $derived(about?.name ? objectPath(base, about.kind, about.name) : undefined);
   // The box of the links of its object, where it has one.
-  const boxed = $derived((about?.n ?? 1) > 1 ? undefined : targetOf(about?.kind ?? '', about?.name));
+  const boxed = $derived.by(() => {
+    const target = (about?.n ?? 1) > 1 ? undefined : targetOf(about?.kind ?? '', about?.name);
+    // An alert of the writes leads to the choice Write of Health; that of the copies, to the Replicas as well.
+    return target?.kind === 'broker' && wa ? { ...target, write: { copies: facts?.step === 'copies' } } : target;
+  });
 
   const links = $derived([
     ...(a.link ? [{ href: href(`${base}/alerts`, { a: a.link.root_episode }), more: t('xway.root'), testid: 'alert-link-root' }] : a.follows ? [{ href: href(`${base}/alerts`, { a: a.follows.episode }), more: t('xway.cause') }] : []),
@@ -127,7 +141,7 @@
 </script>
 
 <div data-testid="alert-head" data-id={a.id} data-state={phase} data-status={ep ? statusOf(a) : 'young'}>
-  {#snippet box()}<Around {cluster} target={boxed!} keep={href} at={undefined} testids={{ selfTestid: 'alert-focus' }} />{/snippet}
+  {#snippet box()}<Around {cluster} target={boxed!} keep={href} at={undefined} testids={{ selfTestid: 'alert-focus' }} extra={wa && about?.name ? [{ href: href(`/c/${enc(cluster)}`, { by: 'write', lu: `broker:${about.name}` }), testid: 'alert-write-map' }] : []} />{/snippet}
   <ObjectDetail icon={PICTOS[about?.kind ?? 'cluster']} title={objectSaid(a, words)} sub={closed ? t('al.closed.title') : undefined} {rows} {links} {actions} around={boxed ? box : undefined}>
     {#snippet below()}
       {#if writeBlocked}<p class="banner warn" data-testid="alert-sheet-write-blocked">{t('al.write.banner')}</p>{/if}

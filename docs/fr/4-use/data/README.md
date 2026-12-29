@@ -8,6 +8,7 @@ Utilise-le quand la question est « quoi » : ce qui existe, quelle taille, quel
 |---|---|---|
 | Familles | Comment les topics sont-ils groupés, et quelle famille pèse, grossit ou prend du retard ? | [families.md](families.md) |
 | Topics | Quels topics sont à traiter, et lesquels pèsent ? | [topics.md](topics.md) |
+| Petits lots | Quels messages partent un par un, et comment régler Logstash ? | [small-batches.md](small-batches.md) |
 | Un topic | Que contient ce topic, qui le lit, comment est-il réglé ? | [topic.md](topic.md) |
 | Messages | Que disent les messages d'un topic ? | [messages.md](messages.md) |
 | Schémas | Qu'est-ce qui a changé dans les schémas, et qui ne peut plus relire quoi ? | [schemas.md](schemas.md) |

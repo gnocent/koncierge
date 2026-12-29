@@ -116,10 +116,16 @@ type BrokerAgent struct {
 	// the request handlers as a ratio from 0 to 1.
 	ValuesAt int64                            `json:"values_at,omitempty"`
 	Values   map[brokermetrics.Metric]float64 `json:"values,omitempty"`
+	// ProduceCalls are the Produce requests a second between the last two readings (the count behind produce_mean_ms; the lots also
+	// count the commits of offsets); nil when one of them is missing or the counter went back. Not served, no series.
+	ProduceCalls *float64 `json:"-"`
 	// Idle is the mean of the idle time of the request handlers over IdleWindow, and
 	// IdleN the readings it is made of; under IdleSamples it is not a mean yet.
 	Idle  float64 `json:"idle,omitempty"`
 	IdleN int     `json:"idle_n,omitempty"`
+	// NetIdle and NetIdleN are the same for the network threads.
+	NetIdle  float64 `json:"net_idle,omitempty"`
+	NetIdleN int     `json:"net_idle_n,omitempty"`
 }
 
 // HostAgent is the agent of a host (its node_exporter) and its latest values.
@@ -152,6 +158,9 @@ type brokerRec struct {
 	BrokerAgent
 	prev brokermetrics.Sample
 	idle []idlePoint
+	net  []idlePoint
+	// topicsProblem is the last failure of the reading by topic, kept to say it once.
+	topicsProblem string
 }
 
 type hostRec struct {
@@ -173,6 +182,9 @@ type agentStore struct {
 
 	// means holds the running mean of the slice of five minutes of each series.
 	means map[string]*slotMean
+
+	// lots holds the counters of the topics read at the brokers (topic_lots.go).
+	lots *lotsStore
 }
 
 type slotMean struct {
@@ -222,7 +234,7 @@ func AgentFoldOf(kind, key string) AgentFold {
 // its own (a simulated cluster, a test). A transport that cannot be built (a CA file)
 // does not stop the cluster: every reading fails with the reason.
 func newAgents(cfg config.Cluster, o Options) *agentStore {
-	a := &agentStore{brokers: map[int32]*brokerRec{}, hosts: map[string]*hostRec{}, means: map[string]*slotMean{}}
+	a := &agentStore{brokers: map[int32]*brokerRec{}, hosts: map[string]*hostRec{}, means: map[string]*slotMean{}, lots: newLotsStore()}
 	if m := cfg.Metrics; m != nil {
 		a.brokerRd = o.BrokerReader
 		if a.brokerRd == nil && !m.Sim {
@@ -252,6 +264,7 @@ func newAgents(cfg config.Cluster, o Options) *agentStore {
 // like those of a cluster that does not answer), the means of the idle time and of the slices of five minutes (the
 // same readings, in a window that ends by itself).
 func (a *agentStore) restart() {
+	a.lots.reset()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, r := range a.brokers {
@@ -400,6 +413,8 @@ func (c *Cluster) CollectBrokerAgents(ctx context.Context) {
 	}
 	targets := c.brokerTargets(topo)
 	results := map[int32]brokermetrics.Result{}
+	var asked map[int32][]string
+	var more bool
 	if a.brokerRd != nil && a.brokerTLSErr == nil {
 		eps := make(map[int32]promtext.Endpoint, len(targets))
 		for _, t := range targets {
@@ -408,7 +423,8 @@ func (c *Cluster) CollectBrokerAgents(ctx context.Context) {
 			}
 		}
 		rctx, cancel := context.WithTimeout(ctx, agentBudget)
-		results = brokermetrics.ReadAll(rctx, a.brokerRd, eps, AgentConcurrency)
+		asked, more = c.writtenTopics(topo)
+		results = brokermetrics.ReadAllTopics(rctx, a.brokerRd, eps, asked, AgentConcurrency)
 		cancel()
 		if stopped(ctx) {
 			return
@@ -419,6 +435,14 @@ func (c *Cluster) CollectBrokerAgents(ctx context.Context) {
 		return
 	}
 	at := c.clk.Now()
+	read := map[int32]brokermetrics.Sample{}
+	for id, r := range results {
+		if r.Err == nil {
+			read[id] = r.Sample
+		}
+	}
+	a.lots.absorb(at, asked, read)
+	a.lots.setMore(more)
 	a.mu.Lock()
 	keep := map[int32]bool{}
 	var puts []put
@@ -445,6 +469,7 @@ func (c *Cluster) CollectBrokerAgents(ctx context.Context) {
 			rec.fail(at.UnixMilli(), res.Err)
 		default:
 			puts = append(puts, absorbBroker(rec, topo, t.id, res.Sample)...)
+			c.noteTopicsProblem(rec, t.id, res.Sample.TopicsProblem)
 		}
 	}
 	for id := range a.brokers { // a broker that left the capture is the lost broker's business
@@ -454,6 +479,20 @@ func (c *Cluster) CollectBrokerAgents(ctx context.Context) {
 	}
 	a.mu.Unlock()
 	c.putAgents(KindBrokerMetric, puts)
+}
+
+// noteTopicsProblem logs the failure of the reading by topic of a broker when it appears or
+// changes, and its end, never at every round.
+func (c *Cluster) noteTopicsProblem(rec *brokerRec, id int32, problem string) {
+	if problem == rec.topicsProblem {
+		return
+	}
+	if problem != "" {
+		c.log.Warn("the topics were not read at a broker", "broker", id, "problem", problem)
+	} else {
+		c.log.Info("the topics are read again at a broker", "broker", id)
+	}
+	rec.topicsProblem = problem
 }
 
 // put is a value to add to the series of an agent.
@@ -469,6 +508,7 @@ func absorbBroker(rec *brokerRec, topo *source.Topology, id int32, s brokermetri
 	rec.Controller = isController(topo, id, s)
 	rec.Version = s.Version
 	vals := brokerValuesOf(rec.prev, s, rec.Controller && quorumKnown(topo), !quorumKnown(topo))
+	rec.ProduceCalls = produceCallsOf(rec.prev, s)
 	rec.prev = s
 	missing := make([]string, 0, len(s.Missing))
 	for _, m := range s.MissingRequired() {
@@ -479,24 +519,42 @@ func absorbBroker(rec *brokerRec, topo *source.Topology, id int32, s brokermetri
 	rec.ValuesAt, rec.Values = at, vals
 	// The mean of the idle time of the last minutes.
 	t := s.At.Unix()
-	if v, ok := vals[brokermetrics.RequestHandlerIdle]; ok {
-		rec.idle = append(rec.idle, idlePoint{t, v})
-	}
-	cut := t - int64(IdleWindow/time.Second)
-	rec.idle = slices.DeleteFunc(rec.idle, func(p idlePoint) bool { return p.at <= cut })
-	rec.Idle, rec.IdleN = 0, len(rec.idle)
-	if len(rec.idle) > 0 {
-		sum := 0.0
-		for _, p := range rec.idle {
-			sum += p.v
-		}
-		rec.Idle = sum / float64(len(rec.idle))
-	}
+	rec.idle, rec.Idle, rec.IdleN = idleMean(rec.idle, t, vals, brokermetrics.RequestHandlerIdle)
+	rec.net, rec.NetIdle, rec.NetIdleN = idleMean(rec.net, t, vals, brokermetrics.NetworkIdle)
 	puts := make([]put, 0, len(vals))
 	for m, v := range vals {
 		puts = append(puts, put{fmt.Sprintf("%d|%s", id, m), t, v})
 	}
 	return puts
+}
+
+// produceCallsOf is the Produce requests a second between two readings, nil when either is missing or the counter went back.
+func produceCallsOf(prev, cur brokermetrics.Sample) *float64 {
+	before, ok1 := prev.Counters[brokermetrics.ProduceMean]
+	after, ok2 := cur.Counters[brokermetrics.ProduceMean]
+	if prev.At.IsZero() || !cur.At.After(prev.At) || !ok1 || !ok2 || after < before {
+		return nil
+	}
+	v := (after - before) / cur.At.Sub(prev.At).Seconds()
+	return &v
+}
+
+// idleMean adds the reading of metric at t to the points of the last IdleWindow, and gives them
+// with their mean and their number.
+func idleMean(pts []idlePoint, t int64, vals map[brokermetrics.Metric]float64, metric brokermetrics.Metric) ([]idlePoint, float64, int) {
+	if v, ok := vals[metric]; ok {
+		pts = append(pts, idlePoint{t, v})
+	}
+	cut := t - int64(IdleWindow/time.Second)
+	pts = slices.DeleteFunc(pts, func(p idlePoint) bool { return p.at <= cut })
+	if len(pts) == 0 {
+		return pts, 0, 0
+	}
+	sum := 0.0
+	for _, p := range pts {
+		sum += p.v
+	}
+	return pts, sum / float64(len(pts)), len(pts)
 }
 
 // isController says that a broker is a controller too (KRaft combined mode). The quorum decides when

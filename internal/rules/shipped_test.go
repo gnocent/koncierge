@@ -7,8 +7,8 @@ import (
 
 func TestTheCatalogOfTheShippedProblems(t *testing.T) {
 	all := ShippedCatalog()
-	if len(all) != 60 {
-		t.Errorf("%d problems, want 60", len(all))
+	if len(all) != 61 {
+		t.Errorf("%d problems, want 61", len(all))
 	}
 	seen := map[string]bool{}
 	cut := 0

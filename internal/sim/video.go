@@ -225,6 +225,7 @@ func init() {
 		VideoPar1:          func() Spec { return videoPar1().spec() },
 		VideoPar1Moving:    func() Spec { return videoPar1Moving().spec() },
 		VideoPar1Throttled: func() Spec { return videoPar1Throttled().spec() },
+		VideoPar1Writes:    func() Spec { return videoPar1Writes().spec() },
 		VideoAms1:          func() Spec { return videoAms1().spec() },
 		VideoStaging:       func() Spec { return videoStaging().spec() },
 		VideoAnalytics:     func() Spec { return videoAnalytics().spec() },
@@ -297,8 +298,8 @@ func videoPar1() videoCluster {
 			},
 		},
 		Topics: []videoTopic{
-			{TopicSpec: TopicSpec{Name: "orders.created.v1", Partitions: 24, RF: 3, MsgBytes: 900}, Peak: 45},
-			{TopicSpec: TopicSpec{Name: "orders.status-changed.v1", Partitions: 24, RF: 3, MsgBytes: 400}, Peak: 70,
+			{TopicSpec: TopicSpec{Name: "orders.created.v1", PerBatch: 3, Partitions: 24, RF: 3, MsgBytes: 900}, Peak: 45},
+			{TopicSpec: TopicSpec{Name: "orders.status-changed.v1", PerBatch: 2.4, Partitions: 24, RF: 3, MsgBytes: 400}, Peak: 70,
 				// Case 10: after a release, J-5 at 10:00, 1.6 times the traffic, for good.
 				Mult: func(v videoCtx, t time.Time) float64 {
 					if t.Before(v.at(5, 10, 0)) {
@@ -306,20 +307,20 @@ func videoPar1() videoCluster {
 					}
 					return 1.6
 				}},
-			{TopicSpec: TopicSpec{Name: "orders.created.dlq", Partitions: 3, RF: 3, MsgBytes: 1200}, Peak: 0.5},
-			{TopicSpec: TopicSpec{Name: "payments.authorized.v1", Partitions: 12, RF: 3, MsgBytes: 700}, Peak: videoPaymentsPeak},
-			{TopicSpec: TopicSpec{Name: "payments.refunded.v1", Partitions: 6, RF: 3, MsgBytes: 600}, Peak: 6},
-			{TopicSpec: TopicSpec{Name: "inventory.stock-levels.v1", Partitions: 12, RF: 3, Compact: true, MsgBytes: 300}, Peak: 20},
-			{TopicSpec: TopicSpec{Name: "customers.profiles.v1", Partitions: 12, RF: 3, Compact: true, MsgBytes: 1500}, Peak: 8},
-			{TopicSpec: TopicSpec{Name: "shipments.tracking-events.v1", Partitions: 12, RF: 3, MsgBytes: 500}, Peak: 40},
+			{TopicSpec: TopicSpec{Name: "orders.created.dlq", PerBatch: 1, Partitions: 3, RF: 3, MsgBytes: 1200}, Peak: 0.5},
+			{TopicSpec: TopicSpec{Name: "payments.authorized.v1", PerBatch: 1, Partitions: 12, RF: 3, MsgBytes: 700}, Peak: videoPaymentsPeak},
+			{TopicSpec: TopicSpec{Name: "payments.refunded.v1", PerBatch: 2, Partitions: 6, RF: 3, MsgBytes: 600}, Peak: 6},
+			{TopicSpec: TopicSpec{Name: "inventory.stock-levels.v1", PerBatch: 12, Partitions: 12, RF: 3, Compact: true, MsgBytes: 300}, Peak: 20},
+			{TopicSpec: TopicSpec{Name: "customers.profiles.v1", PerBatch: 1, Partitions: 12, RF: 3, Compact: true, MsgBytes: 1500}, Peak: 8},
+			{TopicSpec: TopicSpec{Name: "shipments.tracking-events.v1", PerBatch: 6, Partitions: 12, RF: 3, MsgBytes: 500}, Peak: 40},
 			// Case 3: badly spread, a third of the partitions led by broker 3.
-			{TopicSpec: TopicSpec{Name: "web.clickstream.raw.v1", Partitions: 48, RF: 3, MsgBytes: 700, Assignment: assign, Leaders: leaders, Weights: weights}, Peak: videoClickstreamMax},
-			{TopicSpec: TopicSpec{Name: "notifications.email.outbox.v1", Partitions: 6, RF: 3, MsgBytes: 2 * kb}, Peak: 25},
+			{TopicSpec: TopicSpec{Name: "web.clickstream.raw.v1", PerBatch: 4.3, Partitions: 48, RF: 3, MsgBytes: 700, Assignment: assign, Leaders: leaders, Weights: weights}, Peak: videoClickstreamMax},
+			{TopicSpec: TopicSpec{Name: "notifications.email.outbox.v1", PerBatch: 8, Partitions: 6, RF: 3, MsgBytes: 2 * kb}, Peak: 25},
 			// Case 4: a week of retention and a size limit that its pace is about to reach.
-			{TopicSpec: TopicSpec{Name: "audit.user-actions.v1", Partitions: 12, RF: 3, MsgBytes: 1500, Retention: 7 * 24 * time.Hour,
+			{TopicSpec: TopicSpec{Name: "audit.user-actions.v1", PerBatch: 1, Partitions: 12, RF: 3, MsgBytes: 1500, Retention: 7 * 24 * time.Hour,
 				RetentionBytes: 5<<30 + 512<<20, SegmentBytes: 1 << 30, Age: time.Hour}, Peak: 120},
 			// Case 8: written, read by nobody since J-12.
-			{TopicSpec: TopicSpec{Name: "orders.created.v0-legacy", Partitions: 6, RF: 3, MsgBytes: 800}, Peak: 3},
+			{TopicSpec: TopicSpec{Name: "orders.created.v0-legacy", PerBatch: 2, Partitions: 6, RF: 3, MsgBytes: 800}, Peak: 3},
 		},
 		Paces: []videoPace{
 			// Case 1: its capacity is just under the peak of the evening, so that it falls behind about 20:00 and catches up before 22:00, on

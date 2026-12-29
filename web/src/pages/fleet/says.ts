@@ -50,6 +50,7 @@ const KINDS: Partial<Record<IssueKind, [Picto, 'n' | 'name' | '']>> = {
   storage_failed: ['disk', ''],
   collection_failed: ['plug', ''],
   request_threads_saturated: ['broker', 'n'],
+  network_threads_saturated: ['broker', 'n'],
 };
 
 /** A risk whose group is already caught by the retention is a loss under way. */

@@ -33,7 +33,7 @@ var linkClasses = map[string]LinkClass{
 	// Impossible links (decision 4): the partitions of a root are explained, a lost broker is skipped, and so on.
 	KindOutOfISR: LinkNever, KindOffline: LinkNever, KindUnderMinISR: LinkNever, KindBrokerMute: LinkNever,
 	KindLogDirOffline: LinkNever, KindLeadersNotPreferred: LinkNever, KindLeadershipAway: LinkNever, KindControllerLost: LinkNever,
-	KindThreadsSaturated: LinkNever, KindConnectUnreachable: LinkNever,
+	KindThreadsSaturated: LinkNever, KindNetworkThreadsSaturated: LinkNever, KindConnectUnreachable: LinkNever,
 	// Never linked.
 	KindMembersUnbalanced: LinkNever, KindMemberLagging: LinkNever, KindEagerRebalances: LinkNever, KindControllersActive: LinkNever, KindDiskFull: LinkNever, KindDiskImbalance: LinkNever,
 	KindDiskSaturation: LinkNever, KindHostDiskFull: LinkNever, KindHostDiskSaturation: LinkNever, KindCertExpiring: LinkNever, KindBrokersVersionsMixed: LinkNever,

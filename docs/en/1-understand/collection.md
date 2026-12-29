@@ -14,7 +14,7 @@ lowers with age. Every interval below is the default; the keys sit under `cluste
 | Configurations | topic and broker settings | DescribeConfigs | 30 s to 10 min, by size |
 | Disks | log dirs, size of each replica | DescribeLogDirs | 30 s to 2 min, by size |
 | ACLs | access rules | Admin API | as configurations |
-| Broker metrics | 21 JVM measures (requests, ISR, disk, network…) | JMX exporter or Jolokia agent | 1 min |
+| Broker metrics | 34 JVM measures (requests, ISR, disk, network…) | JMX exporter or Jolokia agent | 1 min |
 | Host metrics | CPU, memory, disks, network of each machine | node_exporter | 1 min |
 | Schema registry | subjects, versions, compatibility | its REST API | 1 min |
 | Kafka Connect | connectors, tasks, states | its REST API | 30 s |

@@ -67,7 +67,11 @@ type UsualHour struct {
 
 // usualMetrics are the metrics of an agent that have a usual value: the four that follow the load of a broker
 // (a p99 or a ratio of a pool would say nothing of it). Their value is already per second, kept in thousandths.
-var usualMetrics = map[string]bool{"bytes_in": true, "bytes_out": true, "messages_in": true, "process_cpu": true}
+var usualMetrics = map[string]bool{"bytes_in": true, "bytes_out": true, "messages_in": true, "process_cpu": true, usualProduceMean: true}
+
+// usualProduceMean is the metric of a broker that tells how long a write takes, in milliseconds (the worst minute of the
+// slice of 5 minutes): a duration, so a delay for the usual (usualIsDelay).
+const usualProduceMean = "produce_mean_ms"
 
 // usualTopicRead asks for the usual of what the readers of a topic read together: no series is kept under this kind, it
 // is made of those of group_commit (topicReadBand).
@@ -98,13 +102,16 @@ func usualIsRate(kind, key string) (rate, ok bool) {
 	return false, false
 }
 
-// usualIsDelay says whether a kind of series is a delay, in messages or in time. An incident can only make
-// a delay rise, so its usual is a quiet day of the week, the second smallest of the means of the days (a
-// median would take an incident of 4 days for the habit), and not the median.
-func usualIsDelay(kind string) bool {
+// usualIsDelay says whether a series is a delay, in messages or in time (the time a write takes, for a broker). An
+// incident can only make a delay rise, so its usual is a quiet day of the week, the second smallest of the means of
+// the days (a median would take an incident of 4 days for the habit), and not the median.
+func usualIsDelay(kind, key string) bool {
 	switch kind {
 	case collector.KindGroupLag, collector.KindGroupTotal, collector.KindGroupBehind, collector.KindGroupPairBehind:
 		return true
+	case collector.KindBrokerMetric:
+		_, name, _ := strings.Cut(key, "|")
+		return name == usualProduceMean
 	}
 	return false
 }
@@ -316,9 +323,9 @@ func usualOf(blocks []series.Block, rate bool, at time.Time, loc *time.Location)
 
 // usualBand gives the usual value of each hour of [from, to) of the series of a kind made of the blocks, in
 // time order; the blocks must hold the 7 days before from.
-func usualBand(kind string, blocks []series.Block, rate bool, from, to time.Time, loc *time.Location) []UsualHour {
+func usualBand(kind, key string, blocks []series.Block, rate bool, from, to time.Time, loc *time.Location) []UsualHour {
 	a := newUsualAcc(from, to, loc, rate)
-	a.low = usualIsDelay(kind)
+	a.low = usualIsDelay(kind, key)
 	for _, b := range blocks {
 		a.AddBlock(b)
 	}

@@ -342,7 +342,7 @@ func TestTheAssistantNeverTouchesScram(t *testing.T) {
 	}
 	samples := map[string]string{
 		"list_clusters": `{}`, "next_actions": `{}`, "cluster_status": `{"cluster":"atelier"}`, "list_brokers": `{"cluster":"atelier"}`, "broker_detail": `{"cluster":"atelier","broker":1}`,
-		"through": `{"cluster":"atelier","scope":"broker","name":"1"}`, "broker_inside": `{"cluster":"atelier","broker":1}`, "broker_replicas": `{"cluster":"atelier","broker":1}`, "broker_impact": `{"cluster":"atelier","broker":1}`, "broker_configuration": `{"cluster":"atelier","broker":1}`,
+		"through": `{"cluster":"atelier","scope":"broker","name":"1"}`, "broker_inside": `{"cluster":"atelier","broker":1}`, "broker_replicas": `{"cluster":"atelier","broker":1}`, "broker_impact": `{"cluster":"atelier","broker":1}`, "brokers_writes": `{"cluster":"atelier"}`, "broker_configuration": `{"cluster":"atelier","broker":1}`,
 		"list_topics": `{"cluster":"atelier"}`, "topic_detail": `{"cluster":"atelier","topic":"orders"}`, "list_groups": `{"cluster":"atelier"}`, "groups_board": `{"cluster":"atelier"}`,
 		"group_detail": `{"cluster":"atelier","group":"billing"}`, "activity": `{"cluster":"atelier","of":"groups"}`,
 		"history": `{"cluster":"atelier","measure":"group_lag","object":"billing"}`, "events": `{"cluster":"atelier"}`, "alerts": `{"cluster":"atelier"}`, "alert_channels": `{"cluster":"atelier"}`, "remedies": `{"cluster":"atelier","issue":"disk_full"}`, "rules": `{"cluster":"atelier"}`, "rule_trial": `{"cluster":"atelier","metric":"group.lag_seconds","op":">","value":600}`, "search": `{"q":"e2e"}`, "moves": `{"cluster":"atelier"}`,
@@ -366,6 +366,7 @@ func TestTheAssistantNeverTouchesScram(t *testing.T) {
 		"plan_topic_partitions": `{"cluster":"atelier","topic":"orders","total":12}`,
 		"plan_topic_copy":       `{"cluster":"atelier","source":"orders","topic":"orders-copy"}`,
 		"topics_partitioning":   `{"cluster":"atelier"}`,
+		"topics_batching":       `{"cluster":"atelier"}`,
 		"topics_growth":         `{"cluster":"atelier","of":"topics"}`,
 		"lag_grid":              `{"cluster":"atelier","group":"billing","topic":"orders"}`,
 		"plan_group_deletion":   `{"cluster":"atelier","group":"billing"}`, "plan_group_remove_member": `{"cluster":"atelier","group":"billing","instance_id":"pod-1"}`,

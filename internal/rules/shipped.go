@@ -49,7 +49,7 @@ func shipped(family string, names ...string) []Shipped {
 // ShippedCatalog lists the shipped problems, by family, in the order the screens show them.
 func ShippedCatalog() []Shipped {
 	var out []Shipped
-	out = append(out, shipped(FamilyBrokers, "broker_lost", "machine_lost", "rack_lost", "broker_mute", "broker_fenced", "controller_lost", "controllers_active", "request_threads_saturated", "agent_silent", "host_agent_silent")...)
+	out = append(out, shipped(FamilyBrokers, "broker_lost", "machine_lost", "rack_lost", "broker_mute", "broker_fenced", "controller_lost", "controllers_active", "request_threads_saturated", "network_threads_saturated", "agent_silent", "host_agent_silent")...)
 	out = append(out, shipped(FamilyReplication, "partitions_offline", "under_min_isr", "replicas_out_of_isr", "exposed_broker", "exposed_machine", "exposed_rack", "reading_incomplete", "reassignment", "leaders_not_preferred")...)
 	out = append(out, shipped(FamilyDisk, "disk_full", "disk_saturation", "disk_imbalance", "host_disk_full", "host_disk_saturation", "log_dir_offline")...)
 	consumers := shipped(FamilyConsumers, "stopped_with_lag", "growing_lag", "retention_risk", "group_stuck", "group_no_position", "group_rebalancing", "group_emptied", "group_coordinator_lost", "members_unbalanced", "eager_rebalances", "group_member_lagging", "group_late")

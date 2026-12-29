@@ -26,7 +26,8 @@ Seven panes. The action bar offers **Simulate its stop**, **Move its replicas** 
 - **Replicas**: its partitions by topic, those it leads and those it follows, where it copies from and to whom. **Replicas by**
   Disk, Growth or Produced; **Drawing**, **Time** or **Table**.
 - **Health**: the disk, its place among the others in writes, then on one axis Kafka against its rack, replication and ISR,
-  leaders, CPU and memory, disk.
+  leaders, CPU and memory, disk. The **Write** choice shows the path of a write and the duration of each step, the rule of the
+  time, then three bands over time (write, threads, batches): see [Slow writes](slow-writes.md).
 - **Restarts**: can it stop now, for the broker, its machine or its rack (minimum of copies, quorum, controller, others stopped).
   Three steps: **Take away** its leaders, restart Kafka by hand, **Give back** its leaders. Below, its past restarts.
 - **Settings**: **What differs** from the other brokers, or **All**. A secret stays masked.

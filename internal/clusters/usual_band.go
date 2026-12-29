@@ -38,7 +38,7 @@ func (h *handlers) usualBand(w http.ResponseWriter, r *http.Request) {
 	}
 	rate, known := usualIsRate(kind, key)
 	if !known {
-		h.s.Fail(w, r, api.BadRequest("kind is topic_end, topic_read, group_commit, group_lag or group_total, or broker_metric for bytes_in, bytes_out, messages_in or process_cpu"))
+		h.s.Fail(w, r, api.BadRequest("kind is topic_end, topic_read, group_commit, group_lag or group_total, or broker_metric for bytes_in, bytes_out, messages_in, process_cpu or produce_mean_ms"))
 		return
 	}
 	fromMs, toMs, ok := h.window(w, r, 24*3600*1000)
@@ -76,7 +76,7 @@ func (h *handlers) usualBand(w http.ResponseWriter, r *http.Request) {
 		if n := int((over-b.Start)/usualSlot) + 1; n >= 0 && n < len(b.Vals) {
 			b.Vals = b.Vals[:n]
 		}
-		hours = usualBand(kind, []series.Block{b}, rate, from, to, loc)
+		hours = usualBand(kind, key, []series.Block{b}, rate, from, to, loc)
 	}
 	scale := usualScale(kind)
 	points := make([]CurvePoint, 0, len(hours))

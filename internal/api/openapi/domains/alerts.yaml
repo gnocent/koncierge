@@ -1185,19 +1185,19 @@ components:
         episodes_truncated: {type: boolean, description: "True when the reading of the episodes of the cluster reached its bound of 500: older ones may be missing, of any problem. Absent otherwise."}
     ShippedThreshold:
       type: object
-      description: "A threshold that Koncierge brings (`produce_failures`, `fetch_failures`, `file_descriptors`, `broker_restarts`): a rule like those that are written, set in `alerts.shipped` (`value`, `for`, `off_in`) and followed the same way."
+      description: "A threshold that Koncierge brings (`produce_failures`, `fetch_failures`, `file_descriptors`, `broker_restarts`, `writes_throttled`, `slow_writes`): a rule like those that are written, set in `alerts.shipped` (`value`, `for`, `off_in`) and followed the same way."
       required: [kind, name, family, cuttable, metric, op, unit, severity, value, for, default_value, default_for, default_off_in, off_in, active, state, measured, brokers]
       properties:
         tells: {type: array, items: {type: string}, description: "The channels that the start of an alert would reach now, by severity and by team (a warning for a problem not found yet); empty when it is cut or would reach none. Absent when there are no alerts."}
         kind: {type: string, enum: [threshold]}
-        name: {type: string, description: "`produce_failures`, `fetch_failures`, `file_descriptors` or `broker_restarts`."}
+        name: {type: string, description: "`produce_failures`, `fetch_failures`, `file_descriptors`, `broker_restarts`, `writes_throttled` or `slow_writes`."}
         family: {type: string}
         cuttable: {type: boolean}
         metric: {type: string, description: "The metric it is about, such as `broker.produce_failed_ratio`."}
         op: {type: string, enum: ["<", "<=", ">", ">="]}
         unit: {type: string}
         severity: {type: string, enum: [info, warn, severe]}
-        value: {type: number, description: "The threshold in force, a share from 0 to 1."}
+        value: {type: number, description: "The threshold in force: a share from 0 to 1, a whole number of restarts for `broker_restarts`, a time in ms (over 0) for `writes_throttled` and `slow_writes`."}
         for: {type: integer, format: int64, description: "How long it must hold, in force, ms."}
         default_value: {type: number, description: "The threshold without settings."}
         default_for: {type: integer, format: int64, description: "The duration without settings, ms."}

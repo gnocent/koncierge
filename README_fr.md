@@ -31,6 +31,8 @@
 
 <p align="center"><img src="docs/assets/physical-fr.png" alt="La vue physique d'un cluster : racks, brokers, disques et leurs risques"><br><i>Un cluster tel qu'il est : racks, machines, brokers et disques, les risques d'abord.</i></p>
 
+<p align="center"><img src="docs/assets/writes-fr.png" alt="Des écritures lentes : dans chaque broker, où part le temps d'une écriture, et le broker dont les autres attendent les copies"><br><i>Des écritures lentes : où part le temps, quel broker fait attendre les autres, et quoi vérifier d'abord.</i></p>
+
 <p align="center"><img src="docs/assets/topic-fr.png" alt="La description d'un topic : ses producteurs, ses partitions rack par rack et broker par broker, les consumer groups qui le lisent et leur retard"><br><i>Un topic en un dessin : qui écrit, où est posée chaque partition, qui lit et avec quel retard.</i></p>
 
 <p align="center"><img src="docs/assets/explain-fr.gif" width="760" alt="Le bouton « Expliquer » : l'écran s'assombrit, une zone s'éclaire à la fois, une bulle dit ce que c'est et quoi regarder"><br><i>Vous découvrez Kafka, ou l'écran ? Il s'explique, une zone à la fois. <a href="https://github.com/gnocent/koncierge/releases/download/v0.60.0/koncierge-visite-fr.mp4">La visite guidée en vidéo</a>, deux minutes, avec une voix de synthèse.</i></p>
@@ -70,7 +72,7 @@ Labo Docker, démo complète, déploiement : [Installer](docs/fr/2-install/READM
 
 ## État
 
-Version 0.60, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
+Version 0.61, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
 ([limites](docs/fr/1-understand/limits.md)). Vos retours : [discussions](https://github.com/gnocent/koncierge/discussions) et [issues](https://github.com/gnocent/koncierge/issues).
 
 ## Avertissement

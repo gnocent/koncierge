@@ -12,6 +12,7 @@ Ces parcours répondent à : dans mon rôle, ou dans cette situation, quels éc
 ## Par situation
 
 - [Un groupe prend du retard](group-falls-behind.md)
+- [Les producteurs écrivent lentement](../4-use/physical/slow-writes.md)
 - [Un broker est tombé](broker-down.md)
 - [Un disque se remplit](disk-filling.md)
 - [Un rééquilibrage de réplicas](rebalance.md)

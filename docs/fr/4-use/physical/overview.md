@@ -6,17 +6,22 @@ Le premier écran de la Vue physique : où est le travail, qui sort du lot, et c
 
 En haut, le verdict, puis les topics, les consumer groups, ce qui est produit et lu par seconde, et le disque occupé.
 
-**Voir** choisit ce que la carte met en avant : **Débit**, **Disque**, **Leaders**, **Charge**, **Réplication**, **Requêtes** ou
+**Voir** choisit ce que la carte met en avant : **Débit**, **Disque**, **Leaders**, **Charge**, **Réplication**, **Écriture** ou
 **Échanges**. Trois formes :
 
 - **Dessin** : une colonne par rack, une boîte par machine, une carte par broker, avec son débit sur la période, son disque, ses
   leaders et réplicas, son processeur et la marque du contrôleur. Un broker à deux fois ses voisins ou plus est encadré. Sous
   chaque rack : peut-il s'arrêter sans rien perdre. **Échanges** dessine les topics, les leaders par rack, les consumer groups et
   la copie d'un rack à l'autre.
-- **Temps** : une courbe par broker, produit au-dessus et lu en dessous, à la même échelle.
+- **Temps** : une courbe par broker, produit au-dessus et lu en dessous, à la même échelle. En **Écriture** : la durée d'une
+  écriture au-dessus, les octets écrits en dessous, et un trait à l'heure où le ralentissement a commencé.
 - **Tableau** : une ligne par broker.
 
 Au-delà de 14 brokers, un champ filtre la carte.
+
+**Écriture** (elle remplace **Requêtes**) répond à « Kafka freine-t-il les écritures ? » : la durée d'une écriture par broker, ses
+étapes, et le broker en cause quand les mesures le désignent, relié à ceux qui l'attendent. La page
+[Écritures lentes](slow-writes.md) donne le parcours, en vidéo aussi.
 
 ## Ce que tu peux faire
 
@@ -34,4 +39,5 @@ Un rack, une machine ou un broker ouvre sa page ([zoom.md](zoom.md)) ; les chiff
 
 - [Rack, machine et broker](zoom.md)
 - [Réassignations](reassignments.md)
+- [Écritures lentes](slow-writes.md)
 - [Alertes](../operations/alerts.md)

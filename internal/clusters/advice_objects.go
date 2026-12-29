@@ -18,7 +18,7 @@ type objectSays struct {
 }
 
 // cpuSaturates is the part of a processor from which it is taken to saturate, as the lot of the brokers has it.
-const cpuSaturates = 0.70
+const cpuSaturates = diag.CPUWarn
 
 // judgeObjects says every broker, machine and rack of the reading once: a page only looks its own up.
 func (h *handlers) judgeObjects(ctx context.Context, c *Cluster, v *view, x *adviceIndex) error {

@@ -69,12 +69,10 @@ func (c *Config) validateShipped() error {
 			if err := validateOffIn(where, e.OffIn); err != nil {
 				return err
 			}
-			if e.Value != nil && t.Name == rules.BrokerRestarts {
-				if *e.Value < 1 || *e.Value != math.Trunc(*e.Value) {
-					return rules.NewFieldError("value", "value_not_a_count", "%s: value %v: expected a whole number of restarts, at least 1", where, *e.Value)
+			if e.Value != nil {
+				if err := validateShippedValue(where, t, *e.Value); err != nil {
+					return err
 				}
-			} else if e.Value != nil && (*e.Value <= 0 || *e.Value > 1) {
-				return rules.NewFieldError("value", "value_out_of_range", "%s: value %v: expected a share over 0 and up to 1 (0.2 is 20 %%)", where, *e.Value)
 			}
 			if _, err := rules.CompileShipped(t.Spec(e.Value, e.For, e.OffIn)); err != nil {
 				return err
@@ -97,6 +95,25 @@ func (c *Config) validateShipped() error {
 		if err := validateOffIn(where, e.OffIn); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateShippedValue checks the value of a shipped threshold by the unit of its metric: a whole number of restarts, a time in ms
+// over 0, else a share.
+func validateShippedValue(where string, t rules.ShippedThreshold, v float64) error {
+	m, _ := rules.Lookup(t.Metric)
+	switch {
+	case t.Name == rules.BrokerRestarts:
+		if v < 1 || v != math.Trunc(v) {
+			return rules.NewFieldError("value", "value_not_a_count", "%s: value %v: expected a whole number of restarts, at least 1", where, v)
+		}
+	case m.Unit == "ms":
+		if v <= 0 || math.IsInf(v, 0) || math.IsNaN(v) {
+			return rules.NewFieldError("value", "value_not_a_duration", "%s: value %v: expected a time in ms over 0", where, v)
+		}
+	case v <= 0 || v > 1:
+		return rules.NewFieldError("value", "value_out_of_range", "%s: value %v: expected a share over 0 and up to 1 (0.2 is 20 %%)", where, v)
 	}
 	return nil
 }

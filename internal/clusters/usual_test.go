@@ -518,7 +518,7 @@ func TestUsualBandGivesTheMedianOfEveryHourOfTheWindow(t *testing.T) {
 	// The value is the day of the month, at every hour; the series goes up to the end of the 9th.
 	blocks := usualBlocks(loc, func(day, _ int) int64 { return int64(day + 1) })
 	from, to := time.Date(2026, 6, 9, 0, 0, 0, 0, loc), time.Date(2026, 6, 11, 0, 0, 0, 0, loc)
-	band := usualBand("", blocks, false, from, to, loc)
+	band := usualBand("", "", blocks, false, from, to, loc)
 	if len(band) != 48 {
 		t.Fatalf("%d hours, want 48", len(band))
 	}
@@ -542,7 +542,7 @@ func TestUsualBandStartsAtTheHourOfTheStartAndSaysWhenThereIsNoReferenceYet(t *t
 	loc := usualParis(t)
 	blocks := usualBlocks(loc, func(day, _ int) int64 { return int64(day + 1) })
 	// The 5th at 14:30: the series begins the 1st, 4 days before it. The first hour is 14 h.
-	band := usualBand("", blocks, false, time.Date(2026, 6, 5, 14, 30, 0, 0, loc), time.Date(2026, 6, 5, 16, 0, 0, 0, loc), loc)
+	band := usualBand("", "", blocks, false, time.Date(2026, 6, 5, 14, 30, 0, 0, loc), time.Date(2026, 6, 5, 16, 0, 0, 0, loc), loc)
 	if len(band) != 2 || band[0].Start != time.Date(2026, 6, 5, 14, 0, 0, 0, loc).Unix() {
 		t.Fatalf("band = %+v, want the hours 14 and 15", band)
 	}
@@ -551,7 +551,7 @@ func TestUsualBandStartsAtTheHourOfTheStartAndSaysWhenThereIsNoReferenceYet(t *t
 			t.Fatalf("hour = %+v, want 4 days and no reference (the series is 4 days old)", h)
 		}
 	}
-	if got := usualBand("", blocks, false, usualHourOf(loc, 14), usualHourOf(loc, 14), loc); len(got) != 0 {
+	if got := usualBand("", "", blocks, false, usualHourOf(loc, 14), usualHourOf(loc, 14), loc); len(got) != 0 {
 		t.Fatalf("an empty window gives %+v", got)
 	}
 }
@@ -578,7 +578,7 @@ func TestUsualBandCountsTheHoursOfTheNightsTheClocksChange(t *testing.T) {
 		{time.Date(2026, 10, 25, 0, 0, 0, 0, loc), 25},
 		{time.Date(2026, 6, 10, 0, 0, 0, 0, loc), 24},
 	} {
-		band := usualBand("", mk(tc.day), false, tc.day, tc.day.AddDate(0, 0, 1), loc)
+		band := usualBand("", "", mk(tc.day), false, tc.day, tc.day.AddDate(0, 0, 1), loc)
 		if len(band) != tc.hours {
 			t.Errorf("%s: %d hours, want %d", tc.day.Format("2006-01-02"), len(band), tc.hours)
 		}
@@ -656,7 +656,7 @@ func TestUsualRateOrValueByKind(t *testing.T) {
 		t.Error("a host metric has no usual value")
 	}
 	// the metrics of a broker: the four of the load, as gauges; a p99 or a key without a metric is refused
-	for _, name := range []string{"bytes_in", "bytes_out", "messages_in", "process_cpu"} {
+	for _, name := range []string{"bytes_in", "bytes_out", "messages_in", "process_cpu", "produce_mean_ms"} {
 		if rate, ok := usualIsRate(collector.KindBrokerMetric, "3|"+name); !ok || rate {
 			t.Errorf("%s: rate %v, ok %v", name, rate, ok)
 		}
@@ -728,9 +728,9 @@ func TestUsualOfADelayIsAQuietDay(t *testing.T) {
 	} {
 		w := newUsualWindows(at.Unix(), to, loc)
 		list := newUsualWin(w, false)
-		list.low = usualIsDelay(tc.kind)
+		list.low = usualIsDelay(tc.kind, "")
 		curve := newUsualAcc(at, at, loc, false)
-		curve.low = usualIsDelay(tc.kind)
+		curve.low = usualIsDelay(tc.kind, "")
 		// a series that has its 7 days: a point before the first window
 		list.AddValue(w.ref, 0)
 		curve.AddValue(w.ref, 0)
@@ -764,13 +764,13 @@ func TestUsualOfTheListAndOfTheBandAgree(t *testing.T) {
 		kind string
 		want float64
 	}{{collector.KindGroupTotal, 20}, {collector.KindGroupBehind, 20}, {"", 600}} {
-		band := usualBand(tc.kind, blocks, false, hour, hour.Add(time.Hour), loc)
+		band := usualBand(tc.kind, "", blocks, false, hour, hour.Add(time.Hour), loc)
 		if len(band) != 1 || !band[0].Known || !usualNear(band[0].Value, tc.want) {
 			t.Errorf("%q: band = %+v, want %v", tc.kind, band, tc.want)
 		}
 		w := newUsualWindows(at.Unix(), at.Unix()-usualSlot, loc)
 		list := newUsualWin(w, false)
-		list.low = usualIsDelay(tc.kind)
+		list.low = usualIsDelay(tc.kind, "")
 		for _, b := range blocks {
 			for i, v := range b.Vals {
 				list.Add(b.Start+int64(i)*usualSlot, v)

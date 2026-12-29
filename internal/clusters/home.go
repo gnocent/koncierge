@@ -30,6 +30,8 @@ func registerHome(s *api.Server, h *handlers) {
 	s.Handle("GET /api/v1/clusters/{id}/through", api.Reader, h.through)
 	s.Handle("GET /api/v1/clusters/{id}/exchanges", api.Reader, h.exchanges)
 	s.Handle("GET /api/v1/clusters/{id}/brokers/lot", api.Reader, h.brokerLot)
+	s.Handle("GET /api/v1/clusters/{id}/writes", api.Reader, h.writes)
+	s.Handle("GET /api/v1/clusters/{id}/batching", api.Reader, h.batching)
 	s.Handle("GET /api/v1/clusters/{id}/brokers/{broker}", api.Reader, h.broker)
 	s.Handle("GET /api/v1/clusters/{id}/brokers/{broker}/neighbours", api.Reader, h.brokerNeighbours)
 	s.Handle("GET /api/v1/clusters/{id}/brokers/{broker}/changes", api.Reader, h.brokerChanges)

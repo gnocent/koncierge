@@ -85,8 +85,8 @@ func TestPrometheusReadsTheKafkaExampleOfTheProject(t *testing.T) {
 	// The example has no rule for java.lang:OperatingSystem: the CPU is missing,
 	// and it is the only thing.
 	// Nor for the means of the requests: only the rules file of Koncierge has them.
-	check(t, s, v.without(ProcessCPU, ProduceMean, FetchConsumerMean, FetchFollowerMean))
-	if !slices.Equal(s.Missing, []Metric{ProcessCPU, ProduceMean, FetchConsumerMean, FetchFollowerMean}) || !slices.Equal(s.MissingRequired(), []Metric{ProcessCPU}) {
+	check(t, s, v.without(append([]Metric{ProcessCPU, ProduceMean, FetchConsumerMean, FetchFollowerMean}, since061...)...))
+	if !slices.Equal(s.Missing, append([]Metric{ProcessCPU, ProduceMean, FetchConsumerMean, FetchFollowerMean}, since061...)) || !slices.Equal(s.MissingRequired(), []Metric{ProcessCPU}) {
 		t.Fatalf("missing %v", s.Missing)
 	}
 }
@@ -353,7 +353,7 @@ func TestADeadOrSlowAgent(t *testing.T) {
 func TestJolokiaReadsTheBulkAnswerOfEveryGeneration(t *testing.T) {
 	for name, style := range map[string]jolokiaStyle{"1.x": jolokia1, "2.x": jolokia2, "2.x with an error object": jolokia2Error} {
 		t.Run(name, func(t *testing.T) {
-			v := healthy().without(LeaderElections, OfflinePartitions) // absent MBeans
+			v := healthy().without(append([]Metric{LeaderElections, OfflinePartitions}, since061...)...) // absent MBeans
 			srv := fakeJolokia(t, func() values { return v }, style)
 			r := NewJolokia(Options{Clock: newStepClock(t0)})
 			defer r.Close()
@@ -365,7 +365,7 @@ func TestJolokiaReadsTheBulkAnswerOfEveryGeneration(t *testing.T) {
 			if s.Source != SourceJolokia || !s.At.Equal(t0) {
 				t.Fatalf("%+v", s)
 			}
-			if !slices.Equal(s.Missing, []Metric{LeaderElections, OfflinePartitions}) {
+			if !slices.Equal(s.Missing, append([]Metric{LeaderElections, OfflinePartitions}, since061...)) {
 				t.Fatalf("missing %v", s.Missing)
 			}
 			if len(s.MissingRequired()) != 0 {
@@ -780,7 +780,7 @@ func TestCatalogDefinesTheNormalizedSet(t *testing.T) {
 			t.Errorf("Lookup(%s)", d.Metric)
 		}
 	}
-	if len(seen) != 28 {
+	if len(seen) != 34 {
 		t.Fatalf("%d metrics", len(seen))
 	}
 	if _, ok := Lookup("nope"); ok {
@@ -790,14 +790,14 @@ func TestCatalogDefinesTheNormalizedSet(t *testing.T) {
 
 func TestAnAgentWithoutTheTotalsAndTheDescriptorsIsNotIncomplete(t *testing.T) {
 	// A rules file of before v31: none of the four metrics added in v31 (nor the three means of v32), and no fault of the agent.
-	v := healthy().without(ProduceRequests, FetchRequests, OpenFDs, MaxFDs, ProduceMean, FetchConsumerMean, FetchFollowerMean)
+	v := healthy().without(append([]Metric{ProduceRequests, FetchRequests, OpenFDs, MaxFDs, ProduceMean, FetchConsumerMean, FetchFollowerMean}, since061...)...)
 	srv := fakeProm(t, func() string { return promPage(v, false) })
 	s, err := NewPrometheus(Options{}).Read(context.Background(), endpointOf(t, srv))
 	if err != nil {
 		t.Fatal(err)
 	}
 	check(t, s, v)
-	if len(s.MissingRequired()) != 0 || len(s.Missing) != 7 {
+	if len(s.MissingRequired()) != 0 || len(s.Missing) != 13 {
 		t.Fatalf("missing %v, required %v", s.Missing, s.MissingRequired())
 	}
 }

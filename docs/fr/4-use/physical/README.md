@@ -8,6 +8,7 @@ Utilise-le quand la question est « où » : où est le problème, que toucherai
 |---|---|---|
 | Racks et brokers | Où est le travail, qui sort du lot, que perd-on si quelque chose s'arrête ? | [overview.md](overview.md) |
 | Rack, machine et broker | Que porte cet endroit précis, et peut-il s'arrêter ? | [zoom.md](zoom.md) |
+| Écritures lentes | Kafka freine-t-il mes écritures, et que changer ? | [slow-writes.md](slow-writes.md) |
 | Réassignations | Quand sera-ce fini, et qu'est-ce qui retient ? | [reassignments.md](reassignments.md) |
 | Versions | Où en est la montée de version, et qui peut être arrêté maintenant ? | [versions.md](versions.md) |
 | Écarts | Quel broker ne porte pas la même chose que les autres ? | [gaps.md](gaps.md) |

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 
 	"koncierge/internal/sim"
@@ -15,22 +16,36 @@ type readByAnswer struct {
 	ReadBy *readByOut `json:"read_by"`
 }
 
-// readersSource notes the order of the calls of a reading, and can spoil the one that reads the positions alone.
+// readersSource notes the order of the calls of a reading (its partitions are read at the same time), and can spoil the one that
+// reads the positions alone.
 type readersSource struct {
 	source.Source
-	calls []string
+	mu    sync.Mutex
+	noted []string
 	spoil func(*source.OffsetsSample) (*source.OffsetsSample, error)
 }
 
+func (s *readersSource) note(call string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noted = append(s.noted, call)
+}
+
+func (s *readersSource) calls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.noted)
+}
+
 func (s *readersSource) Scan(ctx context.Context, topic string, p int32, from int64, fn func(source.Record) bool) error {
-	s.calls = append(s.calls, "scan")
+	s.note("scan")
 	return s.Source.Scan(ctx, topic, p, from, fn)
 }
 
 func (s *readersSource) Offsets(ctx context.Context, topics, groups []string) (*source.OffsetsSample, error) {
 	sample, err := s.Source.Offsets(ctx, topics, groups)
 	if topics != nil && len(topics) == 0 && groups != nil {
-		s.calls = append(s.calls, "positions")
+		s.note("positions")
 		if s.spoil != nil && err == nil {
 			return s.spoil(sample)
 		}
@@ -59,8 +74,9 @@ func TestReadByIsTakenAfterTheReading(t *testing.T) {
 	if len(by.Positions) != 1 || by.Positions[0].Partition != 2 || by.Positions[0].Commits[0] == nil || by.Positions[0].Commits[1] == nil {
 		t.Fatalf("positions: %+v", by.Positions)
 	}
-	if n := len(src.calls); n < 2 || src.calls[n-1] != "positions" || src.calls[n-2] != "scan" {
-		t.Errorf("calls: %v", src.calls)
+	calls := src.calls()
+	if n := len(calls); n < 2 || calls[n-1] != "positions" || calls[n-2] != "scan" {
+		t.Errorf("calls: %v", calls)
 	}
 }
 
@@ -107,8 +123,8 @@ func TestReadByIsOnlyGivenWhenAsked(t *testing.T) {
 			t.Errorf("%s: %+v", path, by)
 		}
 	}
-	if slices.Contains(src.calls, "positions") {
-		t.Errorf("positions read without being asked: %v", src.calls)
+	if calls := src.calls(); slices.Contains(calls, "positions") {
+		t.Errorf("positions read without being asked: %v", calls)
 	}
 	by := r.readers("/api/v1/clusters/demo/topics/orders/messages?from=0&readers=1&limit=1000")
 	if by == nil || len(by.Positions) != 6 {

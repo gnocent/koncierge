@@ -4,7 +4,7 @@
 export type BoardScreen = 'map' | 'rack' | 'machine';
 
 /** What is looked at; `flow` (the rate) and `exchanges` (map only) included. `flow` is not written. */
-export const AXES = ['flow', 'disk', 'leaders', 'load', 'replication', 'requests', 'exchanges'] as const;
+export const AXES = ['flow', 'disk', 'leaders', 'load', 'replication', 'write', 'exchanges'] as const;
 export type BoardAxis = (typeof AXES)[number];
 export type BoardView = 'drawing' | 'time' | 'table';
 /** The object shown on the right. */
@@ -25,7 +25,8 @@ const OLD_MEASURES: Record<string, BoardAxis> = { replicas: 'leaders', leaders: 
 export function readAddress(query: URLSearchParams, screen: BoardScreen): BoardAddress {
   const map = screen === 'map';
   const old = map ? query.get('map') : null;
-  const axis = (name: string | null | undefined) => AXES.find((a) => a === name && (map || a !== 'exchanges'));
+  // The axis of the requests is that of the writes now: its old addresses lead to it.
+  const axis = (name: string | null | undefined) => AXES.find((a) => a === (name === 'requests' ? 'write' : name) && (map || a !== 'exchanges'));
   const by =
     axis(query.get('by')) ??
     (old === 'flow' ? 'exchanges' : old === 'evolution' && query.get('measure') ? OLD_MEASURES[query.get('measure')!] : axis(query.get('layer'))) ??

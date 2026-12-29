@@ -1,5 +1,5 @@
 # Metrics agents: silent agent, saturated threads, full or filling host disk
-tags: issue:agent_silent, issue:host_agent_silent, issue:request_threads_saturated, issue:host_disk_full, issue:host_disk_saturation, metrics, jmx, jmx_exporter, jolokia, node_exporter, agent, cpu, memory, network, request handler, idle, host
+tags: issue:agent_silent, issue:host_agent_silent, issue:request_threads_saturated, issue:network_threads_saturated, issue:host_disk_full, issue:host_disk_saturation, metrics, jmx, jmx_exporter, jolokia, node_exporter, agent, cpu, memory, network, request handler, idle, host
 
 Some clusters declare where the agents of metrics listen: the jmx_exporter or Jolokia in the JVM of each broker (metrics section), the node_exporter of each host (hosts section). Koncierge reads them every minute and keeps the values like its other series.
 
@@ -7,6 +7,8 @@ agent_silent: the agent of some brokers does not answer. host_agent_silent: the 
 
 request_threads_saturated: the request handler threads of a broker are idle less than 20% of the time (warn), less than 10% (severe), over the last five minutes. Requests queue up: produce and fetch latencies grow (broker_metrics: request_handler_idle, request_queue_size, produce_p99_ms). Causes: too many requests or partitions for the threads (num.io.threads), heavy requests (large fetches, SSL, compression), a slow disk. Remedies: spread the load (placement.rebalance), more brokers, raise num.io.threads if the CPU allows it.
 On Kafka 3.9 in combined mode (broker and controller in one JVM) the broker counter adds both pools; Koncierge halves it. Kafka 4.x counts the broker's own pool.
+
+network_threads_saturated: the network threads of a broker (they read the requests from the connections and send the answers) are idle less than 20% of the time (warn), less than 10% (severe), over the last five minutes, with at least 3 readings (broker_metrics: network_idle). Requests wait to be read and answers to be sent. Causes: too many connections or too much traffic for the threads, SSL. Not the network card: saturated, it lengthens the copies and leaves these threads free. Remedies: spread the load, more brokers, raise num.network.threads (at most double in one go).
 
 host_disk_full: a file system of a host is more than 85% used (warn), more than 95% (severe). See the disk sheet for the remedies; a host often holds several brokers, each with its own mount point. A file system that holds a log directory whose broker says its size is not raised here: disk_full and disk_saturation of the broker tell it (a disk counts once). It is raised here when the broker does not say its size, and for any other file system (/, /var). Same for host_disk_saturation.
 host_disk_saturation: the trend of the last 7 days (a line of least squares, at least 24 hours of readings) fills a file system of a host in fewer days than alerts.saturation_days (7 by default): warn, severe under 2 days. The objects are the host and the mount point, with the hours left. The zoom on a host says "full in N days" next to the share used. See the disk sheet (disk_saturation) for how the line is drawn and its limits.

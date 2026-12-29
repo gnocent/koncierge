@@ -11,5 +11,6 @@ Who and when: developers who own topics and consumers, checking that their appli
 ## See also
 
 - [Group falls behind](group-falls-behind.md)
+- [Your producers write slowly](../4-use/physical/slow-writes.md)
 - [Replays](../4-use/operations/replays.md)
 - [Teams and catalogue](../3-configure/teams-and-catalogue.md)

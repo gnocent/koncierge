@@ -117,10 +117,10 @@ export function layoutMatrix(data: DashboardMatrix | undefined, size: MatrixSize
   const mean = (l: number[]) => (l.length ? l.reduce((s, v) => s + v, 0) / l.length : Number.MAX_SAFE_INTEGER);
   const col = order(topics.length, (t) => Math.min(Number.MAX_SAFE_INTEGER, ...pairs.filter((p) => p.t === t).map((p) => p.g)));
   const row = order(groups.length, (g) => mean(pairs.filter((p) => p.g === g).map((p) => col[p.t])));
-  const maxLag = Math.max(0, ...pairs.map((p) => p.lag));
+  const lagMax = Math.max(0, ...pairs.map((p) => p.lag));
   const bubbles: MatrixBubble[] = pairs.map((p) => {
     const ring = p.lag <= 0;
-    const r = ring ? MIN_R : Math.max(MIN_R, rMax * Math.sqrt(p.lag / maxLag));
+    const r = ring ? MIN_R : Math.max(MIN_R, rMax * Math.sqrt(p.lag / lagMax));
     return { g: p.g, t: p.t, lag: p.lag, cx: x0 + (col[p.t] + 0.5) * colW, cy: y0 + (row[p.g] + 0.5) * rowH, r, ring, lost: p.lost };
   });
   const nameChars = Math.floor((labelW - PAD) / CHAR_W);

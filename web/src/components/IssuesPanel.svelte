@@ -262,7 +262,7 @@
                         <!-- an error, not an object: what could not be read, the text of the broker in the bubble -->
                         <span class="obj" use:tip={o.name} data-testid="issue-partial-line">{partialLabel(o.name)}</span>
                       {:else}
-                      <a class="obj" href={itemLink(it, o.name)} use:tip={o.name} onclick={(e) => openItem(e, it, o.name)}>{it.kind.startsWith('disk') || it.kind === 'agent_silent' || it.kind === 'request_threads_saturated' || it.kind === 'broker_mute' || (it.kind === 'rule_crossed' && ruleScope(it) === 'broker') ? t('broker.title', { id: o.name }) : o.name}</a>
+                      <a class="obj" href={itemLink(it, o.name)} use:tip={o.name} onclick={(e) => openItem(e, it, o.name)}>{it.kind.startsWith('disk') || it.kind === 'agent_silent' || it.kind === 'request_threads_saturated' || it.kind === 'network_threads_saturated' || it.kind === 'broker_mute' || (it.kind === 'rule_crossed' && ruleScope(it) === 'broker') ? t('broker.title', { id: o.name }) : o.name}</a>
                       {/if}
                       {#if it.kind === 'controller_lost'}
                         {#if o.since}<span class="val" data-testid="issue-controller-since">{t('issue.controller_lost.line', { at: timeOfDay(o.since) })}</span>{/if}

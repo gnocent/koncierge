@@ -29,6 +29,13 @@ alerts:
 - Un webhook à en-têtes ne suit aucune redirection. Il refuse les adresses link-local et de métadonnées de nuage (169.254.0.0/16, fe80::/10, fd00:ec2::254), même atteintes par un nom DNS ; derrière un proxy de l'environnement, seule une adresse IP écrite dans l'URL est contrôlée. Les réseaux privés et la boucle locale restent permis.
 - Les secrets (mot de passe SMTP, valeurs d'en-têtes) sont lus dans des fichiers, jamais écrits dans le YAML.
 
+## Les écritures
+
+Trois règles livrées, sur les brokers : `slow_writes` (une écriture de plus de 20 ms **et** de trois fois l'habitude du broker,
+pendant 5 minutes ; l'habitude demande 7 jours de mesures), `writes_throttled` (attente imposée par un quota de plus de 100 ms
+pendant 5 minutes) et `network_threads_saturated` (threads réseau au repos sous 20 %). Elles désignent une corrélation, pas une
+cause. Le parcours est dans [Écritures lentes](../4-use/physical/slow-writes.md).
+
 ## Alertes liées
 
 Quand un rack, une machine ou un broker tombe, les alertes qui suivent (lag, silence, rééquilibrage) sont rangées sous la première, si tous leurs objets ont un réplica sur le broker perdu et s'ouvrent dans les 30 minutes. Le lien est une coïncidence de temps et de lieu, jamais une cause : le texte dit « coïncide avec ». Un canal qui a reçu le début de l'alerte racine ne reçoit pas le début des liées. Dans le doute, une alerte est envoyée.

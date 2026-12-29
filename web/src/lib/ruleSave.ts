@@ -144,17 +144,20 @@ export const percentOf = (ratio: number): string => num(Number(percentText(ratio
 
 /** A threshold counted in whole events (the returns of a broker in 24 h) is not a share: it is typed and said as a number. */
 export const isCountUnit = (unit: string): boolean => unit === 'restarts';
+/** A threshold in milliseconds (a write that lasts) is typed as a number too, and said with its unit. */
+export const isMsUnit = (unit: string): boolean => unit === 'ms';
 /** The value of a threshold as typed in its field. */
-export const thrText = (unit: string, v: number): string => (isCountUnit(unit) ? String(v) : percentText(v));
-/** The figure of a title or a condition (`3`, `10 %`). */
-export const thrNum = (unit: string, v: number): string => (isCountUnit(unit) ? num(v) : `${percentOf(v)} %`);
-/** The figure of a sentence that stands alone (`3 redémarrages`, `10 %`). */
-export const thrFig = (unit: string, v: number): string => (isCountUnit(unit) ? t('rules.thr.restarts', { n: num(v) }) : `${percentOf(v)} %`);
-/** What was typed, as the value the server keeps (a ratio, or a count); undefined when it is not a number. */
+export const thrText = (unit: string, v: number): string => (isCountUnit(unit) || isMsUnit(unit) ? String(v) : percentText(v));
+/** The figure of a title or a condition (`3`, `10 %`, `20 ms`). */
+export const thrNum = (unit: string, v: number): string => (isCountUnit(unit) ? num(v) : isMsUnit(unit) ? `${num(v)} ms` : `${percentOf(v)} %`);
+/** The figure of a sentence that stands alone (`3 redémarrages`, `10 %`, `20 ms`). */
+export const thrFig = (unit: string, v: number): string => (isCountUnit(unit) ? t('rules.thr.restarts', { n: num(v) }) : thrNum(unit, v));
+/** What was typed, as the value the server keeps (a ratio, a count or milliseconds); undefined when it is not a number. */
 export const thrParse = (unit: string, text: string): number | undefined => {
   const n = Number(text.trim().replace(',', '.'));
   if (text.trim() === '' || !Number.isFinite(n)) return undefined;
-  return isCountUnit(unit) ? n : Number((n / 100).toPrecision(12));
+  return isCountUnit(unit) || isMsUnit(unit) ? n : Number((n / 100).toPrecision(12));
 };
-/** A value the server would refuse: a share over 0 and up to 1, or a whole count of at least 1. */
-export const thrWrong = (unit: string, v: number | undefined): boolean => v === undefined || (isCountUnit(unit) ? !Number.isInteger(v) || v < 1 : v <= 0 || v > 1);
+/** A value the server would refuse: a share over 0 and up to 1, a whole count of at least 1, or a time over 0. */
+export const thrWrong = (unit: string, v: number | undefined): boolean =>
+  v === undefined || (isCountUnit(unit) ? !Number.isInteger(v) || v < 1 : isMsUnit(unit) ? v <= 0 : v <= 0 || v > 1);

@@ -31,6 +31,8 @@
 
 <p align="center"><img src="docs/assets/physical.png" alt="The physical view of a cluster: racks, brokers, disks and their risks"><br><i>A cluster as it stands: racks, hosts, brokers and disks, the risks first.</i></p>
 
+<p align="center"><img src="docs/assets/writes.png" alt="Slow writes: in each broker, where the time of a write goes, and the broker whose copies the others wait for"><br><i>Slow writes: where the time goes, which broker makes the others wait, and what to check first.</i></p>
+
 <p align="center"><img src="docs/assets/topic.png" alt="The description of a topic: its producers, its partitions rack by rack and broker by broker, the consumer groups that read it and how late they are"><br><i>A topic in one drawing: who writes, where each partition lies, who reads and how late.</i></p>
 
 <p align="center"><img src="docs/assets/explain.gif" width="760" alt="The Explain button: the screen darkens, one zone lights at a time, a bubble says what it is and what to look at"><br><i>New to Kafka, or to the screen? It explains itself, one zone at a time. <a href="https://github.com/gnocent/koncierge/releases/download/v0.60.0/koncierge-tour-en.mp4">The guided tour on video</a>, two minutes, read by a synthetic voice.</i></p>
@@ -70,7 +72,7 @@ Docker lab, full demo, deployment: [Install](docs/en/2-install/README.md).
 
 ## Status
 
-Version 0.60, a beta: checked by its tests on a simulator and Docker labs, never yet on a production cluster
+Version 0.61, a beta: checked by its tests on a simulator and Docker labs, never yet on a production cluster
 ([limits](docs/en/1-understand/limits.md)). Your feedback: [discussions](https://github.com/gnocent/koncierge/discussions) and [issues](https://github.com/gnocent/koncierge/issues).
 
 ## Disclaimer

@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"koncierge/internal/clock"
 )
 
 // The two guards of the pass of the usual values: a reference that is too old is not served, and a pass that
@@ -126,5 +128,21 @@ func TestUsualPassThatTakesTooLongLeavesTheListsWithoutUsual(t *testing.T) {
 	c.bgWG.Wait()
 	if !usualOf("/api/v1/clusters/demo/topics?q=orders") {
 		t.Error("the lists do not serve the usual again after a quick pass")
+	}
+}
+
+func TestUsualPassOfAReplayIsNotSaidTooLong(t *testing.T) {
+	r := usualRig(t)
+	c := r.c
+	r.run(9)
+	c.usual.read = func(ctx context.Context, at time.Time) (*usualPass, error) {
+		r.clk.Advance(2 * time.Minute) // what the clock of a replay counts for a reading of a few ms
+		return c.readUsual(ctx, at)
+	}
+	c.clk = clock.NewScaled(r.clk, time.Hour, 4) // still catching up with the present
+	c.usualPassNow()
+	c.bgWG.Wait()
+	if p := c.usualPassNow(); p == nil || p.slow {
+		t.Fatalf("the pass of a replay is said too long, or is missing: %v", p)
 	}
 }

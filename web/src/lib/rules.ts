@@ -7,7 +7,7 @@ import { t } from './i18n';
 import { metricValue } from './metrics';
 import { thrNum } from './ruleSave';
 
-const SHIPPED_THRESHOLDS = ['produce_failures', 'fetch_failures', 'file_descriptors', 'broker_restarts'];
+const SHIPPED_THRESHOLDS = ['produce_failures', 'fetch_failures', 'file_descriptors', 'broker_restarts', 'writes_throttled', 'slow_writes'];
 
 /** A shipped threshold (named by the code, the underscore being refused to the operators). */
 export const isShippedRule = (i: Issue): boolean => i.kind === 'rule_crossed' && SHIPPED_THRESHOLDS.includes(i.subject ?? '');

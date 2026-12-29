@@ -25,9 +25,23 @@ clusters:
 - Les secrets sont lus dans des fichiers seulement. Une page de plus de 16 Mio est refusée.
 - Jolokia 1.7 et 2.x sont lus. Les débits viennent des compteurs, jamais de `OneMinuteRate`.
 
-## Les 28 métriques
+## Les 34 métriques de l'agent
 
-Mêmes noms quel que soit l'agent : débits d'octets et de messages, requêtes en échec et totales, changements d'ISR, élections de leader, part de repos des threads de requêtes et réseau, taille de file, partitions sous-répliquées et hors ligne, contrôleur actif, latences p99 et moyennes, CPU (part des processeurs que le broker peut utiliser : ceux de son conteneur, quota ou cpuset, sinon ceux de toute la machine) et tas de la JVM, descripteurs de fichiers. La liste avec les unités est dans le [catalogue des seuils](thresholds-catalogue.md). Certaines sont facultatives : avec le jmx_exporter, elles demandent le fichier de règles de Koncierge et sont dites « absentes » sans lui. Pour une machine : CPU, mémoire, chaque système de fichiers, disque et interface réseau (Docker, tmpfs, loop et interfaces virtuelles sont écartés).
+Mêmes noms quel que soit l'agent : débits d'octets et de messages, requêtes en échec et totales, changements d'ISR, élections de leader, part de repos des threads de requêtes et réseau, taille de file, partitions sous-répliquées et hors ligne, contrôleur actif, latences p99 et moyennes, CPU (part des processeurs que le broker peut utiliser : ceux de son conteneur, quota ou cpuset, sinon ceux de toute la machine) et tas de la JVM, descripteurs de fichiers, et, pour une écriture, la durée de chacune de ses étapes. Koncierge en calcule 5 autres (3 ratios, redémarrages, écriture lente) : 39 par broker au catalogue. La liste avec les unités est dans le [catalogue des seuils](thresholds-catalogue.md). Certaines sont facultatives : avec le jmx_exporter, elles demandent le fichier de règles de Koncierge et sont dites « absentes » sans lui. Pour une machine : CPU, mémoire, chaque système de fichiers, disque et interface réseau (Docker, tmpfs, loop et interfaces virtuelles sont écartés).
+
+## Les étapes d'une écriture
+
+Kafka chronomètre chaque écriture : file d'attente, leader, copies, file des réponses, envoi, et l'attente imposée par un quota.
+Elles alimentent l'axe **Écriture** ([Écritures lentes](../4-use/physical/slow-writes.md)). Avec le jmx_exporter, **mettre à jour
+le [fichier de règles](../../../bench/collect/jmx-exporter-kafka.yml)** de Koncierge pour les avoir : avec un ancien fichier, la durée totale d'une écriture s'affiche sans ses étapes (l'axe n'est grisé que sans agent).
+
+## La lecture par topic
+
+Les lots par topic viennent d'une seconde requête de Jolokia, pour 50 topics au plus par broker et par lecture. Avec le
+jmx_exporter, **décommenter les lignes par topic** du [fichier de règles](../../../bench/collect/jmx-exporter-kafka.yml) de Koncierge :
+trois en haut, une règle à la fin. Elles ajoutent trois séries pour chaque topic dont le broker est leader. L'exemple d'origine du
+jmx_exporter a déjà ces séries, mais pas la durée d'une écriture : avec lui seul, **Écriture** reste « non mesurée » et
+`slow_writes` ne peut pas sonner.
 
 ## Où on les voit
 
@@ -37,6 +51,7 @@ La page d'un broker a une section *Métriques internes* : état de l'agent, pui
 
 - `agent_silent`, `host_agent_silent` (avertissement).
 - `request_threads_saturated` : threads au repos sous 20 % sur 5 minutes (avertissement, sévère sous 10 %).
+- `network_threads_saturated` : threads réseau au repos sous 20 % sur 5 minutes (avertissement, sévère sous 10 %).
 - `host_disk_full` : un système de fichiers à plus de 85 % (avertissement, sévère au-delà de 95 %). Le système de fichiers d'un répertoire de logs dont le broker dit la taille est laissé au problème du broker (`disk_full`, `disk_saturation`) : un disque compte une fois. Il reste un problème de la machine si le broker ne dit pas sa taille, et pour tout autre système de fichiers (`/`, `/var`).
 
 Ils passent par les [alertes](alerts-and-thresholds.md). Vous pouvez aussi écrire des [seuils](thresholds-catalogue.md) sur chacune de ces métriques.

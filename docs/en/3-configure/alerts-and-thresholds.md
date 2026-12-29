@@ -29,6 +29,13 @@ alerts:
 - A webhook with headers follows no redirect. It refuses link-local and cloud metadata addresses (169.254.0.0/16, fe80::/10, fd00:ec2::254), even reached by a DNS name; behind an environment proxy, only an IP address written in the URL is checked. Private networks and loopback stay allowed.
 - Secrets (SMTP password, header values) are read from files, never written in the YAML.
 
+## Writes
+
+Three shipped rules, on brokers: `slow_writes` (a write over 20 ms **and** three times the broker's habit, for 5 minutes; the
+habit needs 7 days of measures), `writes_throttled` (a wait imposed by a quota over 100 ms for 5 minutes) and
+`network_threads_saturated` (network threads idle under 20 %). They point to a correlation, not a cause. The path is in
+[Slow writes](../4-use/physical/slow-writes.md).
+
 ## Linked alerts
 
 When a rack, a machine or a broker goes down, the alerts that follow (lag, silence, rebalance) are listed under the one that came first, when all their objects have a replica on the lost broker and they open within 30 minutes of it. The link is a coincidence in time and place, never a cause: the text says "coincides with". A channel that received the start of the root does not receive the start of the linked ones. In doubt, an alert is sent.

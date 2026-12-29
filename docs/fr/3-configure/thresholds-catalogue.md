@@ -18,9 +18,11 @@ Une règle nomme `<portée>.<métrique>`. La portée dit quels objets elle juge.
 - `active_controller` : 0 ou 1.
 - `produce_p99_ms`, `fetch_consumer_p99_ms`, `fetch_follower_p99_ms` : 99e centile, ms.
 - `produce_mean_ms`, `fetch_consumer_mean_ms`, `fetch_follower_mean_ms` : moyenne sur l'intervalle, ms.
+- `produce_queue_ms`, `produce_local_ms`, `produce_remote_ms`, `produce_response_queue_ms`, `produce_send_ms`, `produce_throttle_ms` : moyenne sur l'intervalle de chaque étape des requêtes d'écriture (file d'attente, leader, copies, file des réponses, envoi, limitation), ms.
 - `heap_used_bytes` : octets.
 - `open_fds`, `max_fds` : descripteurs de fichiers ; `fd_used_ratio` : calculé.
 - `restarts_24h` : nombre de retours en 24 heures, lu dans le journal des métadonnées (pas de série : pas de `vs`).
+- `slow_write_ms` : ms qu'une écriture dure chez le broker qui fait attendre les autres, 0 pour celui qui n'en fait attendre aucun ; jugé face à l'habitude des brokers (sans série : ni `vs`, ni rejeu). La règle livrée `slow_writes` s'appuie dessus (plus de 20) ; `writes_throttled` lit `produce_throttle_ms` (plus de 100) et `network_threads_saturated` lit `network_idle` (moins de 0,2) : [Écritures lentes](../4-use/physical/slow-writes.md).
 
 ### `host.` (the machines; `<host>:<mount point>` or `<host>:<device>` for the finer ones)
 
@@ -30,12 +32,10 @@ Une règle nomme `<portée>.<métrique>`. La portée dit quels objets elle juge.
 - `disk_read_bytes`, `disk_written_bytes` : octets/s, par périphérique.
 
 ### `group.` (the consumer groups)
-
 - `lag_seconds` : retard en temps.
 - `lag_messages` : messages restant à lire, sur ses topics.
 
 ### `topic.` (the topics)
-
 - `produced` : messages/s.
 - `bytes` : taille sur disque, tous réplicas.
 - `fill_ratio` : la plus grosse partition rapportée à `retention.bytes` (pas de série : pas de `vs`).

@@ -53,6 +53,9 @@ const (
 	TopicFillRatio   = "topic.fill_ratio"
 	// BrokerRestarts24h is read in the log of the metadata (the returns of a broker over 24 hours), not in an agent: no series.
 	BrokerRestarts24h = "broker.restarts_24h"
+	// BrokerSlowWriteMs is worked out from the agents and the topology, judged at the present against the habit of the brokers (diag.Writes):
+	// no series, so nothing to replay.
+	BrokerSlowWriteMs = "broker.slow_write_ms"
 
 	brokerPrefix = "broker."
 )
@@ -70,6 +73,7 @@ var others = []Metric{
 	{TopicProduced, ScopeTopic, "messages/s", "Messages produced to the topic, as the last readings of its offsets say."},
 	{TopicBytes, ScopeTopic, "bytes", "Size of the topic on disk, all its replicas added."},
 	{BrokerRestarts24h, ScopeBroker, "restarts", "Times the broker came back in the last 24 hours, as the log of the metadata of the controllers tells it. Nothing for a cluster whose log is not read: that is not 0."},
+	{BrokerSlowWriteMs, ScopeBroker, "ms", "How long a write lasts, in ms, on the broker that makes the others wait: the mean over the brokers that are slow because of it (at least three times their habit at this hour, over the limit of the rule), weighted by their lots. 0 for a broker that makes no one wait. Nothing for a broker whose agent is mute, or that is over the limit with no habit known yet (7 days of history needed)."},
 	{TopicFillRatio, ScopeTopic, "ratio", "How full the topic is against its size limit: its biggest partition (the biggest copy of it) over retention.bytes, which is a limit per partition. Nothing for a topic without a size limit, compacted, on tiered storage, or whose configuration or size is not known."},
 }
 
@@ -100,15 +104,18 @@ func Lookup(name string) (Metric, bool) {
 // back in (their value is a delta read once, nothing is stored).
 var (
 	vsValues      = []string{"1h", "1d"}
-	noSeriesNames = []string{HostNetReceive, HostNetTransmit, TopicFillRatio, BrokerRestarts24h}
+	noSeriesNames = []string{HostNetReceive, HostNetTransmit, TopicFillRatio, BrokerRestarts24h, BrokerSlowWriteMs}
 )
 
 // NoSeriesReason is why a rule on this metric cannot be replayed: "journal" for what is counted in the log of the metadata
-// (nothing to replay), "no_series" for the other metrics that keep none. Empty when the metric may have a series.
+// (nothing to replay), "usual" for what is judged at the present against the habit (nothing to replay it with), "no_series" for the
+// other metrics that keep none. Empty when the metric may have a series.
 func NoSeriesReason(metric string) string {
 	switch {
 	case metric == BrokerRestarts24h:
 		return "journal"
+	case metric == BrokerSlowWriteMs:
+		return "usual"
 	case slices.Contains(noSeriesNames, metric):
 		return "no_series"
 	}

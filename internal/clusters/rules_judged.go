@@ -129,16 +129,20 @@ func (c *Cluster) judged(ctx context.Context, in diag.Input) map[string]judgemen
 
 // judgedAgents judges the problems read in the agents of the brokers and of the hosts.
 func judgedAgents(agents collector.Agents, activeKnown bool, out map[string]judgement) {
-	out["agent_silent"], out["controllers_active"], out["request_threads_saturated"] = judgement{}, judgement{}, judgement{}
+	out["agent_silent"], out["controllers_active"], out["request_threads_saturated"], out["network_threads_saturated"] = judgement{}, judgement{}, judgement{}, judgement{}
 	if agents.BrokersOn {
-		idle := 0
+		idle, netIdle := 0, 0
 		for _, b := range agents.Brokers {
 			if b.OK && b.IdleN >= collector.IdleSamples {
 				idle++
 			}
+			if b.OK && b.NetIdleN >= collector.IdleSamples {
+				netIdle++
+			}
 		}
 		out["agent_silent"] = valued(len(agents.Brokers))
 		out["request_threads_saturated"] = outOf(idle, len(agents.Brokers))
+		out["network_threads_saturated"] = outOf(netIdle, len(agents.Brokers))
 		out["controllers_active"] = valued(0)
 		if activeKnown {
 			out["controllers_active"] = watching(len(agents.Brokers))

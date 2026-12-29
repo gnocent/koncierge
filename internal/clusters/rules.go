@@ -238,6 +238,8 @@ type ruleSources struct {
 	groupsOK bool
 	bytes    map[string]int64
 	bytesOK  bool
+	// writes are the verdicts of the writes of the pass, by limit (writes_rule.go).
+	writes map[float64]writesVerdict
 }
 
 // groupReading is what a group has, summed over its topics.
@@ -300,7 +302,12 @@ func (s *ruleSources) mainReadings(r *rules.Rule) []rules.Reading {
 
 func (s *ruleSources) brokerReadings(r *rules.Rule) []rules.Reading {
 	var out []rules.Reading
-	values := s.brokerValues(r.Def.Name)
+	var values map[int32]float64
+	if r.Def.Name == rules.BrokerSlowWriteMs {
+		values = s.slowWriteValues(r.Value) // the limit of the verdict is the value of the rule
+	} else {
+		values = s.brokerValues(r.Def.Name)
+	}
 	for _, id := range slices.Sorted(maps.Keys(values)) {
 		if r.WantsBroker(id) {
 			out = append(out, rules.Reading{Object: strconv.Itoa(int(id)), Value: values[id]})
@@ -513,6 +520,9 @@ func (s *ruleSources) issue(r *rules.Rule, hits []rules.Hit) diag.Issue {
 	}
 	info := diag.RuleInfo{Metric: r.Def.Name, Op: r.Op, Value: r.Value, Unit: r.Def.Unit, For: r.For.Milliseconds(), Vs: r.Vs, Floor: r.Floor, And: andInfo(r)}
 	iss := diag.RuleIssue(r.Name, r.Severity, info, cross)
+	if r.Def.Name == rules.BrokerSlowWriteMs {
+		iss.Writes = s.writesInfo(r.Value, hits)
+	}
 	if s.in.KeepObjects {
 		for _, h := range hits {
 			iss.Objects = append(iss.Objects, h.Object)

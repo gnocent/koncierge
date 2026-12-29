@@ -96,7 +96,11 @@ type brokerCounters struct {
 	// the requests of the followers, and the sums (mean times count) of the three kinds of request
 	followerReqs                      float64
 	produceSum, fetchSum, followerSum float64
-	underReplicated                   int
+	// the sums of the five steps of a produce request (see produceSteps): queue, leader, copies, response queue, send
+	stepSums        [5]float64
+	underReplicated int
+	// the counters of the topics that were asked of it (ReadTopics)
+	topics map[string]*brokermetrics.TopicCount
 }
 
 type hostCounters struct {
@@ -145,6 +149,9 @@ type load struct {
 	bytesIn, bytesOut, msgsIn float64 // per second
 	underReplicated           int
 	disk                      int64 // bytes its replicas hold
+	// the batches it receives per second, those of them whose partition has a broker with a slow disk in its ISR (and their
+	// mean wait for the copies and its longest), and the messages per second it copies as a follower
+	lots, waitLots, waitSum, maxWait, copied float64
 }
 
 // loads works out the load of every broker. Called with mu held.
@@ -175,6 +182,18 @@ func (c *Cluster) loads(now time.Time) map[int32]*load {
 			if p.leader < 0 || l == nil || !c.byID[p.leader].up {
 				continue
 			}
+			lots := tp.lotsOf(p)
+			l.lots += lots
+			if w := c.waitOf(p); w > 0 {
+				l.waitLots += lots
+				l.waitSum += lots * w
+				l.maxWait = max(l.maxWait, w)
+			}
+			for _, r := range p.replicas {
+				if f := out[r]; r != p.leader && f != nil && c.byID[r].up {
+					f.copied += p.rate
+				}
+			}
 			bytes := p.rate * float64(tp.msgBytes)
 			l.msgsIn += p.rate
 			l.bytesIn += bytes
@@ -197,11 +216,24 @@ func (c *Cluster) utilization(b *broker, l *load, now time.Time) float64 {
 	if slices.Contains(c.agents.spec.Saturated, b.id) {
 		return 0.95 + 0.02*math.Sin(float64(now.Unix())/90)
 	}
-	return min(0.02+(l.bytesIn+l.bytesOut)/agentCapacity, 0.9)
+	return min(0.02+(l.bytesIn+l.bytesOut)/agentCapacity+c.slowDisks[b.id].busier(), 0.9)
 }
 
 // Read answers as the agent of the broker that announces e.Host and e.Port.
 func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (brokermetrics.Sample, error) {
+	return a.read(ctx, e, nil)
+}
+
+// ReadTopics is Read, with the counters of the topics asked (at most brokermetrics.MaxTopics) of which the broker leads a
+// partition: from the first time they are asked, as the counters of a process that has just started (a broker that stops starts
+// them again).
+func (a brokerAgents) ReadTopics(ctx context.Context, e brokermetrics.Endpoint, topics []string) (brokermetrics.Sample, error) {
+	return a.read(ctx, e, topics)
+}
+
+var _ brokermetrics.TopicReader = brokerAgents{}
+
+func (a brokerAgents) read(ctx context.Context, e brokermetrics.Endpoint, topics []string) (brokermetrics.Sample, error) {
 	c := a.c
 	now, err := c.readTime(ctx)
 	if err != nil {
@@ -231,20 +263,33 @@ func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (broke
 		ctr.bytesIn, ctr.bytesOut, ctr.messagesIn, ctr.idleNs = 5e9, 8e9, 4e7, 3e14
 		ctr.produceReqs, ctr.fetchReqs, ctr.followerReqs = 2e7, 9e7, 3e7
 		ctr.produceSum, ctr.fetchSum, ctr.followerSum = 2e7*1.5, 9e7*12, 3e7*0.5
+		ctr.stepSums = [5]float64{2e7 * 0.2, 2e7 * 0.2, 2e7 * 0.9, 2e7 * 0.1, 2e7 * 0.1}
 		c.agents.brokers[b.id] = ctr
 	}
 	if dt := now.Sub(ctr.at).Seconds(); dt > 0 {
 		ctr.bytesIn += l.bytesIn * k * dt
 		ctr.bytesOut += l.bytesOut * k * dt
 		ctr.messagesIn += l.msgsIn * k * dt
-		// The requests count by partition written or read: a floor of requests, and more with the traffic.
-		produce, fetch := 2+l.msgsIn*k/4, 4+l.msgsIn*k/2
+		// The produce requests count by batch written (a floor of requests, and the batches of the partitions it leads), the fetch ones by partition read.
+		produce, fetch := 2+l.lots*k, 4+l.msgsIn*k/2
 		ctr.produceReqs += produce * dt
 		ctr.fetchReqs += fetch * dt
 		// the mean time of the requests of the interval, and the requests of the followers
 		follower := 1 + l.msgsIn*k/8
 		ctr.followerReqs += follower * dt
-		ctr.produceSum += (1 + 6*u*u + k/4) * produce * dt
+		sd := c.slowDisks[b.id]
+		var share, wait float64
+		if l.lots > 0 {
+			share = l.waitLots / l.lots
+		}
+		if l.waitLots > 0 {
+			wait = l.waitSum / l.waitLots
+		}
+		steps := produceSteps(u, k, sd.LeaderMs, share, wait, c.lateAnswers[b.id])
+		for i, m := range steps {
+			ctr.stepSums[i] += m * produce * dt
+		}
+		ctr.produceSum += sumOf(steps) * produce * dt
 		ctr.fetchSum += (10 + 30*u) * fetch * dt
 		ctr.followerSum += (0.4 + 0.5*u) * follower * dt
 		if slices.Contains(c.agents.spec.Failing, b.id) {
@@ -263,6 +308,7 @@ func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (broke
 			ctr.expands += float64(ctr.underReplicated - l.underReplicated)
 		}
 		ctr.at, ctr.underReplicated = now, l.underReplicated
+		c.countTopics(b, ctr, k, dt)
 	}
 	voter := slices.Contains(c.voters, b.id)
 	line := b.release
@@ -276,7 +322,7 @@ func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (broke
 			brokermetrics.RequestQueueSize:         math.Round(u * u * 40),
 			brokermetrics.NetworkIdle:              1 - u/2,
 			brokermetrics.UnderReplicatedPartition: float64(l.underReplicated),
-			brokermetrics.ProduceP99:               4 + 60*u*u + 2*k,
+			brokermetrics.ProduceP99:               c.p99Of(b, l, 4+60*u*u+2*k),
 			brokermetrics.FetchConsumerP99:         470 + 120*u + 6*k,
 			brokermetrics.FetchFollowerP99:         480 + 80*u,
 			brokermetrics.HeapUsed:                 2.2e9 + 0.5e9*math.Abs(math.Sin(float64(now.Unix())/420+float64(b.id))),
@@ -284,24 +330,36 @@ func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (broke
 			brokermetrics.OpenFDs:                  4000 + 30*float64(l.underReplicated) + 100*math.Abs(math.Sin(float64(now.Unix())/300+float64(b.id))),
 		},
 		Counters: map[brokermetrics.Metric]float64{
-			brokermetrics.BytesIn:                ctr.bytesIn,
-			brokermetrics.BytesOut:               ctr.bytesOut,
-			brokermetrics.BytesRejected:          0,
-			brokermetrics.MessagesIn:             ctr.messagesIn,
-			brokermetrics.ProduceFailed:          ctr.produceFailed,
-			brokermetrics.FetchFailed:            ctr.fetchFailed,
-			brokermetrics.IsrShrinks:             ctr.shrinks,
-			brokermetrics.IsrExpands:             ctr.expands,
-			brokermetrics.UncleanLeaderElections: 0,
-			brokermetrics.RequestHandlerIdle:     ctr.idleNs,
-			brokermetrics.ProduceMean:            ctr.produceReqs,
-			brokermetrics.FetchConsumerMean:      ctr.fetchReqs,
-			brokermetrics.FetchFollowerMean:      ctr.followerReqs,
+			brokermetrics.BytesIn:                  ctr.bytesIn,
+			brokermetrics.BytesOut:                 ctr.bytesOut,
+			brokermetrics.BytesRejected:            0,
+			brokermetrics.MessagesIn:               ctr.messagesIn,
+			brokermetrics.ProduceFailed:            ctr.produceFailed,
+			brokermetrics.FetchFailed:              ctr.fetchFailed,
+			brokermetrics.IsrShrinks:               ctr.shrinks,
+			brokermetrics.IsrExpands:               ctr.expands,
+			brokermetrics.UncleanLeaderElections:   0,
+			brokermetrics.RequestHandlerIdle:       ctr.idleNs,
+			brokermetrics.ProduceMean:              ctr.produceReqs,
+			brokermetrics.FetchConsumerMean:        ctr.fetchReqs,
+			brokermetrics.FetchFollowerMean:        ctr.followerReqs,
+			brokermetrics.ProduceQueueMean:         ctr.produceReqs,
+			brokermetrics.ProduceLocalMean:         ctr.produceReqs,
+			brokermetrics.ProduceRemoteMean:        ctr.produceReqs,
+			brokermetrics.ProduceResponseQueueMean: ctr.produceReqs,
+			brokermetrics.ProduceSendMean:          ctr.produceReqs,
+			brokermetrics.ProduceThrottleMean:      ctr.produceReqs,
 		},
 		Sums: map[brokermetrics.Metric]float64{
-			brokermetrics.ProduceMean:       ctr.produceSum,
-			brokermetrics.FetchConsumerMean: ctr.fetchSum,
-			brokermetrics.FetchFollowerMean: ctr.followerSum,
+			brokermetrics.ProduceMean:              ctr.produceSum,
+			brokermetrics.ProduceQueueMean:         ctr.stepSums[0],
+			brokermetrics.ProduceLocalMean:         ctr.stepSums[1],
+			brokermetrics.ProduceRemoteMean:        ctr.stepSums[2],
+			brokermetrics.ProduceResponseQueueMean: ctr.stepSums[3],
+			brokermetrics.ProduceSendMean:          ctr.stepSums[4],
+			brokermetrics.ProduceThrottleMean:      0,
+			brokermetrics.FetchConsumerMean:        ctr.fetchSum,
+			brokermetrics.FetchFollowerMean:        ctr.followerSum,
 		},
 	}
 	if !slices.Contains(c.agents.spec.NoTotals, b.id) {
@@ -329,6 +387,9 @@ func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (broke
 		}
 		s.Gauges[brokermetrics.OfflinePartitions] = float64(offline)
 	}
+	if len(topics) > 0 {
+		s.Topics = c.askTopics(b, ctr, topics)
+	}
 	for _, d := range brokermetrics.Catalog() {
 		_, g := s.Gauges[d.Metric]
 		_, n := s.Counters[d.Metric]
@@ -337,6 +398,29 @@ func (a brokerAgents) Read(ctx context.Context, e brokermetrics.Endpoint) (broke
 		}
 	}
 	return s, nil
+}
+
+// produceSteps gives the mean time, in ms, of the five steps of a produce request of a broker at a utilization u (and a
+// swell k): the queue (what the load adds, 6u2, goes there), the leader, the copies (acks=all), the queue of the response and its
+// sending. Their sum is the total time, which without incident is 1 + 6u2 + k/4: the copies are what is left of it.
+//
+// A broker whose disk is slow takes leaderMs more at the leader; a share of its batches (share, 0 to 1) wait wait ms for the copies,
+// the others as long as usual. Late answers (lateMs) add to the sending of the response.
+func produceSteps(u, k, leaderMs, share, wait, lateMs float64) [5]float64 {
+	queue, local, respQueue, send := 0.1+6*u*u, 0.2, 0.05, 0.05
+	remote := 1 + 6*u*u + k/4 - queue - local - respQueue - send
+	remote = (1-share)*remote + share*wait
+	local += leaderMs
+	send += lateMs
+	return [5]float64{queue, local, remote, respQueue, send}
+}
+
+func sumOf(a [5]float64) float64 {
+	var t float64
+	for _, v := range a {
+		t += v
+	}
+	return t
 }
 
 // mountOf names the file system of a broker's data on its machine.
@@ -385,7 +469,13 @@ func (a hostAgents) Read(ctx context.Context, e hostmetrics.Endpoint) (hostmetri
 		disk = (in + out*0.1) * k
 		ctr.read += (out*0.1 + 5e3) * dt
 		ctr.written += (in*1.3*k + 50e3) * dt
-		ctr.io += min(0.02+disk/(400<<20), 0.95) * dt
+		io := min(0.02+disk/(400<<20), 0.95)
+		for _, b := range m.brokers {
+			if b.up && c.slowDisks[b.id].LeaderMs > 0 {
+				io = 0.95 // the slow disk is busy all the time
+			}
+		}
+		ctr.io += io * dt
 		ctr.rx += (in*1.5 + 20e3) * k * dt
 		ctr.tx += (out + in*0.8 + 20e3) * k * dt
 		ctr.at = now

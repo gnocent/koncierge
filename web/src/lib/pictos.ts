@@ -92,6 +92,12 @@ export const pictos = {
     `<path class="k" d="M19.07 5.53A10 10 0 0 1 19.07 19.67L16.24 16.84A6 6 0 0 0 16.24 8.36Z" fill="${fuchsia}"/>` +
     '<path class="k" d="M12 12.6L16.4 6.6"/>' +
     '<circle class="k i" cx="12" cy="12.6" r="1.8"/>',
+  // An envelope that leaves: the answer of a write going back to its producer.
+  reply:
+    `<rect class="k" x="2.6" y="5" width="13.4" height="9.6" rx="1.6" fill="${blueSoft}"/>` +
+    '<path class="k" d="M2.9 6.2L9.3 10.6L15.7 6.2"/>' +
+    `<circle class="k" cx="16.8" cy="16.4" r="5.6" fill="${violet}"/>` +
+    '<path class="a" d="M20 16.4H14M16.3 14L13.9 16.4L16.3 18.8"/>',
   // A queue: cards that wait one behind the other.
   queue:
     `<rect class="k" x="5" y="2.8" width="17" height="5.4" rx="1.5" fill="${violetSoft}"/>` +

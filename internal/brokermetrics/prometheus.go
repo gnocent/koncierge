@@ -66,12 +66,27 @@ func (c promCandidate) matches(s promtext.Sample) bool {
 // the call (network, status, timeout, a page that is too large or cut short), or
 // ErrNoMetric when the page holds none of the metrics.
 func (p *Prometheus) Read(ctx context.Context, e Endpoint) (Sample, error) {
+	return p.ReadTopics(ctx, e, nil)
+}
+
+// ReadTopics is Read, with the counters of the topics taken from the same page: the series
+// with a label topic of the Kafka example of the jmx_exporter project, for the topics asked
+// only. No request is added; a page without them gives none, which is not an error.
+func (p *Prometheus) ReadTopics(ctx context.Context, e Endpoint, topics []string) (Sample, error) {
 	if e.Path == "" {
 		e.Path = DefaultPrometheusPath
 	}
 	start := p.now()
 	b := newBuilder(SourcePrometheus)
 	var st promtext.Stats
+	var want map[string]bool
+	var set topicSet
+	if topics = cleanTopics(topics); len(topics) > 0 {
+		want, set = make(map[string]bool, len(topics)), topicSet{}
+		for _, t := range topics {
+			want[t] = true
+		}
+	}
 	err := p.fetch.Do(ctx, e, promtext.Request{Accept: "text/plain;version=0.0.4;q=1,*/*;q=0.1"}, func(body io.Reader) error {
 		var err error
 		st, err = promtext.Scan(body, p.limit(), func(sm promtext.Sample) {
@@ -80,6 +95,25 @@ func (p *Prometheus) Read(ctx context.Context, e Endpoint) (Sample, error) {
 					b.s.Version = v
 				}
 				return
+			}
+			if want != nil {
+				var i int
+				switch sm.Name {
+				case topicMessagesSeries:
+					i = 0
+				case topicBytesSeries:
+					i = 1
+				case topicLotsSeries:
+					i = 2
+				default:
+					i = -1
+				}
+				if t, ok := sm.Label("topic"); i >= 0 && ok {
+					if want[t] {
+						set.put(t, i, sm.Value)
+					}
+					return
+				}
 			}
 			for _, c := range promIndex[sm.Name] {
 				if c.matches(sm) {
@@ -107,6 +141,9 @@ func (p *Prometheus) Read(ctx context.Context, e Endpoint) (Sample, error) {
 		return Sample{At: end, Source: SourcePrometheus, Diag: b.s.Diag}, err
 	}
 	s := b.done()
+	if want != nil {
+		s.Topics = set.counts()
+	}
 	if len(b.rank) == 0 {
 		s.Gauges, s.Counters = nil, nil
 		return s, fmt.Errorf("%w (%d series, %d invalid lines%s)", ErrNoMetric, st.Samples, st.Skipped, suffix(s.Diag.FirstProblem))

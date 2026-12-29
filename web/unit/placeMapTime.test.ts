@@ -101,3 +101,14 @@ test('a full column keeps its whole room', () => {
   assert.deepEqual(airLines(39, 12, 3), { gap: 0, line: 39, between: 10 });
   assert.deepEqual(airLines(200, 6, 2), { gap: 20, line: 110, between: 22 });
 });
+
+test('on the axis Write each broker is amber from its own date, the common one only when it has none', () => {
+  const cells = [1, 1, 1, 1, 1, 1];
+  const rows = [1, 2, 3].flatMap((i) => ['produce_queue_ms', 'produce_remote_ms', 'bytes_in'].map((k) => ({ key: `${i}|${k}`, cells })));
+  const g = { metrics: { from: 0, step: 10, cols: 6, rows }, rates: { from: 0, step: 10, cols: 6, rows } } as never;
+  const writes = { since: 20_000, brokers: [{ id: 1, state: 'slow', step: 'copies', since: 20_000 }, { id: 2, state: 'slow', step: 'copies', since: 40_000 }, { id: 3, state: 'slow', step: 'copies' }] } as never;
+  const out = timeLayout({ facts: facts(3, 1), grids: g, axis: 'write', unit: 'bytes', width: 1400, height: 700, q: '', writes });
+  const start = (id: number) => Number(out.columns[0].racks[0].rows.find((r) => r.b.id === id)!.write!.stack.find((s) => s.amber)!.area.slice(1).split(' ')[0]);
+  assert.ok(start(1) < start(2), 'broker 2 is slow later');
+  assert.equal(start(3), start(1), 'no own date: the common one');
+});

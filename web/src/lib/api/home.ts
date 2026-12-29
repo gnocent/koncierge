@@ -436,6 +436,7 @@ export type IssueKind =
   | 'agent_silent'
   | 'host_agent_silent'
   | 'request_threads_saturated'
+  | 'network_threads_saturated'
   | 'host_disk_full'
   | 'disk_saturation'
   | 'host_disk_saturation'
@@ -558,6 +559,8 @@ export interface Issue {
   /** broker_lost and broker_fenced: how the lost brokers left (mixed when they differ; absent when a verdict is missing). */
   departure?: { how: 'clean' | 'abrupt' | 'mixed'; how_by?: 'shutdown' | 'fetch'; at: number };
   /** rule_crossed only: the threshold of alerts.rules (the subject is its name). The readings of the items are in its unit. */
+  /** rule_crossed on the writes (slow_writes): what makes the writes wait, as the route of the writes says it. */
+  writes?: { broker?: number; step: 'queue' | 'leader' | 'copies' | 'response'; waiting: number[] | null; mean_ms?: number; usual_ms?: number };
   rule?: { metric: string; op: '<' | '<=' | '>' | '>='; value: number; unit: string; for: number; vs?: '1h' | '1d' | 'peers'; floor?: number; and?: { metric: string; op: '<' | '<=' | '>' | '>='; value: number; unit: string }[] };
   /** cert_expiring only: how long before its end a certificate is told, in ms (alerts.certificates.warn). */
   within_ms?: number;

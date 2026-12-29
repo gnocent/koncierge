@@ -74,6 +74,22 @@ func topicTools() []*Tool {
 			run: topicsPartitioning,
 		},
 		{
+			Name: "topics_batching",
+			Description: "Are my producers sending batches that are too small? For each topic that the agents of the brokers counted writes of (over the last 15 minutes at most, kept in memory only): messages, lots (produce requests, one per partition written) and bytes per second, the messages and bytes in a lot, " +
+				"and whether it is to regroup. The topics are judged together, on the 50 most written (the others are not read): the candidates (lots well under the target) are taken from the biggest saving down, with those that spare at least half as much, while what is left is more than 5% of the requests of the cluster (of what the judged topics send when partial); the rest of the candidates are state little. state is regroup, little, few (too few messages to fill a lot, whatever is set) or full; spared is the share of the requests of the cluster the topics to regroup would spare (of the topics judged when partial is true: only the most written are read, others are written too); the top-level state is the cluster's: regroup, else few when the topics with too few messages, filled completely, would spare more than 5%, else little, else full. " +
+				"The target is a lot of 16 KiB if 10 messages fit, else 128, 256 or 512 KiB (never over max.message.bytes of the topic), with how long the messages of a lot take to arrive (wait_ms, not the linger to set); keyed_messages is what a lot holds when the messages have keys and none waits more than a second (what one partition receives in that time), when fewer than target_messages: a pipeline_batch_size that takes longer than a second to fill gives larger lots. " +
+				"For a topic to regroup, logstash is the block to copy into the Kafka output of Logstash: batch_size is the bytes of a lot (absent when 16 KiB is enough), buffer_memory the memory of the producer for the lots of all the partitions (absent when its default of 32 MiB holds them), linger_ms the wait before sending (20, only with a pipeline_batch_size of at least 500: alone it makes each worker wait at every send and can halve the throughput; absent otherwise), " +
+				"pipeline_batch_size the events a pipeline worker takes at once (one setting, shared between the partitions when messages have keys and between the topics when one Logstash feeds several: the same value for all the topics to regroup when the lots aimed at add up to more than a third of 125 messages, so it must hold a lot for each, or the lots leave half empty whatever batch_size says; pipeline_for says which, key or topics; 500 at least, unless a worker would then hold more than 16 MiB: a smaller one comes without linger_ms; absent when its default of 125 is enough, and under 20 messages a second, when a worker sends what it has before any batch fills), pipeline_wait_ms how long a message may wait while that batch fills, at the rate read, with one worker, pipeline_wait_4_workers_ms with four (absent when each would receive under 20 messages a second: its batch then leaves before it is full), worker_bytes what a worker holds with it. " +
+				"Compression is not measured: bytes are those the producers send, whatever the codec. Live only: at a past date, or with no agent (or agents that give no counters by topic), measured is false and there is no row; window_s is the span the rates stand on. " +
+				"The rows come biggest saving first, cut to limit (total says how many there are). It says nothing of the cause of a small lot (a producer that flushes at once, a linger of 0, a few messages per partition).",
+			Params: object(nil, map[string]any{
+				"cluster": argCluster,
+				"limit":   argLimit,
+				"at":      argAt,
+			}),
+			run: topicsBatching,
+		},
+		{
 			Name: "topics_growth",
 			Description: "What topics, families or brokers (their disk) gained or lost between two dates, in bytes, signed: the growth over the period is the last value minus the last one known before it, so a negative figure is a fall (a purge; a topic deleted in the period is not ranked at all) " +
 				"and a topic born in the period grows from its first value. The 36 biggest growths come first (with their share of the growth of all the rows that grew), then the biggest falls (up to 12, and limit leaves a quarter of its places to them while there are falls); rest folds the others with its signed sum. " +
@@ -1203,6 +1219,38 @@ func topicsPartitioning(x *exec, a args) (any, error) {
 		"heaviest_partitions": map[string]any{"produced_msg_s": view.Heaviest.Produced, "read_msg_s": view.Heaviest.Read, "size_bytes": view.Heaviest.Size},
 		"link":                x.link("/c/"+esc(id)+"/org", link),
 	}, nil
+}
+
+// topicsBatching is the batching of the topics of a cluster, cut to the rows asked.
+func topicsBatching(x *exec, a args) (any, error) {
+	id, err := x.cluster(a)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{}
+	if err := x.at(a, q); err != nil {
+		return nil, err
+	}
+	var view map[string]json.RawMessage
+	if err := x.get("/clusters/"+esc(id)+"/batching", q, &view); err != nil {
+		return nil, err
+	}
+	var rows []json.RawMessage
+	if err := json.Unmarshal(view["topics"], &rows); err != nil {
+		return nil, err
+	}
+	out := map[string]any{"total": len(rows)}
+	for k, v := range view {
+		if k != "topics" {
+			out[k] = v
+		}
+	}
+	rows = rows[:min(len(rows), a.limit(20, 50))]
+	out["topics"] = rows
+	if len(rows) == 0 {
+		out["note"] = "nothing is measured: the counters by topic live in memory, live only, and need agents that give them"
+	}
+	return out, nil
 }
 
 // growthRow is a row of topics_growth.

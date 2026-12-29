@@ -119,6 +119,7 @@ var catalog = map[string][]Entry{
 	"controller_lost":           {chk("controller_lost", "quorum", "health"), txt("controller_lost", "fix", LayerFix, "health")},
 	"controllers_active":        {chk("controllers_active", "quorum", "health"), txt("controllers_active", "fix", LayerFix, "health")},
 	"request_threads_saturated": {chk("request_threads_saturated", "broker", "broker"), txt("request_threads_saturated", "fix", LayerFix, "broker")},
+	"network_threads_saturated": {chk("network_threads_saturated", "broker", "broker"), txt("network_threads_saturated", "fix", LayerFix, "broker")},
 	"agent_silent":              {chk("agent_silent", "broker", "broker"), txt("agent_silent", "fix", LayerFix, "health")},
 	"host_agent_silent":         {chk("host_agent_silent", "machine", "cluster"), txt("host_agent_silent", "fix", LayerFix, "health")},
 	// Topics.

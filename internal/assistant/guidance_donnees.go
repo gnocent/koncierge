@@ -30,7 +30,7 @@ var paramsDonnees = map[string]any{
 // The values of as and of color for the topics and the families (the page reads them as they are).
 var (
 	topicViews    = []string{"map", "time", "split", "table"}
-	topicAxes     = []string{"size", "produced", "read", "lag", "retention", "split"}
+	topicAxes     = []string{"size", "produced", "read", "lag", "retention", "split", "batches"}
 	familyAxes    = []string{"size", "produced", "read", "lag"}
 	familyViews   = []string{"map", "time", "table"}
 	messagesModes = []string{"read", "produce"}

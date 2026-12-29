@@ -25,7 +25,7 @@ export type Target =
   | { kind: 'app'; name: string; group: Line }
   | { kind: 'group'; name: string }
   /** The alerts that name its machine or its rack alone are its own too: the server says so. */
-  | { kind: 'broker'; ids: number[] }
+  | { kind: 'broker'; ids: number[]; /** An alert of the writes: Health leads to its choice Write; the Replicas count only for the copies. */ write?: { copies: boolean } }
   /** A machine of clients; `group`: the one of its consumer groups that is looked at first. */
   | { kind: 'host'; name: string; group?: string }
   /** `hosts`: the machines of a rack. */
@@ -281,6 +281,7 @@ export function around(target: Target, o: { base: string; keep: Keep; here: stri
   } else {
     const ids = target.ids.join(',');
     const one = target.kind === 'broker' && target.ids.length === 1 ? target.ids[0] : undefined;
+    const wr = target.kind === 'broker' ? target.write : undefined;
     if (one !== undefined) own(`/b/${one}`);
     else if (target.kind !== 'broker') {
       own(`/${target.kind === 'rack' ? 'rack' : 'm'}/${enc(target.name)}`);
@@ -294,7 +295,7 @@ export function around(target: Target, o: { base: string; keep: Keep; here: stri
     out.cells = [
       // The thing stays chosen on the Flow: a broker, a rack; a machine is not one of its drawing, its title names it.
       cell('flow', at('/flow', { view: 'physical', broker: brokerList(target.ids), ...(one !== undefined ? { lu: `broker:${one}` } : target.kind === 'rack' ? { lu: `rack:${target.name}` } : on) })),
-      ...(one === undefined ? [] : [cell('replicas', at(`/b/${one}`, { tab: 'replicas' })), cell('health', at(`/b/${one}`, { tab: 'health' }))]),
+      ...(one === undefined ? [] : [...(!wr || wr.copies ? [cell('replicas', at(`/b/${one}`, { tab: 'replicas' }))] : []), cell('health', at(`/b/${one}`, wr ? { tab: 'health', by: 'write' } : { tab: 'health' }))]),
       alerts(alertsOf(target)),
       // The chronicle filters on one exact object: it has none for several brokers.
       ...(one === undefined ? [] : [cell('events', at('/events', { subject: String(one), of: 'broker' }))]),

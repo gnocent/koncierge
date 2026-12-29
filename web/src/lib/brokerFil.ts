@@ -103,7 +103,7 @@ const median = (cells: Cells): number | null => {
 };
 
 export interface ResourceRow {
-  id: 'cpu' | 'ram' | 'net_in' | 'net_out' | 'requests' | 'queue';
+  id: 'cpu' | 'ram' | 'net_in' | 'net_out' | 'requests' | 'reads' | 'queue';
   unit: 'ratio' | 'bytes_per_s' | 'per_s' | 'count';
   cells: Cells;
   now: number | null;
@@ -140,7 +140,9 @@ export function brokerResources(input: BrokerResourcesInput): BrokerResources {
     row('ram', 'ratio', one(host, `${machine}|memory_used_ratio|`)),
     row('net_in', 'bytes_per_s', sumCells(rowsEnding(host, `${machine}|net_receive_bytes|`, cols), cols)),
     row('net_out', 'bytes_per_s', sumCells(rowsEnding(host, `${machine}|net_transmit_bytes|`, cols), cols)),
-    row('requests', 'per_s', sumCells([one(broker, `${id}|produce_requests`), one(broker, `${id}|fetch_requests`)], cols)),
+    // Kafka counts the batches written and the partitions read, not the requests: two lines, each under its own name.
+    row('requests', 'per_s', one(broker, `${id}|produce_requests`)),
+    row('reads', 'per_s', one(broker, `${id}|fetch_requests`)),
     row('queue', 'count', one(broker, `${id}|request_queue_size`)),
   ];
   return { state: rows.some((r) => r.now !== null) ? 'ok' : 'empty', rows };

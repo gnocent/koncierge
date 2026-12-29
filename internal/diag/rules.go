@@ -72,3 +72,14 @@ func RuleIssue(name, severity string, info RuleInfo, hits []Crossing) Issue {
 	}
 	return iss
 }
+
+// WritesInfo is what the problem of the threshold slow_writes adds to its rule: the cause of the cluster (the broker that the slow
+// brokers wait for, absent when none is named, and the longest step), the brokers that wait for it, and the means of the cluster in
+// ms, each absent when unknown.
+type WritesInfo struct {
+	Broker  *int32   `json:"broker,omitempty"`
+	Step    string   `json:"step"`
+	Waiting []int32  `json:"waiting"`
+	MeanMs  *float64 `json:"mean_ms,omitempty"`
+	UsualMs *float64 `json:"usual_ms,omitempty"`
+}

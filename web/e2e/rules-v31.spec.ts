@@ -166,7 +166,7 @@ test.describe('seuils livrés', () => {
     test.setTimeout(240_000);
     await login(page, 'supa');
     const all = await thresholdsOf(page, 'thresholds');
-    expect(all.map((r) => r.name)).toEqual(['produce_failures', 'fetch_failures', 'file_descriptors', 'broker_restarts']);
+    expect(all.map((r) => r.name)).toEqual(['produce_failures', 'fetch_failures', 'file_descriptors', 'broker_restarts', 'writes_throttled', 'slow_writes']);
     let produce = all[0];
     // The simulator makes brokers 2 and 6 fail at 25 %: the rule rings once the readings have come in.
     await expect.poll(async () => (await thresholdsOf(page, 'thresholds'))[0].state, { timeout: 120_000 }).toBe('crossed');

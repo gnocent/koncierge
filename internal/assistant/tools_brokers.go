@@ -161,6 +161,21 @@ func brokerTools() []*Tool {
 			run: brokerReplicas,
 		},
 		{
+			Name: "brokers_writes",
+			Description: "Is Kafka slowing the writes? \"Is it Kafka that slows the writes?\", \"why do the producers wait?\", \"is the broker slow or the network?\". " +
+				"How long a write takes on each broker (mean_ms, the last minute) against its usual at this hour (usual_ms, none under 7 days of history), the step that takes the most time " +
+				"(queue, leader, copies, response; step), the broker waited for when it is a follower's copy (waits_for), the advice (advice: code, broker, a setting key and its value when the current one is known, times " +
+				"= how many times the broker carries more than the others, machine = it is the machine whose processor is to lighten (relieve) or to look at first (check_cpu, which Koncierge does not read, with the key of the threads to try if it is free), with machine_cpu on the broker; check_cpu alone = the processor of the broker is not read; check_gc = threads and processor are free, look at the pauses; leader_ms and others_ms = why a follower is named: its own time as a leader, and the median of the others) and since when a slow broker is slow (since, ms). state is slow (three times its usual and over limit_ms for 5 minutes), " +
+				"high (over limit_ms with no verdict: its usual is unknown or it was always so), ok, quiet (under one batch written a second or ten Produce requests a minute, unless a request is under way half the time, the requests a second times the mean reaching 0.5), unknown, silent (its agent does not answer) or empty. " +
+				"cause names, for the cluster, what makes most of the slow brokers wait. Each broker also says the partitions it leads (led) and which brokers hold a copy of them in the ISR (followers). " +
+				"Kafka counts batches written (lots), not requests. A field that is absent is not measured, never 0. at gives the state at a date; beyond 72 hours the steps are those of the last slice of 5 minutes.",
+			Params: object(nil, map[string]any{
+				"cluster": argCluster,
+				"at":      argAt,
+			}),
+			run: brokersWrites,
+		},
+		{
 			Name: "broker_impact",
 			Description: "What depends on a broker: potential = what its loss would do now (partitions without a leader or under their minimum ISR, leaders " +
 				"elected again, the consumer groups that read partitions it leads and the consumer groups it coordinates); real = what its absence did, the cluster now against " +
@@ -457,10 +472,28 @@ func brokerImpact(x *exec, a args) (any, error) {
 	return brokerRoute(x, a, "impact", "mode")
 }
 
+// brokersWrites gives the writes of a cluster as the route says them, at the date asked.
+func brokersWrites(x *exec, a args) (any, error) {
+	id, err := x.cluster(a)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{}
+	if err := x.at(a, q); err != nil {
+		return nil, err
+	}
+	var ans map[string]any
+	if err := x.get("/clusters/"+esc(id)+"/writes", q, &ans); err != nil {
+		return nil, err
+	}
+	ans["cluster"] = id
+	return ans, nil
+}
+
 // brokerProblems are the kinds of problem about brokers themselves.
 // A threshold (rule_crossed) is one of them: it is kept when its focus names the broker.
 var brokerProblems = []string{"rack_lost", "machine_lost", "broker_lost", "broker_fenced", "broker_mute", "replicas_out_of_isr", "log_dir_offline", "disk_full", "disk_imbalance",
-	"agent_silent", "host_agent_silent", "request_threads_saturated", "host_disk_full", "disk_saturation", "host_disk_saturation", "rule_crossed"}
+	"agent_silent", "host_agent_silent", "request_threads_saturated", "network_threads_saturated", "host_disk_full", "disk_saturation", "host_disk_saturation", "rule_crossed"}
 
 // logDirOut is a log directory of a broker as the API gives it; offline is a directory that the broker reports as failed
 // (the broker is alive, the replicas of the directory are offline, their sizes are the last known).

@@ -78,3 +78,46 @@ test('a change of date keeps the map drawn until the new one is read, and nothin
   await read(undefined, 'd');
   assert.equal(seen.at(-1), null);
 });
+
+const writesApi = (writes: () => Promise<unknown>) => ({
+  map: async () => map(),
+  issues: async () => ({ items: [] }),
+  brokerLot: async (_c: string, by: string) => ({ by, measures: [], odd: [] }),
+  exposureAll: async () => ({ brokers: [] }),
+  grid: async () => ({ rows: [] }),
+  disks: async () => ({ items: [] }),
+  writes,
+}) as unknown as Api;
+
+test('the durations of the writes never delay the curves, and a held answer still lands', async () => {
+  let release!: (v: unknown) => void;
+  const r = new BoardReading(writesApi(() => new Promise((ok) => (release = ok))));
+  const stop = r.watch('c', undefined, { win: null, axis: 'flow', agents: true });
+  for (let i = 0; i < 50 && !r.grids; i++) await new Promise((ok) => setImmediate(ok));
+  assert.ok(r.grids, 'the curves are drawn while the durations are held');
+  assert.equal(r.writes, null);
+  release({ state: 'ok', brokers: [] });
+  await r.poll.settled;
+  stop();
+  assert.ok(r.writes);
+  assert.equal(r.writesFailed, false);
+  assert.ok(r.writesAt);
+});
+
+test('a failure of the durations is kept, with the hour of the last good one; a date or a cluster that changes forgets it', async () => {
+  let fail = false;
+  const r = new BoardReading(writesApi(async () => { if (fail) throw new Error('x'); return { state: 'ok', brokers: [] }; }));
+  const read = async (at?: number) => { const stop = r.watch('c', at, { win: null, axis: 'write' }); await r.poll.settled; stop(); };
+  fail = true;
+  await read();
+  assert.deepEqual([r.writes, r.writesFailed, r.writesAt], [null, true, null]);
+  fail = false;
+  await read();
+  const was = r.writesAt;
+  assert.deepEqual([r.writesFailed, !!was], [false, true]);
+  fail = true;
+  await read();
+  assert.deepEqual([r.writesFailed, r.writesAt, !!r.writes], [true, was, true]);
+  await read(1_000);
+  assert.deepEqual([r.writes, r.writesAt], [null, null]);
+});

@@ -29,6 +29,7 @@
   import { topicPlanAction } from '../lib/topicPlans';
   import { hiding } from '../lib/masking';
   import { num, shortTime, sinceClock } from '../lib/format';
+  import { when } from '../lib/groupSay';
   import { prefs } from '../lib/prefs.svelte';
   import { objectEtat, type AdviceGesture, type AdviceTarget } from '../lib/objectAdvice';
   import { periodColumns } from '../lib/period';
@@ -44,6 +45,8 @@
   import type { Snippet } from 'svelte';
   import { t, tn, type Key } from '../lib/i18n';
   import { Poll } from '../lib/poll.svelte';
+  import { writesApi, type Writes } from '../lib/api/writes';
+  import { topicSlow } from '../lib/writes/topicSlow';
   import { topicRedirect } from '../lib/topics/address';
   import { TABS, type Acting, type Open, type TabProps, type TopicTab } from './topic/tabs';
   import { enc, router } from '../lib/router.svelte';
@@ -101,6 +104,24 @@
       }, d === undefined);
     });
     return () => poll.stop();
+  });
+
+  // The route `writes`, where the cluster has agents: read on its own, it delays nothing; a failure leaves the paragraph out.
+  let writes = $state.raw<Writes | null>(null);
+  const wpoll = new Poll();
+  // Derived: the list of the clusters is read again all the time, and only a change of this answer starts the reading over.
+  const measured = $derived(!!clusters.byId(cluster)?.agents);
+  $effect(() => {
+    const [c, d, read] = [cluster, at, measured];
+    untrack(() => {
+      writes = null;
+      if (!read) return wpoll.stop();
+      wpoll.start(async (signal) => {
+        const w = await writesApi.writes(c, d, signal).catch(() => null);
+        if (!signal.aborted) writes = w;
+      }, d === undefined);
+    });
+    return () => wpoll.stop();
   });
 
   // The brokers that can hold a copy of a new topic.
@@ -292,6 +313,24 @@
     );
     // The details of the messages of the future (the partitions, the date until which the purge is held, the preparations, the links) follow its sentence.
     const notices = (reading.conseils ?? []).filter((c) => c.texteTestid !== 'topic-advice-none').map((c) => (c.texteTestid === 'topic-future' ? { ...c, suite: futureSuite } : c));
+    const slow = silent ? null : topicSlow(writes, topic.partitions);
+    if (slow) {
+      const since = when(slow.since / 1000, (at ?? Date.now()) / 1000);
+      const total = num(slow.total);
+      const link = (to: string, lien: Key, vars?: Record<string, string>) => ({ href: to, lien: t(lien, vars) });
+      if (slow.kind === 'named') {
+        const broker = t('oadv.broker', { id: slow.broker });
+        const parts = tn('oadv.writes.copies', slow.n, { total });
+        notices.push({ texte: t('oadv.writes.waits', { broker, since, parts }), texteTestid: 'topic-writes-slow', gras: [broker], ...link(keep(`${base}/b/${slow.broker}`, { tab: 'health', by: 'write' }), 'oadv.link.writeBroker', { id: String(slow.broker) }) });
+      } else {
+        const one = slow.brokers.length === 1;
+        const broker = t('oadv.broker', { id: slow.brokers[0] });
+        const parts = tn('oadv.writes.led', slow.n, { total });
+        const to = one ? keep(`${base}/b/${slow.brokers[0]}`, { tab: 'health', by: 'write' }) : keep(base, { by: 'write' });
+        const texte = tn('oadv.writes.through', slow.brokers.length, { broker, since, parts });
+        notices.push({ texte, texteTestid: 'topic-writes-slow', gras: one ? [broker] : [], ...(one ? link(to, 'oadv.link.writeBroker', { id: String(slow.brokers[0]) }) : link(to, 'oadv.link.writeBrokers')) });
+      }
+    }
     const served = objectEtat(silent ? {} : topic, 'topic', {
       href: adviceHref,
       gesture: editable && shut === null ? adviceGesture : undefined,

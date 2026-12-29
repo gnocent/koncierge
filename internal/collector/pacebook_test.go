@@ -7,6 +7,7 @@ import (
 	"math"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"koncierge/internal/series"
@@ -176,21 +177,22 @@ func BenchmarkPaceBook(b *testing.B) {
 
 // A book that was never opened (a reading whose feed did not end) does not hold a request for ever.
 func TestABookThatWasNeverOpenedDoesNotHoldARequest(t *testing.T) {
-	defer func(w time.Duration) { paceWait = w }(paceWait)
-	paceWait = 20 * time.Millisecond
 	r := newRewindRig(t, nil)
 	r.coll.CollectTopology(r.ctx)
 	r.coll.CollectOffsets(r.ctx)
 	snap := r.coll.Latest()
-	snap.paces = &paceBook{c: r.coll, off: snap.Offsets, marks: []paceMark{{at: snap.Offsets.At}}, ready: make(chan struct{}),
-		topics: map[string]*paceSet{}, pairs: map[[2]string]*paceSet{}}
-	done := make(chan struct{})
-	go func() { snap.Rate("clickstream", 0); snap.ConsumeRate("app", "clickstream", 0); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a request for a speed waits for a book that is never opened")
-	}
+	// The clock of the bubble jumps over the waits: paceWait stays as it is, a book that an earlier test left measuring may be reading
+	// it. A request that is never answered is a deadlock of the bubble, which fails the test.
+	synctest.Test(t, func(t *testing.T) {
+		snap.paces = &paceBook{c: r.coll, off: snap.Offsets, marks: []paceMark{{at: snap.Offsets.At}}, ready: make(chan struct{}),
+			topics: map[string]*paceSet{}, pairs: map[[2]string]*paceSet{}}
+		began := time.Now()
+		snap.Rate("clickstream", 0)
+		snap.ConsumeRate("app", "clickstream", 0)
+		if held := time.Since(began); held > 2*paceWait {
+			t.Fatalf("two requests for a speed waited %s for a book that is never opened, %s at most", held, 2*paceWait)
+		}
+	})
 }
 
 // A jump that Koncierge wrote is no reading, for the partitions as for the group: they add up to what Live gives and none of

@@ -246,6 +246,71 @@ paths:
                       size: {$ref: "#/components/schemas/HeavyPartitions"}
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/batching:
+    get:
+      summary: Whether the producers send lots too small, and what to set to regroup them
+      description: |
+        For each topic the brokers counted writes of (agents only, the 50 most written topics, over the last 15 minutes at most, in memory: nothing is kept), the messages, the lots (produce requests, one per partition written) and the bytes per second, and so the messages and bytes in a lot. The topics are judged together: those whose lots are well under the target (`state` `regroup` or `little`) are ordered by what they would spare, and the biggest, with those that spare at least half as much, are taken while what is left to spare makes more than 5 % of the lots of the cluster (of what the topics judged send when `partial`: others are written without being read). Those taken are to **regroup**, the others are `little` (too little to be said). A topic that is not a candidate is `few` (too few messages to fill a lot at the target, whatever is set) or `full` (lots filled to half of the target or more). The target is a lot of 16 KiB if 10 messages fit, else the smallest of 128, 256 or 512 KiB where they do (never over `max.message.bytes` of the topic). Its messages are the most the target holds that arrive in a second: on a partition when the messages have keys (`keyed_messages`, given when it is fewer than `target_messages`), on the whole topic when `batch_size` is what holds the lots (a producer without key fills one partition at a time); `wait_ms` is how long the messages of a lot at the target take to arrive, not the `linger_ms` to set (20, in `logstash`, only with a `pipeline_batch_size` of 500 at least). `state` of the answer is that of the cluster: `regroup` when a topic is to regroup, else `few` when the topics with too few messages, filled completely, would spare more than 5 %, else `little` when there is one, else `full` (absent when no topic is judged). `spared` is the part of the lots of the cluster the topics to regroup would spare, and when `partial` (only the most written topics are read, others are written too) a part of the lots of the topics judged. `logstash` gives the settings to put in the Kafka output of Logstash: `batch_size` (bytes of a lot; absent when 16 KiB stays), `buffer_memory` (when the lots of every partition no longer fit in the 32 MiB by default), `pipeline_batch_size` (events a worker holds: one setting of the pipeline, shared between the partitions when the messages have keys, and between the topics when one Logstash feeds several; with two topics to regroup or more whose `target_messages` add up to more than a third of 125, it is the same value, and the same `worker_bytes`, for all of them, `pipeline_for` being `topics`; otherwise it is that of the keys of the topic, `key`; 500 at least, and `linger_ms` with it, unless a worker would then hold more than 16 MiB: a smaller batch is given without `linger_ms`; absent when the default of 125 is enough) and `worker_bytes` (what a worker then holds). The compression is not measured: bytes are those the producers send, whatever the codec. Live only: at a past date (`at`) `measured` is false and `topics` is empty, as without agents or with agents that give no counters by topic.
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The topics, the most to gain first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [at, measured, window_s, judged, regroup, topics]
+                properties:
+                  at: {type: integer, format: int64, description: Date of the view, ms.}
+                  measured: {type: boolean, description: The brokers gave the counters of the topics within the window.}
+                  window_s: {type: integer, description: The span the rates stand on, in seconds (the longest of the topics).}
+                  lots: {type: number, description: "Produce requests a second of the cluster (the brokers whose agent answers; the sum of the topics when none does). Absent when nothing is measured."}
+                  judged: {type: integer, description: Topics with a measure to judge.}
+                  regroup: {type: integer, description: Topics to regroup.}
+                  state: {type: string, enum: [regroup, few, little, full], description: "State of the cluster. Absent when no topic is judged."}
+                  partial: {type: boolean, description: "Only the most written topics are read, others are written too: `spared` is then a part of the lots of the topics judged. Absent when false."}
+                  spared: {type: number, description: "Part of the lots of the cluster that the topics to regroup would spare, 0 to 1 (of the lots of the topics judged when `partial`). Absent when none is to regroup."}
+                  topics:
+                    type: array
+                    items:
+                      type: object
+                      required: [topic, partitions, messages, lots, regroup]
+                      properties:
+                        topic: {type: string}
+                        partitions: {type: integer}
+                        messages: {type: number, description: Messages a second.}
+                        lots: {type: number, description: Lots a second.}
+                        messages_per_lot: {type: number}
+                        bytes_per_lot: {type: number}
+                        message_bytes: {type: number, description: Mean size of a message, in bytes.}
+                        target_bytes: {type: integer}
+                        target_messages: {type: number, description: Messages in a lot at the target.}
+                        target_lots: {type: number, description: Lots a second at the target.}
+                        keyed_messages: {type: number, description: "Messages in a lot when the messages have keys and none waits more than a second (what a partition receives in that time), given when fewer than `target_messages`. A `pipeline_batch_size` that takes longer to fill gives larger lots."}
+                        wait_ms: {type: number, description: "How long the messages of a lot at the target take to arrive, ms: not the `linger_ms` to set. Absent when a lot already holds them."}
+                        state: {type: string, enum: [regroup, little, few, full], description: "Absent when the topic is not judged."}
+                        regroup: {type: boolean}
+                        logstash:
+                          type: object
+                          required: [worker_bytes]
+                          properties:
+                            batch_size: {type: integer, description: "Kafka output `batch_size`, bytes."}
+                            buffer_memory: {type: integer, description: "Kafka output `buffer_memory`, bytes."}
+                            linger_ms: {type: integer, description: "Kafka output `linger_ms`: 20, enough for what a worker sends at once to leave together. Only with a `pipeline_batch_size` of 500 at least: alone it makes each worker wait at every send and can halve the throughput."}
+                            pipeline_batch_size: {type: integer, description: "`pipeline.batch.size` of Logstash: 500 at least, unless a worker would then hold more than 16 MiB (`linger_ms` is then absent). Absent when the default of 125 is enough, and under 20 messages a second: a worker then sends what it has before any batch fills."}
+                            pipeline_for: {type: string, enum: [key, topics], description: "Why `pipeline_batch_size` is said: shared between the partitions (key) or the topics. Present with it only."}
+                            pipeline_wait_ms: {type: number, description: "How long a message may wait with one worker (`pipeline.workers`), ms: the time the messages of `pipeline_batch_size` take to arrive at the rate read. Present with it only."}
+                            pipeline_wait_4_workers_ms: {type: number, description: "The same with four workers, ms: they share what arrives. Absent when each would receive under 20 messages a second: its batch then leaves before it is full."}
+                            worker_bytes: {type: integer, description: What a worker holds with that batch, bytes.}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/topics/{name}/distribution:
     get:
       summary: How the partitions of a topic share the load

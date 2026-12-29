@@ -185,7 +185,7 @@ func esMetricsMapping() map[string]any {
 					"rejected": esObj(map[string]any{"bytes_per_sec": esDouble()}),
 				}),
 				"request": esObj(map[string]any{
-					"produce":        esObj(map[string]any{"failed_per_second": esDouble(), "p99_ms": esDouble(), "mean_ms": esDouble(), "per_second": esDouble()}),
+					"produce":        esObj(map[string]any{"failed_per_second": esDouble(), "p99_ms": esDouble(), "mean_ms": esDouble(), "queue_ms": esDouble(), "local_ms": esDouble(), "remote_ms": esDouble(), "response_queue_ms": esDouble(), "send_ms": esDouble(), "throttle_ms": esDouble(), "per_second": esDouble()}),
 					"fetch":          esObj(map[string]any{"failed_per_second": esDouble(), "per_second": esDouble()}),
 					"fetch_consumer": esObj(map[string]any{"p99_ms": esDouble(), "mean_ms": esDouble()}),
 					"fetch_follower": esObj(map[string]any{"p99_ms": esDouble(), "mean_ms": esDouble()}),

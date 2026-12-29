@@ -9,7 +9,7 @@
   import { t, tn, tk } from '../../lib/i18n';
   import { durationText, FOR_BLOCKS, parseDuration } from '../../lib/ruleEdit';
   import { windowDays } from '../../lib/ruleReplay';
-  import { failureWords, isCountUnit, readAlerts, shippedWith, thresholdWith, thrFig, thrNum, thrParse, thrText, thrWrong, withKey, writeAlerts, type Outcome } from '../../lib/ruleSave';
+  import { failureWords, isCountUnit, isMsUnit, readAlerts, shippedWith, thresholdWith, thrFig, thrNum, thrParse, thrText, thrWrong, withKey, writeAlerts, type Outcome } from '../../lib/ruleSave';
 
   let {
     rule,
@@ -133,12 +133,12 @@
           {#if canWrite}
             <input class="inp" class:bad={valueWrong} bind:value={valueText} size="5" inputmode="decimal" aria-label={t('rules.thr.f.threshold')} data-testid="shipped-value" />
           {:else}
-            <b data-testid="shipped-value-static">{thrNum(thr.unit, thr.value).replace(' %', '')}</b>
+            <b data-testid="shipped-value-static">{thrNum(thr.unit, thr.value).replace(/ (%|ms)$/, '')}</b>
           {/if}
-          {#if !isCountUnit(thr.unit)}<span class="unit">%</span>{/if}
+          {#if isMsUnit(thr.unit)}<span class="unit">ms</span>{:else if !isCountUnit(thr.unit)}<span class="unit">%</span>{/if}
           {#if canWrite && thr.value !== thr.default_value}<button type="button" class="act sm" onclick={() => (valueText = thrText(thr.unit, thr.default_value))} data-testid="shipped-value-reset">{t('rules.thr.reset', { n: thrFig(thr.unit, thr.default_value) })}</button>{/if}
         </div>
-        {#if valueWrong}<span class="err" data-testid="shipped-value-err">{t(thr && isCountUnit(thr.unit) ? 'rules.thr.badCount' : 'rules.thr.badValue')}</span>{/if}
+        {#if valueWrong}<span class="err" data-testid="shipped-value-err">{t(thr && isCountUnit(thr.unit) ? 'rules.thr.badCount' : thr && isMsUnit(thr.unit) ? 'rules.thr.badMs' : 'rules.thr.badValue')}</span>{/if}
         <span class="help" data-testid="shipped-help">{help}</span>
       </div>
     </div>

@@ -129,6 +129,8 @@ var ModelText = map[string]string{
 	"replay_paused.fix":                  "Resume or cancel the replay on the Replays screen.",
 	"replicas_out_of_isr.broker":         "Check the broker whose replicas are late.",
 	"replicas_out_of_isr.fix":            "Find why it lags (disk, network, load) and wait for it to catch up.",
+	"network_threads_saturated.broker":   "Check the broker's load: the network threads, which read the requests and send the answers, are nearly all busy.",
+	"network_threads_saturated.fix":      "Lighten this broker, or add network threads: `num.network.threads`, at most double in one go. Outside Koncierge.",
 	"request_threads_saturated.broker":   "Check the broker's load: request handler threads are nearly all busy.",
 	"request_threads_saturated.fix":      "Reduce the load or add threads or brokers. Outside Koncierge.",
 	"retention_risk.crossing":            "Check the crossing of the group and the topic: the delay against the retention.",

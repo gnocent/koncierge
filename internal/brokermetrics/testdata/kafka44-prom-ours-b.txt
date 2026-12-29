@@ -12,7 +12,7 @@ jmx_exporter_build_info{name="jmx_prometheus_javaagent",version="1.0.1"} 1
 jmx_scrape_cached_beans 0.0
 # HELP jmx_scrape_duration_seconds Time this JMX scrape took, in seconds.
 # TYPE jmx_scrape_duration_seconds gauge
-jmx_scrape_duration_seconds 0.043038253
+jmx_scrape_duration_seconds 0.057513905
 # HELP jmx_scrape_error Non-zero if this scrape failed.
 # TYPE jmx_scrape_error gauge
 jmx_scrape_error 0.0
@@ -33,16 +33,16 @@ jvm_buffer_pool_used_bytes{pool="mapped"} 1.132461864E9
 jvm_buffer_pool_used_bytes{pool="mapped - 'non-volatile memory'"} 0.0
 # HELP jvm_classes_currently_loaded The number of classes that are currently loaded in the JVM
 # TYPE jvm_classes_currently_loaded gauge
-jvm_classes_currently_loaded 9464.0
+jvm_classes_currently_loaded 9459.0
 # HELP jvm_classes_loaded_total The total number of classes that have been loaded since the JVM has started execution
 # TYPE jvm_classes_loaded_total counter
-jvm_classes_loaded_total 9464.0
+jvm_classes_loaded_total 9459.0
 # HELP jvm_classes_unloaded_total The total number of classes that have been unloaded since the JVM has started execution
 # TYPE jvm_classes_unloaded_total counter
 jvm_classes_unloaded_total 0.0
 # HELP jvm_compilation_time_seconds_total The total time in seconds taken for HotSpot class compilation
 # TYPE jvm_compilation_time_seconds_total counter
-jvm_compilation_time_seconds_total 18.707
+jvm_compilation_time_seconds_total 19.458
 # HELP jvm_gc_collection_seconds Time spent in a given JVM garbage collector in seconds.
 # TYPE jvm_gc_collection_seconds summary
 jvm_gc_collection_seconds_count{gc="G1 Concurrent GC"} 0
@@ -50,11 +50,11 @@ jvm_gc_collection_seconds_sum{gc="G1 Concurrent GC"} 0.0
 jvm_gc_collection_seconds_count{gc="G1 Old Generation"} 0
 jvm_gc_collection_seconds_sum{gc="G1 Old Generation"} 0.0
 jvm_gc_collection_seconds_count{gc="G1 Young Generation"} 2
-jvm_gc_collection_seconds_sum{gc="G1 Young Generation"} 0.055
+jvm_gc_collection_seconds_sum{gc="G1 Young Generation"} 0.046
 # HELP jvm_memory_committed_bytes Committed (bytes) of a given JVM memory area.
 # TYPE jvm_memory_committed_bytes gauge
 jvm_memory_committed_bytes{area="heap"} 5.36870912E8
-jvm_memory_committed_bytes{area="nonheap"} 3.6306944E7
+jvm_memory_committed_bytes{area="nonheap"} 3.6962304E7
 # HELP jvm_memory_init_bytes Initial bytes of a given JVM memory area.
 # TYPE jvm_memory_init_bytes gauge
 jvm_memory_init_bytes{area="heap"} 5.36870912E8
@@ -68,17 +68,17 @@ jvm_memory_max_bytes{area="nonheap"} -1.0
 jvm_memory_objects_pending_finalization 0.0
 # HELP jvm_memory_pool_allocated_bytes_total Total bytes allocated in a given JVM memory pool. Only updated after GC, not continuously.
 # TYPE jvm_memory_pool_allocated_bytes_total counter
-jvm_memory_pool_allocated_bytes_total{pool="CodeHeap 'non-nmethods'"} 4038912.0
-jvm_memory_pool_allocated_bytes_total{pool="CodeHeap 'non-profiled nmethods'"} 3343872.0
-jvm_memory_pool_allocated_bytes_total{pool="CodeHeap 'profiled nmethods'"} 1.3308544E7
-jvm_memory_pool_allocated_bytes_total{pool="Compressed Class Space"} 1268504.0
-jvm_memory_pool_allocated_bytes_total{pool="G1 Eden Space"} 2.73678336E8
-jvm_memory_pool_allocated_bytes_total{pool="G1 Old Gen"} 1.51578584E8
-jvm_memory_pool_allocated_bytes_total{pool="G1 Survivor Space"} 2.6447344E7
-jvm_memory_pool_allocated_bytes_total{pool="Metaspace"} 1.2906592E7
+jvm_memory_pool_allocated_bytes_total{pool="CodeHeap 'non-nmethods'"} 4040448.0
+jvm_memory_pool_allocated_bytes_total{pool="CodeHeap 'non-profiled nmethods'"} 3196672.0
+jvm_memory_pool_allocated_bytes_total{pool="CodeHeap 'profiled nmethods'"} 1.350976E7
+jvm_memory_pool_allocated_bytes_total{pool="Compressed Class Space"} 1269920.0
+jvm_memory_pool_allocated_bytes_total{pool="G1 Eden Space"} 2.68435456E8
+jvm_memory_pool_allocated_bytes_total{pool="G1 Old Gen"} 1.5130928E8
+jvm_memory_pool_allocated_bytes_total{pool="G1 Survivor Space"} 2.6734192E7
+jvm_memory_pool_allocated_bytes_total{pool="Metaspace"} 1.2940624E7
 # HELP jvm_memory_pool_collection_committed_bytes Committed after last collection bytes of a given JVM memory pool.
 # TYPE jvm_memory_pool_collection_committed_bytes gauge
-jvm_memory_pool_collection_committed_bytes{pool="G1 Eden Space"} 2.08666624E8
+jvm_memory_pool_collection_committed_bytes{pool="G1 Eden Space"} 2.07618048E8
 jvm_memory_pool_collection_committed_bytes{pool="G1 Old Gen"} 0.0
 jvm_memory_pool_collection_committed_bytes{pool="G1 Survivor Space"} 2.7262976E7
 # HELP jvm_memory_pool_collection_init_bytes Initial after last collection bytes of a given JVM memory pool.
@@ -95,17 +95,17 @@ jvm_memory_pool_collection_max_bytes{pool="G1 Survivor Space"} -1.0
 # TYPE jvm_memory_pool_collection_used_bytes gauge
 jvm_memory_pool_collection_used_bytes{pool="G1 Eden Space"} 0.0
 jvm_memory_pool_collection_used_bytes{pool="G1 Old Gen"} 0.0
-jvm_memory_pool_collection_used_bytes{pool="G1 Survivor Space"} 2.6447344E7
+jvm_memory_pool_collection_used_bytes{pool="G1 Survivor Space"} 2.6734192E7
 # HELP jvm_memory_pool_committed_bytes Committed bytes of a given JVM memory pool.
 # TYPE jvm_memory_pool_committed_bytes gauge
-jvm_memory_pool_committed_bytes{pool="CodeHeap 'non-nmethods'"} 4718592.0
-jvm_memory_pool_committed_bytes{pool="CodeHeap 'non-profiled nmethods'"} 3538944.0
-jvm_memory_pool_committed_bytes{pool="CodeHeap 'profiled nmethods'"} 1.343488E7
-jvm_memory_pool_committed_bytes{pool="Compressed Class Space"} 1376256.0
-jvm_memory_pool_committed_bytes{pool="G1 Eden Space"} 2.08666624E8
-jvm_memory_pool_committed_bytes{pool="G1 Old Gen"} 3.00941312E8
+jvm_memory_pool_committed_bytes{pool="CodeHeap 'non-nmethods'"} 4784128.0
+jvm_memory_pool_committed_bytes{pool="CodeHeap 'non-profiled nmethods'"} 3604480.0
+jvm_memory_pool_committed_bytes{pool="CodeHeap 'profiled nmethods'"} 1.376256E7
+jvm_memory_pool_committed_bytes{pool="Compressed Class Space"} 1441792.0
+jvm_memory_pool_committed_bytes{pool="G1 Eden Space"} 2.07618048E8
+jvm_memory_pool_committed_bytes{pool="G1 Old Gen"} 3.01989888E8
 jvm_memory_pool_committed_bytes{pool="G1 Survivor Space"} 2.7262976E7
-jvm_memory_pool_committed_bytes{pool="Metaspace"} 1.3238272E7
+jvm_memory_pool_committed_bytes{pool="Metaspace"} 1.3369344E7
 # HELP jvm_memory_pool_init_bytes Initial bytes of a given JVM memory pool.
 # TYPE jvm_memory_pool_init_bytes gauge
 jvm_memory_pool_init_bytes{pool="CodeHeap 'non-nmethods'"} 2555904.0
@@ -128,18 +128,18 @@ jvm_memory_pool_max_bytes{pool="G1 Survivor Space"} -1.0
 jvm_memory_pool_max_bytes{pool="Metaspace"} -1.0
 # HELP jvm_memory_pool_used_bytes Used bytes of a given JVM memory pool.
 # TYPE jvm_memory_pool_used_bytes gauge
-jvm_memory_pool_used_bytes{pool="CodeHeap 'non-nmethods'"} 2764800.0
-jvm_memory_pool_used_bytes{pool="CodeHeap 'non-profiled nmethods'"} 3481600.0
-jvm_memory_pool_used_bytes{pool="CodeHeap 'profiled nmethods'"} 1.3434624E7
-jvm_memory_pool_used_bytes{pool="Compressed Class Space"} 1268504.0
-jvm_memory_pool_used_bytes{pool="G1 Eden Space"} 2.9360128E7
-jvm_memory_pool_used_bytes{pool="G1 Old Gen"} 1.51578584E8
-jvm_memory_pool_used_bytes{pool="G1 Survivor Space"} 2.6447344E7
-jvm_memory_pool_used_bytes{pool="Metaspace"} 1.2946104E7
+jvm_memory_pool_used_bytes{pool="CodeHeap 'non-nmethods'"} 3341184.0
+jvm_memory_pool_used_bytes{pool="CodeHeap 'non-profiled nmethods'"} 3553536.0
+jvm_memory_pool_used_bytes{pool="CodeHeap 'profiled nmethods'"} 1.370816E7
+jvm_memory_pool_used_bytes{pool="Compressed Class Space"} 1270936.0
+jvm_memory_pool_used_bytes{pool="G1 Eden Space"} 5.24288E7
+jvm_memory_pool_used_bytes{pool="G1 Old Gen"} 1.5130928E8
+jvm_memory_pool_used_bytes{pool="G1 Survivor Space"} 2.6734192E7
+jvm_memory_pool_used_bytes{pool="Metaspace"} 1.3007024E7
 # HELP jvm_memory_used_bytes Used bytes of a given JVM memory area.
 # TYPE jvm_memory_used_bytes gauge
-jvm_memory_used_bytes{area="heap"} 2.07386056E8
-jvm_memory_used_bytes{area="nonheap"} 3.3895632E7
+jvm_memory_used_bytes{area="heap"} 2.30472272E8
+jvm_memory_used_bytes{area="nonheap"} 3.488084E7
 # HELP jvm_runtime_info JVM runtime info
 # TYPE jvm_runtime_info gauge
 jvm_runtime_info{runtime="OpenJDK Runtime Environment",vendor="Eclipse Adoptium",version="25.0.4.1+1-LTS"} 1
@@ -165,9 +165,9 @@ jvm_threads_started_total 103.0
 # TYPE jvm_threads_state gauge
 jvm_threads_state{state="BLOCKED"} 0.0
 jvm_threads_state{state="NEW"} 0.0
-jvm_threads_state{state="RUNNABLE"} 25.0
+jvm_threads_state{state="RUNNABLE"} 27.0
 jvm_threads_state{state="TERMINATED"} 0.0
-jvm_threads_state{state="TIMED_WAITING"} 56.0
+jvm_threads_state{state="TIMED_WAITING"} 54.0
 jvm_threads_state{state="UNKNOWN"} 0.0
 jvm_threads_state{state="WAITING"} 20.0
 # HELP koncierge_broker_active_controller Attribute exposed for management kafka.controller:name=ActiveControllerCount,type=KafkaController,attribute=Value
@@ -175,10 +175,10 @@ jvm_threads_state{state="WAITING"} 20.0
 koncierge_broker_active_controller 1.0
 # HELP koncierge_broker_bytes_in_total Attribute exposed for management kafka.server:name=BytesInPerSec,type=BrokerTopicMetrics,attribute=Count
 # TYPE koncierge_broker_bytes_in_total counter
-koncierge_broker_bytes_in_total 6158429.0
+koncierge_broker_bytes_in_total 6221323.0
 # HELP koncierge_broker_bytes_out_total Attribute exposed for management kafka.server:name=BytesOutPerSec,type=BrokerTopicMetrics,attribute=Count
 # TYPE koncierge_broker_bytes_out_total counter
-koncierge_broker_bytes_out_total 6146069.0
+koncierge_broker_bytes_out_total 6203825.0
 # HELP koncierge_broker_bytes_rejected_total Attribute exposed for management kafka.server:name=BytesRejectedPerSec,type=BrokerTopicMetrics,attribute=Count
 # TYPE koncierge_broker_bytes_rejected_total counter
 koncierge_broker_bytes_rejected_total 0.0
@@ -187,10 +187,10 @@ koncierge_broker_bytes_rejected_total 0.0
 koncierge_broker_fetch_failed_total 0.0
 # HELP koncierge_broker_fetch_requests_total Attribute exposed for management kafka.server:name=TotalFetchRequestsPerSec,type=BrokerTopicMetrics,attribute=Count
 # TYPE koncierge_broker_fetch_requests_total counter
-koncierge_broker_fetch_requests_total 5994.0
+koncierge_broker_fetch_requests_total 5883.0
 # HELP koncierge_broker_heap_used_bytes java.lang.management.MemoryUsage java.lang:name=null,type=Memory,attribute=used
 # TYPE koncierge_broker_heap_used_bytes gauge
-koncierge_broker_heap_used_bytes 2.10531784E8
+koncierge_broker_heap_used_bytes 2.37812304E8
 # HELP koncierge_broker_isr_expands_total Attribute exposed for management kafka.server:name=IsrExpandsPerSec,type=ReplicaManager,attribute=Count
 # TYPE koncierge_broker_isr_expands_total counter
 koncierge_broker_isr_expands_total 0.0
@@ -202,10 +202,10 @@ koncierge_broker_isr_shrinks_total 0.0
 koncierge_broker_max_fds 524288.0
 # HELP koncierge_broker_messages_in_total Attribute exposed for management kafka.server:name=MessagesInPerSec,type=BrokerTopicMetrics,attribute=Count
 # TYPE koncierge_broker_messages_in_total counter
-koncierge_broker_messages_in_total 28867.0
+koncierge_broker_messages_in_total 29177.0
 # HELP koncierge_broker_network_idle_ratio Attribute exposed for management kafka.network:name=NetworkProcessorAvgIdlePercent,type=SocketServer,attribute=Value
 # TYPE koncierge_broker_network_idle_ratio gauge
-koncierge_broker_network_idle_ratio 0.41605840693926405
+koncierge_broker_network_idle_ratio 0.41714626107958486
 # HELP koncierge_broker_offline_partitions Attribute exposed for management kafka.controller:name=OfflinePartitionsCount,type=KafkaController,attribute=Value
 # TYPE koncierge_broker_offline_partitions gauge
 koncierge_broker_offline_partitions 0.0
@@ -214,44 +214,63 @@ koncierge_broker_offline_partitions 0.0
 koncierge_broker_open_fds 238.0
 # HELP koncierge_broker_process_cpu_ratio java.lang:name=null,type=OperatingSystem,attribute=ProcessCpuLoad
 # TYPE koncierge_broker_process_cpu_ratio gauge
-koncierge_broker_process_cpu_ratio 0.053691275167785234
+koncierge_broker_process_cpu_ratio 0.06802721088435373
 # HELP koncierge_broker_produce_failed_total Attribute exposed for management kafka.server:name=FailedProduceRequestsPerSec,type=BrokerTopicMetrics,attribute=Count
 # TYPE koncierge_broker_produce_failed_total counter
 koncierge_broker_produce_failed_total 0.0
 # HELP koncierge_broker_produce_requests_total Attribute exposed for management kafka.server:name=TotalProduceRequestsPerSec,type=BrokerTopicMetrics,attribute=Count
 # TYPE koncierge_broker_produce_requests_total counter
-koncierge_broker_produce_requests_total 2107.0
-# HELP koncierge_broker_request_handler_idle_ns_total Attribute exposed for management kafka.server:name=BrokerRequestHandlerAvgIdlePercent,type=KafkaRequestHandlerPool,attribute=Count
+koncierge_broker_produce_requests_total 2167.0
+# HELP koncierge_broker_produce_step_mean_ms Attribute exposed for management kafka.network:name=RequestQueueTimeMs,type=RequestMetrics,attribute=Mean
+# TYPE koncierge_broker_produce_step_mean_ms gauge
+koncierge_broker_produce_step_mean_ms{step="LocalTimeMs"} 0.783418723800652
+koncierge_broker_produce_step_mean_ms{step="RemoteTimeMs"} 0.0
+koncierge_broker_produce_step_mean_ms{step="RequestQueueTimeMs"} 0.04904250350303596
+koncierge_broker_produce_step_mean_ms{step="ResponseQueueTimeMs"} 0.023266635644485806
+koncierge_broker_produce_step_mean_ms{step="ResponseSendTimeMs"} 0.005118659841786877
+koncierge_broker_produce_step_mean_ms{step="ThrottleTimeMs"} 0.0
+# HELP koncierge_broker_produce_step_requests_total Attribute exposed for management kafka.network:name=RequestQueueTimeMs,type=RequestMetrics,attribute=Count
+# TYPE koncierge_broker_produce_step_requests_total counter
+koncierge_broker_produce_step_requests_total{step="LocalTimeMs"} 2147.0
+koncierge_broker_produce_step_requests_total{step="RemoteTimeMs"} 2150.0
+koncierge_broker_produce_step_requests_total{step="RequestQueueTimeMs"} 2141.0
+koncierge_broker_produce_step_requests_total{step="ResponseQueueTimeMs"} 2149.0
+koncierge_broker_produce_step_requests_total{step="ResponseSendTimeMs"} 2149.0
+koncierge_broker_produce_step_requests_total{step="ThrottleTimeMs"} 2147.0
+# HELP koncierge_broker_request_handler_idle_ns_total Attribute exposed for management kafka.server:name=RequestHandlerAvgIdlePercent,type=KafkaRequestHandlerPool,attribute=Count
 # TYPE koncierge_broker_request_handler_idle_ns_total counter
-koncierge_broker_request_handler_idle_ns_total{pool="all"} 2.1146933832E10
-koncierge_broker_request_handler_idle_ns_total{pool="broker"} 2.0790548361E10
+koncierge_broker_request_handler_idle_ns_total{pool="all"} 2.1249461367E10
+koncierge_broker_request_handler_idle_ns_total{pool="broker"} 2.0978098359E10
 # HELP koncierge_broker_request_queue_size Attribute exposed for management kafka.network:name=RequestQueueSize,type=RequestChannel,attribute=Value
 # TYPE koncierge_broker_request_queue_size gauge
 koncierge_broker_request_queue_size 0.0
 # HELP koncierge_broker_request_time_mean_ms Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=Mean
 # TYPE koncierge_broker_request_time_mean_ms gauge
-koncierge_broker_request_time_mean_ms{request="FetchConsumer"} 5.734468937875752
+koncierge_broker_request_time_mean_ms{request="FetchConsumer"} 5.81725370086779
 koncierge_broker_request_time_mean_ms{request="FetchFollower"} 0.0
-koncierge_broker_request_time_mean_ms{request="Produce"} 1.4660287081339713
+koncierge_broker_request_time_mean_ms{request="Produce"} 1.282122905027933
 # HELP koncierge_broker_request_time_p99_ms Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=99thPercentile
 # TYPE koncierge_broker_request_time_p99_ms gauge
-koncierge_broker_request_time_p99_ms{request="FetchConsumer"} 10.710000000000036
+koncierge_broker_request_time_p99_ms{request="FetchConsumer"} 9.710000000000036
 koncierge_broker_request_time_p99_ms{request="FetchFollower"} 0.0
 koncierge_broker_request_time_p99_ms{request="Produce"} 6.0
 # HELP koncierge_broker_request_time_requests_total Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=Count
 # TYPE koncierge_broker_request_time_requests_total counter
-koncierge_broker_request_time_requests_total{request="FetchConsumer"} 1996.0
+koncierge_broker_request_time_requests_total{request="FetchConsumer"} 1959.0
 koncierge_broker_request_time_requests_total{request="FetchFollower"} 0.0
-koncierge_broker_request_time_requests_total{request="Produce"} 2090.0
+koncierge_broker_request_time_requests_total{request="Produce"} 2148.0
 # HELP koncierge_broker_unclean_leader_elections_total Attribute exposed for management kafka.controller:name=UncleanLeaderElectionsPerSec,type=ControllerStats,attribute=Count
 # TYPE koncierge_broker_unclean_leader_elections_total counter
 koncierge_broker_unclean_leader_elections_total 0.0
 # HELP koncierge_broker_under_replicated_partitions Attribute exposed for management kafka.server:name=UnderReplicatedPartitions,type=ReplicaManager,attribute=Value
 # TYPE koncierge_broker_under_replicated_partitions gauge
 koncierge_broker_under_replicated_partitions 0.0
+# HELP koncierge_broker_version Attribute exposed for management kafka.server:name=null,type=app-info,attribute=Version
+# TYPE koncierge_broker_version gauge
+koncierge_broker_version{version="4.4.0"} 1.0
 # HELP process_cpu_seconds_total Total user and system CPU time spent in seconds.
 # TYPE process_cpu_seconds_total counter
-process_cpu_seconds_total 28.61
+process_cpu_seconds_total 29.63
 # HELP process_max_fds Maximum number of open file descriptors.
 # TYPE process_max_fds gauge
 process_max_fds 524288.0
@@ -260,10 +279,10 @@ process_max_fds 524288.0
 process_open_fds 238.0
 # HELP process_resident_memory_bytes Resident memory size in bytes.
 # TYPE process_resident_memory_bytes gauge
-process_resident_memory_bytes 5.49842944E8
+process_resident_memory_bytes 5.4628352E8
 # HELP process_start_time_seconds Start time of the process since unix epoch in seconds.
 # TYPE process_start_time_seconds gauge
-process_start_time_seconds 1.795947299399E9
+process_start_time_seconds 1.798464497977E9
 # HELP process_virtual_memory_bytes Virtual memory size in bytes.
 # TYPE process_virtual_memory_bytes gauge
-process_virtual_memory_bytes 3.536228352E9
+process_virtual_memory_bytes 3.535675392E9

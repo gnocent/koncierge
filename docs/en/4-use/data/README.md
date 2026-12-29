@@ -8,6 +8,7 @@ Use it when the question is "what": what exists, how big, how fast, who writes, 
 |---|---|---|
 | Families | How are the topics grouped, and which family weighs, grows or falls behind? | [families.md](families.md) |
 | Topics | Which topics need attention, and which ones weigh? | [topics.md](topics.md) |
+| Small batches | Which messages leave one by one, and how to set Logstash? | [small-batches.md](small-batches.md) |
 | A topic | What does this topic hold, who reads it, how is it set? | [topic.md](topic.md) |
 | Messages | What do the messages of a topic say? | [messages.md](messages.md) |
 | Schemas | What changed in the schemas, and who can no longer read what? | [schemas.md](schemas.md) |

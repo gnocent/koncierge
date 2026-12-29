@@ -5,6 +5,7 @@
   import { untrack, type Snippet } from 'svelte';
   import BrokerReplication from '../../../components/BrokerReplication.svelte';
   import Card from '../../../components/frame/Card.svelte';
+  import ChoiceLine from '../../../components/frame/ChoiceLine.svelte';
   import Indicators from '../../../components/frame/Indicators.svelte';
   import Named from '../../../components/frame/Named.svelte';
   import DrawBox from '../../../components/group/draw/DrawBox.svelte';
@@ -25,7 +26,7 @@
   import { asCompare, compareShift, unavailable } from '../../../lib/curveCompare';
   import { curveFoot } from '../../../lib/curveFoot.svelte';
   import { readPeriod } from '../../../lib/groupRead';
-  import { t, tn } from '../../../lib/i18n';
+  import { t, tn, tnk, type Key } from '../../../lib/i18n';
   import { issueTitle } from '../../../lib/issues';
   import type { Thresholds } from '../../../lib/limits';
   import { Poll } from '../../../lib/poll.svelte';
@@ -39,9 +40,19 @@
   import Lanes from './Lanes.svelte';
   import { readSeries } from './read';
   import Disks, { disksHeight } from './Disks.svelte';
+  import WritePath from './WritePath.svelte';
+  import WriteAdvice from './WriteAdvice.svelte';
+  import WriteBands from './WriteBands.svelte';
+  import WriteSide from './WriteSide.svelte';
+  import { BAND_METRICS } from './writeBands';
+  import { adviceOf, defaultPlace, type Place } from './writeSteps';
+  import type { Grid } from '../../../lib/api/flow';
   import { facts as factsOf } from './facts';
   import { shelf } from './shelf';
   import { topline } from './top';
+  import { writesApi, type WriteBroker, type Writes } from '../../../lib/api/writes';
+  import { brokerWriteTop } from '../../../lib/writes/broker';
+  import { duration } from '../../../lib/writes/said';
 
   let {
     broker,
@@ -86,6 +97,12 @@
     lot: BrokerLot | null;
     disks: DiskItem[] | null;
     issues: Issue[] | null;
+    /** How a write goes through the brokers, read with the rest; null where no agent measures it. */
+    writes: Writes | null;
+    /** The series of the bands of the axis Write: the steps of a write, the threads, the batches. */
+    metrics: Grid | null;
+    /** `reading`: the route `writes` and its series are still read (Resources does not wait for them); `failed`: the route failed and nothing was read before. */
+    writesRead: 'reading' | 'read' | 'failed';
     raw: Raw;
     past: Raw | null;
     failed: boolean;
@@ -97,9 +114,11 @@
   const cmp = $derived(asCompare(router.query.get('cmp')));
   const key = $derived(`${cluster}|${id}|${at}|${win}|${cmp}`);
   const data = $derived(last?.key === key ? last.data : null);
+  // Known with the list of the clusters, which may come after this page opened on its own address: the writes are then read again at once.
+  const agents = $derived(!!clusters.byId(cluster)?.agents);
   $effect(() => {
     const [c, b, d, w, k, shut] = [cluster, id, at, win, key, address.view !== null];
-    const [machine, back] = [broker.machine, cmp ? compareShift(cmp) * 1000 : 0];
+    const [machine, back, measured] = [broker.machine, cmp ? compareShift(cmp) * 1000 : 0, agents];
     untrack(() => {
       poll.reset();
       if (shut) return poll.stop();
@@ -112,6 +131,11 @@
           readSeries({ ...asked, from, to, cols }, before?.raw ?? null, signal),
           back ? readSeries({ ...asked, from: from - back, to: to - back, cols }, before?.past ?? null, signal) : null,
         ]);
+        // The writes are read at the same time as the rest, but Resources does not wait for them: the rest is published first, they follow.
+        const later = Promise.allSettled([
+          measured ? writesApi.writes(c, d, signal) : Promise.resolve(null),
+          measured ? api.grid(c, 'broker_metric', { keys: BAND_METRICS.map((k) => `${b}|${k}`) }, from, to, cols, d, signal) : Promise.resolve(null),
+        ] as const);
         const [lot, disks, issues] = await Promise.allSettled([
           api.brokerLot(c, 'broker', d, signal),
           d === undefined ? healthApi.disks(c, signal).then((r) => r.items) : Promise.resolve(null),
@@ -120,17 +144,25 @@
         if (signal.aborted) return;
         // A reading that fails keeps the last value.
         const was = last?.key === k ? last.data : null;
-        const kept = <T,>(r: PromiseSettledResult<T>, before: T): T => (r.status === 'fulfilled' ? r.value : before);
-        const failed = !!was && (!!raw.failed || !!past?.failed || [lot, disks, issues].some(readingFailed));
-        const unread = !was && (raw.unread || [lot, disks, issues].some(readingFailed));
-        last = { key: k, data: { failed, unread, readAt: failed ? was!.readAt : Date.now(), lot: kept(lot, was?.lot ?? null), disks: kept(disks, was?.disks ?? null), issues: kept(issues, was?.issues ?? null), raw, past } };
+        const kept = <T,>(r: PromiseSettledResult<T> | undefined, before: T): T => (r?.status === 'fulfilled' ? r.value : before);
+        // The writes count only where they are drawn: Resources shows no more of them than a figure beside the other answer.
+        const publish = (rest: readonly PromiseSettledResult<unknown>[], w?: [PromiseSettledResult<Writes | null>, PromiseSettledResult<Grid | null>]) => {
+          const failed = !!was && (!!raw.failed || !!past?.failed || rest.some(readingFailed));
+          const unread = !was && (raw.unread || rest.some(readingFailed));
+          const writes = kept(w?.[0], was?.writes ?? null);
+          const writesRead = !w ? 'reading' : w[0].status === 'rejected' && !writes ? 'failed' : 'read';
+          last = { key: k, data: { failed, unread, readAt: failed ? was!.readAt : Date.now(), lot: kept(lot, was?.lot ?? null), disks: kept(disks, was?.disks ?? null), issues: kept(issues, was?.issues ?? null), writes, metrics: kept(w?.[1], was?.metrics ?? null), writesRead: measured ? writesRead : 'read', raw, past } };
+        };
+        publish([lot, disks, issues]);
         if (lot.status === 'rejected') throw lot.reason;
+        const fresh = await later;
+        if (signal.aborted) return;
+        publish(router.query.get('by') === 'write' ? [lot, disks, issues, ...fresh] : [lot, disks, issues], fresh);
       }, d === undefined);
     });
     return () => poll.stop();
   });
 
-  const agents = $derived(!!clusters.byId(cluster)?.agents);
   const facts = $derived(data ? factsOf({ ...data, ratio: data.raw.ratio, isr: data.raw.isr, changes: data.raw.changes, id, broker, agents, objective: diskLimits.warn, began: clusters.byId(cluster)?.history_from, at, now: at ?? Date.now() }) : null);
   const cause = $derived.by(() => {
     const kind = broker.level?.cause;
@@ -188,6 +220,38 @@
     const fit = width && !lineFits(full.verdict, full.items, width) ? topline({ ...said, short: true }) : full;
     return { ...fit, verdict: blind(fit.verdict, staleWords ?? unreadWords) };
   });
+  // The axis: Resources, the screen as it always was, or Write (`?by=write`), the path of a write through the broker; only where agents measure it.
+  const words = { t: (k: string, v?: Record<string, string | number>) => t(k as Key, v), tn: (k: string, n: number, v?: Record<string, string | number>) => tnk(k, n, v) };
+  const by = $derived<'load' | 'write'>(router.query.get('by') === 'write' && agents ? 'write' : 'load');
+  const writing = $derived(by === 'write' && address.view === null);
+  const mine = $derived(data?.writes?.brokers?.find((b) => b.id === id) ?? null);
+  const own_ = $derived<WriteBroker>(mine ?? { id, state: 'unknown' });
+  const writeTop = $derived(writing && data?.writes ? brokerWriteTop(data.writes, own_, words, facts?.now ?? Date.now()) : null);
+  const writeItems = $derived.by(() => {
+    if (!writeTop) return [];
+    const isr = top?.items.find((it) => it.id === 'isr');
+    const waiters = writeTop.target === null ? undefined : keep(`/c/${enc(cluster)}`, { by: 'write', lu: `broker:${writeTop.target}` });
+    return [...writeTop.items.map((it) => (it.id === 'waiters' ? { ...it, href: waiters } : it)), ...(isr ? [{ ...isr, href: view({ by: null, lu: 'replication' }) }] : [])];
+  });
+  // The place of the path that the column on the right details: the step in cause until another is chosen.
+  let picked = $state<{ id: number; place: Place } | null>(null);
+  const place = $derived(picked?.id === id ? picked.place : defaultPlace(own_));
+  let bandAt = $state<number | null>(null);
+  const waitedTo = $derived(own_.state === 'slow' && own_.waits_for !== undefined && own_.waits_for !== id ? { id: own_.waits_for, href: keep(`/c/${enc(cluster)}/b/${own_.waits_for}`, { tab: 'health', by: 'write' }) } : null);
+  const writeVerdict = $derived(writeTop ? blind(writeTop.verdict, staleWords ?? unreadWords) : null);
+  const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+  // What each answer says: what saturates, and how long a write takes.
+  const axes = $derived([
+    { value: 'load', testid: 'broker-health-by-load', text: t('wr.path.axis.load'), tag: !top ? undefined : top.verdict.niveau === 'ok' ? t('wr.path.tag.nothing') : top.verdict.niveau === 'warn' || top.verdict.niveau === 'bad' ? lower(top.verdict.nom) : undefined },
+    {
+      value: 'write',
+      testid: 'broker-health-by-write',
+      text: t('wr.axis'),
+      tag: !agents ? t('wr.axis.unmeasured') : !mine ? undefined : mine.state === 'silent' || mine.state === 'unknown' || mine.state === 'empty' ? t(`wr.state.${mine.state}` as Key) : (duration(mine.mean_ms) ?? undefined),
+      ...(agents ? {} : { off: true, why: t('wr.axis.noAgent') }),
+    },
+  ]);
+  const onaxis = (v: string) => router.set({ by: v === 'write' ? 'write' : null }, false);
   const items = $derived.by(() => {
     if (!top) return [];
     const to: Record<string, string> = { 'led-lag': hrefOf('replicas'), written: view({ lu: 'kafka' }), gap: view({ lu: 'kafka' }), isr: view({ lu: 'replication' }) };
@@ -220,13 +284,15 @@
   const names = $derived(chose?.key === 'moveToDisk' ? [chose.to.name ?? chose.to.dir] : []);
   $effect(() => {
     if (address.view !== null || !facts) return;
-    onside(side);
+    onside(writing && data?.writes ? writeSide : side);
     onfoot(exporting);
     return () => [onside(undefined), onfoot(undefined)];
   });
   $effect(() => {
-    if (address.view !== null || !todo) return;
-    onadvice(said);
+    if (address.view !== null) return;
+    if (writing && data?.writes && adviceOf(data.writes, own_)) onadvice(writeSaid);
+    else if (todo) onadvice(said);
+    else return;
     return () => onadvice(undefined);
   });
   const ways = $derived({
@@ -235,6 +301,10 @@
     restarts: hrefOf('restarts'),
     groups: topologyHref(keep, `/c/${enc(cluster)}`, { side: 'brokers', pick: String(id) }),
   });
+  const writeWays = $derived<Way[]>([
+    ...(points ? [{ href: href(`/c/${enc(cluster)}/alerts`, {}), name: tn('hbroker.side.points', points), testid: 'broker-health-points' }] : []),
+    { href: ways.groups, name: t('broker.toTopology'), testid: 'broker-to-topology' },
+  ]);
   const sideSeries = $derived(lanes ? { ...lanes, uneven: data?.raw.neighbours ?? null } : null);
   const exportDisks = (format: Format, when: number) =>
     snapshotJob({
@@ -258,6 +328,15 @@
 {#snippet side()}
   {#if facts && detail}<Side {detail} {facts} {broker} {cluster} {at} series={sideSeries} {near} now={{ cpu: facts.mute ? undefined : own?.cpu?.value, ofMachine: !!own?.cpu?.of_machine, machine: facts.mute ? undefined : own?.cpu?.machine, ram: facts.mute ? undefined : own?.ram?.value }} limits={diskLimits} {points} mean={clusterMean(data?.lot)} {ways} {onways} />{/if}
 {/snippet}
+{#snippet writeSide()}
+  {#if data?.writes}<WriteSide broker={own_} writes={data.writes} {place} now={facts?.now ?? Date.now()} to={waitedTo} resources={view({ by: null, lu: null })} replicas={hrefOf('replicas')} ways={writeWays} {onways} />{/if}
+{/snippet}
+{#snippet writeSaid()}{#if data?.writes}<WriteAdvice broker={own_} writes={data.writes} to={waitedTo} />{/if}{/snippet}
+{#snippet queueChip()}{@render chip('url(#wp-queue)', 'var(--series-1)')}{/snippet}
+{#snippet leaderChip()}{@render chip('url(#wp-leader)', 'var(--series-1)')}{/snippet}
+{#snippet copiesChip()}{@render chip('url(#wp-copies)', 'var(--series-1)')}{/snippet}
+{#snippet responseChip()}{@render chip('url(#wp-response)', 'var(--series-1)')}{/snippet}
+{#snippet faultChip()}{@render chip('url(#wp-warn)', 'var(--warn)')}{/snippet}
 {#snippet exporting()}
   <ExportButton {cluster} view="broker-health" title={t('hbroker.export.title')} {at} filters={{ broker: String(id) }} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportDisks} what={t('hbroker.export.what')} />
 {/snippet}
@@ -277,7 +356,9 @@
     <BrokerReplication {cluster} {id} {at} />
   {/if}
 {:else}
-  {#if top}<div class="figures" bind:clientWidth={width}><Indicators testid="broker-health-top" verdict={top.verdict} {items} /></div>{/if}
+  {#if writeVerdict}<div class="figures" bind:clientWidth={width}><Indicators testid="broker-health-top" verdict={writeVerdict} items={writeItems} /></div>
+  {:else if top}<div class="figures" bind:clientWidth={width}><Indicators testid="broker-health-top" verdict={top.verdict} {items} /></div>{/if}
+  {#if facts && agents}<ChoiceLine name="broker-health-by" question={t('pb.see')} {axes} axe={by} onaxe={onaxis} />{/if}
   {#if stale !== undefined}
     <p class="failed" role="alert" data-testid="broker-health-stale">{t('mhealth.stale', { time: stale })} <button type="button" class="act" onclick={retry}>{t('act.retry')}</button></p>
   {:else if poll.status === 'failed'}
@@ -287,7 +368,15 @@
     testid="broker-health"
     plein
     apres={links}
-    legende={facts
+    legende={writing
+      ? [
+          { signe: queueChip, texte: t('wr.step.queue') },
+          { signe: leaderChip, texte: t('wr.step.leader') },
+          { signe: copiesChip, texte: t('wr.step.copies') },
+          { signe: responseChip, texte: t('wr.step.response') },
+          { signe: faultChip, texte: t('wr.legend.fault') },
+        ]
+      : facts
       ? [
           { signe: written, texte: t('mhealth.legend.written') },
           { signe: read, texte: t('mhealth.legend.read') },
@@ -301,6 +390,24 @@
   >
     {#if !facts}
       <p class="muted">{t('common.loading')}</p>
+    {:else if writing}
+      {#if data?.writes}
+        <DrawDefs />
+        <div class="fill scroll">
+          <WritePath broker={own_} writes={data.writes} mute={facts.mute} now={facts.now} chosen={place} onpick={(p) => (picked = { id, place: p })} />
+          <div class="bands wbands" data-anchor="bandes" {@attach measured((w, h) => { room = h; })}>
+            <WriteBands broker={own_} writes={data.writes} grid={data.metrics} from={data.raw.from} to={data.raw.to} n={data.raw.cols} now={facts.now} mute={facts.mute} h={Math.min(720, Math.max(240, room))} bind:at={bandAt} />
+          </div>
+        </div>
+      {:else}
+        {#if data?.writesRead === 'reading'}
+          <p class="muted" data-testid="broker-write-loading">{t('common.loading')}</p>
+        {:else if data?.writesRead === 'failed'}
+          <p class="muted" data-testid="broker-write-unread">{t('wr.path.readFailed')}</p>
+        {:else}
+          <p class="muted" data-testid="broker-write-unread">{t('wr.verdict.unknown.text')}</p>
+        {/if}
+      {/if}
     {:else}
       <div class="fill">
       {#if diskH || bars.length}
@@ -348,6 +455,19 @@
     flex: 1 1 0;
     min-height: 360px;
     overflow: hidden;
+  }
+  /* A window too low for the path and the bands: the card scrolls, the path never shrinks. */
+  .scroll {
+    overflow-y: auto;
+  }
+  .wbands {
+    min-height: 240px;
+  }
+  /* The write fills the window: the bands take what the path leaves. */
+  @media (min-width: 1101px) and (min-height: 700px) {
+    :global([data-testid='broker-health']:has([data-testid='broker-write-path'])) {
+      flex: 1 1 0;
+    }
   }
   .todo {
     font-weight: 400;

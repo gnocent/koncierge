@@ -93,7 +93,8 @@
   const gainPct = (n: number) => (gain && gain.sample > 0 ? Math.round((1 - n / gain.sample) * 100) : 0);
   const gainTimes = $derived(gain && gain.zstd > 0 ? Math.round((gain.sample / gain.zstd) * 10) / 10 : 0);
   const gesture = $derived(at === undefined && enabled === true && readable === true);
-  const mib = $derived(Math.min(kept?.of ?? PARTS, PARTS));
+  // Before the first examination the server knows no count (0): that of the topic, as read.
+  const mib = $derived(Math.min(kept?.of || detail?.partitions?.length || PARTS, PARTS));
 </script>
 
 <section class="panel batches" aria-label={t('batches.title')} data-testid="topic-batches">

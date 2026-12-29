@@ -9,14 +9,14 @@ import { counted, familySays, goodKey, pillKey, ringsKey } from '../src/pages/al
 // The catalogue of the server: the problems of rules/shipped.go and the thresholds of rules/shipped_thresholds.go.
 const source = (file: string) => readFileSync(new URL(`../../internal/rules/${file}`, import.meta.url), 'utf8');
 const listed = [...source('shipped.go').matchAll(/(?:shipped\(Family\w+, |range \[\]string\{)([^)}]*)/g)].flatMap((m) => [...m[1].matchAll(/"(\w+)"/g)].map((n) => n[1]));
-const thresholds = [...source('shipped_thresholds.go').matchAll(/^\s*(?:ProduceFailures|FetchFailures|FileDescriptors|BrokerRestarts)\s*=\s*"(\w+)"/gm)].map((m) => m[1]);
+const thresholds = [...source('shipped_thresholds.go').matchAll(/^\s*(?:ProduceFailures|FetchFailures|FileDescriptors|BrokerRestarts|WritesThrottled|SlowWrites)\s*=\s*"(\w+)"/gm)].map((m) => m[1]);
 const kinds = [...listed, ...thresholds];
 
 const BANNED = { fr: /(^|[^\p{L}])(aucune?|pas|sans|perdue?s?|échecs?|retard|pause)($|[^\p{L}])/iu, en: /\b(no|not|without|lost|failed|lag|paused)\b/i };
 
 test('every kind has its threshold, what goes well and when it rings', () => {
-  assert.equal(thresholds.length, 4);
-  assert.equal(kinds.length, 64);
+  assert.equal(thresholds.length, 6);
+  assert.equal(kinds.length, 67);
   for (const lang of ['fr', 'en'] as const) {
     const all: Record<string, string> = board[lang];
     for (const kind of kinds) {

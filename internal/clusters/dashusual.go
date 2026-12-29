@@ -129,7 +129,7 @@ func (h *handlers) usualData(ctx context.Context, c *Cluster, b dashboard.Block,
 	if n := int((over-blk.Start)/usualSlot) + 1; n >= 0 && n < len(blk.Vals) {
 		blk.Vals = blk.Vals[:n]
 	}
-	hours := usualBand(kind, []series.Block{blk}, rate, from, to, loc)
+	hours := usualBand(kind, key, []series.Block{blk}, rate, from, to, loc)
 	// The band is in the unit of the curve: the unit of the store, then the scale of the measure.
 	k := 1 / usualScale(kind)
 	if m.Scale != 0 && m.Scale != 1 {

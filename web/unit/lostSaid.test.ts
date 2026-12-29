@@ -32,17 +32,16 @@ test('a broker the map does not have is lost, in a group of its own, after the o
   }
 });
 
-test('without an agent, requests and load are shut with their reason; a lost broker does not count', () => {
+test('without an agent, write and load are shut with their reason; a lost broker does not count', () => {
   const lost = { id: 1, lost: true, cells: { leaders: { value: 9, uneven: true, times: 3 } } } as never;
-  const axes = boardAxes(['requests', 'load', 'leaders'], [lost], null, false);
-  assert.deepEqual(axes.filter((a) => a.off).map((a) => a.value).sort(), ['load', 'requests']);
+  const axes = boardAxes(['write', 'load', 'leaders'], [lost], null, false);
+  assert.deepEqual(axes.filter((a) => a.off).map((a) => a.value).sort(), ['load', 'write']);
   assert.ok(axes.filter((a) => a.off).every((a) => a.why));
   assert.equal(axes.find((a) => a.value === 'leaders')!.tag, undefined);
 });
 
 test('replication and requests not measured are never 0', () => {
-  assert.deepEqual(pairOf(1, undefined, null, 'replication'), [null, null]);
-  assert.deepEqual(pairOf(1, undefined, null, 'requests'), [null, null]);
+  assert.deepEqual(pairOf(1, undefined, null), [null, null]);
 });
 
 test('the tone of a broker: none when lost, red out of the ISR, none for a CPU not known', () => {

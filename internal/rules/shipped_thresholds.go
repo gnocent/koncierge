@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"koncierge/internal/brokermetrics"
 )
 
 // The shipped thresholds are rules that Koncierge brings (U-54): the same rules as those an operator writes, followed the same
@@ -15,6 +17,14 @@ const (
 	FetchFailures   = "fetch_failures"
 	FileDescriptors = "file_descriptors"
 	BrokerRestarts  = "broker_restarts"
+	WritesThrottled = "writes_throttled"
+	SlowWrites      = "slow_writes"
+)
+
+// The default values of the thresholds of the writes, in ms: the one source of the thresholds and of the route and the advice of the writes.
+const (
+	DefaultSlowWriteMs = 20.0
+	DefaultThrottleMs  = 100.0
 )
 
 // ShippedThreshold is the definition of a shipped threshold, as it is without settings.
@@ -33,6 +43,8 @@ var shippedThresholds = []ShippedThreshold{
 	{FetchFailures, "broker.fetch_failed_ratio", ">", 0.1, 5 * time.Minute, "warn", FamilyBrokers},
 	{FileDescriptors, "broker.fd_used_ratio", ">", 0.9, 5 * time.Minute, "severe", FamilyBrokers},
 	{BrokerRestarts, BrokerRestarts24h, ">", 3, 5 * time.Minute, "warn", FamilyBrokers},
+	{WritesThrottled, brokerPrefix + string(brokermetrics.ProduceThrottleMean), ">", DefaultThrottleMs, 5 * time.Minute, "warn", FamilyBrokers},
+	{SlowWrites, BrokerSlowWriteMs, ">", DefaultSlowWriteMs, 5 * time.Minute, "warn", FamilyBrokers},
 }
 
 // ShippedThresholds lists the shipped thresholds, in the order the screens show them.

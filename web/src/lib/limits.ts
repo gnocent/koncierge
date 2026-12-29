@@ -25,7 +25,7 @@ export type Level = 'ok' | 'warn' | 'bad';
 export const brokerDisk = (objective: number = DISK_WARN): Thresholds => ({ warn: objective, bad: DISK_BAD, inclusive: true });
 /** The file systems of a machine (problem host_disk_full): over 85 %, strictly, whatever the objective of the disks of the brokers. */
 export const hostDisk: Thresholds = { warn: DISK_WARN, bad: DISK_BAD };
-/** The request threads of a broker (problem request_threads_saturated): idle under 20 %, strictly. */
+/** The request threads of a broker (problem request_threads_saturated), as its network threads (network_threads_saturated): idle under 20 %, strictly. */
 export const threadsIdle: Thresholds = { warn: IDLE_WARN, bad: IDLE_BAD, below: true };
 
 /** The state of a value: the way the server judges it. */

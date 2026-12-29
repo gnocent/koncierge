@@ -183,6 +183,8 @@ type Issue struct {
 	ValuesAt int64 `json:"values_at,omitempty"`
 	// Rule is the threshold that a problem of the kind rule_crossed comes from.
 	Rule *RuleInfo `json:"rule,omitempty"`
+	// Writes is, for the threshold slow_writes, what makes the writes wait, as the route of the writes says it.
+	Writes *WritesInfo `json:"writes,omitempty"`
 	// WithinMs is, for cert_expiring, how long before its end a certificate is told (alerts.certificates.warn), in ms.
 	WithinMs int64 `json:"within_ms,omitempty"`
 	// ELR is, for broker_lost, broker_fenced, partitions_offline and under_min_isr, what the eligible leader

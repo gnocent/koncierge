@@ -18,9 +18,11 @@ A rule names `<scope>.<metric>`. The scope tells which objects it judges. Each l
 - `active_controller`: 0 or 1.
 - `produce_p99_ms`, `fetch_consumer_p99_ms`, `fetch_follower_p99_ms`: 99th percentile, ms.
 - `produce_mean_ms`, `fetch_consumer_mean_ms`, `fetch_follower_mean_ms`: mean over the interval, ms.
+- `produce_queue_ms`, `produce_local_ms`, `produce_remote_ms`, `produce_response_queue_ms`, `produce_send_ms`, `produce_throttle_ms`: mean over the interval of each step of the produce requests (queue, leader, followers, response queue, sending, throttle), ms.
 - `heap_used_bytes`: bytes.
 - `open_fds`, `max_fds`: file descriptors; `fd_used_ratio`: worked out.
 - `restarts_24h`: times it came back in 24 hours, read in the metadata log (no series: no `vs`).
+- `slow_write_ms`: ms a write lasts on the broker that makes the others wait, 0 for one that makes none wait; judged against the habit of the brokers (no series: no `vs`, no replay). The shipped rule `slow_writes` rests on it (over 20); `writes_throttled` reads `produce_throttle_ms` (over 100) and `network_threads_saturated` reads `network_idle` (under 0.2): [Slow writes](../4-use/physical/slow-writes.md).
 
 ### `host.` (the machines; `<host>:<mount point>` or `<host>:<device>` for the finer ones)
 
@@ -30,12 +32,10 @@ A rule names `<scope>.<metric>`. The scope tells which objects it judges. Each l
 - `disk_read_bytes`, `disk_written_bytes`: bytes/s, by device.
 
 ### `group.` (the consumer groups)
-
 - `lag_seconds`: how far behind in time.
 - `lag_messages`: messages left to read, over its topics.
 
 ### `topic.` (the topics)
-
 - `produced`: messages/s.
 - `bytes`: size on disk, all replicas.
 - `fill_ratio`: biggest partition over `retention.bytes` (no series: no `vs`).

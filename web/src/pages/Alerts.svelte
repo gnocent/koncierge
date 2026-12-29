@@ -22,6 +22,11 @@
   import { chosen, type Line } from './alerts/now/rows';
   import { objectOfAlert } from '../lib/alertKinds';
   import { objectSaid, topline, unjudged } from './alerts/now/top';
+  import type { WriteWords } from '../lib/writes/said';
+  import { writesApi, type Writes } from '../lib/api/writes';
+  import { writeEtat } from './place/map/writeSide';
+  import WriteCommand from './place/map/WriteCommand.svelte';
+  import { brokerOf, factsOf, factsOfRoute, isWriteAlert, type WriteFacts } from '../lib/writes/alertSaid';
   import { onOf, readAddress, shows, silenceAsked, translate } from './alerts/address';
   import { aboutAny, onParam } from '../lib/alertsOn';
   import { onCriteres } from '../lib/criteres';
@@ -252,6 +257,8 @@
     const noChannel = !list.channels?.length;
     const readFailed = poll.status === 'failed';
     const conseils: NonNullable<Etat['conseils']> = [];
+    // The advice of the route of the writes, for the alert of the writes that is chosen.
+    if (pane === 'now' && writeSaid) conseils.push(...writeSaid.conseils);
     // What the channels and a frozen collection call for is said in full below.
     for (const c of top?.conseils ?? []) {
       if (c.id === 'channels' || (c.id === 'frozen' && mute) || (c.id === 'sendings' && blind)) continue;
@@ -296,6 +303,8 @@
 
   /** The live problems of the rules with added conditions, by id of alert. */
   let ruleIssues = $state.raw<Record<string, Issue>>({});
+  /** What makes the writes wait, by id of alert of the writes, from the live problem. */
+  let writeInfos = $state.raw<Record<string, WriteFacts>>({});
 
   // The objects asked for go to the server, which looks for them among all those an alert names.
   const askedOn = $derived(address.on ? onParam(address.on) : '');
@@ -311,8 +320,11 @@
           // The values of the conditions added to a rule are in the live problem: read it only when an alert of a rule is there.
           if ((r.items ?? []).some((a) => a.kind === 'rule_crossed')) {
             const live = await api.issues(c, undefined, signal).catch(() => null);
-            if (!signal.aborted && live) ruleIssues = Object.fromEntries((live.items ?? []).filter((i) => i.kind === 'rule_crossed' && i.rule?.and?.length).map((i) => [i.id, i]));
-          } else ruleIssues = {};
+            if (!signal.aborted && live) {
+              ruleIssues = Object.fromEntries((live.items ?? []).filter((i) => i.kind === 'rule_crossed' && i.rule?.and?.length).map((i) => [i.id, i]));
+              writeInfos = Object.fromEntries((live.items ?? []).flatMap((i) => (i.kind === 'rule_crossed' && factsOf(i.writes, brokerOf(i.items?.[0]?.name, i.total)) ? [[i.id, factsOf(i.writes, brokerOf(i.items?.[0]?.name, i.total))!]] : [])));
+            }
+          } else ruleIssues = writeInfos = {};
         } catch (e) {
           throw alertFailure(e); // the page says it in its language: the poll keeps the code
         }
@@ -349,7 +361,7 @@
       silencing = muteAsk = writeBlocked = false;
       muted = null;
       packed = [];
-      ruleIssues = {};
+      ruleIssues = writeInfos = {};
       sinceVisit = null;
       pinned = null;
       pinnedFor = 0;
@@ -397,6 +409,22 @@
   const running = $derived(wanted ? list?.items?.find((a) => a.episode?.id === wanted) : undefined);
   const closeSheet = () => ((take.claiming = null), (packed = []), (picked = ''), router.set({ a: null }));
   const choice = $derived(chosen(shown, wanted, picked, list?.summary?.first));
+  const wwords = { t, tn } as unknown as WriteWords;
+  /** The route of the writes, read for the alert of the writes that is chosen and open, for its advice. */
+  let writesRoute = $state.raw<Writes | null>(null);
+  $effect(() => {
+    const a = choice.alert;
+    const c = cluster;
+    if (!a || a.subject !== 'slow_writes' || !isWriteAlert(a) || a.gone || !a.episode) {
+      writesRoute = null;
+      return;
+    }
+    const ctl = new AbortController();
+    writesApi.writes(c, undefined, ctl.signal).then((r) => { if (!ctl.signal.aborted) writesRoute = r; }).catch(() => { if (!ctl.signal.aborted) writesRoute = null; });
+    return () => ctl.abort();
+  });
+  const writeSaid = $derived(writesRoute ? writeEtat(writesRoute, wwords, (writesRoute.brokers ?? []).map((b) => b.id), () => undefined, command, { short: true }) : null);
+  const writeFacts = $derived(factsOfRoute(writesRoute, choice.alert ? brokerOf(choice.alert.items?.[0], choice.alert.total) : undefined) ?? (choice.alert ? writeInfos[choice.alert.id] : undefined));
   const pack = $derived(shown.filter((a) => packed.includes(a.id)));
   const untakenPack = $derived(pack.flatMap((a) => (a.episode && !a.episode.taken && !a.gone ? [a.episode.id] : [])));
   // The alert that was clicked: by its address, else the young one picked, which has none. A packet and a line only reached with
@@ -522,6 +550,8 @@
 </script>
 
 <!-- The sentences that name an object, their name in bold. -->
+{#snippet command()}<WriteCommand command={writeSaid?.command} />{/snippet}
+
 {#snippet advised()}
   {#each (top?.conseils ?? []).filter((c) => c.strong) as c (c.id)}
     <p class="advised" data-testid="alerts-advice-{c.id}"><Emphasised texte={c.texte} strong={c.strong!} /></p>
@@ -603,7 +633,7 @@
     {#if shown.length && !table}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div style="display: contents" onclick={press.outside}>
-        <Board items={shown} summary={list.summary} {now} minDuration={list.min_duration_ms} channels={list.channel_settings} chosen={packed.length ? undefined : choice.alert?.id} onpick={pick} onbrowse={browse} filtre={search} {filtres} {onfiltre} {zoom} />
+        <Board items={shown} summary={list.summary} {now} minDuration={list.min_duration_ms} channels={list.channel_settings} chosen={packed.length ? undefined : choice.alert?.id} onpick={pick} onbrowse={browse} filtre={search} writeFacts={writeInfos} {filtres} {onfiltre} {zoom} />
       </div>
     {:else}
       <Card testid="alerts-card" filtre={search} {filtres} {onfiltre}>
@@ -653,7 +683,7 @@
     {/if}
   {:else if choice.alert}
     {#key choice.alert.id}
-      <Detail alert={choice.alert} {cluster} {now} channels={list?.channel_settings ?? []} issue={ruleIssues[choice.alert.id]} {take} {busy} {writeBlocked} canTake={canSilence} onopen={(episode) => router.set({ a: episode })} />
+      <Detail alert={choice.alert} {cluster} {now} channels={list?.channel_settings ?? []} issue={ruleIssues[choice.alert.id]} facts={writeFacts} {take} {busy} {writeBlocked} canTake={canSilence} onopen={(episode) => router.set({ a: episode })} />
     {/key}
     {#if choice.alert.episode}
       {#key choice.alert.episode.id}

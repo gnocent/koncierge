@@ -130,7 +130,9 @@ func TestShapesStayInTheirBudget(t *testing.T) {
 
 func TestShapesStopAtAnUnreachableText(t *testing.T) {
 	r, stub := shapeRig(t, 1, 2, 3)
+	stub.mu.Lock()
 	stub.cut = true
+	stub.mu.Unlock()
 	r.pass()
 	if got := r.shapes(); got != "? ? ?" || r.c.schemaSt.err != nil {
 		t.Fatalf("%s, %v", got, r.c.schemaSt.err)
@@ -140,7 +142,9 @@ func TestShapesStopAtAnUnreachableText(t *testing.T) {
 			t.Errorf("marked unreadable: %+v", sh)
 		}
 	}
+	stub.mu.Lock() // the handler of the text that was cut may still be on its way out
 	stub.cut = false
+	stub.mu.Unlock()
 	r.pass()
 	if got := r.shapes(); got != "1 2 3" {
 		t.Errorf("%s", got)

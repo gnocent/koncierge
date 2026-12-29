@@ -4,20 +4,23 @@ La page d'un topic : sept onglets. Elle s'ouvre sur **Activité**.
 
 ## Ce que l'écran montre
 
-- **Activité** : une ligne d'identité, cinq tuiles (Charge, Entrant et sortant, Retard, Taille, Équilibre) et le fil, un axe de
-  temps partagé avec quatre couloirs : **Flux** (débit produit, débit lu en miroir, retard entre les deux, débit habituel),
-  **Lecteurs** (une ligne par consumer group), **Partitions** et **Réservoir** (la taille face à la rétention).
-- **Description** : qui écrit et qui lit, où sont les réplicas et les leaders, six réglages essentiels, l'équipe, le schéma et la
-  fiche du catalogue.
+- **Activité** : en haut, le verdict, le débit produit et lu, l'écart entre partitions et la place gagnée ou perdue. Dessous, cinq
+  bandes sur le même temps : **Flux** (produit au-dessus, lu en dessous, et son habitude), ses partitions, ce que lit chaque
+  consumer group, son retard, et **Ce qu'il garde**.
+- **Description** : qui écrit et avec quel schéma, sur quels brokers sont les leaders et les copies, rack par rack, et qui lit ; en
+  haut, les copies, la durée de garde, la place, la taille d'un message et l'équipe.
 - **Messages** : le lecteur et la production, voir [messages.md](messages.md).
 - **Partitions** : **Partitions par** **Taille**, **Débit**, **Lecture** ou **Retard**, en **Dessin** (copies et leaders par rack
   et broker) ou en **Tableau**.
-- **Consommateurs** : les consumer groups qui lisent le topic, en **Flux** ou en **Tableau**.
+- **Consommateurs** : les consumer groups qui lisent le topic, en **Dessin** ou en **Tableau**.
 - **Configuration** : combien de temps les messages sont gardés, et ce qui a été réglé : **Réglages** (en **Dessin** ou en
   **Tableau**), **Schémas** (avec un registre), **Accès** et **Masquage**.
 - **Historique** : ce qui lui est arrivé sur un même temps (messages écrits et lus, taille, leaders et ISR, lecteurs et brokers),
   en **Dessin** ou en **Tableau**, avec une ligne par partition si tu la demandes. Les réglages, leaders, partitions, alertes et
   annotations se montrent ou se cachent.
+
+Sur tous les onglets, la colonne de droite dit **Que faire ?**. Quand un broker freine les écritures, elle le nomme et compte les
+partitions du topic qui y ont une copie ou, si aucun n'est désigné, celles qui sont écrites sur des brokers lents : voir [Écritures lentes](../physical/slow-writes.md).
 
 ## Ce que tu peux faire
 

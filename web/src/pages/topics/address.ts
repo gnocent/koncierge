@@ -4,7 +4,7 @@ import { STATE_CODES, type TopicStateCode as StateCode } from '../../lib/topicSt
 
 export { STATE_CODES, type StateCode };
 
-export const AXES = ['size', 'produced', 'read', 'lag', 'retention', 'split'] as const;
+export const AXES = ['size', 'produced', 'read', 'lag', 'retention', 'split', 'batches'] as const;
 export type Axis = (typeof AXES)[number];
 export type View = 'draw' | 'time' | 'table';
 
@@ -46,11 +46,11 @@ export function readAddress(q: URLSearchParams): Address {
   if (past && (axis === 'retention' || axis === 'split')) axis = 'size';
   const as = q.get('as');
   let view: View = as === 'time' ? 'time' : as === 'table' || (as === null && q.has('sort')) ? 'table' : 'draw';
-  if (view === 'time' && (axis === 'retention' || axis === 'split')) view = 'draw';
+  if (view === 'time' && (axis === 'retention' || axis === 'split' || axis === 'batches')) view = 'draw';
   return { axis, view, lu: parseLu(q.get('lu')), states: parseStates(q.get('state')) };
 }
 
-const SORT_OF: Record<Exclude<Axis, 'size' | 'split'>, { sort: string; down: boolean }> = {
+const SORT_OF: Record<Exclude<Axis, 'size' | 'split' | 'batches'>, { sort: string; down: boolean }> = {
   produced: { sort: 'rate', down: true },
   read: { sort: 'read', down: true },
   lag: { sort: 'age', down: true },
@@ -59,7 +59,7 @@ const SORT_OF: Record<Exclude<Axis, 'size' | 'split'>, { sort: string; down: boo
 
 /** What the table is sorted on until a head is pressed: the axis chosen. The bytes are not kept in the past. */
 export function tableSort(axis: Axis, past: boolean): { sort: string; down: boolean } {
-  return axis === 'size' || axis === 'split' ? { sort: past ? 'partitions' : 'bytes', down: true } : SORT_OF[axis];
+  return axis === 'size' || axis === 'split' || axis === 'batches' ? { sort: past ? 'partitions' : 'bytes', down: true } : SORT_OF[axis];
 }
 
 const BY_OF_COLOR: Record<string, Axis> = { throughput: 'produced', lag: 'lag', retention: 'retention' };

@@ -271,6 +271,55 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/writes:
+    get:
+      summary: Is Kafka slowing the writes? How long a write takes on each broker, where the time goes, what to do
+      description: "The time of a write (`mean_ms`, ms, the last minute) of each broker against its habit at this hour (`usual_ms`, absent under 7 days of history), the step that takes the most (`step`: `queue`, `leader`, `copies`, `response`), the broker whose copy is waited for (`waits_for`), the advice and, for a slow broker, when it began (`since`). A broker is `slow` when its mean is three times its habit and over `limit_ms` (20) for 5 minutes (the smallest of the last 5 minutes, 3 readings at least; beyond 72 hours the last slice of 5 minutes, whose steps are brought back to the total); `high` over the limit without a verdict (habit unknown, or always so), `ok`, `quiet` (under one batch written a second or under ten Produce requests a minute, unless a request is under way half the time, the requests a second times the mean reaching 0.5: Kafka counts a commit of offsets as a batch; no mean and no request rate read is `unknown`, not `quiet`), `unknown` (not measured), `silent` (its agent does not answer), `empty` (it holds no partition). Kafka counts the batches written (`lots`), not the requests. `cause` names what makes most of the slow brokers wait, with its broker when one follower stands out. `since` of a broker is the start of the period where it was over the limit and three times its habit in the series of a minute (holes of 5 minutes allowed, 72 hours back at most), absent beyond the minutes kept; that of the cluster is the oldest of the brokers of the cause. A value not measured is absent, never 0. Live, the latest values of the agents and the settings of the brokers; at `at`, the series kept (no settings: `handlers`, `networks`, `queue_max` and `fetchers` are then absent). The cluster is never asked."
+      tags: [brokers]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The writes of the cluster.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [limit_ms, state, brokers]
+                    properties:
+                      limit_ms: {type: number, description: The time, in ms, over which a write is long.}
+                      state: {$ref: "#/components/schemas/WriteState"}
+                      mean_ms: {type: number, description: "Mean of the brokers weighted by their lots (simple when one has no lots)."}
+                      usual_ms: {type: number}
+                      since: {type: integer, format: int64, description: "Start of the cause, ms."}
+                      lots: {type: number, description: Batches written a second, all brokers.}
+                      messages_per_lot: {type: number}
+                      bytes_per_lot: {type: number}
+                      busiest:
+                        type: object
+                        required: [broker, pool, busy]
+                        properties:
+                          broker: {type: integer, format: int32}
+                          pool: {type: string, enum: [handlers, network]}
+                          busy: {type: number, description: Part of the threads that are busy, from 0 to 1.}
+                      cause:
+                        type: object
+                        required: [step, waiting]
+                        properties:
+                          broker: {type: integer, format: int32, description: Absent when no broker is named.}
+                          step: {$ref: "#/components/schemas/WriteStep"}
+                          waiting: {type: array, items: {type: integer, format: int32}}
+                      brokers:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/WriteBroker"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/brokers/config-gaps:
     get:
       summary: Where the brokers differ on the configuration keys that are followed
@@ -1482,7 +1531,7 @@ components:
         severe: {type: integer}
     Measure:
       type: object
-      description: "The figure of one object of a problem in plain terms, as measured by the last pass of the alerts. `what` says the quantity and fixes `unit`: `age` (s, age of the oldest unread message) or, when not known, `unread` (messages): growing_lag, group_late; `unread`: stopped_with_lag, group_stuck; `margin` (s before the retention erases unread messages) or `erased` (partitions already caught; `topics` when only the topics that lost messages are known): retention_risk; `used` (ratio 0 to 1): disk_full, host_disk_full, disk_imbalance; `full_in` (s): the two saturations; `idle` (ratio): request_threads_saturated; `partitions`: partitions_offline, under_min_isr, replicas_out_of_isr, leaders_not_preferred, exposed_*; `silent_for` (s): producer_silent; `ahead` (s): future_timestamp; `until` (ms, a date): cert_expiring; `restarts` (restarts of a member in the last hour, the number the threshold is read on): group_rebalancing, or `duration` (s, the longest rebalance of the hour) when its length raised the problem and the restarts did not reach the threshold; `members`: group_member_lagging; `topics`: group_no_position; `factor` (ratio): members_unbalanced; `metric` (the unit of the rule, with `metric`, and `ref` and `change` for a relative rule): rule_crossed. Absent when the kind has no figure, when the figure is not known, and in an answer that is not drawn from the last pass of the alerts."
+      description: "The figure of one object of a problem in plain terms, as measured by the last pass of the alerts. `what` says the quantity and fixes `unit`: `age` (s, age of the oldest unread message) or, when not known, `unread` (messages): growing_lag, group_late; `unread`: stopped_with_lag, group_stuck; `margin` (s before the retention erases unread messages) or `erased` (partitions already caught; `topics` when only the topics that lost messages are known): retention_risk; `used` (ratio 0 to 1): disk_full, host_disk_full, disk_imbalance; `full_in` (s): the two saturations; `idle` (ratio): request_threads_saturated, network_threads_saturated; `partitions`: partitions_offline, under_min_isr, replicas_out_of_isr, leaders_not_preferred, exposed_*; `silent_for` (s): producer_silent; `ahead` (s): future_timestamp; `until` (ms, a date): cert_expiring; `restarts` (restarts of a member in the last hour, the number the threshold is read on): group_rebalancing, or `duration` (s, the longest rebalance of the hour) when its length raised the problem and the restarts did not reach the threshold; `members`: group_member_lagging; `topics`: group_no_position; `factor` (ratio): members_unbalanced; `metric` (the unit of the rule, with `metric`, and `ref` and `change` for a relative rule): rule_crossed. Absent when the kind has no figure, when the figure is not known, and in an answer that is not drawn from the last pass of the alerts."
       required: [what, value, unit]
       properties:
         what: {type: string, enum: [age, unread, margin, erased, used, full_in, idle, partitions, silent_for, ahead, until, restarts, duration, members, topics, factor, metric]}
@@ -1501,7 +1550,7 @@ components:
           description: Stable from a reading to the next.
         kind:
           type: string
-          enum: [rack_lost, machine_lost, broker_lost, broker_mute, controllers_active, group_emptied, partitions_offline, under_min_isr, replicas_out_of_isr, reassignment, exposed_broker, exposed_machine, exposed_rack, stopped_with_lag, growing_lag, group_late, retention_risk, no_reader, producer_silent, future_timestamp, disk_full, log_dir_offline, disk_imbalance, collection_failed, collection_partial, storage_failed, move_paused, replay_paused, connector_failed, connect_unreachable, connect_tasks_unassigned, connect_worker_unusable, connector_dlq, metadata_log_unreadable, quorum_unreadable, agent_silent, host_agent_silent, request_threads_saturated, host_disk_full, disk_saturation, host_disk_saturation, rule_crossed, group_rebalancing, group_member_lagging, group_stuck, cert_expiring, controller_lost, broker_fenced, cluster_changed, reading_incomplete, group_no_position, leaders_not_preferred, registry_unreachable, group_coordinator_lost, members_unbalanced, eager_rebalances, streams_single_copy, streams_not_compacted, streams_not_purged, brokers_versions_mixed, leadership_away]
+          enum: [rack_lost, machine_lost, broker_lost, broker_mute, controllers_active, group_emptied, partitions_offline, under_min_isr, replicas_out_of_isr, reassignment, exposed_broker, exposed_machine, exposed_rack, stopped_with_lag, growing_lag, group_late, retention_risk, no_reader, producer_silent, future_timestamp, disk_full, log_dir_offline, disk_imbalance, collection_failed, collection_partial, storage_failed, move_paused, replay_paused, connector_failed, connect_unreachable, connect_tasks_unassigned, connect_worker_unusable, connector_dlq, metadata_log_unreadable, quorum_unreadable, agent_silent, host_agent_silent, request_threads_saturated, network_threads_saturated, host_disk_full, disk_saturation, host_disk_saturation, rule_crossed, group_rebalancing, group_member_lagging, group_stuck, cert_expiring, controller_lost, broker_fenced, cluster_changed, reading_incomplete, group_no_position, leaders_not_preferred, registry_unreachable, group_coordinator_lost, members_unbalanced, eager_rebalances, streams_single_copy, streams_not_compacted, streams_not_purged, brokers_versions_mixed, leadership_away]
         severity:
           type: string
           enum: [severe, warn, info]
@@ -1687,6 +1736,16 @@ components:
               type: array
               description: "The conditions added to the main one, absent for none: all must hold at once on the same object."
               items: {$ref: "#/components/schemas/RuleAnd"}
+        writes:
+          type: object
+          description: "rule_crossed of the threshold `slow_writes` only: what makes the writes wait, as the route of the writes says it. `broker` is the broker the slow brokers wait for, absent when none is named (a copy that is slow, without a name); `step` is the longest step (`queue`, `leader`, `copies`, `response`) and `waiting` the brokers that are slow because of it. `mean_ms` and `usual_ms` are the means of the cluster, weighted by the lots, each absent when unknown."
+          required: [step, waiting]
+          properties:
+            broker: {type: integer, format: int32}
+            step: {type: string, enum: [queue, leader, copies, response]}
+            waiting: {type: array, items: {type: integer, format: int32}}
+            mean_ms: {type: number}
+            usual_ms: {type: number}
     Issues:
       allOf:
         - $ref: "#/components/schemas/Dated"
@@ -1714,6 +1773,70 @@ components:
       properties:
         state: {type: string, enum: [ok, warn, bad, mute]}
         cause: {type: string, description: "The kind of the problem that gave the state; absent for ok. On a broker, a machine or a rack of the map and on a broker, `uneven` is no problem: the object is `warn` because it takes in, gives out, fills its disks or leads twice the median of its peers or more (as `/brokers/lot` compares them)."}
+    WriteState:
+      type: string
+      enum: [slow, high, ok, quiet, unknown, silent, empty]
+    WriteStep:
+      type: string
+      enum: [queue, leader, copies, response]
+    WriteBroker:
+      type: object
+      required: [id, state]
+      properties:
+        id: {type: integer, format: int32}
+        rack: {type: string}
+        state: {$ref: "#/components/schemas/WriteState"}
+        mean_ms: {type: number, description: Last minute, ms.}
+        usual_ms: {type: number}
+        p99_ms: {type: number}
+        since: {type: integer, format: int64, description: "Start of the slow period, ms; for a slow broker only."}
+        steps:
+          type: object
+          description: "The four steps, ms; the response is its queue and its sending."
+          properties:
+            queue: {type: number}
+            leader: {type: number}
+            copies: {type: number}
+            response: {type: number}
+        step: {$ref: "#/components/schemas/WriteStep"}
+        waits_for: {type: integer, format: int32, description: The follower whose copy is waited for.}
+        lots: {type: number, description: Batches written a second.}
+        partitions_read: {type: number}
+        messages_per_lot: {type: number}
+        bytes_per_lot: {type: number}
+        queue_size: {type: number}
+        queue_max: {type: number, description: "queued.max.requests; live only."}
+        handlers: {type: integer, description: "num.io.threads; live only."}
+        handlers_busy: {type: number}
+        networks: {type: integer, description: "num.network.threads; live only."}
+        network_busy: {type: number}
+        cpu: {type: number}
+        machine_cpu: {type: number, description: "The processor of its machine, from 0 to 1, live only and only when `cpu` is the broker's own process (with several brokers on a machine, each at a quarter, the machine may be full)."}
+        throttle_ms: {type: number}
+        acks_all: {type: boolean}
+        fetchers: {type: integer, description: "num.replica.fetchers; live only."}
+        led: {type: integer, description: Partitions the broker leads.}
+        followers:
+          type: array
+          description: The brokers that hold a copy of the partitions it leads in the ISR, the most first, then by id.
+          items:
+            type: object
+            required: [broker, partitions]
+            properties:
+              broker: {type: integer, format: int32}
+              partitions: {type: integer}
+        advice:
+          type: object
+          required: [code]
+          properties:
+            code: {type: string, enum: [follower, fetchers, network_racks, handlers, relieve, check_cpu, check_gc, leader_disk, networks, quota]}
+            broker: {type: integer, format: int32}
+            key: {type: string, description: "The setting; for `check_cpu` with `machine`, the setting of threads to try if the machine is free (no `value`)."}
+            value: {type: integer, description: The value of the setting `key`; absent when the current one is not known (`fetchers` then has no figure).}
+            times: {type: number, description: "How many times the broker named carries more than the others, one decimal, absent under 1.5: `follower`, its replicas against the median of the others; `relieve`, its lots a second against their mean."}
+            machine: {type: boolean, description: "`relieve`: it is the machine that is to be lightened (its processor is full, `machine_cpu` of the broker), more threads would not help. `check_cpu`: the processor of the machine is to be looked at first, Koncierge does not read it (another broker may take it). `check_gc`: threads and processor are free, look at the pauses (GC)."}
+            leader_ms: {type: number, description: "`follower` only: the time of the broker named as a leader (ms), present when that is why it is named; absent when it is named as the only copy that the brokers that wait have in common."}
+            others_ms: {type: number, description: "`follower` only, with `leader_ms`: the median of the other leaders (ms)."}
     MapBroker:
       type: object
       properties:

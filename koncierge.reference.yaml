@@ -145,12 +145,15 @@
 #   shipped:
 #     - {name: retention_risk, off_in: [integration, development]}
 #     - {name: group_emptied, off_in: [qualification, integration, development, undeclared]}
-#   # Three thresholds are shipped as rules (U-54), followed in every environment: produce_failures and
-#   # fetch_failures (the share of the requests that fail, above 0.1 for 5 minutes, warn; nothing under one
-#   # request a second) and file_descriptors (the share of the file descriptors open, above 0.9 for 5
-#   # minutes, severe). Only these three take a value (a share from 0 to 1) and a duration (for) here; the agents
-#   # must export the totals of the requests and the descriptors (the rules file of Koncierge, bench/collect).
+#   # Six thresholds are shipped as rules (U-54), followed in every environment, each for 5 minutes: produce_failures
+#   # and fetch_failures (the share of the requests that fail, above 0.1, warn; nothing under one request a second),
+#   # file_descriptors (the share of the file descriptors open, above 0.9, severe), broker_restarts (more than 3 returns
+#   # in 24 hours, warn), writes_throttled (the wait that a quota puts on a write, above 100 ms, warn) and slow_writes (the
+#   # time of a write, above 20 ms and three times the habit of the broker, warn). Only these six take a value (a share
+#   # from 0 to 1, a whole number of returns, or ms) and a duration (for) here; the agents must export the totals of the
+#   # requests, the descriptors and the times of a write (the rules file of Koncierge, bench/collect).
 #   #   - {name: produce_failures, value: 0.2, for: 10m, off_in: [integration, development]}
+#   #   - {name: slow_writes, value: 30, for: 10m}
 #   # A notification on an event of the journal (the same types as the timeline): once, when the
 #   # event is seen, with no beginning and no end. types: at least one of broker_joined, broker_left,
 #   # broker_config_changed, topic_created, topic_deleted, topic_config_changed, partitions_added,

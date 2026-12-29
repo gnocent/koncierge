@@ -83,6 +83,12 @@ var otlpBrokerTable = map[brokermetrics.Metric]*otlpMetric{
 	brokermetrics.ProduceMean:              otlpGauge("kafka.broker.produce.mean", "ms", "Mean of the total time of the produce requests, over the interval between two readings."),
 	brokermetrics.FetchConsumerMean:        otlpGauge("kafka.broker.fetch_consumer.mean", "ms", "Mean of the total time of the consumers' fetch requests, over the interval between two readings."),
 	brokermetrics.FetchFollowerMean:        otlpGauge("kafka.broker.fetch_follower.mean", "ms", "Mean of the total time of the followers' fetch requests, over the interval between two readings."),
+	brokermetrics.ProduceQueueMean:         otlpGauge("kafka.broker.produce.queue", "ms", "Mean time of the produce requests in the request queue, over the interval between two readings."),
+	brokermetrics.ProduceLocalMean:         otlpGauge("kafka.broker.produce.local", "ms", "Mean time of the produce requests in the leader, over the interval between two readings."),
+	brokermetrics.ProduceRemoteMean:        otlpGauge("kafka.broker.produce.remote", "ms", "Mean time of the produce requests waiting for the followers, over the interval between two readings."),
+	brokermetrics.ProduceResponseQueueMean: otlpGauge("kafka.broker.produce.response_queue", "ms", "Mean time of the produce responses in the response queue, over the interval between two readings."),
+	brokermetrics.ProduceSendMean:          otlpGauge("kafka.broker.produce.send", "ms", "Mean time to send the response of the produce requests, over the interval between two readings."),
+	brokermetrics.ProduceThrottleMean:      otlpGauge("kafka.broker.produce.throttle", "ms", "Mean time the produce requests were throttled, over the interval between two readings."),
 }
 
 // otlpHost is how a metric of a host goes out: its metric, the attribute that names its

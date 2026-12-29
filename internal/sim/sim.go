@@ -92,7 +92,9 @@ type Cluster struct {
 
 	offsets *offsetStream // nil until a collector asks for the stream of __consumer_offsets
 
-	agents agentSim // the counters and the shape of the simulated agents of metrics
+	agents      agentSim           // the counters and the shape of the simulated agents of metrics
+	slowDisks   map[int32]slowDisk // the brokers whose disk is slow (writepath.go)
+	lateAnswers map[int32]float64  // the brokers whose answers to the writes leave late, in ms (writepath.go)
 
 	certs    []CertEnd             // the certificates of the spec, dated (certs.go)
 	features *kafkaclient.Features // the finalized features announced, nil: none (kafka4.go)
@@ -138,6 +140,7 @@ type topic struct {
 	producers     int     // idempotent producers while it has a rate
 	rate          float64 // current msgs/s, sum of the partitions
 	msgBytes      int64
+	perBatch      float64       // TopicSpec.PerBatch, 0: defaultPerBatch
 	retention     time.Duration // 0: nothing is deleted (compacted)
 	// sizeLimit is retention.bytes and segBytes segment.bytes (1 GiB by default): the start of the log is cut by
 	// the size too. sizeLimit 0: no limit, or a topic that does not delete.
@@ -646,7 +649,7 @@ func (c *Cluster) addTopic(ts TopicSpec, now time.Time) error {
 	}
 	tp := &topic{
 		name: ts.Name, id: newID(c.rng), internal: ts.Internal, undescribable: ts.Undescribable, rf: rf,
-		rateSpec: ts.RateMsgsPerSec, initial: n, msgBytes: ts.MsgBytes, retention: ts.Retention,
+		rateSpec: ts.RateMsgsPerSec, initial: n, msgBytes: ts.MsgBytes, perBatch: max(ts.PerBatch, 0), retention: ts.Retention,
 		minISR: ts.MinISR, config: topicConfig(ts), producers: ts.Producers,
 	}
 	if tp.producers <= 0 {

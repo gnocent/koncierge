@@ -49,7 +49,7 @@ export const perSecond = (v: number): string => `${rate(v)}/s`;
 
 /** The health of the inside of a broker, in a fold under the curves: what the agent already gives and nothing drew. Titles are the labels of the rules. */
 export const brokerHealthCurves: CurveDef[] = [
-  { kind: 'broker_metric', metric: 'network_idle', title: 'rules.metric.broker.network_idle', format: ratio, ceil: 1, icon: 'gauge' },
+  { kind: 'broker_metric', metric: 'network_idle', title: 'rules.metric.broker.network_idle', format: ratio, ceil: 1, icon: 'gauge', thresholds: threadsIdle },
   { kind: 'broker_metric', metric: 'fetch_follower_p99_ms', title: 'rules.metric.broker.fetch_follower_p99_ms', format: milliseconds, icon: 'stopwatch' },
   { kind: 'broker_metric', metric: 'isr_shrinks', title: 'rules.metric.broker.isr_shrinks', format: perMinute, icon: 'copies' },
   { kind: 'broker_metric', metric: 'isr_expands', title: 'rules.metric.broker.isr_expands', format: perMinute, icon: 'copies' },

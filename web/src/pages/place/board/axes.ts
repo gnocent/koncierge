@@ -7,7 +7,7 @@ import { oddOf, type BrokerFact } from './facts.ts';
 import type { BoardGrids } from './read.svelte';
 import { cpuNow } from './tiles';
 
-export function boardAxes(of: readonly BoardAxis[], brokers: BrokerFact[] | null, grids: BoardGrids | null, agents: boolean, compared: readonly string[] = []) {
+export function boardAxes(of: readonly BoardAxis[], brokers: BrokerFact[] | null, grids: BoardGrids | null, agents: boolean, compared: readonly string[] = [], writeTag: string | null = null) {
   const live = (brokers ?? []).filter((b) => !b.lost);
   const who = (spread: Key, ...ms: ('bytes_in' | 'bytes_out' | 'leaders' | 'replicas')[]) => {
     if (!ms.some((m) => live.some((b) => b.cells[m]))) return undefined;
@@ -25,14 +25,16 @@ export function boardAxes(of: readonly BoardAxis[], brokers: BrokerFact[] | null
     disk: most(live.map((b) => b.cells.disk?.value ?? null)),
     leaders: who('pb.tag.spreadLeaders', 'leaders', 'replicas'),
     load: most(live.map((b) => cpuNow(b, grids))),
+    // The mean time of a write in the cluster, as the route `writes` says it.
+    write: writeTag ?? undefined,
   };
   return AXES.filter((a) => of.includes(a)).map((value) => {
-    const unread = (value === 'load' || value === 'requests') && !agents;
+    const unread = (value === 'load' || value === 'write') && !agents;
     return {
       value,
       testid: `board-axis-${value}`,
       text: t(`pb.axis.${value}` as Key),
-      tag: unread ? t('pb.tag.unmeasured') : tags[value],
+      tag: unread ? (value === 'write' ? t('wr.axis.unmeasured') : t('pb.tag.unmeasured')) : tags[value],
       ...(unread ? { off: true, why: t('pb.axis.noAgent') } : {}),
     };
   });

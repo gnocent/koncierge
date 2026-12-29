@@ -112,19 +112,20 @@ const hostG = (rows: Record<string, C>): Grid =>
 const brokG = (rows: Record<string, C>): Grid => ({ ...hostG(rows), kind: 'broker_metric' }) as Grid;
 const res = (host: Grid | null, broker: Grid | null, agent = true) => brokerResources({ host, broker, machine: 'm1', id: 4, agent, limits: lim });
 
-test('resources with an agent: six lines, units, tones', () => {
+test('resources with an agent: seven lines, units, tones', () => {
   const r = res(
     hostG({ 'm1|cpu_busy|': [0.17, 0.425, null], 'm1|memory_used_ratio|': [0.5, 0.5, 0.5], 'm1|net_receive_bytes|eth0': [10, 10, 10], 'm1|net_transmit_bytes|eth0': [1, 2, 3] }),
     brokG({ '4|produce_requests': [1, 2, 3], '4|fetch_requests': [1, 2, 3], '4|request_queue_size': [0, 0, 0] }));
   assert.equal(r.state, 'ok');
-  assert.deepEqual(r.rows.map((x) => x.id), ['cpu', 'ram', 'net_in', 'net_out', 'requests', 'queue']);
-  assert.deepEqual(r.rows.map((x) => x.unit), ['ratio', 'ratio', 'bytes_per_s', 'bytes_per_s', 'per_s', 'count']);
-  assert.deepEqual(r.rows.map((x) => x.basis), ['threshold', 'threshold', 'usual', 'usual', 'usual', 'usual']);
-  assert.deepEqual(r.rows.map((x) => x.warnLevel), [0.7 / 0.85, 0.7 / 0.85, null, null, null, null]);
+  assert.deepEqual(r.rows.map((x) => x.id), ['cpu', 'ram', 'net_in', 'net_out', 'requests', 'reads', 'queue']);
+  assert.deepEqual(r.rows.map((x) => x.unit), ['ratio', 'ratio', 'bytes_per_s', 'bytes_per_s', 'per_s', 'per_s', 'count']);
+  assert.deepEqual(r.rows.map((x) => x.basis), ['threshold', 'threshold', 'usual', 'usual', 'usual', 'usual', 'usual']);
+  assert.deepEqual(r.rows.map((x) => x.warnLevel), [0.7 / 0.85, 0.7 / 0.85, null, null, null, null, null]);
   assert.deepEqual(r.rows[0].tone, [0.2, 0.5, null]);
   assert.equal(r.rows[0].now, 0.425);
   assert.deepEqual(r.rows[3].tone, [0.5, 1, 1.5]);
-  assert.deepEqual(r.rows[4].cells, [2, 4, 6]);
+  assert.deepEqual(r.rows[4].cells, [1, 2, 3], 'the batches written, alone');
+  assert.deepEqual(r.rows[5].cells, [1, 2, 3], 'the partitions read, alone');
 });
 
 test('resources: two interfaces added, one interface null', () => {
@@ -138,7 +139,7 @@ test('resources without an agent, and with an agent but no cell', () => {
   assert.deepEqual(res(hostG({ 'm1|cpu_busy|': [1, 1, 1] }), null, false), { state: 'no_agent', rows: [] });
   const e = res(null, null);
   assert.equal(e.state, 'empty');
-  assert.equal(e.rows.length, 6);
+  assert.equal(e.rows.length, 7);
 });
 
 test('resources: a null median gives a null level', () => {

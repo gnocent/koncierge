@@ -28,6 +28,13 @@ func (s *ruleSources) stamp(r *rules.Rule, readings []rules.Reading) {
 		for _, b := range s.agentsNow().Brokers {
 			dates[b.Name] = b.ValuesAt
 		}
+		// The time of a follower is that of the brokers that wait for it: its own agent may be mute, the alert goes on.
+		if r.Def.Name == rules.BrokerSlowWriteMs {
+			for id, at := range s.writesVerdict(r.Value).dates {
+				name := strconv.Itoa(int(id))
+				dates[name] = max(dates[name], at)
+			}
+		}
 	case rules.ScopeHost:
 		dates = map[string]int64{}
 		for _, h := range s.agentsNow().Hosts {

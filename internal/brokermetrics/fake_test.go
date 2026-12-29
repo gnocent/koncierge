@@ -45,11 +45,17 @@ func healthy() values {
 		ProduceRequests: 900, FetchRequests: 1200, OpenFDs: 240, MaxFDs: 524288,
 		ProduceMean: 1.5, FetchConsumerMean: 12.25, FetchFollowerMean: 0.5,
 		countKey(ProduceMean): 1000, countKey(FetchConsumerMean): 2000, countKey(FetchFollowerMean): 3000,
+		ProduceQueueMean: 0.2, ProduceLocalMean: 1.1, ProduceRemoteMean: 0, ProduceResponseQueueMean: 0.05, ProduceSendMean: 0.1, ProduceThrottleMean: 0,
+		countKey(ProduceQueueMean): 1000, countKey(ProduceLocalMean): 1000, countKey(ProduceRemoteMean): 1000,
+		countKey(ProduceResponseQueueMean): 1000, countKey(ProduceSendMean): 1000, countKey(ProduceThrottleMean): 1000,
 	}
 }
 
 // countKey is where a fake broker keeps the count that goes with a MeanOf metric.
 func countKey(m Metric) Metric { return m + "#count" }
+
+// since061 are the metrics of the 0.61, that a rules file of before does not export.
+var since061 = []Metric{ProduceQueueMean, ProduceLocalMean, ProduceRemoteMean, ProduceResponseQueueMean, ProduceSendMean, ProduceThrottleMean}
 
 func (v values) without(ms ...Metric) values {
 	out := values{}
@@ -108,7 +114,9 @@ func promPage(v values, upstream bool) string {
 				src PromSource
 				x   float64
 			}{{d.Prometheus[0], x}, {d.CountPrometheus[0], c}} {
-				line("%s{request=%q} %s", p.src.Name, p.src.Labels["request"], strconv.FormatFloat(p.x, 'E', -1, 64))
+				for k, lv := range p.src.Labels { // a single label: request, or step
+					line("%s{%s=%q} %s", p.src.Name, k, lv, strconv.FormatFloat(p.x, 'E', -1, 64))
+				}
 			}
 			continue
 		}

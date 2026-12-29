@@ -71,6 +71,10 @@ const CoupeAfter = time.Minute
 //     need the 5 minutes of the window of the advances; see verdictsSpec);
 //   - silent: small and a topic written to for 7 days that stops after exactly 7 days (see silentSpec), for
 //     the problem producer_silent on a cluster started 7 days and a few hours in the past (demo);
+//   - writes: 12 brokers on three racks, five topics (700 bytes at 4.3 messages a batch, logs of 10 KiB at one, one well grouped, a
+//     trickle, one read by a group) and the disk of broker 5 slow for the last 2 h 40 of WritesReplay (see writesSpec);
+//   - logs: 12 brokers on three racks, 25 topics of logs of one message a batch (some under 2 messages a second a partition), two
+//     well grouped ones, and the answers of broker 7 late by 45 ms for the last 2 h 40 of LogsReplay (see logsSpec);
 //   - fleet: small and what the home screen of the fleet shows that is not a problem: a reassignment that does not end
 //     under a limit of rate, leaders away from their preferred replica after a restart of a broker, and a group that
 //     needs hours to catch up its lag (see fleetSpec);
@@ -249,6 +253,10 @@ func presetSpec(name string) (Spec, error) {
 		return gestesSpec(), nil
 	case "silent":
 		return silentSpec(), nil
+	case "writes":
+		return writesSpec(), nil
+	case "logs":
+		return logsSpec(), nil
 	case "retard":
 		return retardSpec(), nil
 	case "retention":
@@ -315,7 +323,7 @@ func presetSpec(name string) (Spec, error) {
 	case "clients-end":
 		return clientsEndSpec(), nil
 	}
-	return Spec{}, fmt.Errorf("sim: unknown preset %q (small, large, dense, cleanup-acl, drift, rolling, stuck, upgrade, climb, climbed, climb96, pessimistic, pessimistic10, cycle, cycle-calm, demo, agents, thresholds, mute, coupe, swapped, partial, noposition, refuse, topologie, suite, racine, clients, clients-end, fleet, gestes, timeline, meta, controllers, controllers-down, controllers-down2, kafka4, convergence, fenced, streams, topics30, split31, topics32, manual, storm, rewind, verdicts, silent, retention, retard, showcase2, showcase3, showcase5, wide, streams33, video-prod-par1, video-prod-par1-moving, video-prod-par1-throttled, video-prod-ams1, video-staging, video-analytics)", name)
+	return Spec{}, fmt.Errorf("sim: unknown preset %q (small, large, dense, cleanup-acl, drift, rolling, stuck, upgrade, climb, climbed, climb96, pessimistic, pessimistic10, cycle, cycle-calm, demo, agents, thresholds, mute, coupe, swapped, partial, noposition, refuse, topologie, suite, racine, clients, clients-end, fleet, gestes, timeline, meta, controllers, controllers-down, controllers-down2, kafka4, convergence, fenced, streams, topics30, split31, topics32, manual, storm, rewind, verdicts, silent, writes, logs, retention, retard, showcase2, showcase3, showcase5, wide, streams33, video-prod-par1, video-prod-par1-moving, video-prod-par1-throttled, video-prod-ams1, video-staging, video-analytics)", name)
 }
 
 // streamsSpec is small and the applications of Kafka Streams of the screen Streams: the groups

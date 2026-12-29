@@ -93,7 +93,7 @@ func (h *handlers) deviationFill(ctx context.Context, c *Cluster, m dashboard.Me
 		if n := int((over-blk.Start)/usualSlot) + 1; n >= 0 && n < len(blk.Vals) {
 			blk.Vals = blk.Vals[:n]
 		}
-		hours = usualBand(kind, []series.Block{blk}, rate, time.Unix(from, 0), time.Unix(end, 0), loc)
+		hours = usualBand(kind, key, []series.Block{blk}, rate, time.Unix(from, 0), time.Unix(end, 0), loc)
 		k = 1 / usualScale(kind)
 		if m.Scale != 0 && m.Scale != 1 {
 			k *= m.Scale

@@ -18,11 +18,13 @@
   import { cpuNow, latest, messagesNow } from '../board/tiles';
   import type { PlaceProps } from '../screen';
   import { topicsHit } from './sim';
+  import type { Writes } from '../../../lib/api/writes';
+  import { writeRows } from '../../../lib/writes/said';
   import { atLeast, cpuSaid, diskSaid, floorSign, floorOf, rateOf, unreadOf } from './top';
   import { machineWhy, readWhy } from './why';
 
-  interface Props { read: Read; facts: Facts; board: BoardReading; unit: 'bytes' | 'msgs'; keep: PlaceProps['keep']; base: string; at?: number; ready?: string | null; onready?: (machine: string) => void; extra?: import('../../../lib/ways').Way[]; onclose?: () => void }
-  let { read, facts, board, unit, keep, base, at = Number(router.query.get('at')) || undefined, ready = null, onready, extra, onclose }: Props = $props();
+  interface Props { read: Read; facts: Facts; board: BoardReading; unit: 'bytes' | 'msgs'; axis?: string; writes?: Writes | null; keep: PlaceProps['keep']; base: string; at?: number; ready?: string | null; onready?: (machine: string) => void; extra?: import('../../../lib/ways').Way[]; onclose?: () => void }
+  let { read, facts, board, unit, axis, writes = null, keep, base, at = Number(router.query.get('at')) || undefined, ready = null, onready, extra, onclose }: Props = $props();
 
   type Row = { label: string; value: string; tone?: 'warn' | 'bad'; whole?: boolean; title?: string };
   const words = { t: (k: string, v?: Record<string, string | number>) => t(k as Key, v), tn: (k: string, n: number, v?: Record<string, string | number>) => tnk(k, n, v) };
@@ -168,7 +170,7 @@
     title={broker ? t('pb.tile.name', { id: broker.id }) : read.kind === 'rack' && !read.name.startsWith('rack') ? t('pb.rack', { name: read.name }) : read.name}
     titleTestid="board-chosen"
     sub={notes.length ? notes.join(', ') : undefined}
-    rows={broker ? brokerRows(broker) : placeRows(place!)}
+    rows={[...(axis === 'write' && writes && !lost ? writeRows(writes, ids, words) : []), ...(broker ? brokerRows(broker) : placeRows(place!))]}
     {links}
     {actions}
     {onclose}

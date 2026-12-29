@@ -1,0 +1,71 @@
+{
+  "id": "brokers-ecriture",
+  "ecran": "brokers",
+  "quand": {
+    "by": "write"
+  },
+  "essai": "/c/agents?by=write",
+  "outil": "brokers_writes",
+  "zones": [
+    {
+      "ancre": "resume",
+      "fr": {
+        "titre": "Le verdict",
+        "quoi": "Kafka freine-t-il les écritures ?",
+        "regarder": "La case nomme le broker en cause, quand les mesures le désignent.",
+        "ensuite": "Le verdict demande une semaine de mesures."
+      },
+      "en": {
+        "titre": "The verdict",
+        "quoi": "Does Kafka slow the writes down?",
+        "regarder": "The box names the broker at fault, when the figures show it.",
+        "ensuite": "The verdict needs a week of figures."
+      }
+    },
+    {
+      "ancre": "broker",
+      "premier": true,
+      "objet": "broker",
+      "fr": {
+        "titre": "Un broker",
+        "quoi": "La durée d’une écriture, en quatre colonnes : file d’attente, leader, copies, réponse.",
+        "regarder": "Une colonne orange : l’étape qui dure trop.",
+        "ensuite": "Cliquez-le."
+      },
+      "en": {
+        "titre": "A broker",
+        "quoi": "How long a write takes, in four columns: queue, leader, copies, response.",
+        "regarder": "An orange column: the step that takes too long.",
+        "ensuite": "Click it."
+      }
+    },
+    {
+      "ancre": "map",
+      "fr": {
+        "titre": "Les fils",
+        "quoi": "Un fil part d’un broker lent, vers celui dont il attend la copie.",
+        "regarder": "Plusieurs fils vers le même broker : commencez par lui."
+      },
+      "en": {
+        "titre": "The wires",
+        "quoi": "A wire leaves a slow broker, towards the one whose copy it awaits.",
+        "regarder": "Several wires to the same broker: start with it."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Le broker choisi, étape par étape.",
+        "regarder": "« Que faire ? » : quoi changer, et la commande à copier.",
+        "ensuite": "Koncierge ne l’exécute pas."
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The broker chosen, step by step.",
+        "regarder": "“What to do?”: what to change, and the command to copy.",
+        "ensuite": "Koncierge does not run it."
+      }
+    }
+  ]
+}

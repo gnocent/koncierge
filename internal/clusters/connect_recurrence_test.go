@@ -4,6 +4,8 @@ import (
 	connectfake "koncierge/internal/connect/fake"
 	"koncierge/internal/store"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -149,7 +151,16 @@ func TestRecurrenceZoneIsNeverLocal(t *testing.T) {
 	if got := resolveZone(time.Local, "", dir+"/none").String(); got != "UTC" {
 		t.Errorf("nothing known: %s", got)
 	}
-	// What the map says is what it computed: 08:10 UTC on a Monday of November is 09:10 in Paris.
+	// What the map says is what it computed: 08:10 UTC on a Monday of November is 09:10 in Paris. time.Local is of the whole process, and the
+	// goroutines that other tests leave behind read it: what replaces it runs in a process of its own.
+	if os.Getenv("KC_ZONE_ALONE") == "" {
+		alone := exec.Command(os.Args[0], "-test.run=^TestRecurrenceZoneIsNeverLocal$", "-test.count=1", "-test.v")
+		alone.Env = append(os.Environ(), "KC_ZONE_ALONE=1")
+		if out, err := alone.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: TestRecurrenceZoneIsNeverLocal") {
+			t.Fatalf("in a process of its own: %v\n%s", err, out)
+		}
+		return
+	}
 	old := time.Local
 	defer func() { time.Local = old }()
 	time.Local = time.FixedZone("whatever", 5*3600)

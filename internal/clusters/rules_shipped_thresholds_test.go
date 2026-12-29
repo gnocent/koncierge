@@ -198,7 +198,7 @@ func TestRulesRouteSaysTheShippedThresholds(t *testing.T) {
 			got[s.Name] = i
 		}
 	}
-	if len(got) != 4 {
+	if len(got) != 6 {
 		t.Fatalf("%+v", out.Shipped)
 	}
 	pf, fd := out.Shipped[got["produce_failures"]], out.Shipped[got["file_descriptors"]]

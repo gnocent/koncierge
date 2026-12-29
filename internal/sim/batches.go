@@ -3,6 +3,7 @@ package sim
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"koncierge/internal/kafkaclient"
 	"koncierge/internal/source"
@@ -70,10 +71,7 @@ func (c *Cluster) BatchesOf(ctx context.Context, topic string, from map[int32]in
 			out[id] = kafkaclient.BatchRead{Denied: true}
 			continue
 		}
-		per := int64(shape.PerBatch)
-		if per <= 0 {
-			per = defaultPerBatch
-		}
+		per := tp.perBatchOf(p)
 		weight := tp.msgBytes
 		if codec != 0 {
 			weight = max(weight*2/5, 1)
@@ -82,8 +80,10 @@ func (c *Cluster) BatchesOf(ctx context.Context, topic string, from map[int32]in
 		var n kafkaclient.BatchCount
 		var sizes kafkaclient.BatchSizes
 		var gain kafkaclient.BatchGain
-		for left > 0 {
-			records := min(per, left)
+		// the batches alternate between the two whole numbers around the mean, so that the mean holds
+		first := int64(math.Floor(float64(max(offset, 0)) / per))
+		for i := int64(0); left > 0; i++ {
+			records := min(int64(math.Floor(float64(first+i+1)*per))-int64(math.Floor(float64(first+i)*per)), left)
 			size := 61 + records*weight
 			// the first batch comes whole, whatever its size; a later one that does not fit is cut, and counted on its header
 			n.Cut = n.Batches > 0 && n.Bytes+size > kafkaclient.BatchesBytes

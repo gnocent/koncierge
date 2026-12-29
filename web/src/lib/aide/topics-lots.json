@@ -1,0 +1,82 @@
+{
+  "id": "topics-lots",
+  "ecran": "topics",
+  "quand": {
+    "tab": "topics",
+    "by": "batches"
+  },
+  "essai": "/c/agents/org?tab=topics&by=batches",
+  "outil": "topics_batching",
+  "zones": [
+    {
+      "ancre": "mesure",
+      "fr": {
+        "titre": "La question posée",
+        "quoi": "Les producteurs envoient-ils leurs messages par lots assez gros ?",
+        "regarder": "Le petit chiffre à côté de « Lots » : combien de topics y gagneraient."
+      },
+      "en": {
+        "titre": "The question asked",
+        "quoi": "Do the producers send their messages in batches big enough?",
+        "regarder": "The small figure beside “Batches”: how many topics would gain from it."
+      }
+    },
+    {
+      "ancre": "lots-liste",
+      "parfois": true,
+      "fr": {
+        "titre": "Les topics à regrouper",
+        "quoi": "Un lot : les messages qu’un producteur envoie d’un coup.",
+        "regarder": "En haut, le topic dont les lots pleins soulageraient le plus les brokers.",
+        "ensuite": "Cliquez-en un."
+      },
+      "en": {
+        "titre": "The topics to group",
+        "quoi": "A batch: the messages a producer sends in one go.",
+        "regarder": "At the top, the topic whose full batches would relieve the brokers most.",
+        "ensuite": "Click one."
+      }
+    },
+    {
+      "ancre": "lots-tapis",
+      "parfois": true,
+      "fr": {
+        "titre": "Les deux tapis",
+        "quoi": "Les mêmes messages, dans les lots d’aujourd’hui, puis dans des lots pleins.",
+        "regarder": "Une caisse à moitié vide coûte au broker presque autant qu’une pleine."
+      },
+      "en": {
+        "titre": "The two belts",
+        "quoi": "The same messages, in the batches of today, then in full ones.",
+        "regarder": "A half-empty crate costs the broker almost as much as a full one."
+      }
+    },
+    {
+      "ancre": "lots-gain",
+      "parfois": true,
+      "fr": {
+        "titre": "Le gain, et son prix",
+        "quoi": "Combien de lots en moins, et le temps pour en remplir un.",
+        "regarder": "Le paquet de Logstash peut attendre plus : voir à droite."
+      },
+      "en": {
+        "titre": "The gain, and its price",
+        "quoi": "How many fewer batches, and the time to fill one.",
+        "regarder": "The batch of a Logstash worker may take longer: see on the right."
+      }
+    },
+    {
+      "ancre": "colonne",
+      "fr": {
+        "titre": "La colonne de droite",
+        "quoi": "Le topic choisi, et le réglage à essayer, prêt à copier pour Logstash.",
+        "regarder": "L’attente ajoutée : votre producteur l’accepte-t-il ?"
+      },
+      "en": {
+        "titre": "The column on the right",
+        "quoi": "The topic chosen, and the setting to try, ready to copy for Logstash.",
+        "regarder": "The wait added: can your producer accept it?"
+      }
+    }
+  ]
+}

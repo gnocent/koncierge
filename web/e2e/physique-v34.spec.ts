@@ -170,7 +170,7 @@ test('the axis of the map: a block sets `by` in the address, the tiles draw it, 
   await expect(node(page, 1).locator('text.value')).toHaveText(/\d\s*%/);
   await expect(page.getByTestId('board-plan')).toContainText('occupé');
   // An axis that cannot be drawn stays proposed, switched off, its reason in the name of the block.
-  const requests = page.getByTestId('board-axis-requests');
+  const requests = page.getByTestId('board-axis-write');
   await expect(requests).toBeVisible();
   if (await requests.isDisabled()) await expect(requests).toHaveAttribute('aria-label', /agent/i);
 });

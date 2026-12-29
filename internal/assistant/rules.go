@@ -324,12 +324,82 @@ func ruleObjects(r *ruleOf) (one, many string) {
 	return "topic", "topics"
 }
 
+// writesSentence says an alert of the writes with its broker and the brokers that wait, never the bare condition: "Broker 5 makes 8
+// brokers wait, 55 ms per write." Correlation only: what the verdict of the writes says. Empty when the problem is not one of the writes
+// or says no time.
+func writesSentence(iss diag.Issue, fr bool) string {
+	r := ruleOfIssue(iss)
+	if r == nil || len(iss.Items) == 0 || iss.Items[0].Reading == nil {
+		return ""
+	}
+	v := *iss.Items[0].Reading
+	if v >= 10 {
+		v = math.Round(v) // as the screens say it: 38 ms, not 38.11 ms
+	}
+	ms := ruleValue(v, "ms", fr)
+	say := func(en, f string) string {
+		if fr {
+			return f
+		}
+		return en
+	}
+	if iss.Subject == "writes_throttled" {
+		return say("Producers are throttled: "+ms+" per write ("+which(iss, "broker", "brokers")+").", "Producteurs bridés : "+ms+" par écriture ("+whichFR(iss, "broker", false)+").")
+	}
+	if iss.Subject != "slow_writes" {
+		return ""
+	}
+	if iss.Total > 1 {
+		return say(fmt.Sprintf("Slow writes: %d brokers, %s at most.", iss.Total, ms), fmt.Sprintf("Écritures lentes : %s brokers, %s au plus.", frInt(iss.Total), ms))
+	}
+	id := iss.Items[0].Name
+	// The cause of the cluster is said only of the broker it is about: the alert of another broker does not take it.
+	if w := iss.Writes; w != nil {
+		switch {
+		case w.Broker == nil && w.Step == "copies":
+			return say("Broker "+id+": waits for its copies, "+ms+" per write.", "Broker "+id+" : attend ses copies, "+ms+" par écriture.")
+		case w.Broker != nil && strconv.Itoa(int(*w.Broker)) == id:
+			// The time is that of the whole write, not of the step: the step is said as where most of it goes.
+			switch w.Step {
+			case "copies":
+				n := 0
+				for _, b := range w.Waiting {
+					if strconv.Itoa(int(b)) != id {
+						n++
+					}
+				}
+				switch {
+				case n == 0:
+					return say("Broker "+id+": waits for its copies, "+ms+" per write.", "Broker "+id+" : attend ses copies, "+ms+" par écriture.")
+				case n == 1:
+					return say("Broker "+id+" makes 1 broker wait, "+ms+" per write.", "Le broker "+id+" fait attendre 1 broker, "+ms+" par écriture.")
+				}
+				return say(fmt.Sprintf("Broker %s makes %d brokers wait, %s per write.", id, n, ms), fmt.Sprintf("Le broker %s fait attendre %d brokers, %s par écriture.", id, n, ms))
+			case "queue":
+				return say("Broker "+id+": "+ms+" per write, mostly in its queue.", "Broker "+id+" : "+ms+" par écriture, surtout en file d’attente.")
+			case "leader":
+				return say("Broker "+id+": "+ms+" per write, mostly on its own side.", "Broker "+id+" : "+ms+" par écriture, surtout chez lui.")
+			case "response":
+				return say("Broker "+id+": "+ms+" per write, mostly the response.", "Broker "+id+" : "+ms+" par écriture, surtout la réponse.")
+			}
+		}
+	}
+	// No cause said of this broker: the time of the alert may be another broker's, held by the 5 minutes of the return to calm.
+	return say("Slow writes around broker "+id+": "+ms+" per write when last over the limit.", "Écritures lentes autour du broker "+id+" : "+ms+" par écriture au dernier dépassement.")
+}
+
 func ruleHeadline(iss diag.Issue) string {
+	if s := writesSentence(iss, false); s != "" {
+		return s
+	}
 	one, many := ruleObjects(ruleOfIssue(iss))
 	return fmt.Sprintf("The rule %s is crossed: %s (%s).", iss.Subject, conditionIn(ruleOfIssue(iss), false), which(iss, one, many))
 }
 
 func ruleHeadlineFR(iss diag.Issue) string {
+	if s := writesSentence(iss, true); s != "" {
+		return s
+	}
 	r := ruleOfIssue(iss)
 	one, many := ruleObjects(r)
 	obj := fmt.Sprintf("%s %s", frInt(iss.Total), map[string]string{"brokers": "brokers", "hosts": "machines", "groups": "consumer groups", "topics": "topics"}[many])

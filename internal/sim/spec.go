@@ -137,6 +137,9 @@ type TopicSpec struct {
 	Newest map[int]NewestShape
 	// Batches shapes the batches of partitions, by partition number (batches.go).
 	Batches map[int]BatchShape
+	// PerBatch is the mean number of messages of a batch of the topic (0: defaultPerBatch); a partition with a BatchShape follows it.
+	// SetPerBatch changes it. The same number tells the batches that are read (BatchesOf) and the counters of the agents.
+	PerBatch float64
 }
 
 // GroupSpec describes a consumer group.

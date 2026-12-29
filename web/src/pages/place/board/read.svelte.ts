@@ -6,9 +6,11 @@ import type { DiskItem, healthApi } from '../../../lib/api/health.ts';
 import type { BrokerLot, Exposure, Exposures, LotBy } from '../../../lib/api/home.ts';
 import { periodColumns } from '../../../lib/period.ts';
 import { Poll } from '../../../lib/poll.svelte.ts';
+import { WRITE_METRICS } from '../map/writeTime.ts';
+import type { Writes, writesApi } from '../../../lib/api/writes.ts';
 import type { BoardAxis } from './address.ts';
 
-export type BoardApi = Pick<typeof theApi, 'map' | 'issues' | 'brokerLot' | 'exposureAll' | 'grid'> & Pick<typeof healthApi, 'disks'>;
+export type BoardApi = Pick<typeof theApi, 'map' | 'issues' | 'brokerLot' | 'exposureAll' | 'grid'> & Pick<typeof healthApi, 'disks'> & Partial<Pick<typeof writesApi, 'writes'>>;
 
 /** The columns of the curves of the board, over the window of the foot. */
 export interface BoardGrids {
@@ -31,6 +33,7 @@ export interface BoardGrids {
 
 // Loaded at the call: the tests give their own.
 const disks: BoardApi['disks'] = async (c, s) => (await import('../../../lib/api/health.ts')).healthApi.disks(c, s);
+const writes: NonNullable<BoardApi['writes']> = async (c, at, s) => (await import('../../../lib/api/writes.ts')).writesApi.writes(c, at, s);
 
 const GRIDS_MS = 60_000;
 const CHUNK = 200;
@@ -47,7 +50,7 @@ export function gridRequests(ids: number[], machines: string[]): GridRequest[] {
   return [
     { name: 'est', kind: 'broker_rate', keys: of('bytes_in', 'bytes_out', 'messages_in', 'messages_out') },
     { name: 'served', kind: 'broker_est', keys: of('bytes_served') },
-    { name: 'metric', kind: 'broker_metric', keys: of('process_cpu', 'produce_requests', 'fetch_requests') },
+    { name: 'metric', kind: 'broker_metric', keys: of('process_cpu', 'produce_requests', 'fetch_requests', ...WRITE_METRICS) },
     { name: 'disk', kind: 'broker_disk', keys: plain },
     { name: 'diskRatio', kind: 'broker_disk_ratio', keys: plain },
     { name: 'leaders', kind: 'broker_leaders', keys: plain },
@@ -83,6 +86,12 @@ export class BoardReading {
   grids = $state.raw<BoardGrids | null>(null);
   /** The trend of the disks, on the axis of the disk and live only. */
   disks = $state.raw<DiskItem[] | null>(null);
+  /** How long a write takes, read with the others when the cluster has agents (for the tag of the axis) or the axis is open. */
+  writes = $state.raw<Writes | null>(null);
+  /** The last reading of the durations failed: what is drawn of them is old, or there is nothing. */
+  writesFailed = $state(false);
+  /** When the durations kept were last read (ms); null when none is kept. */
+  writesAt = $state<number | null>(null);
 
   readonly poll = new Poll();
   private api: BoardApi;
@@ -95,12 +104,12 @@ export class BoardReading {
   /** The load that may still write: one that is replaced writes nothing, one given up after its delay is a failure. */
   private run = 0;
 
-  constructor(api: BoardApi = { ...theApi, disks }) {
+  constructor(api: BoardApi = { ...theApi, disks, writes }) {
     this.api = api;
   }
 
   /** Reads a cluster at a date; returns the way to stop. */
-  watch(cluster: string, at: number | undefined, { win, axis }: { win: string | null; axis: BoardAxis }): () => void {
+  watch(cluster: string, at: number | undefined, { win, axis, agents = false }: { win: string | null; axis: BoardAxis; agents?: boolean }): () => void {
     if (cluster !== this.cluster) {
       this.cluster = cluster;
       this.clear();
@@ -111,8 +120,8 @@ export class BoardReading {
     const subject = `${cluster}|${at ?? ''}`;
     if (subject !== this.subject) {
       this.subject = subject;
-      this.exposure = this.disks = null;
-      this.lotFailed = this.lost = false;
+      this.exposure = this.disks = this.writes = this.writesAt = null;
+      this.lotFailed = this.lost = this.writesFailed = false;
       this.gridsAt = 0;
     }
     const window = `${win ?? ''}|${axis === 'disk'}`;
@@ -122,7 +131,7 @@ export class BoardReading {
       this.gridsAt = 0;
     }
     this.run++;
-    this.poll.start((signal) => this.load(cluster, at, win, axis, signal), at === undefined);
+    this.poll.start((signal) => this.load(cluster, at, win, axis, agents, signal), at === undefined);
     return () => {
       this.run++;
       this.poll.stop();
@@ -130,14 +139,17 @@ export class BoardReading {
   }
 
   private clear() {
-    this.map = this.issues = this.early = this.exposure = this.grids = this.disks = null;
+    this.map = this.issues = this.early = this.exposure = this.grids = this.disks = this.writes = null;
     this.lot = {};
-    this.date = this.lotAt = null;
+    this.date = this.lotAt = this.writesAt = null;
+    this.writesFailed = false;
   }
 
-  private async load(cluster: string, at: number | undefined, win: string | null, axis: BoardAxis, signal: AbortSignal) {
+  private async load(cluster: string, at: number | undefined, win: string | null, axis: BoardAxis, agents: boolean, signal: AbortSignal) {
     const run = ++this.run;
     const bys: LotBy[] = ['broker', 'rack', 'machine'];
+    // How long a write takes, at the date of the foot: read beside the others, which never wait for it. Its last reading stays when one fails.
+    const timed = (agents || axis === 'write') && this.api.writes ? this.readWrites(cluster, at, signal, run) : undefined;
     const [mapR, issuesR, ...lotR] = await Promise.allSettled([
       this.api.map(cluster, at, signal),
       this.api.issues(cluster, at, signal),
@@ -184,6 +196,18 @@ export class BoardReading {
     this.exposure = exposure && { ...exposure, racks: each(exposure.racks), machines: each(exposure.machines), brokers: each(exposure.brokers) };
     if (Date.now() - this.gridsAt >= GRIDS_MS) await this.readGrids(cluster, at, win, axis, map, signal, run);
     if (issuesR.status === 'rejected') throw issuesR.reason;
+    await timed;
+  }
+
+  /** Writes its own outcome, unless the load is replaced or cancelled by then; never fails. */
+  private async readWrites(cluster: string, at: number | undefined, signal: AbortSignal, run: number) {
+    const w = await this.api.writes!(cluster, at, signal).catch(() => undefined);
+    if (run !== this.run || signal.aborted) return;
+    this.writesFailed = !w;
+    if (w) {
+      this.writes = w;
+      this.writesAt = Date.now();
+    }
   }
 
   private async readGrids(cluster: string, at: number | undefined, win: string | null, axis: BoardAxis, map: ClusterMap, signal: AbortSignal, run: number) {
