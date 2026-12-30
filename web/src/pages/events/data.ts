@@ -119,7 +119,7 @@ export function lanesData(a: LanesRead, now: number, past: boolean, words: LaneW
       return {
         id: `gesture:${x.id || x.change_id}`,
         at: x.ts,
-        tone: x.failed || x.nature === 'denied' || x.nature === 'failed' ? 'refused' : x.nature === 'read' ? 'read' : x.off ? 'off' : 'person',
+        tone: x.unsure ? 'warn' : x.failed || x.nature === 'denied' || x.nature === 'failed' ? 'refused' : x.nature === 'read' ? 'read' : x.off ? 'off' : 'person',
         text,
         short: action,
         title: `${text}${x.target ? ` ${x.target}` : ''}, ${at(x.ts)}`,
@@ -146,7 +146,7 @@ export function lanesData(a: LanesRead, now: number, past: boolean, words: LaneW
     return [...by.values()];
   };
   const step = a.focus?.step_ms ?? a.step_ms;
-  const acts = (list: [number, number, number, number][] | undefined, width: number): Cell[] => (list ?? []).map(([at, n, failed, denied]) => ({ at, step: width, n, bad: failed + denied }));
+  const acts = (list: [number, number, number, number, number?][] | undefined, width: number): Cell[] => (list ?? []).map(([at, n, failed, denied, warn = 0]) => ({ at, step: width, n, bad: failed + denied, ...(warn ? { warn } : {}) }));
 
   return {
     from: a.from,

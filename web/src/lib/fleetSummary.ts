@@ -13,8 +13,9 @@ export const LEVELS: Level[] = ['unreachable', 'high', 'medium', 'low', ''];
 
 /** The one definition of « cannot be reached » for the home: a cluster that is unreachable, never joined or whose start failed. */
 export const isLostState = (s: FleetState): boolean => s === 'unreachable' || s === 'never' || s === 'failed';
-/** This screen shows a summary as the state of now: one that the server dates is an earlier reading, and is not shown. */
-export const currentSummary = <T extends Pick<FleetItem, 'summary' | 'summary_at'>>(x: T): T => (x.summary_at ? { ...x, summary: {} } : x);
+/** This screen shows a summary as the state of now: one that the server dates is an earlier reading. It is set aside in `last`, for the card
+ *  that says it with its date. */
+export const currentSummary = <T extends Pick<FleetItem, 'summary' | 'summary_at' | 'last'>>(x: T): T => (x.summary_at ? { ...x, summary: {}, last: x.summary } : x);
 /** How many clusters cannot be reached, from the totals of the fleet. */
 export const lostCount = (t: Partial<Pick<FleetTotals, 'unreachable' | 'never' | 'failed'>>): number => (t.unreachable ?? 0) + (t.never ?? 0) + (t.failed ?? 0);
 

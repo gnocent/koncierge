@@ -369,3 +369,14 @@ func TestBrokerRunsUsualCountsMeasuredAbsences(t *testing.T) {
 		t.Errorf("none measured: %+v", u)
 	}
 }
+
+func TestBrokerRunsUsualIgnoresAStopOfADay(t *testing.T) {
+	back := func(down int64) runLine { return runLine{How: store.HowClean, BackAt: 100, DownMs: down} }
+	long := (20 * time.Hour).Milliseconds()
+	if u := runUsualOf([]runLine{back(long)}, "self"); u != nil {
+		t.Errorf("a stop of 20 h alone: %+v", u)
+	}
+	if u := runUsualOf([]runLine{back(long), back(60000)}, "self"); u == nil || u.Runs != 1 || u.DownMs != 60000 {
+		t.Errorf("beside one of 60 s: %+v", u)
+	}
+}

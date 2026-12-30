@@ -13,9 +13,15 @@ operations-v31.spec.ts
 repartition-c3.spec.ts
 retention.spec.ts
 rewind.spec.ts
+# These read the journal of the last hour, whose events are written at the start of the server: in three lots a lot lasts three hours,
+# and they came more than an hour after the start (30/12).
+events.spec.ts
+events-exact.spec.ts
 # These read the verdict of Koncierge on itself, which counts the day the volume of its data is full: the volume of the tests
 # is in memory (26 GB), and what a server has written after an hour of the whole suite would fill it within the 30 days that
 # colour it (18 days, measured on 28/12).
 koncierge-health.spec.ts
 koncierge-health-wide.spec.ts
 koncierge-server-down.spec.ts
+koncierge-badge.spec.ts
+koncierge-health-frozen.spec.ts

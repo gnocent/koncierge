@@ -44,7 +44,7 @@
     <div class="p txt" style="--x:56px;--y:112px;--w:360px">
       <h2 data-in="-600,0,-5,1" data-out="-600,-200,-8,1">A lag?<br>Three clicks.</h2>
       <ol class="pas" data-in="-600,0,0,1" data-d=".1" data-out="-700,0,0,1">
-        <li><b>Every flow</b><span data-dit="flux.0.0">4 reads of 12 late</span></li>
+        <li><b>Every flow</b><span data-dit="flux.0.0">3 reads of 12 late</span></li>
         <li><b>A single topic</b><span>from who writes it to who reads it</span></li>
         <li><b>Its partitions</b><span data-dit="partitions.0.0">Lag on 12 partitions</span></li>
         <li><b>Those who read it</b><span data-dit="members.advice.0">At this pace, 4 are needed.</span></li>
@@ -61,7 +61,7 @@
       <ol class="pas" data-in="600,0,0,1" data-d=".1" data-out="700,0,0,1">
         <li><b>Every broker</b><span>in their machine, in their rack</span></li>
         <li><b>A single broker</b><span>rate, disk, leaders, replicas</span></li>
-        <li><b>What loads it</b><span data-dit="broker.2">99 % on a single topic</span></li>
+        <li><b>What loads it</b><span data-dit="broker.2">98 % on a single topic</span></li>
       </ol>
     </div>
     <div class="p fen" role="img" aria-label="A broker with too much work, followed from link to link: the three racks, the broker, then the topic that loads it" style="--x:40px;--y:104px;--w:1104px"></div>
@@ -81,9 +81,23 @@
     <div class="p fen papier" role="img" aria-label="Three drawings, whole then closer: a consumer group, what racks exchange, a rack that stops" style="--x:436px;--y:150px;--w:1104px"></div>
   </section>
 
-  <!-- 4: it explains itself -->
-  <section class="scene" id="s4" data-name="It explains itself" data-hold="0.2" data-beat="5" data-vie>
-    <div class="p num" style="--x:1010px;--y:-60px;--w:700px" data-in="700,0,0,1" data-out="0,-600,0,1">04</div>
+  <!-- 4: the whole fleet, then one cluster -->
+  <section class="scene" id="s4" data-name="The fleet" data-hold="0.2" data-beat="6" data-vie>
+    <div class="p num" style="--x:1080px;--y:560px;--w:600px" data-in="700,0,0,1" data-out="0,500,0,1">04</div>
+    <div class="p txt" style="--x:1180px;--y:112px;--w:360px">
+      <h2 data-in="600,0,5,1" data-out="600,-200,8,1">Your fleet,<br>one screen</h2>
+      <ol class="pas" data-in="600,0,0,1" data-d=".1" data-out="700,0,0,1">
+        <li><b>Every cluster</b><span data-dit="parc.0.0">2 of 14 clusters to handle</span></li>
+        <li><b>A single cluster</b><span>its points, the worst first</span></li>
+        <li><b>The cause, and what to do</b><span data-dit="disques.0.0">6 of 6 disks nearly full</span></li>
+      </ol>
+    </div>
+    <div class="p fen" role="img" aria-label="Fourteen clusters on one screen, then a single one, then its worst subject down to the cause" style="--x:40px;--y:104px;--w:1104px"></div>
+  </section>
+
+  <!-- 5: it explains itself -->
+  <section class="scene" id="s5" data-name="It explains itself" data-hold="0.2" data-beat="5" data-vie>
+    <div class="p num" style="--x:1010px;--y:-60px;--w:700px" data-in="700,0,0,1" data-out="0,-600,0,1">05</div>
     <div class="p txt" style="--x:56px;--y:112px;--w:350px">
       <h2 data-in="-600,0,5,1" data-out="-700,0,-8,1">It explains<br>itself, aloud</h2>
       <p data-in="-600,0,0,1" data-d=".12" data-out="-700,0,0,1">The “Explain” button lights the screen zone by zone, and says in one sentence what to look at. A tour goes with the first sign-in. <b>The voice is computed at your place: nothing goes online.</b></p>
@@ -91,9 +105,9 @@
     <div class="p" id="appli" style="--x:436px;--y:104px;--w:1104px"><div class="defile"><svg id="page" class="viz" viewBox="0 0 1440 900" role="img" aria-label="A screen of Koncierge, one zone lit at a time, with its explanation"></svg></div><div class="bulle" id="bulle"></div></div>
   </section>
 
-  <!-- 5: one binary, the assistant -->
-  <section class="scene" id="s5" data-name="Assistant" data-hold="0.2" data-beat="7" data-vie>
-    <div class="p num" style="--x:1000px;--y:520px;--w:700px" data-in="700,0,0,1" data-out="0,-600,0,1">05</div>
+  <!-- 6: one binary, the assistant -->
+  <section class="scene" id="s6" data-name="Assistant" data-hold="0.2" data-beat="7" data-vie>
+    <div class="p num" style="--x:1000px;--y:520px;--w:700px" data-in="700,0,0,1" data-out="0,-600,0,1">06</div>
     <div class="p txt" style="--x:70px;--y:128px;--w:400px">
       <h2 data-in="-600,0,-5,1" data-out="-600,300,8,1">One binary, and a built-in assistant</h2>
       <p data-in="0,400,0,1" data-d=".1" data-out="-700,0,0,1">The REST API, the web interface and MCP access for assistants fit in one binary, with nothing else to install.</p>
@@ -103,9 +117,9 @@
     <div class="p chat" id="chat" style="--x:1070px;--y:110px;--w:470px"></div>
   </section>
 
-  <!-- 6: try it -->
-  <section class="scene" id="s6" data-name="Try it" data-hold="0.2" data-beat="5">
-    <p class="p kicker" style="--x:124px;--y:110px;--w:700px" data-in="-500,-200,0,1">Version 0.61 · beta</p>
+  <!-- 7: try it -->
+  <section class="scene" id="s7" data-name="Try it" data-hold="0.2" data-beat="5">
+    <p class="p kicker" style="--x:124px;--y:110px;--w:700px" data-in="-500,-200,0,1">Version 0.62 · beta</p>
     <h2 class="p h1b" style="--x:116px;--y:150px;--w:900px" data-in="-900,0,-6,1" data-d=".06">Try it.<small>Even without Kafka</small></h2>
     <p class="p lead" style="--x:124px;--y:384px;--w:640px" data-in="-500,300,4,1" data-d=".14">A simulated cluster is included.<br>Or real brokers, in a Docker lab.</p>
     <p class="p posi" style="--x:124px;--y:486px;--w:680px" data-in="-500,300,4,1" data-d=".18">One binary. Koncierge collects the state of your clusters, keeps it in a local database and makes it visible: watch, understand, act, in one place for the whole team. It does not replace your observability, it feeds it (OTLP, Elasticsearch), and opens up to other tools through the REST API and MCP.</p>

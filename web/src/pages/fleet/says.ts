@@ -1,4 +1,4 @@
-// What the fleet says of a point of attention: its pictogram, its sentence, two words for a small tile, and « what to do? ».
+// What the fleet says of a point of attention: its pictogram, its sentence, two words for a small tile.
 // Pure: the words are given, with the title of the problem for the kinds that have no short sentence of their own.
 import type { FleetItem, FleetLine, Issue, IssueKind } from '../../lib/api/home';
 import { dateTime, duration } from '../../lib/format.ts';
@@ -53,6 +53,9 @@ const KINDS: Partial<Record<IssueKind, [Picto, 'n' | 'name' | '']>> = {
   network_threads_saturated: ['broker', 'n'],
 };
 
+/** The kinds that `point()` has no sentence for and that still have two words of their own for a tile. */
+export const SHORT_ONLY: readonly string[] = ['exposed_broker', 'exposed_rack', 'group_stuck', 'broker_fenced', 'broker_mute', 'agent_silent', 'host_agent_silent', 'brokers_versions_mixed', 'replay_paused'];
+
 /** A risk whose group is already caught by the retention is a loss under way. */
 const overrun = (l: Issue): number => (l.items ?? []).filter((i) => (i.overrun ?? 0) > 0).length;
 
@@ -69,7 +72,7 @@ export function point(l: Issue, w: Words, now = Date.now()): Point {
   const kind = KINDS[l.kind];
   if (!kind) {
     const text = w.title(l);
-    return { picto: 'caution', text, short: text };
+    return { picto: 'caution', text, short: SHORT_ONLY.includes(l.kind) ? w.t(`park.short.${l.kind}`) : text };
   }
   const [picto, form] = kind;
   const lost = l.kind === 'retention_risk' ? overrun(l) : 0;
@@ -82,6 +85,29 @@ export function point(l: Issue, w: Words, now = Date.now()): Point {
     : form === 'n' ? w.tn(`park.point.${key}`, lost || l.total, { n: lost || l.total })
     : w.t(`park.point.${key}`, { name });
   return { picto, text, short: w.t(`park.short.${key}`) };
+}
+
+/** The kinds a small card says in a few words: by a count, around a name, or alone. */
+const TIGHT: Partial<Record<IssueKind, 'n' | 'name' | ''>> = {
+  rule_crossed: 'name', exposed_machine: 'n', exposed_broker: 'n', exposed_rack: 'n', growing_lag: 'n', stopped_with_lag: 'n', group_stuck: 'n', retention_risk: 'n', disk_saturation: 'n', host_disk_full: 'n',
+  host_disk_saturation: 'n', network_threads_saturated: '', log_dir_offline: 'n', replay_paused: '', brokers_versions_mixed: '', agent_silent: '', host_agent_silent: '', group_coordinator_lost: '', cluster_changed: '',
+};
+/** Those said without their count. */
+const NO_COUNT: IssueKind[] = ['host_disk_full', 'host_disk_saturation'];
+
+/** The sentence of a small card: short, with the count where it has one; the whole sentence of `point()` for the other kinds. It holds in
+ *  the narrowest card (224 px). */
+export function tight(l: Issue, w: Words, now = Date.now()): string {
+  const form = TIGHT[l.kind];
+  const lost = l.kind === 'retention_risk' ? overrun(l) : 0;
+  const cert = l.kind === 'cert_expiring' ? certWhen(l, now) : null;
+  if (cert) return cert.ended ? w.t('park.tight.cert_expiring.ended') : w.tn('park.tight.cert_expiring.soon', l.total, { n: l.total, time: certSpan(cert.ms) });
+  if (form === undefined) return point(l, w, now).text;
+  const name = (l.subject ?? l.items?.[0]?.name ?? '').replace(/^.*\//, '');
+  if (form === 'name') return w.t(`park.tight.${l.kind}`, { name });
+  if (form === '') return w.t(`park.tight.${l.kind}`);
+  const n = lost || l.total;
+  return w.tn(`park.tight.${lost ? `${l.kind}.lost` : l.kind}`, n, NO_COUNT.includes(l.kind) ? {} : { n });
 }
 
 /** Past a day the hour alone would say today. */
@@ -103,27 +129,3 @@ export function statePoint(c: FleetItem, w: Words): Point | null {
 
 /** The points of a cluster that colour it: those for information do not. */
 export const problems = (lines: FleetLine[]): FleetLine[] => lines.filter((l) => l.severity !== 'info');
-
-export interface Advice {
-  /** The cluster to go to, and the line to link to; null for neither. */
-  cluster: string | null;
-  line: FleetLine | null;
-  text: string;
-}
-
-/** The first point of the first cluster of the list, never of the one clicked. */
-export function advice(first: FleetItem | undefined, lines: FleetLine[], w: Words): Advice {
-  const nothing: Advice = { cluster: null, line: null, text: w.t('park.advice.nothing') };
-  if (!first) return nothing;
-  if (first.state === 'reading') return { cluster: null, line: null, text: w.t('park.advice.reading', { cluster: first.name }) };
-  const to = (key: string, line: FleetLine | null, vars: Record<string, string> = {}): Advice => ({ cluster: first.id, line, text: w.t(`park.advice.${key}`, { cluster: first.name, ...vars }) });
-  if (first.state === 'unreachable') return to('network', null);
-  if (first.state === 'never') return to('address', null);
-  if (first.state === 'failed') return to('start', null);
-  const line = problems(lines)[0];
-  if (!line) return noPoint(first, w) === null ? nothing : { cluster: null, line: null, text: w.t('park.advice.unread', { cluster: first.name }) };
-  if (line.kind === 'broker_lost' && line.subject) return to('restart', line, { name: line.subject });
-  if (line.kind === 'disk_full') return to('room', line);
-  const what = point(line, w).text;
-  return to('open', line, { what: what.charAt(0).toLowerCase() + what.slice(1) });
-}

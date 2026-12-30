@@ -44,7 +44,7 @@ func (h *handlers) operationsLive(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) liveNow(ctx context.Context, c *Cluster) (operationsLive, error) {
 	var none operationsLive
 	st, now := h.s.Store(), c.clk.Now().UnixMilli()
-	in := liveInput{Now: now, EveryMs: c.seenEvery()}
+	in := liveInput{Now: now, EveryMs: c.seenEvery(), Untold: h.untold}
 	if di, ok := c.operationInput(ctx); ok {
 		in.In = di
 	}
@@ -195,6 +195,8 @@ type liveInput struct {
 	Next     []operationOut
 	Ended    int
 	Silences []store.Silence // those running now
+	// Untold says whether no channel would hear the alert of a problem; nil: it would be told.
+	Untold func(*diag.Issue) bool
 }
 
 // usualFor is what is usual for a stop of these brokers.
@@ -434,6 +436,9 @@ func (in liveInput) lateAlert(l *operations.LateUnit) {
 		if _, ok := operations.Expects(st, iss); !ok {
 			return
 		}
+		if in.Untold != nil && in.Untold(iss) {
+			continue
+		}
 		// Under a silence nothing goes out: no date is told.
 		names := make([]string, len(iss.Items))
 		for j := range iss.Items {
@@ -560,4 +565,17 @@ func (c *Cluster) lastIssues() []diag.Issue {
 		out[i] = m.Issues[i].Issue
 	}
 	return out
+}
+
+// untold says whether no channel would hear the start of the alert of a problem: with no alerts at all, or with
+// every channel filtering it out, no date is promised.
+func (h *handlers) untold(iss *diag.Issue) bool {
+	if h.reg.alerts == nil {
+		return true
+	}
+	names := make([]string, len(iss.Items))
+	for i := range iss.Items {
+		names[i] = iss.Items[i].Name
+	}
+	return len(h.reg.alerts.Tells(iss.Kind, iss.Severity, names, iss.Teams)) == 0
 }

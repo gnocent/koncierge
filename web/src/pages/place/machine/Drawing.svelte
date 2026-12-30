@@ -8,13 +8,15 @@
   import { t, type Key } from '../../../lib/i18n';
   import { Poll } from '../../../lib/poll.svelte';
   import { tip } from '../../../lib/tip';
-  import { diskTone, type Facts } from '../board/facts';
+  import { clusters } from '../../../lib/clusters.svelte';
+  import { diskTone } from '../../../lib/limits';
+  import type { Facts } from '../board/facts';
   import Tank from '../board/Tank.svelte';
   import { brokerDisks, hostFacts, type MachineRoom } from './disks';
   import Panel from './Panel.svelte';
   import { fullDay } from '../../../lib/fullDay';
 
-  let { cluster, at, name, facts, room, healthHref, onhost }: { cluster: string; at: number | undefined; name: string; facts: Facts; room: MachineRoom; healthHref: (id: number) => string; onhost: (agent: 'ok' | 'mute' | 'none') => void } = $props();
+  let { cluster, at, name, facts, room, healthHref, machineHealth, onhost }: { cluster: string; at: number | undefined; name: string; facts: Facts; room: MachineRoom; healthHref: (id: number) => string; machineHealth: string; onhost: (agent: 'ok' | 'mute' | 'none') => void } = $props();
 
   let answer = $state.raw<Awaited<ReturnType<typeof api.hostMetrics>> | null | undefined>(undefined);
   const poll = new Poll();
@@ -27,7 +29,8 @@
     });
   });
   const brokerOf = $derived(new Map(facts.brokers.map((b) => [b.id, b])));
-  const dirs = $derived(facts.machines.find((m) => m.name === name)?.brokers.flatMap((b) => (b.map.dirs ?? []).map((d) => d.dir)) ?? []);
+  // Only the directories that are read, of a broker that is there, are drawn under it: the others keep their mount point in the panel.
+  const dirs = $derived(facts.machines.find((m) => m.name === name)?.brokers.filter((b) => !b.lost).flatMap((b) => (b.map.dirs ?? []).filter((d) => !d.offline && d.total > 0).map((d) => ({ dir: d.dir, total: d.total, usable: d.total - d.used }))) ?? []);
   const host = $derived(answer === undefined ? null : hostFacts(answer, dirs));
   $effect(() => void (host && onhost(host.agent)));
   const part = (v: number) => pct(v * 100);
@@ -74,20 +77,20 @@
         <rect class="hit" x={cx - each / 2} y={box.y + 14} width={each} height={box.h - 14} />
         {#if aside}
           {@const left = cx - each / 2 + 8}
-          <Tank x={left} y={box.y + 24} {w} h={box.h - 32} v={d.v} mark />
+          <Tank x={left} y={box.y + 24} {w} h={box.h - 32} v={d.v} warn={clusters.diskTarget(cluster)} mark />
           {#each lines.map((text, n) => ({ text, n })).filter((l) => l.text) as l, row (l.n)}
-            <text class={l.n === 1 ? `b ${d.offline ? 'bad' : d.v === null ? '' : diskTone(d.v)}` : l.n === 0 ? 'b' : 'm'} x={left + w + 10} y={box.y + 38 + row * 18}>{fitMiddle(l.text, each - w - 26, '600 13px sans-serif')}</text>
+            <text class={l.n === 1 ? `b ${d.offline ? 'bad' : d.v === null ? '' : diskTone(d.v, facts.objective)}` : l.n === 0 ? 'b' : 'm'} x={left + w + 10} y={box.y + 38 + row * 18}>{fitMiddle(l.text, each - w - 26, '600 13px sans-serif')}</text>
           {/each}
         {:else}
-          <Tank x={cx - w / 2} y={box.y + 20} {w} {h} v={d.v} mark />
-          <text class="b {d.offline ? 'bad' : d.v === null ? '' : diskTone(d.v)}" x={cx} y={box.y + box.h - 22} text-anchor="middle">{fitMiddle(said, each - 2, '600 13px sans-serif')}</text>
+          <Tank x={cx - w / 2} y={box.y + 20} {w} {h} v={d.v} warn={clusters.diskTarget(cluster)} mark />
+          <text class="b {d.offline ? 'bad' : d.v === null ? '' : diskTone(d.v, facts.objective)}" x={cx} y={box.y + box.h - 22} text-anchor="middle">{fitMiddle(said, each - 2, '600 13px sans-serif')}</text>
           {#if d.name}<text class="m" x={cx} y={box.y + box.h - 6} text-anchor="middle">{fitMiddle(d.name, each - 2, '13px sans-serif')}</text>{/if}
         {/if}
       </a>
     {/each}
   </g>
 {/each}
-<Panel at={room.panel} {host} />
+<Panel at={room.panel} {host} now={at ?? Date.now()} healthHref={machineHealth} />
 
 <style>
   .link {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -68,6 +69,15 @@ type Capture struct {
 	UnderMinISR     int    `json:"under_min_isr"`
 	Groups          int    `json:"groups"`
 	Error           string `json:"error,omitempty"`
+	// Held is nil unless Exact.HoldAbsent left topics open (a pointer: a Capture stays comparable).
+	Held *HeldTopics `json:"-"`
+}
+
+// HeldTopics are the topics the history knows and a capture lacks, left open because Exact.HoldAbsent asked it: the
+// caller judges them and closes the ones it confirms (CloseAbsent). The history keeps, for each, the last capture
+// that saw it (cstate.absentSince): the lower bound of the deletion.
+type HeldTopics struct {
+	Absent []string
 }
 
 // Ingest stores one topology, read with the status ok or partial, in one
@@ -213,6 +223,7 @@ type writer struct {
 	exact     *Exact           // what the stream of __consumer_offsets tells; nil: nothing
 	topo      *source.Topology // the capture being written, for the runs of the brokers (nil: not set yet)
 	changed   bool             // something other than the capture row was written
+	absent    []string         // topics left open for the caller to judge (Exact.HoldAbsent)
 	movesKept bool             // the moves were not read (Topology.MovesUnread): the partitions keep those the history knows
 
 	declared     bool // DeclareGap asked, when the transaction began, for the gap of the line: told whatever gapOver says
@@ -285,12 +296,38 @@ func (w *writer) saveMarkers() error {
 		}
 		w.cs.runsSaved, w.cs.runsWeek = enc, w.cs.week.Key
 	}
+	if err := w.saveAbsent(); err != nil {
+		return err
+	}
 	if p := w.cs.metaPos; p.Valid {
 		_, err := w.exec(`INSERT OR REPLACE INTO meta(key, value) VALUES ('metalog_offset', ?), ('metalog_epoch', ?)`,
 			strconv.FormatInt(p.Offset, 10), strconv.FormatInt(int64(p.Epoch), 10))
 		return err
 	}
 	_, err := w.exec(`DELETE FROM meta WHERE key IN ('metalog_offset', 'metalog_epoch')`)
+	return err
+}
+
+// saveAbsent keeps in meta, when it changed or the week is new, the date each held topic was last seen.
+func (w *writer) saveAbsent() error {
+	cs := w.cs
+	enc := ""
+	if len(cs.absentSince) > 0 {
+		b, _ := json.Marshal(cs.absentSince) // a map of string to int64: sorted keys, no error
+		enc = string(b)
+	}
+	if enc == cs.absentSaved && (enc == "" || cs.absentWeek == cs.week.Key) {
+		return nil
+	}
+	var err error
+	if enc == "" {
+		_, err = w.exec(`DELETE FROM meta WHERE key = 'absent_since'`)
+	} else {
+		_, err = w.exec(`INSERT OR REPLACE INTO meta(key, value) VALUES ('absent_since', ?)`, enc)
+	}
+	if err == nil {
+		cs.absentSaved, cs.absentWeek = enc, cs.week.Key
+	}
 	return err
 }
 
@@ -361,6 +398,9 @@ func (w *writer) ingest(topo *source.Topology, status string, duration time.Dura
 	}
 	if err := w.capture(&c); err != nil {
 		return Capture{}, err
+	}
+	if len(w.absent) > 0 {
+		c.Held = &HeldTopics{Absent: w.absent}
 	}
 	cs.lastSeenTs = w.ts
 	if topo.Config.At > 0 {
@@ -581,14 +621,20 @@ func (w *writer) topics(topo *source.Topology) error {
 	for i := range topo.Topics {
 		tp := &topo.Topics[i]
 		old := cs.topics[tp.Name]
+		absentAt, wasAbsent := cs.absentSince[tp.Name]
 		if old != nil {
 			listed++
+			delete(cs.absentSince, tp.Name) // back
 		}
 		if tp.Err != "" {
 			continue
 		}
 		if old != nil && old.id != "" && tp.ID != "" && old.id != tp.ID { // deleted and created between two captures
-			if err := w.dropTopic(tp.Name, old); err != nil {
+			since := w.cs.lastSeenTs
+			if wasAbsent { // held open while absent: the deletion goes back to the last capture that saw it
+				since = absentAt
+			}
+			if err := w.dropTopic(tp.Name, old, since); err != nil {
 				return err
 			}
 			old = nil
@@ -611,10 +657,27 @@ func (w *writer) topics(topo *source.Topology) error {
 		names[topo.Topics[i].Name] = true
 	}
 	for _, name := range slices.Sorted(maps.Keys(cs.topics)) {
-		if !names[name] {
-			if err := w.dropTopic(name, cs.topics[name]); err != nil {
-				return err
+		if names[name] {
+			continue
+		}
+		// Held: the topic is closed only when the journal of the controllers dates its deletion; otherwise the caller
+		// asks the other brokers and closes it (CloseAbsent), so that a late reading never writes a false deletion.
+		// The lower bound of the deletion is the last capture that saw the topic, kept from its first absence.
+		since := cs.lastSeenTs
+		if at, ok := cs.absentSince[name]; ok {
+			since = at
+		}
+		if w.holdAbsent() {
+			if _, dated := w.metaDate(EvTopicDeleted, name, since, nil); !dated {
+				if _, ok := cs.absentSince[name]; !ok {
+					cs.absentSince[name] = since
+				}
+				w.absent = append(w.absent, name)
+				continue
 			}
+		}
+		if err := w.dropTopic(name, cs.topics[name], since); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -643,7 +706,8 @@ func (w *writer) createTopic(tp *source.Topic) error {
 	return w.change(EvTopicCreated, SevInfo, tp.Name, map[string]any{"id": tp.ID, "partitions": len(tp.Partitions)})
 }
 
-func (w *writer) dropTopic(name string, v *topicIV) error {
+// dropTopic closes a topic; since is the last capture that read it (ts_lo of the event).
+func (w *writer) dropTopic(name string, v *topicIV, since int64) error {
 	if err := w.closeTopic(name); err != nil {
 		return err
 	}
@@ -651,8 +715,14 @@ func (w *writer) dropTopic(name string, v *topicIV) error {
 		return err
 	}
 	delete(w.cs.topics, name)
-	return w.change(EvTopicDeleted, SevWarn, name, map[string]any{"id": v.id, "partitions": len(v.parts)})
+	delete(w.cs.absentSince, name)
+	if w.first {
+		return nil
+	}
+	return w.event(EvTopicDeleted, SevWarn, name, since, map[string]any{"id": v.id, "partitions": len(v.parts)})
 }
+
+func (w *writer) holdAbsent() bool { return w.exact != nil && w.exact.HoldAbsent }
 
 func (w *writer) updateTopic(tp *source.Topic, old *topicIV) error {
 	listed := 0
@@ -691,7 +761,7 @@ func (w *writer) updateTopic(tp *source.Topic, old *topicIV) error {
 		}
 		old.parts[p.ID] = iv
 	}
-	if listed < before { // a partition cannot be removed in Kafka: a stale answer, or a future one
+	if listed < before && !w.holdAbsent() { // a partition cannot be removed in Kafka: a stale answer, or a future one; held, a late reading does not close them
 		ids := make(map[int32]bool, len(tp.Partitions))
 		for i := range tp.Partitions {
 			ids[tp.Partitions[i].ID] = true
@@ -800,8 +870,9 @@ func (w *writer) closeGroup(name string) error {
 	return err
 }
 
-// leaderBackReadings is how many complete readings without a group close it once its partition has its leader back.
-const leaderBackReadings = 2
+// unlistedReadings is how many complete readings without a group close it, when one alone does not say it is gone: its
+// partition of __consumer_offsets has just had its leader back, or the caller holds what a reading lacks (Exact.HoldAbsent).
+const unlistedReadings = 2
 
 func (w *writer) groups(topo *source.Topology) error {
 	cs := w.cs
@@ -811,6 +882,7 @@ func (w *writer) groups(topo *source.Topology) error {
 		old := cs.groups[g.Name]
 		if old != nil {
 			listed++
+			delete(cs.unlisted, g.Name) // whatever its state, it is there
 			// Listed but not described: its coordinator did not answer.
 			if topo.GroupsIncomplete && g.ProtocolType == "" && old.protoType != "" {
 				continue
@@ -829,7 +901,6 @@ func (w *writer) groups(topo *source.Topology) error {
 			}
 		}
 		delete(cs.flight, g.Name)
-		delete(cs.leaderless, g.Name)
 		v := &groupIV{since: w.ts, state: g.State, typ: g.Type, protoType: g.ProtocolType, proto: g.Protocol,
 			coordinator: g.Coordinator, members: jsonMembers(g.Members)}
 		if old != nil {
@@ -868,7 +939,7 @@ func (w *writer) groups(topo *source.Topology) error {
 			}
 		}
 	}
-	if listed == known || topo.GroupsIncomplete {
+	if listed == known {
 		return nil
 	}
 	names := make(map[string]bool, len(topo.Groups))
@@ -879,26 +950,42 @@ func (w *writer) groups(topo *source.Topology) error {
 		if names[name] {
 			continue
 		}
+		gone, held := cs.unlisted[name]
+		if !held {
+			gone = unlistedGroup{left: 1, since: cs.lastSeenTs}
+			if w.holdAbsent() {
+				// While a coordinator hands its groups over to another (a preferred leader election is enough), neither lists
+				// them and no error says so.
+				gone.left = unlistedReadings
+			}
+		}
+		// A partial reading closes nothing: it only says since when the group is not seen.
+		if topo.GroupsIncomplete {
+			cs.unlisted[name] = gone
+			continue
+		}
 		// Its partition of __consumer_offsets has no leader: nothing says it is gone. Once the leader is back, the group
 		// needs two complete readings without it (the listing lags the election) before it is closed.
 		if topo.GroupUnread(name) {
-			cs.leaderless[name] = leaderBackReadings
+			gone.left = unlistedReadings
+		} else {
+			gone.left--
+		}
+		if gone.left > 0 {
+			cs.unlisted[name] = gone
 			continue
 		}
-		if n, in := cs.leaderless[name]; in {
-			if n--; n > 0 {
-				cs.leaderless[name] = n
-				continue
-			}
-			delete(cs.leaderless, name)
-		}
+		delete(cs.unlisted, name)
 		if err := w.closeGroup(name); err != nil {
 			return err
 		}
 		state := cs.groups[name].state
 		delete(cs.groups, name)
 		delete(cs.flight, name)
-		if err := w.change(EvGroupDeleted, SevInfo, name, map[string]any{"state": state}); err != nil {
+		if w.first {
+			continue
+		}
+		if err := w.event(EvGroupDeleted, SevInfo, name, gone.since, map[string]any{"state": state}); err != nil {
 			return err
 		}
 	}

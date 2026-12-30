@@ -23,9 +23,10 @@ const H = 3_600_000;
 const TO = 100 * 24 * H + 12 * H; // noon, UTC
 type Item = GesturesAnswer['rows'][number]['items'][number];
 const item = (nature: Item['nature'], actor: string, ago = 1, target = 'pay'): Item => ({ id: 1, ts: TO - ago * H, actor, target, nature });
+const unanswered = (actor: string, target = 'orders'): Item => ({ ...item('failed', actor, 1, target), unsure: true });
 const byActor = (items: Item[]) => [...new Set(items.map((i) => i.actor))].map((key) => {
   const own = items.filter((i) => i.actor === key);
-  return { key, total: own.length, denied: own.filter((i) => i.nature === 'denied').length, failed: own.filter((i) => i.nature === 'failed').length, items: own };
+  return { key, total: own.length, denied: own.filter((i) => i.nature === 'denied').length, failed: own.filter((i) => i.nature === 'failed' && !i.unsure).length, unsure: own.filter((i) => i.unsure).length, items: own };
 });
 const data = (items: Item[], natures: GesturesAnswer['natures'], o: Partial<GesturesAnswer> = {}) => ({
   from: TO - 24 * H, to: TO, total: items.length, natures, people: 2, rows: byActor(items), ...o,
@@ -112,4 +113,18 @@ test('a hole that closed: grey, with its hour, never green', () => {
   assert.equal(r.said[0], 'mute');
   assert.match(r.said[2], /pas collecté de .*06:00.* à .*07:00/);
   assert.match(r.advice[0], /^Rien à revoir hors du trou de collecte/);
+});
+
+test('a gesture without an answer is to check on the cluster, apart from the failures', () => {
+  const one = top(data([unanswered('ana')], { gesture: 3, unsure: 1 }));
+  assert.deepEqual(one.said, ['warn', '3 gestes, 1 à revoir', 'en 24 h, par 2 comptes']);
+  assert.deepEqual(one.items, [['unsure', '1 sans réponse', 'Kafka n’a pas dit si c’est fait']]);
+  assert.equal(one.advice[0], 'Vérifier sur le cluster le geste sans réponse, sur orders, avant de le refaire.');
+  const many = top(data([unanswered('ana'), unanswered('bob'), unanswered('ana')], { gesture: 5, unsure: 3 }));
+  assert.equal(many.advice[0], 'Vérifier sur le cluster les 3 gestes sans réponse avant de les refaire.');
+  const both = top(data([unanswered('ana'), item('failed', 'bob', 2, 'pay')], { gesture: 5, failed: 1, unsure: 1 }));
+  assert.deepEqual(both.items.map((i) => i[0]), ['failed', 'unsure']);
+  assert.equal(both.advice[0], 'Vérifier sur le cluster le geste sans réponse, sur orders, avant de le refaire. Reprendre le geste en échec, sur pay.');
+  const unnamed = top(data([{ ...unanswered('ana'), target: undefined }], { gesture: 2, unsure: 1 }));
+  assert.equal(unnamed.advice[0], 'Vérifier sur le cluster le geste sans réponse avant de le refaire.');
 });

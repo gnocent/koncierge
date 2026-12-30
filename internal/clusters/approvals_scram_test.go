@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 
 	"koncierge/internal/auth/ldaptest"
@@ -188,7 +189,7 @@ func TestApprovalOfAnAccountKeepsNoPassword(t *testing.T) {
 type refusingAccounts struct{ source.Source }
 
 func (refusingAccounts) SCRAMUpsertDerived(context.Context, string, security.SCRAMSecret) error {
-	return errors.New("refused by the broker")
+	return fmt.Errorf("refused by the broker: %w", kerr.PolicyViolation)
 }
 
 // Every way out of the wait empties the salted form: a withdrawal, a refusal, an expiry, a failure.

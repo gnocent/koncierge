@@ -687,7 +687,7 @@ test('at a past date nothing is offered: actions apply to the present', async ({
 test('a closed cluster says so, offers nothing, and the API refuses', async ({ page }) => {
   // The home screen says it in the column of the cluster chosen (0.59).
   await page.goto('/?cluster=banc');
-  await expect(page.getByTestId('fleet-detail-access-banc')).toContainText('Lecture seule');
+  await expect(page.getByTestId('fleet-detail-access-banc')).toContainText('lecture seule');
   await page.goto('/?cluster=atelier');
   await expect(page.getByTestId('fleet-detail-atelier')).toBeVisible();
   await expect(page.getByTestId('fleet-detail-access-atelier')).toHaveCount(0);

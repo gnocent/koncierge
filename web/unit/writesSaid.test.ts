@@ -396,6 +396,17 @@ test('the cases: the advice of the copies is the follower, named by the brokers 
   assert.equal(said.writeTodo(writesCase('calm', AT), words('fr'))!.calm, true);
 });
 
+test('the calm leads to the topics by batches when the caller gives the address, and says nothing otherwise', async () => {
+  const { writeEtat } = await import('../src/pages/place/map/writeSide.ts');
+  const etat = writeEtat(writesCase('calm', AT), words('fr'), undefined, () => undefined, undefined as never, { batches: '/c/k/org?tab=topics&by=batches' })!;
+  assert.deepEqual(etat.conseils, []);
+  assert.ok(etat.rien);
+  assert.deepEqual([etat.calme?.href, etat.calme?.voir?.more, etat.calme?.testid], ['/c/k/org?tab=topics&by=batches', 'par lots', 'write-batches']);
+  // The column shows either the calm alone or its way: the sentence is in both.
+  assert.ok(etat.rien && etat.calme?.texte === etat.rien);
+  assert.equal(writeEtat(writesCase('calm', AT), words('fr'), undefined, () => undefined, undefined as never)!.calme, undefined);
+});
+
 test('the lines of the broker chosen: the figures that are known, amber where the maquette is, none for a mute or an empty broker', () => {
   const rows = (w: Writes, ids: number[], lang: Lang = 'fr') => said.writeRows(w, ids, words(lang)).map((r) => [r.label, nb(r.value), r.tone ?? '']);
   const slowCase = writesCase('slow', AT);

@@ -3,9 +3,9 @@
 A producer (Logstash, an application, a connector) writes slowly. This page tells how to know whether Kafka slows it down, and
 what to change.
 
-[![Video: eight brokers wait for the copies of broker 5](../../../assets/writes-video.jpg)](https://github.com/gnocent/koncierge/releases/download/v0.61.0/koncierge-slow-writes-en.mp4)
+[![Video: eight brokers wait for the copies of broker 5](../../../assets/writes-video.jpg)](https://github.com/gnocent/koncierge/releases/download/v0.62.0/koncierge-slow-writes-en.mp4)
 
-*On video (1 min 47, no sound, a download): an alert, the broker eight others wait for, its disk, then the batches of Logstash.*
+*On video (1 min 43, no sound, a download): an alert, the broker eight others wait for, its disk, then the batches of Logstash.*
 
 ## The path
 

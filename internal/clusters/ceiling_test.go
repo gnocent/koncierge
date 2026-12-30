@@ -155,6 +155,10 @@ func TestTheNetworkCeilingAndAPlanItLeavesNoPlaceFor(t *testing.T) {
 	if got := brokersOf(capped); !slices.Equal(got, []int32{2, 3, 4, 5, 6, 7, 8}) {
 		t.Errorf("capped: %v", got)
 	}
+	// The brokers of the silent host have no network measure: the ceiling of the network cannot read them.
+	if !slices.Contains(p.Warnings, note{Code: "cap_unmeasured", Detail: "9, 10, 11, 12"}) {
+		t.Errorf("unmeasured: %+v", p.Warnings)
+	}
 	// What has a rack rule is refused; a topic of one copy, which has none, goes to the hosts without a measure.
 	if !p.blockedBy("plan_refused") {
 		t.Errorf("blockers %+v", p.Blockers)
@@ -265,7 +269,7 @@ func TestWithoutAgentsTheCeilingIsInactive(t *testing.T) {
 		if body.CapNet > 0 {
 			want = strings.Trim(want+",cap_net", ",")
 		}
-		if !slices.Contains(p.Warnings, note{Code: "cap_inactive", Detail: want}) || p.warns("cap_excluded") {
+		if !slices.Contains(p.Warnings, note{Code: "cap_inactive", Detail: want}) || p.warns("cap_excluded") || p.warns("cap_unmeasured") {
 			t.Errorf("%+v: warnings %+v", body, p.Warnings)
 		}
 		if string(p.After) != string(free.After) {

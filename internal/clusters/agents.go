@@ -421,7 +421,8 @@ func (h *handlers) hostMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 // logDirLimit is the objective of filling of the cluster for a file system of a host that holds a log directory of a broker of
-// the host (the mount is the longest one that starts the path of the directory); 0, the default of a machine, for the others.
+// the host: the longest mount that starts the path of the directory, unless the two sizes are known and differ (the path of a
+// broker in a container is not one of the machine); 0, the default of a machine, for the others.
 func logDirLimit(topo *source.Topology, h collector.HostAgent, mount string, objective float64) float64 {
 	if topo == nil || objective <= 0 {
 		return 0
@@ -442,7 +443,8 @@ func logDirLimit(topo *source.Topology, h collector.HostAgent, mount string, obj
 				best = m
 			}
 		}
-		if best == mount {
+		size := h.Values[hostmetrics.Key{Metric: hostmetrics.FSSize, Item: mount}]
+		if best == mount && (d.Total <= 0 || size <= 0 || size == float64(d.Total)) {
 			return objective
 		}
 	}

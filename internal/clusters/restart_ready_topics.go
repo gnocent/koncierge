@@ -21,9 +21,11 @@ const (
 type ReadyTopic struct {
 	Topic string `json:"topic"`
 	// Here are its partitions with a replica on the unit, Leaders those the unit leads, Takers who leads them next.
-	Here    int     `json:"here"`
-	Leaders int     `json:"leaders"`
-	Takers  []int32 `json:"takers"`
+	Here    int `json:"here"`
+	Leaders int `json:"leaders"`
+	// LeadersStuck are those of Leaders that nobody can take over.
+	LeadersStuck int     `json:"leaders_stuck,omitempty"`
+	Takers       []int32 `json:"takers"`
 	// UnderMin are those of Here that refuse writes once the unit is stopped; absent when min.insync.replicas is not read.
 	UnderMin *int `json:"under_min,omitempty"`
 	// Groups are absent without offsets.
@@ -67,6 +69,8 @@ func readyTopics(t *source.Topology, o *source.OffsetsSample, lag func(group, to
 				mine[p.ID] = true
 				if next, ok := diag.NextLeader(p, lost); ok {
 					takers[next] = true
+				} else {
+					r.LeadersStuck++
 				}
 			}
 		}

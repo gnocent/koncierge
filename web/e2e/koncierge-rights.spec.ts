@@ -74,7 +74,7 @@ test('on a restricted account one function is closed by a refusal met, one is de
   await readFn(page, 'groups');
   const acl = page.getByTestId('rights-acl-groups');
   await expect(acl).toContainText("--operation Describe --group '*'");
-  await expect(acl).toContainText('User:<compte de Koncierge>');
+  await expect(acl).toContainText('User:<koncierge-account>');
   await readCluster(page);
   await expect(page.getByTestId('rights-missing')).toContainText('Describe · Group *');
   // Counts of the functions, and what the brokers were asked about the groups.
@@ -137,7 +137,7 @@ test('the diagnostic bundle opens from here and its droits.json says the state o
   const refuse = rights.clusters.find((c: { id: string }) => c.id === 'refuse');
   expect(refuse.functions.find((f: { id: string }) => f.id === 'groups').state).toBe('closed');
   // The principal of Koncierge is a placeholder in the lines to copy, and nowhere else.
-  expect(JSON.stringify(rights).replaceAll('--allow-principal User:<compte de Koncierge>', '')).not.toMatch(/password|secret|principal|User:/i);
+  expect(JSON.stringify(rights).replaceAll('--allow-principal User:<koncierge-account>', '')).not.toMatch(/password|secret|principal|User:/i);
   await page.getByTestId('diagnostic-cancel').click();
   // The page of the health leads here, and back.
   await page.goto('/koncierge/health');

@@ -12,14 +12,14 @@ import (
 // content of Kafka messages never gets here). Any of them may be empty.
 func templateValues(n Notification) map[string]string {
 	items := strings.Join(n.Items, ", ")
-	if n.Total > len(n.Items) && len(n.Items) > 0 {
-		items += fmt.Sprintf(" and %d more", n.Total-len(n.Items))
+	if n.more() > 0 && len(n.Items) > 0 {
+		items += fmt.Sprintf(" and %d more", n.more())
 	}
 	switch {
 	case n.Phase == PhaseDigest && n.Digest != nil:
 		var parts []string
 		for _, a := range n.Digest.Top {
-			parts = append(parts, entryText(a.Kind, a.Subject, a.Items))
+			parts = append(parts, entryText(a.Kind, a.Subject, a.Items)+unmeasuredText(a.Unmeasured, a.Of, a.UnmeasuredSince))
 		}
 		for _, ev := range n.Digest.Events {
 			parts = append(parts, fmt.Sprintf("%s %d", ev.Rule, ev.N))
@@ -31,7 +31,7 @@ func templateValues(n Notification) map[string]string {
 	case n.Phase == PhaseReminder:
 		var parts []string
 		for _, a := range n.Alerts {
-			parts = append(parts, entryText(a.Kind, a.Subject, a.Items))
+			parts = append(parts, entryText(a.Kind, a.Subject, a.Items)+unmeasuredText(a.Unmeasured, a.Total, a.UnmeasuredSince))
 		}
 		items = strings.Join(parts, "; ")
 	case n.Phase == PhaseComment && n.Comment != nil:

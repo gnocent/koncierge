@@ -323,7 +323,7 @@ func planPurge(ctx context.Context, c *Cluster, topo *source.Topology, b actionB
 				return nil, err
 			}
 		}
-		return nil, c.src.RecordsDelete(ctx, b.Topic, before)
+		return nil, sent(c.src.RecordsDelete(ctx, b.Topic, before))
 	}
 	return p, nil
 }
@@ -491,7 +491,7 @@ func planCreate(c *Cluster, topo *source.Topology, b actionBody) (*prepared, err
 	}
 	p.plan.After = map[string]any{"partitions": b.Partitions, "replication": b.Replication, "config": b.Config}
 	p.run = func(ctx context.Context) (any, error) {
-		return nil, c.src.TopicCreate(ctx, b.Topic, b.Partitions, b.Replication, b.Config)
+		return nil, sent(c.src.TopicCreate(ctx, b.Topic, b.Partitions, b.Replication, b.Config), kerr.TopicAlreadyExists)
 	}
 	c.tryMutation(p, "create", func(ctx context.Context, w source.WriteValidator) error {
 		return w.TopicCreateValidate(ctx, b.Topic, b.Partitions, b.Replication, b.Config)
@@ -635,7 +635,7 @@ func planConfig(ctx context.Context, c *Cluster, topo *source.Topology, b action
 		basis[i] = configChange{Key: m.Key, Before: m.Before, After: m.After, Source: m.Source}
 	}
 	p.plan.Before, p.basis = moves, basis
-	p.run = func(ctx context.Context) (any, error) { return nil, c.src.TopicAlter(ctx, b.Topic, b.Config) }
+	p.run = func(ctx context.Context) (any, error) { return nil, sent(c.src.TopicAlter(ctx, b.Topic, b.Config)) }
 	p.what = "config"
 	p.try = func(ctx context.Context, w source.WriteValidator) error {
 		return w.TopicAlterValidate(ctx, b.Topic, b.Config)
@@ -671,7 +671,7 @@ func planPartitions(c *Cluster, topo *source.Topology, b actionBody) (*prepared,
 	p.plan.Warnings = append(p.plan.Warnings, note{Code: "keys_move"})
 	guardSize(c, p, b.Partitions, 0)
 	p.run = func(ctx context.Context) (any, error) {
-		return nil, c.src.TopicPartitions(ctx, b.Topic, int(b.Partitions))
+		return nil, sent(c.src.TopicPartitions(ctx, b.Topic, int(b.Partitions)), kerr.InvalidPartitions)
 	}
 	p.shown = func(t *source.Topology) bool {
 		tp := t.Topic(b.Topic)
@@ -719,7 +719,7 @@ func planDelete(c *Cluster, topo *source.Topology, b actionBody) (*prepared, err
 	}
 	p.plan.Before = before
 	p.basis = tp.ID + "/" + strconv.Itoa(len(tp.Partitions))
-	p.run = func(ctx context.Context) (any, error) { return nil, c.src.TopicDelete(ctx, b.Topic) }
+	p.run = func(ctx context.Context) (any, error) { return nil, sent(c.src.TopicDelete(ctx, b.Topic)) }
 	p.shown = func(t *source.Topology) bool { return t.Topic(b.Topic) == nil }
 	return p, nil
 }

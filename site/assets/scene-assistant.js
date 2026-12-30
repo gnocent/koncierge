@@ -1,5 +1,5 @@
 "use strict";
-/* ================= 5. un seul binaire, l'assistant ================= */
+/* ================= 6. un seul binaire, l'assistant ================= */
 (function(){
   const svg=$('#orbit'), cx=ETROIT?173:350, cy=cx;
   // narrow layout: square 346 viewBox (1 unit = 1 px at 390 px), geometry and fonts set apart
@@ -39,7 +39,7 @@
   // characters are typed in document order; knots map time to that progress (intro, then table, then "…" and tools)
   const cells=[...$$('th,td,code',ba)].map(e=>({e,d:wa.debut(e)})), k1=wa.debut($('thead',ba)), k2=wa.debut($('.more',ba));
   const prog=t=>t<.16?0:t<.4?lerp(0,k1,(t-.16)/.24):t<.88?lerp(k1,k2,(t-.4)/.48):lerp(k2,1,clamp((t-.88)/.12));
-  inner.s5=(t,In,Out,stat,vie)=>{
+  inner.s6=(t,In,Out,stat,vie)=>{
     const v=stat?0:vie, th=stat?35:In*150+Out*140+10*v+90*(1-Math.exp(-v/1.5));
     ring.setAttribute('transform',`rotate(${th} ${cx} ${cy})`);
     sats.forEach(s=>{s.g.setAttribute('transform',`rotate(${-th} ${s.x} ${s.y})`);s.bob.setAttribute('transform',stat?'':`translate(0 ${Math.sin(v*1.4+s.i*2.1)*P.bob})`);s.vol.pose(Math.PI/2+(stat?0:s.w*v),.42,0);});

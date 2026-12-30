@@ -291,7 +291,13 @@ export function advice(d: GroupDetail, events: RebalanceEvent[] = []): Advice[] 
       const hot = hottest();
       if (hot) add('hotPartitions', { partitions: hot.partitions, times: hot.times, n: hot.partitions.length, ...((d.topics ?? []).length > 1 ? { topic: hot.topic } : {}) });
       else if (d.balance.cause === 'partitions') cutAdvice(d.balance);
-      else add('unbalanced');
+      else {
+        // Caused by the assignment, with rates: the busiest member's rate and what a better share would give it.
+        const { cause, fair_rate: fair, worst_x: w, best_x: b } = d.balance;
+        const [worst, best] = cause === 'assignment' && fair !== undefined && w !== undefined && b !== undefined ? [Math.round(w * fair), Math.round(b * fair)] : [0, 0];
+        if (worst !== best) add('unbalanced', { worst, best, total: (d.balance.members ?? []).reduce((n, m) => n + m.partitions, 0), members: members.length });
+        else add('unbalanced');
+      }
     }
   }
 

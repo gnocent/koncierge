@@ -76,6 +76,9 @@ type Report struct {
 	Expected []EpisodeRef `json:"expected"`
 	Silenced []EpisodeRef `json:"silenced"`
 	Sent     []EpisodeRef `json:"sent"`
+	// Unsent are the episodes that carry a date of notification though no channel received them nor holds them in its queue:
+	// the channels were none, or all of them filtered the alert out. An older report has none.
+	Unsent []EpisodeRef `json:"unsent"`
 	// Linked are the alerts linked to a root, held back with it: nothing was sent for them yet (a root of the operation, or of
 	// another problem), and they are neither expected nor silenced.
 	Linked []EpisodeRef `json:"linked"`
@@ -99,6 +102,8 @@ type ReportInput struct {
 	Expected []ExpectedAlert
 	Episodes []store.Episode
 	Silences []store.Silence
+	// Unsent are the episodes dated as notified that no channel received; nil: all went out.
+	Unsent map[int64]bool
 }
 
 // BuildReport makes the report of an operation (pure).
@@ -106,7 +111,7 @@ func BuildReport(in ReportInput) Report {
 	op := in.Op
 	rp := Report{Start: op.Started, End: in.End, Duration: in.End - op.Started, EndedBy: op.EndedBy, Units: in.State.Units,
 		Before: in.State.Before.Cluster, After: in.State.Cur.Cluster, LeadersBefore: in.State.Before.Leaders, LeadersAfter: in.State.Cur.Leaders,
-		Sequence: []SeqEvent{}, Forgotten: []string{}, Unseen: []string{}, Risks: []Risk{}, Expected: []EpisodeRef{}, Silenced: []EpisodeRef{}, Sent: []EpisodeRef{}, Linked: []EpisodeRef{}}
+		Sequence: []SeqEvent{}, Forgotten: []string{}, Unseen: []string{}, Risks: []Risk{}, Expected: []EpisodeRef{}, Silenced: []EpisodeRef{}, Sent: []EpisodeRef{}, Unsent: []EpisodeRef{}, Linked: []EpisodeRef{}}
 	for _, u := range in.State.Units {
 		rp.Restarts += u.Restarts
 		if u.Restarts == 0 {
@@ -154,7 +159,7 @@ func BuildReport(in ReportInput) Report {
 			rp.Risks = append(rp.Risks, Risk{Kind: RiskOffline, Alert: ep.Alert, From: ref.From, To: ref.To})
 		}
 		switch {
-		case ep.Notified > 0:
+		case ep.Notified > 0 && !in.Unsent[ep.ID]:
 			rp.Sent = append(rp.Sent, ref)
 			if slices.Contains(coveredKinds, ep.Kind) {
 				rp.Risks = append(rp.Risks, Risk{Kind: RiskLossSent, Alert: ep.Alert, From: ref.From, To: ref.To})
@@ -165,6 +170,8 @@ func BuildReport(in ReportInput) Report {
 			rp.Silenced = append(rp.Silenced, ref)
 		case ep.Root != 0:
 			rp.Linked = append(rp.Linked, ref)
+		case ep.Notified > 0:
+			rp.Unsent = append(rp.Unsent, ref)
 		}
 	}
 	slices.SortStableFunc(rp.Risks, func(a, b Risk) int { return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.Kind, b.Kind)) })
@@ -223,6 +230,24 @@ func (r *Runner) buildReport(ctx context.Context, op store.Operation, st State, 
 	if err != nil {
 		r.d.Log.Error("operations: report silences", "cluster", r.d.Cluster, "err", err)
 	}
-	raw, _ := json.Marshal(BuildReport(ReportInput{Op: op, End: end, State: st, Expected: r.expected, Episodes: eps, Silences: sil}))
+	var unsent map[int64]bool
+	for _, ep := range eps {
+		if ep.Notified == 0 {
+			continue
+		}
+		sent, err := r.d.Store.StartStands(ctx, ep.ID, "")
+		if err != nil {
+			// Unknown: the episode stays told.
+			r.d.Log.Error("operations: report sending", "cluster", r.d.Cluster, "episode", ep.ID, "err", err)
+			continue
+		}
+		if !sent {
+			if unsent == nil {
+				unsent = map[int64]bool{}
+			}
+			unsent[ep.ID] = true
+		}
+	}
+	raw, _ := json.Marshal(BuildReport(ReportInput{Op: op, End: end, State: st, Expected: r.expected, Episodes: eps, Silences: sil, Unsent: unsent}))
 	return raw
 }

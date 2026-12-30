@@ -35,7 +35,7 @@
 
 <p align="center"><img src="docs/assets/topic.png" alt="The description of a topic: its producers, its partitions rack by rack and broker by broker, the consumer groups that read it and how late they are"><br><i>A topic in one drawing: who writes, where each partition lies, who reads and how late.</i></p>
 
-<p align="center"><img src="docs/assets/explain.gif" width="760" alt="The Explain button: the screen darkens, one zone lights at a time, a bubble says what it is and what to look at"><br><i>New to Kafka, or to the screen? It explains itself, one zone at a time. <a href="https://github.com/gnocent/koncierge/releases/download/v0.60.0/koncierge-tour-en.mp4">The guided tour on video</a>, two minutes, read by a synthetic voice.</i></p>
+<p align="center"><img src="docs/assets/explain.gif" width="760" alt="The Explain button: the screen darkens, one zone lights at a time, a bubble says what it is and what to look at"><br><i>New to Kafka, or to the screen? It explains itself, one zone at a time. <a href="https://github.com/gnocent/koncierge/releases/download/v0.62.0/koncierge-tour-en.mp4">The guided tour on video</a>, two minutes, read by a synthetic voice.</i></p>
 
 <p align="center"><img src="docs/assets/dashboard-menu.gif" width="760" alt="The add menu of the dashboard: an object, a measure, the drawing previewed, then the block placed"><br><i>A dashboard of your own: twenty-eight drawings, added from a menu or asked of the assistant.</i></p>
 
@@ -47,7 +47,7 @@
 
 No Kafka needed: a simulated cluster ships with the binary.
 
-1. Download the archive for your system from the [releases](https://github.com/gnocent/koncierge/releases) (Linux, macOS, Windows; amd64 and arm64).
+1. Download the archive for your system from the [releases](https://github.com/gnocent/koncierge/releases) (Linux and macOS, amd64 and arm64; Windows, amd64).
 2. Start it:
 
 ```bash
@@ -72,7 +72,7 @@ Docker lab, full demo, deployment: [Install](docs/en/2-install/README.md).
 
 ## Status
 
-Version 0.61, a beta: checked by its tests on a simulator and Docker labs, never yet on a production cluster
+Version 0.62, a beta: checked by its tests on a simulator and Docker labs, never yet on a production cluster
 ([limits](docs/en/1-understand/limits.md)). Your feedback: [discussions](https://github.com/gnocent/koncierge/discussions) and [issues](https://github.com/gnocent/koncierge/issues).
 
 ## Disclaimer

@@ -71,7 +71,7 @@ export function frame(channels: Channel[], o: { width: number; height: number; b
   const R0 = R1 - by(252, 238);
   const B1 = R0 - by(84, 58);
   const G0 = B0 + 14;
-  const G1 = G0 + by(122, 116);
+  const G1 = G0 + by(122, 110);
   const K0 = G1 + by(66, 34);
   const n = channels.length;
   const below = (o.bare ? BARE + GAP : 0) + UNDER;
@@ -109,8 +109,11 @@ export function frame(channels: Channel[], o: { width: number; height: number; b
     });
     const every = c.setting.reminder_ms;
     const offered = REMINDERS.includes(every) ? REMINDERS : [...REMINDERS, every].sort((a, b) => a - b);
-    const kx = narrow ? K0 + 52 : B1 - 13 - offered.length * 54 + 4;
-    const reminders = offered.map((ms, j) => ({ ms, on: ms === every, x: kx + j * by(54, 47), y: gy, w: by(50, 45), h: 24 }));
+    // The last block ends 12 px before the edge of the channel, whatever their number, and none covers the next one: the word before them
+    // gives its room up when it is short.
+    const bw = by(50, 45), pitch = by(54, 47);
+    const kx = B1 - 12 - bw - (offered.length - 1) * pitch;
+    const reminders = offered.map((ms, j) => ({ ms, on: ms === every, x: kx + j * pitch, y: gy, w: bw, h: 24 }));
     const shown = down ? Math.min(WAITING, c.waiting ?? 0) : 0;
     const till = down ? B1 - 30 - shown * 27 - 68 : R0;
     const thick = Math.max(4, total);

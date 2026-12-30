@@ -9,6 +9,7 @@ import (
 
 	"koncierge/internal/alerts"
 	"koncierge/internal/config"
+	"koncierge/internal/store"
 )
 
 // outgoing reads what waits in the outbox of the alerts, oldest first.
@@ -85,5 +86,20 @@ func TestApprovalIsToldAtItsAskingAndItsDecision(t *testing.T) {
 				t.Errorf("%q in %s", bad, p)
 			}
 		}
+	}
+}
+
+// A request approved and run whose result is the one kept for an action Kafka did not answer is told with that said.
+func TestApprovalToldAsUnknownWhenKafkaDidNotAnswer(t *testing.T) {
+	r := newApprovalRig(t)
+	eng := alerts.New(config.Alerts{Webhook: config.AlertWebhook{URL: "http://127.0.0.1:1/hook"}}, r.st, r.clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r.reg.SetAlerts(eng)
+	h := &handlers{reg: r.reg}
+	req := store.Approval{ID: 4, Cluster: "a", Kind: "topic.delete", Target: "orders", Author: "alice"}
+	h.tellApproval(t.Context(), req, store.ApprovalFailed, "carol", "", store.UnknownResult+"no answer")
+	h.tellApproval(t.Context(), req, store.ApprovalFailed, "carol", "", "boom")
+	got := outgoing(t, r)
+	if len(got) != 2 || !got[0].Approval.Unknown || got[1].Approval.Unknown {
+		t.Fatalf("messages: %+v", got)
 	}
 }

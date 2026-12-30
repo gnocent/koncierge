@@ -349,6 +349,9 @@ type Deadline struct {
 	Topic     string `json:"topic"`
 	Partition int32  `json:"partition"`
 	At        int64  `json:"at"`
+	// BySize says that the purge by the size of the topic (retention.bytes) is what makes it, not the age of the
+	// messages. Live only, never stored.
+	BySize bool `json:"-"`
 }
 
 // MarshalJSON writes the zero Value of a timed item, which omitempty would leave out.
@@ -963,6 +966,8 @@ func groups(in Input) []Issue {
 // said too early rather than too late. The item says how far behind, in ms.
 func retentionRisk(in Input) (Issue, bool) {
 	worst := map[string]int64{}
+	nexts := map[string]*Deadline{}
+	nextLeft := map[string]int64{}
 	severe := false
 	for _, g := range in.Lags {
 		if !AtRisk(g) {
@@ -973,7 +978,15 @@ func retentionRisk(in Input) (Issue, bool) {
 		if g.Behind != nil {
 			age = g.Behind.Age()
 		}
-		isUrgent := active && (g.Lost || (g.Retention > 0 && g.Retention-age < retentionUrgent))
+		// The nearest projected deadline of the pair also makes it urgent (a purge by size is dated by it, not by the age).
+		var left int64
+		if g.Next != nil {
+			left = max(g.Next.At-g.NextFrom, 0)
+			if cur, ok := nextLeft[g.Group]; !ok || left < cur {
+				nexts[g.Group], nextLeft[g.Group] = g.Next, left
+			}
+		}
+		isUrgent := active && (g.Lost || (g.Retention > 0 && g.Retention-age < retentionUrgent) || (g.Next != nil && left < retentionUrgent))
 		severe = severe || isUrgent
 		worst[g.Group] = max(worst[g.Group], age)
 	}
@@ -982,7 +995,7 @@ func retentionRisk(in Input) (Issue, bool) {
 	}
 	items := make([]Item, 0, len(worst))
 	for name, age := range worst {
-		items = append(items, Item{Name: name, Value: age})
+		items = append(items, Item{Name: name, Value: age, Next: nexts[name]})
 	}
 	teams := in.ownersOf(KindRetentionRisk, nameSeq(items))
 	in.withLagTrend(items, GroupCatchUps(in))
@@ -1006,11 +1019,12 @@ func retentionRisk(in Input) (Issue, bool) {
 // most of the retention, or the corridor of retention of the group projects a catch (Projected: what a delay that is
 // not known yet cannot say).
 func AtRisk(g GroupLag) bool {
-	return g.Lag != 0 && (g.Projected || atRiskByAge(g))
+	return g.Lag != 0 && (g.Projected || AtRiskByAge(g))
 }
 
-// atRiskByAge is AtRisk on what the position says alone: lost messages, or a delay that uses most of the retention.
-func atRiskByAge(g GroupLag) bool {
+// AtRiskByAge is AtRisk on what the position says alone, without the projection (Projected): lost messages, or a delay
+// that uses most of the retention.
+func AtRiskByAge(g GroupLag) bool {
 	if g.Lag == 0 {
 		return false
 	}

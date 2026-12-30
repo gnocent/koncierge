@@ -357,7 +357,7 @@ func TestRestartReadyTopics(t *testing.T) {
 	}
 	read := 0
 	for _, tp := range snap.Topology.Topics {
-		here, led, taken := 0, 0, false
+		here, led, taken, stuck := 0, 0, false, 0
 		for _, p := range tp.Partitions {
 			if slices.Contains(p.Replicas, 1) {
 				here++
@@ -365,10 +365,13 @@ func TestRestartReadyTopics(t *testing.T) {
 			if p.Leader == 1 {
 				led++
 				taken = taken || len(p.ISR) > 1
+				if _, ok := diag.NextLeader(&p, map[int32]bool{1: true}); !ok {
+					stuck++
+				}
 			}
 		}
 		got := by[tp.Name]
-		if got.Here != here || got.Leaders != led || (here > 0 && got.UnderMin == nil) || slices.Contains(got.Takers, 1) || taken == (len(got.Takers) == 0) {
+		if got.Here != here || got.Leaders != led || got.LeadersStuck != stuck || (here > 0 && got.UnderMin == nil) || slices.Contains(got.Takers, 1) || taken == (len(got.Takers) == 0) {
 			t.Errorf("%s: %+v, want %d here and %d led", tp.Name, got, here, led)
 		}
 		for _, g := range got.Groups {

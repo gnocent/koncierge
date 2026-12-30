@@ -13,7 +13,7 @@ registerHooks({
     return next(bare ? `${specifier}.ts` : specifier, context);
   },
 });
-const { advice, noPoint, sayAt, statePoint } = await import('../src/pages/fleet/says.ts');
+const { noPoint, sayAt, statePoint } = await import('../src/pages/fleet/says.ts');
 const { topline } = await import('../src/pages/fleet/top.ts');
 const { fr } = await import('../src/lib/i18n/fleetBoard.ts');
 
@@ -27,9 +27,6 @@ const plain = (v: unknown) => String(v).replace(/\s/g, ' ');
 test('no point is said only of a cluster served ok', () => {
   assert.equal(noPoint(item('a', 'ok'), w), null);
   for (const level of ['warn', 'bad', 'mute']) assert.equal(noPoint(item('a', level), w), 'Points pas lus');
-  assert.equal(advice(item('a', 'bad'), [], w).text, 'Les points d’attention de kafka-a ne sont pas lus.');
-  assert.equal(advice(item('a', 'mute', { state: 'reading' }), [], w).text, 'Attendre la première lecture de kafka-a.');
-  assert.equal(advice(item('a', 'ok'), [], w).text, 'Rien. Aucun cluster ne demande d’action.');
 });
 
 test('a severe deadline is a severe point', () => {

@@ -166,7 +166,7 @@
 <style>
   .blocs { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: var(--s3) 0; }
   .blocs.three { grid-template-columns: repeat(3, 1fr); }
-  .bloc { display: flex; align-items: center; gap: var(--s2); text-align: left; border: 1.5px solid var(--line); border-radius: var(--r2); padding: var(--s2) var(--s3); background: var(--surface); cursor: pointer; font-weight: 500; }
+  .bloc { display: flex; align-items: center; gap: var(--s2); text-align: left; border: 1.5px solid var(--border-strong); border-radius: var(--r2); padding: var(--s2) var(--s3); background: var(--surface); cursor: pointer; font-weight: 500; }
   .bloc small { display: block; font-weight: 400; color: var(--muted); font-size: var(--t2); }
   .bloc.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   .champ { display: grid; grid-template-columns: 170px 1fr; gap: var(--s2); align-items: center; margin-bottom: var(--s2); }
@@ -179,10 +179,10 @@
   .addr { font-family: var(--mono, monospace); }
   .sub { margin-left: var(--s5); color: var(--muted); font-size: var(--t2); }
   .cause { margin-left: var(--s5); color: var(--bad); font-size: var(--t2); }
-  .cause code { background: var(--surface-2, var(--line)); border-radius: var(--r2); padding: var(--s1) var(--s2); }
+  .cause code { background: var(--surface-2, var(--border-strong)); border-radius: var(--r2); padding: var(--s1) var(--s2); }
   .warn { color: var(--warn-ink); }
   .carte { display: flex; gap: var(--s3); align-items: stretch; }
-  .rack { flex: 1; border: 1px dashed var(--line); border-radius: var(--r2); padding: var(--s2); background: linear-gradient(180deg, var(--surface), var(--surface-2, var(--surface))); }
+  .rack { flex: 1; border: 1px dashed var(--border-strong); border-radius: var(--r2); padding: var(--s2); background: linear-gradient(180deg, var(--surface), var(--surface-2, var(--surface))); }
   .rack small { display: block; color: var(--muted); margin-bottom: var(--s1); }
   .broker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); padding: var(--s1) 0; }
   .broker.ko .cause { flex-basis: 100%; margin-left: var(--s4); }

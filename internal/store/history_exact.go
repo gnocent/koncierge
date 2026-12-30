@@ -157,6 +157,11 @@ const maxRewoundListed = 200
 
 // Exact is what the stream of __consumer_offsets tells of the groups, given with a capture.
 type Exact struct {
+	// HoldAbsent leaves open the topics the history knows and the capture lacks, unless the journal of the controllers
+	// dates their deletion, and keeps the partitions a topic lacks: they are given in Capture.Held for the caller to
+	// judge, and closed by CloseAbsent. A late reading then writes no false deletion nor false added partitions.
+	// A group that a complete reading lacks is closed at the second one (unlistedReadings).
+	HoldAbsent bool
 	// Explained says that the stream explains the changes of this group at this capture: the
 	// rebalance that made them is written (now, or by the capture that follows), so the capture does
 	// not deduce them from its state and its members. A change that no rebalance explains (a static
@@ -352,6 +357,44 @@ func (x *Exact) inFlight(g *source.Group) bool {
 // written at their own date. With a nil ex it is Ingest.
 func (h *History) IngestWith(ctx context.Context, topo *source.Topology, status string, duration time.Duration, ex *Exact) (Capture, []Event, error) {
 	return h.ingest(ctx, topo, status, duration, ex)
+}
+
+// CloseAbsent closes the topics that a capture left open (Capture.Held, with Exact.HoldAbsent) and that the caller
+// has judged gone, at the date of that capture: the same rows, the same event (bounded by ]the last capture that saw the topic, c.TS]) as Ingest
+// would have written. A name no longer open is skipped; an empty list writes nothing.
+func (h *History) CloseAbsent(ctx context.Context, c Capture, names []string) ([]Event, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	done, err := h.writing()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	h.imu.Lock()
+	defer h.imu.Unlock()
+	if _, err := h.state(ctx); err != nil {
+		return nil, err
+	}
+	var evs []Event
+	w, err := h.record(ctx, c.TS, func(w *writer) error {
+		for _, name := range names {
+			v := w.cs.topics[name]
+			if v == nil {
+				continue
+			}
+			if err := w.dropTopic(name, v, w.cs.absentSince[name]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	evs = w.events
+	h.states.clear()
+	return evs, nil
 }
 
 // eventAt writes an event at the date it happened, which another source knew: the stream of

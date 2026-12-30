@@ -1,5 +1,5 @@
 "use strict";
-/* ================= 4. il s'explique : l'écran, le voile, la zone, la voix ================= */
+/* ================= 5. il s'explique : l'écran, le voile, la zone, la voix ================= */
 (function(){
   const svg=$('#page'), appli=$('#appli'), bulle=$('#bulle'), E=ECRANS.topic, Z=E.zones, PAS=5.4, TOUT=ETROIT?[0,0,E.h,E.h]:[0,0,E.w,E.h], PRES=ETROIT?600:1165, LARGE=1104, FORME=ETROIT?1:E.h/E.w;
   ecran(svg,'topic');
@@ -22,7 +22,7 @@
   const cadrer=c=>svg.setAttribute('viewBox',c.map(v=>v.toFixed(1)).join(' '));
   const vise=(a,b,u)=>a.map((v,i)=>lerp(v,b[i],u));
   const montre=q=>{voile.setAttribute('d',trou(...q));['x','y','width','height'].forEach((k,i)=>cadre.setAttribute(k,q[i]));};
-  if(!inner.anime&&!ETROIT||matchMedia('(prefers-reduced-motion: reduce)').matches){souris.remove();inner.s4=()=>{dire(1);montre(Z[1].zone);cadrer(camera(1));};return;}
+  if(!inner.anime&&!ETROIT||matchMedia('(prefers-reduced-motion: reduce)').matches){souris.remove();inner.s5=()=>{dire(1);montre(Z[1].zone);cadrer(camera(1));};return;}
   const joue=(t,In,Out,stat,vie)=>{
     const p=stat?1:eo(clamp((In-.15)/.7)), q=1-p;
     if(!ETROIT)appli.style.transform=`perspective(1800px) translate(${900*q+Out*Out*700}px,${120*q-Out*Out*500}px) rotateY(${-32*q}deg) rotate(${8*q-10*Out}deg)`; appli.style.opacity=clamp(p*1.5)*(1-clamp(Out*1.5));
@@ -35,9 +35,9 @@
     voile.style.opacity=cadre.style.opacity=v; bulle.style.opacity=v*(brut<1?1:clamp(u*2-1)); bulle.style.transform=`translateY(${(1-(brut<1?v:u))*14}px)`;
     const dit=stat?1:(brut%1)*PAS; [...$$('li',bulle)].forEach((e,j,a)=>e.classList.toggle('lue',v===1&&(stat?j===1:dit>1+j*2&&(j===a.length-1||dit<=1+(j+1)*2))));
   };
-  inner.s4=joue;
+  inner.s5=joue;
   // a phone: it plays while it is in sight, as the films do
-  if(ETROIT){inner.s4=()=>{};let v=0,av=0,raf=0;const tic=now=>{v+=Math.min(.1,(now-av)/1000);av=now;joue(clamp(v/5),1,0,false,v);raf=requestAnimationFrame(tic);};
+  if(ETROIT){inner.s5=()=>{};let v=0,av=0,raf=0;const tic=now=>{v+=Math.min(.1,(now-av)/1000);av=now;joue(clamp(v/5),1,0,false,v);raf=requestAnimationFrame(tic);};
     new IntersectionObserver(l=>{const k=l[l.length-1].isIntersecting;if(k&&!raf){av=performance.now();raf=requestAnimationFrame(tic);}else if(!k&&raf){cancelAnimationFrame(raf);raf=0;}},{threshold:.35}).observe(svg);joue(0,1,0,false,0);}
   // the life clock starts with the scene; the zones only start once the staging is over
   let fin=0; const VIE0=(vie,t)=>{if(t<1)fin=vie;return Math.min(fin,vie);};

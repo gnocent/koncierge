@@ -1,30 +1,18 @@
-// The geometry of a cluster on the fleet: `npm run test:unit`.
+// The fullest disk of a cluster and its health band: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FleetLevelSlot, FleetTopology } from '../src/lib/api/home';
-import { diskTone, ribbon, runs, shape } from '../src/pages/fleet/shape.ts';
+import { fullest, runs } from '../src/pages/fleet/shape.ts';
 
-const topology = (...racks: number[]): FleetTopology => ({ racks: racks.map((n, i) => ({ name: `r${i}`, hosts: [{ name: 'h', brokers: Array.from({ length: n }, (_, j) => ({ id: j, online: true })) }] })) });
-
-test('every broker is in its rack, and no two on each other', () => {
-  for (const [racks, box] of [[[3, 3, 3], { x: 10, y: 20, w: 240, h: 90 }], [[4], { x: 0, y: 0, w: 120, h: 40 }], [[12, 12, 12], { x: 0, y: 0, w: 150, h: 60 }]] as const) {
-    const out = shape(topology(...racks), box, 18);
-    assert.equal(out.length, racks.length);
-    out.forEach((r, i) => {
-      assert.equal(r.brokers.length, racks[i]);
-      assert.ok(r.x >= box.x && r.x + r.w <= box.x + box.w + 0.01);
-      for (const b of r.brokers) assert.ok(b.x >= r.x - 0.01 && b.x + b.w <= r.x + r.w + 0.01 && b.y >= r.y - 0.01 && b.y + b.h <= r.y + r.h + 0.01);
-      for (const a of r.brokers) for (const b of r.brokers) if (a !== b) assert.ok(a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01);
-    });
-  }
-});
-
-test('the disks: amber from 85 %, red from 95 %, not measured is its own', () => {
-  assert.deepEqual([84, 85, 95, undefined].map(diskTone), ['ok', 'warn', 'bad', 'unknown']);
-});
-
-test('a ribbon grows as the root of the rate', () => {
-  assert.deepEqual([ribbon(100, 100, 30), ribbon(25, 100, 30), ribbon(0.001, 100, 30), ribbon(0, 100, 30), ribbon(undefined, 100, 30)], [30, 15, 2, 0, null]);
+test('the gauge of a cluster is its fullest disk, none when no disk is known', () => {
+  const of = (...disks: (number | undefined)[]): FleetTopology => ({ racks: [{ name: 'r', hosts: [{ name: 'h', brokers: disks.map((disk, id) => ({ id, online: true, disk })) }] }] });
+  assert.equal(fullest(of(40, 96, undefined)), 96);
+  assert.equal(fullest(of(undefined)), null);
+  // A broker that is offline leaves its last disk out; none online, none said.
+  const gone = (...rows: { disk: number; online: boolean }[]): FleetTopology => ({ racks: [{ name: 'r', hosts: [{ name: 'h', brokers: rows.map((r, id) => ({ id, ...r })) }] }] });
+  assert.equal(fullest(gone({ disk: 99, online: false }, { disk: 40, online: true })), 40);
+  assert.equal(fullest(gone({ disk: 99, online: false })), null);
+  assert.equal(fullest(undefined), null);
 });
 
 test('the slots of one tone are one run', () => {

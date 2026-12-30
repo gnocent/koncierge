@@ -109,16 +109,17 @@ func (c *Client) ElectPreferred(ctx context.Context, parts map[string][]int32) (
 	if err != nil {
 		return nil, err
 	}
-	if err := kerr.ErrorForCode(resp.ErrorCode); err != nil {
-		return nil, err
+	// A refusal keeps the code and the text of the broker, to say what was refused and why.
+	if r := NewRefusal(resp.ErrorCode, nil); r != nil {
+		return nil, r
 	}
 	for _, t := range resp.Topics {
 		for _, p := range t.Partitions {
-			if err := kerr.ErrorForCode(p.ErrorCode); err != nil && !errors.Is(err, kerr.ElectionNotNeeded) {
+			if r := NewRefusal(p.ErrorCode, p.ErrorMessage); r != nil && !errors.Is(r, kerr.ElectionNotNeeded) {
 				if out[t.Topic] == nil {
 					out[t.Topic] = map[int32]error{}
 				}
-				out[t.Topic][p.Partition] = err
+				out[t.Topic][p.Partition] = r
 			}
 		}
 	}

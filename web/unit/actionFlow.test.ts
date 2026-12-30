@@ -257,3 +257,13 @@ test('only a production is read again with its token: no other gesture is execut
     assert.equal(log.filter((l) => l === 'execute').length, again, kind);
   }
 });
+
+test('the password made for an account comes with a lost answer, and only when it is given', async () => {
+  const gesture = { ...plan, kind: 'scram.upsert', destructive: false } as ActionPlan;
+  const given = state();
+  await runPlan(given, fake({ execute: async () => Promise.reject(refusal('action_result_unknown', { generated_password: 'pw1' })) }).io, call(gesture));
+  assert.deepEqual(given.unknown, { audit: undefined, call: call(gesture), password: 'pw1' });
+  const none = state();
+  await runPlan(none, fake({ execute: async () => Promise.reject(refusal('action_result_unknown', {})) }).io, call(gesture));
+  assert.deepEqual(none.unknown, { audit: undefined, call: call(gesture) });
+});

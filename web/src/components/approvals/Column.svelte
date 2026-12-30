@@ -27,6 +27,7 @@
     when,
     left,
     cut,
+    unsure,
     refusedGroups,
     bulk,
     onretry,
@@ -62,6 +63,8 @@
     left: (r: ApprovalRequest) => string;
     /** A request stopped in the middle of its run (the action may have run in part). */
     cut: (r: { state: string; result?: string }) => boolean;
+    /** A request whose action Kafka did not answer: it may have run, in whole or in part. */
+    unsure: (r: { state: string; result?: string }) => boolean;
     refusedGroups: RefusalGroup[] | null;
     /** The balance of the bulk of connectors that was approved, when the request is one. */
     bulk: BulkResult | null;
@@ -123,10 +126,10 @@
     {#if moved}<p class="banner warn" role="status" data-testid="approval-stale">{t('approval.error.plan_stale')}</p>{/if}
 
     {#if detail.state === 'failed' && detail.result}
-      <p class="lead">{t(cut(detail) ? 'approval.d.interruptedLead' : 'approval.d.failedLead')}</p>
+      <p class="lead">{t(unsure(detail) ? 'approval.d.unknownLead' : cut(detail) ? 'approval.d.interruptedLead' : 'approval.d.failedLead')}</p>
       {#if refusedGroups && refusedGesture(detail.kind)}
-        <RefusedGroups gesture={refusedGesture(detail.kind) as 'cancel' | 'unthrottle'} groups={refusedGroups} testid="approval-refusal" tone="plain" />
-      {:else if refusedGesture(detail.kind) || cut(detail)}
+        <RefusedGroups gesture={refusedGesture(detail.kind) as 'cancel' | 'unthrottle' | 'elect'} groups={refusedGroups} testid="approval-refusal" tone="plain" />
+      {:else if refusedGesture(detail.kind) || cut(detail) || unsure(detail)}
         {#if sentNothingWords(detail.result)}<p class="fail" data-testid="approval-sentnothing">{sentNothingWords(detail.result)}</p>{/if}
         <details class="orig" data-testid="approval-failure"><summary>{t('refusal.originalOwn')}</summary><pre>{detail.result}</pre></details>
       {:else}

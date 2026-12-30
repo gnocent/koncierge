@@ -125,6 +125,17 @@ func (c *Cluster) ratesFor(span string) *FleetRates {
 	return m.items
 }
 
+// keepRates has the curves of both spans ready before anyone asks for them: the loop that keeps the memo of the home screen
+// calls it (follow), and a refresh starts only when they are missing or too old (ratesFor). Without it, the first to open the
+// screen after half an hour without a visit was given none.
+//
+// Measured on the VM (30/12, under nice): 3 to 4 s for the day, every five minutes, and 17 s for the week, every hour, at 25,000
+// topics and 11,577 pairs of a group and a topic; 2 s for the weeks of the fourteen clusters of the demo together.
+func (c *Cluster) keepRates() {
+	c.ratesFor("24h")
+	c.ratesFor("7d")
+}
+
 // rates24h is ratesOver the 24 hours.
 func (c *Cluster) rates24h(ctx context.Context) *FleetRates { return c.ratesOver(ctx, "24h") }
 

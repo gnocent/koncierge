@@ -50,9 +50,15 @@ export function auditFigures(i: AuditFigureInput): AuditFigures {
   if (s && s.width > 0 && (i.show === 'all' || i.show === 'denied')) {
     const off = s.offset ?? 0;
     const by = new Map(s.columns.map((c) => [c.start, c]));
-    first = Math.floor((s.from + off) / s.width) * s.width - off;
     step = s.width;
-    for (let start = first; start <= s.to && cells.length < 800; start += s.width) cells.push(by.get(start)?.natures.denied ?? 0);
+    if (s.zone) {
+      // Days of 23 or 25 hours: the cells are read at the middle of the day, so that the date under the pointer is the right one.
+      first = (s.columns[0]?.start ?? s.from) + (s.width >= 86_400_000 ? s.width / 2 : 0);
+      for (const c of s.columns.slice(0, 800)) cells.push(c.natures.denied ?? 0);
+    } else {
+      first = Math.floor((s.from + off) / s.width) * s.width - off;
+      for (let start = first; start <= s.to && cells.length < 800; start += s.width) cells.push(by.get(start)?.natures.denied ?? 0);
+    }
   }
   const denied = one('denied', 'denied');
   return {

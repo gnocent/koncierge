@@ -17,7 +17,7 @@
   import { assignWords } from '../../../lib/topologyText';
   import type { GroupModel } from '../../../lib/groupModel';
   import type { TabProps } from '../tabs';
-  import { AROUND_COLS, AROUND_S, laterOf, movedOf, movedTopics, nextDeparture, swing, until, zoomOf, type Cycle } from './detail';
+  import { AROUND_COLS, AROUND_S, laterOf, movedOf, movedTopics, nextDeparture, sameAsBefore, swing, until, zoomOf, type Cycle } from './detail';
   import type { HistoryFacts } from './facts';
   import type { Told } from './pick';
   import Zoom from './Zoom.svelte';
@@ -181,7 +181,8 @@
   {#if group.eager}<p class="warn" data-testid="group-eager">{eagerPhrase(name, group.eager)}</p>{/if}
 
   {#if moved}
-    <h5 data-testid="group-rebalance-moved-count">{tn('group.rebalanceList.moved', moved.count)}</h5>
+    {@const same = sameAsBefore(moved.count, move.left.length > 0 || !!inCycle)}
+    <h5 data-testid="group-rebalance-moved-count">{same ? t('ghistoryTab.d.samePartitions') : tn('group.rebalanceList.moved', moved.count)}</h5>
     {#if many && moved.count}<p class="muted" data-testid="group-rebalance-moved-topics">{list(movedTopics(moved.members).map((x) => `${x.topic} : ${count(x.n)}`))}</p>{/if}
     {#each moved.members as m (m.id)}
       <p class="who"><b>{memberName(m.id)}</b>
@@ -189,7 +190,7 @@
         {#if m.gained.length}<span>{t('ghistoryTab.d.gains', { parts: parts(m.gained) })}</span>{/if}
       </p>
     {:else}
-      <p class="muted">{t('ghistoryTab.d.noChange')}</p>
+      <p class="muted">{t(same ? 'ghistoryTab.d.samePartitionsNote' : 'ghistoryTab.d.noChange')}</p>
     {/each}
   {:else}
     <p class="muted" data-testid="group-rebalance-moved-count">{read?.failed.members ? t('ghistoryTab.d.membersFailed') : t('ghistoryTab.d.notYet')}</p>

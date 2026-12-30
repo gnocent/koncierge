@@ -74,7 +74,7 @@ func TestSentHoursMigrationOfAnOlderBase(t *testing.T) {
 		}
 	}
 	// What the steps after it add by ALTER TABLE is taken back too, or they would not apply twice.
-	for _, q := range []string{`DROP TABLE alert_sent_hour`, `DROP TABLE alert_sent_since`, `ALTER TABLE operation_unit DROP COLUMN marked_at`, `PRAGMA user_version = ` + itoa(step)} {
+	for _, q := range []string{`DROP TABLE alert_sent_hour`, `DROP TABLE alert_sent_since`, `ALTER TABLE operation_unit DROP COLUMN marked_at`, `ALTER TABLE message_draft DROP COLUMN zone`, `PRAGMA user_version = ` + itoa(step)} {
 		if _, err := st.Meta.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}
@@ -113,5 +113,29 @@ func TestEpisodesByIDTakesMoreIdsThanAStatementHasParameters(t *testing.T) {
 	}
 	if _, err := st.EpisodesByID(context.Background(), []string{"a"}, ids); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The date of the last send is kept to the millisecond by the counter of the hours, the greatest one whatever the order of the
+// sends: a channel that sends again in the same hour is back from that minute.
+func TestLastSendsKeepTheMinuteOfTheHourCounter(t *testing.T) {
+	ctx := context.Background()
+	st, clk := open(t)
+	at := HourStart(clk.Now().UnixMilli()) + 42*60_000
+	for _, x := range []int64{at + 3*60_000, at} {
+		if err := st.RecordSent(ctx, "webhook", "a", x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.LastSends(ctx, []string{"a"}, 0, at+3600_000)
+	if err != nil || got["webhook"] != at+3*60_000 {
+		t.Errorf("last: %v %v", got, err)
+	}
+	// A line of before the column (last_ms 0) says nothing of the minute.
+	if _, err := st.Meta.ExecContext(ctx, `UPDATE alert_sent_hour SET last_ms = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = st.LastSends(ctx, []string{"a"}, 0, at+3600_000); err != nil || len(got) != 0 {
+		t.Errorf("before the column: %v %v", got, err)
 	}
 }

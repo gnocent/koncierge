@@ -48,21 +48,22 @@ test('flotte: the reassignment and the limit of rate are operations, the lag tha
   await expect(resorbing).toContainText('En résorption : absorbé dans', { timeout: 150_000 });
   await expect(resorbing).toContainText('reindex');
   await expect(resorbing).toHaveAttribute('href', /\/c\/flotte\/g\/reindex$/);
-  await expect(d.getByTestId('fleet-detail-leaders_off-flotte')).toHaveText(/^\d+(,\d+)?\s%$/, { timeout: 150_000 });
+  await expect(d.getByTestId('fleet-detail-leaders_off-flotte')).toHaveText(/^\d+(,\d+)?\s%\sde leaders déplacés$/, { timeout: 150_000 });
 });
 
 test('saturation: what comes later is not counted with the problems', async ({ page }) => {
   const b = await firstRow(page, 'saturation');
-  await expect(b).toContainText('Qualification');
+  await expect(b.getByRole('button')).toHaveAttribute('title', /Qualification/);
   const served = await firstServed(page, 'saturation');
   expect(served.counts.upcoming).toBeGreaterThan(0);
   // among the points of attention, what comes later says so in its words and is not painted as a problem to act on
   await page.goto('/');
-  const points = page.getByTestId('fleet-points');
-  await points.getByTestId('fleet-points-all').click({ timeout: 20_000 });
-  const later = points.locator('li').filter({ hasText: served.name }).filter({ hasText: 'bientôt' }).first();
+  const ahead = page.getByTestId('fleet-park-ahead');
+  await expect(ahead).toBeVisible({ timeout: 60_000 });
+  if (await ahead.locator('button.plus').count()) await ahead.locator('button.plus').click();
+  const later = ahead.locator(`a[title="${served.name}"]`).filter({ hasText: 'bientôt' }).first();
   await expect(later).toBeVisible();
-  await expect(later).not.toHaveClass(/bad/);
+  await expect(later.locator('.bad')).toHaveCount(0);
 });
 
 test('the title of the page is the only one to say Clusters, and Entrer opens the cluster of a block', async ({ page }) => {
@@ -121,7 +122,7 @@ test('perdu: unreachable is to act on: hatched and dashed, the cause in words, t
 test('closed was never joined', async ({ page }) => {
   const b = await firstRow(page, 'closed');
   await expect(b).toContainText('Jamais joint depuis sa déclaration', { timeout: 60_000 });
-  await expect(b).toContainText('jamais lu');
+  await expect(b).toContainText('Jamais joint');
   await expect(b).toHaveAttribute('data-level', 'warn');
   await expect(page.getByTestId('fleet-detail-closed')).toBeVisible();
   await expect(page.getByTestId('fleet-detail-read_at-closed')).toHaveCount(0);
@@ -131,10 +132,10 @@ test('nom-long: a name of 110 characters overflows nothing, and says itself whol
   const b = await firstRow(page, 'nom-long');
   const card = page.getByTestId('fleet-card');
   expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-  const row = (await b.locator('rect').first().boundingBox())!;
-  const name = (await b.getByTestId('fleet-enter-nom-long').locator('text').boundingBox())!;
+  const row = (await b.boundingBox())!;
+  const name = (await b.getByTestId('fleet-enter-nom-long').boundingBox())!;
   expect(name.x + name.width).toBeLessThanOrEqual(row.x + row.width);
-  await expect(b.getByTestId('fleet-enter-nom-long').locator('title')).toHaveText(/cent dix caracteres pile/);
+  await expect(b.getByTestId('fleet-enter-nom-long')).toHaveAttribute('title', /cent dix caracteres pile/);
 });
 
 test('the filters that keep nothing say so, and a click shows all again', async ({ page }) => {
@@ -148,21 +149,20 @@ test('a reader sees the clusters, without the changes: the read-only badge', asy
   const reader = await (await browser.newContext({ baseURL })).newPage();
   await login(reader, 'lecteur');
   const d = await firstDetail(reader, 'banc');
-  await expect(d.getByTestId('fleet-detail-access-banc')).toHaveText('Lecture seule');
+  await expect(d.getByTestId('fleet-detail-access-banc')).toHaveText('lecture seule');
 });
 
 test('the next actions: the unreachable cluster of the production first, an operation is not an action', async ({ page }) => {
   const points = page.getByTestId('fleet-points');
   await expect(points).toBeVisible({ timeout: 60_000 });
   const perdu = (await firstServed(page, 'perdu')).name;
-  await points.getByTestId('fleet-points-all').click();
-  const lines = points.locator('li');
-  await expect(lines.first()).toHaveAttribute('data-kind', 'cluster_unreachable', { timeout: 60_000 });
-  await expect(lines.first()).toContainText(perdu);
+  const lines = page.getByTestId('fleet-park-act').locator('a');
+  await expect(lines.first()).toHaveAttribute('title', perdu, { timeout: 60_000 });
+  await expect(lines.first()).toHaveAttribute('href', '/c/perdu');
   // flotte: its problems are lines, its reassignment is not
-  const flotte = (await firstServed(page, 'flotte')).name;
-  await expect(lines.filter({ hasText: flotte }).first()).toBeVisible();
-  await expect(points.locator('li[data-kind="reassignment"]')).toHaveCount(0);
+  for (const more of await points.locator('button.plus').all()) await more.click();
+  await expect(points.locator('a[href^="/c/flotte"]').first()).toBeVisible({ timeout: 60_000 });
+  await expect(points).not.toContainText('Réassignation');
   // closed was never joined: one medium line, on its row when the search narrows the fleet to it
   const b = await firstRow(page, 'closed');
   await expect(b).toContainText('Jamais joint depuis sa déclaration');
@@ -175,15 +175,15 @@ test('flotte: the detail lists the problems by level, with the registry that ans
   await expect(b).toContainText('dc-a', { timeout: 90_000 });
   const d = page.getByTestId('fleet-detail-flotte');
   await expect(d.getByTestId('fleet-detail-registry-flotte')).toContainText('joint mais inutilisable', { timeout: 90_000 });
-  await expect(d.locator('li a').first()).toBeVisible();
+  await expect(d.locator('.box a').first()).toBeVisible();
   // the registry is one of its points, with the status it answers, and the line leads to the tab that says more
   await page.goto('/');
   const flotte = (await firstServed(page, 'flotte')).name;
   const points = page.getByTestId('fleet-points');
-  await points.getByTestId('fleet-points-all').click({ timeout: 20_000 });
-  const line = points.locator('li[data-kind="registry_unreachable"]').filter({ hasText: flotte });
-  await expect(line).toContainText('HTTP 401');
-  await line.locator('a').click();
+  await expect(points).toBeVisible({ timeout: 60_000 });
+  for (const more of await points.locator('button.plus').all()) await more.click();
+  const line = points.locator('a[title*="HTTP 401"], a:has-text("HTTP 401")').first();
+  await line.click();
   await expect(page).toHaveURL(/\/c\/flotte/);
 });
 
@@ -298,14 +298,14 @@ test('the counts of the fleet are beside the title, and each cluster says its le
   const pill = page.getByTestId('state-pill');
   await expect(pill).toContainText(/\d+ à traiter/);
   await expect.poll(async () => (await pill.textContent())!.match(/(\d+) à traiter/)?.[1]).toBe(String(await page.locator('[data-testid^="fleet-block-"][data-level="bad"]').count()));
-  await expect(page.getByTestId('fleet-points-count')).toHaveText(/^[1-9]\d*$/);
+  await expect(page.getByTestId('fleet-points')).toBeVisible();
   // every cluster says its level in words, for who does not see the colour
   const names = await page.locator('[data-testid^="fleet-block-"] [role="button"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
   expect(names.length).toBeGreaterThan(0);
   for (const n of names) expect(n).toMatch(/, (à traiter|à surveiller|sain|pas lu)$/);
   // what comes later is said in words on the line of its cluster, and is counted with the points
   const b = await secondRow(page, 'saturation');
-  await expect(b.getByRole('button')).toContainText(/\d+ à venir/);
+  await expect(b).toContainText(/\d+\s*à venir/);
 });
 
 test('a cluster with nothing to report says so in words', async ({ page }) => {
@@ -342,7 +342,7 @@ test('perdu: the last figures known are said so, with the time', async ({ page }
   const d = await secondDetail(page, 'perdu');
   await expect(d.getByTestId('fleet-detail-cause-perdu')).toBeVisible({ timeout: 60_000 });
   await expect(d.getByTestId('fleet-detail-topics-perdu')).toBeVisible();
-  await expect(d).toContainText('Lu à');
+  await expect(d).toContainText('lu à');
   await expect(d.getByTestId('fleet-detail-read_at-perdu')).toContainText(/\d{2}:\d{2}/);
   await expect(page.getByTestId('fleet-block-perdu')).toHaveAttribute('data-level', 'bad');
 });
@@ -355,22 +355,23 @@ test('the bubble of the title says how the clusters and the points are ordered, 
   await expect(help).toContainText('Le plus malade d’abord');
   await expect(help).toContainText(/non déclaré est rangé en dernier/);
   await expect(help).toContainText(/injoignable compte comme un à traiter/);
-  await expect(help).toContainText(/points d’attention vont du grave au moins grave/);
+  await expect(help).toContainText(/rangé par sujet, ceux qui portent sur un objet marqué critique d’abord/);
 });
 
 // v059: the shortcuts to the tabs left the column (F3 § 4); what stays is a pictogram on every point and the arrow on every way in.
 test('every point of the column has its pictogram and leads somewhere, and every way in has its arrow', async ({ page }) => {
   const d = await secondDetail(page, 'flotte');
-  await expect(d.locator('li').first()).toBeVisible({ timeout: 90_000 });
-  for (const li of await d.locator('li').all()) await expect(li.locator('svg')).toHaveCount(1);
+  await expect(d.locator('.box > *').first()).toBeVisible({ timeout: 90_000 });
+  for (const li of await d.locator('.box > *').all()) await expect(li.locator('svg').first()).toBeVisible();
   for (const id of ['enter', 'alerts']) {
     await expect(d.getByTestId(`fleet-detail-${id}-flotte`)).toContainText('↗');
   }
-  const lines = page.getByTestId('fleet-points').locator('li');
-  await expect(lines.first()).toBeVisible();
+  await page.goto('/');
+  const lines = page.getByTestId('fleet-points').locator('.li > a');
+  await expect(lines.first()).toBeVisible({ timeout: 60_000 });
   for (const li of await lines.all()) {
-    await expect(li.locator('svg')).toHaveCount(1);
-    await expect(li.locator('a')).toHaveAttribute('href', /^\/c\//);
+    await expect(li.locator('svg').first()).toBeVisible();
+    await expect(li).toHaveAttribute('href', /^\/c\//);
   }
 });
 
@@ -400,7 +401,8 @@ test('a memo that cannot be made again is not shown as fresh: the date of the st
     await route.fulfill({ response: res, json: body });
   });
   const b = await secondRow(page, 'banc');
-  await expect(b).toContainText(/état de .*\d{2}:\d{2}, lecture en échec/);
+  // chosen by its address, the card shows the loupe in place of the date: its bubble says the sentence
+  await expect(b.getByRole('button')).toHaveAttribute('title', /état de .*\d{2}:\d{2}, lecture en échec/);
   await expect(b).toHaveCSS('filter', 'grayscale(1)');
   // among the whole fleet too, and the column says it
   const d = await secondDetail(page, 'banc');

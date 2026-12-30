@@ -139,6 +139,17 @@ type step struct {
 	Error string          `json:"error,omitempty"`
 }
 
+// requestLoc is the clock of the person: the zone they name, so that a date of another season is read on its own offset,
+// or today's offset when the name is unknown or is "Local" (a browser that does not know its zone).
+func requestLoc(name, label string, offset int) *time.Location {
+	if name != "" && name != "Local" {
+		if loc, err := time.LoadLocation(name); err == nil {
+			return loc
+		}
+	}
+	return time.FixedZone(label, offset*60)
+}
+
 // chatAnswer is what the panel gets.
 type chatAnswer struct {
 	Reply string `json:"reply"`
@@ -254,7 +265,7 @@ func (c *Catalogue) serveChat(s *api.Server, models ...*llm) http.HandlerFunc {
 		if req.Lang == "en" {
 			answerLang = "en"
 		}
-		env := Env{User: s.User(r), Loc: time.FixedZone(tz, req.Offset*60), Now: now, charts: &chartBin{}, page: page, AnswerLang: answerLang}
+		env := Env{User: s.User(r), Loc: requestLoc(req.TZ, tz, req.Offset), Now: now, charts: &chartBin{}, page: page, AnswerLang: answerLang}
 		known := c.clusterLines(r.Context(), env)
 		msgs := []message{{Role: "system", Content: fmt.Sprintf(systemPrompt, lang, tz, now.In(env.Loc).Format(time.RFC3339), clip(page, 300), known)}}
 		for _, m := range req.Messages {

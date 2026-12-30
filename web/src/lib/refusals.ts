@@ -17,7 +17,7 @@ export function codedOf(msg: string): { code: string; text: string } | null {
 export const refusalPhrase = (code: string): string => tk(`refusal.${code}`, {}, t('refusal.unknown'));
 
 /**
- * The sentence of a group of refusals of a gesture (`cancel`, `unthrottle`): the one of the gesture for the code when there is one, else
+ * The sentence of a group of refusals of a gesture (`cancel`, `unthrottle`, `elect`): the one of the gesture for the code when there is one, else
  * the generic one; `error` is a refusal whose cause Kafka did not say (the text of the group carries what there is).
  */
 export const groupPhrase = (gesture: string, code: string): string =>
@@ -27,7 +27,7 @@ export const groupPhrase = (gesture: string, code: string): string =>
 export const originalTitle = (code: string): string => t(code === 'error' ? 'refusal.originalOwn' : 'refusal.original');
 
 /** The head of a group that refused the whole gesture: « Kafka a refusé les 3 annulations », or « Les 3 annulations ont échoué » when Kafka said nothing. */
-export const groupHead = (gesture: 'cancel' | 'unthrottle', g: { code: string; n: number }): string => tn(`refusal.head.${gesture}.${g.code === 'error' ? 'failed' : 'refused'}` as PluralKey, g.n);
+export const groupHead = (gesture: 'cancel' | 'unthrottle' | 'elect', g: { code: string; n: number }): string => tn(`refusal.head.${gesture}.${g.code === 'error' ? 'failed' : 'refused'}` as PluralKey, g.n);
 
 /** What a failed gesture says when it has no group: the words of a cancel that sent nothing (`cancel_unread`, `cancel_nothing`); null for any other text. */
 export const sentNothingWords = (text: string): string | null => {
@@ -56,8 +56,9 @@ export const inline = (phrase: string): string => (/^(Kafka|Koncierge)\b/.test(p
 
 export type RefusalGroup = { code: string; text: string; n: number; objects: string[] };
 
-/** The gesture of a refused cancel or removal of throttles, from the kind of the action or the action of the journal; '' for any other. */
-export const refusedGesture = (kindOrAction: string): 'cancel' | 'unthrottle' | '' => (/placement\.cancel$/.test(kindOrAction) ? 'cancel' : /placement\.unthrottle$/.test(kindOrAction) ? 'unthrottle' : '');
+/** The gesture of a refused cancel, removal of throttles or election of leaders, from the kind of the action or the action of the journal; '' for any other. */
+export const refusedGesture = (kindOrAction: string): 'cancel' | 'unthrottle' | 'elect' | '' =>
+  /placement\.cancel$/.test(kindOrAction) ? 'cancel' : /placement\.unthrottle$/.test(kindOrAction) ? 'unthrottle' : /placement\.leaders$/.test(kindOrAction) ? 'elect' : '';
 
 /** The groups of refusals that a result keeps (an object, or its JSON as a request keeps it); null when there are none (an older entry keeps an English line). */
 export function refusalGroupsOf(result: unknown): RefusalGroup[] | null {

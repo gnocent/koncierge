@@ -127,10 +127,10 @@ func TestTheBulkPlanRefusesWhatIsTooBigOrReadTooLongAgo(t *testing.T) {
 func TestABulkThatLastsMoreThanTenSecondsIsStillTheWorkOfKoncierge(t *testing.T) {
 	f := connectfake.Demo()
 	names := failedSinks(f, 30)
-	var r *rig
+	var made atomic.Pointer[rig] // the first readings of the rig ask this Connect more than GETs, before there is a rig to act on
 	var writes atomic.Int64
-	r = connectActing(t, http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		if q.Method != http.MethodGet {
+	r := connectActing(t, http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if r := made.Load(); r != nil && q.Method != http.MethodGet {
 			r.clk.Advance(time.Second) // each gesture takes a second at Connect
 			if writes.Add(1) == 24 {
 				r.c.readConnects(r.ctx, true) // the background reading, in the middle
@@ -138,6 +138,7 @@ func TestABulkThatLastsMoreThanTenSecondsIsStillTheWorkOfKoncierge(t *testing.T)
 		}
 		f.ServeHTTP(w, q)
 	}))
+	made.Store(r)
 	r.c.ReadConnectNow(r.ctx)
 
 	body := bulkBody(bulkRestartFailed, names...)

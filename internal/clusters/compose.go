@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"koncierge/internal/api"
@@ -54,6 +55,7 @@ type msgDraftOut struct {
 	Channels []string        `json:"channels"`
 	About    []msgDraftAbout `json:"about"`
 	TZ       int             `json:"tz"`
+	Zone     string          `json:"zone"`
 	Rev      int64           `json:"rev"`
 	Created  int64           `json:"created"`
 	Updated  int64           `json:"updated"`
@@ -97,7 +99,7 @@ func (h *handlers) msgDraftViewFor(r *http.Request, d store.MessageDraft) msgDra
 }
 
 func msgDraftView(d store.MessageDraft) msgDraftOut {
-	out := msgDraftOut{ID: d.ID, Lang: d.Lang, Template: d.Template, Subject: d.Subject, Body: d.Body, Channels: []string{}, About: []msgDraftAbout{}, TZ: d.TZ, Rev: d.Rev, Created: d.Created, Updated: d.Updated, SentMs: d.SentMs, SentID: d.SentID, SentState: d.SentState}
+	out := msgDraftOut{ID: d.ID, Lang: d.Lang, Template: d.Template, Subject: d.Subject, Body: d.Body, Channels: []string{}, About: []msgDraftAbout{}, TZ: d.TZ, Zone: d.Zone, Rev: d.Rev, Created: d.Created, Updated: d.Updated, SentMs: d.SentMs, SentID: d.SentID, SentState: d.SentState}
 	if d.Channels != "" {
 		json.Unmarshal([]byte(d.Channels), &out.Channels)
 	}
@@ -117,6 +119,7 @@ type msgDraftBody struct {
 	Channels *[]string        `json:"channels"`
 	About    *[]msgDraftAbout `json:"about"`
 	TZ       *int             `json:"tz"`
+	Zone     *string          `json:"zone"`
 	Rev      int64            `json:"rev"`
 }
 
@@ -133,6 +136,15 @@ func (h *handlers) msgApplyDraftBody(r *http.Request, b msgDraftBody, d store.Me
 			return d, api.BadRequest("tz is the offset of your screen from UTC in minutes, from -720 to 840")
 		}
 		d.TZ = *b.TZ
+		d.Zone = "" // a client that sends only the offset has the offset read, not a zone it did not mean
+	}
+	if b.Zone != nil {
+		if *b.Zone != "" {
+			if _, err := time.LoadLocation(*b.Zone); err != nil || *b.Zone == "Local" {
+				return d, api.BadRequest("zone is not a name of the IANA base of zones")
+			}
+		}
+		d.Zone = *b.Zone
 	}
 	if b.Template != nil {
 		t := compose.Text(*b.Template, false)

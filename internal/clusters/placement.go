@@ -469,8 +469,9 @@ func planMoves(ctx context.Context, c *Cluster, topo *source.Topology, b actionB
 	var capped []cappedBroker
 	if b.Kind == actRebalance || b.Kind == actDrain {
 		var inactive []string
-		capped, inactive = c.ceilings(&pc, b)
-		p.plan.Warnings = append(p.plan.Warnings, ceilingNotes(capped, inactive)...)
+		var unmeasured []int32
+		capped, inactive, unmeasured = c.ceilings(&pc, b)
+		p.plan.Warnings = append(p.plan.Warnings, ceilingNotes(capped, inactive, unmeasured)...)
 	}
 	// A broker set aside receives nothing, as one over a ceiling.
 	for i := range pc.Brokers {
@@ -1109,11 +1110,7 @@ func planLeaders(ctx context.Context, c *Cluster, topo *source.Topology, b actio
 		p.plan.Warnings = append(p.plan.Warnings, note{Code: "preferred_out_of_isr", Detail: strconv.Itoa(outOfISR)})
 	}
 	p.run = func(ctx context.Context) (any, error) {
-		refused, err := c.src.LeadersElect(ctx, elect)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"elected": len(elect) - len(refused), "failed": len(refused)}, nil
+		return c.elect(ctx, elect)
 	}
 	return p, nil
 }
@@ -1199,21 +1196,37 @@ func planBalance(c *Cluster, topo *source.Topology, pc placement.Cluster, b acti
 		p.plan.Warnings = append(p.plan.Warnings, note{Code: "leaders_out_of_isr", Detail: strconv.Itoa(apart)})
 	}
 	p.run = func(ctx context.Context) (any, error) {
-		out := map[string]any{}
+		out := &electOutcome{Status: "done", Refused: []cancelRefusal{}}
 		if len(elect) > 0 {
-			refused, err := c.src.LeadersElect(ctx, elect)
-			if err != nil {
-				return nil, err
+			var err error
+			out, err = c.elect(ctx, elect)
+			var all *allRefused
+			switch {
+			case errors.As(err, &all) && len(list) > 0:
+				// Nothing elected, but the job is wanted all the same: it ends as a job, never as a refusal.
+			case err != nil || out.cut():
+				// The election was cut: the job does not start, as when it failed outright.
+				if out != nil {
+					out.NotStarted = len(list)
+				}
+				return out, err
 			}
-			out["elected"], out["failed"] = len(elect)-len(refused), len(refused)
 		}
 		// A change of order copies nothing: the job has no throttle to set.
 		if len(list) > 0 {
 			id, err := c.moves.Start(ctx, store.MoveJob{Kind: b.Kind, Target: p.plan.Target, Actor: b.actor}, itemsOf(list), topo)
 			if err != nil {
+				if out.Elected > 0 || out.Unknown > 0 {
+					// Something was elected, or may have been: the result says it, with the reason of the job.
+					if out.Status == "done" {
+						out.Status = "partial"
+					}
+					out.NotStarted, out.JobError = len(list), err.Error()
+					return out, nil
+				}
 				return out, err
 			}
-			out["job"] = id
+			out.Job = id
 		}
 		return out, nil
 	}

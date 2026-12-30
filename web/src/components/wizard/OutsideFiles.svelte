@@ -27,5 +27,5 @@
   .lines > div { padding: var(--s1) 0; }
   .addr { font-family: var(--mono, monospace); }
   .cause { margin-left: var(--s5); color: var(--bad); font-size: var(--t2); }
-  .cause code { background: var(--surface-2, var(--line)); border-radius: var(--r2); padding: var(--s1) var(--s2); }
+  .cause code { background: var(--surface-2, var(--border-strong)); border-radius: var(--r2); padding: var(--s1) var(--s2); }
 </style>

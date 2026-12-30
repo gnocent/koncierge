@@ -9,6 +9,7 @@ import type { Chart } from './chart';
 import { t } from './i18n';
 import { endLive, onLive } from './dashboard.svelte';
 import { boardPath, shouldOpen } from './dashboardPage';
+import { minutesAt, zoneName } from './localDate';
 import { prefs } from './prefs.svelte';
 import { isScreen, router } from './router.svelte';
 import { session } from './session.svelte';
@@ -242,8 +243,8 @@ class Assistant {
       const body = {
         messages: alternate(history).slice(-HISTORY).map((m) => ({ role: m.role, content: m.content })),
         page,
-        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        offset: -new Date().getTimezoneOffset(),
+        tz: zoneName(),
+        offset: minutesAt(Date.now() / 1000),
         lang: prefs.lang,
         stream: true,
         ...(this.chosen ? { model: this.chosen } : {}),

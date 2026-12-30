@@ -96,7 +96,7 @@
   // When the settings of the brokers were last read and how often: the gaps themselves are on their own screen.
   const config = $derived(props.at === undefined ? board.map?.config : undefined);
 
-  const facts = $derived(board.map && factsOf(board.map, board.lot));
+  const facts = $derived(board.map && factsOf(board.map, board.lot, clusters.diskTarget(props.cluster)));
   const place = $derived(facts ? placeOf(facts, props.kind, props.name) : undefined);
   const words = { t: (k: string, v?: Record<string, string | number>) => t(k as Key, v), tn: (k: string, n: number, v?: Record<string, string | number>) => tnk(k, n, v) };
   const exposureOf = $derived((props.at === undefined ? board.exposure : null)?.[props.kind === 'rack' ? 'racks' : 'machines'].find((e) => e.name === props.name));
@@ -149,7 +149,7 @@
   const severe = $derived(!!place && !!board.issues?.items?.some((i) => i.severity === 'severe' && (i.focus?.rack === props.name || i.focus?.brokers?.some((id) => place.brokers.some((b) => b.id === id)))));
   const gestures = $derived(place && facts && !behind ? placeGestures(placeIssues(board.issues?.items ?? [], { scope: props.kind, name: props.name }, facts.brokers).own, gesturesOpen(closed(props.cluster, props.at) === null, whole.quorum), words) : {});
   const elect = (g: AdviceGesture) => (g.do === 'elect' && gesturesOpen(closed(props.cluster, props.at) === null, whole.quorum) ? () => router.go(props.keep(props.base, { act: 'leaders' })) : undefined);
-  const writeSaid = $derived(axis === 'write' && board.writes && !behind && !sim && !exposure && props.at === undefined && place ? writeEtat(board.writes, words, place.brokers.map((b) => b.id), (id) => (gesturesOpen(closed(props.cluster, props.at) === null, whole.quorum) ? () => router.go(props.keep(props.base, { act: 'rebalance', avoid: String(id) })) : undefined), command) : null);
+  const writeSaid = $derived(axis === 'write' && board.writes && !behind && !sim && !exposure && props.at === undefined && place ? writeEtat(board.writes, words, place.brokers.map((b) => b.id), (id) => (gesturesOpen(closed(props.cluster, props.at) === null, whole.quorum) ? () => router.go(props.keep(props.base, { act: 'rebalance', avoid: String(id) })) : undefined), command, { batches: props.keep(`${props.base}/org`, { tab: 'topics', by: 'batches' }) }) : null);
   const etat = $derived.by(() => {
     if (!top) return undefined;
     const said = objectEtat(object ?? {}, props.kind, {
@@ -164,6 +164,7 @@
     if (run) conseils.push({ texte: gestures.leaders!, action: { texte: t('pb.act.leaders'), run }, testid: 'issue-leaders-link' });
     conseils.unshift(...(writeSaid?.conseils ?? []));
     const rien = writeSaid && !conseils.length && writeSaid.rien ? { rien: writeSaid.rien } : {};
+    if (!conseils.length && writeSaid?.calme) conseils.push(writeSaid.calme);
     if (object?.state) return { ...said, ...rien, conseils };
     const niveau = severe && !behind ? ('bad' as const) : top.verdict.niveau === 'note' ? ('ok' as const) : top.verdict.niveau;
     return { ...said, ...rien, niveau, texte: t(`pb.state.${niveau}` as Key), conseils };
@@ -273,7 +274,7 @@
 {/snippet}
 
 {#snippet disks(room: MachineRoom)}
-  {#if facts}<Drawing cluster={props.cluster} at={props.at} name={props.name} {facts} {room} healthHref={(id: number) => props.keep(`${props.base}/b/${id}`, { tab: 'health' })} onhost={(a: 'ok' | 'mute' | 'none') => (agentState = a)} />{/if}
+  {#if facts}<Drawing cluster={props.cluster} at={props.at} name={props.name} {facts} {room} healthHref={(id: number) => props.keep(`${props.base}/b/${id}`, { tab: 'health' })} machineHealth={props.keep(at, { pane: 'health' })} onhost={(a: 'ok' | 'mute' | 'none') => (agentState = a)} />{/if}
 {/snippet}
 
 {#snippet floor(boxes: (Box & { id: number })[])}

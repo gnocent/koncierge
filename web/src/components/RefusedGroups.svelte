@@ -1,10 +1,10 @@
 <script lang="ts">
-  // A gesture that Kafka refused wholly (cancel, removal of throttles), told the same in the request and in the journal: the number and the
+  // A gesture that Kafka refused wholly (cancel, removal of throttles, election of leaders), told the same in the request and in the journal: the number and the
   // kind of what failed, the sentence of the code, the objects, and the original text folded.
   import { t, tn } from '../lib/i18n';
   import { groupHead, groupPhrase, originalOf, originalTitle, type RefusalGroup } from '../lib/refusals';
 
-  let { gesture, groups, testid, tone = 'bad' }: { gesture: 'cancel' | 'unthrottle'; groups: RefusalGroup[]; testid: string; tone?: 'bad' | 'plain' } = $props();
+  let { gesture, groups, testid, tone = 'bad' }: { gesture: 'cancel' | 'unthrottle' | 'elect'; groups: RefusalGroup[]; testid: string; tone?: 'bad' | 'plain' } = $props();
   const names = (g: RefusalGroup) => g.objects.join(', ') + (g.n > g.objects.length ? ` ${tn('refusal.more', g.n - g.objects.length)}` : '');
 </script>
 

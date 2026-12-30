@@ -236,3 +236,16 @@ func TestDiskAdvice(t *testing.T) {
 		t.Error(codes(all))
 	}
 }
+
+// Positions that are not those of now (not read, or older than five minutes): the cut is computed on how late the readers are,
+// so the retention is not shortened and the disk problem keeps no such gesture.
+func TestShorterRetentionNeverOnOldPositions(t *testing.T) {
+	in := diskInput(late("g", "events", 2*diskDayMs))
+	if _, ok := ShorterRetention(in, 1, anyTopic); !ok {
+		t.Fatal("fresh positions: the retention is shortened")
+	}
+	in.PositionsOld = true
+	if got, ok := ShorterRetention(in, 1, anyTopic); ok {
+		t.Errorf("%+v", got)
+	}
+}

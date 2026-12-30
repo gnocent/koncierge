@@ -1,9 +1,11 @@
 package clusters
 
 import (
+	"math"
 	"net/url"
 
 	"koncierge/internal/diag"
+	"koncierge/internal/source"
 )
 
 func init() {
@@ -20,27 +22,48 @@ func esc(s string) string { return url.PathEscape(s) }
 // extendRetention lengthens the retention of the topic of a group that the retention is about to catch: the one with the least time
 // left. It pushes the date back, it removes nothing: the new retention is at least half as long again, and covers the time missing
 // to empty the lag when the group empties it (the lag does not rise), rounded up to a whole day. A retention in bytes that is set
-// grows in the same proportion; local.retention.ms (tiered storage) is never touched.
+// grows in the same proportion unless the topic is far from it; local.retention.ms (tiered storage) is never touched.
+//
+// When the purge by size is the nearest, the size is what purges: the gesture then touches retention.bytes only (see extendBytes).
 func extendRetention(rc *remedyCtx, is FleetIssue, it diag.Item) (Prepared, bool) {
 	var row *diag.GroupLag
 	var left int64
+	var bySize bool
 	for i := range rc.in.Lags {
 		g := &rc.in.Lags[i]
-		if g.Group != it.Name || !diag.AtRisk(*g) || g.Retention <= 0 {
+		if g.Group != it.Name || !diag.AtRisk(*g) {
 			continue
 		}
-		var age int64
-		if g.Behind != nil {
-			age = g.Behind.Age()
+		// The delay of the topic: by time (no limit by time is the longest), and by the purge by size when it is nearer.
+		l, lt := int64(math.MaxInt64), int64(math.MaxInt64)
+		if g.Retention > 0 {
+			var age int64
+			if g.Behind != nil {
+				age = g.Behind.Age()
+			}
+			l = g.Retention - age
+			lt = l
 		}
-		if l := g.Retention - age; row == nil || l < left || (l == left && g.Topic < row.Topic) {
-			row, left = g, l
+		size := false
+		if g.Next != nil {
+			ls := max(g.Next.At-g.NextFrom, 0)
+			size = g.Next.BySize && ls <= lt
+			l = min(l, ls)
+		}
+		if row == nil || l < left || (l == left && g.Topic < row.Topic) {
+			row, left, bySize = g, l, size
 		}
 	}
 	if row == nil {
 		return Prepared{Reason: reasonNotSeen}, true
 	}
 	tp := rc.in.Topology.Topic(row.Topic)
+	if bySize && tp != nil {
+		return extendBytes(rc, tp, row, it, left), true
+	}
+	if row.Retention <= 0 { // the nearest topic has no limit by time: there is nothing to lengthen
+		return Prepared{}, false
+	}
 	if tp == nil {
 		return Prepared{Reason: reasonNotSeen}, true
 	}
@@ -55,7 +78,9 @@ func extendRetention(rc *remedyCtx, is FleetIssue, it diag.Item) (Prepared, bool
 	next = ceilDay(next)
 	params["to_ms"] = next
 	cfg := map[string]*string{"retention.ms": msString(next)}
-	if tp.RetentionBytes > 0 {
+	// A topic that its limit does not purge (the size of its partitions is under it) keeps it: it grows only with the time otherwise.
+	farFromLimit := row.BytesToo && (row.Next == nil || !row.Next.BySize)
+	if tp.RetentionBytes > 0 && !farFromLimit {
 		cfg["retention.bytes"] = msString(scaled(tp.RetentionBytes, next, cur))
 	}
 	// The room it costs, as Koncierge estimates it: what the topic takes in over the added time, for every copy.
@@ -67,6 +92,41 @@ func extendRetention(rc *remedyCtx, is FleetIssue, it diag.Item) (Prepared, bool
 		params["extra_bytes"] = int64(bps * float64(next-cur) / 1000 * float64(copies))
 	}
 	return Prepared{Kind: actTopicConfig, Body: &actionBody{Kind: actTopicConfig, Topic: row.Topic, Config: cfg}, Page: "t/" + esc(row.Topic), Params: params}, true
+}
+
+// extendBytes lengthens the retention in bytes of the topic whose size is what purges, and nothing else: the limit in force (the
+// topic's, else the broker's) plus what a partition takes in over the time missing, half as much again, at least half as long
+// again; rounded up to a whole GiB (a whole MiB under 1 GiB). A rate unknown, or a lag that rises with no time to catch up, adds
+// half the limit.
+func extendBytes(rc *remedyCtx, tp *source.Topic, row *diag.GroupLag, it diag.Item, left int64) Prepared {
+	cur := tp.RetentionBytes
+	if cur <= 0 {
+		cur = configInt(rc.in.Topology, tp, "retention.bytes", "log.retention.bytes", -1)
+	}
+	parts := int64(max(len(tp.Partitions), 1))
+	next := cur + cur/2
+	params := map[string]any{"topic": row.Topic, "from_bytes": cur}
+	if it.DrainMs > 0 && it.Trend != diag.TrendRising {
+		missing := max(it.DrainMs-left, 0)
+		params["missing_ms"] = missing
+		if bps := bytesPerSecond(rc, row.Topic); bps > 0 {
+			add := bps / float64(parts) * float64(missing) / 1000 * 1.5
+			next = max(next, cur+int64(add))
+		}
+	}
+	unit := int64(1 << 30)
+	if next < unit {
+		unit = 1 << 20
+	}
+	next = (next + unit - 1) / unit * unit
+	params["to_bytes"] = next
+	copies := int64(1)
+	if len(tp.Partitions) > 0 {
+		copies = int64(len(tp.Partitions[0].Replicas))
+	}
+	params["extra_bytes"] = (next - cur) * parts * copies
+	cfg := map[string]*string{"retention.bytes": msString(next)}
+	return Prepared{Kind: actTopicConfig, Body: &actionBody{Kind: actTopicConfig, Topic: row.Topic, Config: cfg}, Page: "t/" + esc(row.Topic), Params: params}
 }
 
 // bytesPerSecond is what a topic takes in, from its rate over the last 24 hours (the speed of the last readings when the series

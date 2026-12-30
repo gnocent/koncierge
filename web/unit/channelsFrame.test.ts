@@ -97,3 +97,17 @@ test('no channel: three free places inside, a ribbon only for what rings, stoppe
     assert.ok(f.fields + f.fieldWidth < f.seen.x && f.seen.w > 180);
   }
 });
+
+// The drawing is 971 px wide on a screen of 1280, 1131 on one of 1440.
+test('the reminder blocks end 12 px before the edge of the channel, clear of the gates and of one another, 5 or 6 of them', () => {
+  for (const reminder_ms of [0, 123_456])
+    for (const width of [971, 1131, 1611]) {
+      const f = frame([channel(0, { setting: { min_severity: 'info', reminder_ms } as Channel['setting'] })], { width, height: 568, bare: false });
+      const l = f.lanes[0];
+      assert.equal(l.reminders.length, reminder_ms ? 6 : 5);
+      const last = l.reminders.at(-1)!;
+      assert.ok(Math.abs(l.x + l.w - (last.x + last.w) - 12) < 0.01, `${reminder_ms} at ${width}: ${l.x + l.w - (last.x + last.w)}`);
+      assert.ok(l.reminders[0].x > l.gates[0].x + l.gates[0].w, `${reminder_ms} at ${width}: over the gates`);
+      l.reminders.forEach((b, i) => i && assert.ok(b.x >= l.reminders[i - 1].x + l.reminders[i - 1].w, `${reminder_ms} at ${width}: block ${i} covers the one before`));
+    }
+});

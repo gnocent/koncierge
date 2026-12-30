@@ -21,7 +21,8 @@ func groupTools() []*Tool {
 			Description: "Consumer groups of a cluster sorted and filtered: lag (messages behind) and the topics most behind, whether " +
 				"it grows, read rate, members, state, health. Filters: min_lag, stopped (no member and a lag), growing, topic " +
 				"(the groups that read it), family, team, state, health, critical (the ones an operator marked critical in Koncierge). A group with a team says it, and one marked critical says critical. verdict is the one word of the Consumer groups screen (unknown: it could not be told; absent: not judged; neither is healthy). " +
-				"Live, each group carries activity: its last commit and last member seen, and since when Koncierge watches (a signal with no date was not seen since then).",
+				"Live, each group carries activity: its last commit and last member seen, and since when Koncierge watches (a signal with no date was not seen since then). " +
+				"groups_partial is true when a coordinator did not answer: some groups are missing, matched and groups_in_cluster are floors.",
 			Params: object(nil, map[string]any{
 				"cluster":      argCluster,
 				"q":            prop("string", "Only the groups whose name, or the name of a topic they read, contains this."),
@@ -56,7 +57,7 @@ func groupTools() []*Tool {
 				"machines, subnets, brokers (the leaders) and topics the late partitions sit (by_topic: at a past date the age is kept by topic only). late_easing is how many of the late groups drain. groups: state, verdict, class (to deal with or draining, drains_at: when a draining group has read what waits), members (absent when not known, never 0), " +
 				"behind_s (age of the oldest unread message), lag, read_msg_s and produced_msg_s (absent when not known), late_hosts. by adds values, the late values of one axis for the groups the filters keep, " +
 				"with the groups late on each (of: the values of the axis the group has, late_of: those where it is late); an empty value is the partitions no member holds, or with manual those of the groups " +
-				"that assign theirs themselves; rest counts the values where none is late. Reads no message.",
+				"that assign theirs themselves; rest counts the values where none is late. groups_partial is true when a coordinator did not answer: some groups are missing and the counts are floors. Reads no message.",
 			Params: object(nil, map[string]any{
 				"cluster":      argCluster,
 				"by":           enum("Adds the late values of this axis.", "host", "subnet", "broker", "topic"),
@@ -85,7 +86,7 @@ func groupTools() []*Tool {
 			Name: "group_detail",
 			Description: "One consumer group: state, members, and for each topic it reads its lag in messages, its delay in seconds " +
 				"(the estimated age of its oldest unread message), its read rate and health; verdict (the one word the screens give the consumer group, with its proofs); " +
-				"load_balance (how the production is shared between members, not whether they keep up: members_behind counts those with a message waiting 60 s or more); the partitions most behind (commit is the position, end the end of the log, rate read and produced written, msg/s); its team when it has " +
+				"load_balance (how the production is shared between members, not whether they keep up: fair_rate_msgs_per_s is the fair share of one member in messages per second, the busiest member and the best possible split are given as multiples of it; members_behind counts those with a message waiting 60 s or more); the partitions most behind (commit is the position, end the end of the log, rate read and produced written, msg/s); its team when it has " +
 				"one; critical when an operator marked it so in Koncierge; notes: the notes of the organization that speak of it (3 at most: title, link, to_review; never the text); the session timeout of each member when the stream of __consumer_offsets gives it. " +
 				"For a group of the consumer protocol, lagging gives the members behind the epoch of the group, or holding what is no longer in their target, by member id with the date each was first seen so (live only; absent when none is; a member that only waits for partitions is never in it), and the member says its id; behind_epoch counts the members behind the epoch. A member behind also gives to_give_up, the partitions it must still give up by topic ({} for none), deduced from the last assignment Koncierge saw it hold while up to date, less its target; absent when Koncierge started during the move and never saw it up to date. " +
 				"Live, activity gives the last commit and the last member Koncierge saw, kept without a limit, and since when it watches the cluster (a signal with no date was not seen since then, not necessarily never). With topic, the verdict on that crossing. The first call to answer \"why is this group late?\". " +
@@ -244,6 +245,7 @@ func listGroups(x *exec, a args) (any, error) {
 		At        int64 `json:"at"`
 		Live      bool  `json:"live"`
 		OffsetsAt int64 `json:"offsets_at"`
+		Partial   bool  `json:"groups_partial"`
 	}
 	if err := x.get("/clusters/"+esc(id)+"/groups", q, &list); err != nil {
 		return nil, err
@@ -332,6 +334,9 @@ func listGroups(x *exec, a args) (any, error) {
 	if !narrowed {
 		ans["groups_in_cluster"] = list.Total
 	}
+	if list.Partial {
+		ans["groups_partial"] = true
+	}
 	if matched > len(res) {
 		ans["note"] = fmt.Sprintf("%d groups match, the first %d are listed", matched, len(res))
 	}
@@ -372,8 +377,10 @@ func groupsBoard(x *exec, a args) (any, error) {
 		q.Set("critical", "true")
 	}
 	var b struct {
-		At      int64            `json:"at"`
-		Total   int              `json:"total"`
+		At    int64 `json:"at"`
+		Total int   `json:"total"`
+		// Partial says that a coordinator did not answer: some groups are missing.
+		Partial bool             `json:"groups_partial"`
 		Summary map[string]any   `json:"summary"`
 		Axes    map[string]any   `json:"axes"`
 		Rows    []map[string]any `json:"rows"`
@@ -457,6 +464,9 @@ func groupsBoard(x *exec, a args) (any, error) {
 		ans["values"], ans["values_left_out"], ans["rest"] = values, b.More+len(b.Values)-len(values), b.Rest
 	}
 	ans["link"] = x.link("/c/"+esc(id)+"/org", link)
+	if b.Partial {
+		ans["groups_partial"] = true
+	}
 	if matched > len(rows) {
 		ans["note"] = fmt.Sprintf("%d groups match, the first %d are listed", matched, len(rows))
 	}
@@ -1601,9 +1611,12 @@ func (x *exec) rebalancesOut(r *diag.RebalanceSummary) map[string]any {
 	return m
 }
 
-// balanceOut says how the load is shared between the members: the state, the busiest member against the fair share, why, and what would make it even.
+// balanceOut says how the load is shared between the members: the state, the fair share of a member (messages per second), the busiest member against it, why, and what would make it even.
 func (b balanceFullIn) out() map[string]any {
 	m := map[string]any{"state": b.State}
+	if b.FairRate != nil {
+		m["fair_rate_msgs_per_s"] = round(*b.FairRate)
+	}
 	if b.WorstX != nil {
 		m["busiest_member_over_fair_share"] = round(*b.WorstX)
 	}

@@ -75,7 +75,9 @@ func (e *Engine) NotifyEvents(ctx context.Context, cluster string, rule config.E
 func (e *Engine) eventNotification(cluster string, rule config.EventRule, events []store.Event, now int64) Notification {
 	n := Notification{Cluster: cluster, ID: KindEvent + ":" + rule.Name, Kind: KindEvent, Severity: rule.Level(), Subject: rule.Name,
 		Phase: PhaseEvent, Since: events[0].TsHi, At: now, Total: len(events), Rule: rule.Name, Last: events[0].TsHi, Lang: e.lang}
+	subjects := map[string]bool{}
 	for i, ev := range events {
+		subjects[ev.Subject] = true
 		n.Since, n.Last = min(n.Since, ev.TsHi), max(n.Last, ev.TsHi)
 		if !slices.Contains(n.EventTypes, ev.Type) {
 			n.EventTypes = append(n.EventTypes, ev.Type)
@@ -90,6 +92,7 @@ func (e *Engine) eventNotification(cluster string, rule config.EventRule, events
 			n.By = ""
 		}
 	}
+	n.Objects = len(subjects)
 	return n
 }
 
@@ -253,7 +256,7 @@ func (n Notification) eventLine() string {
 			colon = " : "
 		}
 		line += colon + list
-		if more := n.Total - len(n.Items); more > 0 && fr {
+		if more := n.more(); more > 0 && fr {
 			line += fmt.Sprintf(" et %d autre%s", more, plural(more))
 		} else if more > 0 {
 			line += fmt.Sprintf(" and %d other%s", more, plural(more))

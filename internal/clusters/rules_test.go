@@ -92,6 +92,7 @@ type ruleIssue struct {
 	Severity string `json:"severity"`
 	Subject  string `json:"subject"`
 	Total    int    `json:"total"`
+	Since    int64  `json:"since"`
 	Items    []struct {
 		Name       string   `json:"name"`
 		Reading    *float64 `json:"reading"`
@@ -194,6 +195,39 @@ func TestAThresholdOnABrokerMetricBecomesAnAlertThenEnds(t *testing.T) {
 	}
 	if got := hook.phases(); got != "rule_crossed:cpu-hot:start rule_crossed:cpu-hot:end" {
 		t.Fatalf("the webhook: %s", got)
+	}
+}
+
+// The problem of a rule says since when the rule held, when the first reading was calm; not when the object was over from the first reading.
+func TestTheProblemOfARuleSaysSinceWhenItBeganUnlessItWasThereAtTheFirstReading(t *testing.T) {
+	over := rigRules(t, ruleAgentsYAML)
+	engOver, _ := over.alerting()
+	for range 7 {
+		over.runAgents(1)
+		over.observe(engOver)
+	}
+	if iss, ok := over.ruleIssueOf("cpu-hot"); !ok || iss.Since != 0 {
+		t.Errorf("over from the first reading: %+v %v", iss, ok)
+	}
+
+	calm := rigRules(t, ruleAgentsYAML)
+	engCalm, _ := calm.alerting()
+	calm.sim.SetSaturated(4, false)
+	for range 3 {
+		calm.runAgents(1)
+		calm.observe(engCalm)
+	}
+	calm.sim.SetSaturated(4, true)
+	for range 7 {
+		calm.runAgents(1)
+		calm.observe(engCalm)
+	}
+	iss, ok := calm.ruleIssueOf("cpu-hot")
+	if !ok || iss.Since == 0 {
+		t.Fatalf("calm then over: %+v %v", iss, ok)
+	}
+	if now := calm.clk.Now().UnixMilli(); iss.Since > now || iss.Since < now-10*60_000 {
+		t.Errorf("since %d, now %d", iss.Since, now)
 	}
 }
 

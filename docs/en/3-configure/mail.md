@@ -17,7 +17,7 @@ The page has two tabs:
 
 ## Recipients and relay
 
-Only addresses already set can receive a mail: `alerts.mail.to` and `teams[].mail.to`, 20 at most. The relay is the one of the alert mails. With none set, the sheet says so and nothing can be sent. No setting exists for this page.
+Only addresses already set can receive a mail: `alerts.mail.to` and `teams[].mail.to`, 20 at most. The relay is the one of the alert mails. With none set, the sheet says so and nothing can be sent. No setting exists for this page. The encryption of the relay (`require_tls`, `ca_file`) is set with the alerts.
 
 ```yaml
 alerts:

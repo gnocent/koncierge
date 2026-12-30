@@ -551,7 +551,7 @@ for t in "${!T_PASS[@]}"; do
 	secs=$((SECONDS - start))
 	note=$out
 	if has_opt "$i" exitline; then
-		# These scripts end on tail: their status says nothing, the last line of their output does.
+		# These scripts write the status of their tests on the last line of their output, then stop the bench: that line is the one read.
 		last=$(tail -n 1 "$dir/$name.out" 2> /dev/null || true)
 		if [[ "$last" =~ ^exit=([0-9]+)$ ]]; then
 			status=${BASH_REMATCH[1]}

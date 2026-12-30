@@ -16,8 +16,8 @@ import (
 // lanesMostGestures bounds the gestures listed one by one.
 const lanesMostGestures = 200
 
-// lanesGestureCell is [at, n, failed, denied]: n is everything.
-type lanesGestureCell [4]int64
+// lanesGestureCell is [at, n, failed, denied, unsure]: n is everything, failed leaves out the unsure ones.
+type lanesGestureCell [5]int64
 
 type lanesGestures struct {
 	Total   int                `json:"total"`
@@ -44,6 +44,8 @@ type lanesGesture struct {
 	Off    *bool  `json:"off,omitempty"`
 	Nature string `json:"nature"`
 	Failed bool   `json:"failed,omitempty"`
+	// Unsure says that a failed entry has no answer from Kafka: it may have been done. It is counted apart from the failures.
+	Unsure bool `json:"unsure,omitempty"`
 }
 
 // leadersSaid tells a balance of the leaders, or their removal from brokers, from the election of the preferred ones: the
@@ -79,6 +81,18 @@ func leadersSaid(e store.AuditEntry) string {
 func gestureFailed(e store.AuditEntry) bool {
 	nature, _ := store.ClassifyAudit(e.Action, e.Details)
 	return nature != store.NatureDenied && (strings.HasPrefix(e.Action, "action.failed.") || strings.HasPrefix(e.Action, "action.partial."))
+}
+
+// gestureUnsure says that a failed action has no answer from the system it wrote to: it is to check, not known to have failed.
+func gestureUnsure(e store.AuditEntry) bool {
+	if !gestureFailed(e) {
+		return false
+	}
+	var d struct {
+		State string `json:"state"`
+	}
+	_ = json.Unmarshal(e.Details, &d)
+	return d.State == resultUnknown
 }
 
 // lanesGestures counts the journal of the cluster in the columns of the events, and lists the refusals and the failures,
@@ -141,12 +155,16 @@ func (h *handlers) lanesGestures(ctx context.Context, rd api.AuditReader, parts 
 		} else {
 			newest = append(newest, last...)
 		}
-		failures := map[int64]int64{}
+		failures, unsure := map[int64]int64{}, map[int64]int64{}
 		for _, e := range failed {
-			failures[(e.Ts+offset)/p.width*p.width-offset]++
+			by := failures
+			if gestureUnsure(e) {
+				by = unsure
+			}
+			by[(e.Ts+offset)/p.width*p.width-offset]++
 		}
 		for _, col := range counts.Columns {
-			cell := lanesGestureCell{col.Start, int64(col.Total), failures[col.Start], int64(col.Natures[store.NatureDenied])}
+			cell := lanesGestureCell{col.Start, int64(col.Total), failures[col.Start], int64(col.Natures[store.NatureDenied]), unsure[col.Start]}
 			if p.inner {
 				out.Inner = append(out.Inner, cell)
 			} else {
@@ -166,7 +184,7 @@ func (h *handlers) lanesGestures(ctx context.Context, rd api.AuditReader, parts 
 			nature, _ := store.ClassifyAudit(e.Action, e.Details)
 			_, target, _ := strings.Cut(e.Target, "/")
 			out.Items = append(out.Items, lanesGesture{ID: e.ID, Ts: e.Ts, Actor: e.Actor, Action: e.Action, Leaders: leadersSaid(e), Target: target,
-				Nature: nature, Failed: gestureFailed(e)})
+				Nature: nature, Failed: gestureFailed(e), Unsure: gestureUnsure(e)})
 		}
 	}
 	slices.SortFunc(out.Items, func(a, b lanesGesture) int { return cmp.Or(cmp.Compare(a.Ts, b.Ts), cmp.Compare(a.ID, b.ID)) })

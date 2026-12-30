@@ -106,6 +106,7 @@ var historyMethods = map[string]methodKind{
 	"SeriesSlicesOf":         kindRead,
 	"SetGapOver":             kindRead, // keeps a number in memory
 	"CaptureAt":              kindRead,
+	"CloseAbsent":            kindWrite,
 	"StateAt":                kindRead,
 	"Suspend":                kindLifecycle,
 	"Suspended":              kindRead,
@@ -149,6 +150,10 @@ var writeCalls = map[string]func(e *henv) error{
 	},
 	"IngestWith": func(e *henv) error {
 		_, _, err := e.h.IngestWith(e.ctx, next(baseTopo(hist0.UnixMilli()), 8*24*time.Hour), CaptureOK, time.Second, nil)
+		return err
+	},
+	"CloseAbsent": func(e *henv) error {
+		_, err := e.h.CloseAbsent(e.ctx, Capture{TS: hist0.UnixMilli() + 60_000}, []string{"orders"})
 		return err
 	},
 	"RecordFailure": func(e *henv) error { return e.h.RecordFailure(e.ctx, hist0.UnixMilli()+2*60_000, errors.New("down")) },

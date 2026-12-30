@@ -63,6 +63,10 @@ type Approval struct {
 // InterruptedResult is what a request left running by a stop of Koncierge is given as result.
 const InterruptedResult = "interrupted: Koncierge stopped during the run; check the cluster before submitting again"
 
+// UnknownResult is what a request whose action Kafka did not answer (or answered in part, and then lost) keeps in front
+// of its result: the action may have run, so it is neither counted as a failure nor read as one.
+const UnknownResult = "unknown: "
+
 // erasedKinds are the kinds whose request holds a secret or a content that must not outlive
 // the wait: the request is emptied when it leaves "pending".
 const erasedKinds = `('message.produce', 'scram.upsert', 'connector.create', 'connector.config')`
@@ -334,12 +338,15 @@ func (s *Store) FailInterrupted(ctx context.Context, cluster string) ([]Approval
 }
 
 // ApprovalStats counts the requests of a cluster that a second person decided since a date in Unix ms (executed, failed
-// or refused: a withdrawal or an expiry is no decision), those that failed, and the median time from the asking to the
+// or refused: a withdrawal or an expiry is no decision), those that failed (not the interrupted ones, nor those with no answer
+// from Kafka: they are to check), and the median time from the asking to the
 // decision, in ms (0 when none was).
 func (s *Store) ApprovalStats(ctx context.Context, cluster string, since int64) (decided, failed int, medianMs int64, err error) {
-	err = s.rdb.QueryRowContext(ctx, `WITH d AS (SELECT MAX(0, decided_ms - created_ms) AS ms, state FROM approval_request
+	err = s.rdb.QueryRowContext(ctx, `WITH d AS (SELECT MAX(0, decided_ms - created_ms) AS ms, state,
+				(state = 'failed' AND COALESCE(result, '') NOT LIKE 'interrupted:%' AND COALESCE(result, '') NOT LIKE 'unknown:%') AS bad
+			FROM approval_request
 			WHERE cluster = ? AND state IN ('executed', 'failed', 'refused') AND decided_ms > ?)
-		SELECT COUNT(*), COALESCE(SUM(state = 'failed'), 0),
+		SELECT COUNT(*), COALESCE(SUM(bad), 0),
 			COALESCE((SELECT CAST(ROUND(AVG(ms)) AS INTEGER) FROM (SELECT ms FROM d ORDER BY ms
 				LIMIT 2 - (SELECT COUNT(*) FROM d) % 2 OFFSET (SELECT MAX(0, COUNT(*) - 1) / 2 FROM d))), 0)
 		FROM d`, cluster, since).Scan(&decided, &failed, &medianMs)

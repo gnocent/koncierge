@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -21,8 +22,10 @@ import (
 // after the other, and stops at the first that knows the topic: the reading is incomplete and the reference does
 // not move. Only when all the brokers that answer ignore it is the topic said gone, and the reading becomes the
 // reference. A first reading, which has no reference, is compared by its total of partitions with the greatest
-// total of two other brokers. The history ingests what it is given whatever the verdict: the deletions that an
-// incomplete reading makes it write are not retracted.
+// total of two other brokers. The history ingests what it is given, but keeps open the topics the reading lacks
+// (store.Exact.HoldAbsent): only a reading judged complete closes them (store.History.CloseAbsent), the topics that
+// the second opinion left undecided staying open until the next reading. The question covers them as it covers the
+// topics the reference holds, since an incomplete reading may have written a topic that the reference never saw.
 //
 // Cost. On a healthy cluster nothing changes: a reading that lacks nothing asks nothing. On a real deletion, one
 // small request by name (the topics in cause, 50 at most) goes to each of the other brokers, up to 16, once: the
@@ -45,15 +48,39 @@ const opinionBrokers = 16
 // opinionBudget bounds the second opinion of one reading of a cycle.
 const opinionBudget = time.Minute
 
-// previewBudget bounds the second opinion of a preview (IncompleteBy): an action waits for it, and it must not
-// outlast the action it judges. The brokers that stay mute in that time are the doubt.
-const previewBudget = 10 * time.Second
-
-// previewReadTimeout bounds each read of a broker in the second opinion of a preview (the total, and each
+// previewTimes gives the time of the second opinion of a preview (IncompleteBy) from d, the duration of the last
+// successful reading of the topology (0 before the first). each bounds each read of a broker (the total, and each
 // question by name, which are asked one broker after the other): without it, brokers that are mute would eat the
-// whole budget with the first one. The reads of a cycle keep the step of the client: at 100 000 partitions the
-// read of a total may take longer than this.
-const previewReadTimeout = 5 * time.Second
+// whole budget with the first one. total bounds the whole opinion: an action waits for it, and it must not outlast
+// the action it judges. The brokers that stay mute in that time are the doubt. each is twice d between 5 and 20 s;
+// total is twice each (10 to 40 s) without passing 55 s - d - 10 s, and not under 10 s. The reads of a cycle keep
+// the step of the client.
+func previewTimes(d time.Duration) (each, total time.Duration) {
+	each = min(max(2*d, 5*time.Second), 20*time.Second)
+	total = max(min(2*each, maxBudget-d-budgetMargin), 10*time.Second)
+	return min(each, total/2), total
+}
+
+const (
+	// maxBudget is the longest that an action may take: a proxy may cut a request at 60 s.
+	maxBudget = 55 * time.Second
+	// budgetMargin is what is left to the write, that shares the budget of the action.
+	budgetMargin = 10 * time.Second
+	// slowReading is the reading under which the budget of an action stays the base one.
+	slowReading = 2500 * time.Millisecond
+)
+
+// ActionBudget is what a request of preview or execution may last, given base (the budget at a quick reading):
+// base while the last reading took no more than 2,5 s, else that reading, the time of the second opinion and the
+// margin of the write, between base and 55 s.
+func (c *Cluster) ActionBudget(base time.Duration) time.Duration {
+	d := c.ReadTook()
+	if d <= slowReading {
+		return base
+	}
+	_, total := previewTimes(d)
+	return min(max(d+total+budgetMargin, base), max(maxBudget, base))
+}
 
 // replayPause is the wait before a refusal that rests on the total alone is played again (IncompleteBy).
 const replayPause = 2 * time.Second
@@ -94,6 +121,18 @@ type incompleteTracker struct {
 	mu  sync.Mutex
 	gen uint64
 	ref map[string]refTopic // nil: no complete reading yet
+	// cursor is the last name asked when a sample did not conclude and more topics were lost than it holds: the next
+	// reading asks the names after it (sorted, circular), so that all are asked in turn.
+	cursor string
+}
+
+func (t *incompleteTracker) after(gen uint64) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.gen != gen {
+		return ""
+	}
+	return t.cursor
 }
 
 func (t *incompleteTracker) reference(gen uint64) map[string]refTopic {
@@ -108,6 +147,9 @@ func (t *incompleteTracker) reference(gen uint64) map[string]refTopic {
 func (t *incompleteTracker) adopt(gen uint64, ref map[string]refTopic) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.gen != gen {
+		t.cursor = ""
+	}
 	t.gen, t.ref = gen, ref
 }
 
@@ -116,6 +158,11 @@ func (t *incompleteTracker) adopt(gen uint64, ref map[string]refTopic) {
 type judgement struct {
 	inc   *ReadingIncomplete
 	adopt map[string]refTopic
+	// closed are the topics, among those the history holds open and the reading lacks, that the verdict confirms
+	// gone. None when the reading is incomplete.
+	closed []string
+	// cursor: see incompleteTracker; "" starts again from the first name.
+	cursor string
 }
 
 // lostTopic is a topic of the reference that a reading lacks, or reads with fewer partitions.
@@ -127,27 +174,33 @@ type lostTopic struct {
 
 // followReading judges the reading of a cycle, keeps its reference when it is complete, and gives the state for
 // Health. ctx is the context of the collection, cycle the one of the reading (it knows the brokers that were silent).
-func (c *Cluster) followReading(ctx, cycle context.Context, gen uint64, topo *source.Topology) *ReadingIncomplete {
+//
+// absent are the topics the history holds open and the reading lacks (store.Capture.Held). The second result is the
+// ones to close: none when the reading is incomplete or doubtful, or when the collection stops.
+func (c *Cluster) followReading(ctx, cycle context.Context, gen uint64, topo *source.Topology, absent []string) (*ReadingIncomplete, []string) {
 	c.mu.RLock()
 	prev := c.health.ReadingIncomplete
 	c.mu.RUnlock()
 	octx, cancel := opinionContext(ctx, cycle)
 	defer cancel()
-	j := c.judgeReading(octx, gen, topo)
+	j := c.judgeReading(octx, gen, topo, absent)
 	if ctx.Err() != nil { // a stop in the middle of the question: nothing is concluded
-		return prev
+		return prev, nil
 	}
 	if j.adopt != nil {
 		c.incomplete.adopt(gen, j.adopt)
+		c.incomplete.mu.Lock()
+		c.incomplete.cursor = j.cursor
+		c.incomplete.mu.Unlock()
 	}
 	if j.inc == nil {
-		return nil
+		return nil, j.closed
 	}
 	j.inc.Since = c.clk.Now().UnixMilli()
 	if prev != nil {
 		j.inc.Since = prev.Since
 	}
-	return j.inc
+	return j.inc, nil
 }
 
 // IncompleteBy judges a reading made now, out of the cycles (the one that a preview of an action makes: it may fall
@@ -166,9 +219,10 @@ func (c *Cluster) followReading(ctx, cycle context.Context, gen uint64, topo *so
 // given (playAgain).
 func (c *Cluster) IncompleteBy(ctx context.Context, topo *source.Topology) *ReadingIncomplete {
 	gen, _ := c.begin()
-	ctx, cancel := context.WithTimeout(source.WithReadTimeout(ctx, previewReadTimeout), previewBudget)
+	each, total := previewTimes(c.ReadTook())
+	ctx, cancel := context.WithTimeout(source.WithReadTimeout(ctx, each), total)
 	defer cancel()
-	j := c.judgeReading(ctx, gen, topo)
+	j := c.judgeReading(ctx, gen, topo, nil)
 	if j.inc == nil && c.incomplete.reference(gen) != nil { // with no reference, judgeReading has compared the total
 		op, _ := c.src.(OpinionSource)
 		j = judgeTotal(ctx, op, topo)
@@ -212,15 +266,41 @@ func opinionContext(ctx, cycle context.Context) (context.Context, context.Cancel
 	return o, func() { stop(); cancel() }
 }
 
-func (c *Cluster) judgeReading(ctx context.Context, gen uint64, topo *source.Topology) judgement {
+func (c *Cluster) judgeReading(ctx context.Context, gen uint64, topo *source.Topology, absent []string) judgement {
 	op, _ := c.src.(OpinionSource)
 	ref := c.incomplete.reference(gen)
 	if ref == nil {
-		return judgeTotal(ctx, op, topo)
+		j := judgeTotal(ctx, op, topo)
+		if j.inc != nil {
+			return j
+		}
+		if len(absent) == 0 || op == nil {
+			j.closed = absent
+			return j
+		}
+		// The total is complete, but the other brokers hide the same topics as this one (a right lost on a prefix, a
+		// topic deleted since): equal totals say nothing of the names the history holds open. They are asked by name,
+		// against an empty reference; the reference adopted is the one of the reading.
+		ref = map[string]refTopic{}
 	}
 	lost := lostTopics(ref, topo)
+	// The history may hold a topic that the reference does not (an incomplete reading wrote it, the reference did not
+	// move): it is asked about, and before the others, or it would be closed on a reading that nobody checked.
+	named := make(map[string]bool, len(lost))
+	for _, l := range lost {
+		named[l.name] = true
+	}
+	var unseen []lostTopic
+	for _, name := range absent {
+		if !named[name] {
+			unseen = append(unseen, lostTopic{name: name})
+		}
+	}
+	// Past the sample, the next reading goes on after the last name asked.
+	cursor := c.incomplete.after(gen)
+	lost = append(rotateAfter(unseen, cursor, func(l lostTopic) string { return l.name }), rotateAfter(lost, cursor, func(l lostTopic) string { return l.name })...)
 	if len(lost) == 0 || op == nil {
-		return judgement{adopt: referenceOf(topo, ref, nil)}
+		return judgement{adopt: referenceOf(topo, ref, nil), closed: absent}
 	}
 	sample := make([]string, 0, min(len(lost), kafkaclient.OpinionSample))
 	for _, l := range lost[:min(len(lost), kafkaclient.OpinionSample)] {
@@ -261,7 +341,7 @@ func (c *Cluster) judgeReading(ctx context.Context, gen uint64, topo *source.Top
 		// Brokers are there, none says anything: the reading cannot be told from a lagging one.
 		return judgement{inc: lostState(lost, nil)}
 	case len(ops) == 0:
-		return judgement{adopt: referenceOf(topo, ref, nil)} // a cluster of one broker: no one to disagree
+		return judgement{adopt: referenceOf(topo, ref, nil), closed: absent} // a cluster of one broker: no one to disagree
 	}
 	concluded := map[string]bool{}
 	for _, l := range lost[:len(sample)] {
@@ -288,7 +368,31 @@ func (c *Cluster) judgeReading(ctx context.Context, gen uint64, topo *source.Top
 			undecided[name] = true
 		}
 	}
-	return judgement{adopt: referenceOf(topo, ref, undecided)}
+	// The reading is complete: what it lacks is gone, all of it at the date of this reading, past the sample too when
+	// the whole sample concluded. Else the sample says nothing of the others (a right lost on a prefix hides its
+	// topics from the list and refuses them one by one): only the names that concluded are closed, the others stay
+	// open and are asked at the next reading, from the name after the last asked. The absence is computed anew at
+	// each capture.
+	if undecided == nil {
+		return judgement{adopt: referenceOf(topo, ref, nil), closed: absent}
+	}
+	for _, l := range lost[len(sample):] {
+		undecided[l.name] = true
+	}
+	closed := slices.DeleteFunc(slices.Clone(absent), func(name string) bool { return undecided[name] })
+	return judgement{adopt: referenceOf(topo, ref, undecided), closed: closed, cursor: sample[len(sample)-1]}
+}
+
+// rotateAfter puts first the names that sort after cursor, then the others (the list is kept sorted by name).
+func rotateAfter[T any](list []T, cursor string, name func(T) string) []T {
+	if cursor == "" {
+		return list
+	}
+	i := sort.Search(len(list), func(i int) bool { return name(list[i]) > cursor })
+	if i == 0 || i == len(list) {
+		return list
+	}
+	return append(slices.Clone(list[i:]), list[:i]...)
 }
 
 // judgeTotal judges a reading that has no reference (the first of the session, or the first since the cluster

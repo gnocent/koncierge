@@ -30,6 +30,9 @@ type TopicPair struct {
 	Live bool
 	// Positioned says that GroupLag is a position; without one, only an assignment tells that the group reads.
 	Positioned bool
+	// KnownStopped says that the group is known to be stopped (Input.knownStopped): at a past date, one with members or a
+	// protocol type then, and nobody reading.
+	KnownStopped bool
 }
 
 // TopicPairs gives the readers of every topic: the positions, and the members that have partitions without one.
@@ -37,7 +40,7 @@ func TopicPairs(in Input) map[string][]TopicPair {
 	out := map[string][]TopicPair{}
 	seen := map[[2]string]bool{}
 	for _, l := range in.Lags {
-		out[l.Topic] = append(out[l.Topic], TopicPair{GroupLag: l, Live: in.reads(l.Group), Positioned: true})
+		out[l.Topic] = append(out[l.Topic], TopicPair{GroupLag: l, Live: in.reads(l.Group), Positioned: true, KnownStopped: in.knownStopped(l.Group)})
 		seen[[2]string{l.Group, l.Topic}] = true
 	}
 	for _, g := range in.Topology.Groups {
@@ -60,7 +63,7 @@ type TopicFacts struct {
 	Silent                                bool // SilentTopics names it
 	// NoReader is what NoReaderTopics says of it; nil when the readers are not all known.
 	NoReader *bool
-	// Past is a date in the past: only the groups that had members are judged, on the ages known then.
+	// Past is a date in the past: only the groups that had members, or are known to be stopped, are judged, on the ages known then.
 	Past  bool
 	Pairs []TopicPair
 }
@@ -92,7 +95,7 @@ func TopicStateOf(f TopicFacts) TopicStatus {
 		out.Groups = append(out.Groups, p.Group)
 		if p.Live {
 			out.LiveReaders++
-		} else if p.Positioned && !f.Past {
+		} else if p.Positioned && (!f.Past || p.KnownStopped) {
 			out.Stopped = append(out.Stopped, p.Group)
 		}
 	}
@@ -104,8 +107,8 @@ func TopicStateOf(f TopicFacts) TopicStatus {
 		unaged := p.Behind == nil && p.Lag > 0
 		undated = undated || unaged && (f.Past || p.RateUnknown && p.Positioned && p.Unreadable == "" && (p.Live || !living))
 		blind = blind || p.Live && (!p.Positioned || p.Unreadable != "")
-		// A stopped reader does not count beside a living one; at a past date nothing says of a group without members that it read.
-		if !p.Positioned || p.Unreadable != "" || (living || f.Past) && !p.Live || f.Past && p.Behind == nil && !unaged {
+		// A stopped reader does not count beside a living one; at a past date a group without members nor protocol type is not known to have read.
+		if !p.Positioned || p.Unreadable != "" || !p.Live && (living || f.Past && !p.KnownStopped) || f.Past && p.Behind == nil && !unaged {
 			continue
 		}
 		l, st := p.GroupLag, ""
@@ -224,8 +227,8 @@ type FamilyFacts struct {
 	Rated       bool `json:"-"`
 }
 
-// FamilyFactsOf sums the states of the topics of a family; past is a date in the past, where nothing says that a
-// group is stopped.
+// FamilyFactsOf sums the states of the topics of a family; past is a date in the past, where a group is stopped only
+// when it is known to be (TopicPair.KnownStopped).
 func FamilyFactsOf(topics []FamilyTopic, past bool) FamilyFacts {
 	out := FamilyFacts{States: map[string]int{}, Readers: []FamilyReader{}}
 	readers := map[string]*FamilyReader{}
@@ -251,7 +254,7 @@ func FamilyFactsOf(topics []FamilyTopic, past bool) FamilyFacts {
 		for _, p := range t.Pairs {
 			r := readers[p.Group]
 			if r == nil {
-				r = &FamilyReader{Group: p.Group, Stopped: !p.Live && !past}
+				r = &FamilyReader{Group: p.Group, Stopped: !p.Live && (!past || p.KnownStopped)}
 				readers[p.Group] = r
 			}
 			if p.Positioned && !p.RateUnknown {

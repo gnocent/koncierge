@@ -1,5 +1,6 @@
 // What the screen of the channels makes of its readings: one line per channel set, what it is set to, what left and in which state it
 // is. A channel removed from the settings is not drawn: it is in Courriers. Pure.
+import { restarted } from '../../../lib/channels.ts';
 import type { AlertList, ChannelSetting, EventSeverity, FollowedAlert } from '../../../lib/api/alerts';
 import type { MessagesOutgoing, OutgoingChannel } from '../../../lib/api/compose';
 
@@ -54,6 +55,8 @@ export interface Channel {
   /** Absent: not read, which is not zero. */
   waiting?: number;
   givenUp?: number;
+  /** Messages given up that are no alert (approval, event): said apart, they are not in `givenUp`. */
+  lost?: number;
   refused?: number;
   unsure?: number;
   days: Day[] | null;
@@ -83,7 +86,8 @@ export interface Screen {
 function kindOf(c: OutgoingChannel): StateKind {
   const f = c.failing;
   if (f && f.tries !== undefined) return 'failing';
-  if (f || c.state === 'given_up') return c.last !== undefined && f !== undefined && c.last >= f.since ? 'restarted' : 'given_up';
+  if (restarted(c)) return 'restarted';
+  if (f || c.state === 'given_up') return 'given_up';
   if (c.refused) return 'mail_refused';
   if (c.last_trial && !c.last_trial.ok && c.last_trial.at > (c.last ?? 0)) return 'trial_refused';
   if (c.unsure) return 'unsure';
@@ -93,13 +97,17 @@ function kindOf(c: OutgoingChannel): StateKind {
 }
 
 /** The first hour of each of the seven days that end with that of `at`, the oldest first, and the start of the next one. */
-function dayStarts(at: number): number[] {
-  return Array.from({ length: DAYS + 1 }, (_, i) => {
-    const d = new Date(at);
-    d.setHours(0, 0, 0, 0);
-    d.setDate(d.getDate() - (DAYS - 1) + i);
-    return d.getTime();
-  });
+const DAY_MS = 86_400_000;
+
+function dayStarts(at: number, offsetAt: OffsetAt): number[] {
+  // The midnights of the clock the person chose (the browser's, or UTC), each with its own offset.
+  const midnight = (ms: number) => {
+    const local = ms + offsetAt(ms);
+    const wall = local - (((local % DAY_MS) + DAY_MS) % DAY_MS);
+    return wall - offsetAt(wall - offsetAt(ms));
+  };
+  const today = midnight(at);
+  return Array.from({ length: DAYS + 1 }, (_, i) => midnight(today + (i - (DAYS - 1)) * DAY_MS + DAY_MS / 2));
 }
 
 function daysOf(c: OutgoingChannel, starts: number[], countedSince: number): Day[] {
@@ -111,11 +119,15 @@ function daysOf(c: OutgoingChannel, starts: number[], countedSince: number): Day
   });
 }
 
-export function read({ list, out, teams, at, stale }: { list: AlertList; out: MessagesOutgoing | null; teams: ChannelTeam[] | null; at: number; stale?: number }): Screen {
+/** The offset of the clock the days are on at an instant (ms east of UTC): the browser's by default; the screen gives `offsetAt` of the choice of the person. */
+export type OffsetAt = (ms: number) => number;
+const browserOffset: OffsetAt = (ms) => -new Date(ms).getTimezoneOffset() * 60_000;
+
+export function read({ list, out, teams, at, stale, offsetAt = browserOffset }: { list: AlertList; out: MessagesOutgoing | null; teams: ChannelTeam[] | null; at: number; stale?: number; offsetAt?: OffsetAt }): Screen {
   // Who operates nothing reads no send: the settings alone, with no failure and no green.
   const readable = out !== null && out.scope?.clusters !== 0;
   const counted = out?.counted_since ?? 0;
-  const starts = dayStarts(at);
+  const starts = dayStarts(at, offsetAt);
   const channels = (list.channel_settings ?? []).map((setting): Channel => {
     const id = setting.channel;
     const o = readable ? out.channels.find((c) => c.id === id) : undefined;
@@ -135,6 +147,7 @@ export function read({ list, out, teams, at, stale }: { list: AlertList; out: Me
       alerts: o?.alerts ?? null,
       waiting: o?.undelivered?.waiting,
       givenUp: o?.undelivered?.given_up,
+      lost: o?.lost,
       refused: o?.refused,
       unsure: o?.unsure,
       days: o ? daysOf(o, starts, counted) : null,

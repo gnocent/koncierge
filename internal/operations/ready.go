@@ -44,7 +44,9 @@ type ReadyCounts struct {
 	// Unread are the topics whose configuration or minimum is not read.
 	Unread int `json:"unread"`
 	// Leaders of the scope, and those of the partitions of the coordinators of groups and of transactions: told, never blocking.
-	Leaders           int `json:"leaders"`
+	Leaders int `json:"leaders"`
+	// LeadersStuck are those of Leaders that nobody can take over once the scope is stopped.
+	LeadersStuck      int `json:"leaders_stuck"`
 	GroupCoordinators int `json:"group_coordinators"`
 	TxnCoordinators   int `json:"txn_coordinators"`
 }
@@ -68,9 +70,17 @@ func outside(l []int32, scope map[int32]bool) (n int) {
 }
 
 // CountReady judges every partition that has a replica in the scope; reste is its replicas in sync out of the scope, possible all its
-// replicas out of it.
-func CountReady(t *source.Topology, scope map[int32]bool) ReadyCounts {
+// replicas out of it. stopped are the brokers already down, which take no leadership over: LeadersStuck leaves them out as the
+// table of the topics does, the other counts do not change.
+func CountReady(t *source.Topology, scope map[int32]bool, stopped ...int32) ReadyCounts {
 	var c ReadyCounts
+	lost := maps.Clone(scope)
+	if lost == nil {
+		lost = map[int32]bool{}
+	}
+	for _, b := range stopped {
+		lost[b] = true
+	}
 	bounded := t.MinBounded()
 	for i := range t.Topics {
 		tp := &t.Topics[i]
@@ -84,6 +94,9 @@ func CountReady(t *source.Topology, scope map[int32]bool) ReadyCounts {
 			c.Partitions++
 			if scope[p.Leader] {
 				c.Leaders++
+				if _, ok := diag.NextLeader(p, lost); !ok {
+					c.LeadersStuck++
+				}
 				switch tp.Name {
 				case "__consumer_offsets":
 					c.GroupCoordinators++

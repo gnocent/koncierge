@@ -92,9 +92,9 @@
     return () => poll.stop();
   });
 
-  const facts = $derived(data ? factsOf({ ...data, began: clusters.byId(cluster)?.history_from, at, now: at ?? Date.now() }) : null);
+  const facts = $derived(data ? factsOf({ ...data, began: clusters.byId(cluster)?.history_from, objective: clusters.diskTarget(cluster), at, now: at ?? Date.now() }) : null);
   // The same series a period earlier, on the columns of now.
-  const past = $derived(data?.past && facts ? factsOf({ ...data, hostGrid: data.past.hostGrid, flows: data.past.flows, at, now: at ?? Date.now() }) : null);
+  const past = $derived(data?.past && facts ? factsOf({ ...data, hostGrid: data.past.hostGrid, flows: data.past.flows, objective: clusters.diskTarget(cluster), at, now: at ?? Date.now() }) : null);
   // The time of what is drawn, when the reading could not be renewed.
   const stale = $derived(data && (data.failed || poll.status === 'failed') ? timeOfDay(data.readAt, true) : undefined);
   const staleWords = $derived(stale === undefined ? undefined : t('mhealth.stale.verdict', { time: stale }));

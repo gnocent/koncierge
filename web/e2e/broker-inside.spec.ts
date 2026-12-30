@@ -226,10 +226,13 @@ test.describe('impact', () => {
     await page.goto('/c/agents/b/1?tab=restarts&as=table');
     const table = page.getByTestId('broker-restarts-table');
     await expect(table.locator('tbody tr').first()).toBeVisible();
-    // The leaders to elect, topic by topic, are those the exposure moves and those it leaves with no copy.
+    // The leaders to elect, topic by topic, are those the exposure moves; those it leaves with no copy have nobody to take them over, and are said apart.
     const elect = (await table.locator('tbody td.n b').allInnerTexts()).reduce((a, x) => a + (parseInt(x.replace(/\s/g, '')) || 0), 0);
     expect(exposure.leaders_moved).toBeGreaterThan(0);
-    expect(elect).toBe(exposure.leaders_moved + exposure.offline_added);
+    expect(elect).toBe(exposure.leaders_moved);
+    const alone = [...(await table.locator('tbody').innerText()).matchAll(/(\d+) sans repreneur/g)].reduce((a, m) => a + Number(m[1]), 0);
+    expect(exposure.offline_added).toBeGreaterThan(0);
+    expect(alone).toBe(exposure.offline_added);
     await expect(table.locator('tbody a[href*="/c/agents/g/"]').first()).toBeVisible();
     // One mode only: the broker is in service, nothing fell.
     await expect(page.locator('[data-testid^="impact-mode-"]')).toHaveCount(0);

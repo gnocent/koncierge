@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/twmb/franz-go/pkg/kerr"
+
 	"koncierge/internal/api"
 	"koncierge/internal/security"
 	"koncierge/internal/source"
@@ -211,6 +213,9 @@ func planACLs(ctx context.Context, c *Cluster, topo *source.Topology, b actionBo
 	pv := security.Compute(before, after, apply, security.Names{Topics: topo.TopicNames(), Groups: topo.GroupNames()}, settings, also...)
 	aclWarnings(p, apply, settings, pv)
 	protectKoncierge(p, c, settings, pv, apply)
+	if b.Kind == actACLDelete {
+		unnamedKoncierge(p, c, settings, current)
+	}
 	pv.Cap(previewRows)
 
 	p.plan.After = aclView{Bindings: nonNilACLs(apply), Skipped: skip, Rights: pv}
@@ -221,9 +226,9 @@ func planACLs(ctx context.Context, c *Cluster, topo *source.Topology, b actionBo
 	p.run = func(ctx context.Context) (any, error) {
 		if b.Kind == actACLDelete {
 			n, err := c.src.ACLsDelete(ctx, apply)
-			return map[string]int{"deleted": n}, err
+			return map[string]int{"deleted": n}, sent(err)
 		}
-		return map[string]int{"created": len(apply)}, c.src.ACLsCreate(ctx, apply)
+		return map[string]int{"created": len(apply)}, sent(c.src.ACLsCreate(ctx, apply))
 	}
 	return p, nil
 }
@@ -333,6 +338,24 @@ func protectKoncierge(p *prepared, c *Cluster, settings security.Settings, pv se
 		p.plan.Blockers = append(p.plan.Blockers, note{Code: "koncierge_loses_right", Detail: lossText(kon, r)})
 		return
 	}
+}
+
+// unnamedKoncierge warns of a deletion while no ACL names the account of Koncierge, on a cluster
+// reached by a client certificate with the principal key: the key is then probably misspelt (and
+// protectKoncierge guards nothing), unless that account is a super user. It never blocks: the brokers often hide their
+// super users, and an account that is one needs no ACL.
+func unnamedKoncierge(p *prepared, c *Cluster, settings security.Settings, current []security.ACL) {
+	kon := c.principal()
+	if !c.Cfg.ByCertificate() || kon == "" {
+		return
+	}
+	if su := settings.SuperUser(kon); su != nil && *su {
+		return
+	}
+	if slices.ContainsFunc(current, func(a security.ACL) bool { return a.Principal == kon }) {
+		return
+	}
+	p.plan.Warnings = append(p.plan.Warnings, note{Code: "koncierge_unnamed", Detail: kon})
 }
 
 // wildcardOf says whether one of the ACLs is on every resource of the type (the literal *).
@@ -469,7 +492,7 @@ func planSCRAM(ctx context.Context, c *Cluster, b actionBody) (*prepared, error)
 		rest := slices.DeleteFunc(slices.Clone(view.Mechanisms), func(m security.SCRAMMechanism) bool { return m.Mechanism == mechanism })
 		p.plan.After = scramView{Exists: len(rest) > 0, Mechanisms: rest}
 		p.run = func(ctx context.Context) (any, error) {
-			return map[string]string{"user": b.User, "mechanism": mechanism}, c.src.SCRAMDelete(ctx, b.User, mechanism)
+			return map[string]string{"user": b.User, "mechanism": mechanism}, sent(c.src.SCRAMDelete(ctx, b.User, mechanism), kerr.ResourceNotFound)
 		}
 		return p, nil
 	}
@@ -486,7 +509,7 @@ func planSCRAM(ctx context.Context, c *Cluster, b actionBody) (*prepared, error)
 	if b.derived != nil {
 		secret := *b.derived
 		p.run = func(ctx context.Context) (any, error) {
-			if err := c.src.SCRAMUpsertDerived(ctx, b.User, secret); err != nil {
+			if err := sent(c.src.SCRAMUpsertDerived(ctx, b.User, secret)); err != nil {
 				return nil, err
 			}
 			return map[string]any{"user": b.User, "mechanism": mechanism, "iterations": iterations, "password": "derived"}, nil
@@ -516,8 +539,17 @@ func planSCRAM(ctx context.Context, c *Cluster, b actionBody) (*prepared, error)
 			}
 		}
 		if err := c.src.SCRAMUpsert(ctx, b.User, mechanism, iterations, password); err != nil {
-			// Whatever the cluster says, the password stays out of it.
-			return nil, errors.New(strings.ReplaceAll(err.Error(), password, "…"))
+			// Whatever the cluster says, the password stays out of it. The error is sorted before it is masked: the text
+			// loses the code of Kafka.
+			masked := errors.New(strings.ReplaceAll(err.Error(), password, "…"))
+			if refusedForGood(err, nil) {
+				return nil, masked
+			}
+			if !typed {
+				// The write may have been applied: the password is the only way in, so the answer carries it.
+				revealed = map[string]any{"user": b.User, "mechanism": mechanism, "iterations": iterations, "password": password}
+			}
+			return nil, &uncertainWrite{masked}
 		}
 		how := "generated"
 		if typed {
@@ -721,7 +753,7 @@ func planQuota(ctx context.Context, c *Cluster, b actionBody) (*prepared, error)
 		p.plan.After = quotaView{Entity: entity, Values: next}
 		limits := b.Limits
 		p.run = func(ctx context.Context) (any, error) {
-			return map[string]any{"entity": entityName(entity), "values": limits}, c.src.QuotaSet(ctx, entity, limits)
+			return map[string]any{"entity": entityName(entity), "values": limits}, sent(c.src.QuotaSet(ctx, entity, limits))
 		}
 		p.what = "quota"
 		p.try = func(ctx context.Context, w source.WriteValidator) error {
@@ -750,7 +782,7 @@ func planQuota(ctx context.Context, c *Cluster, b actionBody) (*prepared, error)
 	}
 	p.plan.After = quotaView{Entity: entity, Values: next}
 	p.run = func(ctx context.Context) (any, error) {
-		return map[string]any{"entity": entityName(entity), "removed": gone}, c.src.QuotaRemove(ctx, entity, gone)
+		return map[string]any{"entity": entityName(entity), "removed": gone}, sent(c.src.QuotaRemove(ctx, entity, gone))
 	}
 	p.what = "quota"
 	p.try = func(ctx context.Context, w source.WriteValidator) error {

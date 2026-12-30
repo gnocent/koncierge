@@ -173,11 +173,12 @@
 
   // Drawn once; each rack and each machine draws those that cross its frame.
   const wired = $derived(axis === 'write' ? wires(spots, writes?.brokers ?? []) : []);
+  const warnPct = $derived(Math.round(facts.objective * 100));
   const legend = $derived.by(() => {
     type Kind = 'high' | 'full' | 'held' | 'lead' | 'follow' | 'late' | 'copy' | 'step-queue' | 'step-leader' | 'step-copies' | 'step-reply' | 'full-step' | 'wire' | 'in' | 'out' | 'hot' | 'lost' | 'disk' | 'limit' | 'net-in' | 'crown' | 'cpu' | 'mem' | 'brain';
     const items: { kind: Kind; text: string }[] = [];
     if (axis === 'flow') items.push({ kind: 'in', text: now ? t('pb.legend.inNow') : t('pb.legend.in', { d: period }) }, { kind: 'out', text: now ? t('pb.legend.outNow') : t('pb.legend.out', { d: period }) }, { kind: 'hot', text: t('pb.legend.hot') });
-    if (axis === 'disk' && machine === undefined) items.push({ kind: 'held', text: t('pb.legend.held') }, ...(big ? [{ kind: 'limit' as const, text: t('pb.legend.limits') }] : [{ kind: 'high' as const, text: t('pb.legend.high') }, { kind: 'full' as const, text: t('pb.legend.full') }]));
+    if (axis === 'disk' && machine === undefined) items.push({ kind: 'held', text: t('pb.legend.held') }, ...(big ? [{ kind: 'limit' as const, text: t('pb.legend.limits', { warn: warnPct }) }] : [{ kind: 'high' as const, text: t('pb.legend.high', { warn: warnPct }) }, { kind: 'full' as const, text: t('pb.legend.full') }]));
     if (axis === 'load') items.push({ kind: 'cpu', text: t('pb.legend.cpu') }, { kind: 'mem', text: t('pb.legend.memory') });
     if (axis === 'leaders') {
       items.push({ kind: 'lead', text: t('pb.legend.lead') }, { kind: 'follow', text: each === 0 ? t('pb.legend.followAll') : each > 1 ? tnk('pb.legend.followEach', each, { n: count(each) }) : t('pb.legend.follow') });
@@ -193,7 +194,7 @@
     if (facts.brokers.some((b) => b.lost)) items.push({ kind: 'lost', text: t('pb.tile.lost') });
     if (big) {
       if (axis !== 'flow') items.push({ kind: 'net-in', text: t('pb.legend.made') });
-      if (machine !== undefined) items.push({ kind: 'held', text: t('pb.legend.held') }, { kind: 'limit', text: t('pb.legend.limits') });
+      if (machine !== undefined) items.push({ kind: 'held', text: t('pb.legend.held') }, { kind: 'limit', text: t('pb.legend.limits', { warn: warnPct }) });
       else if (axis !== 'disk') items.push({ kind: 'disk', text: t('pb.legend.disk') });
       if (axis !== 'leaders') items.push({ kind: 'crown', text: t('pb.legend.leaders') });
       if (axis !== 'load' && axis !== 'write') items.push({ kind: 'cpu', text: t('pb.legend.cpu') });

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -309,5 +311,66 @@ func TestCheckAndServeRefuseAHashRuleWithoutAKey(t *testing.T) {
 		if code != 1 || !strings.Contains(errs.String(), "pii-email-hash") || !strings.Contains(errs.String(), "add masking.hash_key_file") || out.Len() != 0 {
 			t.Errorf("%s: exit %d\nout: %s\nerr: %s", sub, code, out.String(), errs.String())
 		}
+	}
+}
+
+// mailCheck runs koncierge check on a configuration whose alerts.mail is section (indented by two).
+func mailCheck(t *testing.T, section string) (int, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "koncierge.yaml")
+	cfg := "alerts:\n  mail:\n" + section + "clusters:\n  - id: s\n    sim: small\n"
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	code := run(context.Background(), []string{"check", "-config", path}, func(string) string { return "" }, nil, &out, &errs)
+	return code, out.String() + errs.String()
+}
+
+// A relay without STARTTLS is a warning, a failure when the configuration would refuse it, and a closed port a failure; a line says
+// the relay and what it offers.
+func TestCheckMailRelay(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				rd := bufio.NewReader(c)
+				fmt.Fprint(c, "220 test\r\n")
+				for {
+					line, err := rd.ReadString('\n')
+					if err != nil {
+						return
+					}
+					if strings.HasPrefix(strings.ToUpper(line), "QUIT") {
+						fmt.Fprint(c, "221 bye\r\n")
+						return
+					}
+					fmt.Fprint(c, "250 ok\r\n")
+				}
+			}()
+		}
+	}()
+	section := fmt.Sprintf("    addr: %s\n    from: k@example\n    to: [a@example]\n", addr)
+	if code, out := mailCheck(t, section); code != 0 || !strings.Contains(out, "mail\n") || !strings.Contains(out, "warn    relay   "+addr+" offers no STARTTLS: mails leave in clear") {
+		t.Errorf("no STARTTLS: exit %d\n%s", code, out)
+	}
+	if code, out := mailCheck(t, section+"    require_tls: true\n"); code != 1 || !strings.Contains(out, "failed  relay") || !strings.Contains(out, "alerts.mail.require_tls") || strings.Contains(out, "not tried again") {
+		t.Errorf("require_tls: exit %d\n%s", code, out)
+	}
+	ln.Close()
+	if code, out := mailCheck(t, section); code != 1 || !strings.Contains(out, "failed  relay") {
+		t.Errorf("closed: exit %d\n%s", code, out)
+	}
+	if code, out := mailCheck(t, "    from: k@example\n"); code != 0 || strings.Contains(out, "relay") {
+		t.Errorf("no addr: exit %d\n%s", code, out)
 	}
 }

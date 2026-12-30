@@ -26,7 +26,8 @@ type MessageDraft struct {
 	Rev       int64  `json:"rev"`
 	Created   int64  `json:"created"`
 	Updated   int64  `json:"updated"`
-	TZ        int    `json:"tz"` // minutes east of UTC: the offset the author reads the hours with
+	TZ        int    `json:"tz"`   // minutes east of UTC: the offset the author reads the hours with
+	Zone      string `json:"zone"` // the name of her zone in the IANA base, when she gave it: it gives each date its own offset; '' on the drafts of before
 	// SentMs, SentID and SentState come from the log, not from the draft: the last line made from it that did not fail (when it began,
 	// its id, its state: sending, sent or unknown). 0, 0 and empty while there is none.
 	SentMs    int64  `json:"sent_ms"`
@@ -51,7 +52,7 @@ var (
 	ErrAlreadySent = errors.New("the draft was sent, or may have been")
 )
 
-const messageDraftColumns = `d.id, d.author, d.lang, d.template, d.subject, d.body, d.channels, d.about, d.seen_token, d.seen_print, d.seen_rev, d.seen_ms, d.rev, d.created_ms, d.updated_ms, d.tz_min,
+const messageDraftColumns = `d.id, d.author, d.lang, d.template, d.subject, d.body, d.channels, d.about, d.seen_token, d.seen_print, d.seen_rev, d.seen_ms, d.rev, d.created_ms, d.updated_ms, d.tz_min, d.zone,
 	COALESCE(l.at_ms, 0), COALESCE(l.id, 0), COALESCE(l.state, '')`
 
 // messageDraftFrom is the table (as d) with its last line of the log that did not fail (a failed send leaves the draft as it was).
@@ -65,7 +66,7 @@ func notSentSQL(idExpr string) string {
 
 func scanMessageDraft(r interface{ Scan(...any) error }) (MessageDraft, error) {
 	var d MessageDraft
-	err := r.Scan(&d.ID, &d.Author, &d.Lang, &d.Template, &d.Subject, &d.Body, &d.Channels, &d.About, &d.SeenToken, &d.SeenPrint, &d.SeenRev, &d.SeenMs, &d.Rev, &d.Created, &d.Updated, &d.TZ, &d.SentMs, &d.SentID, &d.SentState)
+	err := r.Scan(&d.ID, &d.Author, &d.Lang, &d.Template, &d.Subject, &d.Body, &d.Channels, &d.About, &d.SeenToken, &d.SeenPrint, &d.SeenRev, &d.SeenMs, &d.Rev, &d.Created, &d.Updated, &d.TZ, &d.Zone, &d.SentMs, &d.SentID, &d.SentState)
 	return d, err
 }
 
@@ -99,8 +100,8 @@ func (s *Store) AddMessageDraft(ctx context.Context, d MessageDraft) (MessageDra
 	if kept >= MaxMessageDrafts {
 		return d, ErrTooMany
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO message_draft(author, lang, template, subject, body, channels, about, rev, created_ms, updated_ms, tz_min)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?)`, d.Author, d.Lang, d.Template, d.Subject, d.Body, d.Channels, d.About, d.Rev, d.Created, d.Updated, d.TZ)
+	res, err := tx.ExecContext(ctx, `INSERT INTO message_draft(author, lang, template, subject, body, channels, about, rev, created_ms, updated_ms, tz_min, zone)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, d.Author, d.Lang, d.Template, d.Subject, d.Body, d.Channels, d.About, d.Rev, d.Created, d.Updated, d.TZ, d.Zone)
 	if err != nil {
 		return d, err
 	}
@@ -140,9 +141,9 @@ func (s *Store) UpdateMessageDraft(ctx context.Context, id, rev int64, d Message
 	if err := checkDraftBounds(d); err != nil {
 		return d, err
 	}
-	res, err := s.Meta.ExecContext(ctx, `UPDATE message_draft SET lang = ?, template = ?, subject = ?, body = ?, channels = ?, about = ?, tz_min = ?,
+	res, err := s.Meta.ExecContext(ctx, `UPDATE message_draft SET lang = ?, template = ?, subject = ?, body = ?, channels = ?, about = ?, tz_min = ?, zone = ?,
 		seen_token = '', seen_print = '', seen_rev = 0, seen_ms = 0, rev = rev + 1, updated_ms = ? WHERE id = ? AND rev = ?`+notSentSQL("message_draft.id"),
-		d.Lang, d.Template, d.Subject, d.Body, d.Channels, d.About, d.TZ, s.clock.Now().UnixMilli(), id, rev)
+		d.Lang, d.Template, d.Subject, d.Body, d.Channels, d.About, d.TZ, d.Zone, s.clock.Now().UnixMilli(), id, rev)
 	if err != nil {
 		return d, err
 	}

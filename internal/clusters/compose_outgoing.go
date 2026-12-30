@@ -57,6 +57,8 @@ type outgoingChannel struct {
 	// Refused and Unsure count composed messages: State says nothing of them while an alert fails.
 	Refused int `json:"refused"`
 	Unsure  int `json:"unsure"`
+	// Lost counts the messages given up that are no alert (approvals, events): Undelivered counts alerts only.
+	Lost int `json:"lost"`
 	// LastTitle is the title of the last alert that the channel sent in the period, whatever the list cuts.
 	LastTitle string `json:"last_title,omitempty"`
 	// LastTrial is absent when none is kept, and for who operates nothing.
@@ -75,17 +77,19 @@ type mailRefusal struct {
 }
 
 type outgoingAnswer struct {
-	Channels     []*outgoingChannel `json:"channels"`
-	Alerts       []outgoingAlert    `json:"alerts"`
-	Partial      bool               `json:"partial,omitempty"`
-	Relay        *outgoingRelay     `json:"relay,omitempty"`
-	Total        outgoingTotal      `json:"total"`
-	Mails        []sentOut          `json:"mails"`
-	MailsPartial bool               `json:"mails_partial,omitempty"`
-	Reserved     bool               `json:"reserved"`
-	CountedSince int64              `json:"counted_since"`
-	Rung         outgoingRungs      `json:"rung"`
-	Scope        outgoingScope      `json:"scope"`
+	Channels        []*outgoingChannel `json:"channels"`
+	Alerts          []outgoingAlert    `json:"alerts"`
+	Partial         bool               `json:"partial,omitempty"`
+	Relay           *outgoingRelay     `json:"relay,omitempty"`
+	Total           outgoingTotal      `json:"total"`
+	Messages        []outgoingMessage  `json:"messages"`
+	MessagesPartial bool               `json:"messages_partial,omitempty"`
+	Mails           []sentOut          `json:"mails"`
+	MailsPartial    bool               `json:"mails_partial,omitempty"`
+	Reserved        bool               `json:"reserved"`
+	CountedSince    int64              `json:"counted_since"`
+	Rung            outgoingRungs      `json:"rung"`
+	Scope           outgoingScope      `json:"scope"`
 }
 
 // channelParts reads the name of a channel: "webhook", "mail", or "team:<team>:<kind>".
@@ -143,7 +147,15 @@ func (h *handlers) msgOutgoing(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.BadRequest("from is before to, by 31 days at most"))
 		return
 	}
-	out, err := h.outgoing(r, from, to, int64(tz)*60_000)
+	// A zone by its name gives each day its own offset; it is refused when unknown, as `Habits.In` does.
+	var loc *time.Location
+	if zone := r.URL.Query().Get("zone"); zone != "" {
+		if loc, err = time.LoadLocation(zone); err != nil || zone == "Local" {
+			h.s.Fail(w, r, api.BadRequest("zone is not a name of the IANA base of zones"))
+			return
+		}
+	}
+	out, err := h.outgoing(r, from, to, int64(tz)*60_000, loc)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
@@ -151,10 +163,10 @@ func (h *handlers) msgOutgoing(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
-func (h *handlers) outgoing(r *http.Request, from, to, offset int64) (outgoingAnswer, error) {
+func (h *handlers) outgoing(r *http.Request, from, to, offset int64, loc *time.Location) (outgoingAnswer, error) {
 	ctx, st := r.Context(), h.s.Store()
 	reader := h.outgoingReader(r)
-	out := outgoingAnswer{Channels: []*outgoingChannel{}, Alerts: []outgoingAlert{}, Mails: []sentOut{}, Reserved: reader.reserved, Scope: reader.scope}
+	out := outgoingAnswer{Channels: []*outgoingChannel{}, Alerts: []outgoingAlert{}, Messages: []outgoingMessage{}, Mails: []sentOut{}, Reserved: reader.reserved, Scope: reader.scope}
 	// The cluster of the screen only marks its share: one the caller does not operate is not measured.
 	here := r.URL.Query().Get("cluster")
 	if here == noCluster || !slices.Contains(reader.operated, here) {
@@ -181,6 +193,11 @@ func (h *handlers) outgoing(r *http.Request, from, to, offset int64) (outgoingAn
 		c := channel(id)
 		c.Sent += n
 		c.Last = max(c.Last, at)
+		if loc != nil {
+			y, m, d := time.UnixMilli(at).In(loc).Date()
+			c.days[store.DayStart(loc, y, m, d)] += n
+			return
+		}
 		local := at + offset
 		c.days[local-local%dayMS-offset] += n
 	}
@@ -280,6 +297,10 @@ func (h *handlers) outgoing(r *http.Request, from, to, offset int64) (outgoingAn
 	}
 
 	if err := h.outgoingAlerts(ctx, &out, reader.operated, here, from, to, channel); err != nil {
+		return out, err
+	}
+
+	if err := h.outgoingLost(ctx, &out, reader.operated, from, to, channel); err != nil {
 		return out, err
 	}
 

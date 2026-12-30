@@ -30,6 +30,10 @@ type ReminderAlert struct {
 	Items    []string `json:"items,omitempty"`
 	Total    int      `json:"total"`
 	Since    int64    `json:"since"`
+	// Unmeasured is how many of its objects are no longer measured, absent when none is so; UnmeasuredSince is the date
+	// (ms) of their last measure, only when all are and it is known.
+	Unmeasured      int   `json:"unmeasured,omitempty"`
+	UnmeasuredSince int64 `json:"unmeasured_since,omitempty"`
 	// Reminders counts the ones that were sent before this one on this channel.
 	Reminders int    `json:"reminders"`
 	Link      string `json:"link,omitempty"`
@@ -79,17 +83,52 @@ func (e *Engine) heldOn(ctx context.Context, cluster, channel string) map[string
 
 // heldOnErr is heldOn that says when the state could not be read: a digest is then put off, not made without it.
 func (e *Engine) heldOnErr(ctx context.Context, cluster, channel string) (map[string]int, error) {
+	out, _, err := e.stateOf(ctx, cluster, channel)
+	return out, err
+}
+
+// stateOf reads the alerts of a cluster once: the linked ones that the channel does not know, by root, and the alerts
+// by id, for what they say of their measures.
+func (e *Engine) stateOf(ctx context.Context, cluster, channel string) (map[string]int, map[string]store.Alert, error) {
 	known, err := e.st.Alerts(ctx, cluster)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := map[string]int{}
+	byID := make(map[string]store.Alert, len(known))
 	for _, a := range known {
+		byID[a.ID] = a
 		if a.Link.Root != "" && a.Gone == 0 && slices.Contains(a.Link.Held, channel) {
 			out[a.Link.Root]++
 		}
 	}
-	return out, nil
+	return out, byID, nil
+}
+
+// unmeasuredNow is what an alert going on says of its measures when a message leaves: how many objects are no longer
+// measured, and since when (the date of the last measure) when all are and it is known.
+func unmeasuredNow(a store.Alert, ok bool) (n int, since int64) {
+	if !ok || a.Gone != 0 || a.Link.Mute <= 0 {
+		return 0, 0
+	}
+	if a.Link.MuteAll {
+		return a.Link.Mute, a.Link.MuteAt
+	}
+	return a.Link.Mute, 0
+}
+
+// unmeasuredText ends the line of an alert that is no longer measured: all of its objects (from a date, when known),
+// or a part of them.
+func unmeasuredText(n, total int, since int64) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n < total:
+		return fmt.Sprintf(", %d of %d no longer measured", n, total)
+	case since > 0:
+		return ", not measured since " + time.UnixMilli(since).UTC().Format(time.RFC3339)
+	}
+	return ", no longer measured"
 }
 
 func (e *Engine) reminderJSON(ctx context.Context, cluster, channel string, now int64, list []store.ReminderCandidate) ([]byte, error) {
@@ -143,7 +182,16 @@ func (e *Engine) refreshReminder(ctx context.Context, n Notification, channel st
 	if len(list) == 0 {
 		return n, false, nil
 	}
-	return e.reminder(n.Cluster, n.At, list, e.heldOn(ctx, n.Cluster, channel)), true, nil
+	held, byID, err := e.stateOf(ctx, n.Cluster, channel)
+	if err != nil {
+		return n, false, err
+	}
+	fresh := e.reminder(n.Cluster, n.At, list, held)
+	for i := range fresh.Alerts {
+		a, ok := byID[fresh.Alerts[i].ID]
+		fresh.Alerts[i].Unmeasured, fresh.Alerts[i].UnmeasuredSince = unmeasuredNow(a, ok)
+	}
+	return fresh, true, nil
 }
 
 // NextReminder says when the channel will next repeat an alert that nobody has taken, given what it
@@ -181,6 +229,7 @@ func (n Notification) reminderBody() string {
 			b.WriteString(")")
 		}
 		fmt.Fprintf(&b, ", since %s", time.UnixMilli(a.Since).UTC().Format(time.RFC3339))
+		b.WriteString(unmeasuredText(a.Unmeasured, a.Total, a.UnmeasuredSince))
 		if a.Linked == 1 {
 			b.WriteString(" and 1 linked alert")
 		} else if a.Linked > 1 {

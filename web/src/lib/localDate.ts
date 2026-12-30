@@ -26,6 +26,9 @@ export const offsetAt = (ms: number, zone: TimeZoneMode = prefs.zone) => (zone =
 /** The offset the axes ask for each of their dates: minutes east of UTC at an instant in seconds, so that a change of hour inside a period is followed. */
 export const minutesAt = (s: number) => offsetAt(s * 1000) / 60_000;
 
+/** The IANA name of the zone the hours are written in: UTC when the person chose UTC; undefined when the browser does not say. */
+export const zoneName = () => (prefs.zone === 'utc' ? 'UTC' : Intl.DateTimeFormat().resolvedOptions().timeZone || undefined);
+
 /** The clock a label says its dates are on: « heure locale » / « local time », or « UTC ». */
 export const clockWord = () => (prefs.zone === 'utc' ? 'UTC' : t('clock.local'));
 
@@ -33,6 +36,14 @@ export function offsetText(ms: number, zone: TimeZoneMode = prefs.zone): string 
   const min = Math.round(offsetAt(ms, zone) / 60_000);
   const abs = Math.abs(min);
   return `UTC${min < 0 ? '-' : '+'}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+}
+
+/** The zone said after a date, with the offset it had at that instant: UTC, UTC+1, UTC+2, UTC+5:30. */
+export function zoneWord(ms: number, zone: TimeZoneMode = prefs.zone): string {
+  const m = Math.round(offsetAt(ms, zone) / 60_000);
+  if (m === 0) return 'UTC';
+  const a = Math.abs(m);
+  return `UTC${m < 0 ? '-' : '+'}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, '0')}` : ''}`;
 }
 
 /** The value of a datetime-local field for an instant, to the second. */

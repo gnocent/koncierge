@@ -53,10 +53,12 @@
     { key: 'operation.report.final.under', field: 'under_min_isr' },
     { key: 'operation.report.final.replicated', field: 'under_replicated' },
   ];
-  const alertGroups = $derived<{ id: 'expected' | 'silenced' | 'sent' | 'linked'; list: EpisodeRef[] }[]>([
+  const alertGroups = $derived<{ id: 'expected' | 'silenced' | 'sent' | 'unsent' | 'linked'; list: EpisodeRef[] }[]>([
     { id: 'expected', list: report.expected ?? [] },
     { id: 'silenced', list: report.silenced ?? [] },
     { id: 'sent', list: report.sent ?? [] },
+    // Dated as told, received by no channel: shown only when there are some. An older report has no such list.
+    ...((report.unsent ?? []).length ? [{ id: 'unsent' as const, list: report.unsent ?? [] }] : []),
     // Linked to a root and held back with it: nothing was sent for them, they belong to no other group.
     { id: 'linked', list: report.linked ?? [] },
   ]);

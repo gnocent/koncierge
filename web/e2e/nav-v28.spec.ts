@@ -22,7 +22,7 @@ test('the list of the clusters says a cut identifier whole in a bubble', async (
   const links = page.locator('[data-testid^="fleet-enter-"]');
   await expect(links.first()).toBeVisible();
   const { items: clusters } = (await (await page.request.get('/api/v1/clusters')).json()) as { items: { id: string; name: string }[] };
-  const drawn = await links.evaluateAll((els) => els.map((e) => ({ id: e.getAttribute('data-testid')!.slice('fleet-enter-'.length), shown: e.querySelector('text')?.textContent ?? '', bubble: e.querySelector('title')?.textContent ?? '' })));
+  const drawn = await links.evaluateAll((els) => els.map((e) => ({ id: e.getAttribute('data-testid')!.slice('fleet-enter-'.length), shown: e.textContent ?? '', bubble: e.getAttribute('title') ?? '' })));
   const cut = drawn.filter((d) => d.shown.includes('…'));
   // controllers-down2 and others: the clusters of the run with a long name.
   expect(cut.length).toBeGreaterThan(0);

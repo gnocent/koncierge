@@ -12,8 +12,9 @@ assistant. Chaque étape vérifie depuis le serveur Koncierge, élément par él
    Une seule joignable suffit pour continuer.
 2. **Sécurité** : Aucune, TLS, TLS + certificat (mTLS) ou SASL. Vous donnez les chemins des fichiers (autorité, certificat, clé, mot de
    passe) ; Koncierge les lit, montre leur validité, puis se connecte et liste les brokers joints, avec leur rack.
-3. **Droits** : ce que Koncierge peut lire (topics, groupes et retard, réglages, ACL, tailles sur disque). La lecture seule suffit ; un droit
-   manquant éteint un écran, et **Comment donner ce droit** dit la commande.
+3. **Droits** : ce que Koncierge peut lire (topics, groupes et retard, réglages, ACL, tailles sur disque et, en option, les messages).
+   L'essai ne lit aucun message. La lecture seule suffit ; un droit manquant éteint un écran, et **Comment donner ce droit** dit la
+   commande.
 4. **Métriques** : facultatif. JMX (jmx_exporter) ou Jolokia, avec le port des agents ; sans eux, les écrans de charge des brokers restent
    vides. **Passer** pour y revenir plus tard.
 5. **Nom** : le nom du cluster ; l'identifiant en est tiré (sans accents, unique).

@@ -58,7 +58,7 @@ type ChronicleCollection struct {
 
 // gestureKind says that the action of a gesture is the kind that makes the change (gestureFor), or, for a change with no entry in it, no.
 func gestureKind(change, gesture chronicle.Item) bool {
-	return slicesContains(gestureFor[change.Type], strings.TrimPrefix(gesture.Type, "action."))
+	return slicesContains(gestureFor[change.Type], store.AuditActionKind(gesture.Type))
 }
 
 func slicesContains(l []string, s string) bool {
@@ -68,6 +68,17 @@ func slicesContains(l []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// chronicleGestureDetails is all that the chronicle says of the details of a gesture: that brokers were named, that Kafka did not answer.
+func chronicleGestureDetails(g ChronicleGesture) json.RawMessage {
+	switch {
+	case g.Away && g.Unsure:
+		return json.RawMessage(`{"away":true,"unsure":true}`)
+	case g.Unsure:
+		return json.RawMessage(`{"unsure":true}`)
+	}
+	return json.RawMessage(`{"away":true}`)
 }
 
 // buildChronicle reads and puts together the chronicle of an object: events, holes, others and gestures (when the caller may
@@ -168,8 +179,8 @@ func buildChronicle(ctx context.Context, d chronicleDeps, self chronicle.Object,
 	ans.Partial = ans.Partial || cut
 	for _, g := range gs {
 		it := chronicle.Item{Source: "gesture", Type: g.Action, Ts: g.Ts, Object: g.Object, Relation: at.relationOf(g.Object), Ref: g.ID, Actor: g.Actor}
-		if g.Away {
-			it.Details = json.RawMessage(`{"away":true}`)
+		if g.Away || g.Unsure {
+			it.Details = chronicleGestureDetails(g)
 		}
 		add(it)
 	}

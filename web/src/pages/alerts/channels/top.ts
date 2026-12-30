@@ -29,6 +29,18 @@ export interface Said {
   more: string[];
 }
 
+/** When a channel that failed sends again: « reparti à 20:44 », the day instead of the hour when it is not today. */
+export function backWords(c: Channel, f: Screen, { t, hour, day }: Words): string {
+  const at = c.last ?? f.at;
+  return sameDay(at, f.at) ? t('chan.state.restarted', { at: hour(at) }) : t('chan.state.restartedOn', { at: day(at) });
+}
+
+/** The foot of who receives: a channel that sends again says its last send there, what it gave up is said at its head. */
+export function receivedWords(c: Channel, f: Screen, words: Words): { text: string; warn: boolean } {
+  const kind = c.kind === 'restarted' ? 'sent' : c.kind;
+  return { text: stateWords({ ...c, kind }, f, words).head, warn: c.tone === 'warn' && c.kind !== 'restarted' };
+}
+
 /** What is said of a channel; `clusters`: those the caller operates, when they are not the whole fleet. */
 export function stateWords(c: Channel, f: Screen, words: Words): Said {
   const { t, tn, hour, day } = words;
@@ -43,7 +55,7 @@ export function stateWords(c: Channel, f: Screen, words: Words): Said {
       return said(t('chan.state.unread'));
     case 'failing':
     case 'given_up': {
-      const more = [c.waiting ? tn('chan.waiting', c.waiting) : '', c.givenUp ? tn('chan.givenUp', c.givenUp) : ''];
+      const more = [c.waiting ? tn('chan.waiting', c.waiting) : '', c.givenUp ? tn('chan.givenUp', c.givenUp) : '', c.lost ? tn('chan.lost', c.lost) : ''];
       if (c.kind === 'failing' && failing?.tries !== undefined) {
         const vars = { tries: failing.tries, max: failing.max ?? failing.tries };
         more.push(failing.next ? t('chan.state.retry', { ...vars, at: hour(failing.next) }) : t('chan.state.tries', vars));
@@ -51,8 +63,10 @@ export function stateWords(c: Channel, f: Screen, words: Words): Said {
       return said(t('chan.state.down'), more.filter(Boolean));
     }
     case 'restarted': {
-      const at = c.last ?? f.at;
-      return said(c.givenUp === undefined ? t('chan.state.unread') : tn('chan.givenUp', c.givenUp), [today(at) ? t('chan.state.restarted', { at: hour(at) }) : t('chan.state.restartedOn', { at: day(at) })]);
+      const back = backWords(c, f, words);
+      // Only messages given up: no alert is, so « 0 given up » would be false. Both: each is said, apart.
+      if (!c.givenUp && c.lost) return said(tn('chan.lost', c.lost), [back]);
+      return said(c.givenUp === undefined ? t('chan.state.unread') : tn('chan.givenUp', c.givenUp), [back, ...(c.lost ? [tn('chan.lost', c.lost)] : [])]);
     }
     case 'mail_refused':
       return said(tn('chan.refused', c.refused ?? 1));
@@ -158,11 +172,15 @@ export function figures(f: Screen, words: Words, short = false): TopItem[] {
   // Each alert once, whatever the number of channels it waits on.
   const waiting = f.out?.total?.alerts_waiting ?? 0;
   const lost = bad.reduce((s, c) => s + (c.givenUp ?? 0), 0);
+  // The messages given up are no alerts: they get a figure of their own only when no alert is late.
+  const messages = bad.reduce((s, c) => s + (c.lost ?? 0), 0);
   const late = waiting
     ? [item('late', tn('chan.fig.alerts', waiting), lost ? tn(short ? 'chan.fig.waitingAnd.short' : 'chan.fig.waitingAnd', lost) : t(short ? 'chan.fig.waiting.short' : 'chan.fig.waiting'), { niveau: 'bad' })]
     : lost
       ? [item('late', tn('chan.fig.alerts', lost), t('chan.fig.givenUp'), { niveau: 'bad' })]
-      : [];
+      : messages
+        ? [item('late', tn('chan.fig.messages', messages), t('chan.fig.givenUp'), { niveau: 'bad' })]
+        : [];
   const read = !!f.out && !reserved(f);
   const sent = f.out?.total?.sent ?? f.channels.reduce((s, c) => s + c.sent, 0);
   const period = f.countedSince === undefined ? t('chan.fig.sent') : t('chan.fig.sentSince', { at: since(f.countedSince, f, words) });
@@ -220,7 +238,7 @@ export function todo(f: Screen, words: Words): Todo | null {
         : c.setting.kind === 'webhook'
           ? c.team ? t('chan.todo.webhook', { name, at }) : t('chan.todo.webhookCommon', { at })
           : c.team ? t('chan.todo.mail', { name, at }) : t('chan.todo.mailCommon', { at });
-    const count = c.waiting ? tn('chan.todo.waiting', c.waiting) : c.givenUp ? tn('chan.todo.givenUp', c.givenUp) : '';
+    const count = c.waiting ? tn('chan.todo.waiting', c.waiting) : c.givenUp ? tn('chan.todo.givenUp', c.givenUp) : c.lost ? tn('chan.todo.lost', c.lost) : '';
     const heard = commonHeard(c, f);
     const only = heard.size > 1 ? 'chan.todo.onlyCommon' : heard.has('mail') ? 'chan.todo.onlyMail' : 'chan.todo.onlyWebhook';
     const alone = heard.size ? tn(only, c.waiting || c.givenUp || 2) : '';

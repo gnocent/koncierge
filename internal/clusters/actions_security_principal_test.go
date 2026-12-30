@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -219,5 +220,45 @@ func TestWithTheKeyAFirstACLThatClosesTheClusterToKonciergeIsBlocked(t *testing.
 	named := aclOf(security.Cluster, security.Literal, security.ClusterName, dnKon, security.All, security.Allow)
 	if p := r.plan(actionBody{Kind: actACLCreate, ACLs: []security.ACL{named, aclOf(security.Cluster, security.Literal, security.ClusterName, dnPlus, security.All, security.Allow)}}); len(p.Blockers) != 0 {
 		t.Errorf("Koncierge named: %+v", p.Blockers)
+	}
+}
+
+// A deletion while no ACL names the account of Koncierge warns, as the key is then probably
+// misspelt; it never blocks. A super user the brokers show, a key that an ACL names, a SASL
+// account and a creation do not warn.
+func TestAnAclDeletionWarnsWhenNoACLNamesTheKeyOfKoncierge(t *testing.T) {
+	own := aclOf(security.Cluster, security.Literal, security.ClusterName, dnApp, security.Alter, security.Allow)
+	topics := aclOf(security.Topic, security.Literal, "*", dnApp, security.All, security.Allow)
+	other := aclOf(security.Topic, security.Literal, "t-0", dnPlus, security.Read, security.Allow)
+	superUsers := kfake.BrokerConfigs(map[string]string{"super.users": "User:root;" + dnKon})
+	cases := map[string]struct {
+		opts        []kfake.Opt
+		sasl        bool
+		key         string
+		body        actionBody
+		wantWarning bool
+	}{
+		"a key no ACL names, super users hidden": {key: dnKon, body: actionBody{Kind: actACLDelete, ACLs: []security.ACL{own}}, wantWarning: true},
+		"a key an ACL names":                     {key: dnApp, body: actionBody{Kind: actACLDelete, ACLs: []security.ACL{other}}},
+		"a super user the brokers show":          {opts: []kfake.Opt{superUsers}, key: dnKon, body: actionBody{Kind: actACLDelete, ACLs: []security.ACL{own}}},
+		"a SASL account":                         {sasl: true, body: actionBody{Kind: actACLDelete, ACLs: []security.ACL{own}}},
+		"a creation":                             {key: dnKon, body: actionBody{Kind: actACLCreate, ACLs: []security.ACL{aclOf(security.Topic, security.Literal, "t-1", dnPlus, security.Read, security.Allow)}}},
+	}
+	for name, tc := range cases {
+		r, _ := secureRig(t, "root", tc.opts...)
+		r.apply(actionBody{Kind: actACLCreate, ACLs: []security.ACL{own, topics, other}})
+		if !tc.sasl {
+			byCertificate(r, tc.key)
+		}
+		p := r.plan(tc.body)
+		if len(p.Blockers) != 0 {
+			t.Errorf("%s: a warning turned into a block: %+v", name, p.Blockers)
+		}
+		if got := p.warns("koncierge_unnamed"); got != tc.wantWarning {
+			t.Errorf("%s: warned %v, warnings %+v", name, got, p.Warnings)
+		}
+		if tc.wantWarning && !slices.Contains(p.Warnings, note{Code: "koncierge_unnamed", Detail: tc.key}) {
+			t.Errorf("%s: the warning does not name the key: %+v", name, p.Warnings)
+		}
 	}
 }

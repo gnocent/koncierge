@@ -19,6 +19,7 @@ func TestTopicStateOf(t *testing.T) {
 	}
 	live := func(l GroupLag) TopicPair { return TopicPair{GroupLag: l, Live: true, Positioned: true} }
 	dead := func(l GroupLag) TopicPair { return TopicPair{GroupLag: l, Positioned: true} }
+	deadKnown := func(l GroupLag) TopicPair { return TopicPair{GroupLag: l, Positioned: true, KnownStopped: true} }
 	growing := row("g", 100, 30)
 	growing.Growing = true
 	abandoned := row("old", 100, 12*86400)
@@ -56,6 +57,9 @@ func TestTopicStateOf(t *testing.T) {
 		{"nothing wrong", TopicFacts{NoReader: &no}, TopicOK, false, ""},
 		{"past, age and members", TopicFacts{Past: true, Pairs: []TopicPair{live(row("g", 100, 300))}}, TopicLate, true, "g"},
 		{"past, no members", TopicFacts{Past: true, Pairs: []TopicPair{dead(row("g", 100, 9000))}}, TopicOK, false, ""},
+		{"past, known stopped", TopicFacts{Past: true, Pairs: []TopicPair{deadKnown(row("g", 100, 9000))}}, TopicAbandoned, true, "g"},
+		{"past, known stopped beside a living reader", TopicFacts{Past: true, Pairs: []TopicPair{live(row("a", 0, -1)), deadKnown(row("g", 100, 9000))}}, TopicOK, false, ""},
+		{"past, known stopped, no age", TopicFacts{Past: true, Pairs: []TopicPair{deadKnown(row("g", 100, -1))}}, TopicUnmeasured, false, "g"},
 		{"living reader, lag not read", TopicFacts{NoReader: &no, Pairs: []TopicPair{live(unread)}}, TopicUnmeasured, false, ""},
 		{"living reader without a position", TopicFacts{NoReader: &no, Pairs: []TopicPair{assigned}}, TopicUnmeasured, false, ""},
 		{"an unmeasured reader beside a late one", TopicFacts{Pairs: []TopicPair{assigned, live(row("g", 100, 300))}}, TopicLate, true, "g"},
@@ -93,6 +97,36 @@ func TestTopicPairs(t *testing.T) {
 	slices.Sort(live)
 	if want := []string{"manual", "new"}; !slices.Equal(live, want) {
 		t.Errorf("living readers %v, want %v", live, want)
+	}
+}
+
+// At a past date, a group without member is stopped only when its protocol type was recorded.
+func TestTopicPairsInThePast(t *testing.T) {
+	in := Input{
+		Past: true,
+		Topology: &source.Topology{Groups: []source.Group{
+			{Name: "bare", State: "Empty"},
+			{Name: "typed", State: "Empty", ProtocolType: "consumer"},
+		}},
+		Lags: []GroupLag{{Group: "typed", Topic: "t"}, {Group: "bare", Topic: "t"}},
+	}
+	got := map[string]bool{}
+	for _, p := range TopicPairs(in)["t"] {
+		got[p.Group] = p.KnownStopped
+	}
+	if !got["typed"] || got["bare"] {
+		t.Errorf("known stopped: %v", got)
+	}
+}
+
+func TestFamilyFactsOfAKnownStoppedGroupInThePast(t *testing.T) {
+	stopped := FamilyTopic{Pairs: []TopicPair{{GroupLag: GroupLag{Group: "g"}, Positioned: true, KnownStopped: true}}}
+	if r := FamilyFactsOf([]FamilyTopic{stopped}, true).Readers[0]; !r.Stopped {
+		t.Errorf("known stopped: %+v", r)
+	}
+	stopped.Pairs[0].KnownStopped = false
+	if r := FamilyFactsOf([]FamilyTopic{stopped}, true).Readers[0]; r.Stopped {
+		t.Errorf("not known: %+v", r)
 	}
 }
 

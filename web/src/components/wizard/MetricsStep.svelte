@@ -117,7 +117,7 @@
 
 <style>
   .blocs { display: grid; gap: var(--s2); grid-template-columns: repeat(3, 1fr); margin: var(--s3) 0; }
-  .bloc { display: flex; align-items: center; gap: var(--s2); text-align: left; border: 1.5px solid var(--line); border-radius: var(--r2); padding: var(--s2) var(--s3); background: var(--surface); cursor: pointer; font-weight: 500; }
+  .bloc { display: flex; align-items: center; gap: var(--s2); text-align: left; border: 1.5px solid var(--border-strong); border-radius: var(--r2); padding: var(--s2) var(--s3); background: var(--surface); cursor: pointer; font-weight: 500; }
   .bloc small { display: block; font-weight: 400; color: var(--muted); font-size: var(--t2); }
   .bloc.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   .champ { display: grid; grid-template-columns: 170px minmax(120px, 280px); gap: var(--s2); align-items: center; margin-bottom: var(--s2); }
@@ -126,7 +126,7 @@
   .addr { font-family: var(--mono, monospace); }
   .warn { color: var(--warn-ink); }
   .carte { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: stretch; }
-  .rack { flex: 1; min-width: 160px; border: 1px dashed var(--line); border-radius: var(--r2); padding: var(--s2); background: linear-gradient(180deg, var(--surface), var(--surface-2, var(--surface))); }
+  .rack { flex: 1; min-width: 160px; border: 1px dashed var(--border-strong); border-radius: var(--r2); padding: var(--s2); background: linear-gradient(180deg, var(--surface), var(--surface-2, var(--surface))); }
   .rack small { display: block; color: var(--muted); margin-bottom: var(--s1); }
   .install { margin-top: var(--s3); }
   .install pre { white-space: pre-wrap; word-break: break-all; font-family: var(--mono, monospace); font-size: var(--t2); }

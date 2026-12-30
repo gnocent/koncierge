@@ -348,7 +348,7 @@ func TestALostAnswerOfADeletionIsReadAgain(t *testing.T) {
 
 	r, _ = writeRig(t, lose(false))
 	p = r.plan(body)
-	if status, out := r.execute(body, p.Fingerprint, ""); status != 502 || !strings.Contains(string(out), "state unknown") {
+	if status, out := r.execute(body, p.Fingerprint, ""); status != 502 || !strings.Contains(string(out), "state unknown") || !strings.Contains(string(out), `"action_result_unknown"`) {
 		t.Fatalf("not applied: %d %s", status, out)
 	}
 	if v, _ := r.versionsOf("orders-value"); !slices.Equal(v, []int{1, 2}) {

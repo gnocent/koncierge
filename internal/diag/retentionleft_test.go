@@ -119,29 +119,34 @@ func TestRetentionLeftWithOneAgeUnknownHasNoBound(t *testing.T) {
 }
 
 // The same group read at the same instant has one deadline of loss: with a retention in bytes, the nearer of the time left
-// and the projected purge, saying which decides. Without a retention in bytes the projection is not read.
+// and the projected purge by size, saying which decides. Without a retention in bytes, or for a deadline that is not by
+// size, the projection is not read.
 func TestRetentionLeftWithProjectionTakesTheNearerAndNamesIt(t *testing.T) {
 	const hour = int64(3_600_000)
-	row := lagRow("orders", 30*hour, 6*hour) // 24 h left by time
-	row.BytesToo = true
 	now := int64(1_000_000_000)
-	left := RetentionLeft([]GroupLag{row})
-	if left.Basis != BasisTime || leftMs(t, left) != 24*hour {
+	row := func(due Deadline) GroupLag {
+		r := lagRow("orders", 30*hour, 6*hour) // 24 h left by time
+		r.BytesToo, r.Next, r.NextFrom = true, &due, now
+		return r
+	}
+	if left := RetentionLeft([]GroupLag{lagRow("orders", 30*hour, 6*hour)}); left.Basis != BasisTime || leftMs(t, left) != 24*hour {
 		t.Fatalf("by time: %+v", left)
 	}
-	left.WithProjection(&Deadline{Topic: "orders", Partition: 2, At: now + 21*hour + 53*60_000}, now)
+	left := RetentionLeft([]GroupLag{row(Deadline{Topic: "orders", Partition: 2, At: now + 21*hour + 53*60_000, BySize: true})})
 	if left.Basis != BasisSize || leftMs(t, left) != 21*hour+53*60_000 {
 		t.Errorf("the projection is nearer, it decides: %+v", left)
 	}
-	far := RetentionLeft([]GroupLag{row})
-	far.WithProjection(&Deadline{Topic: "orders", At: now + 40*hour}, now)
+	far := RetentionLeft([]GroupLag{row(Deadline{Topic: "orders", At: now + 40*hour, BySize: true})})
 	if far.Basis != BasisTime || leftMs(t, far) != 24*hour {
 		t.Errorf("a projection further than the time does not decide: %+v", far)
 	}
-	row.BytesToo = false
-	plain := RetentionLeft([]GroupLag{row})
-	plain.WithProjection(&Deadline{Topic: "orders", At: now + hour}, now)
-	if plain.Basis != BasisTime || leftMs(t, plain) != 24*hour {
+	byAge := RetentionLeft([]GroupLag{row(Deadline{Topic: "orders", At: now + hour})})
+	if byAge.Basis != BasisTime || leftMs(t, byAge) != 24*hour {
+		t.Errorf("a deadline that is not by size does not decide: %+v", byAge)
+	}
+	r := row(Deadline{Topic: "orders", At: now + hour, BySize: true})
+	r.BytesToo = false
+	if plain := RetentionLeft([]GroupLag{r}); plain.Basis != BasisTime || leftMs(t, plain) != 24*hour {
 		t.Errorf("without retention.bytes the figure by time is exact: %+v", plain)
 	}
 }

@@ -53,7 +53,7 @@ export function stackOf(s: AuditSummary, words: StackWords): Stack | null {
     const total = parts.reduce((n, p) => n + p.n, 0);
     const from = Math.max(slot.start, s.from);
     const title = `${words.when(slot.start, daily)} : ${parts.map((p) => words.nature(p.id, p.n)).join(', ')}`;
-    columns.push({ from, to: Math.min(slot.start + s.width, s.to), total, parts, title });
+    columns.push({ from, to: Math.min(slot.end, s.to), total, parts, title });
   }
   if (!columns.length) return null;
   let worst: StackColumn | undefined;

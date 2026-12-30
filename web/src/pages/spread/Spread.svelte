@@ -191,7 +191,7 @@
     if (w && w.share !== undefined) out.push({ id: 'share', valeur: pct(Math.round(w.share * 100)), libelle: t(w.measure === 'bytes_in' ? 'spreadScreen.fig.writes' : 'spreadScreen.fig.reads'), href: toBroker(w.id), testid: 'spread-ind-share' });
     if (w && w.leaders !== undefined && facts.kind !== 'lost') out.push({ id: 'leaders', valeur: tn('spreadScreen.fig.leaders', w.leaders), libelle: t('spreadScreen.fig.takeover'), bulle: t('spreadScreen.fig.takeover.tip'), href: toBroker(w.id), testid: 'spread-ind-leaders' });
     const empty = facts.empty[0];
-    if (!empty && crowd && facts.out) out.push({ id: 'out', valeur: tn('spreadScreen.fig.brokers', facts.out), libelle: t('spreadScreen.fig.outOf', { total: facts.brokers }), niveau: 'warn', href: keep(`${base}/spread`, { as: 'table' }), testid: 'spread-ind-out' });
+    if (!empty && crowd && (facts.out || facts.high)) out.push({ id: 'out', valeur: tn('spreadScreen.fig.brokers', facts.out || facts.high), libelle: t(facts.out ? 'spreadScreen.fig.outOf' : 'spreadScreen.fig.overOf', { total: facts.brokers }), ...(facts.out && facts.high ? { bulle: tn('spreadScreen.fig.alsoOver', facts.high) } : {}), niveau: 'warn', href: keep(`${base}/spread`, { as: 'table' }), testid: 'spread-ind-out' });
     if (empty) out.push({ id: 'empty', valeur: t('spreadScreen.fig.broker', { id: empty.id }), libelle: t('spreadScreen.fig.empty'), href: toBroker(empty.id), testid: 'spread-ind-empty' });
     const s = facts.settings;
     const mixed = vsum?.mixed ?? false;
@@ -235,7 +235,7 @@
     for (const why of new Set(lot.measures.flatMap((m) => (m.why ? [m.why] : [])))) conseils.push({ texte: t(`spreadScreen.why.${why}`) });
     if (!conseils.length && facts.kind === 'same' && facts.level === 'ok') conseils.push({ texte: t('spreadScreen.advice.ok') });
     const texte =
-      facts.kind === 'lost' ? tn('spreadScreen.pill.lost', facts.lost.length) : facts.out ? tn('spreadScreen.pill.out', facts.out) : facts.kind === 'few' ? t('spreadScreen.pill.few') : facts.unread ? tn('spreadScreen.unread', facts.unread) : t('spreadScreen.pill.same');
+      facts.kind === 'lost' ? tn('spreadScreen.pill.lost', facts.lost.length) : facts.out ? tn('spreadScreen.pill.out', facts.out) : facts.high ? tn('spreadScreen.pill.over', facts.high) : facts.kind === 'few' ? t('spreadScreen.pill.few') : facts.unread ? tn('spreadScreen.unread', facts.unread) : t('spreadScreen.pill.same');
     // At a past date nothing is advised: the broker of then may not be that of now.
     const gras = facts.racks.flatMap((r) => r.lines).flatMap((l) => [`broker ${l.id}`, `Broker ${l.id}`]);
     if (unseen && facts.level === 'ok') return { niveau: 'mute', texte: t('spreadScreen.pill.blind', { what: t(`spreadScreen.col.${unseen}`) }), conseils: at === undefined ? conseils.filter((c) => c.texte !== t('spreadScreen.advice.ok')).map((c) => ({ ...c, gras })) : [] };

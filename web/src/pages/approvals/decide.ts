@@ -60,6 +60,15 @@ export function gate({ wanted, cluster, detail: d, me, now, mute, reading, unrea
   };
 }
 
+/** What the answer of an approval says of the action: it ran, it failed, or Kafka did not answer (the result begins with `unknown:`). */
+export function approvedOutcome(a: { state?: string; result?: string } | undefined): 'executed' | 'failed' | 'unknown' {
+  if (a?.state === 'failed') return a.result?.startsWith('unknown:') ? 'unknown' : 'failed';
+  return 'executed';
+}
+
+/** The result of a request that ends without a certain answer, without its prefix (`unknown:`, `interrupted:`). */
+export const unprefixed = (result: string): string => result.replace(/^(unknown|interrupted):\s*/, '');
+
 /** Which gestures are closed, with what is typed and what is under way. */
 export function shut(g: Gate, { typed, why, busy }: { typed: string; why: string; busy: Gesture | null }): Record<Gesture, boolean> {
   const named = !g.destructive || (!!g.name && typed === g.name);

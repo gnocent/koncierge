@@ -50,3 +50,22 @@ test('the gestures over time: a column a day beyond two days, all rows together'
     { from: day(17, 0), to: day(18, 0), n: 4, bad: 1, daily: true },
   ]);
 });
+
+test('a gesture without an answer is warned, not refused, and the rows count it apart from the failures', () => {
+  const g: RowsRead = { ...answer, rows: [{ key: 'ana', kind: 'person', total: 2, denied: 0, failed: 1, unsure: 1, cells: [], items: [
+    { id: 5, ts: 100, actor: 'ana', action: 'action.failed.topic.create', nature: 'failed', failed: true, unsure: true },
+    { id: 6, ts: 110, actor: 'ana', action: 'action.failed.topic.create', nature: 'failed', failed: true },
+  ] }] };
+  const { rows } = journalData(base, g, false, String, words);
+  assert.deepEqual(rows[0].items.map((m) => [m.id, m.tone]), [['gesture:5', 'warn'], ['gesture:6', 'refused']]);
+  assert.deepEqual([rows[0].bad, rows[0].unsure], [1, 1]);
+  assert.equal(onlyFailed(g).rows[0].total, 2);
+  // The columns say them too, apart: on the rows, over time and once cut to what failed.
+  const day = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
+  const many: RowsRead = { ...answer, rows: [{ key: 'ana', kind: 'person', total: 30, denied: 0, failed: 1, unsure: 20, items: [], cells: [[day(16, 12), 30, 1, 0, 20]] }] };
+  assert.deepEqual(journalData(base, many, false, String, words).rows[0].cells!.map((c) => [c.n, c.bad, c.warn]), [[30, 1, 20]]);
+  assert.deepEqual(history(many).map((c) => [c.n, c.bad, c.unsure]), [[30, 1, 20]]);
+  const cut = onlyFailed(many);
+  assert.deepEqual([cut.rows[0].total, cut.rows[0].cells], [21, [[day(16, 12), 21, 1, 0, 20]]]);
+  assert.deepEqual(history(cut).map((c) => [c.n, c.bad, c.unsure]), [[21, 1, 20]]);
+});

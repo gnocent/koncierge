@@ -78,7 +78,6 @@ func (h *handlers) buildAdviceIndex(ctx context.Context, c *Cluster, v *view) (*
 		return nil, err
 	}
 	c.diskTrend(ctx, v, &in)
-	c.projectRetention(ctx, v, in.Lags)
 	x := &adviceIndex{in: in, m: diag.BuildMap(in), brokers: map[int32]*adviceBroker{}, partitions: make(map[string][]ledPartition, len(v.Topology.Topics))}
 	at := func(id int32) *adviceBroker {
 		if x.brokers[id] == nil {

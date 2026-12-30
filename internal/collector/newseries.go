@@ -97,7 +97,9 @@ func newBrokerEst(id int32) *brokerEst {
 func (b *brokerEst) told() bool { return b.known && !b.aware }
 
 // estimate adds n messages of the partition p, taken in (read false) or read by a group, to the counters of its leader.
-// It returns the bytes it counted as taken in (0 for a read, for a leader that has no counters, for a compacted topic).
+// It returns the bytes it counted as taken in for the topic (0 for a read, for a leader that has no counters, for a compacted
+// topic): a partition with no size of its own counts at the mean of the others, while the counters of the brokers, which
+// say "at least", do not.
 // The caller holds bufMu.
 func (c *Cluster) estimate(r *route, p int32, n int64, read bool) float64 {
 	if p < 0 || int(p) >= len(r.leader) {
@@ -131,6 +133,9 @@ func (c *Cluster) estimate(r *route, p int32, n int64, read bool) float64 {
 			fb.n[estBytesRepl] += bytes
 			fb.n[estUnsizedRepl] += unsized
 		}
+	}
+	if r.perMsg[p] == 0 && r.sizedHeld > 0 {
+		return float64(n) * r.sized / r.sizedHeld
 	}
 	return bytes
 }

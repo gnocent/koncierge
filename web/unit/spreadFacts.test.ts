@@ -132,3 +132,12 @@ test('a measure shown alone that no broker has is blind; one that a broker has, 
   const f = spreadFacts(lot([reads(1, 10), broker(2, {})]), null);
   assert.deepEqual([blind(f, 'cpu'), blind(f, 'bytes_in'), blind(f, undefined)], [true, false, false]);
 });
+
+test('six full disks alike are over a threshold, not out of the lot; one set apart is out', () => {
+  const full = (id: number, more: Partial<LotCell> = {}) => broker(id, { disk: cell(0.9, { out: 'over', ...more }) });
+  const six = [1, 2, 3, 4, 5, 6].map((id) => full(id));
+  const f = spreadFacts(lot(six, [1, 2, 3, 4, 5, 6]), null);
+  assert.deepEqual([f.out, f.high], [0, 6]);
+  const one = spreadFacts(lot([full(1, { uneven: true, times: 3 }), ...six.slice(1)], [1, 2, 3, 4, 5, 6]), null);
+  assert.deepEqual([one.out, one.high], [1, 5]);
+});

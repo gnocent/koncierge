@@ -40,3 +40,29 @@ test('a cause nobody classed does not say the relay was joined', () => {
     assert.deepEqual(f?.steps, ['ok', 'unknown', 'unknown', 'unknown'], String(reason));
   }
 });
+
+test('a channel that sends again is not down: no way is drawn for it, `restarted` is the one rule', async () => {
+  const { restarted } = await import('../src/lib/channels.ts');
+  const given = { since: 5, reason: 'status', max: 30 };
+  assert.equal(restarted(channel('webhook', { failing: given, last: 9 })), true);
+  assert.equal(restarted(channel('webhook', { failing: given, last: 4 })), false);
+  assert.equal(restarted(channel('webhook', { failing: { ...given, tries: 2 }, last: 9 })), false, 'a try is still planned');
+  assert.equal(restarted(channel('webhook', {})), false);
+  assert.equal(of({ channels: [channel('webhook', { kind: 'webhook', state: 'given_up', failing: given, last: 9 })] }), undefined);
+  assert.ok(of({ channels: [channel('webhook', { kind: 'webhook', state: 'given_up', failing: given, last: 4 })] }));
+});
+
+test('an approval given up is named by its request, an event and an old abandon keep their title', async () => {
+  const { messageTitle } = await import('../src/pages/mails/failure.ts');
+  const say = (k: string, v?: Record<string, string>) => (k.startsWith('approval.kind.') ? 'Supprimer un topic' : `${k} : ${v?.what}`);
+  const m = { kind: 'approval', title: 'Refused by bob: topic.delete orders' };
+  assert.equal(messageTitle({ ...m, approval: { state: 'pending', kind: 'topic.delete', target: 'orders' } }, say), 'mlb.approval.pending : supprimer un topic, orders');
+  assert.notEqual(messageTitle({ ...m, approval: { state: 'refused', kind: 'topic.delete', target: 'orders' } }, say), m.title);
+  assert.equal(messageTitle(m, say), m.title);
+  assert.equal(messageTitle({ kind: 'event', title: 'topic created', approval: { state: 'pending', kind: 'x', target: 'y' } }, say), 'topic created');
+});
+
+test('a channel given up with no failure to tell is down, never all well', () => {
+  const f = of({ channels: [channel('webhook', { state: 'given_up' })] });
+  assert.equal(f?.givenUp, true);
+});

@@ -632,7 +632,7 @@ clusters:
     sim_speed: 200000
     retention: {aggregates: 480h, topology: 480h}
   # The preset cleanup-acl: cleanup, plus a topic deleted on the second day whose ACLs stay. Its deletions are asked to
-  # a second operator: `auteur` and `approbateur`.
+  # a second operator: auteur and approbateur (no backquote here: the shell would run them).
   - id: menage-accord
     name: Menage accord
     sim: cleanup-acl

@@ -21,7 +21,7 @@ export interface Words {
 
 type Item = AuditGestureRow['items'][number];
 
-const toneOf = (x: Item): Tone => (x.failed || x.nature === 'denied' || x.nature === 'failed' ? 'refused' : x.off ? 'off' : x.nature === 'read' ? 'read' : 'person');
+const toneOf = (x: Item): Tone => (x.unsure ? 'warn' : x.failed || x.nature === 'denied' || x.nature === 'failed' ? 'refused' : x.off ? 'off' : x.nature === 'read' ? 'read' : 'person');
 
 function mark(x: Item, row: string, words: Words): Mark {
   const { at } = words;
@@ -39,7 +39,7 @@ function mark(x: Item, row: string, words: Words): Mark {
 }
 
 export function rowsOf(a: AuditGestures, by: By, words: Words): { rows: GestureRow[]; rest?: Others } {
-  const cells = (list: AuditGestureCell[] | undefined): Cell[] => (list ?? []).map(([at, n, failed, denied]) => ({ at, step: a.step_ms, n, bad: failed + denied }));
+  const cells = (list: AuditGestureCell[] | undefined): Cell[] => (list ?? []).map(([at, n, failed, denied, warn = 0]) => ({ at, step: a.step_ms, n, bad: failed + denied, ...(warn ? { warn } : {}) }));
   const name = (r: AuditGestureRow) => (r.kind === 'nobody' ? words.t('aub.nobody') : by === 'cluster' ? (r.key ? words.cluster(r.key) : words.t('aub.nocluster')) : by === 'actor' && r.key === words.me ? words.t('aub.you', { name: r.key }) : r.key);
   const rows = a.rows.map(
     (r): GestureRow => ({
@@ -48,13 +48,14 @@ export function rowsOf(a: AuditGestures, by: By, words: Words): { rows: GestureR
       name: name(r),
       total: r.total,
       bad: r.denied + r.failed,
+      ...(r.unsure ? { unsure: r.unsure } : {}),
       items: r.items.map((x) => mark(x, r.key, words)),
       // Cells only where the marks do not list all that is counted.
       cells: r.total > r.items.length ? cells([...r.cells, ...(r.inner ?? [])]) : undefined,
       usual: r.usual?.map(([from, to]) => ({ from, to })),
     }),
   );
-  return { rows: tied(rows, a), rest: a.rest && { n: a.rest.rows, total: a.rest.total, bad: a.rest.denied + a.rest.failed, cells: cells([...a.rest.cells, ...(a.rest.inner ?? [])]) } };
+  return { rows: tied(rows, a), rest: a.rest && { n: a.rest.rows, total: a.rest.total, bad: a.rest.denied + a.rest.failed, ...(a.rest.unsure ? { unsure: a.rest.unsure } : {}), cells: cells([...a.rest.cells, ...(a.rest.inner ?? [])]) } };
 }
 
 const AROUND = 20 * 60_000;

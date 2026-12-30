@@ -58,16 +58,16 @@ func nearestRetention(rows []GroupLag) (*GroupLag, int64) {
 	return nearest, nearestAge
 }
 
-// WithProjection is the one deadline of loss for a topic that also has a retention in bytes: the nearer of the time
-// left by time and the projected catch of the purge (next, Unix ms, the nearest of the group), which then decides
-// (Basis size). Without bytes_too, or without a projection nearer than the time left, o stays as it is. now is the
-// date of the reading, Unix ms.
-func (o *RetentionLeftOut) WithProjection(next *Deadline, now int64) {
-	if o == nil || o.Ms == nil || !o.BytesToo || next == nil {
+// withDeadline is the one deadline of loss for a topic that also has a retention in bytes: the nearer of the time left by
+// time and the projected purge by size (next, Unix ms, the nearest of the group), which then decides (Basis size). A
+// topic that keeps its messages for ever (no_retention) is decided by the projection alone. now is the date of the reading.
+func (o *RetentionLeftOut) withDeadline(next *Deadline, now int64) {
+	if o == nil || next == nil || (o.Ms == nil && o.Reason != RetentionNoRetention) {
 		return
 	}
-	if left := max(next.At-now, 0); left < *o.Ms {
-		o.Ms, o.Topic, o.RetentionMs, o.Open, o.Basis = &left, next.Topic, 0, false, BasisSize
+	left := max(next.At-now, 0)
+	if o.Ms == nil || left < *o.Ms {
+		*o = RetentionLeftOut{Ms: &left, Topic: next.Topic, BytesToo: true, Basis: BasisSize, LostFrom: o.LostFrom}
 	}
 }
 
@@ -76,6 +76,28 @@ func (o *RetentionLeftOut) WithProjection(next *Deadline, now int64) {
 // same calculation restricted to the positions at risk (retentionProofs): they do not contradict, but the figure here
 // can name a topic that the proof does not.
 func RetentionLeft(rows []GroupLag) *RetentionLeftOut {
+	out := retentionByTime(rows)
+	if out == nil || out.Lost || out.Reason == RetentionAgeUnknown {
+		return out
+	}
+	// A purge by size can come before the one by age: the nearest projected deadline by size of the positions that keep a
+	// limit in bytes decides when it is nearer, or alone when the topic keeps its messages for ever by time.
+	var next *Deadline
+	var from, best int64
+	for _, r := range rows {
+		if r.Lag == 0 || r.Unreadable != "" || r.Abandoned || !r.BytesToo || r.Compacted || r.Next == nil || !r.Next.BySize {
+			continue
+		}
+		if d := max(r.Next.At-r.NextFrom, 0); next == nil || d < best {
+			next, from, best = r.Next, r.NextFrom, d
+		}
+	}
+	out.withDeadline(next, from)
+	return out
+}
+
+// retentionByTime is RetentionLeft by the age alone.
+func retentionByTime(rows []GroupLag) *RetentionLeftOut {
 	var live []GroupLag
 	var lost []string
 	for _, r := range rows {

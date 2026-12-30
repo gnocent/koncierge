@@ -40,6 +40,13 @@ test('late groups: how many, what the retention reached, what waits and for whom
   assert.equal(top(sum({ late: 1, level: 'warn' })).verdict.niveau, 'warn');
 });
 
+test('some groups not read: the total is a floor', () => {
+  const r = topline({ summary: sum({ late: 2, level: 'warn' }), rows: [], at: undefined, narrow: false, partial: true, words });
+  assert.equal(r.verdict.nom, '2 consumer groups sur au moins 11 en retard');
+  assert.equal(topline({ summary: sum(), rows: [], at: undefined, narrow: false, partial: true, words }).verdict.texte, 'Au moins 11 consumer groups suivent');
+  assert.equal(topline({ summary: sum({ total: 0 }), rows: [], at: undefined, narrow: false, partial: true, words }).verdict.nom, '?bdesc.detail.groupsUnread');
+});
+
 test('the oldest unread and those in trouble, active and stopped are said under the figures there are', () => {
   const r = top(sum({ late: 1, level: 'bad', lag: 5, most: { name: 'a', lag: 5 }, oldest: { name: 'a', age: 7_200_000, open: true }, trouble: 2, active: 8, stopped: 1 }));
   assert.equal(r.verdict.texte, 'aucun message effacé sans être lu · 2 en difficulté');

@@ -109,10 +109,10 @@ func TestTheServicesAreJudgedByTheirSource(t *testing.T) {
 func TestTheLinesToCopy(t *testing.T) {
 	lines := ACLLines([]Need{{"Describe", "Group", ""}, {"Read", "Group", ""}, {"Alter", "Cluster", ""}, {"Describe", "Cluster", ""}, {"Read", "Topic", "__consumer_offsets"}, {"Read", "Topic", "*"}})
 	want := []string{
-		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<compte de Koncierge> --operation Alter --operation Describe --cluster",
-		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<compte de Koncierge> --operation Read --topic '*'",
-		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<compte de Koncierge> --operation Read --topic __consumer_offsets",
-		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<compte de Koncierge> --operation Describe --operation Read --group '*'",
+		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<koncierge-account> --operation Alter --operation Describe --cluster",
+		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<koncierge-account> --operation Read --topic '*'",
+		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<koncierge-account> --operation Read --topic __consumer_offsets",
+		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<koncierge-account> --operation Describe --operation Read --group '*'",
 	}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))

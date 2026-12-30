@@ -251,7 +251,7 @@ var gestureFor = map[string][]string{
 	store.EvTopicDeleted:       {"topic.delete"},
 	store.EvTopicConfigChanged: {"topic.config"},
 	store.EvPartitionsAdded:    {"topic.partitions"},
-	store.EvGroupDeleted:       {"offsets.delete"},
+	store.EvGroupDeleted:       {"offsets.delete", "group.delete"},
 }
 
 const (
@@ -331,7 +331,7 @@ func MatchGestures(ctx context.Context, src GestureReader, changes []Change, int
 				if g.Target != p.c.Cluster+"/"+p.c.Subject || g.Ts < p.lo || g.Ts > p.hi {
 					continue
 				}
-				if !slices.Contains(gestureFor[p.c.Type], strings.TrimPrefix(g.Action, "action.")) {
+				if !slices.Contains(gestureFor[p.c.Type], store.AuditActionKind(g.Action)) {
 					continue
 				}
 				// The closest to the interval of the change, the later one when two are as close (it holds the last value).

@@ -56,7 +56,7 @@ func (c *Client) CreateACLs(ctx context.Context, acls []security.ACL) error {
 			errs = append(errs, fmt.Errorf("%s %s on %s: %w", a.Principal, a.Operation, a.Name, err))
 		}
 	}
-	return errors.Join(errs...)
+	return partlyDone(len(resp.Results)-len(errs), len(resp.Results), errors.Join(errs...))
 }
 
 // DeleteACLs deletes ACLs exactly as given, one filter each, and counts the
@@ -94,7 +94,7 @@ func (c *Client) DeleteACLs(ctx context.Context, acls []security.ACL) (int, erro
 		}
 		n += len(r.MatchingACLs)
 	}
-	return n, errors.Join(errs...)
+	return n, partlyDone(n, len(resp.Results), errors.Join(errs...)) // a filter without any match wrote nothing
 }
 
 // scramOf names a mechanism of the SASL handshake as kadm does.

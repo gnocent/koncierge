@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -713,7 +712,7 @@ func TestProduceKeepsNoContents(t *testing.T) {
 type refusing struct{ source.Source }
 
 func (refusing) TopicDelete(context.Context, string) error {
-	return errors.New("refused by the broker")
+	return fmt.Errorf("refused by the broker: %w", kerr.PolicyViolation)
 }
 
 func TestFailureGoesToTheJournal(t *testing.T) {

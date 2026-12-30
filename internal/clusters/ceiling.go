@@ -105,11 +105,12 @@ func (c *Cluster) brokerLoads() []brokerLoad {
 // ceilings marks on the cluster the brokers that are over a ceiling of the request, which then
 // receive no copy, and says which, with what was measured. A ceiling that no broker has a recent
 // measure for is inactive, and named in inactive (cap_cpu, cap_net). A broker without a recent
-// measure is not left out: nothing says it is loaded. The broker a drain empties is not a
-// destination whatever it measures, and is not listed.
-func (c *Cluster) ceilings(pc *placement.Cluster, b actionBody) (capped []cappedBroker, inactive []string) {
+// measure is not left out: nothing says it is loaded, but it is named in unmeasured when the
+// ceiling it lacks is active. The broker a drain empties is not a destination whatever it
+// measures, and is not listed.
+func (c *Cluster) ceilings(pc *placement.Cluster, b actionBody) (capped []cappedBroker, inactive []string, unmeasured []int32) {
 	if b.CapCPU <= 0 && b.CapNet <= 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	loads := map[int32]brokerLoad{}
 	var cpuSeen, netSeen bool
@@ -137,14 +138,21 @@ func (c *Cluster) ceilings(pc *placement.Cluster, b actionBody) (capped []capped
 			capped = append(capped, cappedBroker{Broker: br.ID, Metric: m.Metric, Value: m.Value, Cap: float64(b.CapNet), AgeMs: m.AgeMs})
 			br.Capped = true
 		}
+		if br.Capped || slices.Contains(b.Avoid, br.ID) {
+			continue
+		}
+		if (b.CapCPU > 0 && cpuSeen && l.CPU == nil) || (b.CapNet > 0 && netSeen && l.Net == nil) {
+			unmeasured = append(unmeasured, br.ID)
+		}
 	}
 	slices.SortStableFunc(capped, func(x, y cappedBroker) int { return int(x.Broker) - int(y.Broker) })
-	return capped, inactive
+	slices.Sort(unmeasured)
+	return capped, inactive, unmeasured
 }
 
-// ceilingNotes says what the ceilings did: the brokers they left out, or that they could not be
-// read. Nothing for a request without ceiling.
-func ceilingNotes(capped []cappedBroker, inactive []string) []note {
+// ceilingNotes says what the ceilings did: the brokers they left out, the brokers they could not
+// read, or that they could not be read. Nothing for a request without ceiling.
+func ceilingNotes(capped []cappedBroker, inactive []string, unmeasured []int32) []note {
 	var out []note
 	if len(capped) > 0 {
 		ids := make([]string, 0, len(capped))
@@ -157,6 +165,13 @@ func ceilingNotes(capped []cappedBroker, inactive []string) []note {
 	}
 	if len(inactive) > 0 {
 		out = append(out, note{Code: "cap_inactive", Detail: strings.Join(inactive, ",")})
+	}
+	if len(unmeasured) > 0 {
+		ids := make([]string, 0, len(unmeasured))
+		for _, id := range unmeasured {
+			ids = append(ids, strconv.Itoa(int(id)))
+		}
+		out = append(out, note{Code: "cap_unmeasured", Detail: strings.Join(ids, ", ")})
 	}
 	return out
 }

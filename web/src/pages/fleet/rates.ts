@@ -8,3 +8,12 @@ export function onAxis<T>(cells: T[], to: number | undefined, axisEnd: number, p
   const from = last - period + skip * step;
   return { cells: cells.slice(skip), from, step, start: (from - (end - period)) / period, end: (last - (end - period)) / period };
 }
+
+/** A cluster that has just arrived has no curve yet: it is read (`ok`), its rates are there with nothing in them, and its history began less than 20 minutes ago.
+ *  `historyFrom` absent (before the first capture, or history unreadable): no announcement. Only on the 24 h view (`period`). */
+export function firstCurve(state: string, rates: { produced: (number | null)[]; read: (number | null)[] } | undefined, historyFrom: number | undefined, now: number, period = 86_400_000): boolean {
+  if (state !== 'ok' || !rates || historyFrom === undefined) return false;
+  if (period > 86_400_000) return false; // over 7 days the empty calculation is kept for an hour: the announcement would be false
+  if (![...rates.produced, ...rates.read].every((v) => v === null)) return false;
+  return now - historyFrom < 20 * 60_000;
+}

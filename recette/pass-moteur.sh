@@ -15,7 +15,9 @@ mkdir -p "$pass"
 
 make banc-up
 go test -tags bench -count=1 -run 'TestRealLeaders|TestRealHostsInRacks|TestRealMulticriteria' -v -timeout 30m ./recette/ > "$pass/moteur.out" 2>&1
-echo "exit=$?" >> "$pass/moteur.out"
+rc=$?
+echo "exit=$rc" >> "$pass/moteur.out"
 make banc-stop
 
 tail -n 1 "$pass/moteur.out"
+exit "$rc"

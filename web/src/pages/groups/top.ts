@@ -25,6 +25,8 @@ interface Input {
   bare?: boolean;
   /** What is read of what is produced, in bytes, in words; absent when no size is known. */
   volume?: string;
+  /** Some groups were not read: the total is a floor. */
+  partial?: boolean;
   words: Words;
 }
 
@@ -44,8 +46,9 @@ export function defaultChoice(by: By, rows: BoardRow[]): string | null {
   return by === 'host' || by === 'subnet' || !g ? null : `group:${g.name}`;
 }
 
-export function topline({ summary: s, rows, at, readAt, narrow, bare, volume, words }: Input): { verdict: Verdict; items: TopItem[]; advice: string | null; strong: string[] } {
+export function topline({ summary: s, rows, at, readAt, narrow, bare, volume, partial, words }: Input): { verdict: Verdict; items: TopItem[]; advice: string | null; strong: string[] } {
   const { t, tn } = words;
+  const total = partial ? t('gboard.atLeast', { n: count(s.total) }) : count(s.total);
   const big = (n: number) => (n >= 1e9 ? t('gboard.top.billion', { v: per(n / 1e9) }) : kilo(n));
   const speed = (n: number) => (n < 100 ? per(n) : kilo(n));
   // The end that says nothing is left out; where room lacks, what follows the first word too.
@@ -65,11 +68,11 @@ export function topline({ summary: s, rows, at, readAt, narrow, bare, volume, wo
 
   // A cluster without any group has nothing that is all right.
   const verdict: Verdict = !s.total
-    ? { niveau: 'mute', nom: t('gboard.empty'), texte: '' }
+    ? { niveau: 'mute', nom: t(partial ? 'bdesc.detail.groupsUnread' : 'gboard.empty'), texte: '' }
     : s.late
     ? {
         niveau: s.level === 'bad' || s.level === 'mute' ? s.level : 'warn',
-        nom: tn('gboard.top.late', s.late, { total: count(s.total) }),
+        nom: tn('gboard.top.late', s.late, { total }),
         // At a past date the losses are not kept: none counted is not none.
         texte: also(!!s.late_easing && tn('gboard.top.easing', s.late_easing), s.retention ? tn('gboard.top.retention', s.retention) : t(at === undefined ? 'gboard.top.kept' : 'gboard.top.lossUnknown'), unmeasured),
       }
@@ -79,7 +82,7 @@ export function topline({ summary: s, rows, at, readAt, narrow, bare, volume, wo
           nom: t(unmeasured ? 'gboard.top.noneSeen' : 'gboard.top.noneLate'),
           texte: also(!s.trouble && !!s.stopped && tn('gboard.top.stopped', s.stopped), unmeasured),
         }
-      : { niveau: 'ok', nom: t('gboard.top.noneLate'), texte: tn('gboard.top.follow', s.total) };
+      : { niveau: 'ok', nom: t('gboard.top.noneLate'), texte: partial ? tn('gboard.top.followAtLeast', s.total) : tn('gboard.top.follow', s.total) };
 
   // A board at a past date shows one reading, not the minute asked: the figures say when it was taken.
   const stamp = readAt === undefined ? '' : t('gboard.top.readAt', { time: hour(readAt / 1000) });

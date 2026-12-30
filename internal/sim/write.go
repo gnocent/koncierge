@@ -29,7 +29,7 @@ func retentionOf(cfg map[string]string) (time.Duration, error) {
 	}
 	ms, err := strconv.ParseInt(v, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("sim: retention.ms %q: %w", v, err)
+		return 0, refusal(40, "sim: retention.ms %q: %v", v, err)
 	}
 	if ms < 0 {
 		return 0, nil
@@ -48,7 +48,7 @@ func (c *Cluster) TopicCreate(_ context.Context, name string, partitions int32, 
 		if key == "min.insync.replicas" {
 			n, err := strconv.Atoi(*v)
 			if err != nil {
-				return fmt.Errorf("sim: min.insync.replicas %q: %w", *v, err)
+				return refusal(40, "sim: min.insync.replicas %q: %v", *v, err)
 			}
 			ts.MinISR = int32(n)
 		}
@@ -98,7 +98,7 @@ func (c *Cluster) TopicAlter(_ context.Context, name string, config map[string]*
 		if key == "min.insync.replicas" {
 			n, err := strconv.Atoi(*v)
 			if err != nil {
-				return fmt.Errorf("sim: min.insync.replicas %q: %w", *v, err)
+				return refusal(40, "sim: min.insync.replicas %q: %v", *v, err)
 			}
 			tp.minISR = int32(n)
 		}
@@ -154,11 +154,11 @@ func (c *Cluster) RecordsDelete(ctx context.Context, topic string, before map[in
 		start, end := tp.startAt(p, now), p.endAt(now)
 		switch to := before[id]; {
 		case policy != "" && !strings.Contains(policy, "delete"):
-			errs = append(errs, fmt.Errorf("%s/%d: POLICY_VIOLATION: Kafka does not delete the messages of a topic whose cleanup.policy has no \"delete\"", topic, id))
+			errs = append(errs, refusal(44, "%s/%d: POLICY_VIOLATION: Kafka does not delete the messages of a topic whose cleanup.policy has no \"delete\"", topic, id))
 		case p.leader < 0:
 			errs = append(errs, fmt.Errorf("%s/%d: no leader for this partition", topic, id))
 		case to < start || to > end:
-			errs = append(errs, fmt.Errorf("%s/%d: OFFSET_OUT_OF_RANGE: %d is not within %d and %d", topic, id, to, start, end))
+			errs = append(errs, refusal(1, "%s/%d: OFFSET_OUT_OF_RANGE: %d is not within %d and %d", topic, id, to, start, end))
 		default:
 			p.floor = to
 		}

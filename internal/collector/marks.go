@@ -268,7 +268,7 @@ func retentions(topo *source.Topology) map[string]int64 {
 type retExtra struct{ compacted, bytes bool }
 
 // retExtras lists the topics that compaction cleans alone (cleanup.policy without delete) and those whose
-// retention.bytes is positive; the others are not listed.
+// retention.bytes in force is positive; the others are not listed.
 func retExtras(topo *source.Topology) map[string]retExtra {
 	var out map[string]retExtra
 	for i := range topo.Topics {
@@ -277,7 +277,10 @@ func retExtras(topo *source.Topology) map[string]retExtra {
 		if p, ok := tp.Config["cleanup.policy"]; ok && !strings.Contains(p, "delete") {
 			e.compacted = true
 		}
-		if v, err := strconv.ParseInt(tp.Config["retention.bytes"], 10, 64); err == nil && v > 0 {
+		// The limit in force (the setting of the broker included); not read (0), the one set on the topic. -1 is no limit.
+		if tp.RetentionBytes != 0 {
+			e.bytes = tp.RetentionBytes > 0
+		} else if v, err := strconv.ParseInt(tp.Config["retention.bytes"], 10, 64); err == nil && v > 0 {
 			e.bytes = true
 		}
 		if e != (retExtra{}) {

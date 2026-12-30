@@ -23,7 +23,7 @@ a coincidence in time and place, not a proven cause.
 
 Each channel (mail or webhook, common or of a team) shows the severity from which it hears, its reminder, its address and
 what left in 7 days. Beyond five channels, each one is a line. A channel that is down says why, which alerts wait and,
-apart, which are given up. A channel is working only if something left by it or a test succeeded. The sendings are those of
+apart, what is given up: alerts, approval requests and events. A channel is working only if something left by it or a test succeeded. The sendings are those of
 every cluster you operate; with none, only the settings are read. When they cannot be read again, the screen keeps the
 last reading, dates it and shows no green.
 With no channel, the screen gives the three ways to open one.

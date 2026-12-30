@@ -287,3 +287,22 @@ func TestBrokerRestartsHasNoSeriesNoReferenceNoPeers(t *testing.T) {
 		t.Error("the other reasons moved")
 	}
 }
+
+// broker_restarts reads the log, not the agents: the thresholds listed after it still count the brokers that measure their inputs.
+func TestShippedThresholdsAfterBrokerRestartsStillCountTheirMeasures(t *testing.T) {
+	r, _ := rigShipped(t, thresholdsYAML)
+	r.runAgents(3)
+	var out thresholdRoute
+	if st := r.get("/api/v1/clusters/demo/rules", &out); st != 200 {
+		t.Fatalf("rules: %d", st)
+	}
+	seen := map[string]int{}
+	for _, s := range out.Shipped {
+		seen[s.Name] = s.Measured
+	}
+	for _, name := range []string{"slow_writes", "writes_throttled"} {
+		if m, ok := seen[name]; !ok || m == 0 {
+			t.Errorf("%s: measured %d (listed %v), want more than 0 while the agents give their metrics: %v", name, m, ok, seen)
+		}
+	}
+}

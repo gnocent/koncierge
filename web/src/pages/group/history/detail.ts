@@ -92,6 +92,9 @@ export function movedOf(before: GroupDetail | null, after: GroupDetail | null): 
   return { count, members: [...by.values()] };
 }
 
+/** Nothing moved between the before and the after, but someone left: the same partitions as before say little, they may have changed hands in between. */
+export const sameAsBefore = (count: number, someoneLeft: boolean): boolean => count === 0 && someoneLeft;
+
 /** The topics of the partitions that changed hands, the most moved first. */
 export function movedTopics(members: Changed[]): { topic: string; n: number }[] {
   const by = new Map<string, Set<number>>();

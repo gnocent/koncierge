@@ -236,3 +236,29 @@ func TestSentOnly(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// An alert that no channel would hear gives no hour: not to come, not released.
+func TestLiveOfLateAlertNoChannel(t *testing.T) {
+	const min = int64(60_000)
+	now := 100 * min
+	defs := []operations.UnitDef{{ID: "2", Brokers: []int32{2}}}
+	read := func(untold func(*diag.Issue) bool) operations.LateUnit {
+		st := &operations.State{Op: store.Operation{ID: 1, Started: 10 * min, Parallel: 1}, Defs: defs, Within: []string{"2"}, At: now,
+			Units: []store.OperationUnit{{Unit: "2", State: store.UnitDown, Down: now - 3*min}}}
+		in := liveInput{Now: now, EveryMs: 30_000, State: st, Usual: &operations.Usual{DownMs: min, SyncMs: min},
+			In:        diag.Input{Topology: &source.Topology{At: now}},
+			Operation: &operationDetail{Operation: st.Op, State: "active", Defs: defs}, Untold: untold,
+			Issues: []diag.Issue{{ID: "broker_lost:2", Kind: diag.KindBrokerLost, Subject: "2", Severity: diag.Severe, Focus: diag.Focus{Brokers: []int32{2}}}}}
+		out, _ := liveOf(in)
+		if out.Forecast == nil || out.Forecast.Late == nil {
+			t.Fatalf("not late: %+v", out.Forecast)
+		}
+		return *out.Forecast.Late
+	}
+	if l := read(nil); l.AlertAt == 0 {
+		t.Errorf("no filter: the hour is told: %+v", l)
+	}
+	if l := read(func(*diag.Issue) bool { return true }); l.AlertAt != 0 || l.ReleasedAt != 0 {
+		t.Errorf("no channel hears it: no hour: %+v", l)
+	}
+}

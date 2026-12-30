@@ -35,7 +35,7 @@
 
 <p align="center"><img src="docs/assets/topic-fr.png" alt="La description d'un topic : ses producteurs, ses partitions rack par rack et broker par broker, les consumer groups qui le lisent et leur retard"><br><i>Un topic en un dessin : qui écrit, où est posée chaque partition, qui lit et avec quel retard.</i></p>
 
-<p align="center"><img src="docs/assets/explain-fr.gif" width="760" alt="Le bouton « Expliquer » : l'écran s'assombrit, une zone s'éclaire à la fois, une bulle dit ce que c'est et quoi regarder"><br><i>Vous découvrez Kafka, ou l'écran ? Il s'explique, une zone à la fois. <a href="https://github.com/gnocent/koncierge/releases/download/v0.60.0/koncierge-visite-fr.mp4">La visite guidée en vidéo</a>, deux minutes, avec une voix de synthèse.</i></p>
+<p align="center"><img src="docs/assets/explain-fr.gif" width="760" alt="Le bouton « Expliquer » : l'écran s'assombrit, une zone s'éclaire à la fois, une bulle dit ce que c'est et quoi regarder"><br><i>Vous découvrez Kafka, ou l'écran ? Il s'explique, une zone à la fois. <a href="https://github.com/gnocent/koncierge/releases/download/v0.62.0/koncierge-visite-fr.mp4">La visite guidée en vidéo</a>, deux minutes, avec une voix de synthèse.</i></p>
 
 <p align="center"><img src="docs/assets/dashboard-menu-fr.gif" width="760" alt="Le menu d'ajout du tableau : un objet, une mesure, le dessin en aperçu, puis le bloc posé"><br><i>Un tableau à vous : vingt-huit dessins, ajoutés depuis un menu ou demandés à l'assistant.</i></p>
 
@@ -47,7 +47,7 @@
 
 Pas besoin de Kafka : un cluster simulé est livré avec le binaire.
 
-1. Téléchargez l'archive de votre système dans les [releases](https://github.com/gnocent/koncierge/releases) (Linux, macOS, Windows ; amd64 et arm64).
+1. Téléchargez l'archive de votre système dans les [releases](https://github.com/gnocent/koncierge/releases) (Linux et macOS, amd64 et arm64 ; Windows, amd64).
 2. Lancez-le :
 
 ```bash
@@ -72,7 +72,7 @@ Labo Docker, démo complète, déploiement : [Installer](docs/fr/2-install/READM
 
 ## État
 
-Version 0.61, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
+Version 0.62, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
 ([limites](docs/fr/1-understand/limits.md)). Vos retours : [discussions](https://github.com/gnocent/koncierge/discussions) et [issues](https://github.com/gnocent/koncierge/issues).
 
 ## Avertissement

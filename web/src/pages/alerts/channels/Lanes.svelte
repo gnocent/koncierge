@@ -13,7 +13,7 @@
   import { t, tn, type Key } from '../../../lib/i18n';
   import { crowd, CROWD, frame, type Lane, type Ribbon } from './frame';
   import { GRAVITIES, type Channel, type Day, type Screen } from './read';
-  import { every, nameOf, rungSaid, stateWords, type Words } from './top';
+  import { every, nameOf, rungSaid, receivedWords, stateWords, type Words } from './top';
   import { goDuration } from './write';
 
   interface Props {
@@ -72,7 +72,7 @@
   /** At the end of a line: what waits where the way is cut, else what left. */
   function count(c: Channel): string {
     if (c.kind === 'unread') return t('chan.d.notRead');
-    if (c.tone === 'bad') return c.waiting ? tn('chan.waiting', c.waiting) : c.givenUp ? tn('chan.givenUp', c.givenUp) : t('chan.crowd.nothing');
+    if (c.tone === 'bad') return c.waiting ? tn('chan.waiting', c.waiting) : c.givenUp ? tn('chan.givenUp', c.givenUp) : c.lost ? tn('chan.lost', c.lost) : t('chan.crowd.nothing');
     return c.sent ? num(c.sent) : t('chan.crowd.nothing');
   }
 </script>
@@ -208,7 +208,9 @@
           {/if}
         {/each}
 
-        <text class="m" x={lane.reminders[0].x - 8} y={lane.reminders[0].y + 16.5} text-anchor="end">{t('chan.draw.reminder')}<title>{t('chan.draw.reminder.tip')}</title></text>
+        {#if !width || lane.reminders[0].x - 8 - textWidth(t('chan.draw.reminder'), font(13)) > lane.gates[0].x + lane.gates[0].w}
+          <text class="m" x={lane.reminders[0].x - 8} y={lane.reminders[0].y + 16.5} text-anchor="end">{t('chan.draw.reminder')}<title>{t('chan.draw.reminder.tip')}</title></text>
+        {/if}
         {#each lane.reminders as r (r.ms)}
           {@const said = reminderSaid(r.ms)}
           {#if canWrite}
@@ -225,7 +227,7 @@
             <rect class="envelope" x={box.x} y={box.y} width={box.w} height={box.h} rx="6" />
             <DrawPicto name={'mail'} x={box.x + 4.5} y={box.y + 3.5} size={15} />
           {/each}
-          <text class="b bad" x={(lane.waiting.at(-1)?.x ?? lane.cut.x1 - 30) - 9} y={lane.mid + 4.5} text-anchor="end">{c.waiting ? tn('chan.waiting', c.waiting) : c.givenUp ? tn('chan.givenUp', c.givenUp) : ''}</text>
+          <text class="b bad" x={(lane.waiting.at(-1)?.x ?? lane.cut.x1 - 30) - 9} y={lane.mid + 4.5} text-anchor="end">{c.waiting ? tn('chan.waiting', c.waiting) : c.givenUp ? tn('chan.givenUp', c.givenUp) : c.lost ? tn('chan.lost', c.lost) : ''}</text>
           <path class="cut" d={`M${lane.cut.x1} ${lane.cut.y}H${lane.cut.x2}`} />
           <circle class="cross" cx={mx} cy={lane.cut.y} r="11" />
           <path class="x" d={`M${mx - 4} ${lane.cut.y - 4}l8 8m0 -8l-8 8`} />
@@ -258,7 +260,8 @@
             </rect>
           {/each}
           <path class="axis" d={`M${bx} ${to.y + to.h - 42}H${bx + bw - 3}`} />
-          <text class="m {c.tone === 'warn' ? 'warn' : ''}" x={to.x + 13} y={to.y + to.h - 14} data-testid="channel-state">{cut(stateWords(c, screen, words).head, to.w - 26)}</text>
+          {@const foot = receivedWords(c, screen, words)}
+          <text class="m" class:warn={foot.warn} x={to.x + 13} y={to.y + to.h - 14} data-testid="channel-state">{cut(foot.text, to.w - 26)}</text>
         {:else}
           <text class="m" x={to.x + 13} y={to.y + 52} data-testid="channel-state">{t('chan.state.unread')}</text>
           <rect class="uncounted" x={to.x + 13} y={to.y + 62} width={to.w - 26} height="14" rx="3" />

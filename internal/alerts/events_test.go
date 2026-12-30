@@ -179,6 +179,35 @@ func TestAnEventGoesToTheTeamThatOwnsItsTopic(t *testing.T) {
 	}
 }
 
+// Three events about one object name one object, not "orders and 2 others".
+func TestEventsAboutOneObjectAreCountedOnce(t *testing.T) {
+	n := Notification{Cluster: "c", Phase: PhaseEvent, Total: 3, Objects: 1, Items: []string{"orders"}, EventTypes: []string{"topic_config_changed"}, Since: at14(5, 0), Last: at14(5, 0), Lang: "fr"}
+	if got, want := n.Text(), "[c] 3 configurations de topic modifiées à 14:05 UTC : orders"; got != want {
+		t.Errorf("fr: %q, want %q", got, want)
+	}
+	n.Lang = "en"
+	if got, want := n.Text(), "[c] 3 changes of the configuration of a topic at 14:05 UTC: orders"; got != want {
+		t.Errorf("en: %q, want %q", got, want)
+	}
+	if got := templateValues(n)["Objets_liste"]; got != "orders" {
+		t.Errorf("template: %q", got)
+	}
+	// A message queued before the count existed keeps counting events.
+	n.Objects = 0
+	if got := templateValues(n)["Objets_liste"]; got != "orders and 2 more" {
+		t.Errorf("without objects: %q", got)
+	}
+	// The count comes from the events themselves.
+	rule := config.EventRule{Name: "r", Types: []string{"topic_config_changed"}}
+	e := &Engine{lang: "fr"}
+	got := e.eventNotification("c", rule, []store.Event{
+		journalEvent("topic_config_changed", "orders", at14(5, 0), ""), journalEvent("topic_config_changed", "orders", at14(5, 1), ""), journalEvent("topic_config_changed", "orders", at14(5, 2), ""),
+	}, at14(6, 0))
+	if got.Objects != 1 || got.Total != 3 || strings.Join(got.Items, " ") != "orders" {
+		t.Errorf("%+v", got)
+	}
+}
+
 // notify queues the events of a rule and sends what is due.
 func (r *rig) notify(cluster string, rule config.EventRule, events ...store.Event) bool {
 	r.t.Helper()

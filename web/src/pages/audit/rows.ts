@@ -47,6 +47,8 @@ export interface Row {
   child?: boolean;
   /** The changes that the collection saw for this gesture, told on the right. */
   seen?: AuditEntry[];
+  /** A failed entry of which Kafka did not say whether it was applied: still to look at, but not known to have failed. */
+  unsure?: boolean;
   /** A gesture whose change the collection has not seen yet. */
   pending?: boolean;
 }
@@ -128,6 +130,7 @@ export function rowsOfEntries(entries: AuditEntry[], known: (cluster: string) =>
       // A reassignment is a number: it says what it is.
       object: object.startsWith('rule_crossed:') ? words.t('aub.object.rule', { name: object.slice('rule_crossed:'.length) }) : e.action.startsWith('move.') && /^\d+$/.test(object) ? words.t('journal.job', { id: object }) : object || (ip ? words.t('aub.from', { ip }) : ''),
       ...changed(e, nature, words),
+      ...(nature === 'failed' && (e.details as { state?: unknown } | undefined)?.state === 'unknown' ? { unsure: true } : {}),
     };
     rows.push(row);
     if (nature === 'denied') open.set(same, { row, since: e.ts });

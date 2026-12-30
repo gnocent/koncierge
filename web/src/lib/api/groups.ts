@@ -395,6 +395,8 @@ export interface Board extends Dated, GroupListReading {
   total: number;
   summary: BoardSummary;
   rows: BoardRow[];
+  /** A coordinator did not answer: some groups are missing, `total` is a floor. Live only. */
+  groups_partial?: boolean;
   /** `by_topic`: at a date, late is counted by (group, topic), the age being known by topic only. */
   axes?: Record<BoardAxis, { late: number; total: number; by_topic?: boolean }>;
   /** With `by`: 60 at most, `more` counting the late ones left out, `rest` those where none is late. */
@@ -612,6 +614,8 @@ export interface GroupListReading {
   offsets_pending?: boolean;
   /** The groups of the cluster whose commits the broker refuses, whatever the filters. */
   refused?: number;
+  /** A coordinator did not answer: some groups are missing, the total and the counts are floors. */
+  groups_partial?: boolean;
 }
 
 /** How a group rebalanced over the last hour. For the source `epoch` (KIP-848) `count` is a number of changes of assignment, a restart making 2. */

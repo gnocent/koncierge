@@ -3,9 +3,9 @@
 Un producteur (Logstash, une application, un connecteur) écrit lentement. Cette page dit comment savoir si Kafka le freine, et
 quoi changer.
 
-[![Vidéo : huit brokers attendent les copies du broker 5](../../../assets/writes-video-fr.jpg)](https://github.com/gnocent/koncierge/releases/download/v0.61.0/koncierge-ecritures-lentes-fr.mp4)
+[![Vidéo : huit brokers attendent les copies du broker 5](../../../assets/writes-video-fr.jpg)](https://github.com/gnocent/koncierge/releases/download/v0.62.0/koncierge-ecritures-lentes-fr.mp4)
 
-*En vidéo (1 min 47, sans son, à télécharger) : une alerte, le broker que huit autres attendent, son disque, puis les lots de Logstash.*
+*En vidéo (1 min 43, sans son, à télécharger) : une alerte, le broker que huit autres attendent, son disque, puis les lots de Logstash.*
 
 ## Le parcours
 

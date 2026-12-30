@@ -29,6 +29,16 @@
       <linearGradient id="gt-{name}-flow" x1="0" x2="1"><stop offset="0" style:stop-color={colour} stop-opacity="0" /><stop offset="0.07" style:stop-color={colour} stop-opacity="0.6" /><stop offset="1" style:stop-color={colour} stop-opacity="0.95" /></linearGradient>
       <linearGradient id="gt-{name}-bed" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style:stop-color={colour} stop-opacity="0.12" /><stop offset="1" style:stop-color={colour} stop-opacity="0.46" /></linearGradient>
     {/each}
+    {#each [['rack0', 'var(--rack-1)'], ['rack1', 'var(--rack-2)'], ['rack2', 'var(--rack-3)'], ['rackn', 'var(--rack-n)'], ['warn', 'var(--warn)'], ['bad', 'var(--bad)']] as [name, colour] (name)}
+      <linearGradient id="gd-box-{name}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style:stop-color="color-mix(in srgb, {colour} 20%, var(--surface))" /><stop offset="1" style:stop-color="color-mix(in srgb, {colour} 8%, var(--surface))" /></linearGradient>
+      <linearGradient id="gd-unit-{name}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style:stop-color="color-mix(in srgb, {colour} 66%, var(--surface))" /><stop offset="1" style:stop-color={colour} /></linearGradient>
+    {/each}
+    {#each [['warn', 'var(--warn)'], ['bad', 'var(--bad)']] as [name, colour] (name)}
+      <linearGradient id="gd-ring-{name}" x1="0" x2="1" y1="0" y2="1"><stop offset="0" style:stop-color="color-mix(in srgb, {colour} 66%, var(--surface))" /><stop offset="1" style:stop-color={colour} /></linearGradient>
+    {/each}
+    <pattern id="gd-soon" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="4" height="4" class="soon-paper" /><rect width="1.8" height="4" class="soon-line" />
+    </pattern>
     <linearGradient id="gd-scale" x1="0" x2="1">
       <stop offset="0" class="a0" /><stop offset="0.3" class="a19" /><stop offset="0.55" class="a26" /><stop offset="0.8" class="a33" /><stop offset="1" class="a39" />
     </linearGradient>
@@ -112,6 +122,12 @@
   }
   .a39 {
     stop-color: var(--hm-a39);
+  }
+  .soon-paper {
+    fill: color-mix(in srgb, var(--up-ink) 20%, var(--surface));
+  }
+  .soon-line {
+    fill: var(--up-ink);
   }
   .stuck-paper {
     fill: color-mix(in srgb, var(--bad) 18%, var(--surface));

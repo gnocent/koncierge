@@ -956,6 +956,33 @@ test('the election of the leaders shows who leads what, and needs no job', async
   await expect(page).toHaveURL(/\/t\/orders/);
 });
 
+test('an election that Kafka refused in part says why, and what it does not know', async ({ page }) => {
+  const empty = { replicas: 10, replicas_after: 10, bytes: 0, bytes_after: 0, in: 0, out: 0, bytes_in: 0, disk_percent_after: 12 };
+  const after = {
+    partitions: 6,
+    bytes: 0,
+    brokers: [
+      { ...empty, id: 1, leaders: 5, leaders_after: 3 },
+      { ...empty, id: 5, leaders: 1, leaders_after: 3 },
+    ],
+    moves: [],
+  };
+  const plan = { kind: 'placement.leaders', target: 'orders', destructive: false, reversible: false, blockers: [], warnings: [], after, fingerprint: 'x' };
+  const refused = [{ code: 'PREFERRED_LEADER_NOT_AVAILABLE', text: '', n: 2, objects: ['orders/3', 'orders/4'] }];
+  await page.route(`**${url}/actions/plan`, (r) => r.fulfill({ json: plan }));
+  await page.route(`**${url}/actions/execute`, (r) => r.fulfill({ json: { result: { status: 'unknown', elected: 2, failed: 2, refused, unknown: 1, not_sent: 1 } } }));
+
+  await page.goto(`${base}/t/orders?tab=placement`);
+  await topicAct(page, 'topic-leaders-action');
+  await confirm(page).click();
+  const said = done(page);
+  await expect(said).toContainText('2 partitions ont retrouvé leur leader préféré.');
+  await expect(said).toContainText('2 partitions refusées par Kafka (orders/3, orders/4) : Le leader préféré n’est pas disponible ou pas synchronisé');
+  await expect(said).toContainText('1 partition sans réponse de Kafka : elle a peut-être changé de leader.');
+  await expect(said).toContainText('1 partition non envoyée.');
+  await expect(said).toContainText('Ouvrir le Journal');
+});
+
 test('the election of the leaders says what it does, and lists the partitions whose leader changes', async ({ page }) => {
   // The order of the assignment, not that of the ISR, and no balance.
   await page.goto(base);

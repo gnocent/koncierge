@@ -233,6 +233,27 @@ func TestMatchGesturesTiesAChangeToTheGestureThatExplainsIt(t *testing.T) {
 	}
 }
 
+// A consumer group deleted from Koncierge is its gesture, not a change made outside.
+func TestMatchGesturesTiesADeletedGroup(t *testing.T) {
+	ctx := context.Background()
+	clk := clock.NewManual(time.UnixMilli(1_000_000))
+	st, err := store.Open(ctx, t.TempDir(), clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Audit(ctx, "t.durand", "action."+actGroupDelete, "atelier/billing", nil); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	st.Meta.QueryRow(`SELECT max(id) FROM audit`).Scan(&id)
+	gone := Change{ID: "atelier/w/1", Cluster: "atelier", Event: store.Event{ID: 1, TsLo: 990_000, TsHi: 1_050_000, Type: store.EvGroupDeleted, Subject: "billing"}}
+	got, err := MatchGestures(ctx, st, []Change{gone}, func(string) time.Duration { return 30 * time.Second })
+	if err != nil || got[gone.ID] != id {
+		t.Errorf("tied: %v %v, want %d", got, err, id)
+	}
+}
+
 // A page over 40 clusters: the time is reported, not asserted (the machine is slow and shared).
 func TestAuditChangesOverFortyClusters(t *testing.T) {
 	ctx := context.Background()

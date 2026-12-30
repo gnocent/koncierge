@@ -153,6 +153,7 @@ paths:
                       read_at: {type: integer, format: int64, description: "At a date in the past: when the reading that the list shows was taken, ms (the slice of 5 minutes of the lags and ages, not the minute asked). Absent live."}
                       offsets_pending: {type: boolean, description: "Live: no reading of the offsets is there yet. No group is then said to be unreadable: its lag is not known yet."}
                       refused: {type: integer, description: "Live: how many groups of the cluster, whatever the filters, have their commits refused by the broker at the last reading of the offsets (`commits_refused`)."}
+                      groups_partial: {type: boolean, description: "A coordinator did not answer: some consumer groups are missing, `total` and `counts` are floors. Left out when every group was read."}
                       items:
                         type: array
                         items:
@@ -425,6 +426,7 @@ paths:
                       offsets_at: {type: integer, format: int64, description: "Live: when the offsets were read, ms. Left out until a reading is there (`offsets_pending`)."}
                       offsets_pending: {type: boolean, description: "Live: no reading of the offsets is there yet."}
                       refused: {type: integer, description: "Live: how many groups of the cluster have their commits refused."}
+                      groups_partial: {type: boolean, description: "A coordinator did not answer: some consumer groups are missing, `total` is a floor. Absent when the reading is whole."}
                       counts: {type: object, description: "The counts of the list of groups (GET /api/v1/clusters/{id}/groups)."}
                       total: {type: integer, description: How many rows the filters keep.}
                       from: {type: integer, format: int64, description: "With `cols`: the start of the window, Unix seconds."}
@@ -1730,8 +1732,8 @@ components:
         open: {type: boolean, description: "The age of the oldest message not read has no known end (a partition whose delay is open): `ms` is a most."}
         lost: {type: boolean, description: "The position stands before the start of the log: the retention deleted messages the group had not read."}
         reason: {type: string, enum: [compacted, age_unknown, no_retention], description: "Without a figure: a topic cleaned by compaction, an age not known yet (`topic` is the one whose age is not known: the bound is unknown, however near the others are), a topic that keeps its messages for ever."}
-        bytes_too: {type: boolean, description: "The topic also has a retention in bytes (`retention.bytes` above 0), which can delete before the one by time: on the list `ms` is by time alone, so a most."}
-        basis: {type: string, enum: [time, size], description: "What decides `ms`: `time` (retention by time less the age of the oldest message not read) or `size` (the purge by retention.bytes, projected from the last 24 h of the corridor, nearer than the one by time; only on the page of a group, which reads the projection, kept five minutes; `topic` is then that of the nearest catch and `retention_ms` is left out). Left out without `ms`."}
+        bytes_too: {type: boolean, description: "The topic also has a retention in bytes (`retention.bytes` above 0), which can delete before the one by time: the limit of the topic, or of its broker when the topic sets none. `ms` is by size when the projection of the retention (the cycle of the alerts, kept 5 minutes) says so, and by time alone, so a most, when it does not know the group."}
+        basis: {type: string, enum: [time, size], description: "What decides `ms`: `time` (retention by time less the age of the oldest message not read) or `size` (the purge by retention.bytes, projected from the last 24 h of the corridor, nearer than the one by time; on the sheet and on the lists, wherever the projection of the group is known; `topic` is then that of the nearest catch and `retention_ms` is left out). Left out without `ms`."}
     GroupUsual:
       type: object
       description: What a group usually does at this hour, live only.

@@ -733,3 +733,30 @@ func TestLoginKeepsTheAddress(t *testing.T) {
 		t.Errorf("%+v", log)
 	}
 }
+
+// A good password without a role gives its attempt back: the block that it would have set on the address is not kept,
+// and a real block is not lifted by it.
+func TestReleaseGivesBackTheBlockOfBefore(t *testing.T) {
+	svc, _, clk := newTestService(t, authConfig(ModeLocal))
+	for i := 0; i < 5; i++ {
+		if _, err := svc.reserve(loginFrom("10.8.8.8"), fmt.Sprintf("other%d", i)); err != nil {
+			t.Fatalf("failure %d: %v", i, err)
+		}
+	}
+	if _, err := svc.reserve(loginFrom("10.8.8.8"), "bob"); !errors.Is(err, ErrThrottled) {
+		t.Fatalf("6th attempt in the block: %v", err)
+	}
+	clk.Advance(3 * time.Second)
+	at, err := svc.reserve(loginFrom("10.8.8.8"), "eve") // good password, no role
+	if err != nil {
+		t.Fatal(err)
+	}
+	// While it runs, a parallel attempt waits on the block that it sets.
+	if _, err := svc.reserve(loginFrom("10.8.8.8"), "alice"); !errors.Is(err, ErrThrottled) {
+		t.Fatalf("parallel attempt: %v", err)
+	}
+	at.release()
+	if _, err := svc.reserve(loginFrom("10.8.8.8"), "alice"); err != nil {
+		t.Errorf("alice after the release: %v", err)
+	}
+}

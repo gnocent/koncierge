@@ -178,9 +178,9 @@ export interface LanesRead extends LanesAnswer {
   gestures?: {
     total: number;
     /** [at, total, failed, denied] */
-    cells: [number, number, number, number][];
-    inner?: [number, number, number, number][];
-    items: { id: number; change_id?: string; ts: number; actor: string; action: string; target?: string; leaders?: Leaders; off?: boolean; nature: 'gesture' | 'read' | 'denied' | 'failed' | 'change'; failed?: boolean }[];
+    cells: [number, number, number, number, number?][]; // [at, n, failed, denied, unsure]
+    inner?: [number, number, number, number, number?][];
+    items: { id: number; change_id?: string; ts: number; actor: string; action: string; target?: string; leaders?: Leaders; off?: boolean; nature: 'gesture' | 'read' | 'denied' | 'failed' | 'change'; failed?: boolean; unsure?: boolean }[];
   };
   moment?: NonNullable<LanesAnswer['moment']> & { from: number; to: number };
   partial?: boolean;
@@ -212,9 +212,9 @@ export type Leaders = 'balance' | 'away';
 
 export interface GesturesAnswer {
   total: number;
-  natures: Partial<Record<'gesture' | 'read' | 'denied' | 'failed' | 'change', number>>;
+  natures: Partial<Record<'gesture' | 'read' | 'denied' | 'failed' | 'unsure' | 'change', number>>;
   people: number;
-  rows: { key: string; kind?: 'person' | 'program' | 'outside' | 'nobody'; total: number; denied?: number; failed?: number; items: { id: number; change_id?: string; ts: number; actor: string; target?: string; nature: 'gesture' | 'read' | 'denied' | 'failed' | 'change' }[] }[];
+  rows: { key: string; kind?: 'person' | 'program' | 'outside' | 'nobody'; total: number; denied?: number; failed?: number; unsure?: number; items: { id: number; change_id?: string; ts: number; actor: string; target?: string; unsure?: boolean; nature: 'gesture' | 'read' | 'denied' | 'failed' | 'change' }[] }[];
   rest?: { total: number; denied?: number };
   /** A bound cut the reading: the counts are floors. */
   partial?: boolean;

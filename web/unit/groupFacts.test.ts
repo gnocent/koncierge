@@ -189,6 +189,12 @@ test('an unbalanced share: the loaded partitions are named', () => {
   assert.deepEqual(codes(group([pos(0, undefined, LATE), pos(1, 'b')], two, {}, { balance: { state: 'unbalanced' } })), ['none']);
 });
 
+test('the better share counts the partitions assigned, not the positions of topics given up', () => {
+  const balance = { state: 'unbalanced', cause: 'assignment', fair_rate: 10, worst_x: 2, best_x: 1, members: [{ partitions: 8 }, { partitions: 4 }] } as never;
+  const found = advice(group(calm(), two, {}, { balance, positions_total: 24 })).find((a) => a.code === 'unbalanced');
+  assert.equal((found?.values as { total: number }).total, 12);
+});
+
 test('a partition is hot against the others of its topic, not against those of another topic', () => {
   const on = (topic: string, partition: number, produced: number) => ({ ...pos(partition, partition % 2 ? 'b' : 'a', { produced }), topic });
   const topics = [{ topic: 't', partitions: 3, lag: 0 }, { topic: 'u', partitions: 3, lag: 0 }];
@@ -214,6 +220,16 @@ test('an unbalanced share that whole partitions cannot better says what would ma
     assert.deepEqual(advice(d({ cause: 'partitions', even })), [{ code: 'bestShare', values: { total: 3, members: 2 } }]);
   assert.deepEqual(codes(d({ cause: 'assignment' })), ['unbalanced']);
   assert.deepEqual(codes(d({})), ['unbalanced']);
+});
+
+test('an unbalanced share by the assignment says the rates of the busiest member and of a better share, when they differ', () => {
+  const d = (over: Record<string, unknown>) => group(calm(), two, {}, { balance: { state: 'unbalanced', cause: 'assignment', ...over } });
+  const a = advice(d({ fair_rate: 100, worst_x: 1.6, best_x: 1.2, members: [{ partitions: 3 }, { partitions: 1 }] }));
+  assert.deepEqual([a[0].code, a[0].values.worst, a[0].values.best, a[0].values.members], ['unbalanced', 160, 120, 2]);
+  assert.equal(a[0].values.total, 4);
+  // Without the rates, or with the same one rounded, the old sentence.
+  assert.deepEqual(advice(d({ fair_rate: 100, worst_x: 1.6 })), [{ code: 'unbalanced', values: {} }]);
+  assert.deepEqual(advice(d({ fair_rate: 100, worst_x: 1.601, best_x: 1.6 })), [{ code: 'unbalanced', values: {} }]);
 });
 
 test('partitions that no member holds in a settled group are something to do, never « nothing »', () => {
@@ -243,7 +259,7 @@ test('the order when several apply', () => {
 
 test('every code has its sentence', () => {
   const all = ['stuck', 'unheld', 'unheldTopic', 'retention', 'coordNoLeader', 'coordAside', 'manualStopped', 'manualIndiscernible', 'staticGone', 'noMember', 'noMemberLost', 'shareAdd', 'shareRestart', 'shareRestartUnknown', 'past', 'catchingUp', 'keepingPace', 'unreadTopic', 'slowTopic', 'addMembers', 'addMembersCapped', 'addMembersCappedWidest', 'addMembersCappedTasks',
-    'slowMachine', 'slowMachineHalf', 'slowMachineQuiet', 'holder', 'flapping', 'churnMost', 'churnUnnamed', 'churn', 'range', 'hotPartitions', 'hotPartitionsOf', 'evenShare', 'bestShare', 'unbalanced', 'none'];
+    'slowMachine', 'slowMachineHalf', 'slowMachineQuiet', 'holder', 'flapping', 'churnMost', 'churnUnnamed', 'churn', 'range', 'hotPartitions', 'hotPartitionsOf', 'evenShare', 'bestShare', 'unbalanced', 'unbalancedRates', 'none'];
   const keys = new Set(Object.keys(fr).filter((k) => k.startsWith('gfacts.do.')).map((k) => k.replace(/\.(one|other)$/, '')));
   assert.deepEqual([...keys].sort(), all.map((c) => `gfacts.do.${c}`).sort());
 });

@@ -13,6 +13,8 @@ plateforme. Les changements faits hors de Koncierge qu'il a constatés sont comp
 messages ne sont jamais écrits. Les gestes, lectures et refus sont gardés 365 jours ; les changements constatés autant que les
 événements du cluster (180 jours par défaut).
 
+Un geste auquel Kafka n’a pas répondu n’est ni compté en échec ni dit refusé : il est compté à part, « sans réponse », en ambre, et le conseil dit de vérifier sur le cluster avant de le refaire.
+
 ## Ce que tu peux faire
 
 - Chercher un compte ou un objet ; garder tes entrées avec **Mes gestes**.

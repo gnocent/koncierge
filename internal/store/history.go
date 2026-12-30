@@ -496,27 +496,37 @@ type cstate struct {
 	keptAll    bool    // the brokers were stored with every setting away from its default (keptConfig); kept in meta
 	runsSaved  string  // the runs as last written in meta, and the week that holds them: written again only when they change
 	runsWeek   string
-	kafkaID    string               // cluster id reported by Kafka
-	metaPos    MetaPos              // where the reader of the log of metadata stood at the last capture; kept in meta
-	partial    bool                 // the last capture was partial
-	runs       map[int32]*brokerRun // the last run of each broker (history_runs.go); kept in meta (broker_runs)
+	// absentSince: for a topic held open while a capture lacks it (Exact.HoldAbsent), the last capture that saw it; kept in meta (absent_since)
+	absentSince map[string]int64
+	absentSaved string
+	absentWeek  string
+	kafkaID     string               // cluster id reported by Kafka
+	metaPos     MetaPos              // where the reader of the log of metadata stood at the last capture; kept in meta
+	partial     bool                 // the last capture was partial
+	runs        map[int32]*brokerRun // the last run of each broker (history_runs.go); kept in meta (broker_runs)
 
 	brokers map[int32]*brokerIV
 	stale   map[int32]source.Stale // the brokers set aside, as the last capture noted them
 	quorum  *quorumIV
 	topics  map[string]*topicIV
 	groups  map[string]*groupIV
-	// leaderless counts, for a group not listed because its partition of __consumer_offsets had no leader, the complete readings
-	// without it that it still takes once the leader is back before it is closed (memory only).
-	leaderless map[string]int
-	flight     map[string]int64 // groups seen in the middle of a rebalance that the stream tells: when first
-	logdirs    map[logdirKey]*logdirVal
-	replicas   map[replicaKey]int64 // last written size
-	dirsOff    map[logdirKey]bool   // the log directories told offline and not yet told back (history_logdir.go)
+	// unlisted holds the groups that a complete reading lacks and that are not closed yet (memory only).
+	unlisted map[string]unlistedGroup
+	flight   map[string]int64 // groups seen in the middle of a rebalance that the stream tells: when first
+	logdirs  map[logdirKey]*logdirVal
+	replicas map[replicaKey]int64 // last written size
+	dirsOff  map[logdirKey]bool   // the log directories told offline and not yet told back (history_logdir.go)
+}
+
+// unlistedGroup is a group that a reading lacks: the complete readings without it that it still takes before it is closed,
+// and the last capture that saw it (the lower bound of its deletion; after a restart, the last capture).
+type unlistedGroup struct {
+	left  int
+	since int64
 }
 
 func newCState() *cstate {
-	return &cstate{runs: map[int32]*brokerRun{}, brokers: map[int32]*brokerIV{}, stale: map[int32]source.Stale{}, topics: map[string]*topicIV{}, groups: map[string]*groupIV{}, flight: map[string]int64{}, leaderless: map[string]int{},
+	return &cstate{absentSince: map[string]int64{}, runs: map[int32]*brokerRun{}, brokers: map[int32]*brokerIV{}, stale: map[int32]source.Stale{}, topics: map[string]*topicIV{}, groups: map[string]*groupIV{}, flight: map[string]int64{}, unlisted: map[string]unlistedGroup{},
 		logdirs: map[logdirKey]*logdirVal{}, replicas: map[replicaKey]int64{}, dirsOff: map[logdirKey]bool{}}
 }
 

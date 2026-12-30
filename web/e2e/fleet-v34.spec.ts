@@ -51,7 +51,7 @@ test('the cluster of the address is asked for at the first reading, though its b
   await expect(page.getByTestId(`fleet-block-${last}`)).not.toBeInViewport();
 });
 
-test('the state of the screen follows the figures, and the first thing to see is the first next action', async ({ page }) => {
+test('the state of the screen follows the figures, and the first thing of the column is the first cluster to handle', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('fleet-card')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Parc des clusters' })).toHaveCount(1);
@@ -59,15 +59,10 @@ test('the state of the screen follows the figures, and the first thing to see is
   const [bad, warn] = [await n('bad'), await n('warn')];
   await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', bad ? 'bad' : warn ? 'warn' : 'ok');
   if (bad) await expect(page.getByTestId('state-pill')).toContainText(String(bad));
-  // the first cluster of the screen is chosen of itself: the advice is about it, and leads where its first point leads
-  const id = (await order(page))[0];
-  const detail = page.getByTestId(`fleet-detail-${id}`);
-  await expect(detail).toBeVisible();
-  const advice = (await todo(page)).getByTestId('fleet-state-first');
-  await expect(advice).toHaveAttribute('href', new RegExp(`^/c/${id}([/?]|$)`));
-  const point = detail.locator('li a');
-  if ((await point.count()) > 0) await expect(advice).toHaveAttribute('href', (await point.first().getAttribute('href'))!);
-  else await expect(advice).toHaveAttribute('href', `/c/${id}`);
+  // nothing is chosen of itself: the first line of the column leads to a cluster not reached when there is one (the simulator has it)
+  await expect(page.getByTestId('fleet-back')).toHaveCount(0);
+  await expect(page.getByTestId('fleet-block-perdu')).toHaveAttribute('data-level', 'bad', { timeout: 60_000 });
+  await expect(page.getByTestId('fleet-state-first')).toHaveAttribute('href', '/c/perdu');
 });
 
 test('the head of a block says the identifier and the Kafka version, the levels are bars', async ({ page }) => {
@@ -75,20 +70,20 @@ test('the head of a block says the identifier and the Kafka version, the levels 
   const d = await firstDetail(page, 'banc');
   const b = page.getByTestId('fleet-block-banc');
   await expect(b.getByTestId('fleet-enter-banc')).toContainText('Banc');
-  await expect(d.getByTestId('fleet-detail-id-banc')).toHaveText('banc');
+  await expect(d.getByTestId('fleet-detail-id-banc')).toHaveText('identifiant banc');
   await expect(d.getByTestId('fleet-detail-topics-banc')).toBeVisible({ timeout: 90_000 }); // the body is there: the version comes with it
   const version = d.getByTestId('fleet-detail-version-banc');
-  if ((await version.count()) > 0) await expect(version).toHaveText(/^(\d+\.\d+|–)/);
+  if ((await version.count()) > 0) await expect(version).toHaveText(/^(Kafka \d+\.\d+)/);
   await expect(b.getByTestId('fleet-band')).toBeVisible();
 });
 
 test('the figures of a cluster: produced and read on one scale, the storage as a gauge, the totals with pictograms', async ({ page }) => {
   test.setTimeout(120_000);
   const b = await firstRow(page, 'banc');
-  await expect(b).toContainText(/\d+ brokers?, \d+ racks?/, { timeout: 90_000 });
+  await expect(b).toContainText(/\d+ machines?, \d+ brokers?/, { timeout: 90_000 });
   await expect(b).toContainText('produits/s');
   await expect(b).toContainText('lus/s');
-  await expect(b).toContainText(/\d+\s% des disques/);
+  await expect(b).toContainText(/disque le plus plein\s?: (< )?\d+\s%/);
   await expect(page.getByTestId('fleet-detail-partitions-banc')).toHaveText(/\d/);
   await expect(page.getByTestId('summary-produced')).toContainText('msg/s');
 });
@@ -96,8 +91,8 @@ test('the figures of a cluster: produced and read on one scale, the storage as a
 test('each kind of line of a block has its mark, and the lines of the plan stay', async ({ page }) => {
   test.setTimeout(120_000);
   const d = await firstDetail(page, 'flotte');
-  await expect(d.locator('li').first()).toBeVisible({ timeout: 90_000 });
-  const lines = page.locator('[data-testid="fleet-detail-flotte"] li, [data-testid="fleet-points"] li');
+  await expect(d.locator('.box > *').first()).toBeVisible({ timeout: 90_000 });
+  const lines = page.locator('[data-testid="fleet-detail-flotte"] .box > *');
   for (const line of await lines.all()) await expect(line.locator('svg > *').first()).toBeAttached();
   const resorbing = d.getByTestId('fleet-resorbing-flotte');
   await expect(resorbing).toContainText('En résorption', { timeout: 90_000 });
@@ -111,7 +106,7 @@ test('a cluster not reached says its cause, its last contact and its last try, a
   const d = await firstDetail(page, 'perdu');
   const lost = page.getByTestId('fleet-block-perdu');
   await expect(lost).toHaveAttribute('data-level', 'bad', { timeout: 60_000 });
-  await expect(lost).toContainText(/Injoignable depuis .*\d/);
+  await expect(lost.getByRole('button')).toHaveAttribute('title', /Injoignable depuis .*\d/);
   await expect(d.getByTestId('fleet-detail-cause-perdu')).toContainText('n’a pas répondu');
   await expect(d.getByTestId('fleet-detail-read_at-perdu')).toHaveText(/\d/);
   await expect(d.getByTestId('fleet-detail-read_at-perdu')).toHaveClass(/bad/);
@@ -184,7 +179,7 @@ test('the detail of a cluster not reached says its cause and opens it all the sa
   await expect(n.getByTestId('fleet-detail-read_at-closed')).toHaveCount(0);
 });
 
-test('a fleet of one cluster opens its detail of itself, without Close; an identifier that the answer does not hold opens nothing and stays in the address', async ({ page }) => {
+test('a fleet of one cluster chooses nothing of itself; an identifier that the answer does not hold opens nothing and stays in the address', async ({ page }) => {
   test.setTimeout(120_000);
   await page.route((u) => u.pathname === '/api/v1/fleet', async (route) => {
     const res = await route.fetch();
@@ -196,8 +191,10 @@ test('a fleet of one cluster opens its detail of itself, without Close; an ident
   });
   await page.goto('/?as=full');
   const d = page.getByTestId('fleet-detail-banc');
-  await expect(d).toBeVisible({ timeout: 60_000 });
-  await expect(d.getByTestId('fleet-detail-close-banc')).toHaveCount(0);
+  await expect(page.getByTestId('fleet-block-banc')).toBeVisible({ timeout: 60_000 });
+  // nothing is chosen of itself, not even the only cluster: the column says what to do
+  await expect(d).toHaveCount(0);
+  await expect(page.getByTestId('fleet-points')).toBeVisible();
   await expect(page).not.toHaveURL(/cluster=/);
   await page.goto('/?as=full&cluster=nope-nothing');
   await expect(page.getByTestId('fleet-block-banc')).toBeVisible();
@@ -226,7 +223,7 @@ test('the Drawing, where the old Compact address leads: a mark for each cluster 
   const row = page.getByTestId('fleet-block-banc');
   await expect(row).toHaveAttribute('data-level', /^(ok|warn|bad)$/);
   await expect(row.getByRole('button')).toHaveAccessibleName(/^Banc, .+, (sain|à surveiller|à traiter)$/);
-  await expect(row.locator('a text')).not.toBeEmpty();
+  await expect(row.getByTestId('fleet-enter-banc')).not.toHaveText('');
   await expect(row.getByTestId('fleet-enter-banc')).toHaveAttribute('href', /\/c\/banc$/);
   await row.getByRole('button').click();
   await expect(page).toHaveURL(/cluster=banc/);
@@ -235,10 +232,11 @@ test('the Drawing, where the old Compact address leads: a mark for each cluster 
   // draws its curve after two points of five minutes only, later than this test when it opens the run.
   await page.goto('/?q=gestes');
   // The whole curve of the produced rate, hatches included: its line begins at the first measure, not at the left of the period.
-  const curves = page.locator('[data-testid^="fleet-block-"] [data-testid="fleet-curve"]:has(path.produced)');
+  const curves = page.locator('[data-testid^="fleet-block-"] [data-testid="fleet-curve"]:has(path.made)');
   await expect.poll(() => curves.count(), { timeout: 60_000 }).toBeGreaterThan(1);
-  const lefts = await curves.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
-  expect(new Set(lefts).size, `left of the curves: ${lefts.join(', ')}`).toBe(1);
+  // In cards the curves align by column: each is inside its own card.
+  const inside = await curves.evaluateAll((els) => els.map((e) => { const c = e.closest('[data-testid^="fleet-block-"]')!.getBoundingClientRect(), r = e.getBoundingClientRect(); return r.left >= c.left - 1 && r.right <= c.right + 1; }));
+  expect(inside.every(Boolean), 'each curve is inside its card').toBe(true);
 });
 
 test('the Table view is the second of the switch, a row for each cluster with its figures, and a click on a row opens its detail', async ({ page }) => {
@@ -322,11 +320,11 @@ for (const [view, query] of [
     const row = page.getByTestId(view === 'Table' ? 'fleet-table-row-nom-long' : 'fleet-block-nom-long');
     await row.scrollIntoViewIfNeeded();
     if (view === 'Table') await expect(row.locator('b')).toHaveAttribute('title', /cent dix caracteres pile/);
-    else await expect(row.locator('a title')).toHaveText(/cent dix caracteres pile/);
+    else await expect(row.locator('a[data-testid^="fleet-enter-"]')).toHaveAttribute('title', /cent dix caracteres pile/);
     // The name holds in its row, or in its card or tile.
     const inside = await row.evaluate((el, table) => {
-      const name = el.querySelector(table ? 'b' : 'a text')!;
-      const holder = table ? el : el.querySelector('rect')!;
+      const name = el.querySelector(table ? 'b' : 'a')!;
+      const holder = el;
       return name.getBoundingClientRect().right <= holder.getBoundingClientRect().right + 1;
     }, view === 'Table');
     expect(inside).toBe(true);
@@ -371,7 +369,6 @@ test.describe('1440 x 900', () => {
     // the width of the column of the charter
     expect((await side.boundingBox())!.width, 'width of the column').toBeCloseTo(260, 0);
     await expect(side.getByTestId('fleet-state-first')).toBeVisible();
-    await expect(side.getByTestId(`fleet-detail-${ids[0]}`)).toBeVisible();
     await expect(side.getByTestId('fleet-points')).toBeVisible();
   });
 

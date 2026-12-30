@@ -24,7 +24,7 @@ const safe = { offline_added: 0, under_min_isr_added: 0 } as never;
 
 interface B { map?: object; cells?: object }
 /** Two racks of one machine each: `a` holds the first two brokers, `b` the two others. */
-function input(mine: B[] = [{}, {}], more: object = {}, rack: { cells?: object; kind?: 'rack' | 'machine' } = {}) {
+function input(mine: B[] = [{}, {}], more: object = {}, rack: { cells?: object; kind?: 'rack' | 'machine'; objective?: number } = {}) {
   const all = [...mine, ...[{}, {}].slice(0, 4 - mine.length)];
   const broker = (b: B, i: number) => ({ id: i + 1, lost: false, replicas: 6, leaders: 2, out_of_isr: 0, quorum_leader: i === 0, disk_total: 100, disk_usable: 60, ...b.map });
   const place = (name: string, from: number, to: number) => ({ name, machines: [{ name: `m${name}`, brokers: all.slice(from, to).map((b, i) => broker(b, i + from)) }] });
@@ -33,7 +33,7 @@ function input(mine: B[] = [{}, {}], more: object = {}, rack: { cells?: object; 
     broker: { measures: [{ id: 'bytes_in', median: 10 }], brokers: all.map((b, i) => ({ id: i + 1, lost_since: 3_600_000, cells: b.cells ?? { bytes_in: cell(10), bytes_out: cell(20) } })) },
     rack: { groups: [{ name: 'a', rack: 'a', cells: rack.cells ?? { bytes_in: cell(20, { times: 1 }) } }] },
   } as never;
-  return { facts: facts(map, lot), kind: rack.kind ?? ('rack' as const), name: rack.kind === 'machine' ? 'ma' : 'a', counts: { ...counts, ...more }, loss: safe, words };
+  return { facts: facts(map, lot, rack.objective), kind: rack.kind ?? ('rack' as const), name: rack.kind === 'machine' ? 'ma' : 'a', counts: { ...counts, ...more }, loss: safe, words };
 }
 const verdict = (i: ReturnType<typeof input>) => {
   const v = placeTopline(i)!.verdict;
@@ -91,6 +91,12 @@ test('five figures; the machine ends on its fullest disk; an unknown figure is a
   const blind = placeTopline(input([{ cells: {}, map: { disk_total: -1 } }, { cells: {}, map: { disk_total: -1 } }]))!;
   assert.deepEqual(blind.items.slice(2).map((i) => [i.valeur, i.indisponible]), [['–', true], ['–', true], ['–', true]]);
   assert.equal(blind.verdict.niveau, 'mute');
+});
+
+test('the tile of the disk follows the objective of the cluster: amber from it, red from 95 %', () => {
+  const tile = (usable: number, objective: number) => placeTopline(input([{ map: { disk_usable: usable } }, {}], {}, { kind: 'machine', objective }))!.items.at(-1)!;
+  assert.deepEqual([tile(28, 0.7).valeur, tile(28, 0.7).niveau, tile(28, 0.85).niveau], ['72 %', 'warn', undefined]);
+  assert.equal(tile(5, 0.7).niveau, 'bad');
 });
 
 test('a place that is off says the leaders that moved only when they are known', () => {

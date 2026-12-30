@@ -343,19 +343,21 @@ export function kafkaDeniedCode(error: unknown): string | undefined {
 }
 
 /** The bounds a click on the column that starts at `start` keeps: the column, cut to the period the summary counted. */
-export function columnBounds(s: AuditSummary, start: number): { from: number; to: number } {
-  return { from: Math.max(start, s.from), to: Math.min(start + s.width - 1, s.to) };
+export function columnBounds(s: AuditSummary, start: number, end = start + s.width): { from: number; to: number } {
+  return { from: Math.max(start, s.from), to: Math.min(end - 1, s.to) };
 }
 
 /** The columns of the strip of time, empty ones included: from the column of `from` to the one of `to`, at the width the server counted. */
-export function slotsOf(s: AuditSummary): { start: number; total: number; natures: Record<string, number> }[] {
+export function slotsOf(s: AuditSummary): { start: number; end: number; total: number; natures: Record<string, number> }[] {
   const by = new Map(s.columns.map((c) => [c.start, c]));
-  const out: { start: number; total: number; natures: Record<string, number> }[] = [];
+  const out: { start: number; end: number; total: number; natures: Record<string, number> }[] = [];
   if (s.width <= 0) return out;
+  // By zone name the server gives every column, and a column ends where the next starts (a day is 23 or 25 hours).
+  if (s.zone) return s.columns.slice(0, 800).map((c, i, all) => ({ start: c.start, end: all[i + 1]?.start ?? c.start + s.width, total: c.total, natures: c.natures }));
   const off = s.offset ?? 0;
   for (let start = Math.floor((s.from + off) / s.width) * s.width - off; start <= s.to && out.length < 800; start += s.width) {
     const c = by.get(start);
-    out.push({ start, total: c?.total ?? 0, natures: c?.natures ?? {} });
+    out.push({ start, end: start + s.width, total: c?.total ?? 0, natures: c?.natures ?? {} });
   }
   return out;
 }

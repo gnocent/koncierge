@@ -151,7 +151,7 @@
   // A lost broker has its history to show, that the box does not lead to.
   const links = $derived(broker?.lost ? [{ href: keep(`${base}/b/${read.name}`, { tab: 'activity' }), testid: 'board-open-history' }] : []);
   const hosts = $derived(members.map((b) => b.machine));
-  const target = $derived(broker ? { kind: 'broker' as const, ids } : { kind: read.kind === 'rack' ? ('rack' as const) : ('machine' as const), name: read.name, ids, hosts });
+  const target = $derived(broker ? { kind: 'broker' as const, ids, ...(axis === 'write' ? { write: { copies: true } } : {}) } : { kind: read.kind === 'rack' ? ('rack' as const) : ('machine' as const), name: read.name, ids, hosts });
   const actions = $derived(lost ? [] : [
     { text: t('pb.side.simulate'), testid: 'board-simulate', onclick: () => router.set({ sim: formatSim({ scope, name: read.name }) }, false) },
     // Asked of the present only.

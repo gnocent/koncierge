@@ -368,3 +368,55 @@ func TestLDAPStartTLSStalls(t *testing.T) {
 		})
 	}
 }
+
+// The right password of a person of the directory with no role is refused but is no failure, as for a local account: the
+// person who insists is not throttled, nor the others behind the same address; a wrong password is still counted, and the
+// good one never clears the failures of the name.
+func TestLDAPGoodPasswordWithoutRoleIsNotCountedAsAFailure(t *testing.T) {
+	ctx := context.Background()
+	srv := ldaptest.Start(t)
+	svc, st, _ := newTestService(t, ldapAuth(ModeLDAP, ldapConfig(srv)))
+	login := func(ip, name, pw string) error {
+		_, err := svc.Login(ctx, httptest.NewRecorder(), loginFrom(ip), name, pw)
+		return err
+	}
+	for i := range 12 { // the limiter lets 5 failures through
+		if err := login("10.0.0.1", "carol", ldaptest.CarolPassword); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("attempt %d: %v, want the refusal, not the limit", i+1, err)
+		}
+	}
+	if err := login("10.0.0.1", "alice", ldaptest.AlicePassword); err != nil {
+		t.Errorf("alice behind the same address: %v", err)
+	}
+	// A good password between wrong ones does not reset them.
+	for range 4 {
+		login("10.0.0.2", "carol", "wrong-wrong-wrong")
+	}
+	if err := login("10.0.0.2", "carol", ldaptest.CarolPassword); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("good password: %v", err)
+	}
+	login("10.0.0.2", "carol", "wrong-wrong-wrong") // the fifth failure
+	if err := login("10.0.0.2", "carol", "wrong-wrong-wrong"); !errors.Is(err, ErrThrottled) {
+		t.Errorf("after five wrong passwords: %v, want the limit", err)
+	}
+	// The audit trail tells the two apart.
+	log, err := st.Audits(ctx, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var noRole, plain int
+	for _, e := range log {
+		if e.Action != "login.failure" {
+			continue
+		}
+		switch string(e.Details) {
+		case `"ldap: no role"`:
+			noRole++
+		case `"ldap"`:
+			plain++
+		}
+	}
+	if noRole != 13 || plain != 5 {
+		t.Errorf("audit: %d no role, %d plain, want 13 and 5", noRole, plain)
+	}
+}

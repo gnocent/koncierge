@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"koncierge/internal/api"
 	"koncierge/internal/collector"
@@ -43,8 +44,17 @@ const (
 	// retentionItems bounds the groups of the problem that are given a deadline (the most behind).
 	retentionItems = 10
 	// retentionProjected bounds the groups of unknown age that the corridor is read for, to tell the problem
-	// retention_risk (the most behind first); under the size of the memo (200), with the retentionItems of the problem.
+	// retention_risk (the nearest to the purge first); under the size of the memo (200), with the retentionItems of the problem.
 	retentionProjected = 50
+	// retentionOnPage bounds the groups that a page calculates (the rest are read in the memory): the page of a topic that
+	// fifty groups read does not wait for fifty calculations.
+	retentionOnPage = 5
+	// retentionRead is how old, seconds, the outlook of a group may be for a page that only reads the memory: twice
+	// retentionKept, so that a cycle a little late does not make the marks vanish.
+	retentionRead = 2 * retentionKept
+	// retentionDue is how long, seconds, a page still tells a catch whose date has come (no time is left): the next cycle
+	// of the alerts calculates it again, and the group must not leave the pages just when it is about to lose messages.
+	retentionDue = 120
 	// retentionSteps is how many times the start has to climb in the window for the segments to be frequent: the
 	// line of the start then follows the purge. Kafka purges whole segments, one at a time: with segments of a week the
 	// start stays flat for days, then jumps, and no line through it says when the next jump will be.
@@ -135,6 +145,8 @@ type retentionPartition struct {
 	// that it could be read (an end and a position over two hours or more), so that "none" is not mistaken for "not measured".
 	trend   string
 	trended bool
+	// bySize: a limit in bytes is set and the partition has reached it, so that its size purges it.
+	bySize bool
 	// margin is the share of the log that stands between the position and the start, the sort of the
 	// partitions that are not threatened.
 	margin float64
@@ -173,6 +185,8 @@ type retentionSummary struct {
 	ResumedLost int64 `json:"resumed_lost,omitempty"`
 	// Next is the nearest projected catch (danger or risk), absent without one.
 	Next *diag.Deadline `json:"next,omitempty"`
+	// NextBySize is the nearest of those that the size makes (diag.Deadline.BySize).
+	NextBySize *diag.Deadline `json:"-"`
 	// Overrun names the partitions the retention has caught, the most messages lost first, at most retentionNamed of them, whatever the
 	// number of partitions given: the count above says how many there are.
 	Overrun []retentionRef `json:"overrun_parts,omitempty"`
@@ -306,10 +320,12 @@ func (h *handlers) groupRetention(w http.ResponseWriter, r *http.Request) {
 // retentionBasis is what the configuration of a topic and the collection say of its partitions that the series do not.
 type retentionBasis struct {
 	compacted bool
-	// retention is retention.ms in force, ms: -1 for no limit, 0 when it was not read; bySize that retention.bytes is
-	// set (the topic is purged by size too).
-	retention int64
-	bySize    bool
+	// retention is retention.ms in force, ms: -1 for no limit, 0 when it was not read; limitBytes is retention.bytes in
+	// force (the topic, else its broker), 0 when there is none; sizes the biggest replica of each partition, nil when
+	// they were not read (a view at a date, a compacted topic).
+	retention  int64
+	limitBytes int64
+	sizes      map[source.PartitionRef]int64
 	// segmentMs and segmentBytes are what closes a segment: segment.ms and segment.bytes, Kafka's defaults when the
 	// topic and its broker set none. msgBytes is the mean size of a message, 0 when not known.
 	segmentMs, segmentBytes int64
@@ -317,6 +333,16 @@ type retentionBasis struct {
 	// dates says when the message at the position of the group was written, by partition, as the marks of the
 	// collection remember it (live only); nil when not asked.
 	dates map[int32]collector.Bracket
+}
+
+// fills says that a partition is purged by its size: a limit is set and the partition has reached it (Kafka purges by
+// size only beyond it). A size that was not read counts as reached.
+func (b *retentionBasis) fills(topic string, id int32) bool {
+	if b.limitBytes <= 0 {
+		return false
+	}
+	size, ok := b.sizes[source.PartitionRef{Topic: topic, Partition: id}]
+	return !ok || size >= b.limitBytes
 }
 
 // configInt reads an integer of the configuration of a topic, else of its brokers, else def.
@@ -474,7 +500,11 @@ func (c *Cluster) retentionOf(ctx context.Context, topo *source.Topology, group 
 	for _, name := range names {
 		tp := topo.Topic(name)
 		byID := parts[name]
-		basis := retentionBasis{compacted: isCompacted(tp), retention: tp.RetentionMs, bySize: tp.RetentionBytes > 0 || tp.RetentionBytes == 0 && configInt(topo, tp, "retention.bytes", "", -1) > 0}
+		basis := retentionBasis{compacted: isCompacted(tp), retention: tp.RetentionMs, limitBytes: tp.RetentionBytes, sizes: sizes}
+		if basis.limitBytes == 0 {
+			basis.limitBytes = configInt(topo, tp, "retention.bytes", "", -1)
+		}
+		basis.limitBytes = max(basis.limitBytes, 0)
 		if n, err := strconv.ParseInt(tp.Config["retention.ms"], 10, 64); err == nil && basis.retention == 0 {
 			basis.retention = n // a source that does not resolve it (the simulator)
 		}
@@ -528,8 +558,12 @@ func summarizeRetention(items []retentionPartition) retentionSummary {
 			} else {
 				sum.Zones.Risk++
 			}
+			due := &diag.Deadline{Topic: p.Topic, Partition: p.Partition, At: p.OverrunAt, BySize: p.bySize && p.Method == methodSteps}
 			if sum.Next == nil || p.OverrunAt < sum.Next.At {
-				sum.Next = &diag.Deadline{Topic: p.Topic, Partition: p.Partition, At: p.OverrunAt}
+				sum.Next = due
+			}
+			if due.BySize && (sum.NextBySize == nil || p.OverrunAt < sum.NextBySize.At) {
+				sum.NextBySize = due
 			}
 		}
 		if p.Zone != "overrun" && p.OverrunSeenAt > 0 {
@@ -720,8 +754,13 @@ func analyzeRetention(p *retentionPartition, from int64, past bool, b *retention
 	// The method. A topic that keeps everything has a flat start for good: the lines say so.
 	method := ""
 	date, dated := b.dates[p.Partition]
+	p.bySize = b.fills(p.Topic, p.Partition)
 	switch {
-	case risesOf(p.Start) >= retentionSteps, b.retention < 0 && !b.bySize:
+	case p.bySize && risesOf(p.Start) >= retentionSteps: // the size purges, and the start climbs by segments
+		method = methodSteps
+	case b.limitBytes > 0 && !p.bySize && b.retention > 0 && dated: // under its limit, only the age purges it
+		method = methodAge
+	case risesOf(p.Start) >= retentionSteps, b.retention < 0 && b.limitBytes <= 0:
 		method = methodSteps
 	case b.retention > 0 && dated:
 		method = methodAge
@@ -807,18 +846,86 @@ func analyzeRetention(p *retentionPartition, from int64, past bool, b *retention
 	if method == methodAge {
 		projectAge(p, b, date, tl, to, pc, te.slope)
 	} else {
-		projectSteps(p, s0, c0, e0, tl, to, ps, pc, te)
+		projectSteps(p, s0, c0, e0, tl, to, ps, pc, te, stairsOf(p, from, l, tl, e0, ps))
 	}
 }
 
+// stairs is what the climb of the start by segments says: it is flat between two rises, so the catch cannot come before
+// the next one, and the line of the start owes what it has not climbed since the last. ok is false when the start has
+// not risen twice.
+type stairs struct {
+	ok bool
+	// rate is the pace of the start, messages an hour; with the size purging, the greater of the pace of the day and of the
+	// last hour of the end of the log, so that a burst brings the catch nearer.
+	rate float64
+	// owed is the messages the start has not climbed since its last rise; segment the mean climb of a rise.
+	owed, segment float64
+}
+
+// stairsOf reads the rises of the start up to step l, whose date is tl (seconds), and its pace ps (messages an hour).
+// With the size purging, owed is what was written since the last rise (the end of the log now, e0, minus then), else the
+// pace of the start for the time since.
+func stairsOf(p *retentionPartition, from int64, l int, tl, e0 int64, ps float64) stairs {
+	var first, last int64
+	var gain float64
+	lastAt, n := -1, 0
+	prev := int64(noReading)
+	for i := 0; i <= l && i < len(p.Start); i++ {
+		v := p.Start[i]
+		if v == noReading {
+			continue
+		}
+		if prev != noReading && v > prev {
+			if n == 0 {
+				first = p.readTime(from, i)
+			}
+			last, lastAt = p.readTime(from, i), i
+			gain += float64(v - prev)
+			n++
+		}
+		prev = v
+	}
+	every := float64(last-first) / float64(max(n-1, 1)) // seconds
+	if n < 2 || ps <= 0 || every <= 2*retentionStep {   // a start that rises at every reading is no staircase
+		return stairs{}
+	}
+	st := stairs{ok: true, rate: ps, segment: gain / float64(n), owed: ps * float64(max(tl-last, 0)) / 3600}
+	if p.bySize {
+		if recent := trendOf(p.End[len(p.End)-retentionRecent:], from+int64(len(p.End)-retentionRecent)*retentionStep); recent.ok {
+			st.rate = max(st.rate, recent.slope)
+		}
+		if e0 != noReading {
+			for j := lastAt; j >= 0; j-- {
+				if p.End[j] != noReading {
+					st.owed = float64(max(e0-p.End[j], 0))
+					break
+				}
+			}
+		}
+	}
+	return st
+}
+
+// retentionNextRise is the least time before the next rise of the start, hours: a purge is never said sooner than this.
+const retentionNextRise = 5.0 / 60
+
 // projectSteps meets the line of the start and the line of the position: the retention catches the group when the start,
 // which climbs at ps, reaches the position, which climbs at pc (messages an hour), from s0 and c0 at the date tl (seconds).
-func projectSteps(p *retentionPartition, s0, c0, e0, tl, to int64, ps, pc float64, te retentionTrend) {
-	if ps <= 0 || ps-pc < retentionTolerance*ps {
+// The start climbs by segments: from its last rise it owes st.owed messages, which the catch counts, and it does not rise
+// before the next segment is full.
+func projectSteps(p *retentionPartition, s0, c0, e0, tl, to int64, ps, pc float64, te retentionTrend, st stairs) {
+	rate := ps
+	if st.ok {
+		rate = st.rate
+	}
+	if rate <= 0 || rate-pc < retentionTolerance*rate {
 		p.NoOverrun = true
 		return
 	}
-	hours := float64(c0-s0) / (ps - pc)
+	hours := (float64(c0-s0) - st.owed) / (rate - pc)
+	if st.ok {
+		hours = max(hours, (st.segment-st.owed)/rate, retentionNextRise)
+	}
 	if e0 != noReading && te.ok && float64(e0-c0)+(te.slope-pc)*hours <= 0 {
 		p.NoOverrun = true
 		return
@@ -901,24 +1008,62 @@ type retentionMemo struct {
 	by map[string]*retentionEntry
 }
 
+// retentionEntry is the outlook of one group. The result is read without a lock (got); mu is held only while it is
+// calculated: another one asking for the same group waits for it, the other groups do not.
 type retentionEntry struct {
-	mu      sync.Mutex // held while the group is calculated: another one asking for it waits, the other groups do not
-	done    bool
-	at      int64 // the date of the reading it comes from, seconds
+	mu  sync.Mutex
+	got atomic.Pointer[retentionOutlookData]
+}
+
+// topicOutlook is what the corridor says of the pairs of one topic of the group: the partitions the retention has
+// already caught, and the nearest catch projected.
+type topicOutlook struct {
+	overrun  int
+	next     *diag.Deadline
+	nextSize *diag.Deadline // the nearest that the size makes
+}
+
+// retentionOutlookData is a calculation of the corridor of a group, never modified once published: at is the date of
+// the reading it comes from (seconds), overrun and next are for the whole group, topics for each of its topics.
+type retentionOutlookData struct {
+	at      int64
 	overrun int
 	next    *diag.Deadline
+	topics  map[string]topicOutlook
+}
+
+// fresh says whether the outlook is still to be believed at to (seconds): it is not old, and the catch it projects has
+// not come (no reading says yet that the group was caught: the corridor is asked again).
+func (d *retentionOutlookData) fresh(to int64) bool {
+	return d != nil && to >= d.at && to-d.at < retentionKept && (d.next == nil || d.next.At > to*1000)
 }
 
 // retentionOutlook is how many partitions of a group the retention has caught, and the nearest catch
 // projected, as the corridor says (the same calculation); read again past retentionKept, or when the catch kept has
-// come (no reading says yet that the group was caught: the corridor is asked again). ok is false when the series
-// cannot be read.
+// come. ok is false when the series cannot be read.
 func (c *Cluster) retentionOutlook(ctx context.Context, v *view, group string) (overrun int, next *diag.Deadline, ok bool) {
+	d, ok := c.retentionOutlookOf(ctx, v, group)
+	if !ok {
+		return 0, nil, false
+	}
+	return d.overrun, d.next, true
+}
+
+// retentionOutlookOf is retentionOutlook with the answer for each topic.
+func (c *Cluster) retentionOutlookOf(ctx context.Context, v *view, group string) (*retentionOutlookData, bool) {
 	to := v.At / 1000
 	m := &c.retention
 	m.mu.Lock()
-	if m.by == nil || len(m.by) > 200 {
+	if m.by == nil {
 		m.by = map[string]*retentionEntry{}
+	}
+	if len(m.by) > 200 {
+		// Only the entries that are not kept any more go (and not the one being calculated): the others are still read.
+		for name, e := range m.by {
+			if d := e.got.Load(); d != nil && to-d.at > 600 {
+				delete(m.by, name)
+			}
+		}
 	}
 	e := m.by[group]
 	if e == nil {
@@ -926,38 +1071,129 @@ func (c *Cluster) retentionOutlook(ctx context.Context, v *view, group string) (
 		m.by[group] = e
 	}
 	m.mu.Unlock()
+	if d := e.got.Load(); d.fresh(to) {
+		return d, true
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.done && to >= e.at && to-e.at < retentionKept && (e.next == nil || e.next.At > to*1000) {
-		return e.overrun, e.next, true
+	if d := e.got.Load(); d.fresh(to) {
+		return d, true
 	}
 	res, err := c.retentionOf(ctx, v.Topology, group, to, false)
 	if err != nil {
-		return 0, nil, false
+		return nil, false
 	}
-	e.done, e.at, e.overrun, e.next = true, to, res.Summary.Zones.Overrun, res.Summary.Next
-	return e.overrun, e.next, true
+	d := &retentionOutlookData{at: to, overrun: res.Summary.Zones.Overrun, next: res.Summary.Next, topics: map[string]topicOutlook{}}
+	byTopic := map[string][]retentionPartition{}
+	for _, p := range res.Items {
+		byTopic[p.Topic] = append(byTopic[p.Topic], p)
+	}
+	for topic, items := range byTopic {
+		sum := summarizeRetention(items)
+		d.topics[topic] = topicOutlook{overrun: sum.Zones.Overrun, next: sum.Next, nextSize: sum.NextBySize}
+	}
+	e.got.Store(d)
+	return d, true
 }
 
-// projectRetention tells the problem retention_risk the groups whose delay is not known (no age bounds it: Koncierge began
-// to watch them recently, or lost the marks of the ends), which the count by age cannot catch the first week: their
-// corridor of retention is read (retentionOutlook, kept five minutes), and a pair that it says caught or about to be, the
-// pair of the nearest deadline or all of them when the deadline is not dated, is marked Projected. Only the
-// retentionProjected groups most behind are read; the number of the others is kept and said in the log when it
-// changes. Live only; lags is the copy of the input, not shared.
+// projectable says whether the corridor of retention is asked about a pair: it has something to read, can be read, is not
+// Lost and not Compacted, and either keeps a limit in bytes (BytesToo) or has a retention by time whose age is not known or
+// open and does not already put it at risk (the count by age alone, not diag.AtRisk, which reads the mark set here).
+func projectable(l *diag.GroupLag) bool {
+	if l.Lag <= 0 || l.Unreadable != "" || l.Lost || l.Compacted {
+		return false
+	}
+	return l.BytesToo || !(l.Retention <= 0 || diag.AtRiskByAge(*l) || (l.Behind != nil && !l.Behind.Open))
+}
+
+// markProjection sets on a pair what the outlook of its group says of its topic, and clears what it carried: a group that
+// is not known, or whose topic has no catch, leaves no old mark. A pair whose age is known keeps the deadline by size only
+// (the age says the other); NextFrom is the date of the view at (ms), so that the time left falls with the view and
+// every page of one reading gives the same figure.
+func markProjection(l *diag.GroupLag, d *retentionOutlookData, at int64) {
+	l.Projected, l.Next, l.NextFrom = false, nil, 0
+	if d == nil {
+		return
+	}
+	t := d.topics[l.Topic]
+	next := t.next
+	if l.Behind != nil && !l.Behind.Open {
+		next = t.nextSize
+	}
+	switch {
+	case next != nil:
+		l.Projected, l.Next, l.NextFrom = true, next, at
+	case t.overrun > 0 && (l.Behind == nil || l.Behind.Open):
+		// Caught with no date to give: a known age says it better, and would keep the alert five minutes after the resumption.
+		l.Projected = true
+	}
+}
+
+// retentionHeld is the outlook that the memory holds of a group at to (seconds), if it is less than retentionRead old and its
+// catch has not come for more than retentionDue; nil otherwise. It waits for no calculation.
+func (c *Cluster) retentionHeld(group string, to int64) *retentionOutlookData {
+	c.retention.mu.Lock()
+	e := c.retention.by[group]
+	c.retention.mu.Unlock()
+	if e == nil {
+		return nil
+	}
+	if d := e.got.Load(); d != nil && to >= d.at && to-d.at < retentionRead && (d.next == nil || d.next.At > (to-retentionDue)*1000) {
+		return d
+	}
+	return nil
+}
+
+// readRetention marks the pairs that the memory holds an outlook of (retentionHeld). It calculates nothing and waits for no calculation: a pair that the memory does not know keeps the delay by its
+// age. Live only; lags is the copy of the input, not shared.
+func (c *Cluster) readRetention(v *view, lags []diag.GroupLag) {
+	if !v.Live {
+		return
+	}
+	to := v.At / 1000
+	known := map[string]*retentionOutlookData{}
+	for i := range lags {
+		l := &lags[i]
+		if !projectable(l) {
+			continue
+		}
+		d, seen := known[l.Group]
+		if !seen {
+			d = c.retentionHeld(l.Group, to)
+			known[l.Group] = d
+		}
+		markProjection(l, d, v.At)
+	}
+}
+
+// projectRetention is projectRetentionOf for all the pairs: the cycle of the alerts, which alone calculates the groups
+// nearest to the purge.
 func (c *Cluster) projectRetention(ctx context.Context, v *view, lags []diag.GroupLag) {
+	c.projectRetentionOf(ctx, v, lags, nil)
+}
+
+// projectRetentionOf tells the problem retention_risk the pairs that the corridor of retention of their group says caught
+// or about to be, which the count by age cannot say: a delay that is not known (no age bounds it: Koncierge began to
+// watch the group recently, or lost the marks of the ends), or a topic that also keeps a retention in bytes, which purges
+// by its size and not by its age. A pair that is caught or about to be, as its own topic says, is marked Projected, with
+// the nearest catch of the topic (Next and NextFrom) when it has one. Only the retentionProjected groups nearest to the
+// purge are read; the number of the others is kept and said in the log when it changes. A page passes only (the pairs of
+// its topic, of its group): it calculates no group that is not its own, and leaves the count of the log alone. Live only;
+// lags is the copy of the input, not shared.
+func (c *Cluster) projectRetentionOf(ctx context.Context, v *view, lags []diag.GroupLag, only func(*diag.GroupLag) bool) {
 	if !v.Live || c.coll == nil {
 		return
 	}
 	type candidate struct {
 		group string
 		lag   int64
+		room  float64 // the least RoomS known of its pairs, 0 when none is
 		pairs []int
 	}
 	by := map[string]*candidate{}
 	for i := range lags {
 		l := &lags[i]
-		if l.Lag <= 0 || l.Unreadable != "" || l.Retention <= 0 || diag.AtRisk(*l) || (l.Behind != nil && !l.Behind.Open) {
+		if !projectable(l) || (only != nil && !only(l)) {
 			continue
 		}
 		cd := by[l.Group]
@@ -966,30 +1202,52 @@ func (c *Cluster) projectRetention(ctx context.Context, v *view, lags []diag.Gro
 			by[l.Group] = cd
 		}
 		cd.lag += l.Lag
+		if l.RoomS > 0 && (cd.room == 0 || l.RoomS < cd.room) {
+			cd.room = l.RoomS
+		}
 		cd.pairs = append(cd.pairs, i)
 	}
-	groups := slices.SortedFunc(maps.Values(by), func(a, b *candidate) int {
-		return cmp.Or(cmp.Compare(b.lag, a.lag), cmp.Compare(a.group, b.group))
-	})
-	if left := int32(max(len(groups)-retentionProjected, 0)); c.unprojected.Swap(left) != left && left > 0 {
-		c.log.Warn("groups of unknown age left out of the projection of the retention", "left_out", left, "bound", retentionProjected)
+	// The nearest to the purge first, then those whose room is not known, then those the purge does not reach (they read
+	// as fast as it is written), then the most behind.
+	class := func(c *candidate) int {
+		switch {
+		case c.room == 0:
+			return 1
+		case math.IsInf(c.room, 1):
+			return 2
+		}
+		return 0
 	}
-	for _, cd := range groups[:min(len(groups), retentionProjected)] {
-		overrun, next, ok := c.retentionOutlook(ctx, v, cd.group)
-		if !ok || (next == nil && overrun == 0) {
-			continue
+	groups := slices.SortedFunc(maps.Values(by), func(a, b *candidate) int {
+		return cmp.Or(cmp.Compare(class(a), class(b)), cmp.Compare(a.room, b.room), cmp.Compare(b.lag, a.lag), cmp.Compare(a.group, b.group))
+	})
+	if left := int32(max(len(groups)-retentionProjected, 0)); only == nil && c.unprojected.Swap(left) != left && left > 0 {
+		c.log.Warn("groups left out of the projection of the retention", "left_out", left, "bound", retentionProjected)
+	}
+	calculated := retentionProjected
+	if only != nil {
+		calculated = retentionOnPage
+	}
+	for n, cd := range groups[:min(len(groups), retentionProjected)] {
+		var d *retentionOutlookData
+		if n < calculated {
+			var ok bool
+			if d, ok = c.retentionOutlookOf(ctx, v, cd.group); !ok {
+				d = nil
+			}
+		} else {
+			d = c.retentionHeld(cd.group, v.At/1000)
 		}
 		for _, i := range cd.pairs {
-			if next == nil || lags[i].Topic == next.Topic {
-				lags[i].Projected = true
-			}
+			markProjection(&lags[i], d, v.At)
 		}
 	}
 }
 
 // retentionDeadlines gives the groups of the problem retention_risk (the first retentionItems, the most
-// behind) their caught partitions and nearest deadline. Live only: a date has no projection.
-func (c *Cluster) retentionDeadlines(ctx context.Context, v *view, issues []diag.Issue) {
+// behind) their caught partitions and nearest deadline. Live only: a date has no projection. Only the cycle of the alerts
+// (calculate) asks the corridor; the others read what the memory holds, and a group it does not know has none.
+func (c *Cluster) retentionDeadlines(ctx context.Context, v *view, issues []diag.Issue, calculate bool) {
 	if !v.Live || c.coll == nil {
 		return
 	}
@@ -999,7 +1257,11 @@ func (c *Cluster) retentionDeadlines(ctx context.Context, v *view, issues []diag
 		}
 		items := issues[i].Items
 		for j := range items[:min(len(items), retentionItems)] {
-			if overrun, next, ok := c.retentionOutlook(ctx, v, items[j].Name); ok {
+			if !calculate {
+				if d := c.retentionHeld(items[j].Name, v.At/1000); d != nil {
+					items[j].Overrun, items[j].Next = d.overrun, d.next
+				}
+			} else if overrun, next, ok := c.retentionOutlook(ctx, v, items[j].Name); ok {
 				items[j].Overrun, items[j].Next = overrun, next
 			}
 		}

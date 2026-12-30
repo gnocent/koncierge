@@ -18,6 +18,8 @@ import (
 	"koncierge/internal/api"
 	"koncierge/internal/connect"
 	"koncierge/internal/kafkaclient"
+	"koncierge/internal/registry"
+	"koncierge/internal/security"
 	"koncierge/internal/source"
 	"koncierge/internal/store"
 )
@@ -145,7 +147,7 @@ func (h *handlers) actionPlan(w http.ResponseWriter, r *http.Request) {
 	if !h.securityOpen(w, r, c, body.Kind) || !h.produceOpen(w, r, c, body.Kind) || !h.messagesOpen(w, r, c, body.Kind) || !h.replayTo(w, r, c, &body) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), actionBudget)
+	ctx, cancel := context.WithTimeout(r.Context(), c.budget())
 	defer cancel()
 	body.unmasked, body.fpPerson, body.validate = h.s.User(r).Unmasked, h.s.User(r).Name, !body.NoTry && !body.Draft
 	p, err := h.prepare(ctx, c, body)
@@ -179,7 +181,7 @@ func (h *handlers) actionExecute(w http.ResponseWriter, r *http.Request) {
 	if !h.securityOpen(w, r, c, body.Kind) || !h.produceOpen(w, r, c, body.Kind) || !h.messagesOpen(w, r, c, body.Kind) || !h.replayTo(w, r, c, &body.actionBody) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), actionBudget)
+	ctx, cancel := context.WithTimeout(r.Context(), c.budget())
 	defer cancel()
 	// A body that is refused is refused before any lock: a target_cluster that nobody checked (an
 	// invented id on another kind of action) must not make the lock of a cluster that does not exist.
@@ -279,16 +281,73 @@ func (h *handlers) actionExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if runErr != nil {
-		h.s.Fail(w, r, api.Error(http.StatusBadGateway, runFailureCode(runErr), runErr.Error()))
+		code := runFailureCode(runErr)
+		if pw := generatedPassword(p); code == "action_result_unknown" && pw != "" {
+			// The write may have gone through: the password that Koncierge made is the only way in, and it is shown once, here.
+			api.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": runErr.Error(), "code": code, "generated_password": pw})
+			return
+		}
+		h.s.Fail(w, r, api.Error(http.StatusBadGateway, code, runErr.Error()))
 		return
 	}
 	api.WriteJSON(w, http.StatusOK, executionAnswer{Result: result, Warning: partialWarning(result)})
 }
 
+// generatedPassword is the password that Koncierge made for the account of this plan, "" when there is none (typed,
+// or no account).
+func generatedPassword(p *prepared) string {
+	if p.reveal == nil {
+		return ""
+	}
+	row, _ := p.reveal().(map[string]any)
+	pw, _ := row["password"].(string)
+	return pw
+}
+
 // writeUnanswered says that a write failed without a word of what became of it: it may have been applied.
 func writeUnanswered(err error) bool {
 	var unsure *uncertainWrite
-	return errors.As(err, &unsure) || connect.StateUnknown(err)
+	return errors.As(err, &unsure) || connect.StateUnknown(err) || registry.StateUnknown(err)
+}
+
+// sent marks the error of a write at the place where it leaves: an error that is not a refusal for good (a timeout, a
+// cut, a text with no code) may have been applied, so it becomes an uncertainWrite. done lists the codes that Kafka may
+// answer to a request that it received twice, because the first one did its work: they are not a proof of refusal.
+func sent(err error, done ...*kerr.Error) error {
+	if err == nil || refusedForGood(err, done) {
+		return err
+	}
+	return &uncertainWrite{err}
+}
+
+// refusedForGood says that Kafka (or the check of Koncierge before it) refused the request, so that nothing was written.
+func refusedForGood(err error, done []*kerr.Error) bool {
+	switch u := err.(type) {
+	case *kafkaclient.PartlyDone:
+		return false
+	case *kerr.Error:
+		for _, d := range done {
+			if u == d {
+				return false
+			}
+		}
+		if u == kerr.ThrottlingQuotaExceeded {
+			return true
+		}
+		r := kafkaclient.NewRefusal(u.Code, nil)
+		return r != nil && !r.Uncertain()
+	case interface{ Unwrap() []error }:
+		list := u.Unwrap()
+		for _, e := range list {
+			if !refusedForGood(e, done) {
+				return false
+			}
+		}
+		return len(list) > 0
+	case interface{ Unwrap() error }:
+		return refusedForGood(u.Unwrap(), done)
+	}
+	return errors.Is(err, security.ErrDenied) || errors.Is(err, security.ErrNoAuthorizer) || errors.Is(err, security.ErrUnsupported)
 }
 
 // lostOffsets is an error of a gesture on offsets of which at least one write got no answer.
@@ -380,9 +439,10 @@ func (h *handlers) runAction(ctx context.Context, r *http.Request, c *Cluster, p
 			outcome += "; unknown (no answer from Kafka, it may have applied the write): " + strings.Join(unknown, ", ")
 		}
 		runErr = fmt.Errorf("%w\n(%s)", runErr, outcome)
-		if len(unknown) > 0 {
-			runErr = lostOffsets{runErr}
-		}
+	}
+	if runErr != nil && isOffsetsKind(p.plan.Kind) && len(p.unknown) > 0 {
+		// A write of which the answer was lost, with or without positions to list: the gesture has no answer.
+		runErr = lostOffsets{runErr}
 	}
 	if runErr != nil {
 		details["error"] = runErr.Error()
@@ -512,8 +572,10 @@ func (w *writeRecorder) begin(group string) {
 // note counts a group as written when a write went through, a write that went through for some partitions
 // only included (a *kafkaclient.PartialOffsets): the positions of the group have changed. A failure that is
 // not a refusal of the broker (the delay ended, the connection was cut) is no proof that nothing was written:
-// the group is counted as unknown, unless a write went through for it.
-func (w *writeRecorder) note(group string, err error) error {
+// the group is counted as unknown, unless a write went through for it. A refusal that Kafka gives to a timeout (the
+// write is in the log of the coordinator, its replication was not confirmed), or one that it may give to a request
+// received twice (maybe: the first did its work) is no proof either.
+func (w *writeRecorder) note(group string, err error, maybe ...*kerr.Error) error {
 	var part *kafkaclient.PartialOffsets
 	var refusal *kerr.Error
 	if (err == nil || errors.As(err, &part)) && !slices.Contains(w.groups, group) {
@@ -522,7 +584,7 @@ func (w *writeRecorder) note(group string, err error) error {
 	if err != nil && !slices.Contains(w.failed, group) {
 		w.failed = append(w.failed, group)
 	}
-	if err != nil && part == nil && !errors.As(err, &refusal) && !slices.Contains(w.unknown, group) {
+	if err != nil && part == nil && (!errors.As(err, &refusal) || refusal == kerr.RequestTimedOut || slices.Contains(maybe, refusal)) && !slices.Contains(w.unknown, group) {
 		w.unknown = append(w.unknown, group)
 	}
 	return err
@@ -535,11 +597,11 @@ func (w *writeRecorder) OffsetsCommit(ctx context.Context, group string, o map[s
 
 func (w *writeRecorder) OffsetsDelete(ctx context.Context, group string, parts map[string][]int32) error {
 	w.begin(group)
-	return w.note(group, w.Source.OffsetsDelete(ctx, group, parts))
+	return w.note(group, w.Source.OffsetsDelete(ctx, group, parts), kerr.GroupIDNotFound)
 }
 
 // GroupDelete is noted like a write of positions: the group is one of those written, and its rewinds wait for the entry of the journal.
 func (w *writeRecorder) GroupDelete(ctx context.Context, group string) error {
 	w.begin(group)
-	return w.note(group, w.Source.GroupDelete(ctx, group))
+	return w.note(group, w.Source.GroupDelete(ctx, group), kerr.GroupIDNotFound)
 }

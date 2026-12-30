@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
+	"koncierge/internal/config"
 	"koncierge/internal/netsafe"
 	"net"
 	"net/http"
 	"net/smtp"
 	"net/textproto"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -152,38 +155,15 @@ func (e afterAccept) Unwrap() error { return e.error }
 // content goes: nothing is sent.
 func (e *Engine) relay(ctx context.Context, recipients []string, raw []byte) error {
 	m := e.cfg.Mail
-	host, _, err := net.SplitHostPort(m.Addr)
-	if err != nil {
-		return err
-	}
-	var d net.Dialer
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	conn, err := d.DialContext(ctx, "tcp", m.Addr)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	if dl, ok := ctx.Deadline(); ok {
-		conn.SetDeadline(dl)
-	}
-	c, err := smtp.NewClient(conn, host)
+	c, _, err := dialRelay(ctx, m)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	secure := false
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: host}); err != nil {
-			return err
-		}
-		secure = true
-	}
-	if m.Username != "" && !secure && !localhost(host) {
-		// net/smtp sends no password in clear text: each try would fail alike.
-		return fmt.Errorf("%w: the relay %s offers no STARTTLS and a password is only sent in TLS: remove the username from the mail configuration, or use a relay that offers STARTTLS", errPermanent, m.Addr)
-	}
 	if m.Username != "" {
+		host, _, _ := net.SplitHostPort(m.Addr)
 		if err := c.Auth(smtp.PlainAuth("", m.Username, m.Password, host)); err != nil {
 			return err
 		}
@@ -232,4 +212,86 @@ func message(from string, to []string, n Notification) []byte {
 		fmt.Fprintf(&b, "%s\r\n", n.Link)
 	}
 	return b.Bytes()
+}
+
+// dialRelay connects to the relay up to STARTTLS, which it uses when the relay offers it, with the authorities of alerts.mail.ca_file
+// besides those of the system. It refuses, for good and before anything is said, a relay without STARTTLS when alerts.mail.require_tls
+// is set, or when a password would travel to it; the caller closes the client. secure says whether the connection is in TLS.
+func dialRelay(ctx context.Context, m config.AlertMail) (c *smtp.Client, secure bool, err error) {
+	host, _, err := net.SplitHostPort(m.Addr)
+	if err != nil {
+		return nil, false, err
+	}
+	cfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if m.CAFile != "" {
+		pem, err := os.ReadFile(m.CAFile)
+		if err != nil {
+			return nil, false, err
+		}
+		if cfg.RootCAs, _ = x509.SystemCertPool(); cfg.RootCAs == nil {
+			cfg.RootCAs = x509.NewCertPool()
+		}
+		if !cfg.RootCAs.AppendCertsFromPEM(pem) {
+			return nil, false, fmt.Errorf("alerts.mail.ca_file %s holds no certificate", m.CAFile)
+		}
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", m.Addr)
+	if err != nil {
+		return nil, false, err
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		conn.SetDeadline(dl)
+	}
+	c, err = smtp.NewClient(conn, host)
+	if err != nil {
+		conn.Close()
+		return nil, false, err
+	}
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(cfg); err != nil {
+			c.Close()
+			return nil, false, err
+		}
+		return c, true, nil
+	}
+	if m.RequireTLS {
+		c.Close()
+		return nil, false, fmt.Errorf("%w: the relay %s offers no STARTTLS and alerts.mail.require_tls is set: nothing was sent", errPermanent, m.Addr)
+	}
+	if m.Username != "" && !localhost(host) {
+		c.Close()
+		// net/smtp sends no password in clear text: each try would fail alike.
+		return nil, false, fmt.Errorf("%w: the relay %s offers no STARTTLS and a password is only sent in TLS: remove the username from the mail configuration, or use a relay that offers STARTTLS", errPermanent, m.Addr)
+	}
+	return c, false, nil
+}
+
+// CheckRelay reaches the relay of alerts.mail as a mail would, up to STARTTLS: connection, EHLO, STARTTLS, QUIT. It identifies nobody
+// and names no sender nor recipient, so no mail leaves. secure says whether the connection is in TLS; the error is the one a mail would
+// meet, a relay without STARTTLS being refused when alerts.mail.require_tls is set or a username is.
+func CheckRelay(ctx context.Context, m config.AlertMail) (secure bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	c, secure, err := dialRelay(ctx, m)
+	if errors.Is(err, errPermanent) {
+		// Nothing was to be sent here: the refusal is said without the words of a mail that will not be tried again.
+		return false, errors.New(strings.TrimPrefix(err.Error(), errPermanent.Error()+": "))
+	}
+	if err != nil {
+		return false, err
+	}
+	defer c.Close()
+	c.Quit()
+	return secure, nil
+}
+
+// MailInClear says what to set when a mail may leave in clear: an address is set, nothing requires TLS, and no username already
+// refuses a relay without STARTTLS. Empty when it is fine, or when the relay is on this machine.
+func MailInClear(m config.AlertMail) string {
+	host, _, err := net.SplitHostPort(m.Addr)
+	if m.Addr == "" || err != nil || m.RequireTLS || m.Username != "" || localhost(host) {
+		return ""
+	}
+	return "alerts.mail: a mail leaves in clear when the relay offers no STARTTLS: set alerts.mail.require_tls"
 }

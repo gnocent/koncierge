@@ -23,10 +23,26 @@ export interface SecurityForm {
 
 export const newSecurityForm = (): SecurityForm => ({ mode: 'none', ca: '', cert: '', key: '', mechanism: 'SCRAM-SHA-512', user: '', passwordFile: '', saslTls: true, truststore: '', truststorePasswordFile: '', keystore: '', keystorePasswordFile: '', skipHostnameVerify: false, password: '' });
 
+/** The state of the tile `messages`. */
+export type MessagesState = 'ok' | 'missing' | 'partial' | 'none' | 'unknown';
+
+/** The key of the sentence that closes the rights when the six first are proved, after the optional seventh. Without a state (an older server): all read. */
+export function rightsVerdict(messages: MessagesState | null | undefined): 'wizard.rights.allOk' | 'wizard.rights.exceptMessages' | 'wizard.rights.exceptSome' | 'wizard.rights.messagesNotTried' {
+  switch (messages) {
+    case 'missing': return 'wizard.rights.exceptMessages';
+    case 'partial': return 'wizard.rights.exceptSome';
+    case 'none':
+    case 'unknown': return 'wizard.rights.messagesNotTried';
+    default: return 'wizard.rights.allOk';
+  }
+}
+
 /** What the steps proved, for the summary of the last one; null while a step has not said (or its answer went stale). */
 export interface Outcomes {
   rightsMissing: number | null;
   rightsUnproved: number | null;
+  /** The seventh tile, the messages (optional); null while the step has not said. */
+  messages: MessagesState | null;
   metricsRead: { n: number; total: number } | null;
   /** The brokers joined at the last security test, out of those announced. */
   brokers: { n: number; total: number } | null;

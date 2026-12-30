@@ -4,12 +4,15 @@
 import { api, FLEET_SORTS, type ChecksMorning, type Fleet, type FleetSpan, type FleetBlock, type FleetQuery, type FleetSort } from './api';
 import { fleetViewOf, openedOf, spanOf, spanParam, viewParams, type FleetViewName } from './fleetAddress';
 import { currentSummary } from './fleetSummary';
-import { Poll } from './poll.svelte';
+import { clusters } from './clusters.svelte';
+import { LIVE_MS, Poll } from './poll.svelte';
 
 /** The most blocks one request asks for (the server refuses more): more than that are asked for in several requests. */
 const MAX_BLOCKS = 60;
 /** The blocks that come into view within this delay are asked for together, in one request. */
 const GATHER_MS = 80;
+/** A curve that the server is computing is there within a second or two: read again after this long, then twice as long each time. */
+const SOON_MS = 1_000;
 
 class FleetView {
   /** The clusters of the caller, in order, with the counts of the fleet and the next actions; null before the first answer. */
@@ -50,6 +53,7 @@ class FleetView {
   /** The blocks that came into view and are not asked for yet: asked for together after GATHER_MS. */
   private pending = new Set<string>();
   private gather: ReturnType<typeof setTimeout> | undefined;
+  private soon = SOON_MS;
 
   get query(): FleetQuery {
     return {
@@ -58,6 +62,14 @@ class FleetView {
       sort: this.sort,
       span: this.span,
     };
+  }
+
+  /** How long until the next reading: the usual pace, sooner while the curve of a cluster shown is being computed. */
+  private next(): number {
+    const computing = this.fleet?.items.some((c) => this.blocks[c.id]?.rates_state === 'computing');
+    const wait = computing ? Math.min(LIVE_MS, this.soon) : LIVE_MS;
+    this.soon = computing ? wait * 2 : SOON_MS;
+    return wait;
   }
 
   /** Starts reading the fleet every 10 s; call it again to stop it (stop) when the screen goes. */
@@ -75,7 +87,7 @@ class FleetView {
         if (!signal.aborted) this.failed(e);
         throw e;
       }
-    }, true);
+    }, true, () => this.next());
   }
 
   /** The morning check, asked for in the reading of the fleet; a failure is the lines' own, the rest of the screen stays. */
@@ -175,6 +187,13 @@ class FleetView {
   private async loadBlocks(signal: AbortSignal) {
     const ids = this.fleet?.items.map((c) => c.id) ?? [];
     if (ids.length) await this.fetchBlocks(ids, signal);
+    // A cluster read, whose curves came and are all empty, has a `history_from` from its first capture: the list is read again while one lacks it,
+    // for the first curve. Curves that did not come (history unreadable) do not make it read every 10 s.
+    const empty = (id: string) => {
+      const r = this.blocks[id]?.rates;
+      return !!r && [...r.produced, ...r.read].every((v) => v === null);
+    };
+    if (this.fleet?.items.some((c) => c.state === 'ok' && empty(c.id) && clusters.byId(c.id)?.history_from === undefined)) void clusters.load();
   }
 }
 

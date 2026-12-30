@@ -93,8 +93,9 @@ function sentence({ code, values }: Advice, tr: AdviceOpts['tr']): string {
     ];
     vars.options = options.filter(Boolean).join(tr.t('group.balance.or'));
   }
-  const key = `gfacts.do.${code === 'hotPartitions' && values.topic !== undefined ? 'hotPartitionsOf' : code}`;
-  return PLURAL.has(code) ? tr.tn(key as PluralKey, Number(values.n ?? values.total), vars) : tr.t(key as Key, vars);
+  const key = `gfacts.do.${code === 'hotPartitions' && values.topic !== undefined ? 'hotPartitionsOf' : code === 'unbalanced' && values.worst !== undefined ? 'unbalancedRates' : code}`;
+  const plural = PLURAL.has(code) || key.endsWith('unbalancedRates');
+  return plural ? tr.tn(key as PluralKey, Number(values.n ?? values.total), vars) : tr.t(key as Key, vars);
 }
 
 /** A member the rebalance has been waiting for: who, since when, and what it has not handed back when the collection knows it. */

@@ -814,6 +814,12 @@ paths:
         of the current configuration, 30 s at most: a file out of that folder (or any file when it is not
         set) is in the state `outside_secrets_dir` with `expected_dir`, and nothing is connected. `metrics`
         reads the agents of the brokers that `security` finds. Super administrators only. Nothing is written.
+        `rights` gives seven tiles (`code`, `state`, `cause`, `command`), always in this order: `topics`, `groups`,
+        `broker_configs`, `topic_configs`, `acls`, `log_dirs`, and `messages` (optional). Their state is `ok`,
+        `missing` (with the `kafka-acls.sh` line in `command`) or `unknown` (not proved, with the `cause`). The tile
+        `messages` is asked of the brokers, which say which topics the account may read: no message is read. It
+        counts the topics that the account sees, those starting with `__` left out, and has two more states:
+        `partial` (`have` topics readable out of `of`) and `none` (no topic to try).
       tags: [settings]
       security:
         - session: []

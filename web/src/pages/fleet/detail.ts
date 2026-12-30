@@ -1,12 +1,11 @@
-// What the column says of the cluster chosen: its figures and its longest catch-up, and the points of attention of the
-// clusters shown. Pure: the words are given.
+// What the column says of the cluster chosen: its figures and its longest catch-up. Pure: the words are given.
 import { clusterLevel } from '../../lib/level.ts';
 import type { ChecksMorning } from '../../lib/api/checks';
-import type { FleetAction, FleetItem, FleetTopology, FleetLine, FleetSummary, Issue } from '../../lib/api/home';
+import type { FleetItem, FleetTopology, FleetLine, FleetSummary } from '../../lib/api/home';
 import { ageText, configLine } from '../../lib/checks.ts';
 import { bytes, duration, written } from '../../lib/format.ts';
 import { count, DASH, part } from '../../lib/groupSay.ts';
-import { noPoint, point, sayAt, statePoint, type Point, type Words } from './says.ts';
+import { noPoint, sayAt, type Words } from './says.ts';
 import { racksOf } from './table.ts';
 import { topicsOf } from '../../lib/technical.ts';
 
@@ -144,9 +143,6 @@ export function tableState(c: FleetItem, points: string[], fault: string | null,
   return stateCell([stale, unread, ...points].filter((p): p is string => p !== null), fault);
 }
 
-/** The risks to come of a cluster, in words; empty when it has none. */
-export const later = (c: FleetItem, w: Words): string => (c.counts.upcoming ? w.t('park.row.upcoming', { n: c.counts.upcoming }) : '');
-
 /** Where the finding of the configuration leads: the checks of the cluster, when the column says one. */
 export const checksPath = (c: FleetItem, morning: Morning, w: Words): string | null =>
   companions(c, undefined, morning, w).some((r) => r.id === 'config' && !r.quiet) ? `/c/${encodeURIComponent(c.id)}/checks` : null;
@@ -158,30 +154,3 @@ export function resorbing(s: FleetSummary, w: Words): { group: string; text: str
   const more = list.length - 1 + (s.resorbing_more ?? 0);
   return { group: list[0].group, text: w.t('park.detail.resorbing', { eta: duration(list[0].eta_ms) }), more: more ? `+ ${count(more)}` : '' };
 }
-
-export interface Entry {
-  c: FleetItem;
-  a: FleetAction;
-  point: Point;
-}
-
-const LOST = ['unreachable', 'failed', 'never'];
-
-/**
- * The points of attention of the clusters shown, in the order of the server, without those for information. `n` comes from the
- * counts, not from the list: the server cuts it (`cut`). A cluster lost is one point, its state, whatever says it.
- */
-export function attention(items: FleetItem[], actions: { items: FleetAction[]; total: number }, w: Words): { n: number; entries: Entry[]; cut: boolean } {
-  const byId = new Map(items.map((c) => [c.id, c]));
-  const n = items.reduce((sum, c) => sum + c.attention + (LOST.includes(c.state) ? 1 : 0), 0);
-  const entries = actions.items.flatMap((a) => {
-    const c = byId.get(a.cluster);
-    if (!c || a.level === 'info' || (LOST.includes(c.state) && a.kind === 'collection_failed')) return [];
-    const said = a.kind.startsWith('cluster_') && a.kind !== 'cluster_changed' ? statePoint(c, w) : point(a as Issue, w);
-    return said ? [{ c, a, point: said }] : [];
-  });
-  return { n, entries, cut: actions.total > actions.items.length };
-}
-
-/** What the column shows of the other clusters while folded: the less the one chosen says, the more of them. */
-export const others = (entries: Entry[], chosen: string | null, own: number): Entry[] => entries.filter((e) => e.c.id !== chosen).slice(0, Math.min(3, Math.max(2, 5 - own)));

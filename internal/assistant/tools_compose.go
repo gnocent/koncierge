@@ -28,7 +28,7 @@ func composeTools() []*Tool {
 		Name: "message_sends",
 		Description: "The journal of the mail sent from Koncierge, the last first, with the same rights as the screen (the operators of every cluster a message names): for each its state " +
 			"(sent to the relay, failed, unknown), the clusters, the date, its template, the draft it was made from (0 once gone), how many photos and recipients it had, and its link. " +
-			"channels: what left by each notification channel, alerts and mails together, its state, what waits and why it fails; relay: the reason two mail channels at least fail for; both over the last 7 days, or since since when given (31 days at most). " +
+			"channels: what left by each notification channel, alerts and mails together, its state, what waits and why it fails; relay: the reason two mail channels at least fail for; messages: the approval requests and watched events given up (no alert keeps their failure; an approval names its request: id, state, kind, target, and unknown when Kafka did not answer), with lost, how many each channel gave up; both over the last 7 days, or since since when given (31 days at most). " +
 			"It gives no subject, no text and no address. since: RFC 3339 with its offset or a duration before now such as -24h.",
 		Params: object(nil, map[string]any{
 			"since": prop("string", "Only the messages after this date, RFC 3339 with its offset or a duration before now such as -24h; every message kept when left out."),
@@ -143,6 +143,7 @@ func composeSendsRun(x *exec, a args) (any, error) {
 			Undelivered json.RawMessage `json:"undelivered,omitempty"`
 			Refused     int             `json:"refused"`
 			Unsure      int             `json:"unsure"`
+			Lost        int             `json:"lost"`
 			LastTrial   json.RawMessage `json:"last_trial,omitempty"`
 			LastTitle   string          `json:"last_title,omitempty"`
 			Failing     *struct {
@@ -156,6 +157,14 @@ func composeSendsRun(x *exec, a args) (any, error) {
 					ID      int64  `json:"id"`
 					Title   string `json:"title"`
 				} `json:"alert,omitempty"`
+				// The message given up that speaks for a channel with no other failure (an approval, an event).
+				Message *struct {
+					Cluster string `json:"cluster"`
+					Kind    string `json:"kind"`
+					Title   string `json:"title"`
+					// The request of an approval message, absent for an event.
+					Approval json.RawMessage `json:"approval,omitempty"`
+				} `json:"message,omitempty"`
 			} `json:"failing,omitempty"`
 		} `json:"channels"`
 		Relay *struct {
@@ -166,9 +175,11 @@ func composeSendsRun(x *exec, a args) (any, error) {
 		Total struct {
 			AlertsWaiting int `json:"alerts_waiting"`
 		} `json:"total"`
-		CountedSince int64           `json:"counted_since"`
-		Rung         json.RawMessage `json:"rung"`
-		Scope        json.RawMessage `json:"scope"`
+		Messages        json.RawMessage `json:"messages"`
+		MessagesPartial bool            `json:"messages_partial,omitempty"`
+		CountedSince    int64           `json:"counted_since"`
+		Rung            json.RawMessage `json:"rung"`
+		Scope           json.RawMessage `json:"scope"`
 	}
 	period := url.Values{}
 	if ms > 0 {
@@ -185,6 +196,12 @@ func composeSendsRun(x *exec, a args) (any, error) {
 	}
 	if out.CountedSince > start {
 		res["counted_since"] = x.date(out.CountedSince)
+	}
+	if len(out.Messages) > 0 && string(out.Messages) != "[]" {
+		res["messages"] = out.Messages
+		if out.MessagesPartial {
+			res["messages_partial"] = true
+		}
 	}
 	if out.Relay != nil {
 		res["relay"] = out.Relay

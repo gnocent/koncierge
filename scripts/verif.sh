@@ -27,6 +27,12 @@ for p in $phases; do
 		;;
 	esac
 done
+# The phases say themselves what is short: a -short of the environment would skip 45 tests of the phase test without a word.
+case " ${GOFLAGS:-} " in *" -short "* | *" -short="* | *" --short"*)
+	echo "verif: GOFLAGS holds -short, which skips tests without a word: take it out" >&2
+	exit 2
+	;;
+esac
 partial=""
 [ -z "${VERIF_PHASES:-}" ] || partial="phases $phases"
 [ -z "${VERIF_GOPKGS:-}" ] || partial="${partial:+$partial, }packages $pkgs"

@@ -119,7 +119,7 @@
     if (!board) return null;
     const { read, read_bytes, read_bytes_partial, produced, produced_bytes, produced_bytes_partial } = board.summary;
     const volume = pacedBytes(weightOf([{ rate: read ?? 0, bytes_rate: read_bytes, bytes_partial: read_bytes_partial }]), weightOf([{ rate: produced ?? 0, bytes_rate: produced_bytes, bytes_partial: produced_bytes_partial }]));
-    const of = (narrow: boolean, bare?: boolean) => topline({ summary: board.summary, rows: board.rows, at, readAt: board.read_at, narrow, bare, volume, words: { t, tn } });
+    const of = (narrow: boolean, bare?: boolean) => topline({ summary: board.summary, rows: board.rows, at, readAt: board.read_at, narrow, bare, volume, partial: board.groups_partial, words: { t, tn } });
     const fits = (x: ReturnType<typeof of>) => !width || lineFits(x.verdict, x.items, width);
     const long = of(false);
     if (fits(long)) return long;
@@ -144,7 +144,7 @@
     if (top?.advice && !(mute.length && !late)) conseils.push({ texte: '', suite: advised });
     else if (top && at === undefined && late) conseils.push({ texte: t('gboard.advice.filtered') });
     const niveau: Etat['niveau'] = mute.length || !top || top.verdict.niveau === 'note' ? 'mute' : top.verdict.niveau;
-    const texte = mute.length || !top ? t('groups.state.mute') : board?.summary.total === 0 ? t('gboard.empty') : late ? tn('gboard.pill', late) : niveau === 'ok' ? t('groups.state.ok') : t(niveau === 'warn' ? 'gboard.pill.look' : 'gboard.pill.unmeasured');
+    const texte = mute.length || !top ? t('groups.state.mute') : board?.summary.total === 0 ? t(board.groups_partial ? 'bdesc.detail.groupsUnread' : 'gboard.empty') : late ? tn('gboard.pill', late) : niveau === 'ok' ? t('groups.state.ok') : t(niveau === 'warn' ? 'gboard.pill.look' : 'gboard.pill.unmeasured');
     return { niveau, texte, conseils };
   });
 
@@ -172,14 +172,14 @@
   };
   const sizeTag = $derived((board?.rows.length ?? 0) > TILES ? tn('gboard.by.families', families) : tn('gboard.by.partitions', (board?.rows ?? []).reduce((a, r) => a + (r.partitions ?? 0), 0)));
   const choices = $derived([
-    { value: 'group', text: t('gboard.by.group'), tag: board ? (brief ? `${late}/${board.summary.total}` : t('gboard.by.of', { late: count(late), total: count(board.summary.total) })) : undefined, testid: 'groups-by-group' },
+    { value: 'group', text: t('gboard.by.group'), tag: board ? (brief ? `${late}/${board.groups_partial ? '≥ ' : ''}${board.summary.total}` : t('gboard.by.of', { late: count(late), total: board.groups_partial ? t('gboard.atLeast', { n: count(board.summary.total) }) : count(board.summary.total) })) : undefined, testid: 'groups-by-group' },
     ...AXES.map((a) => ({ value: a as string, text: t(`gboard.by.${a}`), tag: tag(a), testid: `groups-by-${a}` })),
     { value: 'size', text: t('gboard.by.size'), tag: board ? sizeTag : undefined, testid: 'groups-by-size' },
   ]);
 
   // ── the card
   // On a phone the count alone holds beside the field.
-  const title = (n: number) => (width && width < 420 ? count(n) : tn('gboard.table.title', n));
+  const title = (n: number) => (board?.groups_partial ? tn('gboard.table.titleAtLeast', n) : width && width < 420 ? count(n) : tn('gboard.table.title', n));
   const filtered = $derived(FILTER_PARAMS.some((p) => !!router.query.get(p)));
   // The figures are those of the object of the title, not of what narrows the list under them.
   const narrowed = $derived(FILTER_PARAMS.some((p) => !GROUP_OBJECTS.includes(p) && !!router.query.get(p)));

@@ -66,6 +66,8 @@ export interface SpreadFacts {
   /** Set aside, or compared without one of the measures that could be read. */
   unread: number;
   out: number;
+  /** Of the brokers set aside, those present that are over a threshold and nothing else: no company to compare them with. */
+  high: number;
   brokers: number;
   /** Settings compared and settings that differ; absent while they are not read. */
   settings: { tracked: number; differ: number } | undefined;
@@ -126,7 +128,9 @@ export function spreadFacts(lot: BrokerLot, gaps: ConfigGaps | null): SpreadFact
   const unread = lines.filter((l) => l.state === 'stale' || (l.state === 'ok' && lacks(l))).length;
   const level = kind === 'lost' || worst?.cell.level === 'bad' ? 'bad' : kind === 'few' ? 'mute' : odd.size ? 'warn' : unread ? 'mute' : 'ok';
   const settings = gaps ? { tracked: gaps.tracked, differ: (gaps.gaps ?? []).length } : undefined;
-  return { cols, racks, kind, level, worst, lost, empty: lines.filter((l) => l.state === 'empty'), under, peers, unread, out: odd.size, brokers: lines.length, settings };
+  // Over a threshold and no more: no column is over by the lot (`uneven`) or under it. Six disks alike and full are not outliers.
+  const high = lines.filter((l) => l.odd && !gone(l) && l.state !== 'empty' && COLUMNS.some((m) => l.cells[m]?.out === 'over') && !COLUMNS.some((m) => l.cells[m]?.uneven || l.cells[m]?.out === 'under')).length;
+  return { cols, racks, kind, level, worst, lost, empty: lines.filter((l) => l.state === 'empty'), under, peers, unread, out: odd.size - high, high, brokers: lines.length, settings };
 }
 
 /** What the head of the screen is written from: nothing while the brokers are read or after that reading failed, so that no figure is told. */

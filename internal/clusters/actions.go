@@ -74,6 +74,15 @@ const (
 // so that a test can shorten it.
 var actionBudget = 30 * time.Second
 
+// budget is what a request of preview or execution of this cluster may last: actionBudget, or more when the last
+// reading of the topology was slow (the second opinion of the preview takes the time of it).
+func (c *Cluster) budget() time.Duration {
+	if c.coll == nil {
+		return actionBudget
+	}
+	return c.coll.ActionBudget(actionBudget)
+}
+
 const (
 	refreshWait = 5 * time.Second
 	// shownChanges bounds the changes of offsets a preview shows.

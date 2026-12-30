@@ -37,8 +37,8 @@ func TestReadyCountsEachCase(t *testing.T) {
 		{"minimum equals the factor: acks=all refused", one("t", 3, rp(0, 2, all, all)), scopeOf(1), ReadyCounts{Partitions: 1, AcksAllRefused: 1, AcksAllTopics: 1}},
 		{"two of three, minimum 2: under, a replica to come", one("t", 2, rp(0, 3, all, all)), scopeOf(1, 2), ReadyCounts{Partitions: 1, Hopeless: 1}},
 		{"two of three, minimum 1: nothing", one("t", 1, rp(0, 3, all, all)), scopeOf(1, 2), ReadyCounts{Partitions: 1}},
-		{"all the replicas in the scope: no replica left", one("t", 1, rp(0, 1, []int32{1, 2}, []int32{1, 2})), scopeOf(1, 2), ReadyCounts{Leaders: 1, Partitions: 1, Hopeless: 1}},
-		{"the others are out of sync: offline, they can come back", one("t", 1, rp(0, 1, all, []int32{1})), scopeOf(1), ReadyCounts{Leaders: 1, Partitions: 1, Offline: 1}},
+		{"all the replicas in the scope: no replica left", one("t", 1, rp(0, 1, []int32{1, 2}, []int32{1, 2})), scopeOf(1, 2), ReadyCounts{Leaders: 1, LeadersStuck: 1, Partitions: 1, Hopeless: 1}},
+		{"the others are out of sync: offline, they can come back", one("t", 1, rp(0, 1, all, []int32{1})), scopeOf(1), ReadyCounts{Leaders: 1, LeadersStuck: 1, Partitions: 1, Offline: 1}},
 		{"in sync under the minimum for want of one that can come", one("t", 3, rp(0, 1, all, []int32{1, 2})), scopeOf(1), ReadyCounts{Leaders: 1, Partitions: 1, Already: 1}},
 		{"under the minimum after the stop, a replica out of sync outside", one("t", 2, rp(0, 1, []int32{1, 2, 3, 4}, []int32{1, 2})), scopeOf(1), ReadyCounts{Leaders: 1, Partitions: 1, UnderMin: 1}},
 		{"already offline", one("t", 1, rp(0, -1, all, nil)), scopeOf(1), ReadyCounts{Partitions: 1, Already: 1, OutOfISR: 1}},
@@ -68,5 +68,19 @@ func TestReadyCountsMoreThanAHundredTopicsAndOutOfScope(t *testing.T) {
 	c := CountReady(tp, scopeOf(1))
 	if c.AcksAllRefused != 150 || c.AcksAllTopics != 150 || c.Unread != 0 || c.Partitions != 150 {
 		t.Errorf("%+v", c)
+	}
+}
+
+// A broker already stopped and still in the ISR takes no leadership over: the leader of the unit is stuck, as the table of the
+// topics says, and the counts that do not look at leaders stay the same.
+func TestReadyCountsAStoppedBrokerIsNoTaker(t *testing.T) {
+	all := []int32{1, 2, 3}
+	tp := &source.Topology{Topics: []source.Topic{one("t", 1, rp(0, 1, all, []int32{1, 2}))}}
+	if c := CountReady(tp, scopeOf(1)); c.LeadersStuck != 0 || c.Leaders != 1 {
+		t.Errorf("without a stopped broker: %+v", c)
+	}
+	c := CountReady(tp, scopeOf(1), 2)
+	if c.LeadersStuck != 1 || c.Leaders != 1 || c.Partitions != 1 {
+		t.Errorf("with broker 2 stopped: %+v", c)
 	}
 }

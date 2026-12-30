@@ -5,10 +5,10 @@
   import { t, tk, tn } from '../../lib/i18n';
   import Icon from '../Icon.svelte';
   import Info from '../Info.svelte';
-  import { clusterBody, idOf, secretFiles, type MetricsForm, type Outcomes, type SecurityForm } from './cluster';
+  import { clusterBody, idOf, rightsVerdict, secretFiles, type MetricsForm, type Outcomes, type SecurityForm } from './cluster';
   import { refusal } from './refusal';
 
-  let { addresses, security = $bindable(), metrics, name = $bindable(), environment = $bindable(''), principal = '', sim = '', connected = false, reachable = null, outcomes = { rightsMissing: null, rightsUnproved: null, metricsRead: null, brokers: null }, goto, onadded }: {
+  let { addresses, security = $bindable(), metrics, name = $bindable(), environment = $bindable(''), principal = '', sim = '', connected = false, reachable = null, outcomes = { rightsMissing: null, rightsUnproved: null, messages: null, metricsRead: null, brokers: null }, goto, onadded }: {
     addresses: string[]; security: SecurityForm; metrics: MetricsForm; name: string; environment?: string; principal?: string; sim?: string; connected?: boolean;
     /** The addresses that answered at the last test (null = not tested). */
     reachable?: number | null;
@@ -81,7 +81,7 @@
     const parts = [];
     if (o.rightsMissing) parts.push(tn('wizard.recap.missing', o.rightsMissing));
     if (o.rightsUnproved) parts.push(tn('wizard.recap.unproved', o.rightsUnproved));
-    return parts.length ? parts.join(' · ') : t('wizard.rights.allOk');
+    return parts.length ? parts.join(' · ') : t(rightsVerdict(o.messages));
   }
 
   async function add() {
@@ -150,7 +150,7 @@
   .recap .warn { color: var(--warn); }
   .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; }
   .blocs { display: grid; gap: var(--s2); grid-template-columns: repeat(4, 1fr); }
-  .bloc { display: flex; align-items: center; gap: var(--s2); border: 1.5px solid var(--line); border-radius: var(--r2); padding: var(--s1) var(--s3); background: var(--surface); cursor: pointer; font-weight: 500; }
+  .bloc { display: flex; align-items: center; gap: var(--s2); border: 1.5px solid var(--border-strong); border-radius: var(--r2); padding: var(--s1) var(--s2); background: var(--surface); cursor: pointer; font-weight: 500; }
   .bloc.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   .weak { display: flex; gap: var(--s2); align-items: center; color: var(--warn-ink); margin-bottom: var(--s1); }
   .row { margin: var(--s3) 0; }

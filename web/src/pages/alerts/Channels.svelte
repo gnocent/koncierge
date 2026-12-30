@@ -27,6 +27,7 @@
   import ObjectDetail from '../../components/group/draw/ObjectDetail.svelte';
   import { figures, pill, todo, verdict, type Todo, type Words } from './channels/top';
   import { setChannel, write } from './channels/write';
+  import { offsetAt } from '../../lib/localDate';
 
   let {
     cluster,
@@ -59,7 +60,7 @@
 
   const words: Words = { t, tn, hour: (ms) => hour(ms / 1000), day: (ms) => shortDate(ms) };
   const stale = $derived(data.out && data.poll.status === 'failed' ? data.readAt : undefined);
-  const screen = $derived(read({ list, out: data.out, teams: list.teams ?? null, at: Date.now(), stale }));
+  const screen = $derived(read({ list, out: data.out, teams: list.teams ?? null, at: Date.now(), stale, offsetAt }));
   // Before the first answer, nothing says that the sends cannot be read.
   const loading = $derived(!data.out && data.poll.status !== 'failed');
   const canWrite = $derived(!!session.info?.super);

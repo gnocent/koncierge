@@ -179,7 +179,7 @@ func openedGesture(e store.AuditEntry, target string) *gestureDetail {
 		nature = "failed"
 	}
 	return &gestureDetail{Result: gestureResult(e), Entry: lanesGesture{ID: e.ID, Ts: e.Ts, Actor: e.Actor, Action: e.Action, Leaders: leadersSaid(e),
-		Target: target, Nature: nature, Failed: nature == "failed"}}
+		Target: target, Nature: nature, Failed: nature == "failed", Unsure: gestureUnsure(e)}}
 }
 
 // gestureEntry gives the entry id of the journal as the reader of the cluster may see it: the same reading as the list.

@@ -188,14 +188,14 @@ func TestAMachineIsReadByTheHostOfItsFirstBroker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// One mount per broker, and the root.
+	// One mount per broker, the root, /var and /var/log.
 	mounts := 0
 	for k := range s.Gauges {
 		if k.Metric == hostmetrics.FSSize {
 			mounts++
 		}
 	}
-	if mounts != 1+len(c.machines[0].brokers) {
+	if mounts != 3+len(c.machines[0].brokers) {
 		t.Errorf("%d mount points", mounts)
 	}
 	if s.Gauges[hostmetrics.Key{Metric: hostmetrics.CPUCores}] != hostCores {

@@ -261,6 +261,9 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 	// diagnostic tools when an alert is confirmed, then its comment when it has a model,
 	// both in assistant.language.
 	cat := assistant.New(srv)
+	if w := alerts.MailInClear(cfg.Alerts.Mail); w != "" {
+		log.Warn(w)
+	}
 	engine := alerts.New(cfg.Alerts, st, clk, log)
 	engine.SetDiagnoser(cat.AlertDiagnoser(clk.Now).In(cfg.Assistant.Language))
 	if writer := cat.AlertCommenter(cfg.Assistant, clk.Now, st.Audit); writer != nil {

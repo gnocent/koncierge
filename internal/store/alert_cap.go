@@ -5,12 +5,33 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 const hourMS = int64(3600_000)
 
 // HourStart is the start (ms) of the hour of the clock that holds at.
 func HourStart(at int64) int64 { return at - at%hourMS }
+
+// DayStart is the start (ms) of the local day y-m-d (d may overflow into the next months, as in time.Date): the first
+// instant that carries that date, so 1 h when midnight does not exist that day (what `new Date(y, m, d)` gives in a browser).
+func DayStart(loc *time.Location, y int, m time.Month, d int) int64 {
+	want := time.Date(y, m, d, 12, 0, 0, 0, loc)
+	wy, wm, wd := want.Date()
+	same := func(t time.Time) bool {
+		ty, tm, td := t.Date()
+		return ty == wy && tm == wm && td == wd
+	}
+	t := time.Date(wy, wm, wd, 0, 0, 0, 0, loc)
+	// In a zone whose midnight is skipped, time.Date may land on the day before: walk to the first minute of the day.
+	for i := 0; i < 24*60 && !same(t); i++ {
+		t = t.Add(time.Minute)
+	}
+	for i := 0; i < 24*60 && same(t.Add(-time.Minute)); i++ {
+		t = t.Add(-time.Minute)
+	}
+	return t.UnixMilli()
+}
 
 // SentInHour is how many messages a channel sent in the hour of the clock that starts at hour (ms).
 func (s *Store) SentInHour(ctx context.Context, channel string, hour int64) (int, error) {

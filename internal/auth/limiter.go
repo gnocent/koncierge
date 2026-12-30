@@ -27,6 +27,8 @@ type attempts struct {
 	failures int
 	first    time.Time
 	until    time.Time
+	// prev is the block before the last attempt counted, last the one it set: Release gives prev back.
+	prev, last time.Time
 }
 
 // maxLimiterKeys bounds the memory of a limiter under a spraying attack.
@@ -134,6 +136,8 @@ func (l *Limiter) Release(keys ...string) {
 			delete(l.keys, k)
 		} else if a.failures < l.free {
 			a.until = time.Time{}
+		} else if a.until.Equal(a.last) {
+			a.until = a.prev // the block of before the attempt, not the one the attempt set
 		}
 	}
 }
@@ -153,10 +157,12 @@ func (l *Limiter) fail(now time.Time, keys []string) {
 			l.keys[k] = a
 		}
 		a.failures++
+		a.prev = a.until
 		if over := a.failures - l.free + 1; over > 0 { // the (free+1)th attempt waits
 			d := 2 * time.Second << min(over-1, 20)
 			a.until = now.Add(min(d, l.maxBlock))
 		}
+		a.last = a.until
 	}
 	// Forget old entries (bounded memory under a password-spraying attack).
 	if len(l.keys) > 10000 {

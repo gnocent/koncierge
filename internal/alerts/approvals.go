@@ -33,6 +33,8 @@ type ApprovalInfo struct {
 	Reason         string `json:"reason,omitempty"`
 	DecidedBy      string `json:"decided_by,omitempty"`
 	DecisionReason string `json:"decision_reason,omitempty"`
+	// Unknown: approved and run, but Kafka did not answer: it may have run.
+	Unknown bool `json:"unknown,omitempty"`
 }
 
 func (a ApprovalInfo) line() string {
@@ -46,6 +48,9 @@ func (a ApprovalInfo) line() string {
 	case ApprovalExecuted:
 		return fmt.Sprintf("Approved by %s and executed: %s (requested by %s)", a.DecidedBy, what, a.Author)
 	case ApprovalFailed:
+		if a.Unknown {
+			return fmt.Sprintf("Approved by %s, and Kafka did not answer: it may have run, check the cluster: %s (requested by %s)", a.DecidedBy, what, a.Author)
+		}
 		return fmt.Sprintf("Approved by %s, and it failed: %s (requested by %s)", a.DecidedBy, what, a.Author)
 	}
 	return fmt.Sprintf("Refused by %s: %s (requested by %s)", a.DecidedBy, what, a.Author)

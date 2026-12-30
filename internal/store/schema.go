@@ -727,4 +727,22 @@ DROP TABLE message_sent;
 ALTER TABLE message_sent_new RENAME TO message_sent;
 CREATE INDEX message_sent_when ON message_sent (at_ms);
 CREATE INDEX message_sent_draft ON message_sent (draft);
+`, `
+-- v0.62, the zone of the author by its name (Europe/Paris), so that a summer date is read in summer; '' on the drafts of before: tz_min is read.
+ALTER TABLE message_draft ADD COLUMN zone TEXT NOT NULL DEFAULT '';
+`, `
+-- v0.62, the minute of the last send in the hour (the hour alone says too little: a channel that sends again in the same hour is back);
+-- 0 on the hours of before. The table is built again rather than altered, so that the tests that rewind the migrations before it
+-- still apply.
+CREATE TABLE alert_sent_hour_new (
+  channel TEXT NOT NULL,
+  cluster TEXT NOT NULL,
+  hour_ms INTEGER NOT NULL,
+  sent    INTEGER NOT NULL,
+  last_ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (channel, cluster, hour_ms)
+) WITHOUT ROWID;
+INSERT INTO alert_sent_hour_new(channel, cluster, hour_ms, sent) SELECT channel, cluster, hour_ms, sent FROM alert_sent_hour;
+DROP TABLE alert_sent_hour;
+ALTER TABLE alert_sent_hour_new RENAME TO alert_sent_hour;
 `}

@@ -3,22 +3,14 @@
 // text waits for it (and says so when it fails); it never says what caused what. The « Où regarder ensuite » lines are the checks of « Que faire »,
 // read at the same moment the same way (the catalog alone for a past date, the figures of the last pass otherwise).
 import { api, chronicleApi, type ChronicleBefore, type RemedyEntry } from './api';
-import { zoneMinutes } from './draft.svelte';
 import { dateTime, timeOfDay } from './format';
 import { tk } from './i18n';
 import { beforeObject } from './justBefore';
+import { zoneWord } from './localDate';
 import { incidentText, type Clock, type IncidentText } from './photoText';
-import { remedyText, remedyVars } from './remedy';
+import { gestureDo, remedyVars } from './remedy';
 
-/** The zone said after a date: UTC, UTC+1, UTC+5:30. */
-function zone(): string {
-  const m = zoneMinutes();
-  if (m === 0) return 'UTC';
-  const a = Math.abs(m);
-  return `UTC${m < 0 ? '-' : '+'}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, '0')}` : ''}`;
-}
-
-const clock: Clock = { hour: (ms) => timeOfDay(ms), stamp: (ms) => dateTime(ms), zone };
+const clock: Clock = { hour: (ms) => timeOfDay(ms), stamp: (ms) => dateTime(ms), zone: zoneWord };
 
 export interface Constat {
   /** Starts the readings (chronicle, checks), once; a failed one is tried again at the next gesture. */
@@ -74,7 +66,7 @@ export function constat(cluster: () => string, about: ConstatAbout, text: () => 
     }
     const out: string[] = [];
     for (const e of r.filter((x) => x.layer === 'check')) {
-      if (e.gestures?.length) for (const g of e.gestures) out.push(tk(`remedy.${e.code}.do`, remedyVars(g.params, g.item), remedyText(e.code)));
+      if (e.gestures?.length) for (const g of e.gestures) out.push(gestureDo(e.code, g));
       else out.push(tk(`remedy.${e.code}`, remedyVars(e.params), e.code));
     }
     checks = out;

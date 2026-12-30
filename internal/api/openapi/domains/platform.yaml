@@ -1312,6 +1312,8 @@ paths:
         - {name: via, in: query, schema: {type: string, enum: [ui, assistant, platform]}}
         - {name: from, in: query, description: Epoch milliseconds, schema: {type: integer, format: int64}}
         - {name: to, in: query, description: Epoch milliseconds, schema: {type: integer, format: int64}}
+        - {name: tz, in: query, description: "Offset of the viewer in minutes, east of UTC, the same for every date: where the days are cut when `zone` is absent.", schema: {type: integer, minimum: -840, maximum: 840, default: 0}}
+        - {name: zone, in: query, description: "Zone of the viewer, a name of the IANA base (400 when unknown): each date takes its own offset and `tz` is not used. The columns are then the days (or hours) of that zone, all of them, empty ones included; a column ends where the next starts (a day is 23 or 25 hours when the clock changes), and `offset` is 0.", schema: {type: string}}
       responses:
         "200":
           description: The counts and the retention.
@@ -1333,6 +1335,7 @@ paths:
                   actors: {type: array, items: {$ref: "#/components/schemas/AuditSummaryCount"}}
                   clusters: {type: array, items: {$ref: "#/components/schemas/AuditSummaryCount"}}
                   width: {type: integer, format: int64, description: Width of a column, in milliseconds.}
+                  zone: {type: string, description: The zone asked; the columns are then those of that zone, see the parameter.}
                   columns:
                     type: array
                     items:
@@ -1662,7 +1665,7 @@ components:
             to: {type: integer, format: int64, description: "Epoch ms, excluded."}
             step_ms: {type: integer, format: int64, description: ms.}
         total: {type: integer, description: Entries of the period.}
-        natures: {type: object, additionalProperties: {type: integer}, description: "`gesture`, `read`, `denied`, `failed` and `change`; each entry in one. `change` is absent over every cluster and in the actions of the caller, where the changes are not read."}
+        natures: {type: object, additionalProperties: {type: integer}, description: "`gesture`, `read`, `denied`, `failed`, `unsure` (failed with no answer from Kafka: it may have been done) and `change`; each entry in one. `change` is absent over every cluster and in the actions of the caller, where the changes are not read."}
         people: {type: integer, description: "Authors, what no account made aside."}
         rows:
           type: array
@@ -1675,13 +1678,14 @@ components:
               total: {type: integer}
               denied: {type: integer}
               failed: {type: integer}
+              unsure: {type: integer, description: Failed actions that Kafka did not answer, counted apart from `failed`. Absent at 0.}
               usual:
                 type: array
                 description: "Usual hours of the account over the period, `[from ms, to ms]`. By actor, or by object when one account only acted. Absent: no habit known."
                 items: {type: array, items: {type: integer, format: int64}}
               new: {type: boolean, description: "The account wrote nothing that the caller reads in the 90 days before."}
               days: {type: integer, description: "Days of activity of the account out of the 90 before. Absent: not judged."}
-              cells: {type: array, description: "`[start ms, total, failed, denied]` by column, outside the frame.", items: {type: array, items: {type: integer, format: int64}}}
+              cells: {type: array, description: "`[start ms, total, failed, denied, unsure]` by column, outside the frame; `failed` leaves out the `unsure` ones.", items: {type: array, items: {type: integer, format: int64}}}
               inner: {type: array, description: The same inside the frame., items: {type: array, items: {type: integer, format: int64}}}
               items:
                 type: array
@@ -1699,6 +1703,7 @@ components:
                     leaders: {type: string, enum: [balance, away], description: "Which election of leaders the entry was: `balance` (it reordered first) or `away` (a removal from brokers). Absent: the preferred ones, or another action."}
                     nature: {type: string}
                     failed: {type: boolean}
+                    unsure: {type: boolean, description: "A failed action that Kafka did not answer. Absent otherwise; `failed` stays true."}
                     off: {type: boolean, description: "Outside the usual hours of the account. Absent: not judged; refusals never are."}
                     rescue: {type: boolean, description: "A connection by the rescue account, whose own line is folded into it."}
         rest:
@@ -1709,6 +1714,7 @@ components:
             total: {type: integer}
             denied: {type: integer}
             failed: {type: integer}
+            unsure: {type: integer}
             cells: {type: array, items: {type: array, items: {type: integer, format: int64}}}
             inner: {type: array, items: {type: array, items: {type: integer, format: int64}}}
         partial: {type: boolean}

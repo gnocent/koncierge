@@ -8,8 +8,8 @@ Les deux s'ouvrent sur **Description** : le verdict (la part du débit du cluste
 puis la carte recadrée, avec le même choix **Voir** que sur [Racks et brokers](overview.md).
 
 - Un **rack** montre ses machines et ses brokers, avec leurs topics et leurs leaders.
-- Une **machine** montre ses brokers, le disque de chacun et, quand l'agent d'hôte répond, son processeur, sa mémoire et son
-  disque système.
+- Une **machine** montre ses brokers, le disque de chacun et, quand l'agent d'hôte répond, son processeur, sa mémoire et
+  ses autres points de montage.
 
 La colonne de droite dit ce qui se passe s'il ou elle s'arrête : lisible, inscriptible, leaders à réélire, quorum, topics et
 consumer groups touchés. **Simuler son arrêt** le dessine.

@@ -304,6 +304,11 @@ type AlertMail struct {
 	Username     string   `yaml:"username"`
 	Password     string   `yaml:"password"`
 	PasswordFile string   `yaml:"password_file"`
+	// RequireTLS refuses to give a mail to a relay that offers no STARTTLS: nothing is sent in clear. False by default, so that a
+	// relay of the house without STARTTLS keeps its mails when Koncierge is updated.
+	RequireTLS bool `yaml:"require_tls"`
+	// CAFile is a PEM file whose authorities are trusted for the relay besides those of the system (a relay with a private authority).
+	CAFile string `yaml:"ca_file"`
 }
 
 // Team owns the topics, the groups and the principals whose names match its

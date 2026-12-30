@@ -1,7 +1,7 @@
 // The link `#c=` of the tool add_cluster and the assistant: what the tool puts in the link comes out identical. `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clusterBody, fromCluster, namesSecretFile, newMetricsForm, newSecurityForm } from '../src/components/wizard/cluster.ts';
+import { clusterBody, fromCluster, namesSecretFile, newMetricsForm, newSecurityForm, rightsVerdict } from '../src/components/wizard/cluster.ts';
 
 const link = (c: unknown) => '#c=' + Buffer.from(JSON.stringify(c)).toString('base64url');
 
@@ -53,4 +53,13 @@ test('a CA alone is not a secret, a key or a password file is', () => {
   assert.equal(namesSecretFile({ ...s, mode: 'sasl', passwordFile: '/s/p' }), true);
   assert.equal(namesSecretFile({ ...s, mode: 'sasl', saslTls: true }), false);
   assert.deepEqual(clusterBody(['a:1'], newSecurityForm(), { metrics: newMetricsForm() }), { bootstrap: ['a:1'] });
+});
+
+test('the verdict of the rights follows the seventh tile', () => {
+  assert.equal(rightsVerdict('ok'), 'wizard.rights.allOk');
+  assert.equal(rightsVerdict(null), 'wizard.rights.allOk');
+  assert.equal(rightsVerdict('missing'), 'wizard.rights.exceptMessages');
+  assert.equal(rightsVerdict('partial'), 'wizard.rights.exceptSome');
+  assert.equal(rightsVerdict('none'), 'wizard.rights.messagesNotTried');
+  assert.equal(rightsVerdict('unknown'), 'wizard.rights.messagesNotTried');
 });

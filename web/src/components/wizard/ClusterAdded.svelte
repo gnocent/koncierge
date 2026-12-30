@@ -113,14 +113,14 @@
 </div>
 
 <style>
-  .end { max-width: 480px; margin: var(--s5) auto; padding: var(--s4) var(--s5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); }
+  .end { max-width: 480px; margin: var(--s5) auto; padding: var(--s4) var(--s5); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r2); }
   h2 { display: flex; align-items: center; gap: var(--s2); margin-top: 0; }
   .prog > div { display: flex; align-items: center; gap: var(--s3); padding: var(--s1) 0; }
   .ok { color: var(--ok); }
   .bad { color: var(--bad); }
   .warn { color: var(--warn); }
   .count { margin-left: auto; color: var(--muted); }
-  .spin { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; display: inline-block; animation: wspin 1s linear infinite; }
+  .spin { width: 12px; height: 12px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; display: inline-block; animation: wspin 1s linear infinite; }
   @keyframes wspin { to { transform: rotate(360deg); } }
   .foot { display: flex; justify-content: flex-end; margin-top: var(--s4); }
 </style>

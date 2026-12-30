@@ -116,7 +116,7 @@ func (r *rig) seedRetention(topic, group string, p int32, from, to int64, l retL
 func retRig(t *testing.T, parts int, compact bool) (*rig, int64) {
 	t.Helper()
 	r := newRig(t)
-	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "rt", Partitions: parts, RF: 3, Messages: 1000, Compact: compact}); err != nil {
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "rt", Partitions: parts, RF: 3, Messages: 1000, Compact: compact, RetentionBytes: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "rg", Topics: []string{"rt"}, Behaviour: sim.Stopped, Lag: 10}); err != nil {
@@ -439,6 +439,9 @@ func TestTheProblemRetentionRiskGivesTheNearestDeadline(t *testing.T) {
 	r.seedRetention("sessions.expirees", "archivage-sessions", 1, from, to, retOverrun)
 	item := func() diag.Item {
 		t.Helper()
+		if _, _, _, err := r.c.issuesNow(r.ctx); err != nil { // the cycle of the alerts calculates; the page reads
+			t.Fatal(err)
+		}
 		var issues struct {
 			Items []diag.Issue `json:"items"`
 		}

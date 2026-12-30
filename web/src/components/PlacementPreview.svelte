@@ -16,7 +16,9 @@
   // ceiling of CPU or network kept out of the destinations are hatched on the map,
   // even those a large cluster leaves unlisted, and a table says what was measured
   // against the ceiling; with none left to receive, the plan says it is refused for that.
-  import { throttle } from '../lib/actions';
+  import { electWords, throttle } from '../lib/actions';
+  import type { ElectResult } from '../lib/electSaid';
+  import { electSaid } from '../lib/electSaid';
   import { api, type BrokerBalance, type CappedBroker, type ClusterMap, type MapBroker, type PlacementView, type ReplicaMove } from '../lib/api';
   import { clusters } from '../lib/clusters.svelte';
   import { aboutClock, bytes, duration, num, pct, shortTime } from '../lib/format';
@@ -317,7 +319,7 @@
     {#if past && result?.job !== undefined}
       <a href={`/c/${enc(cluster)}/moves?job=${result.job}`} data-testid="plan-job">{t('journal.job', { id: result.job })}</a>
     {:else if past && result?.elected !== undefined}
-      <span data-testid="plan-elected">· {tn('action.done.elected', result.elected)}{result.failed ? ` ${tn('action.done.refused', result.failed)}` : ''}</span>
+      <span data-testid="plan-elected">· {electSaid(result as ElectResult, electWords).text}</span>
     {/if}
   </p>
   {#if view.estimate && !leaders && !spread}{@render estimateLine(view.estimate)}{/if}

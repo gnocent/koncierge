@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { login } from './helpers';
-import { domain, screen, todo, wholeInColumn } from './frame-helpers';
+import { domain, prefs, screen, todo, wholeInColumn } from './frame-helpers';
 
 // v31, lot F2a: the operations declared on a cluster (cluster `maintenance`, scenario rolling, open to actions).
 test.describe('onglet', () => {
@@ -503,5 +503,63 @@ test.describe('onglet', () => {
     await expect(page.getByTestId('operation-declare')).toBeEnabled();
     await expect(page.getByTestId('operation-launch-elect')).toBeEnabled();
     await expect(page.getByTestId('operation-launch-moves')).toHaveAttribute('href', /\/c\/maintenance\/moves/);
+  });
+});
+
+// « Déclarer une opération » reads the hour typed on the clock chosen (UTC or the browser's, here Paris), and sends its instant.
+test.describe('heure de début par fuseau', () => {
+  test.use({ timezoneId: 'Europe/Paris' });
+
+  async function declared(page: import('@playwright/test').Page) {
+    const sent: { start?: number }[] = [];
+    await page.route('**/api/v1/clusters/maintenance/operations', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      sent.push(route.request().postDataJSON() as { start?: number });
+      await route.fulfill({ status: 409, json: { code: 'operation_overlap', error: 'stop here' } });
+    });
+    return sent;
+  }
+  async function later(page: import('@playwright/test').Page, hour: string) {
+    await page.goto('/c/maintenance/operations?declare=1');
+    await page.getByTestId('operation-start-later').click();
+    await page.getByTestId('operation-when').fill(hour);
+  }
+
+  test('in UTC the hour typed is the start sent, and the offset shown is UTC+00:00', async ({ page }) => {
+    await login(page);
+    const sent = await declared(page);
+    await later(page, '2026-07-01T10:00');
+    await prefs(page).openZone();
+    await prefs(page).zone('utc');
+    await expect(page.getByTestId('operation-when')).toHaveValue('2026-07-01T08:00');
+    await page.getByTestId('operation-when').fill('2026-07-01T10:00');
+    await expect(page.getByTestId('operation-offset')).toHaveText('UTC+00:00');
+    await page.getByTestId('operation-submit').click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].start).toBe(Date.UTC(2026, 6, 1, 10));
+  });
+
+  test('switching the clock while typing keeps the same instant', async ({ page }) => {
+    await login(page);
+    const sent = await declared(page);
+    await later(page, '2026-07-01T10:00'); // 10:00 in Paris, UTC+02:00 in July
+    await expect(page.getByTestId('operation-offset')).toHaveText('UTC+02:00');
+    await prefs(page).openZone();
+    await prefs(page).zone('utc');
+    await expect(page.getByTestId('operation-when')).toHaveValue('2026-07-01T08:00');
+    await page.getByTestId('operation-submit').click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].start).toBe(Date.UTC(2026, 6, 1, 8));
+  });
+
+  test('an hour that does not exist on the clock of the browser is said, and the button is off', async ({ page }) => {
+    await login(page);
+    const sent = await declared(page);
+    await later(page, '2026-03-29T02:30');
+    await expect(page.getByTestId('operation-gap')).toBeVisible();
+    // No window is told for an hour that does not exist.
+    await expect(page.getByTestId('operation-window')).toHaveCount(0);
+    await expect(page.getByTestId('operation-submit')).toBeDisabled();
+    expect(sent).toHaveLength(0);
   });
 });

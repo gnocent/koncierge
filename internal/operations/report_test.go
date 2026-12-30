@@ -128,3 +128,22 @@ func TestNotPreferredTellsWhatWaitsForItsBroker(t *testing.T) {
 	s := TakeSnapshot(diag.Input{Topology: topo}, nil)
 	must(t, NotPreferred(s) == 2 && NotPreferredWaiting(s) == 1, "%d away, %d waiting", NotPreferred(s), NotPreferredWaiting(s))
 }
+
+// An episode dated as told that no channel received is not sent, and is no loss sent.
+func TestReportSeparatesWhatNoChannelReceived(t *testing.T) {
+	st := State{Op: store.Operation{ID: 1, Started: 100}, Units: []store.OperationUnit{}}
+	eps := []store.Episode{
+		{ID: 1, Alert: "machine_lost:h1", Kind: "machine_lost", Subject: "h1", Opened: 200, Closed: 400, Notified: 210},
+		{ID: 2, Alert: "machine_lost:h2", Kind: "machine_lost", Subject: "h2", Opened: 200, Closed: 400, Notified: 210},
+	}
+	rp := BuildReport(ReportInput{Op: st.Op, End: 1000, State: st, Episodes: eps, Unsent: map[int64]bool{2: true}})
+	must(t, len(rp.Sent) == 1 && rp.Sent[0].ID == 1 && len(rp.Unsent) == 1 && rp.Unsent[0].ID == 2, "%+v %+v", rp.Sent, rp.Unsent)
+	losses := 0
+	for _, r := range rp.Risks {
+		if r.Kind == RiskLossSent {
+			losses++
+		}
+	}
+	must(t, losses == 1, "%+v", rp.Risks)
+	must(t, len(BuildReport(ReportInput{Op: st.Op, End: 1000, State: st, Episodes: eps}).Unsent) == 0, "nil: all went out")
+}

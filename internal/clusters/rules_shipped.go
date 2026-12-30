@@ -489,12 +489,14 @@ func (h *handlers) shippedThresholdsOf(c *Cluster, set *ruleSet, silences []stor
 			Value: rule.Value, For: rule.For.Milliseconds(), DefaultValue: def.Value, DefaultFor: def.For.Milliseconds(),
 			DefaultOffIn: []string{}, OffIn: orEmpty(rule.OffInListed()), State: ruleUnknown, Brokers: brokers}
 		o.Active = rule.Applies(c.Cfg.ID) && rule.AppliesEnv(c.Cfg.Environment)
+		// a copy of the list: emptying the shared one would leave the rules after this one with nothing to count
+		fromAgents := agents.Brokers
 		if rule.Def.Name == rules.BrokerRestarts24h {
 			// read in the log, not in an agent: every broker of the reading when the log is read, none otherwise
 			o.Measured = len((&ruleSources{c: c, v: &view{Topology: c.coll.Latest().Topology}, now: now}).restartValues())
-			agents.Brokers = nil
+			fromAgents = nil
 		}
-		for _, b := range agents.Brokers {
+		for _, b := range fromAgents {
 			if !presentValue(true, b.ValuesAt, now) {
 				continue
 			}

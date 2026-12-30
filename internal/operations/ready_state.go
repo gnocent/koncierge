@@ -84,7 +84,7 @@ func Judge(in ReadyInput) Ready {
 	if len(unexplained(t.Errors, in.Stopped)) > 0 {
 		unknown = append(unknown, "read_errors")
 	}
-	out.Counts = CountReady(t, scope)
+	out.Counts = CountReady(t, scope, in.Stopped...)
 	if out.Counts.Unread > 0 {
 		unknown = append(unknown, "topic_config_unread")
 	}

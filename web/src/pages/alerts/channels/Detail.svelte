@@ -12,7 +12,7 @@
   import { t, type Key } from '../../../lib/i18n';
   import { href } from '../../../lib/router.svelte';
   import type { Channel, Screen } from './read';
-  import { every, nameOf, stateShort, type Words } from './top';
+  import { backWords, every, nameOf, stateShort, type Words } from './top';
 
   interface Props {
     screen: Screen;
@@ -36,15 +36,22 @@
   const rows = $derived.by(() => {
     const out: Row[] = [];
     const row = (label: Key, value: string | number, more: Partial<Row> = {}) => out.push({ label: t(label), value, ...more });
-    const failing = c.out?.failing;
-    row('chan.d.state', stateShort(c, screen, words), { tone: c.tone === 'mute' ? undefined : c.tone, testid: 'channel-state', whole: true });
+    // A channel that sends again is not down: its state says when it came back, then what it gave up, then its last message.
+    const back = c.kind === 'restarted';
+    const failing = back ? undefined : c.out?.failing;
+    row('chan.d.state', back ? backWords(c, screen, words) : stateShort(c, screen, words), { tone: c.tone === 'mute' ? undefined : c.tone, testid: 'channel-state', whole: true });
     if (failing) {
       row('chan.d.since', at(failing.since), { tone: 'bad', testid: 'channel-failing' });
       row('chan.d.cause', reason(failing.reason), { tone: 'bad', whole: true });
       row('chan.d.waiting', c.waiting ?? t('chan.d.notRead'), { tone: c.waiting ? 'bad' : undefined });
       if (c.givenUp) row('chan.d.givenUp', c.givenUp, { tone: 'bad' });
       if (failing.next) row('chan.d.next', at(failing.next));
-    } else if (read) row('chan.d.last', c.last ? t(new Date(c.last).toDateString() === new Date(screen.at).toDateString() ? 'chan.d.lastAt' : 'chan.d.lastOn', { at: at(c.last) }) : t('chan.d.never'));
+    } else {
+      if (back && c.lost) row('chan.d.lost', c.lost, { tone: 'warn', testid: 'channel-lost' });
+      if (back && c.givenUp) row('chan.d.givenUp', c.givenUp, { tone: 'warn' });
+      if (read) row('chan.d.last', c.last ? t(new Date(c.last).toDateString() === new Date(screen.at).toDateString() ? 'chan.d.lastAt' : 'chan.d.lastOn', { at: at(c.last) }) : t('chan.d.never'));
+    }
+    if (c.lost && !back) row('chan.d.lost', c.lost, { tone: 'bad', testid: 'channel-lost' });
     if (c.refused) row('chan.d.refused', c.refused, { tone: 'warn' });
     row('chan.d.by', webhook ? t(`al.ch.type.${s.type || 'generic'}` as Key) : t('chan.d.mail'));
     row('chan.d.to', s.destination, { testid: 'channel-dest' });

@@ -18,7 +18,8 @@ l'aperçu d'à présent : si le cluster a encore bougé, Koncierge refuse et le 
   lit. Tu ne peux pas approuver ta propre demande.
 - **Retirer ma demande**.
 
-Rien ne notifie une demande : l'approbateur la voit ici. Sans mode d'authentification, personne ne peut approuver.
+Avec un canal d'alerte, la demande et sa décision y sont envoyées ; sans canal, l'approbateur ne la voit qu'ici. Une demande
+approuvée à laquelle Kafka n'a pas répondu est rangée avec les échouées, marquée à vérifier : elle a pu s'exécuter. Sans mode d'authentification, personne ne peut approuver.
 
 ## Voir aussi
 

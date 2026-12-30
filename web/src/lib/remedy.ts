@@ -35,6 +35,12 @@ export function remedyVars(params: Record<string, string | number | boolean> | u
 /** The sentence of an entry (`remedy.<code>`); the code itself when the catalog of the interface lacks it, so that a gap shows. */
 export const remedyText = (code: string): string => tk(`remedy.${code}`, {}, code);
 
+/** The sentence of a gesture alone: `remedy.<code>.do`, or `.do.size` when it lengthens a size (`to_bytes`). */
+export function gestureDo(code: string, g: RemedyPrepared): string {
+  const vars = remedyVars(g.params, g.item);
+  return tk(`remedy.${code}.do${g.params?.to_bytes !== undefined ? '.size' : ''}`, vars, remedyText(code));
+}
+
 /**
  * The sentence of a gesture, with its figures (`remedy.<code>.do`), then its caution (`remedy.<code>.note`) when it has one, to which
  * a figure that the pass could give adds its own sentence (`remedy.<code>.note.<figure>`).
@@ -43,7 +49,7 @@ export function gestureText(code: string, g: RemedyPrepared): { do: string; note
   const vars = remedyVars(g.params, g.item);
   const note = [tk(`remedy.${code}.note`, vars, '')];
   for (const k of Object.keys(g.params ?? {})) note.push(tk(`remedy.${code}.note.${k}`, vars, ''));
-  return { do: tk(`remedy.${code}.do`, vars, remedyText(code)), note: note.filter(Boolean).join(' ') };
+  return { do: gestureDo(code, g), note: note.filter(Boolean).join(' ') };
 }
 
 /** Why a gesture is not prepared yet (`remedy.reason.<reason>`). */

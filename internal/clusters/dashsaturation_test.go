@@ -122,7 +122,8 @@ func TestDashSaturationHostListsTheFileSystemThatFills(t *testing.T) {
 	if a := d.Saturation; a.State != "on" || a.Days != 7 {
 		t.Errorf("%+v", a)
 	}
-	if len(d.Objects) != 1 {
+	// the filling one first, then /var and /var/log of the simulator, which do not
+	if len(d.Objects) != 3 || d.Objects[1].Status == "full_in" || d.Objects[2].Status == "full_in" {
 		t.Fatalf("%+v", d.Objects)
 	}
 	o := d.Objects[0]
@@ -130,8 +131,8 @@ func TestDashSaturationHostListsTheFileSystemThatFills(t *testing.T) {
 		o.Share == nil || *o.Share < 0.9 || *o.Share > 0.95 || o.Points != nil {
 		t.Errorf("%+v", o)
 	}
-	// the five file systems of the machine are followed, one of them fills
-	if a := d.Saturation; a.Followed != 5 || a.Calm != 4 {
+	// the seven file systems of the machine are followed, one of them fills, two have no history yet
+	if a := d.Saturation; a.Followed != 7 || a.Calm != 4 {
 		t.Errorf("followed %d, calm %d", a.Followed, a.Calm)
 	}
 	// the other machine has nothing that fills
@@ -141,7 +142,7 @@ func TestDashSaturationHostWithoutAgentFollowsNothing(t *testing.T) {
 	r := rigWith(t, agentsYAML)
 	r.runAgents(3)
 	sel := map[string]any{"mode": "names", "names": []string{"kafka-b"}}
-	if d := r.satBlockOf("h1", "host", sel); d.Saturation.Followed != 5 {
+	if d := r.satBlockOf("h1", "host", sel); d.Saturation.Followed != 7 {
 		t.Fatalf("with its agent: %+v", d.Saturation)
 	}
 	r.sim.MachineDown("kafka-b")

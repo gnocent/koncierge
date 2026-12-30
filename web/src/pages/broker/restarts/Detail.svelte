@@ -154,7 +154,9 @@
     }
     const rows: Line[] = [];
     const leaders = ready.ready.counts.leaders;
-    if (leaders !== undefined) rows.push({ label: t('brst.side.elect'), value: num(leaders) });
+    const stuck = ready.ready.counts.leaders_stuck ?? 0;
+    if (leaders !== undefined) rows.push({ label: t('brst.side.elect'), value: num(leaders - stuck) });
+    if (stuck) rows.push({ label: t('brst.side.noTaker'), value: num(stuck) });
     const takes = (ready.others ?? []).flatMap((o) => (o.takes ? [o.takes] : []));
     if (takes.length) rows.push({ label: t('brst.side.takenBy'), value: tn('brst.side.brokers', takes.length, { n: num(takes.length) }) }, { label: t('brst.side.most'), value: `+${num(Math.max(...takes))}` });
     return { icon: 'crown', title: t(by === 'broker' ? 'brst.side.leaders' : 'brst.side.theirLeaders'), rows: [...rows, ...started, ...counted], links: [...groups, { more: t('brst.side.spread'), href: keep(`${base}/spread`, { b: String(id) }), testid: 'broker-restarts-spread' }] };

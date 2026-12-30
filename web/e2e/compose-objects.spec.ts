@@ -85,7 +85,7 @@ test.describe('photo of a screen', () => {
   });
 
   const SCREENS: [string, string, string][] = [
-    ['home', '/', 'fleet-photo'],
+    ['home', '/?cluster=banc', 'fleet-photo'],
     ['Streams', '/c/streams/streams', 'cluster-photo'],
     ['a Streams application', '/c/streams/streams/orders-enricher', 'group-photo'],
     ['the map', '/c/atelier', 'cluster-photo'],

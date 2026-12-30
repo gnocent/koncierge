@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { Etat } from '../lib/frame.svelte';
   import PhotoButton from '../components/compose/PhotoButton.svelte';
   import ExportButton from '../components/ExportButton.svelte';
@@ -11,20 +11,21 @@
   import { snapshotJob, type Format } from '../lib/export';
   import { fleetView } from '../lib/fleetView.svelte';
   import { dateTime } from '../lib/format';
-  import { lineTarget } from '../lib/fleet';
   import { t, tn, type Key } from '../lib/i18n';
   import { issueTitle } from '../lib/issues';
   import { clusterLevel } from '../lib/level';
   import { screenPhoto } from '../lib/photoObjects';
-  import { enc, href, router } from '../lib/router.svelte';
+  import { menuOuvert } from '../lib/menu';
+  import { href, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
+  import { escapes } from '../lib/zoomOn';
   import { choose, readAddress, translate } from './fleet/address';
   import Board from './fleet/Board.svelte';
   import Detail from './fleet/Detail.svelte';
   import { figures } from './fleet/detail';
   import { exportRows } from './fleet/export';
-  import Points from './fleet/Points.svelte';
-  import { advice, point, problems, type Words } from './fleet/says';
+  import Park from './fleet/Park.svelte';
+  import { point, problems, type Words } from './fleet/says';
   import { lostFirst, topline } from './fleet/top';
 
   // The doors stay once shown: the end screen of an add (« Collecte lancée ») is theirs, and the cluster that shows in the list meanwhile must not replace it.
@@ -60,6 +61,20 @@
     });
   });
 
+  /** The choice is taken back, and the keyboard goes on from the card of the cluster left. */
+  const leave = async () => {
+    const id = address.cluster;
+    router.set({ cluster: null });
+    await tick();
+    if (id) document.querySelector<HTMLElement>(`[data-testid="fleet-card"] [data-row="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  };
+  // Escape takes the choice back, unless a field, a bubble, a menu or a dialog has it. The address keeps the choice: a link sent opens the same cluster.
+  const onkeydown = (e: KeyboardEvent) => {
+    if (!escapes(e) || menuOuvert() || !address.cluster) return;
+    e.preventDefault();
+    void leave();
+  };
+
   /** Back to every cluster: the filters at their defaults. */
   const clear = () => router.set({ env: null, q: null });
 
@@ -73,14 +88,6 @@
   const chosen = $derived(choose(address.cluster, items?.map((c) => c.id) ?? []));
   const opened = $derived(items?.find((c) => c.id === chosen) ?? null);
   const head = $derived(topline(items ?? [], (id) => fleetView.blocks[id]?.topology, words, (id) => fleetView.blocks[id]?.lines));
-
-  const first = $derived(items?.[0]);
-  const todo = $derived(advice(first, first ? (fleetView.blocks[first.id]?.lines ?? []) : [], words));
-  const way = $derived.by(() => {
-    if (todo.cluster === null) return '';
-    const to = todo.line ? lineTarget(todo.cluster, todo.line) : { path: `/c/${enc(todo.cluster)}`, query: undefined };
-    return href(to.path, to.query);
-  });
 
   // The gestures of the foot: the photo and the note are on the cluster chosen, the file holds the clusters shown.
   let noteHost = $state<HTMLElement>();
@@ -103,10 +110,11 @@
     if (clusters.list.length === 0) return mute('fleet.state.empty', 'fleet.state.empty.short');
     if (fleetView.error) return mute('fleet.state.failing', 'fleet.state.failing.short');
     if (!head.etat) return mute('fleet.state.loading', 'fleet.state.loading.short');
-    const conseil = todo.cluster === null ? { texte: todo.text } : { texte: todo.text, gras: [first?.name], href: way, testid: 'fleet-state-first' };
-    return { ...head.etat, court: head.etat.texte, conseils: [conseil] };
+    return { ...head.etat, court: head.etat.texte };
   });
 </script>
+
+<svelte:window {onkeydown} />
 
 {#snippet foot()}
   {#if opened}
@@ -116,7 +124,7 @@
   <ExportButton cluster="all" view="clusters" title={t('export.title.list')} at={undefined} filters={{ env: address.env ?? undefined, q: address.q || undefined }} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportJob} what={t('export.what.list')} />
 {/snippet}
 
-<Screen id="parc" {etat} aide={t('fleet.help')} pied={items?.length && !doorsOn ? foot : undefined} tient conseilsEnTete>
+<Screen id="parc" {etat} aide={t('fleet.help')} pied={items?.length && !doorsOn ? foot : undefined} tient conseilsEnTete={false} droiteSansTitre>
 {#snippet titre()}<h1><Icon name="home" size={20} /> {t('home.title')}</h1>{/snippet}
 {#snippet actions()}
   {#if session.info?.role === 'operator'}
@@ -126,8 +134,11 @@
   {/if}
 {/snippet}
 {#snippet droite()}
-  {#if opened}<Detail c={opened} body={fleetView.blocks[opened.id]} {words} />{/if}
-  {#if fleetView.fleet && items}<Points {items} actions={fleetView.fleet.actions} {chosen} {words} />{/if}
+  {#if opened}
+    <Detail c={opened} body={fleetView.blocks[opened.id]} {words} onleave={() => void leave()} />
+  {:else if fleetView.fleet && items}
+    <Park {items} blocks={fleetView.blocks} actions={fleetView.fleet.actions} {words} />
+  {/if}
 {/snippet}
 {#if clusters.error}<div class="banner warn">{t('common.error', { msg: clusters.error })}</div>{/if}
 {#if !clusters.loaded}

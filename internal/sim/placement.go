@@ -121,7 +121,7 @@ func (c *Cluster) LeadersElect(ctx context.Context, parts []source.PartitionRef)
 			p.leader = first
 			p.epoch++
 		default:
-			refused[ref] = fmt.Errorf("sim: preferred leader %d is not available", first)
+			refused[ref] = refusal(80, "sim: preferred leader %d is not available", first)
 		}
 	}
 	return refused, nil

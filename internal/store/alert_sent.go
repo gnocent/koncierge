@@ -17,8 +17,8 @@ type SentHour struct {
 
 // RecordSent counts one message that left on a channel for a cluster at the date at (ms).
 func (s *Store) RecordSent(ctx context.Context, channel, cluster string, at int64) error {
-	_, err := s.Meta.ExecContext(ctx, `INSERT INTO alert_sent_hour(channel, cluster, hour_ms, sent) VALUES (?,?,?,1)
-		ON CONFLICT (channel, cluster, hour_ms) DO UPDATE SET sent = sent + 1`, channel, cluster, HourStart(at))
+	_, err := s.Meta.ExecContext(ctx, `INSERT INTO alert_sent_hour(channel, cluster, hour_ms, sent, last_ms) VALUES (?,?,?,1,?)
+		ON CONFLICT (channel, cluster, hour_ms) DO UPDATE SET sent = sent + 1, last_ms = max(last_ms, excluded.last_ms)`, channel, cluster, HourStart(at), at)
 	return err
 }
 
@@ -47,8 +47,8 @@ func (s *Store) SentHours(ctx context.Context, clusters []string, from, to int64
 	return out, err
 }
 
-// LastSends gives, by channel, the date (ms) of the last send of an alert of the clusters named that falls in
-// [from, to); none named reads nothing. Only the last send of each alert is kept.
+// LastSends gives, by channel, the date (ms) of the last send of the clusters named (an alert, or what the counter of the hours kept
+// of the others) that falls in [from, to); none named reads nothing. Only the last send of each alert is kept.
 func (s *Store) LastSends(ctx context.Context, clusters []string, from, to int64) (map[string]int64, error) {
 	out := map[string]int64{}
 	if len(clusters) == 0 {
@@ -59,16 +59,22 @@ func (s *Store) LastSends(ctx context.Context, clusters []string, from, to int64
 		args = append(args, c)
 	}
 	args = append(args, from, to)
-	err := queryRows(ctx, s.rdb, `SELECT d.channel, max(d.last_ms) FROM alert_delivery d JOIN alert_episode e ON e.id = d.episode
-		WHERE e.cluster IN (?`+strings.Repeat(",?", len(clusters)-1)+`) AND d.last_ms >= ? AND d.last_ms < ? GROUP BY d.channel`, args, func(r *sql.Rows) error {
+	in := `(?` + strings.Repeat(",?", len(clusters)-1) + `)`
+	scan := func(r *sql.Rows) error {
 		var channel string
 		var at int64
 		err := r.Scan(&channel, &at)
 		if err == nil {
-			out[channel] = at
+			out[channel] = max(out[channel], at)
 		}
 		return err
-	})
+	}
+	if err := queryRows(ctx, s.rdb, `SELECT d.channel, max(d.last_ms) FROM alert_delivery d JOIN alert_episode e ON e.id = d.episode
+		WHERE e.cluster IN `+in+` AND d.last_ms >= ? AND d.last_ms < ? GROUP BY d.channel`, args, scan); err != nil {
+		return out, err
+	}
+	err := queryRows(ctx, s.rdb, `SELECT channel, max(last_ms) FROM alert_sent_hour
+		WHERE cluster IN `+in+` AND last_ms > 0 AND last_ms >= ? AND last_ms < ? GROUP BY channel`, args, scan)
 	return out, err
 }
 

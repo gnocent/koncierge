@@ -111,29 +111,78 @@ export function wholeMachine(rack: string, machine: { name: string; brokers: num
   return { name: rack, x, y: top, w, h, strip, machines: [{ name: machine.name, x: x + 14, y: top + HEAD, w: w - 28, h: mh, head: mh > 130 ? NAME : 21, tiles }] };
 }
 
+export interface Mount {
+  mount: string;
+  v: number;
+  size: number | null;
+  /** A log directory of a broker of the machine is on it (`/` included): the objective of the cluster judges it, not 85 %. */
+  logs: boolean;
+}
+
 export interface HostFacts {
   agent: 'ok' | 'mute' | 'none';
   cpu: number | null;
   cores: number | null;
   memory: number | null;
   memoryTotal: number | null;
-  /** The file system of `/`, else the fullest one that holds no log directory. */
-  system: { mount: string; v: number; size: number | null } | null;
+  /** The mount points that no broker draws already, the fullest first; `/` is always there when it is read. */
+  mounts: Mount[];
+  /** How many mount points the agent reads, those under a broker included. */
+  read: number;
+  /** When the silence of the agent began (ms); null when it is not said. */
+  since: number | null;
 }
 
 interface HostRow { metric: string; item?: string; value?: number | null }
 
-export function hostFacts(answer: { state?: { ok: boolean }; items: HostRow[] } | null, logDirs: string[]): HostFacts {
+/** A log directory of a broker as it reads it: a string alone (its path) is judged by the path only. */
+export type LogDir = string | { dir: string; total: number; usable: number };
+
+/** The same tolerance as the server: the share free of the mount and of the directory, to a hundredth. */
+const SHARE = 0.01;
+
+export function hostFacts(answer: { state?: { ok: boolean; since?: number; ok_at?: number }; items: HostRow[] } | null, logDirs: LogDir[]): HostFacts {
   const items = answer?.items ?? [];
   const one = (metric: string, item?: string) => items.find((r) => r.metric === metric && (item === undefined || r.item === item))?.value ?? null;
-  const mounts = items.filter((r) => r.metric === 'fs_used_ratio' && r.item && r.value != null);
-  const system = mounts.find((r) => r.item === '/') ?? mounts.filter((r) => !logDirs.some((d) => d === r.item || d.startsWith(`${r.item}/`))).sort((a, b) => b.value! - a.value!)[0];
+  const all = items.filter((r) => r.metric === 'fs_used_ratio' && r.item && r.value != null);
+  const mute = !!answer?.state && !answer.state.ok;
+  const under = (d: string, m: string) => d === m || d.startsWith(`${m.replace(/\/$/, '')}/`);
+  // A broker in a container writes on its own path (`/var/lib/kafka/data`), not on the one of the machine: the mount that a directory
+  // sits on is the one of the same size and the same share free (brokerHoldsFS of the server), the path only when the size is not read.
+  const sized = (m: string, d: LogDir): boolean | undefined => {
+    const size = one('fs_size_bytes', m), avail = one('fs_avail_bytes', m);
+    if (typeof d === 'string' || d.total <= 0 || d.usable < 0 || size === null || avail === null || size <= 0) return undefined;
+    return size === d.total && (mute || Math.abs(avail / size - d.usable / d.total) <= SHARE);
+  };
+  // The deepest mount on the path of a directory; `root`: `/` may be it too.
+  const deepest = (d: LogDir, root: boolean) => all.filter((r) => (root || r.item !== '/') && under(typeof d === 'string' ? d : d.dir, r.item!)).sort((a, b) => b.item!.length - a.item!.length)[0]?.item;
+  // `/` is the mount of the machine: always listed.
+  const drawn = new Set(all.filter((r) => r.item !== '/' && logDirs.some((d) => sized(r.item!, d) ?? deepest(d, false) === r.item)).map((r) => r.item!));
+  // The mount that the alert judges by the objective of the cluster (logDirLimit of the server): on the path of a directory, unless their two sizes differ.
+  const holding = new Set(logDirs.flatMap((d) => {
+    const m = deepest(d, true), size = m ? one('fs_size_bytes', m) : null;
+    return m && !(typeof d !== 'string' && d.total > 0 && size && size !== d.total) ? [m] : [];
+  }));
+  const mounts = all.filter((r) => !drawn.has(r.item!)).map((r) => ({ mount: r.item!, v: r.value!, size: one('fs_size_bytes', r.item), logs: holding.has(r.item!) }))
+    .sort((a, b) => b.v - a.v);
   return {
     agent: answer?.state && !answer.state.ok ? 'mute' : items.length ? 'ok' : 'none',
     cpu: one('cpu_busy'),
     cores: one('cpu_cores'),
     memory: one('memory_used_ratio'),
     memoryTotal: one('memory_total_bytes'),
-    system: system ? { mount: system.item!, v: system.value!, size: one('fs_size_bytes', system.item) } : null,
+    mounts,
+    read: all.length,
+    since: answer?.state && !answer.state.ok ? (answer.state.since ?? answer.state.ok_at ?? null) : null,
   };
+}
+
+const ROW = 36;
+
+/** How many lines of mount points the panel holds, at its height `h`, and how many are left out: one line goes to « and n others », and at least one stays. */
+export function mountRows(count: number, h: number): { shown: number; rest: number } {
+  const n = Math.max(1, Math.floor((h - 150) / ROW));
+  if (count <= n) return { shown: count, rest: 0 };
+  const shown = Math.max(1, n - 1);
+  return { shown, rest: count - shown };
 }

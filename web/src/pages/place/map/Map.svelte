@@ -87,7 +87,7 @@
     return unitFoot.declare({ options: [{ value: 'bytes', text: t('pb.unit.bytes') }, { value: 'msgs', text: t('pb.unit.msgs') }], value: unit });
   });
 
-  const facts = $derived(board.map && factsOf(board.map, board.lot));
+  const facts = $derived(board.map && factsOf(board.map, board.lot, clusters.diskTarget(props.cluster)));
 
   const gone = $derived(facts?.brokers.filter((b) => b.lost).map((b) => b.id));
   // What a stop would cost is an advice of now: not given at a past date.
@@ -200,7 +200,7 @@
   const cited = $derived((facts?.brokers ?? []).flatMap((b) => [`broker ${b.id}`, `Broker ${b.id}`, b.machine, b.rack]));
   // « Que faire ? » of the axis Write: an advice of now, never of a past date.
   const moveOf = (id: number) => (shut !== null || whole.quorum ? undefined : () => { initial = { kind: 'placement.rebalance', avoid: [id] }; acting = 'rebalance'; });
-  const writeSaid = $derived(axis === 'write' && board.writes && !behind && !sim && !exposure && props.at === undefined ? writeEtat(board.writes, words, live, moveOf, command) : null);
+  const writeSaid = $derived(axis === 'write' && board.writes && !behind && !sim && !exposure && props.at === undefined ? writeEtat(board.writes, words, live, moveOf, command, { batches: props.keep(`${props.base}/org`, { tab: 'topics', by: 'batches' }) }) : null);
   const etat = $derived.by(() => {
     if (!top) return undefined;
     const niveau = top.verdict.niveau === 'note' ? ('ok' as const) : top.verdict.niveau;
@@ -208,7 +208,8 @@
     // The broker spoken of was not judged: said, rather than that there is no advice.
     const unjudged = served !== null && served.id === about && served.broker.advice === undefined;
     const rien = unjudged ? t('oadv.unjudged') : niveau === 'ok' && about === undefined && board.map?.counts.under_replicated === 0 ? t('pb.advice.calm') : undefined;
-    return { niveau, texte: t(`pb.state.${niveau}` as Key), rien: writeSaid && !writeSaid.conseils.length && writeSaid.rien ? writeSaid.rien : rien, conseils: [...(writeSaid?.conseils ?? []), ...(advice ? [{ texte: advice, gras: cited }] : []), ...ofBroker, ...origin] };
+    const said = [...(writeSaid?.conseils ?? []), ...(advice ? [{ texte: advice, gras: cited }] : []), ...ofBroker, ...origin];
+    return { niveau, texte: t(`pb.state.${niveau}` as Key), rien: writeSaid && !writeSaid.conseils.length && writeSaid.rien ? writeSaid.rien : rien, conseils: said.length ? said : writeSaid?.calme ? [writeSaid.calme] : [] };
   });
 
   // What the figures come from when it is not normal (late, silent brokers, silent agents), each with the way to Koncierge's own health.

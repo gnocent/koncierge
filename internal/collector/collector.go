@@ -335,10 +335,11 @@ type Cluster struct {
 
 	mu                           sync.RWMutex
 	latest                       Snapshot
-	paceMarks                    []paceMark // the last readings, one a step of the fine series, guarded by mu (pacebook.go)
-	paceWindow                   []counter  // the dates of the readings that the windows of the live tracks hold (push), guarded by mu
-	paceHeld                     int64      // the slot that the series had reached when the clock went back, guarded by mu
-	mute                         muteTrack  // guarded by mu, like latest
+	readTook                     time.Duration // duration of the last successful reading of the topology, guarded by mu
+	paceMarks                    []paceMark    // the last readings, one a step of the fine series, guarded by mu (pacebook.go)
+	paceWindow                   []counter     // the dates of the readings that the windows of the live tracks hold (push), guarded by mu
+	paceHeld                     int64         // the slot that the series had reached when the clock went back, guarded by mu
+	mute                         muteTrack     // guarded by mu, like latest
 	health                       Health
 	ingestFailure, seriesFailure storeFault // what makes up health.StoreError
 	// gen counts the transitions of the state of the cluster change (raised at the entry and at the exit, with the
@@ -570,6 +571,14 @@ func (c *Cluster) Latest() Snapshot {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.latest
+}
+
+// ReadTook is the duration of the last successful reading of the topology; 0 before the first. A failed reading
+// does not change it (TopologyDuration takes the failures too).
+func (c *Cluster) ReadTook() time.Duration {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.readTook
 }
 
 // Health returns the collection state.
@@ -919,9 +928,13 @@ func (c *Cluster) CollectTopology(ctx context.Context) {
 	c.keepOfflineSizes(topo)
 	c.observeClients(topo)
 	exact, taken := c.exactFor(topo)
+	if exact == nil {
+		exact = &store.Exact{}
+	}
+	exact.HoldAbsent = true // a topic the reading lacks is closed once the reading is judged complete (followReading)
 	topo.Stale = c.staleWith(topo)
 	topo.OldestLine = c.oldestLine(topo)
-	_, evs, ingestErr := c.hist.IngestWith(ctx, topo, status, dur, exact)
+	capture, evs, ingestErr := c.hist.IngestWith(ctx, topo, status, dur, exact)
 	if ingestErr != nil {
 		if !errors.Is(ingestErr, store.ErrSuspended) {
 			c.log.Error("ingest", "err", ingestErr)
@@ -938,7 +951,20 @@ func (c *Cluster) CollectTopology(ctx context.Context) {
 	c.noteMembers(topo)
 	c.rebal.observe(topo)
 	c.coordLost.observe(topo, c.clk.Now().UnixMilli())
-	incomplete := c.followReading(ctx, cycle, gen, topo)
+	var absent []string
+	if ingestErr == nil && capture.Held != nil {
+		absent = capture.Held.Absent
+	}
+	incomplete, closing := c.followReading(ctx, cycle, gen, topo, absent)
+	if len(closing) > 0 {
+		// An error is told and the next cycle starts again: the absence is computed anew from the history.
+		if _, err := c.hist.CloseAbsent(ctx, capture, closing); err != nil {
+			if !errors.Is(err, store.ErrSuspended) && !errors.Is(err, context.Canceled) {
+				c.log.Error("close absent topics", "err", err)
+			}
+			ingestErr = err
+		}
+	}
 	c.readDefaults(kafkaclient.InCycleOf(ctx, cycle), topo)
 	c.storeHealth(&c.ingestFailure, ingestErr)
 	c.mu.Lock()
@@ -947,6 +973,7 @@ func (c *Cluster) CollectTopology(ctx context.Context) {
 	c.rememberSizes(topo)
 	c.noteMute(topo.At, true)
 	c.health.LastTopologyAt, c.health.LastTopologyOK, c.health.TopologyError, c.health.TopologyDuration = topo.At, true, "", dur.Milliseconds()
+	c.readTook = dur
 	c.health.PartialErrors = len(topo.Errors)
 	c.mu.Unlock()
 	c.kickCerts(topo)
@@ -1277,6 +1304,10 @@ func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
 						lost.messages += diag.LostBefore(start, v, end)
 					} else {
 						lost.unknown = true
+					}
+				case ok && end > v && start > 0: // a log that starts at 0 was never purged: it has no room to measure
+					if room := v - start; !lost.roomKnown || room < lost.room {
+						lost.room, lost.roomKnown = room, true
 					}
 				}
 			}

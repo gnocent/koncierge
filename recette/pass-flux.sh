@@ -12,7 +12,9 @@ mkdir -p "$pass"
 
 make banc-up
 go test -tags bench -count=1 -run TestRealFlow -v -timeout 10m ./recette/ > "$pass/flux.out" 2>&1
-echo "exit=$?" >> "$pass/flux.out"
+rc=$?
+echo "exit=$rc" >> "$pass/flux.out"
 make banc-stop
 
 tail -n 1 "$pass/flux.out"
+exit "$rc"

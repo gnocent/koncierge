@@ -503,6 +503,9 @@ func (a hostAgents) Read(ctx context.Context, e hostmetrics.Endpoint) (hostmetri
 		g[hostmetrics.Key{Metric: hostmetrics.FSAvail, Item: mount}] = size - used
 	}
 	fs("/", rootSize, 0.31*rootSize)
+	// The other mount points of a machine, under the 85 % of the alert host_disk_full.
+	fs("/var", 100<<30, 0.62*(100<<30))
+	fs("/var/log", 40<<30, 0.71*(40<<30))
 	full := c.fullBrokers()
 	for _, b := range m.brokers {
 		used := float64(loads[b.id].disk)

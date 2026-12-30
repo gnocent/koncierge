@@ -59,6 +59,8 @@ export interface Known {
   closed?: boolean;
   topics?: number;
   groups?: number;
+  /** Not every consumer group was read (a coordinator did not answer): `groups` is a floor. Live only. */
+  groupsPartial?: boolean;
   /** A share group: it has no view of its delays nor of its members. */
   share?: boolean;
   /** Consumer groups of these brokers that are late. */
@@ -84,7 +86,7 @@ export interface Around {
   moreBrokers: number;
   /** The lines that open a list filtered on the object, each with the named objects under it. */
   /** `headless`: the lines alone, `way` being where « and more » leads. */
-  lists: { way: Way; headless?: boolean; lines: (Line & { href: string; tone?: 'bad' | 'warn'; upToDate?: boolean })[]; more: number; unread?: boolean; behind?: number }[];
+  lists: { way: Way; headless?: boolean; lines: (Line & { href: string; tone?: 'bad' | 'warn'; upToDate?: boolean })[]; more: number; unread?: boolean; behind?: number; /** The count is a floor. */ partial?: boolean }[];
   cells: (Way & { key: Cell; href: string })[];
 }
 
@@ -199,7 +201,7 @@ export function around(target: Target, o: { base: string; keep: Keep; here: stri
     out.lists.push({ way: { href, testid: testids.groupsTestid }, lines: [lineOf(line, href)], more: 0 });
   };
 
-  const counted = (way: Way, count?: number, behind?: number) => out.lists.push({ way: { ...way, count }, lines: [], more: 0, behind: behind || undefined });
+  const counted = (way: Way, count?: number, behind?: number, partial?: boolean) => out.lists.push({ way: { ...way, count }, lines: [], more: 0, behind: behind || undefined, partial: partial || undefined });
 
   if (target.kind === 'subject') {
     subject(target);
@@ -269,7 +271,7 @@ export function around(target: Target, o: { base: string; keep: Keep; here: stri
     const of: Record<string, string> = kind === 'family' ? { family: name } : { team: name };
     const read: Record<string, string> = kind === 'family' ? { topic_family: name } : of;
     counted({ href: at('/org', { tab: 'topics', ...of, ...EVERY }), testid: testids.listTestid }, known.topics);
-    counted({ href: at('/org', { tab: 'groups', ...read }), testid: testids.groupsTestid }, known.groups, known.behind);
+    counted({ href: at('/org', { tab: 'groups', ...read }), testid: testids.groupsTestid }, known.groups, known.behind, known.groupsPartial);
     out.cells =
       kind === 'family'
         ? [cell('flow', at('/flow', of))]
@@ -291,7 +293,7 @@ export function around(target: Target, o: { base: string; keep: Keep; here: stri
     // Whose brokers these are: the title of the list names the rack or the machine, not its brokers one by one.
     const on: Record<string, string> = target.kind === 'rack' ? { on: `rack:${target.name}` } : target.kind === 'machine' ? { on: `host:${target.name}` } : {};
     counted({ href: at('/org', { tab: 'topics', broker: ids, ...on, ...EVERY }), testid: testids.listTestid }, known.topics);
-    counted({ href: at('/org', { tab: 'groups', broker: ids, ...on }), testid: testids.groupsTestid }, known.groups, known.behind);
+    counted({ href: at('/org', { tab: 'groups', broker: ids, ...on }), testid: testids.groupsTestid }, known.groups, known.behind, known.groupsPartial);
     out.cells = [
       // The thing stays chosen on the Flow: a broker, a rack; a machine is not one of its drawing, its title names it.
       cell('flow', at('/flow', { view: 'physical', broker: brokerList(target.ids), ...(one !== undefined ? { lu: `broker:${one}` } : target.kind === 'rack' ? { lu: `rack:${target.name}` } : on) })),

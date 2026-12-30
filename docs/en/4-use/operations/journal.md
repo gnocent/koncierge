@@ -12,6 +12,8 @@ Each entry names the author and the way: the interface, the assistant panel, MCP
 Changes made outside Koncierge that it saw are counted too. Secrets and message contents are never written. Gestures,
 readings and refusals are kept 365 days; the changes seen as long as the events of the cluster (180 days by default).
 
+A gesture that Kafka did not answer is neither counted as failed nor said refused: it is counted apart, "unanswered", in amber, and the advice says to check on the cluster before doing it again.
+
 ## What you can do
 
 - Search an account or an object; keep your own entries with **My actions**.

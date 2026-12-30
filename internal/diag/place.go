@@ -41,6 +41,9 @@ type Input struct {
 	Lags []GroupLag
 	// GroupsMissing says that some group, or its commits, was not read: it may be the reader of any topic.
 	GroupsMissing bool
+	// PositionsOld says that the offsets of the groups are not those of now (not read, or older than five minutes): what is
+	// computed on how late the readers are, as the cut of a retention, is not offered. Live only.
+	PositionsOld bool
 	// Incomplete says that the reading of the topology lacks a part of what the other brokers hold; live only.
 	Incomplete bool
 	// Offsets is the reading behind Lags, partition by partition; live only, nil otherwise.
@@ -166,6 +169,12 @@ type GroupLag struct {
 	// it (the delay is not known: Koncierge began to watch the group recently). Live only, set where the corridor is
 	// read (clusters), never stored. See AtRisk.
 	Projected bool `json:"-"`
+	// RoomS is how many seconds before the purge reaches the group if it stopped reading and the topic were deleted at the
+	// speed it is written; 0 is unknown. It only ranks the groups. Next is the nearest projected deadline of the pair and
+	// NextFrom the date of the reading it comes from (ms). Live only, never stored.
+	RoomS    float64   `json:"-"`
+	Next     *Deadline `json:"-"`
+	NextFrom int64     `json:"-"`
 }
 
 // LostBefore is how many messages of the lag of a partition are gone: those between the position of a group and the

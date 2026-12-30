@@ -44,7 +44,7 @@
     <div class="p txt" style="--x:56px;--y:112px;--w:360px">
       <h2 data-in="-600,0,-5,1" data-out="-600,-200,-8,1">Un retard ?<br>Trois clics.</h2>
       <ol class="pas" data-in="-600,0,0,1" data-d=".1" data-out="-700,0,0,1">
-        <li><b>Tous les flux</b><span data-dit="flux.0.0">4 lectures sur 12 en retard</span></li>
+        <li><b>Tous les flux</b><span data-dit="flux.0.0">3 lectures sur 12 en retard</span></li>
         <li><b>Un seul topic</b><span>de qui l’écrit à qui le lit</span></li>
         <li><b>Ses partitions</b><span data-dit="partitions.0.0">Retard sur 12 partitions</span></li>
         <li><b>Ceux qui le lisent</b><span data-dit="members.advice.0">À ce rythme, il en faut 4.</span></li>
@@ -61,7 +61,7 @@
       <ol class="pas" data-in="600,0,0,1" data-d=".1" data-out="700,0,0,1">
         <li><b>Tous les brokers</b><span>dans leur machine, dans leur rack</span></li>
         <li><b>Un seul broker</b><span>débit, disque, leaders, réplicas</span></li>
-        <li><b>Ce qui le charge</b><span data-dit="broker.2">99 % sur un seul topic</span></li>
+        <li><b>Ce qui le charge</b><span data-dit="broker.2">98 % sur un seul topic</span></li>
       </ol>
     </div>
     <div class="p fen" role="img" aria-label="Un broker trop chargé, suivi de lien en lien : les trois racks, le broker, puis le topic qui le charge" style="--x:40px;--y:104px;--w:1104px"></div>
@@ -81,9 +81,23 @@
     <div class="p fen papier" role="img" aria-label="Trois dessins, entiers puis resserrés : un consumer group, les échanges entre racks, un rack qui s’arrête" style="--x:436px;--y:150px;--w:1104px"></div>
   </section>
 
-  <!-- 4 : il s'explique -->
-  <section class="scene" id="s4" data-name="Il s’explique" data-hold="0.2" data-beat="5" data-vie>
-    <div class="p num" style="--x:1010px;--y:-60px;--w:700px" data-in="700,0,0,1" data-out="0,-600,0,1">04</div>
+  <!-- 4 : tout le parc, puis un cluster -->
+  <section class="scene" id="s4" data-name="Le parc" data-hold="0.2" data-beat="6" data-vie>
+    <div class="p num" style="--x:1080px;--y:560px;--w:600px" data-in="700,0,0,1" data-out="0,500,0,1">04</div>
+    <div class="p txt" style="--x:1180px;--y:112px;--w:360px">
+      <h2 data-in="600,0,5,1" data-out="600,-200,8,1">Tout le parc,<br>un écran</h2>
+      <ol class="pas" data-in="600,0,0,1" data-d=".1" data-out="700,0,0,1">
+        <li><b>Tous les clusters</b><span data-dit="parc.0.0">2 clusters sur 14 à traiter</span></li>
+        <li><b>Un seul cluster</b><span>ses points, le plus grave d’abord</span></li>
+        <li><b>La cause, et quoi faire</b><span data-dit="disques.0.0">6 disques sur 6 presque pleins</span></li>
+      </ol>
+    </div>
+    <div class="p fen" role="img" aria-label="Quatorze clusters sur un écran, puis un seul, puis son sujet le plus grave jusqu’à la cause" style="--x:40px;--y:104px;--w:1104px"></div>
+  </section>
+
+  <!-- 5 : il s'explique -->
+  <section class="scene" id="s5" data-name="Il s’explique" data-hold="0.2" data-beat="5" data-vie>
+    <div class="p num" style="--x:1010px;--y:-60px;--w:700px" data-in="700,0,0,1" data-out="0,-600,0,1">05</div>
     <div class="p txt" style="--x:56px;--y:112px;--w:350px">
       <h2 data-in="-600,0,5,1" data-out="-700,0,-8,1">Il s’explique,<br>à voix haute</h2>
       <p data-in="-600,0,0,1" data-d=".12" data-out="-700,0,0,1">Le bouton « Expliquer » éclaire l'écran zone par zone, et dit en une phrase quoi regarder. Une visite accompagne la première connexion. <b>La voix se calcule chez vous : rien ne part en ligne.</b></p>
@@ -91,9 +105,9 @@
     <div class="p" id="appli" style="--x:436px;--y:104px;--w:1104px"><div class="defile"><svg id="page" class="viz" viewBox="0 0 1440 900" role="img" aria-label="Un écran de Koncierge, une zone éclairée à la fois, avec son explication"></svg></div><div class="bulle" id="bulle"></div></div>
   </section>
 
-  <!-- 5 : un seul binaire, l'assistant -->
-  <section class="scene" id="s5" data-name="L'assistant" data-hold="0.2" data-beat="7" data-vie>
-    <div class="p num" style="--x:1000px;--y:520px;--w:700px" data-in="700,0,0,1" data-out="0,-600,0,1">05</div>
+  <!-- 6 : un seul binaire, l'assistant -->
+  <section class="scene" id="s6" data-name="L'assistant" data-hold="0.2" data-beat="7" data-vie>
+    <div class="p num" style="--x:1000px;--y:520px;--w:700px" data-in="700,0,0,1" data-out="0,-600,0,1">06</div>
     <div class="p txt" style="--x:70px;--y:128px;--w:400px">
       <h2 data-in="-600,0,-5,1" data-out="-600,300,8,1">Un seul binaire, et un assistant intégré</h2>
       <p data-in="0,400,0,1" data-d=".1" data-out="-700,0,0,1">L'API REST, l'interface web et l'accès MCP pour les assistants tiennent dans un seul binaire, sans dépendance à installer.</p>
@@ -103,9 +117,9 @@
     <div class="p chat" id="chat" style="--x:1070px;--y:110px;--w:470px"></div>
   </section>
 
-  <!-- 6 : essayer -->
-  <section class="scene" id="s6" data-name="Essayer" data-hold="0.2" data-beat="5">
-    <p class="p kicker" style="--x:124px;--y:110px;--w:700px" data-in="-500,-200,0,1">Version 0.61 · bêta</p>
+  <!-- 7 : essayer -->
+  <section class="scene" id="s7" data-name="Essayer" data-hold="0.2" data-beat="5">
+    <p class="p kicker" style="--x:124px;--y:110px;--w:700px" data-in="-500,-200,0,1">Version 0.62 · bêta</p>
     <h2 class="p h1b" style="--x:116px;--y:150px;--w:900px" data-in="-900,0,-6,1" data-d=".06">Essayez-le.<small>Même sans Kafka</small></h2>
     <p class="p lead" style="--x:124px;--y:384px;--w:640px" data-in="-500,300,4,1" data-d=".14">Un cluster simulé est fourni.<br>Ou de vrais brokers, en labo Docker.</p>
     <p class="p posi" style="--x:124px;--y:486px;--w:680px" data-in="-500,300,4,1" data-d=".18">Un seul binaire. Koncierge collecte l'état de vos clusters, le garde en base locale et le donne à voir : surveiller, comprendre, agir, au même endroit pour toute l'équipe. Il ne remplace pas votre observabilité, il l'alimente (OTLP, Elasticsearch), et s'ouvre aux autres outils par l'API REST et MCP.</p>

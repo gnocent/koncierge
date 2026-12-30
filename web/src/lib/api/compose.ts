@@ -1,5 +1,6 @@
 // Types and calls of the domain "compose" of the koncierge REST API: the drafts of the composed message, their photos, the preview, the
 // send and the journal. A photo carries a title, lines and bars taken from a screen, never the content of a Kafka message.
+import { zoneName } from '../localDate';
 import { get, send, sendText } from './http';
 
 export interface MessageAbout {
@@ -60,6 +61,8 @@ export interface MessageDraft {
   about: MessageAbout[];
   /** The offset of the screen of the author from UTC, in minutes (UTC+1 is 60). */
   tz?: number;
+  /** The name of the zone of the author (Europe/Paris), when she gave it: each date is read with the offset of its day. */
+  zone?: string;
   rev: number;
   created: number;
   updated: number;
@@ -83,6 +86,8 @@ export interface MessageDraftBody {
   about?: MessageAbout[];
   /** The offset of the screen from UTC, in minutes. */
   tz?: number;
+  /** The name of the zone of the screen; `tz` is still sent, for the server that does not read it. */
+  zone?: string;
   /** The revision the change is made on (a change). */
   rev?: number;
 }
@@ -173,11 +178,13 @@ export interface OutgoingChannel {
   /** Removed from the settings. */
   gone?: boolean;
   /** Without `tries`, `next` and `text` once given up. */
-  failing?: { since: number; reason: string; tries?: number; max?: number; next?: number; text?: string; alert?: { cluster: string; id: number; title: string } };
+  failing?: { since: number; reason: string; tries?: number; max?: number; next?: number; text?: string; alert?: { cluster: string; id: number; title: string }; message?: OutgoingMessageRef };
   /** The alerts of the period for this channel, counted before the list is cut. */
   alerts?: { severe: number; warn: number; info: number };
   /** Distinct alerts not arrived: what waits may still leave, what is given up will not; never add the two. */
   undelivered?: { waiting: number; given_up: number };
+  /** Messages given up that are no alert (an approval, an event): they are not in `undelivered`. */
+  lost?: number;
   /** Mails refused, and mails of which nobody knows if they left. */
   refused?: number;
   unsure?: number;
@@ -185,6 +192,23 @@ export interface OutgoingChannel {
   last_trial?: { at: number; ok: boolean; reason?: string; duration_ms: number };
   /** The title of the last alert it sent in the period. */
   last_title?: string;
+}
+
+/** A message that no alert keeps: an approval request or a watched event. */
+export interface OutgoingMessageRef {
+  cluster: string;
+  kind: 'approval' | 'event';
+  title: string;
+  /** The request an approval message was about; absent for an event and for the abandons written before it was kept. */
+  approval?: { id: number; state: 'pending' | 'executed' | 'failed' | 'refused'; kind: string; target: string; unknown?: boolean };
+}
+
+/** A message given up in the period: the class of the cause, and the tries made. */
+export interface OutgoingMessage extends OutgoingMessageRef {
+  channel: string;
+  at: number;
+  error: string;
+  tries: number;
 }
 
 export interface OutgoingAlert {
@@ -198,6 +222,8 @@ export interface OutgoingAlert {
   sent: number;
   /** The class of the cause (`al.reason.*`) when it has not arrived. */
   error?: string;
+  /** No new try is planned for it on this channel: counted in `undelivered.given_up`, not in `waiting`. */
+  given_up?: boolean;
 }
 
 /** A mail of the journal, without its text; `draft` is 0 when the draft is gone, `template` absent on the old lines. */
@@ -208,6 +234,9 @@ export interface MessagesOutgoing {
   /** 200 at most, the failing first; `partial` beyond. Absent: the alerts are not listed, only counted in the channels. */
   alerts?: OutgoingAlert[];
   partial?: boolean;
+  /** The messages given up that no alert keeps, the last first, 200 at most; `messages_partial` beyond. */
+  messages?: OutgoingMessage[];
+  messages_partial?: boolean;
   /** 200 at most; `mails_partial` beyond. */
   mails: OutgoingMail[];
   mails_partial?: boolean;
@@ -223,7 +252,7 @@ export interface MessagesOutgoing {
 }
 
 export const composeApi = {
-  messagesOutgoing: (from: number, to: number, tz: number, s?: AbortSignal, cluster?: string) => get<MessagesOutgoing>('/messages/outgoing', { from: String(from), to: String(to), tz: String(tz), cluster }, s),
+  messagesOutgoing: (from: number, to: number, tz: number, s?: AbortSignal, cluster?: string) => get<MessagesOutgoing>('/messages/outgoing', { from: String(from), to: String(to), tz: String(tz), zone: zoneName(), cluster }, s),
   messageSent: (id: number, s?: AbortSignal) => get<{ items: MessageSent[] }>('/messages/sent', { id: String(id) }, s),
   messageDrafts: (s?: AbortSignal) => get<{ items: MessageDraft[] }>('/messages/drafts', {}, s),
   messageDraft: (id: number, s?: AbortSignal) => get<MessageDraft>(`/messages/drafts/${id}`, {}, s),

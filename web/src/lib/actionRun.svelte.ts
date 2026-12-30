@@ -125,6 +125,12 @@ export function actionRun(input: ActionInput) {
     return { path: `/api/v1${executePath(input.cluster)}`, text: JSON.stringify(sent, null, 2), atRun: !!hidden && Object.keys(hidden).length > 0, replaced };
   });
 
+  // The password that Koncierge made comes back with the error of a lost answer: it goes to the notice, once.
+  function lostPassword(e: unknown): string {
+    const pw = e instanceof ApiError ? e.body?.generated_password : undefined;
+    return typeof pw === 'string' && pw ? ` ${t('action.unknown.password')} ${pw}` : '';
+  }
+
   const io: FlowIO = {
     preview: (b) => api.actionPlan(input.cluster, b),
     execute: (c) => api.actionRun(c.cluster, c.body, c.fingerprint, c.confirm, c.atRun, c.reason, c.token),
@@ -145,7 +151,7 @@ export function actionRun(input: ActionInput) {
     failed: (e, { cluster, body: sent }, lost) => {
       const vars = { cluster: clusters.byId(cluster)?.name ?? cluster, what: [sent.kind, sent.topic ?? sent.group].filter(Boolean).join(' ') };
       // A lost answer may have written: « failed » would invite to send it twice.
-      notice.show({ text: lost ? t('action.unknown.late', vars) : t('action.failed.late', { ...vars, msg: errorText(e, sent.kind) }) });
+      notice.show({ text: lost ? t('action.unknown.late', vars) + lostPassword(e) : t('action.failed.late', { ...vars, msg: errorText(e, sent.kind) }) });
     },
     gone: () => destroyed,
     again: () => preview(),

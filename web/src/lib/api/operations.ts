@@ -228,6 +228,8 @@ export interface OperationReport {
   expected: EpisodeRef[];
   silenced: EpisodeRef[];
   sent: EpisodeRef[];
+  /** Alerts dated as sent that no channel received; absent from an older report. */
+  unsent?: EpisodeRef[];
   /** Alerts linked to a root, held back with it: nothing was sent for them yet. */
   linked: EpisodeRef[];
   before: ClusterState;
@@ -492,7 +494,7 @@ export interface RestartReady {
     verdict: ReadyVerdict;
     reasons: string[] | null;
     quorum: 'kept' | 'lost' | 'unknown' | 'not_applicable';
-    counts: Partial<Record<'partitions' | 'hopeless' | 'offline' | 'under_min' | 'acks_all_refused' | 'at_mercy' | 'acks_all_topics' | 'already' | 'out_of_isr' | 'reassigning' | 'unread' | 'leaders' | 'group_coordinators' | 'txn_coordinators', number>>;
+    counts: Partial<Record<'partitions' | 'hopeless' | 'offline' | 'under_min' | 'acks_all_refused' | 'at_mercy' | 'acks_all_topics' | 'already' | 'out_of_isr' | 'reassigning' | 'unread' | 'leaders' | 'leaders_stuck' | 'group_coordinators' | 'txn_coordinators', number>>;
   };
   /** Absent when the quorum is not read; `last` (the active controller is in the unit) is absent with it. */
   quorum?: ReadyQuorum;
@@ -510,7 +512,7 @@ export interface RestartReady {
   /** With `others` only; `takes` (partitions it would lead) is absent when the server does not say it. */
   others?: { broker: number; copies: number; late: number; takes?: number }[];
   /** With `topics` only, and absent from a server that does not say it. */
-  topics?: { topic: string; here: number; leaders: number; takers?: number[]; under_min: number; groups?: { id: string; unread?: number; coordinated?: boolean }[] }[];
+  topics?: { topic: string; here: number; leaders: number; leaders_stuck?: number; takers?: number[]; under_min: number; groups?: { id: string; unread?: number; coordinated?: boolean }[] }[];
   /** Those past the bound of the server. */
   topics_more?: number;
 }

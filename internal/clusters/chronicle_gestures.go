@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -25,6 +26,8 @@ type ChronicleGesture struct {
 	Object chronicle.Object
 	// Away: a removal of leaders (the entry names the brokers they leave), not an election of the preferred ones.
 	Away bool
+	// Unsure: it failed or was taken in part, and Kafka did not say whether it was done.
+	Unsure bool
 }
 
 // readChronicleGestures reads the gestures of the object and of its neighbours (arbitrage 6: by subject, 500 at most, no
@@ -55,7 +58,9 @@ func readChronicleGestures(ctx context.Context, src chronicleGestureSource, clus
 		for _, e := range entries {
 			sub := e.Target[len(cluster)+1:]
 			if o, ok := gestureObject(objects[sub], e.Action); ok {
-				out = append(out, ChronicleGesture{ID: e.ID, Ts: e.Ts, Actor: e.Actor, Action: e.Action, Target: e.Target, Object: o, Away: len(e.Details) > 0})
+				var d struct{ Away, Unsure bool }
+				json.Unmarshal(e.Details, &d)
+				out = append(out, ChronicleGesture{ID: e.ID, Ts: e.Ts, Actor: e.Actor, Action: e.Action, Target: e.Target, Object: o, Away: d.Away, Unsure: d.Unsure})
 			}
 		}
 	}
@@ -77,7 +82,7 @@ func nearObjects(near []chronicle.Near) []chronicle.Object {
 // gestureObject is the one of the candidates (the object and its neighbours that carry the name of the gesture) that its action
 // is about: "topic.delete" is about a topic, never about the group of the same name. An action with no kind goes to the first.
 func gestureObject(cands []chronicle.Object, action string) (chronicle.Object, bool) {
-	kind, _, _ := strings.Cut(strings.TrimPrefix(action, "action."), ".")
+	kind, _, _ := strings.Cut(store.AuditActionKind(action), ".")
 	if !slices.Contains([]string{chronicle.KindTopic, chronicle.KindGroup, chronicle.KindConnector, chronicle.KindBroker}, kind) {
 		kind = ""
 	}

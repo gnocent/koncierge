@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -99,6 +100,10 @@ type lostCount struct {
 	some     bool // a commit before the start of the log
 	messages int64
 	unknown  bool // a start, or an end that is needed, was not read: messages is then a part only
+	// room is the smallest of position - start of the partitions that are behind and not passed by the start of the log, in
+	// messages: what the purge must still delete before it reaches the group. roomKnown says that one was found.
+	room      int64
+	roomKnown bool
 }
 
 // lagTrack follows a group on a topic.
@@ -500,6 +505,22 @@ func (c *Cluster) Live() Aggregates {
 			Lost:         tr.lost.some, Retention: c.retention[topic], Compacted: c.retExtra[topic].compacted, BytesToo: c.retExtra[topic].bytes}
 		if !tr.lost.unknown && tr.commits != nil {
 			g.LostMessages, g.LostKnown = tr.lost.messages, true
+		}
+		if tr.lost.roomKnown && tr.lost.room > 0 {
+			if rt, tp := c.routes[topic], c.topics[topic]; rt != nil && tp != nil {
+				if tpc := counterPace(tp.ends, c.readEvery()); tpc.known && tpc.rate > 0 {
+					// The purge reaches a group that reads at the pace the log grows by what the group does not read:
+					// the net pace. A group that reads at least 95 % of what is written is not reached.
+					switch {
+					case pc.known && pc.rate >= 0.95*tpc.rate:
+						g.RoomS = math.Inf(1)
+					case pc.known:
+						g.RoomS = float64(tr.lost.room) * float64(len(rt.leader)) / (tpc.rate - pc.rate)
+					default:
+						g.RoomS = float64(tr.lost.room) * float64(len(rt.leader)) / tpc.rate
+					}
+				}
+			}
 		}
 		if tr.unreadable != "" {
 			g = diag.GroupLag{Group: group, Topic: topic, RateUnknown: true, TrendUnknown: true, Unreadable: tr.unreadable, Retention: c.retention[topic]}

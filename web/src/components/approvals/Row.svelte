@@ -9,9 +9,10 @@
   import type { ApprovalRequest } from '../../lib/api';
   import { t, type Key } from '../../lib/i18n';
   import { num } from '../../lib/format';
+  import { unprefixed } from '../../pages/approvals/decide';
   import { span, when } from '../../lib/groupSay';
 
-  let { request, change, gates, word, state, now, href }: { request: ApprovalRequest; change: Change | null; gates: Gate[]; word: string; state: string; now: number; href: string } = $props();
+  let { request, change, gates, word, state, now, href, calm = false }: { request: ApprovalRequest; change: Change | null; gates: Gate[]; word: string; state: string; now: number; href: string; calm?: boolean } = $props();
 
   const waiting = $derived(request.state === 'pending');
   const left = $derived(Math.max(0, request.expires - now));
@@ -36,14 +37,14 @@
       <span class="time"><b class:bad={left < 3_600_000} class:warn={left >= 3_600_000 && left < 10_800_000}>{span(left / 1000)}</b><span class="muted">{until(request.expires)}</span></span>
       {#if gate}<span class={gate.state} data-gate={gate.code}><svg class="mark" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><DrawMark x={9} y={9} state={MARK[gate.state]} label={t(`aps.gate.${gate.code}` as Key)} /></svg> {t(`aps.gate.${gate.code}` as Key)}</span>{/if}
     {:else}
-      <span class="time"><b class:bad={request.state === 'failed'}>{state}</b><span class="muted">{at(request.decided ?? request.expires)}</span></span>
+      <span class="time"><b class:bad={request.state === 'failed' && !calm}>{state}</b><span class="muted">{at(request.decided ?? request.expires)}</span></span>
       <span>{request.decision_reason ?? (request.decided_by ? t('aps.open.by', { user: request.decided_by }) : t('aps.open.noanswer'))}</span>
       {#if bulk}
         <span data-testid="approvals-bulk-line" data-id={request.id} data-done={bulk.done} data-refused={bulk.refused} data-failed={bulk.failed}>
           {t('approval.bulk.done')} {num(bulk.done)} · <span class:deny={bulk.refused}>{t('approval.bulk.refused')} {num(bulk.refused)}</span> · <span class:deny={bulk.failed}>{t('approval.bulk.failed')} {num(bulk.failed)}</span>
         </span>
       {:else if request.state === 'failed' && request.result}
-        <span class="deny result">{request.result}</span>
+        <span class:deny={!calm} class:muted={calm} class="result">{calm ? unprefixed(request.result) : request.result}</span>
       {/if}
     {/if}
   </span>

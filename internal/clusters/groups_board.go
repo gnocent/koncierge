@@ -272,13 +272,15 @@ type boardRoot struct {
 	At   int64 `json:"at"`
 	Live bool  `json:"live"`
 	// ReadAt, Now, OffsetsAt, OffsetsPending, Refused, Counts: see the list of the groups.
-	ReadAt         int64       `json:"read_at,omitempty"`
-	Now            int64       `json:"now,omitempty"`
-	OffsetsAt      int64       `json:"offsets_at,omitempty"`
-	OffsetsPending bool        `json:"offsets_pending,omitempty"`
-	Refused        int         `json:"refused,omitempty"`
-	Counts         groupCounts `json:"counts"`
-	Total          int         `json:"total"`
+	ReadAt         int64 `json:"read_at,omitempty"`
+	Now            int64 `json:"now,omitempty"`
+	OffsetsAt      int64 `json:"offsets_at,omitempty"`
+	OffsetsPending bool  `json:"offsets_pending,omitempty"`
+	Refused        int   `json:"refused,omitempty"`
+	// GroupsPartial says that a coordinator did not answer: some groups are missing, and Total is a floor.
+	GroupsPartial bool        `json:"groups_partial,omitempty"`
+	Counts        groupCounts `json:"counts"`
+	Total         int         `json:"total"`
 }
 
 type boardOut struct {
@@ -353,7 +355,7 @@ func (h *handlers) groupsBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	list := boardRows(rows.items)
 	root := boardRoot{At: v.At, Live: v.Live, ReadAt: c.readAtOf(r.Context(), v), Now: nowIfLive(c, v), OffsetsAt: rows.offsetsAt, OffsetsPending: rows.offsetsPending,
-		Refused: rows.refused, Counts: rows.counts, Total: len(list)}
+		Refused: rows.refused, GroupsPartial: rows.in.GroupsMissing, Counts: rows.counts, Total: len(list)}
 	if cols > 0 {
 		h.boardCells(w, r, c, root, list, rows.items, cols, by)
 		return

@@ -74,7 +74,7 @@ func TestRightsReader(t *testing.T) {
 			t.Errorf("%s: %v", who, ids(r))
 		}
 		noAccount(who, body)
-		if len(c.want) > 0 && !strings.Contains(body, "--allow-principal User:\\u003ccompte") {
+		if len(c.want) > 0 && !strings.Contains(body, "--allow-principal User:\\u003ckoncierge-account") {
 			t.Errorf("%s: the placeholder is gone from the lines", who)
 		}
 	}

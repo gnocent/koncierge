@@ -12,8 +12,8 @@ step checks from the Koncierge server, element by element, and gives the cause w
    reachable address is enough to go on.
 2. **Security**: None, TLS, TLS + certificate (mTLS) or SASL. You give the paths of the files (authority, certificate, key, password);
    Koncierge reads them, shows their validity, then connects and lists the brokers joined, with their rack.
-3. **Rights**: what Koncierge can read (topics, groups and lag, settings, ACLs, sizes on disk). Read-only is enough; a missing right turns off
-   one screen, and **How to grant this right** gives the command.
+3. **Rights**: what Koncierge can read (topics, groups and lag, settings, ACLs, sizes on disk and, optionally, the messages). The test reads
+   no message. Read-only is enough; a missing right turns off one screen, and **How to grant this right** gives the command.
 4. **Metrics**: optional. JMX (jmx_exporter) or Jolokia, with the port of the agents; without them, the broker load screens stay empty.
    **Skip** to come back later.
 5. **Name**: the name of the cluster; the identifier is drawn from it (no accents, unique).

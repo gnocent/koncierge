@@ -94,6 +94,13 @@ test('a family filters its topics and those who read them, then its flow', () =>
   assert.deepEqual(r.cells.map((c) => [c.key, c.href]), [['flow', '/c/k/flow?family=a.b']]);
 });
 
+test('a count of consumer groups that was not all read is a floor, said so even at 0', () => {
+  const groups = (known: Known) => of({ kind: 'broker', ids: [1] }, '/c/k/org', known).lists[1];
+  assert.deepEqual([groups({ topics: 1, groups: 9, groupsPartial: true }).way.count, groups({ topics: 1, groups: 9, groupsPartial: true }).partial], [9, true]);
+  assert.deepEqual([groups({ topics: 1, groups: 0, groupsPartial: true }).way.count, groups({ topics: 1, groups: 0, groupsPartial: true }).partial], [0, true]);
+  assert.equal(groups({ topics: 1, groups: 9 }).partial, undefined);
+});
+
 test('a team leads to what it owns, its accounts, its notes and the channels; what nobody owns has neither of the two last', () => {
   const r = of({ kind: 'team', name: 'ops' }, '/c/k/org');
   assert.deepEqual(r.lists.map((l) => l.way.href), ['/c/k/org?tab=topics&team=ops&nature=all', '/c/k/org?tab=groups&team=ops']);
@@ -189,4 +196,11 @@ test('the flow of a consumer group chooses it, and a share group has neither del
   const t = { kind: 'group', name: 'g' } as const;
   assert.match(of(t, '/c/k/org').cells[0].href, /flow\?group=g&lu=group%3Ag$/);
   assert.deepEqual(of(t, '/c/k/g/g', { share: true }).cells.map((c) => c.key), ['flow', 'alerts', 'events', 'access']);
+});
+
+test('a broker of an alert of the writes leads to its Health by the choice Write, and keeps Replicas', () => {
+  const w = of({ kind: 'broker', ids: [5], write: { copies: true } }, '/c/k/org');
+  assert.match(w.cells.find((c) => c.key === 'health')!.href, /tab=health&by=write$/);
+  assert.ok(w.cells.some((c) => c.key === 'replicas'));
+  assert.doesNotMatch(of({ kind: 'broker', ids: [5] }, '/c/k/org').cells.find((c) => c.key === 'health')!.href, /by=write/);
 });

@@ -80,3 +80,12 @@ test('under three stops no return is announced', () => {
   assert.equal(said(1), '');
   assert.match(said(3), /brst\.top\.expected/);
 });
+
+test('the leaders without a taker are not to elect, and are said', () => {
+  const r = ready();
+  r.ready.counts = { partitions: 5, leaders: 4, leaders_stuck: 2 };
+  const item = read({ ready: r })!.items.find((i) => i.id === 'leaders')!;
+  assert.equal(item.valeur, '2');
+  assert.match(item.libelle, /leadersStuck/);
+  assert.equal(read({ ready: ready() })!.items.find((i) => i.id === 'leaders')!.libelle, 'brst.top.leaders {}');
+});

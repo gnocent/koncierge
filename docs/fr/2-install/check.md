@@ -28,6 +28,7 @@ secure (localhost:29393)
 - `__consumer_offsets` : lisible, ou `denied` (un droit facultatif ; le code de sortie reste 0).
 - Les contrôleurs, les features d'un cluster Kafka 4.x et le `principal` d'un certificat client.
 - Les certificats : chaque fichier et chaque poignée de main TLS, avec sa date de fin. `warn` sous le seuil, `failed` si expiré.
+- Le relais de `alerts.mail`, sans courrier envoyé : `ok` avec STARTTLS, `warn` sans lui, `failed` s'il est injoignable ou refusé (`require_tls`, ou un `username` sans STARTTLS).
 - Chaque cible d'une section `export:` : atteinte et acceptée, sans qu'aucun chiffre soit envoyé.
 
 ## Options utiles

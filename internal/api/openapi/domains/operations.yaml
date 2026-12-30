@@ -282,6 +282,7 @@ paths:
                           reassigning: {type: integer}
                           unread: {type: integer}
                           leaders: {type: integer}
+                          leaders_stuck: {type: integer, description: "Of `leaders`, those nobody can take over."}
                           group_coordinators: {type: integer}
                           txn_coordinators: {type: integer}
                   quorum:
@@ -365,6 +366,7 @@ paths:
                         topic: {type: string}
                         here: {type: integer, description: Partitions with a replica on the unit.}
                         leaders: {type: integer, description: "Of those, the ones the unit leads."}
+                        leaders_stuck: {type: integer, description: "Of `leaders`, those nobody can take over. Absent when none."}
                         takers: {type: array, items: {type: integer, format: int32}, description: "The brokers that take these leaderships over; empty when nobody can."}
                         under_min: {type: integer, description: "Of `here`, the partitions that refuse writes or are offline once the unit is stopped; absent when min.insync.replicas is not read."}
                         groups:
@@ -770,12 +772,12 @@ paths:
                       natures: {type: object, additionalProperties: {type: integer}, description: "Entries by nature (`gesture`, `read`, `denied`)."}
                       cells:
                         type: array
-                        description: "Columns outside the frame that hold entries, as `[epoch ms, entries, failed, denied]`."
-                        items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}
+                        description: "Columns outside the frame that hold entries, as `[epoch ms, entries, failed, denied, unsure]`; `failed` leaves out the `unsure` ones, that Kafka did not answer."
+                        items: {type: array, minItems: 5, maxItems: 5, items: {type: integer, format: int64}}
                       inner:
                         type: array
                         description: The same within the frame. Absent without a frame or entries in it.
-                        items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}
+                        items: {type: array, minItems: 5, maxItems: 5, items: {type: integer, format: int64}}
                       items:
                         type: array
                         description: "200 at most, oldest first: refusals and failures are kept first, then what the frame holds, then the newest."
@@ -791,6 +793,7 @@ paths:
                             target: {type: string, description: Without the cluster.}
                             nature: {type: string, enum: [gesture, read, denied]}
                             failed: {type: boolean, description: An action that failed or was done in part. Absent otherwise.}
+                            unsure: {type: boolean, description: "A failed action that Kafka did not answer: it may have been done. Absent otherwise; `failed` stays true."}
                   notes:
                     type: array
                     description: Annotations of the cluster that touch the period, oldest first, for anyone who reads the cluster.
@@ -1047,7 +1050,7 @@ paths:
                       to: {type: integer, format: int64, description: "Epoch ms, excluded."}
                       step_ms: {type: integer, format: int64, description: ms.}
                   total: {type: integer, description: Gestures and changes of the period.}
-                  natures: {type: object, additionalProperties: {type: integer}, description: "`gesture`, `read`, `denied`, `failed` (failed or done in part) and `change`; each line in one."}
+                  natures: {type: object, additionalProperties: {type: integer}, description: "`gesture`, `read`, `denied`, `failed` (failed or done in part), `unsure` (failed with no answer from Kafka: it may have been done) and `change`; each line in one."}
                   people: {type: integer, description: "Authors, what is outside Koncierge aside."}
                   rows:
                     type: array
@@ -1060,8 +1063,9 @@ paths:
                         total: {type: integer}
                         denied: {type: integer}
                         failed: {type: integer}
-                        cells: {type: array, items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}, description: "Columns outside the frame, as `[epoch ms, entries, failed, denied]`."}
-                        inner: {type: array, items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}, description: The same within the frame. Absent without a frame or entries in it.}
+                        unsure: {type: integer, description: Failed actions that Kafka did not answer, counted apart from `failed`. Absent at 0.}
+                        cells: {type: array, items: {type: array, minItems: 5, maxItems: 5, items: {type: integer, format: int64}}, description: "Columns outside the frame, as `[epoch ms, entries, failed, denied, unsure]`; `failed` leaves out the `unsure` ones."}
+                        inner: {type: array, items: {type: array, minItems: 5, maxItems: 5, items: {type: integer, format: int64}}, description: The same within the frame. Absent without a frame or entries in it.}
                         items:
                           type: array
                           description: "Oldest first, 40 at most: all when there are 14 or fewer outside the frame, else those of the frame and the refusals."
@@ -1078,6 +1082,7 @@ paths:
                               target: {type: string, description: Without the cluster.}
                               nature: {type: string, enum: [gesture, read, denied, failed, change]}
                               failed: {type: boolean}
+                              unsure: {type: boolean, description: "A failed action that Kafka did not answer. Absent otherwise; `failed` stays true."}
                   rest:
                     type: object
                     description: The rows beyond `rows`, counted together. Absent when there is none.
@@ -1086,8 +1091,9 @@ paths:
                       total: {type: integer}
                       denied: {type: integer}
                       failed: {type: integer}
-                      cells: {type: array, items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}}
-                      inner: {type: array, items: {type: array, minItems: 4, maxItems: 4, items: {type: integer, format: int64}}}
+                      unsure: {type: integer}
+                      cells: {type: array, items: {type: array, minItems: 5, maxItems: 5, items: {type: integer, format: int64}}}
+                      inner: {type: array, items: {type: array, minItems: 5, maxItems: 5, items: {type: integer, format: int64}}}
                   missing: {type: array, items: {type: string}, description: Clusters whose changes could not be read.}
                   partial: {type: boolean, description: Absent when nothing was cut.}
   /api/v1/clusters/{id}/chronicle/gestures/{entry}:
@@ -1346,7 +1352,7 @@ components:
         beyond: {type: array, items: {type: string}}
         expected: {type: array, items: {type: object}}
         before: {type: object}
-        report: {type: object, description: "What the operation says of itself once ended; `linked` lists the alerts linked to a root that were held back with it (episode references: id, alert, kind, subject, from, to)."}
+        report: {type: object, description: "What the operation says of itself once ended; `linked` lists the alerts linked to a root that were held back with it (episode references: id, alert, kind, subject, from, to); `unsent` lists the alerts dated as notified that no channel received (the channels were none, or all filtered them out; same references; absent from the reports written before it was kept)."}
         around:
           $ref: "#/components/schemas/Around"
         course:

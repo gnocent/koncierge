@@ -372,6 +372,7 @@ func lastText(at, now int64) string {
 func retentionProofs(rows []GroupLag, lag int64) []Proof {
 	var lost []string
 	var risk []GroupLag
+	var projected *GroupLag // the pair at risk by Projected alone that has the nearest deadline
 	for i := range rows {
 		r := &rows[i]
 		if !AtRisk(*r) {
@@ -381,8 +382,12 @@ func retentionProofs(rows []GroupLag, lag int64) []Proof {
 			lost = append(lost, r.Topic)
 			continue
 		}
-		if !atRiskByAge(*r) {
-			continue // at risk by Projected alone (set for the problem of the home, issuesOf; the page of a group never sees it): no age to count by, and the corridor dates the catch (AlignRetention)
+		if !AtRiskByAge(*r) {
+			// At risk by Projected alone: no age to count by, the deadline of the corridor dates the catch (none, no proof).
+			if r.Next != nil && (projected == nil || r.Next.At-r.NextFrom < projected.Next.At-projected.NextFrom) {
+				projected = r
+			}
+			continue
 		}
 		risk = append(risk, *r)
 	}
@@ -403,8 +408,17 @@ func retentionProofs(rows []GroupLag, lag int64) []Proof {
 		left := max(nearest.Retention-nearestAge, 0)
 		out = append(out, proof("retention_close", fmt.Sprintf("The oldest message not read on %s (%s) will be purged in about %s (retention %s): messages will be lost before being read.", nearest.Topic, span(nearestAge), span(left), span(nearest.Retention)),
 			"topics", near, "topic", nearest.Topic, "age_ms", nearestAge, "retention_ms", nearest.Retention, "remaining_ms", left, "lag", nearest.Lag))
+	} else if projected != nil {
+		out = append(out, deadlineProof(projected.Next, max(projected.Next.At-projected.NextFrom, 0)))
 	}
 	return out
+}
+
+// deadlineProof is the proof retention_deadline: the date at which the retention reaches the position of the group,
+// left ms from the reading it comes from.
+func deadlineProof(next *Deadline, left int64) Proof {
+	return proof("retention_deadline", fmt.Sprintf("At the current pace, the retention reaches the position of the group on %s partition %d in about %s: messages will be lost before being read.", next.Topic, next.Partition, span(left)),
+		"topic", next.Topic, "partition", int64(next.Partition), "at", next.At, "remaining_ms", left)
 }
 
 // AlignRetention puts the proof retention_close of a verdict in line with the corridor of retention of
@@ -423,8 +437,7 @@ func AlignRetention(v Verdict, next *Deadline, reads bool, now int64) Verdict {
 	var p Proof
 	if next != nil {
 		left := max(next.At-now, 0)
-		p = proof("retention_deadline", fmt.Sprintf("At the current pace, the retention reaches the position of the group on %s partition %d in about %s: messages will be lost before being read.", next.Topic, next.Partition, span(left)),
-			"topic", next.Topic, "partition", int64(next.Partition), "at", next.At, "remaining_ms", left)
+		p = deadlineProof(next, left)
 	} else {
 		topic, _ := old["topic"].(string)
 		age, _ := old["age_ms"].(int64)

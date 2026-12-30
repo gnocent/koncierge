@@ -24,6 +24,7 @@
     state,
     now,
     href,
+    calm = false,
   }: {
     cluster: string;
     request: ApprovalRequest;
@@ -36,6 +37,8 @@
     state: string;
     now: number;
     href: string;
+    /** An interrupted request or one with no answer from Kafka: to check, not drawn as a failure. */
+    calm?: boolean;
   } = $props();
 
   const waiting = $derived(request.state === 'pending');
@@ -81,7 +84,7 @@
         {/each}
       </ul>
     {:else}
-      <h3 class:bad={request.state === 'failed'}><CurveIcon name="stamp" size={20} /> {state}</h3>
+      <h3 class:bad={request.state === 'failed' && !calm}><CurveIcon name="stamp" size={20} /> {state}</h3>
       <p>{request.decided_by ? `${t('aps.open.by', { user: request.decided_by })}, ${at(request.decided ?? request.expires)}` : `${t('aps.open.noanswer')}, ${at(request.expires)}`}</p>
       {#if request.decision_reason}<p><b>{request.decision_reason}</b></p>{/if}
       {#if bulk}

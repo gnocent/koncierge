@@ -191,7 +191,7 @@ func (h *handlers) submit(w http.ResponseWriter, r *http.Request, c *Cluster, p 
 		asked["away"] = away
 	}
 	h.s.Audit(r, "approval.request", c.Cfg.ID+"/"+p.plan.Target, asked)
-	h.tellApproval(r.Context(), a, store.ApprovalPending, "", "")
+	h.tellApproval(r.Context(), a, store.ApprovalPending, "", "", "")
 	a.Preview = nil // the preview is read at the detail of the request
 	api.WriteJSON(w, http.StatusAccepted, struct {
 		Approval approvalOut `json:"approval"`
@@ -476,7 +476,7 @@ func (h *handlers) recompute(ctx context.Context, c *Cluster, a store.Approval, 
 		}
 		body.to = to
 	}
-	ctx, cancel := context.WithTimeout(ctx, actionBudget)
+	ctx, cancel := context.WithTimeout(ctx, c.budget())
 	defer cancel()
 	p, err := h.prepare(ctx, c, body)
 	if err != nil {
@@ -609,7 +609,7 @@ func (h *handlers) approvalApprove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), actionBudget)
+	ctx, cancel := context.WithTimeout(r.Context(), c.budget())
 	defer cancel()
 	unlock := lockActions(c.Cfg.ID, target)
 	defer unlock()
@@ -696,7 +696,7 @@ func (h *handlers) approvalApprove(w http.ResponseWriter, r *http.Request) {
 		h.reg.log.Error("approval: the outcome of a request was not written", "cluster", c.Cfg.ID, "approval", a.ID, "state", state, "err", err)
 	}
 	if err == nil && done {
-		h.tellApproval(r.Context(), a, state, me, "")
+		h.tellApproval(r.Context(), a, state, me, "", kept)
 	}
 	if runErr != nil {
 		h.s.Fail(w, r, api.Error(http.StatusBadGateway, runFailureCode(runErr), runErr.Error()))
@@ -730,10 +730,20 @@ func approvalEnd(result any, runErr error) (any, string, string, error) {
 		}
 	case runErr != nil:
 		state, kept = store.ApprovalFailed, runErr.Error()
+		if runFailureCode(runErr) == "action_result_unknown" {
+			kept = store.UnknownResult + kept
+		}
 	default:
+		if o, ok := result.(*electOutcome); ok && o.Job != 0 {
+			// An even-out whose job started: what was asked is running. The refusals stay in the kept result.
+			break
+		}
 		if e := partialOf(result); e != nil {
 			// What was approved was written in part, or not known to be: the request did not do what it was approved for.
 			state, kept = store.ApprovalFailed, e.kept()
+			if e.State == "unknown" {
+				kept = store.UnknownResult + kept
+			}
 		}
 	}
 	return result, state, kept, runErr
@@ -756,7 +766,7 @@ func shortResult(result any) string {
 	b, err := json.Marshal(result)
 	limit := maxStoredResult
 	switch result.(type) {
-	case bulkResult, *cancelOutcome, *unthrottleOutcome:
+	case bulkResult, *cancelOutcome, *electOutcome, *unthrottleOutcome:
 		// The groups of a gesture that Kafka refused are kept as JSON, not as the English line of allRefused (too long for 2 KiB).
 		limit = maxStoredBulk
 	}
@@ -813,7 +823,7 @@ func (h *handlers) approvalRefuse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.s.Audit(r, "approval.refuse", c.Cfg.ID+"/"+a.Target, withAway(a, map[string]any{"kind": a.Kind, "id": a.ID, "reason": reason, "requested_by": a.Author}))
-	h.tellApproval(r.Context(), a, store.ApprovalRefused, me, reason)
+	h.tellApproval(r.Context(), a, store.ApprovalRefused, me, reason, "")
 	a, err = h.s.Store().Approval(r.Context(), c.Cfg.ID, a.ID)
 	if err != nil {
 		h.s.Fail(w, r, err)

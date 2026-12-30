@@ -430,3 +430,28 @@ func TestAFileSystemThatABrokerHoldsIsNotAProblemOfTheMachine(t *testing.T) {
 		}
 	}
 }
+
+func TestTheObjectiveJudgesTheMountOfALogDirectoryOnly(t *testing.T) {
+	key := func(m hostmetrics.Metric, item string) hostmetrics.Key { return hostmetrics.Key{Metric: m, Item: item} }
+	host := collector.HostAgent{Brokers: []int32{5}, Values: map[hostmetrics.Key]float64{
+		key(collector.HostFSUsed, "/"): 0.78, key(hostmetrics.FSSize, "/"): 1000,
+		key(collector.HostFSUsed, "/var"): 0.78, key(hostmetrics.FSSize, "/var"): 500,
+	}}
+	dir := func(path string, total int64) *source.Topology {
+		return &source.Topology{LogDirs: []source.LogDir{{Broker: 5, Dir: path, Total: total, Usable: 1}}}
+	}
+	for _, c := range []struct {
+		name, mount string
+		topo        *source.Topology
+		want        float64
+	}{
+		{"the root holds the directory", "/", dir("/kafka", 1000), 0.7},
+		{"the same, the size of the directory not read", "/", dir("/kafka", 0), 0.7},
+		{"another mount of the machine", "/var", dir("/kafka", 1000), 0},
+		{"a broker in a container names its own path", "/var", dir("/var/lib/kafka/data", 2000), 0},
+	} {
+		if got := logDirLimit(c.topo, host, c.mount, 0.7); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}

@@ -646,7 +646,7 @@ export const en: Record<keyof typeof fr, string> = {
   'glag.crowd.others.other': '{n} others',
   'glag.crowd.reads': 'reads {v}',
   'glag.crowd.readsOf': 'reads {read} of {produced}',
-  'glag.filter.short': 'Topic, host…',
+  'glag.filter.short': 'Topic, machine…',
   'glag.awaited.unread': '{n} unread',
   'glag.go.table': 'In the table',
   'glag.crowd.unmeasured': 'Hatched: the consumer group was behind then, and these partitions are not measured apart',

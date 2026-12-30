@@ -386,3 +386,29 @@ func TestAlterAssignmentsRequestKeepsInterleavedTopics(t *testing.T) {
 		t.Fatalf("interleaved: %+v", small.Topics)
 	}
 }
+
+// A partition that Kafka did not elect says its code and the text of its broker, as a refusal.
+func TestElectPreferredKeepsTheCodeAndTheTextOfTheBroker(t *testing.T) {
+	fc, cl := fake(t)
+	fc.ControlKey(int16(kmsg.ElectLeaders), func(req kmsg.Request) (kmsg.Response, error, bool) {
+		fc.KeepControl()
+		resp := req.ResponseKind().(*kmsg.ElectLeadersResponse)
+		rt := kmsg.NewElectLeadersResponseTopic()
+		rt.Topic = "a"
+		for i, code := range []int16{kerr.PreferredLeaderNotAvailable.Code, kerr.ElectionNotNeeded.Code} {
+			p := kmsg.NewElectLeadersResponseTopicPartition()
+			p.Partition, p.ErrorCode = int32(i), code
+			if i == 0 {
+				p.ErrorMessage = new("not in sync")
+			}
+			rt.Partitions = append(rt.Partitions, p)
+		}
+		resp.Topics = append(resp.Topics, rt)
+		return resp, nil, true
+	})
+	out, err := cl.ElectPreferred(context.Background(), map[string][]int32{"a": {0, 1}})
+	var r *Refusal
+	if err != nil || len(out["a"]) != 1 || !errors.As(out["a"][0], &r) || r.Code != "PREFERRED_LEADER_NOT_AVAILABLE" || r.Text != "not in sync" {
+		t.Errorf("%v %v", out, err)
+	}
+}

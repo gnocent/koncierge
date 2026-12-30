@@ -45,10 +45,10 @@ export function translate(p: URLSearchParams): Record<string, string | null> | n
   return Object.keys(set).length ? set : null;
 }
 
-/** The cluster of the address among those of the list, else the first of the list. */
-export const choose = (cluster: string | null, ids: string[]): string | null => (cluster && ids.includes(cluster) ? cluster : (ids[0] ?? null));
+/** The cluster of the address when it is one of the list; nothing is chosen by default. */
+export const choose = (cluster: string | null, ids: string[]): string | null => (cluster && ids.includes(cluster) ? cluster : null);
 
-/** What a key does on a row: the cluster to choose, null to go back to the first of the list, undefined for a key that is not ours. */
+/** What a key does on a row: the cluster to choose, null to choose nothing again, undefined for a key that is not ours. */
 export function rowKey(ids: string[], id: string, key: string): string | null | undefined {
   if (key === 'Enter' || key === ' ') return id;
   if (key === 'Escape') return null;

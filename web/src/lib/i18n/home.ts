@@ -782,7 +782,7 @@ export const fr = {
   'fleet.state.bad.short': 'À traiter',
   'fleet.state.warn.short': 'À surveiller',
   'fleet.state.ok.short': 'Rien à signaler',
-  'fleet.help': 'Un cluster par ligne, carte ou tuile : un clic ouvre son détail à droite, son nom y fait entrer. Le plus malade d’abord : ceux que Koncierge ne joint pas, puis à traiter, à surveiller, pas lus, sains ; à égalité, un broker, une machine ou un rack perdu, les comptes de points, l’environnement (la production d’abord, un environnement non déclaré est rangé en dernier), puis le nom. Un cluster injoignable compte comme un à traiter, un cluster jamais joint comme un à surveiller. Les points d’attention vont du grave au moins grave, puis par environnement. C’est un ordre, pas une note.',
+  'fleet.help': 'Un cluster par ligne, carte ou tuile : un clic ouvre son détail à droite, son nom y fait entrer. Le plus malade d’abord : ceux que Koncierge ne joint pas, puis à traiter, à surveiller, pas lus, sains ; à égalité, un broker, une machine ou un rack perdu, les comptes de points, l’environnement (la production d’abord, un environnement non déclaré est rangé en dernier), puis le nom. Un cluster injoignable compte comme un à traiter, un cluster jamais joint comme un à surveiller. À droite, ce qui est à traiter suit cet ordre ; ce qui est à surveiller est rangé par sujet, ceux qui portent sur un objet marqué critique d’abord. C’est un ordre, pas une note.',
   // v29 lot A1 : leaders hors du réplica préféré, registre de schémas.
   'issue.leaders_not_preferred.one': '{n} partition est menée par un autre broker que son préféré',
   'issue.leaders_not_preferred.other': '{n} partitions sont menées par un autre broker que leur préféré',
@@ -1456,7 +1456,7 @@ export const en: Record<keyof typeof fr, string> = {
   'map.legend.controller': 'active controller',
   'map.legend.noAgents': 'CPU and RAM: no agents on this cluster',
   'map.kw.rack': 'Rack',
-  'map.kw.host': 'Host',
+  'map.kw.host': 'Machine',
   'map.view.label': 'View of the overview',
   'map.view.map': 'Map',
   'map.view.evolution': 'Evolution',
@@ -2160,7 +2160,7 @@ export const en: Record<keyof typeof fr, string> = {
   'fleet.state.bad.short': 'To handle',
   'fleet.state.warn.short': 'To watch',
   'fleet.state.ok.short': 'Nothing to report',
-  'fleet.help': 'One cluster per row, card or tile: a click opens its detail on the right, its name goes into it. Sickest first: those Koncierge cannot reach, then to handle, to watch, not read, healthy; on a tie, a lost broker, machine or rack, the counts of points, the environment (production first, an undeclared environment last), then the name. An unreachable cluster counts as one to handle, a cluster never joined as one to watch. The points of attention go from the grave ones to the others, then by environment. It is an order, not a score.',
+  'fleet.help': 'One cluster per row, card or tile: a click opens its detail on the right, its name goes into it. Sickest first: those Koncierge cannot reach, then to handle, to watch, not read, healthy; on a tie, a lost broker, machine or rack, the counts of points, the environment (production first, an undeclared environment last), then the name. An unreachable cluster counts as one to handle, a cluster never joined as one to watch. On the right, what to handle follows this order; what to watch is sorted by subject, those on an object marked critical first. It is an order, not a score.',
   // v29 lot A1: leaders away from their preferred replica, Schema Registry.
   'issue.leaders_not_preferred.one': '{n} partition is led by another broker than its preferred one',
   'issue.leaders_not_preferred.other': '{n} partitions are led by another broker than their preferred one',

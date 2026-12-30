@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { countsOf, cut as floor, kindOf } from './read.ts';
+  import { countsOf, cut as floor, kindOf, unsent } from './read.ts';
   // The drawing of the mails: a row per recipient or genre on the line of time, an envelope per mail (touching ones make a stack), a bar per
   // alert from its first to its last send, red and up to now when it has not arrived; in a crowd, those with nothing to look at are cells.
   import type { Lanes, Row } from './lanes.ts';
   import type { Item, Line } from './read.ts';
   import { shortTime } from '../../lib/format';
-  import { t, tn } from '../../lib/i18n';
+  import { t, tn, type Key } from '../../lib/i18n';
+  import { itemName } from './failure.ts';
   import { prefs } from '../../lib/prefs.svelte';
   import { pictos } from '../../lib/pictos';
 
@@ -22,6 +23,7 @@
     online: (line: Line) => void;
     onmails: (line: Line, items: Item[]) => void;
   }
+  const say = (k: string, v?: Record<string, string>) => t(k as Key, v);
   let { geo, width, name, hours, channel, mail, online, onmails, short = () => false }: Props = $props();
 
   const date = (at: number) => new Intl.DateTimeFormat(prefs.lang, { day: '2-digit', month: '2-digit' }).format(at);
@@ -37,7 +39,7 @@
   };
   const key = (run: () => void) => (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), run());
 
-  const RANK: Record<string, number> = { refused: 3, unsure: 2, sending: 1 };
+  const RANK: Record<string, number> = { lost: 4, refused: 3, unsure: 2, sending: 1 };
   /** Envelopes that touch are one, with their number and the state to look at first. */
   function stacks(row: Row) {
     const out: { x: number; items: Item[]; state: string }[] = [];
@@ -109,16 +111,17 @@
       {@const y = row.h > 30 ? mid - Math.min(9, row.h / 5) : mid}
       {@const run = () => onmails(l, s.items)}
       {@const on = s.items.some((i) => i.mail?.id === mail)}
-      <g class="env {s.state}" class:on role="button" tabindex="0" aria-pressed={on} aria-label={`${name(l)}, ${s.items[0].subject}, ${t(`compose.state.${mailState(s.state) as 'sent'}`)}${s.items.length > 1 ? `, ${t('compose.sent.stack', { n: s.items.length })}` : ''}`}
+      <g class="env {s.state}" class:on role="button" tabindex="0" aria-pressed={on} aria-label={`${name(l)}, ${itemName(s.items[0], say)}, ${s.state === 'lost' ? t('mlb.key.lost') : t(`compose.state.${mailState(s.state) as 'sent'}`)}${s.items.length > 1 ? `, ${t('compose.sent.stack', { n: s.items.length })}` : ''}`}
         data-testid="sent-mark" data-channel={l.key} data-state={mailState(s.state)} data-n={s.items.length} onclick={run} onkeydown={key(run)}>
-        <title>{s.items.map((i) => i.subject).join('\n')}</title>
+        <title>{s.items.map((i) => itemName(i, say)).join('\n')}</title>
         <rect x={s.x - 11} y={y - 8} width="22" height="16" rx="3" />
         <path d={`M${s.x - 10} ${y - 6.5}l10 7.5l10 -7.5`} />
+        {#if s.state === 'lost'}<path class="x" d={`M${s.x - 13} ${y + 10}L${s.x + 13} ${y - 10}`} />{/if}
         {#if s.items.length > 1}<circle cx={s.x + 12} cy={y - 7} r="8" /><text class="n" x={s.x + 12} y={y - 3}>{s.items.length}</text>{/if}
       </g>
     {/each}
-    {#if w.length === 0 || row.h > 33}<text class="b" x={width - 18} y={w.length ? mid - 4 : mid + 4.5} text-anchor="end">{sentOf(l)}</text>{/if}
-    {#if w.length}<text class="b {w[0].tone}" x={width - 18} y={row.h > 33 ? mid + 13 : mid + 4.5} text-anchor="end"><title>{w.map((x) => x.text).join(', ')}</title>{w[0].text}</text>{/if}
+    {#if !unsent(l) && (w.length === 0 || row.h > 33)}<text class="b" x={width - 18} y={w.length ? mid - 4 : mid + 4.5} text-anchor="end">{sentOf(l)}</text>{/if}
+    {#if w.length}<text class="b {w[0].tone}" x={width - 18} y={row.h > 33 && !unsent(l) ? mid + 13 : mid + 4.5} text-anchor="end"><title>{w.map((x) => x.text).join(', ')}</title>{w[0].text}</text>{/if}
   {/each}
   {#if geo.cells.length}
     <text class="m" x="14" y={geo.cells[0].y - 8}>{tn('mlb.others', geo.cells.length)}</text>
@@ -166,6 +169,9 @@
   .late { fill: url(#mlb-late); stroke: var(--bad); stroke-width: 1.4; }
   .env rect { fill: var(--surface); stroke: var(--accent); stroke-width: 1.2; }
   .env path { fill: none; stroke: var(--accent); stroke-width: 1.3; }
+  .env.lost rect { fill: color-mix(in srgb, var(--bad) 9%, var(--surface)); stroke: var(--bad); stroke-width: 2; }
+  .env.lost path { stroke: var(--bad); }
+  .env.lost .x { stroke-width: 2; }
   .env.refused rect { fill: color-mix(in srgb, var(--bad) 9%, var(--surface)); stroke: var(--bad); stroke-width: 2; }
   .env.refused path { stroke: var(--bad); }
   .env.unsure rect { stroke: var(--warn); stroke-width: 1.6; stroke-dasharray: 4 2.5; }

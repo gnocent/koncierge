@@ -54,17 +54,18 @@ test('the page keeps its order in every view: the band first under the title, th
   ys.draw.forEach((v, i) => expect(Math.abs(ys.table[i] - v), `block ${i} at the same place`).toBeLessThanOrEqual(1));
 });
 
-test('rows: one cluster a row at any width, and the curves of a row have a readable width', async ({ page }) => {
+test('cards: two clusters side by side or one above the other, never over each other, and the curves of a card have a readable width', async ({ page }) => {
   test.setTimeout(120_000);
-  const boxes = async () => Promise.all(['banc', 'perdu'].map(async (id) => (await firstBlock(page, id).locator('rect.row').boundingBox())!));
+  const boxes = async () => Promise.all(['banc', 'perdu'].map(async (id) => (await firstBlock(page, id).boundingBox())!));
   await page.goto(FIRST_ROWS);
   await expect(firstBlock(page, 'banc')).toBeVisible();
   for (const [width, height] of [[2560, 1400], [1280, 900], [1600, 1000]]) {
     await page.setViewportSize({ width, height });
     await expect(async () => {
       const [a, b] = await boxes();
-      expect(Math.abs(a.x - b.x), `one column at ${width}`).toBeLessThanOrEqual(1);
-      expect(Math.abs(a.y - b.y), `two rows at ${width}`).toBeGreaterThanOrEqual(a.height);
+      const apart = a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1 || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1;
+      expect(apart, `the two cards do not overlap at ${width}`).toBe(true);
+      expect(Math.min(a.width, b.width), `a card is wide enough at ${width}`).toBeGreaterThanOrEqual(240);
     }).toPass({ timeout: 10_000 });
   }
   const curve = firstBlock(page, 'banc').getByTestId('fleet-curve').first();
@@ -96,7 +97,7 @@ test('the band with its verdict and figures, and the drawing: a block for each c
   for (const k of ['produced', 'read', 'disks', 'brokers']) {
     await expect(page.getByTestId(`summary-${k}`)).toContainText(/\d/, { timeout: 60_000 });
   }
-  await expect(page.getByTestId('fleet-points-count')).toHaveText(/^\d[\d\s]*$/);
+  await expect(page.getByTestId('fleet-points')).toBeVisible();
   // the clusters of the simulator that the other specs name: each has its block, and the lost one says it
   for (const id of ['banc', 'perdu', 'flotte']) await expect(firstBlock(page, id)).toBeVisible();
   await expect(firstBlock(page, 'perdu')).toHaveAttribute('data-level', 'bad', { timeout: 60_000 });
@@ -127,32 +128,31 @@ test('the period of the health bands: 24 h by default, 7 d goes in the address a
 test('the points of attention, gravest first, and the legend of the drawing', async ({ page }) => {
   test.setTimeout(120_000); // the points come with the memos of the clusters
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto('/?cluster=banc');
+  await page.goto('/');
   const points = page.getByTestId('fleet-points');
   await expect(points).toBeVisible({ timeout: 60_000 });
-  // the simulator holds a cluster not reached: unfolded, its point is there, with the grave ones at the head of the list
-  await page.getByTestId('fleet-points-all').click();
-  await expect(points.locator('li[data-kind="cluster_unreachable"]').first()).toBeVisible({ timeout: 60_000 });
-  await expect(points.locator('li').first()).toHaveClass(/bad/);
-  for (const li of (await points.locator('li').all()).slice(0, 5)) {
-    await expect(li.locator('b')).not.toBeEmpty();
-    await expect(li.locator('.under')).not.toBeEmpty();
+  // the simulator holds a cluster not reached: it heads the clusters to handle now, with a line that leads to its page
+  const first = page.getByTestId('fleet-state-first');
+  await expect(first).toHaveAttribute('href', '/c/perdu', { timeout: 60_000 });
+  await expect(first.locator('small')).not.toBeEmpty();
+  for (const a of (await page.getByTestId('fleet-park-act').locator('a').all()).slice(0, 5)) {
+    await expect(a.locator('b')).not.toBeEmpty();
+    await expect(a.locator('small')).not.toBeEmpty();
   }
   await expect(firstBlock(page, 'banc')).toBeVisible();
   const card = page.getByTestId('fleet-card');
-  // six clusters and more: the legend of the cards and tiles, without the hours that no band of theirs shares
-  // (a tile whose disks are at fault says « disques » too)
-  await expect(card.getByRole('group', { name: /légende/ }).getByText('disques', { exact: true })).toBeVisible();
+  // the legend of the cards and tiles, without the hours that no band of theirs shares
+  await expect(card.locator('.legend')).toContainText('disques');
   await expect(card.getByText('maintenant', { exact: true })).toHaveCount(0);
 
   await firstView(page, 'table').click();
   await expect(points).toBeVisible();
-  await expect(card.getByText('disques', { exact: true })).toHaveCount(0);
+  await expect(card.locator('.legend')).toHaveCount(0);
 
-  // the rows keep theirs
+  // the few clusters have their legend too, and no hours either
   await page.goto(FIRST_ROWS);
-  await expect(card.getByText('un broker, son disque')).toBeVisible();
-  await expect(card.getByText('maintenant', { exact: true })).toBeVisible();
+  await expect(card.locator('.legend')).toContainText('disques');
+  await expect(card.getByText('maintenant', { exact: true })).toHaveCount(0);
 });
 
 test('the drawing of a cluster: its brokers, in its row', async ({ page }) => {
@@ -167,7 +167,7 @@ test('the drawing of a cluster: its brokers, in its row', async ({ page }) => {
 // column; the fleet has two views, the drawing and the table.
 const secondRow = (page: Page, id: string) => page.getByTestId(`fleet-block-${id}`).locator(`[data-row="${id}"]`);
 
-test('choosing a cluster puts its detail in the column, Escape on its row goes back to the first one', async ({ page }) => {
+test('choosing a cluster puts its detail alone in the column, Escape on its row gives the column back', async ({ page }) => {
   test.setTimeout(120_000);
   for (const as of ['draw', 'table']) {
     await page.goto(`/?as=${as}`);
@@ -179,12 +179,12 @@ test('choosing a cluster puts its detail in the column, Escape on its row goes b
     await expect(page).toHaveURL(/cluster=banc/);
     await expect(page.getByTestId('fleet-detail-banc')).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('[data-testid^="fleet-detail-enter-"], [data-testid^="fleet-detail-open-"]')).toHaveCount(1); // one detail at a time
-    await expect(page.getByTestId('fleet-points')).toBeVisible();
+    await expect(page.getByTestId('fleet-points')).toHaveCount(0); // the cluster is alone in the column
     if (as === 'table') continue; // the table has no key to leave a row
     await row.press('Escape');
     await expect(page).not.toHaveURL(/cluster=/);
     await expect(page.getByTestId('fleet-detail-banc')).toHaveCount(0);
-    await expect(page.locator('[data-testid^="fleet-detail-enter-"], [data-testid^="fleet-detail-open-"]')).toHaveCount(1);
+    await expect(page.getByTestId('fleet-points')).toBeVisible();
   }
 });
 
@@ -217,7 +217,7 @@ test('a reader sees a cluster said read-only in its detail', async ({ browser, b
   const reader = await (await browser.newContext({ baseURL })).newPage();
   await login(reader, 'lecteur');
   await reader.goto('/?cluster=banc');
-  await expect(reader.getByTestId('fleet-detail-access-banc')).toContainText('Lecture seule', { timeout: 60_000 });
+  await expect(reader.getByTestId('fleet-detail-access-banc')).toContainText('lecture seule', { timeout: 60_000 });
   await reader.close();
 });
 

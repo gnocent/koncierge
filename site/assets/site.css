@@ -206,17 +206,17 @@ html.statique .chat table{min-width:360px}
 .lead .k{color:var(--ink);font-weight:700}
 .lead svg{width:40px;height:40px;vertical-align:-6px;margin-right:12px}
 #s0 .lead{font-size:40px}
-html.theatre #s5 .txt h2{margin-bottom:60px}
-html.theatre #s5 .txt p{font-size:24px;line-height:1.8;margin-bottom:56px}
+html.theatre #s6 .txt h2{margin-bottom:60px}
+html.theatre #s6 .txt p{font-size:24px;line-height:1.8;margin-bottom:56px}
 .h1b small{display:block;font-size:.5em;line-height:1.1;letter-spacing:-.03em;margin-top:8px}
-#s6 .lead{font-size:28px;line-height:1.4}
+#s7 .lead{font-size:28px;line-height:1.4}
 .brand{display:flex;align-items:center;justify-content:center;gap:.2em;font-size:100px;line-height:1;font-weight:700;letter-spacing:-.03em;color:var(--ink);white-space:nowrap}
 .brand svg{width:.92em;height:.92em;flex:none}
 .brand{-webkit-text-stroke:.012em #fff;paint-order:stroke fill;stroke-linejoin:round;filter:drop-shadow(0 5px 9px rgb(19 26 43 / 14%))}
 html.statique .brand{font-size:54px;margin-top:26px}
 html.statique .lead svg{width:30px;height:30px;vertical-align:-4px}
 html.statique #s0 .lead{font-size:28px}
-html.statique #s6 .lead{font-size:22px}
+html.statique #s7 .lead{font-size:22px}
 /* a light sweeps the letters of the large mark every few seconds (theatre only: the static page keeps plain ink) */
 html.theatre .brand{background:linear-gradient(100deg,var(--ink) 0 43%,#6875e0 47%,#c3caff 50%,#6875e0 53%,var(--ink) 57% 100%) 100% 0/250% 100% no-repeat;
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:balaie 5.5s linear infinite;padding:.15em .05em .22em;margin:-.15em 0 0 -.05em}

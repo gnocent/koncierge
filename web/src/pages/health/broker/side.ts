@@ -20,7 +20,7 @@ export function clusterMean(lot: Pick<BrokerLot, 'brokers'> | null | undefined) 
 
 /** The consumer groups of the rows and those of them that are late. The summary of the board is not asked: it counts the whole cluster,
  *  whatever the filter. */
-export const groupsOf = (rows: Pick<BoardRow, 'behind'>[]) => ({ total: rows.length, late: rows.filter((r) => isLate(r as BoardRow)).length });
+export const groupsOf = (rows: Pick<BoardRow, 'behind'>[], partial?: boolean) => ({ total: rows.length, late: rows.filter((r) => isLate(r as BoardRow)).length, ...(partial ? { partial: true } : {}) });
 
 /** The share of a disk under which it takes partitions of a neighbour. */
 const ROOM = 0.7;

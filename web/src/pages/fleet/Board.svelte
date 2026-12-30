@@ -4,16 +4,13 @@
   import ChoiceLine from '../../components/frame/ChoiceLine.svelte';
   import Empty from '../../components/frame/Empty.svelte';
   import Indicators from '../../components/frame/Indicators.svelte';
-  import DrawBox from '../../components/group/draw/DrawBox.svelte';
   import DrawDefs from '../../components/group/draw/DrawDefs.svelte';
   import { fleetView } from '../../lib/fleetView.svelte';
   import { t, type Key } from '../../lib/i18n';
   import { router } from '../../lib/router.svelte';
   import { lineFits } from '../../lib/topFit';
   import type { Address } from './address';
-  import Crowd from './Crowd.svelte';
-  import Foot from './Foot.svelte';
-  import Rows from './Rows.svelte';
+  import Cards from './Cards.svelte';
   import Table from './Table.svelte';
   import type { Words } from './says';
   import type { FleetItem } from '../../lib/api/home';
@@ -31,9 +28,6 @@
   let { items, head, address, chosen, words, onclear }: Props = $props();
 
   let width = $state(0);
-  // The box draws nothing without a height, and only the drawing says its own: it starts from a floor.
-  let needs = $state(320);
-  let drawn = $state<string[]>([]);
   const line = $derived(!width || lineFits(head.verdict, head.items, width) ? head : head.short);
   const envs = $derived(fleetView.fleet?.environments ?? []);
   const total = $derived(envs.reduce((n, e) => n + e.clusters, 0));
@@ -47,8 +41,11 @@
     { forme: 'table' as const, id: 'table', testid: 'fleet-view-table' },
   ];
   const search = (e: Event) => router.set({ q: (e.currentTarget as HTMLInputElement).value.trim() || null });
-  // A second click on the cluster chosen by the address enters it, as its link does.
-  const pick = (id: string | null) => (id !== null && id === address.cluster ? router.go(`/c/${encodeURIComponent(id)}`) : router.set({ cluster: id }));
+  // A second click on the cluster chosen by the address enters it, as its link does; an arrow that comes to it only moves.
+  const pick = (id: string | null, moving = false) => {
+    if (id === null || id !== address.cluster) router.set({ cluster: id });
+    else if (!moving) router.go(`/c/${encodeURIComponent(id)}`);
+  };
 </script>
 
 <div bind:clientWidth={width}>
@@ -67,52 +64,18 @@
 {#snippet filtre()}
   <input type="search" placeholder={t('park.search')} title={t('fleet.bar.search')} aria-label={t('fleet.bar.search')} value={address.q} oninput={search} data-testid="fleet-search" />
 {/snippet}
-<Card testid="fleet-card" titre={address.view !== 'draw' ? undefined : t(items.length > 5 ? 'park.card.crowd' : 'park.card.order')} {filtre} plein={address.view === 'draw'}>
+<Card testid="fleet-card" titre={address.view !== 'draw' ? undefined : t(items.length > 1 ? 'park.card.order' : 'park.card.one')} {filtre} plein={address.view === 'draw'}>
   {#if items.length === 0}
     <Empty testid="fleet-nomatch" picto="cluster" phrase={t('fleet.noMatch')} action={{ texte: t('fleet.clear'), testid: 'fleet-clear', onclick: onclear }} />
   {:else if address.view === 'table'}
-    <Table asked={address.cluster} {items} blocks={fleetView.blocks} {chosen} {words} {morning} sort={address.sort} dir={address.dir} onpick={pick} onsort={(sort, desc) => router.set({ as: 'table', sort, dir: desc ? 'desc' : 'asc' })} />
+    <Table {items} blocks={fleetView.blocks} {chosen} {words} {morning} sort={address.sort} dir={address.dir} onpick={pick} onsort={(sort, desc) => router.set({ as: 'table', sort, dir: desc ? 'desc' : 'asc' })} />
   {:else}
     <DrawDefs />
-    <div class="drawing">
-      {#if items.length <= 5}
-        <DrawBox label={t('park.card.draw')} minH={8 + items.length * 127}>
-          {#snippet children(w, h)}
-            <Rows asked={address.cluster} {items} blocks={fleetView.blocks} {chosen} {words} {morning} {w} {h} onpick={pick} />
-          {/snippet}
-        </DrawBox>
-      {:else}
-        <DrawBox label={t('park.crowd.draw')} minH={needs}>
-          {#snippet children(w, h)}
-            <Crowd asked={address.cluster} {items} blocks={fleetView.blocks} {chosen} {words} {morning} {w} {h} onpick={pick} bind:needs bind:drawn />
-          {/snippet}
-        </DrawBox>
-      {/if}
-      <!-- The hours and the legend stay in sight while the rows scroll. -->
-      <div class="foot">
-        <DrawBox label={t('park.card.foot')} h={items.length <= 5 ? 58 : 34}>
-          {#snippet children(w)}
-            <Foot {items} span={address.span} {w} drawn={items.length <= 5 ? undefined : drawn} onspan={(s) => router.set({ span: s === '7d' ? s : null })} />
-          {/snippet}
-        </DrawBox>
-      </div>
-    </div>
+    <Cards {items} blocks={fleetView.blocks} actions={fleetView.fleet?.actions.items ?? []} {chosen} {words} {morning} span={address.span} onpick={pick} onspan={(s) => router.set({ span: s === '7d' ? s : null })} />
   {/if}
 </Card>
 
 <style>
-  .drawing {
-    display: flex;
-    flex-direction: column;
-    min-height: 100%;
-  }
-  .foot {
-    position: sticky;
-    bottom: 0;
-    flex: none;
-    background: var(--surface);
-    border-radius: 0 0 var(--r2) var(--r2);
-  }
   /* On a phone the field takes what the title leaves, or a line of its own: its words are read whole. */
   @media (max-width: 700px) {
     :global([data-testid='fleet-card'] .filtre),

@@ -919,7 +919,8 @@ func (h *handlers) topic(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
-	c.projectRetention(r.Context(), v, in.Lags) // as the problems do, before the state and the advice are judged
+	// The groups of this topic alone are calculated, before the state and the advice are judged; the others are what the cycle held.
+	c.projectRetentionOf(r.Context(), v, in.Lags, func(l *diag.GroupLag) bool { return l.Topic == tp.Name })
 	stater := topicStaterOf(v, in)
 	stater.set(&summary, tp)
 	state, advice := c.topicAdvice(v, in, tp, &summary, stater.silent[tp.Name], dist, func(g *source.Group) func(string, int32) diag.PartitionRead {

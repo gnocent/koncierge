@@ -1,8 +1,8 @@
 <script lang="ts">
   // What did not arrive: its way step by step, the tries, and the text that waits.
-  import type { Failure } from './failure.ts';
+  import { messageTitle, type Failure } from './failure.ts';
   import { timeOfDay } from '../../lib/format';
-  import { t, tn } from '../../lib/i18n';
+  import { t, tn, type Key } from '../../lib/i18n';
 
   /** `text`: the words of the mail that did not leave, once read. */
   let { failure: f, name, webhook, text }: { failure: Failure; name: string; webhook: boolean; text?: string } = $props();
@@ -14,12 +14,14 @@
     return { title, text: title && body.startsWith(title) ? body.slice(title.length).trimStart() : body };
   });
 
+  const say = (k: string, v?: Record<string, string>) => t(k as Key, v);
+
   type Step = { title: string; said: string };
   const why = $derived(t(`mlb.why.${f.refused ? 'address' : f.reason}`));
   const steps = $derived.by((): Step[] => {
-    const alert = !f.mail;
+    const alert = !f.mail && !f.message;
     const all: Step[] = [
-      { title: t(alert ? 'mlb.fail.alert' : 'mlb.fail.written'), said: f.mail ? t('mlb.fail.by', { author: f.mail.author }) : f.since ? timeOfDay(f.since) : '' },
+      { title: t(f.message ? `mlb.fail.${f.message.kind}` : alert ? 'mlb.fail.alert' : 'mlb.fail.written'), said: f.mail ? t('mlb.fail.by', { author: f.mail.author }) : f.since ? timeOfDay(f.since) : '' },
       { title: t(webhook ? 'mlb.fail.webhook' : 'mlb.fail.relay'), said: t(f.steps[1] === 'ok' ? 'mlb.fail.joined' : f.steps[1] === 'bad' ? 'mlb.fail.notJoined' : 'mlb.fail.unknown') },
       { title: t('mlb.fail.accepted'), said: t(f.steps[2] === 'ok' ? 'mlb.fail.yes' : f.steps[1] === 'unknown' ? 'mlb.fail.unknown' : 'mlb.fail.never') },
       { title: name, said: t('mlb.fail.nothing') },
@@ -36,6 +38,7 @@
       {#if f.since}<b class="bad">{f.mail ? t('mlb.fail.notLeft', { at: timeOfDay(f.since) }) : t('mlb.fail.since', { at: timeOfDay(f.since) })}</b>{/if}
     </header>
     {#if f.mail && !paper}<p>{f.mail.subject}</p>{/if}
+    {#if f.message}<p><b data-testid="mails-failure-message">{messageTitle(f.message, say)}</b></p>{/if}
     <ol>
       {#each steps as s, k (k)}
         <li class={f.steps[k]}><b>{s.title}</b><span>{s.said}</span></li>

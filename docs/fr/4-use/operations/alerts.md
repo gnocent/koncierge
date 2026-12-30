@@ -23,7 +23,7 @@ probable, ce qu'il faut vérifier et le correctif. Une alerte qui suit la perte 
 
 Chaque canal (courriel ou webhook, commun ou d'une équipe) montre la gravité à partir de laquelle il entend, son rappel, son
 adresse et ce qui est parti en 7 jours. Au-delà de cinq canaux, chacun tient sur une ligne. Un canal en panne dit la cause,
-les alertes qui attendent et, à part, celles qui sont abandonnées. Un canal n'est en service que si quelque chose en est parti
+les alertes qui attendent et, à part, ce qui est abandonné : alertes, demandes d'approbation et événements. Un canal n'est en service que si quelque chose en est parti
 ou si un essai a réussi. Les envois sont ceux de tous les clusters que tu opères ; sans aucun, seuls les réglages se lisent.
 Quand leur relecture échoue, l'écran garde la dernière lecture, la date, et ne montre plus de vert. Sans canal, l'écran donne les trois façons d'en ouvrir un.
 

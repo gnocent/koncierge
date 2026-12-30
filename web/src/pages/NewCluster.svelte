@@ -29,7 +29,7 @@
   let sim = $state('');
   let ignored = $state<string[]>([]);
   // What the steps proved, for the summary of the last one; emptied below when the addresses or the security change.
-  const noOutcomes = (): Outcomes => ({ rightsMissing: null, rightsUnproved: null, metricsRead: null, brokers: null });
+  const noOutcomes = (): Outcomes => ({ rightsMissing: null, rightsUnproved: null, messages: null, metricsRead: null, brokers: null });
   let outcomes = $state<Outcomes>(noOutcomes());
   let added = $state<{ id: string; restart: boolean } | null>(null);
 
@@ -149,7 +149,7 @@
   {:else if step === 'security'}
     <SecurityStep {addresses} bind:form={security} bind:connected bind:brokers={outcomes.brokers} />
   {:else if step === 'rights'}
-    <RightsStep {addresses} form={security} bind:missingCount={outcomes.rightsMissing} bind:unprovedCount={outcomes.rightsUnproved} />
+    <RightsStep {addresses} form={security} bind:missingCount={outcomes.rightsMissing} bind:unprovedCount={outcomes.rightsUnproved} bind:messages={outcomes.messages} />
   {:else if step === 'metrics'}
     <MetricsStep {addresses} bind:security bind:metrics bind:read={outcomes.metricsRead} />
   {:else}
@@ -166,15 +166,15 @@
 {/if}
 
 <style>
-  .page { max-width: 760px; margin: var(--s5) auto; padding: var(--s4) var(--s5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); }
+  .page { max-width: 760px; margin: var(--s5) auto; padding: var(--s4) var(--s5); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r2); }
   .rail { display: flex; gap: var(--s2); margin-bottom: var(--s5); }
-  .rail span { flex: 1; display: flex; align-items: center; gap: var(--s1); font-size: var(--t2); color: var(--muted); padding-bottom: var(--s2); border-bottom: 3px solid var(--line); }
+  .rail span { flex: 1; display: flex; align-items: center; gap: var(--s1); font-size: var(--t2); color: var(--muted); padding-bottom: var(--s2); border-bottom: 3px solid var(--border-strong); }
   .rail b { font-weight: inherit; }
   .rail .later :global(svg) { opacity: 0.45; }
   .rail .done { color: var(--ok-ink); border-color: var(--ok); }
   .rail .here { color: var(--accent); border-color: var(--accent); font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
-  .chip { display: inline-flex; align-items: center; gap: var(--s2); max-width: 330px; border: 1px solid var(--line); border-radius: var(--r2); padding: var(--s1) var(--s3); font-family: var(--mono, monospace); font-size: var(--t2); }
+  .chip { display: inline-flex; align-items: center; gap: var(--s2); max-width: 330px; border: 1px solid var(--border-strong); border-radius: var(--r2); padding: var(--s1) var(--s3); font-family: var(--mono, monospace); font-size: var(--t2); }
   .chip.ko { border-color: var(--bad); }
   .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .x { border: 0; background: none; cursor: pointer; padding: 0; }
@@ -183,7 +183,7 @@
   h2 { display: flex; align-items: center; gap: var(--s2); }
   .addr { font-family: var(--mono, monospace); }
   .cause { margin-left: var(--s5); color: var(--bad); font-size: var(--t2); }
-  .foot { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s5); padding-top: var(--s3); border-top: 1px solid var(--line); }
+  .foot { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s5); padding-top: var(--s3); border-top: 1px solid var(--border-strong); }
   .grow { flex: 1; }
   .warn { color: var(--warn-ink); }
   /* On a phone, only the step one is at says its name. */

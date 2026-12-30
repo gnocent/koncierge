@@ -24,7 +24,7 @@ Rien n'est dit « passé » tant qu'un contrôle a trouvé quelque chose ou n'a 
 
 Les contrôles lisent le dernier relevé ; la date choisie dans la barre du temps ne s'y applique pas.
 
-Dans [Vue physique › Écarts](../physical/gaps.md), la section « Configurations qui diffèrent » est un raccourci vers Contrôles, comme la tuile de la bande. Sur l'[accueil](../home.md), la vue Contrôle ajoute à chaque carte de cluster une ligne **Configuration** : les comptes du contrôle du matin par niveau ; un clic ouvre les contrôles du cluster, et « la configuration n'est pas lue » s'affiche quand ce contrôle échoue.
+Dans [Vue physique › Écarts](../physical/gaps.md), la section « Configurations qui diffèrent » est un raccourci vers Contrôles, comme la tuile de la bande. Sur l'[accueil](../home.md), un signe sur la carte d'un cluster dit que sa configuration est en défaut. Le cluster choisi, la colonne donne les comptes du contrôle du matin par niveau et un lien vers ses contrôles ; « la configuration n'est pas lue » s'affiche quand ce contrôle échoue.
 
 ## Les contrôles
 

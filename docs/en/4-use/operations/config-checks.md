@@ -24,7 +24,7 @@ Nothing is said to have passed while a check found something or could not look a
 
 The checks read the latest reading; the date chosen in the time bar does not apply to them.
 
-In [Physical view › Gaps](../physical/gaps.md), the "Configurations that differ" section is a shortcut to Checks, as is the tile of the band. On the [home](../home.md), the Control view adds to each cluster card a **Configuration** line: the counts of the morning check by level; a click opens the checks of the cluster, and "the configuration is not read" shows when that check fails.
+In [Physical view › Gaps](../physical/gaps.md), the "Configurations that differ" section is a shortcut to Checks, as is the tile of the band. On the [home](../home.md), a sign on the card of a cluster says that its configuration is at fault. With the cluster chosen, the column gives the counts of the morning check by level and a link to its checks; "the configuration is not read" shows when that check fails.
 
 ## The checks
 

@@ -57,7 +57,13 @@ func (h *handlers) sheetOf(r *http.Request, d store.MessageDraft) (sheet, error)
 		return sh, err
 	}
 	seen := map[string]bool{}
-	m := compose.Message{Lang: d.Lang, Subject: d.Subject, Body: d.Body, Author: d.Author, Loc: time.FixedZone("", d.TZ*60)}
+	loc := time.FixedZone("", d.TZ*60)
+	if d.Zone != "" { // the zone by its name gives a summer date its own offset; a draft of before has the offset of its day
+		if l, err := time.LoadLocation(d.Zone); err == nil {
+			loc = l
+		}
+	}
+	m := compose.Message{Lang: d.Lang, Subject: d.Subject, Body: d.Body, Author: d.Author, Loc: loc}
 	if h.reg.alerts != nil {
 		m.BaseURL = h.reg.alerts.PublicURL()
 	}

@@ -79,7 +79,7 @@ func (r *DisksReading) load() {
 
 func shorterRetention(in Input, r *DisksReading, broker int32, mayCut func(*source.Topic) bool) (Shorter, bool) {
 	t := in.Topology
-	if t == nil || mayCut == nil || in.Past || in.Incomplete || len(in.CoordLost) > 0 || sizesOld(in, broker) {
+	if t == nil || mayCut == nil || in.Past || in.Incomplete || len(in.CoordLost) > 0 || in.PositionsOld || sizesOld(in, broker) {
 		return Shorter{}, false
 	}
 	if r.load(); r.unknown {

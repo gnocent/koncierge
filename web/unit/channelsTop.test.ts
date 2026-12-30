@@ -13,7 +13,7 @@ registerHooks({
   },
 });
 const { read } = await import('../src/pages/alerts/channels/read.ts');
-const { every, figures, minutes, pill, stateShort, stateWords, todo, verdict } = await import('../src/pages/alerts/channels/top.ts');
+const { every, figures, minutes, pill, stateShort, receivedWords, stateWords, todo, verdict } = await import('../src/pages/alerts/channels/top.ts');
 const { fr, en } = await import('../src/lib/i18n/alertChannels.ts');
 const alerts = await import('../src/lib/i18n/alerts.ts');
 
@@ -102,4 +102,24 @@ test('a state is one word where all is well or down; a reminder is said short', 
   assert.equal(stateShort(down.channels[0], down, FR), 'en panne');
   assert.equal(stateShort(up.channels[0], up, FR), 'en service');
   assert.deepEqual([0, 900_000, 3_600_000].map((ms) => every(ms, FR)), ['aucun', '15 min', '1 h']);
+});
+
+test('a message given up is said apart: amber once the channel sent again, red otherwise, and added to the alerts given up', () => {
+  const only = { since: at - 2 * 86_400_000, reason: 'refused', max: 30, message: { cluster: 'c1', kind: 'approval' as const, title: 'Delete the topic' } };
+  const back = screen([sends('mail', { state: 'given_up', failing: only, lost: 1, sent: 3, last: at - 3_600_000 })]);
+  assert.equal(back.channels[0].kind, 'restarted');
+  assert.deepEqual(stateWords(back.channels[0], back, FR).head, '1 message abandonné');
+  assert.equal(stateWords(back.channels[0], back, EN).head, '1 message given up');
+  assert.ok(!stateWords(back.channels[0], back, FR).head.includes('0'));
+  // Who receives says the last send, not the same words twice; a channel down says that it is.
+  assert.match(receivedWords(back.channels[0], back, FR).text, /^le dernier à \d/);
+  assert.equal(receivedWords(back.channels[0], back, FR).warn, false);
+  const never = screen([sends('team:A:mail', { state: 'given_up', failing: only, lost: 2, sent: 0, last: undefined })]);
+  assert.equal(never.channels[0].tone, 'bad');
+  assert.deepEqual(stateWords(never.channels[0], never, FR).more, ['2 messages abandonnés']);
+  assert.match(todo(never, FR)?.text ?? '', /2 messages sont abandonnés\./);
+  assert.deepEqual(figures(never, FR).find((i) => i.id === 'late')?.valeur, '2 messages');
+  const both = screen([sends('mail', { state: 'given_up', failing: only, lost: 1, undelivered: { waiting: 0, given_up: 2 }, sent: 3, last: at - 3_600_000 })]);
+  assert.deepEqual(stateWords(both.channels[0], both, FR).head, '2 abandonnées');
+  assert.ok(stateWords(both.channels[0], both, FR).more.includes('1 message abandonné'));
 });

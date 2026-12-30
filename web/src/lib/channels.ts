@@ -1,5 +1,6 @@
 // The channels of the notifications: what the panel works out from the settings it reads. Pure, so that it is tested outside the browser.
 import type { ChannelType } from './api';
+import type { OutgoingChannel } from './api/compose';
 
 export const CHANNEL_TYPES: ChannelType[] = ['generic', 'teams', 'mattermost', 'template'];
 
@@ -42,3 +43,12 @@ export const TEMPLATE_VARS = ['Titre', 'Gravite', 'Cluster', 'Type', 'Objets_lis
 
 /** What the editor starts from when a type Gabarit is chosen and none is saved. */
 export const TEMPLATE_START = '{"titre": "{{.Titre}}",\n "gravite": "{{.Gravite}}",\n "cluster": "{{.Cluster}}",\n "que_faire": "{{.Lien}}"}';
+
+/**
+ * A channel that failed and sends again: its failure has no try left (`tries` is absent once given up) and it sent since the failure began.
+ * What it gave up stays given up, but it is no longer « down »: one rule for Canaux and Courriers.
+ */
+export function restarted(c: Pick<OutgoingChannel, 'failing' | 'last'> | undefined): boolean {
+  const f = c?.failing;
+  return !!f && f.tries === undefined && c.last !== undefined && c.last >= f.since;
+}

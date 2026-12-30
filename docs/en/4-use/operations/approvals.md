@@ -18,7 +18,8 @@ approve the preview as it is now: if the cluster moved again, Koncierge refuses 
   cannot approve your own request.
 - **Withdraw my request**.
 
-Nothing notifies a request: the approver sees it here. Without an authentication mode, nobody can approve.
+With an alert channel, the request and its decision are sent to it; without one, the approver only sees it here. An approved
+request that Kafka did not answer is listed with the failed ones, marked to check: it may have run. Without an authentication mode, nobody can approve.
 
 ## See also
 

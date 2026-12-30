@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -179,6 +180,32 @@ func TestFleetRatesRequestNeverComputes(t *testing.T) {
 	if fresh := r.c.ratesNow(); fresh == got {
 		t.Error("the refresh did not replace the rates")
 	}
+}
+
+// The loop of the home screen keeps the curves ready: whoever opens it first, hours after the start, is given both at once.
+func TestTheCurvesOfTheFleetWaitForTheFirstVisit(t *testing.T) {
+	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n")
+	r.run(2)
+	ctx, stop := context.WithCancel(r.ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.reg.follow(ctx, r.c)
+	}()
+	for passed := time.Duration(0); passed < 4*time.Hour; passed += 10 * time.Minute { // more than a slot of each span
+		r.clk.BlockUntil(1) // the loop waits for its next pass
+		r.clk.Advance(10 * time.Minute)
+	}
+	r.clk.BlockUntil(1)
+	r.c.SettleRates()
+	stop()
+	<-done
+	for _, span := range []string{"24h", "7d"} {
+		if rates, state := r.c.ratesStated(span); rates == nil {
+			t.Errorf("%s: the first visit is given no curve (%s)", span, state)
+		}
+	}
+	r.c.SettleRates()
 }
 
 // The week of the fleet: 56 points of 3 hours, kept for an hour, served by the blocks with span=7d.

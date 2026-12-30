@@ -36,14 +36,14 @@
       "objet": "cluster",
       "fr": {
         "titre": "Un cluster",
-        "quoi": "Ses racks et ses brokers en petit, et ce qui ne va pas.",
-        "regarder": "Une croix : un broker arrêté.",
+        "quoi": "Ses points d’attention dans l’anneau, ses racks en couleur, son activité.",
+        "regarder": "Du rouge : à traiter maintenant.",
         "ensuite": "Cliquez son nom pour y entrer."
       },
       "en": {
         "titre": "A cluster",
-        "quoi": "Its racks and its brokers in small, and what is wrong.",
-        "regarder": "A cross: a stopped broker.",
+        "quoi": "Its points of attention in the ring, its racks in colour, its activity.",
+        "regarder": "Red: to handle now.",
         "ensuite": "Click its name to go in."
       }
     },
@@ -66,27 +66,27 @@
       "fr": {
         "titre": "Les autres clusters",
         "quoi": "En petit, rangés par environnement.",
-        "regarder": "Le mot sous le nom dit ce qu’il faut surveiller."
+        "regarder": "Sous le nom, son premier sujet, ou son débit si tout va bien."
       },
       "en": {
         "titre": "The other clusters",
         "quoi": "In small, sorted by environment.",
-        "regarder": "The word under the name says what to watch."
+        "regarder": "Under the name, its first subject, or its rate when all is well."
       }
     },
     {
       "ancre": "colonne",
       "fr": {
         "titre": "La colonne de droite",
-        "quoi": "Le cluster choisi, puis les points d’attention de tous.",
-        "regarder": "« Que faire ? » : par où commencer.",
-        "ensuite": "Suivez son lien."
+        "quoi": "Sans choix, par où commencer dans tout le parc ; sinon, le cluster choisi.",
+        "regarder": "Chaque ligne mène où agir.",
+        "ensuite": "Échap annule le choix."
       },
       "en": {
         "titre": "The column on the right",
-        "quoi": "The chosen cluster, then the points of attention of all.",
-        "regarder": "“What to do?”: where to start.",
-        "ensuite": "Follow its link."
+        "quoi": "With nothing chosen, where to start in the whole fleet; otherwise, the chosen cluster.",
+        "regarder": "Each line leads to where to act.",
+        "ensuite": "Escape cancels the choice."
       }
     }
   ]

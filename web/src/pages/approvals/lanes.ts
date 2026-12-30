@@ -17,7 +17,8 @@ export function lot(r: Pick<ApprovalRequest, 'kind' | 'state' | 'result'>): { do
 /** The state of a request in the table: a lot says its counts there, and reads as done only when nothing was refused or failed. */
 export function stateCell(r: Pick<ApprovalRequest, 'kind' | 'state' | 'result'>, state: string, [done, refused, failed]: string[], num: (n: number) => string): { text: string; tone?: string } {
   const bulk = lot(r);
-  const tone = bulk && bulk.refused + bulk.failed ? 'bad' : ({ pending: 'warn', failed: 'bad', executed: 'ok' } as Record<string, string>)[r.state];
+  const open = r.state === 'failed' && /^(unknown|interrupted):/.test(r.result ?? '');
+  const tone = open ? undefined : bulk && bulk.refused + bulk.failed ? 'bad' : ({ pending: 'warn', failed: 'bad', executed: 'ok' } as Record<string, string>)[r.state];
   return { text: bulk ? `${state} · ${done} ${num(bulk.done)} · ${refused} ${num(bulk.refused)} · ${failed} ${num(bulk.failed)}` : state, tone };
 }
 

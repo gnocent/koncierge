@@ -88,7 +88,25 @@ func (c *Client) DeleteRecords(ctx context.Context, topic string, before map[int
 			starts[r.Partition] = r.LowWatermark
 		}
 	}
-	return starts, errors.Join(errs...)
+	return starts, partlyDone(len(starts), len(before), errors.Join(errs...))
+}
+
+// PartlyDone is the error of a request that did some of its work and was refused for the rest: it is not a refusal,
+// since something was written.
+type PartlyDone struct {
+	Done, Total int
+	Err         error
+}
+
+func (e *PartlyDone) Error() string { return fmt.Sprintf("%d of %d done: %s", e.Done, e.Total, e.Err) }
+func (e *PartlyDone) Unwrap() error { return e.Err }
+
+// partlyDone is err as it is when nothing was done, a *PartlyDone when something was.
+func partlyDone(done, total int, err error) error {
+	if err == nil || done == 0 {
+		return err
+	}
+	return &PartlyDone{Done: done, Total: total, Err: err}
 }
 
 // CommitOffsets writes offsets of a group.

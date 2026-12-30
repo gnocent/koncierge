@@ -13,7 +13,7 @@
   import { allRead } from './approvals/lanes';
   import { fromPlan, fromSummary, gates, worst, type ReadDetail } from './approvals/shape';
   import { nextToDecide, oldestOfMine, pills, topline, waiting as waitingOf, familiesSaid } from './approvals/top';
-  import { focusOf, gate as gateOf, send } from './approvals/decide';
+  import { approvedOutcome, focusOf, gate as gateOf, send } from './approvals/decide';
   import { readAddress, serverState, stateParam, translate } from './approvals/address';
   import { merge, ofCluster, outdated, readPending } from './approvals/reading';
   import type { Etat } from '../lib/frame.svelte';
@@ -156,7 +156,11 @@
     return () => poll.stop();
   });
 
-  const fig = $derived({ toDecide: waitingOf(everything ?? []).todo.length, failed: (everything ?? []).filter((r) => r.state === 'failed').length });
+  const fig = $derived({
+    toDecide: waitingOf(everything ?? []).todo.length,
+    failed: (everything ?? []).filter((r) => r.state === 'failed' && !cut(r) && !unsure(r)).length,
+    check: (everything ?? []).filter((r) => cut(r) || unsure(r)).length,
+  });
   const words: Words = { t: (k, v) => t(k as Key, v), tn: (k, n, v) => tn(k as PluralKey, n, v) };
   const seen = $derived(mute ? {} : checks);
   const head = $derived(everything ? topline({ requests: everything, counts, stats: current?.stats, checks: seen, stale: mute ? at : undefined, partial, now: at, words }) : null);
@@ -306,15 +310,20 @@
     const { id, kind } = detail;
     const c = cluster;
     busy = what;
+    let outcome: 'executed' | 'failed' | 'unknown' = 'executed';
     failure = '';
     moved = false;
     try {
       await send(what, gate, { id, typed, why }, {
-        approve: (n, fingerprint, confirm) => api.approve(c, n, fingerprint, confirm),
+        approve: async (n, fingerprint, confirm) => {
+          const r = await api.approve(c, n, fingerprint, confirm);
+          outcome = approvedOutcome(r?.approval);
+          return r;
+        },
         refuse: (n, reason) => api.refuse(c, n, reason),
         withdraw: (n) => api.withdraw(c, n),
         done: async () => {
-          notice.show({ text: t(`approval.done.${what === 'approve' ? 'executed' : what === 'refuse' ? 'refused' : 'withdrawn'}` as Key, { id }) });
+          notice.show({ text: t(`approval.done.${what === 'approve' ? outcome : what === 'refuse' ? 'refused' : 'withdrawn'}` as Key, { id }) });
           if (wanted === id) {
             typed = why = '';
             await open(id, true);
@@ -355,7 +364,8 @@
   // action may have run, in whole or in part, which "failed" does not say. The state of the API stays failed.
   const refusedGroups = $derived(detail && detail.state === 'failed' && refusedGesture(detail.kind) ? refusalGroupsOf(detail.result) : null);
   const cut = (r: { state: string; result?: string }) => r.state === 'failed' && !!r.result?.startsWith('interrupted:');
-  const stateWord = (r: { state: string; result?: string }) => (cut(r) ? t('approval.badge.interrupted') : tk(`approval.badge.${r.state}`, {}, r.state));
+  const unsure = (r: { state: string; result?: string }) => r.state === 'failed' && !!r.result?.startsWith('unknown:');
+  const stateWord = (r: { state: string; result?: string }) => (unsure(r) ? t('approval.badge.unknown') : cut(r) ? t('approval.badge.interrupted') : tk(`approval.badge.${r.state}`, {}, r.state));
   const when = (ms?: number) => (ms ? dateTime(ms) : '');
   const families = $derived(info?.approval ?? []);
   const last = $derived((everything ?? []).filter((r) => r.decided).sort((a, b) => b.decided! - a.decided!)[0]);
@@ -410,11 +420,12 @@
     if (mute) conseils.push({ texte: t('approval.advice.mute', { time }), texteTestid: 'approvals-advice-mute' });
     if (fig.toDecide && next) conseils.push({ texte: tn(partial ? 'approval.advice.atleast' : 'approval.advice.todecide', fig.toDecide, { n: num(fig.toDecide) }), texteTestid: 'approvals-advice-todecide', href: to(next.id), voir: { more: t('xway.toDecide') }, testid: 'approvals-advice-todecide-link' });
     if (fig.failed) conseils.push({ texte: tn('approval.advice.failed', fig.failed, { n: num(fig.failed) }), texteTestid: 'approvals-advice-failed', href: keep(`${base}/approvals`, { ...kept, state: 'failed' }), voir: { more: t('xway.failed') }, testid: 'approvals-advice-failed-link' });
+    if (fig.check) conseils.push({ texte: tn('approval.advice.check', fig.check, { n: num(fig.check) }), texteTestid: 'approvals-advice-check', href: keep(`${base}/approvals`, { ...kept, state: 'failed' }), voir: { more: t('xway.failed') }, testid: 'approvals-advice-check-link' });
     if (families.length) conseils.push({ texte: familiesSaid(families, t, tk, prefs.lang), texteTestid: 'approvals-families', testid: 'approvals-families' });
     if (partial) conseils.push({ texte: t('aps.top.partial.why'), texteTestid: 'approvals-advice-partial' });
     if (!conseils.length) conseils.push({ texte: t('approval.advice.calm'), texteTestid: 'approvals-advice-calm' });
-    const niveau = mute ? 'mute' : fig.failed ? 'bad' : fig.toDecide || partial ? 'warn' : 'ok';
-    const texte = mute ? t('approval.etat.mute', { time }) : fig.failed ? tn('approval.etat.failed', fig.failed, { n: num(fig.failed) }) : partial ? (fig.toDecide ? tn('approval.etat.atleast', fig.toDecide, { n: num(fig.toDecide) }) : t('aps.top.partial')) : fig.toDecide ? tn('approval.etat.late', fig.toDecide, { n: num(fig.toDecide) }) : t('approval.etat.ok');
+    const niveau = mute ? 'mute' : fig.failed ? 'bad' : fig.toDecide || partial || fig.check ? 'warn' : 'ok';
+    const texte = mute ? t('approval.etat.mute', { time }) : fig.failed ? tn('approval.etat.failed', fig.failed, { n: num(fig.failed) }) : partial ? (fig.toDecide ? tn('approval.etat.atleast', fig.toDecide, { n: num(fig.toDecide) }) : t('aps.top.partial')) : fig.toDecide ? tn('approval.etat.late', fig.toDecide, { n: num(fig.toDecide) }) : fig.check ? tn('approval.advice.check', fig.check, { n: num(fig.check) }) : t('approval.etat.ok');
     return { niveau, texte, conseils };
   });
 
@@ -512,7 +523,7 @@
 
 {#snippet side()}
   {#if wanted !== undefined && !(mute && items === null && !detail)}
-    <Column {list} {missing} {failure} {detail} {mine} {waiting} {moved} {kindWord} {stateWord} {when} {left} {cut} {refusedGroups} {bulk} {onretry} retryShut={mute ? t('approval.bar.mute') : ''} {retrying} {gate} {blockedWhy} {ownNote} {requiredBy} {cluster} {ask} {now} {errorWords} bind:typed bind:why {busy} {decide} touches={openedChange?.say} />
+    <Column {list} {missing} {failure} {detail} {mine} {waiting} {moved} {kindWord} {stateWord} {when} {left} {cut} {unsure} {refusedGroups} {bulk} {onretry} retryShut={mute ? t('approval.bar.mute') : ''} {retrying} {gate} {blockedWhy} {ownNote} {requiredBy} {cluster} {ask} {now} {errorWords} bind:typed bind:why {busy} {decide} touches={openedChange?.say} />
   {:else if opened}
     <Summary {cluster} request={opened} kind={kindWord(opened.kind, opened.away)} {when} now={at} touches={openedChange?.say} />
   {/if}
@@ -606,11 +617,11 @@
     {:else}
     <div class="drawn" data-testid={`approvals-block-${view}`}>
       {#if opened}
-        <Opened {cluster} request={opened} detail={mute ? null : read} change={openedChange} gates={gates(opened, mute ? null : read, seen[opened.id], at)} word={kindWord(opened.kind, opened.away)} state={stateWord(opened)} now={at} href={to(opened.id)} />
+        <Opened {cluster} request={opened} detail={mute ? null : read} change={openedChange} gates={gates(opened, mute ? null : read, seen[opened.id], at)} word={kindWord(opened.kind, opened.away)} state={stateWord(opened)} now={at} href={to(opened.id)} calm={cut(opened) || unsure(opened)} />
       {/if}
       {#if view === 'due'}
         {#each drawn.filter((r) => r.id !== opened?.id) as r (r.id)}
-          <Row request={r} change={fromSummary(r.kind, r.summary, words, size)} gates={gates(r, null, seen[r.id])} word={kindWord(r.kind, r.away)} state={stateWord(r)} now={at} href={to(r.id)} />
+          <Row request={r} change={fromSummary(r.kind, r.summary, words, size)} gates={gates(r, null, seen[r.id])} word={kindWord(r.kind, r.away)} state={stateWord(r)} now={at} href={to(r.id)} calm={cut(r) || unsure(r)} />
         {/each}
       {:else}
         <Lanes

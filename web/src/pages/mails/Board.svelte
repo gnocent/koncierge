@@ -13,7 +13,8 @@
   import Blocks from '../../components/Blocks.svelte';
   import Detail from './Detail.svelte';
   import Failure from './Failure.svelte';
-  import { failureOf } from './failure.ts';
+  import { failureOf, itemName } from './failure.ts';
+  import { restarted } from '../../lib/channels';
   import Lanes from './Lanes.svelte';
   import Table from './Table.svelte';
   import { readAddress, SPANS, type MailSpan } from './address.ts';
@@ -50,7 +51,7 @@
   let filter = $state('');
   const lines = $derived.by(() => {
     const q = filter.trim().toLowerCase();
-    return q ? all.filter((l) => name(l).toLowerCase().includes(q) || l.items.some((i) => i.subject.toLowerCase().includes(q))) : all;
+    return q ? all.filter((l) => name(l).toLowerCase().includes(q) || l.items.some((i) => itemName(i, words.t).toLowerCase().includes(q))) : all;
   });
 
   let width = $state(0);
@@ -63,9 +64,11 @@
 
   // What is picked: one mail, or the mails of a recipient.
   let stack = $state<number[]>([]);
-  // The recipient advised on: the first whose sends do not arrive (the lines are ordered, the failing first).
-  const broken = $derived(data ? linesByRecipient(data).find((l) => l.tone === 'bad') : undefined);
-  const line = $derived(chosenLine(all, address, stack.length > 0, broken));
+  // The recipient advised on: the first whose sends do not arrive (the lines are ordered, the failing first). One that sends again is no
+  // such recipient: what it gave up cannot be retried, and it is said so, once none is down.
+  const broken = $derived(data ? linesByRecipient(data).find((l) => failureOf(data, l)) : undefined);
+  const again = $derived(!broken && data ? linesByRecipient(data).find((l) => l.tone === 'bad' && restarted(l.channel)) : undefined);
+  const line = $derived(chosenLine(all, address, stack.length > 0, broken ?? again));
   const ids = $derived(address.id ? [address.id] : stack.length ? stack : (line?.items.flatMap((i) => (i.mail ? [i.mail.id] : [])) ?? []));
   // Read again when the pick changes, or when the state of one of its mails does.
   const wanted = $derived(ids.map((id) => `${id}:${data?.mails.find((m) => m.id === id)?.state ?? ''}`).join(','));
@@ -86,20 +89,28 @@
     stack = [];
     router.set({ ch: l.key === address.channel ? null : l.key, id: null });
   };
-  const pickMails = (_: Line, items: Item[]) => {
+  const pickMails = (l: Line, items: Item[]) => {
     const n = items.flatMap((i) => (i.mail ? [i.mail.id] : []));
+    // A message given up has no text to open: its envelope picks the line and shows its card, even among written mails or when
+    // the line is already picked (no toggle).
+    if (items.some((i) => i.state === 'lost')) {
+      stack = [];
+      return router.set({ ch: l.key, id: null });
+    }
+    if (!n.length) return pickLine(l);
     stack = n.length > 1 ? n : [];
     router.set({ id: n.length === 1 ? n[0] : null, ch: null });
   };
 
-  // The way drawn is that of the recipient picked, else of the first one failing.
-  const failed = $derived(line?.channel && line.tone === 'bad' ? line : address.by === 'to' ? broken : undefined);
-  const failure = $derived(data && failed ? failureOf(data, failed) : undefined);
+  // The way drawn is that of the recipient picked when it has one, else of the first one failing, else none.
+  const own = $derived(data && line?.channel ? failureOf(data, line) : undefined);
+  const failed = $derived(own ? line : address.by === 'to' ? broken : undefined);
+  const failure = $derived(own ?? (data && failed ? failureOf(data, failed) : undefined));
   const lineFailure = $derived(data && line?.channel ? failureOf(data, line) : undefined);
   // What left over the period, one row for each send, made from the reading on screen.
   const exportRows = () =>
     data
-      ? itemsOf(data).map((i) => ({ genre: i.genre, subject: i.subject, recipients: i.channels.filter(Boolean).join(' '), first: new Date(i.at).toISOString(), last: new Date(i.last).toISOString(), sent: i.sent, state: i.state }))
+      ? itemsOf(data).map((i) => ({ genre: i.genre, subject: itemName(i, words.t), recipients: i.channels.filter(Boolean).join(' '), first: new Date(i.at).toISOString(), last: new Date(i.last).toISOString(), sent: i.sent, state: i.state }))
       : [];
   const exportJob = (format: Format, at: number): Job => ({
     once: true,
@@ -125,6 +136,7 @@
     return [
       ...(has((l) => l.items.some((i) => i.state === 'late')) ? ['late'] : []),
       ...(has((l) => l.refused > 0) ? ['refused'] : []),
+      ...(has((l) => l.lost > 0) ? ['lost'] : []),
       ...(has((l) => l.unsure > 0) ? ['unsure'] : []),
       ...(data.mails.length ? ['mail'] : []),
       ...(data.alerts?.length ? ['alert'] : []),
@@ -145,6 +157,7 @@
 {#snippet advice()}
   <span data-testid="mails-todo">
     {#if broken}{t('mlb.todo.broken')} <b>{name(broken)}</b>{t('mlb.todo.broken.after')}
+    {:else if again}{t('mlb.todo.restarted')} <b>{name(again)}</b>{t('mlb.todo.restarted.after')}
     {:else if page === 'empty'}{t('mlb.todo.empty')}
     {:else}{t('mlb.todo.pick')}{/if}
   </span>
@@ -193,6 +206,7 @@
             <input type="search" placeholder={t('mlb.find')} aria-label={t('mlb.find')} bind:value={filter} data-testid="mails-filter" />
           </div>
           {#if data.mails_partial}<p class="muted">{t('mlb.mailsPartial')}</p>{/if}
+          {#if data.messages_partial}<p class="muted" data-testid="mails-messages-partial">{t('mlb.messagesPartial')}</p>{/if}
           {#if failure && failed}<Failure {failure} name={name(failed)} webhook={failed.channel?.kind === 'webhook'} text={picked.find((m) => m.id === failure.mail?.id)?.text} />{/if}
           {#if page === 'empty'}
             <Empty testid="sent-empty" picto="mail" phrase={t(whole ? 'mlb.empty' : 'mlb.empty.seen', { span: t(`mlb.span.${span}`) })} action={{ texte: t('mlb.new'), testid: 'sent-empty-new', onclick: write }} exemple={data.counted_since !== undefined && data.counted_since > reading.from ? uncounted : undefined} />
@@ -234,6 +248,8 @@
   .keys li { display: flex; align-items: center; gap: var(--s1); }
   .keys i { width: 20px; height: 10px; border: 1px solid var(--muted); border-radius: var(--r1); background: color-mix(in srgb, var(--muted) 30%, var(--surface)); }
   .keys .late i { border-color: var(--bad); background: repeating-linear-gradient(45deg, var(--surface) 0 3px, color-mix(in srgb, var(--bad) 55%, var(--surface)) 3px 6px); }
+  /* The envelope given up is barred by a red stroke: not to be taken for « refused ». */
+  .keys .lost i { border-color: var(--bad); background: linear-gradient(45deg, transparent calc(50% - 1px), var(--bad) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)), color-mix(in srgb, var(--bad) 9%, var(--surface)); border-radius: var(--r1); }
   .keys .refused i { border-color: var(--bad); background: var(--surface); border-radius: var(--r1); }
   .keys .unsure i { border: 1px dashed var(--warn); background: var(--surface); border-radius: var(--r1); }
   .keys .mail i { border-color: var(--accent); background: var(--surface); border-radius: var(--r1); }

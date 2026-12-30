@@ -12,7 +12,9 @@ mkdir -p "$pass"
 
 make banc-up
 go test -tags bench -count=1 -run TestRealTransfer -v -timeout 10m ./recette/ > "$pass/transfer.out" 2>&1
-echo "exit=$?" >> "$pass/transfer.out"
+rc=$?
+echo "exit=$rc" >> "$pass/transfer.out"
 make banc-stop
 
 tail -n 1 "$pass/transfer.out"
+exit "$rc"

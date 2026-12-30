@@ -335,7 +335,8 @@ func (s *Store) AuditsFind(ctx context.Context, q AuditQuery) (AuditPage, error)
 }
 
 // AuditNearPage reads, in one query, the gestures of Koncierge that went through on some clusters between two dates (ms, both
-// included): the entries "action.<kind>" that ended well (not begun, failed or taken in part), oldest first. A page of changes
+// included): the entries "action.<kind>" that ended well (not begun, failed or taken in part), oldest first, and those failed or taken
+// in part that Kafka did not answer (state "unknown"): they may have been done. A page of changes
 // is tied to its gestures from this list, never one query for each change. It needs no scope: it answers the page that
 // already holds the changes the caller may read.
 func (s *Store) AuditNearPage(ctx context.Context, clusters []string, from, to int64) ([]AuditEntry, error) {
@@ -351,7 +352,7 @@ func (s *Store) AuditNearPage(ctx context.Context, clusters []string, from, to i
 	rows, err := s.rdb.QueryContext(ctx, `SELECT id, ts, actor, action, coalesce(target, ''), coalesce(details, '') FROM audit INDEXED BY audit_ts
 		WHERE cluster IN (`+placeholders(len(clusters))+`) AND ts >= ? AND ts <= ?
 		AND substr(action, 1, 7) = 'action.' AND substr(action, 1, 15) <> 'action.started.'
-		AND substr(action, 1, 14) <> 'action.failed.' AND substr(action, 1, 15) <> 'action.partial.'
+		AND (`+auditEndedOrUnsure+`)
 		ORDER BY ts, id`, args...)
 	if err != nil {
 		return nil, err

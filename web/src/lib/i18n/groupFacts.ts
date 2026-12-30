@@ -63,6 +63,8 @@ export const fr = {
   'gfacts.do.evenShare.other': 'Rien d’urgent : personne n’est en retard. {total} partitions ne se partagent pas également entre {members} membres. Pour l’égalité : {options}.',
   'gfacts.do.bestShare.one': 'Rien d’urgent : personne n’est en retard. {total} partition ne peut pas être mieux partagée entre {members} membres.',
   'gfacts.do.bestShare.other': 'Rien d’urgent : personne n’est en retard. Ces {total} partitions ne peuvent pas être mieux partagées entre {members} membres.',
+  'gfacts.do.unbalancedRates.one': 'Rien d’urgent : personne n’est en retard. Le membre le plus chargé reçoit {worst} msg/s ; mieux partager la partition entre les {members} mêmes membres le ramènerait à {best} msg/s. Il faut pour cela un autre assignor.',
+  'gfacts.do.unbalancedRates.other': 'Rien d’urgent : personne n’est en retard. Le membre le plus chargé reçoit {worst} msg/s ; mieux partager les {total} partitions entre les {members} mêmes membres le ramènerait à {best} msg/s. Il faut pour cela un autre assignor.',
   'gfacts.do.unbalanced': 'Rien d’urgent : personne n’est en retard. Changer d’assignor ou le nombre de membres.',
   'gfacts.do.none': 'Rien. Aucune partition ne demande d’action.',
 };
@@ -128,6 +130,8 @@ export const en: Record<keyof typeof fr, string> = {
   'gfacts.do.evenShare.other': 'Nothing urgent: no one is late. {total} partitions cannot be shared equally between {members} members. For an even share: {options}.',
   'gfacts.do.bestShare.one': 'Nothing urgent: no one is late. {total} partition cannot be shared better between {members} members.',
   'gfacts.do.bestShare.other': 'Nothing urgent: no one is late. These {total} partitions cannot be shared better between {members} members.',
+  'gfacts.do.unbalancedRates.one': 'Nothing urgent: no one is late. The busiest member receives {worst} msg/s; a better share of the partition between the same {members} members would bring it to {best} msg/s. That takes another assignor.',
+  'gfacts.do.unbalancedRates.other': 'Nothing urgent: no one is late. The busiest member receives {worst} msg/s; a better share of the {total} partitions between the same {members} members would bring it to {best} msg/s. That takes another assignor.',
   'gfacts.do.unbalanced': 'Nothing urgent: no one is late. Change the assignor or the number of members.',
   'gfacts.do.none': 'Nothing. No partition calls for action.',
 };

@@ -41,6 +41,43 @@ type outgoingFailing struct {
 	// Text is what waits to leave, without its link.
 	Text  string            `json:"text,omitempty"`
 	Alert *outgoingAlertRef `json:"alert,omitempty"`
+	// Message is what was lost when no alert says it: a message given up (an approval, an event).
+	Message *outgoingMessageRef `json:"message,omitempty"`
+}
+
+// outgoingMessageRef names a message that is no alert: its kind is approval or event.
+type outgoingMessageRef struct {
+	Cluster string `json:"cluster"`
+	Kind    string `json:"kind"`
+	Title   string `json:"title"`
+	// Approval names the request of an approval message; absent for an event and for the abandons written before it was kept.
+	Approval *outgoingApproval `json:"approval,omitempty"`
+}
+
+type outgoingApproval struct {
+	ID     int64  `json:"id"`
+	State  string `json:"state"`
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+	// Unknown: the request ran and Kafka did not answer; absent when false.
+	Unknown bool `json:"unknown,omitempty"`
+}
+
+func approvalRef(a *store.LostApproval) *outgoingApproval {
+	if a == nil {
+		return nil
+	}
+	return &outgoingApproval{a.ID, a.State, a.Kind, a.Target, a.Unknown}
+}
+
+// outgoingMessage is a message given up in the period: the alerts keep their failure, an approval and an event do not.
+type outgoingMessage struct {
+	outgoingMessageRef
+	Channel string `json:"channel"`
+	At      int64  `json:"at"`
+	// Error is the class of the failure.
+	Error string `json:"error"`
+	Tries int    `json:"tries"`
 }
 
 type outgoingSeverities struct {
@@ -109,6 +146,8 @@ type outgoingAlert struct {
 	Sent     int    `json:"sent"`
 	// Error is the class of the failure of what has not arrived, absent otherwise.
 	Error string `json:"error,omitempty"`
+	// GivenUp: no new try is planned for it on this channel (it is counted in `undelivered.given_up`); absent when false.
+	GivenUp bool `json:"given_up,omitempty"`
 }
 
 func (c *outgoingChannel) state() string {
@@ -137,7 +176,7 @@ type outgoingRelay struct {
 type outgoingTotal struct {
 	Sent    int `json:"sent"`
 	Waiting int `json:"waiting"`
-	// Failed counts the alerts given up, one per channel, and the messages refused.
+	// Failed counts the alerts given up, one per channel, the messages given up that are no alert, and the messages refused.
 	Failed int `json:"failed"`
 	Unsure int `json:"unsure"`
 	// AlertsWaiting counts the alerts that wait for a new try, each once: Waiting counts lines, one per channel.
@@ -331,6 +370,7 @@ func (h *handlers) outgoingAlerts(ctx context.Context, out *outgoingAnswer, clus
 			}
 		} else if d.ErrorClass != "" {
 			c.Undelivered.GivenUp++
+			a.GivenUp = true
 			out.Total.Failed++
 			if last := abandoned[k.channel]; last == nil || d.ErrorSince > last.ErrorSince {
 				abandoned[k.channel] = d
@@ -372,6 +412,39 @@ func (h *handlers) outgoingAlerts(ctx context.Context, out *outgoingAnswer, clus
 			}
 		}
 		channel(ch).Failing = fail
+	}
+	return nil
+}
+
+// outgoingLost fills the messages given up, which the audit trail keeps: the list (outgoingAlertsMax at most), what each
+// channel counts, and the failure of a channel that fails for nothing else.
+func (h *handlers) outgoingLost(ctx context.Context, out *outgoingAnswer, clusters []string, from, to int64, channel func(string) *outgoingChannel) error {
+	st := h.s.Store()
+	by, err := st.LostByChannel(ctx, clusters, from, to)
+	if err != nil {
+		return err
+	}
+	if len(by) == 0 {
+		return nil
+	}
+	list, err := st.LostMessages(ctx, clusters, from, to, outgoingAlertsMax+1)
+	if err != nil {
+		return err
+	}
+	if len(list) > outgoingAlertsMax {
+		list, out.MessagesPartial = list[:outgoingAlertsMax], true
+	}
+	for _, m := range list {
+		out.Messages = append(out.Messages, outgoingMessage{outgoingMessageRef{m.Cluster, m.Kind, m.Title, approvalRef(m.Approval)}, m.Channel, m.At, cmp.Or(m.Reason, alerts.ReasonOther), m.Tries})
+	}
+	for ch, l := range by {
+		c := channel(ch)
+		c.Lost = l.N
+		out.Total.Failed += l.N
+		// The latest given-up message speaks for the channel; a line still tried outweighs it.
+		if c.Failing == nil || (c.Failing.Tries == 0 && c.Failing.Since < l.At) {
+			c.Failing = &outgoingFailing{Since: l.At, Reason: cmp.Or(l.Reason, alerts.ReasonOther), Max: alerts.MaxTries, Message: &outgoingMessageRef{l.Cluster, l.Kind, l.Title, approvalRef(l.Approval)}}
+		}
 	}
 	return nil
 }

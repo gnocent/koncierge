@@ -1,10 +1,10 @@
 <script lang="ts">
   import Ways from '../../components/frame/Ways.svelte';
-  import { countsOf, type cut } from './read.ts';
+  import { countsOf, unsent, type cut } from './read.ts';
   // The right-hand column under the advice: the recipient picked and what can be done for it, then its mails as they went, their text on demand.
   import { api, type MessageRecipient, type MessageSent } from '../../lib/api';
   import type { ChannelTrial } from '../../lib/api/alerts';
-  import type { Failure } from './failure.ts';
+  import { messageTitle, reasonOf, type Failure } from './failure.ts';
   import type { Line } from './read.ts';
   import { clusters } from '../../lib/clusters.svelte';
   import { timeOfDay } from '../../lib/format';
@@ -26,6 +26,8 @@
   }
   let { line, name, span, failure, picked, recipients, draftOf, short = () => false }: Props = $props();
   const counts = $derived(line && countsOf(line, short));
+  /** The messages given up (approval, event) of the recipient or genre, the last first. */
+  const lostOf = $derived(line ? line.items.flatMap((i) => (i.message ? [i.message] : [])).sort((a, b) => b.at - a.at) : []);
 
   let texts = $state<number[]>([]);
   $effect(() => {
@@ -56,8 +58,9 @@
     {#if line.channel}<dt>{t(`mlb.kind.${line.channel.kind}`)}</dt><dd>{line.channel.gone ? t('mlb.row.gone') : line.channel.addresses ? tn('mlb.row.addresses', line.channel.addresses) : ''}</dd>{/if}
     {#if failure?.since}<dt>{t('mlb.detail.since')}</dt><dd class="bad">{timeOfDay(failure.since)}</dd>{/if}
     {#if line.waiting}<dt>{t('mlb.detail.waiting')}</dt><dd class="bad">{counts!.waiting.text}</dd>{/if}
+    {#if line.lost}<dt>{t('mlb.detail.lost')}</dt><dd class="bad" data-testid="mails-lost">{counts!.lost.text}</dd>{/if}
     {#if line.refused}<dt>{t('mlb.key.refused')}</dt><dd class="bad">{counts!.refused.text}</dd>{/if}
-    <dt>{span}</dt><dd>{tn('mlb.row.sent', line.sent, { n: counts!.sent.text })}</dd>
+    {#if !unsent(line)}<dt>{span}</dt><dd>{tn('mlb.row.sent', line.sent, { n: counts!.sent.text })}</dd>{/if}
     {#if line.held}<dt></dt><dd>{tn('mlb.row.held', line.held, { n: counts!.held.text })}</dd>{/if}
     {#if line.channel?.last}<dt></dt><dd>{t('mlb.row.last', { at: timeOfDay(line.channel.last) })}</dd>{/if}
   </dl>
@@ -78,6 +81,23 @@
     </p>
   {/if}
 {/if}
+
+{#each lostOf as m, k (k)}
+  {@const title = messageTitle(m, say)}
+  <div class="one" data-testid="lost-message" data-state="failed" role="group" aria-label={title}>
+    <b class="title">{title}</b>
+    {#if m.kind === 'approval' && m.approval}
+      <div class="small muted">{timeOfDay(m.at)}, {m.cluster}</div>
+      <div class="small" data-testid="lost-nothing">{t('mlb.lost.nothing', { cause: t(`al.reason.${reasonOf(m.error)}`) })}</div>
+      <a class="open" data-testid="lost-link" href={href(`/c/${encodeURIComponent(m.cluster)}/approvals`, m.approval.id ? { approval: String(m.approval.id) } : {})}>{t('mlb.lost.open')} ↗</a>
+    {:else}
+      <div class="small muted">{timeOfDay(m.at)}</div>
+      <div class="small bad">{t(`al.reason.${reasonOf(m.error)}`)}</div>
+      <div class="small">{t('mlb.fail.givenUp')}</div>
+      <Ways ways={[{ href: `/c/${encodeURIComponent(m.cluster)}/${m.kind === 'approval' ? 'approvals' : 'events'}`, testid: 'lost-link' }]} />
+    {/if}
+  </div>
+{/each}
 
 {#each picked as m (m.id)}
   <div class="one" data-testid="sent-line" data-state={m.state} role="group" aria-label={m.subject}>
@@ -108,6 +128,8 @@
   .acts:empty { display: none; }
   .act { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .one { padding: var(--s2) var(--s3); margin-top: var(--s2); border: 1px solid var(--border); border-left: 4px solid var(--ok); border-radius: var(--r1); background: var(--panel); overflow-wrap: anywhere; }
+  .title { display: block; overflow-wrap: anywhere; }
+  .open { display: inline-block; margin-top: var(--s1); font-size: var(--t2); color: var(--accent); }
   .one[data-state='failed'] { border-left-color: var(--bad); }
   .one[data-state='unknown'], .one[data-state='sending'] { border-left-color: var(--warn); }
   pre { white-space: pre-wrap; margin: var(--s2) 0; font-size: var(--t1); }

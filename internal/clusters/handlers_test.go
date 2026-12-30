@@ -24,6 +24,9 @@ import (
 	"koncierge/internal/store"
 )
 
+// rigLog is where the logger of a rig writes: nowhere, unless a test reads what the server says.
+var rigLog io.Writer = io.Discard
+
 var t0 = time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)
 
 type rig struct {
@@ -58,7 +61,7 @@ func rigWith(t *testing.T, yaml string) *rig {
 	if len(cfg.Masking.Rules) > 0 { // the rules of the masking that the configuration holds
 		reg.SetMasking(cfg.Masking.Rules, masking.HashKey([]byte(cfg.Masking.HashKey)))
 	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	log := slog.New(slog.NewTextHandler(rigLog, nil))
 	if err := reg.Open(ctx, t.TempDir(), clk, log); err != nil {
 		t.Fatal(err)
 	}

@@ -225,3 +225,12 @@ test('a reader alone has no button to prepare the move, the text stays', async (
   await expect(page.getByTestId('write-advice').first()).toBeVisible();
   await expect(page.getByTestId('write-move')).toHaveCount(0);
 });
+
+test('the link of a broker to its Health keeps the choice Write only on the axis Write', async ({ page }) => {
+  await login(page);
+  await open(page, 'slow');
+  await page.getByTestId('board-broker-1').click();
+  await expect(page.getByTestId('board-open-health')).toHaveAttribute('href', /by=write/);
+  await page.getByTestId('board-axis-flow').click();
+  await expect(page.getByTestId('board-open-health')).not.toHaveAttribute('href', /by=write/);
+});

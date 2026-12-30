@@ -1,13 +1,15 @@
 // One line per broker, machine and rack of the board: its word of state and what stands out. Nothing is judged again:
 // the word is the level of the map, what stands out is `out` of the lot; a measure that is not read has no cell.
+import { DISK_WARN, diskTone } from '../../../lib/limits.ts';
 import type { BrokerLot, ClusterMap, LotBroker, LotCell, LotGroup, LotMeasureId, MapBroker, ObjectLevel, LotMeasure } from '../../../lib/api/home.ts';
 
 export type Word = 'ok' | 'watch' | 'treat' | 'unmeasured';
 export type Tone = 'bad' | 'warn' | '';
 export type Cells = Partial<Record<LotMeasureId, LotCell>>;
 
-/** A disk to treat, to watch or neither, on the fullest one (0 to 1). */
-export const diskTone = (v: number): Tone => (v >= 0.95 ? 'bad' : v >= 0.85 ? 'warn' : '');
+const RANK: Record<Tone, number> = { '': 0, warn: 1, bad: 2 };
+/** The worst of the tones of the brokers present: the mean of a machine or a rack would hide a full disk among empty ones. */
+const worst = (brokers: BrokerFact[]): Tone => brokers.filter((b) => !b.lost).reduce<Tone>((w, b) => (RANK[b.disk] > RANK[w] ? b.disk : w), '');
 
 /** The measures whose gap to the neighbours is « to watch », without an alert. */
 const WATCHED: LotMeasureId[] = ['bytes_in', 'bytes_out', 'disk', 'leaders'];
@@ -51,20 +53,22 @@ export interface Facts {
   brokers: BrokerFact[];
   machines: MachineFact[];
   racks: RackFact[];
+  /** The objective of filling of the disks (0 to 1) that the tones of `disk` were judged with. */
+  objective: number;
   /** The measures with enough neighbours to compare (3 counted values at least). */
   compared: LotMeasureId[];
   /** By measure, why the lot says nothing of it on some broker. */
   why?: Partial<Record<LotMeasureId, NonNullable<LotMeasure['why']>>>;
 }
 
-function line(level: ObjectLevel | undefined, cells: Cells): Line {
+function line(level: ObjectLevel | undefined, cells: Cells, objective: number): Line {
   const over = (Object.keys(cells) as LotMeasureId[]).filter((m) => cells[m]!.out === 'over');
   let word: Word = level?.state === 'bad' ? 'treat' : level?.state === 'warn' ? 'watch' : level?.state === 'mute' ? 'unmeasured' : 'ok';
   if (word === 'ok' && WATCHED.some((m) => cells[m]?.uneven)) word = 'watch';
-  return { word, cause: level?.cause, cells, over, disk: cells.disk ? diskTone(cells.disk.value) : '' };
+  return { word, cause: level?.cause, cells, over, disk: cells.disk ? diskTone(cells.disk.value, objective) : '' };
 }
 
-export function facts(map: ClusterMap, lots: Partial<Record<'broker' | 'rack' | 'machine', BrokerLot>>): Facts {
+export function facts(map: ClusterMap, lots: Partial<Record<'broker' | 'rack' | 'machine', BrokerLot>>, objective: number = DISK_WARN): Facts {
   const of = new Map((lots.broker?.brokers ?? []).map((b) => [b.id, b]));
   const group = (by: 'rack' | 'machine', name: string, rack: string) => lots[by]?.groups?.find((g) => g.name === name && g.rack === rack);
   const racks: RackFact[] = map.racks.map((r) => {
@@ -72,7 +76,7 @@ export function facts(map: ClusterMap, lots: Partial<Record<'broker' | 'rack' | 
       const brokers = m.brokers.map((b): BrokerFact => {
         const lot = of.get(b.id);
         return {
-          ...line(b.level, lot?.cells ?? {}),
+          ...line(b.level, lot?.cells ?? {}, objective),
           id: b.id, rack: r.name, machine: m.name, map: b, lot,
           lost: b.lost,
           empty: !b.lost && b.replicas === 0,
@@ -80,16 +84,18 @@ export function facts(map: ClusterMap, lots: Partial<Record<'broker' | 'rack' | 
         };
       });
       const g = group('machine', m.name, r.name);
-      return { ...line(m.level, g?.cells ?? {}), name: m.name, rack: r.name, lost: m.lost, brokers, partial: g?.partial };
+      return { ...line(m.level, g?.cells ?? {}, objective), disk: worst(brokers), name: m.name, rack: r.name, lost: m.lost, brokers, partial: g?.partial };
     });
     const g = group('rack', r.name, r.name);
-    return { ...line(r.level, g?.cells ?? {}), name: r.name, rack: r.name, lost: r.lost, machines, brokers: machines.flatMap((m) => m.brokers), partial: g?.partial };
+    const brokers = machines.flatMap((m) => m.brokers);
+    return { ...line(r.level, g?.cells ?? {}, objective), disk: worst(brokers), name: r.name, rack: r.name, lost: r.lost, machines, brokers, partial: g?.partial };
   });
   const machines = racks.flatMap((r) => r.machines);
   return {
     brokers: machines.flatMap((m) => m.brokers),
     machines,
     racks,
+    objective,
     compared: (lots.broker?.measures ?? []).filter((m) => m.median !== undefined).map((m) => m.id),
     why: Object.fromEntries((lots.broker?.measures ?? []).flatMap((m) => (m.why ? [[m.id, m.why]] : []))),
   };

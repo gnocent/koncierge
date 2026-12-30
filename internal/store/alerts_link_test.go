@@ -198,3 +198,15 @@ func TestStartStandsReceivedOrQueued(t *testing.T) {
 		t.Error("stands for an unknown episode")
 	}
 }
+
+// The measures that an alert lost are part of its link: none of them alone is an empty link.
+func TestAlertLinkWithOnlyItsMeasuresIsNotEmpty(t *testing.T) {
+	for _, l := range []AlertLink{{Mute: 1}, {MuteAll: true}, {MuteAt: 5}} {
+		if l.IsZero() {
+			t.Errorf("%+v", l)
+		}
+	}
+	if !(AlertLink{}).IsZero() {
+		t.Error("an empty link")
+	}
+}

@@ -56,7 +56,7 @@
   const whereMax = $derived(Math.max(1, ...where.map((w) => w.count)));
   const when = (start: number) => dateTime(start, false);
 
-  const narrow = (start: number) => onchange({ ...filters, period: 'other', periodChosen: true, ...columnBounds(summary, start) });
+  const narrow = (start: number, end: number) => onchange({ ...filters, period: 'other', periodChosen: true, ...columnBounds(summary, start, end) });
   const pickActor = (name: string) => onchange({ ...filters, actor: name });
   const pickCluster = (id: string) => onchange({ ...filters, clusters: [id] });
   const pickSeen = () => onchange({ ...filters, show: 'changes', actor: '' });
@@ -125,14 +125,15 @@
       <svg class="frise" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={t(summary.width < 86_400_000 ? 'audit.sum.byHour' : 'audit.sum.byDay')} data-testid="audit-frise">
         {#each slots as s (s.start)}
           {@const x = ((s.start - summary.from) / span) * W}
+          {@const cw = Math.max(1, ((s.end - s.start) / span) * W)}
           {@const label = t('audit.sum.column', { count: s.total, date: when(s.start) })}
-          <g class="col" role="button" tabindex="0" aria-label={label} data-testid="audit-col" data-start={s.start} data-total={s.total} onclick={() => narrow(s.start)} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && narrow(s.start)}>
+          <g class="col" role="button" tabindex="0" aria-label={label} data-testid="audit-col" data-start={s.start} data-total={s.total} onclick={() => narrow(s.start, s.end)} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && narrow(s.start, s.end)}>
             <title>{label}</title>
-            <rect class="hit" {x} y="0" width={bw} height={H} />
+            <rect class="hit" {x} y="0" width={cw} height={H} />
             {#each NATURES as n, k (n.id)}
               {@const h = ((s.natures[n.id] ?? 0) / peak) * (H - 4)}
               {@const below = NATURES.slice(0, k).reduce((sum, m) => sum + ((s.natures[m.id] ?? 0) / peak) * (H - 4), 0)}
-              {#if h > 0}<rect {x} y={H - below - h} width={Math.max(1, bw - gap)} height={h} fill={n.color} />{/if}
+              {#if h > 0}<rect {x} y={H - below - h} width={Math.max(1, cw - gap)} height={h} fill={n.color} />{/if}
             {/each}
           </g>
         {/each}

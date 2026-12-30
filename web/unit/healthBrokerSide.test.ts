@@ -46,3 +46,8 @@ test('the consumer groups of a broker and those late among them are counted on i
   assert.deepEqual(groupsOf([{ behind: { age: 60_000 } }, { behind: { age: 59_000 } }, {}] as never), { total: 3, late: 1 });
   assert.deepEqual(groupsOf([]), { total: 0, late: 0 });
 });
+
+test('some groups not read: the count is a floor', () => {
+  assert.deepEqual(groupsOf([{ behind: { age: 1_000 } }] as never, true), { total: 1, late: 0, partial: true });
+  assert.deepEqual(groupsOf([{ behind: { age: 1_000 } }] as never, false), { total: 1, late: 0 });
+});

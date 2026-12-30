@@ -771,6 +771,7 @@ func (r *Registry) follow(ctx context.Context, c *Cluster) {
 		case <-tick:
 			wait = alertEvery
 			r.observe(ctx, c)
+			c.keepRates()
 			tick = r.clk.After(wait)
 		case <-light:
 			r.lightPass(ctx, c)

@@ -8,7 +8,7 @@ import type { Move } from '../src/lib/groupStory.ts';
 registerHooks({
   resolve: (specifier, context, next) => next(specifier.startsWith('.') && !specifier.endsWith('.ts') && context.parentURL?.includes('/src/') ? `${specifier}.ts` : specifier, context),
 });
-const { cycleOf, zoomOf, movedOf, swing, until, commitRows, momentTicks, caughtOf, ZOOM_MEMBERS } = await import('../src/pages/group/history/detail.ts');
+const { cycleOf, zoomOf, movedOf, sameAsBefore, swing, until, commitRows, momentTicks, caughtOf, ZOOM_MEMBERS } = await import('../src/pages/group/history/detail.ts');
 
 const move = (from: number, at: number, o: Partial<Move> = {}): Move => ({ at, from, exact: true, vague: false, joined: [], left: [], ...o });
 const told = (...l: Move[]) => l.map((m, i) => ({ id: String(i), move: m, event: null }));
@@ -88,4 +88,10 @@ test('15 minutes after the end of a rebalance, when the readings go so far', asy
   assert.equal(laterOf([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), 9);
   assert.equal(laterOf([0, 1, 2]), null);
   assert.equal(laterOf(null), null);
+});
+
+test('no partition moved: « the same as before » when someone left, the plain count otherwise', () => {
+  assert.equal(sameAsBefore(0, true), true);
+  assert.equal(sameAsBefore(0, false), false);
+  assert.equal(sameAsBefore(3, true), false);
 });

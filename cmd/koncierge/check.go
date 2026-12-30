@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"koncierge/internal/alerts"
 	"koncierge/internal/config"
 	"koncierge/internal/connect"
 	"koncierge/internal/export"
@@ -82,10 +83,33 @@ func checkCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if *only == "" && !checkServerCertificate(cfg.Server, cfg.Alerts.Certificates, stdout) {
 		code = 1
 	}
+	if *only == "" && !checkMail(ctx, cfg.Alerts.Mail, stdout) {
+		code = 1
+	}
 	if *only == "" && cfg.Export != nil && !checkExport(ctx, cfg.Export, stdout) {
 		code = 1
 	}
 	return code
+}
+
+// checkMail reaches the relay of alerts.mail up to STARTTLS, and sends no mail. Without STARTTLS it is a warning, a failure when
+// alerts.mail.require_tls or a username would refuse the relay. Nothing is written when no mail is set.
+func checkMail(ctx context.Context, m config.AlertMail, w io.Writer) bool {
+	if m.Addr == "" {
+		return true
+	}
+	fmt.Fprintln(w, "mail")
+	secure, err := alerts.CheckRelay(ctx, m)
+	switch {
+	case err != nil:
+		fmt.Fprintf(w, "  %-7s %-7s %s: %v\n", kafkaclient.CheckFailed, "relay", m.Addr, err)
+		return false
+	case !secure:
+		fmt.Fprintf(w, "  %-7s %-7s %s offers no STARTTLS: mails leave in clear\n", checkWarn, "relay", m.Addr)
+	default:
+		fmt.Fprintf(w, "  %-7s %-7s %s, STARTTLS\n", kafkaclient.CheckOK, "relay", m.Addr)
+	}
+	return true
 }
 
 // checkExport tries each target of the export: it reaches it and authenticates,

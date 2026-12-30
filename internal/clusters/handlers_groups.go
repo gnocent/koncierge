@@ -377,7 +377,8 @@ func (h *handlers) groupRows(w http.ResponseWriter, r *http.Request, c *Cluster,
 		}
 	}
 	states := diag.GroupStates(in)
-	// The list keeps the count by age of retention_close: the corridor of each group would cost too much at the scale of the list.
+	// The list calculates no corridor (it would cost too much at its scale): it reads the projection of the cycle of the alerts, which
+	// the input carries, and keeps the count by age of retention_close.
 	verdicts := c.verdicts(v, in)
 	counts := newGroupCounts()
 	withActivity := v.Live && api.BoolParam(r, "seen", false) // what is kept of the activity of each group, on request (groupactivity.go): not "activity", the filter of the groups that run
@@ -574,6 +575,7 @@ func (h *handlers) groups(w http.ResponseWriter, r *http.Request) {
 		"behind":    func(o *groupOut) bool { return o.Behind == nil },
 		"catchup":   func(o *groupOut) bool { return catchRank(o.CatchUp) == 4 },
 		"trend":     noNetRate,
+		"rate":      func(o *groupOut) bool { return o.RateUnknown },
 		"retention": noRetentionFigure,
 		"reprocess": func(o *groupOut) bool { return o.Reprocess == nil },
 	}); err != nil {
@@ -605,11 +607,13 @@ func (h *handlers) groups(w http.ResponseWriter, r *http.Request) {
 		OffsetsAt      int64 `json:"offsets_at,omitempty"`
 		OffsetsPending bool  `json:"offsets_pending,omitempty"`
 		Refused        int   `json:"refused,omitempty"`
+		// GroupsPartial says that a coordinator did not answer: some groups are missing, the total and the counts are floors.
+		GroupsPartial bool `json:"groups_partial,omitempty"`
 		// LeadersCut: at a date, the leaders that the filters host and net lean on were read from a cut list of events.
 		LeadersCut bool `json:"leaders_cut,omitempty"`
 		api.Page[groupOut]
 		Counts groupCounts `json:"counts"`
-	}{v.At, v.Live, c.readAtOf(r.Context(), v), nowIfLive(c, v), offsetsAt, offsetsPending, refused, rows.leadersCut, page, counts})
+	}{v.At, v.Live, c.readAtOf(r.Context(), v), nowIfLive(c, v), offsetsAt, offsetsPending, refused, rows.in.GroupsMissing, rows.leadersCut, page, counts})
 }
 
 // verdicts gives the verdict of every group of a view: live from the reading as it is now, at a date from what

@@ -3,7 +3,6 @@ package clusters
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 
@@ -271,7 +271,7 @@ func TestPurgeSaysWhatBlocksIt(t *testing.T) {
 type refusingRecords struct{ source.Source }
 
 func (refusingRecords) RecordsDelete(context.Context, string, map[int32]int64) error {
-	return errors.New("orders/0: POLICY_VIOLATION: Kafka does not delete the messages of a topic whose cleanup.policy has no \"delete\"")
+	return fmt.Errorf("orders/0: %w: Kafka does not delete the messages of a topic whose cleanup.policy has no \"delete\"", kerr.PolicyViolation)
 }
 
 // Kafka may refuse a purge the plan let through: its reason is the one told,

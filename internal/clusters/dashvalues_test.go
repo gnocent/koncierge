@@ -352,8 +352,8 @@ func TestCurrentValuesHostFoldsItsItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the fullest of the mount points: /data/broker-5 of kafka-b at 92 %, "/" at 31 % on kafka-a
-	if math.Abs(fs["kafka-b"]-92) > 0.01 || math.Abs(fs["kafka-a"]-31) > 0.01 {
+	// the fullest of the mount points: /data/broker-5 of kafka-b at 92 %, /var/log at 71 % on kafka-a
+	if math.Abs(fs["kafka-b"]-92) > 0.01 || math.Abs(fs["kafka-a"]-71) > 0.01 {
 		t.Errorf("fullest file system: %v", fs)
 	}
 	if _, ok := fs["no-such-host"]; ok {

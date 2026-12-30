@@ -23,8 +23,10 @@ func securityError(what string, err error, message *string) error {
 		return nil
 	}
 	text := err.Error()
+	more := ""
 	if message != nil && *message != "" {
-		text += ": " + *message
+		more = ": " + *message
+		text += more
 	}
 	switch {
 	case errors.Is(err, kerr.SecurityDisabled):
@@ -34,7 +36,7 @@ func securityError(what string, err error, message *string) error {
 	case errors.Is(err, kerr.UnsupportedVersion) || tooOld(err):
 		return fmt.Errorf("%s: %w (%s)", what, security.ErrUnsupported, text)
 	}
-	return fmt.Errorf("%s: %s", what, text)
+	return fmt.Errorf("%s: %w%s", what, err, more)
 }
 
 // ACLs lists every ACL of the cluster, in one request.

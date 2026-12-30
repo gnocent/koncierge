@@ -10,7 +10,7 @@ test.describe('the removal of the leaders from the restarts pane', () => {
       const res = await route.fetch();
       const body = await res.json();
       if (body.ready) {
-        if (state.on) Object.assign(body.ready, { verdict: 'yes', reasons: [], counts: { ...body.ready.counts, leaders: 3 } });
+        if (state.on) Object.assign(body.ready, { verdict: 'yes', reasons: [], counts: { ...body.ready.counts, leaders: 3, leaders_stuck: 0 } });
         else Object.assign(body.ready, { verdict: 'wait', reasons: [] });
       }
       await route.fulfill({ response: res, json: body });

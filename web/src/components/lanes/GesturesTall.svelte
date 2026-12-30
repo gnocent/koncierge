@@ -29,7 +29,7 @@
     rest?: Others;
     opened?: { id: string; title: string; sub: string; tone: Tone; panel?: Panel };
     /** How many over time, drawn beside the name of the lane; `n` is written where `counted`. */
-    history?: { from: number; to: number; n: number; bad: number; title: string; counted: boolean }[];
+    history?: { from: number; to: number; n: number; bad: number; unsure?: number; title: string; counted: boolean }[];
     /** The rows whose name can be chosen. */
     rowPick?: (row: GestureRow) => { pressed: boolean; onpick: () => void; zoom?: string } | undefined;
     /** The same, stacked by nature, as the summary counts them; it replaces `history` where given. */
@@ -67,7 +67,8 @@
       const room = ctx.x(c.to) - ctx.x(c.from);
       const w = Math.max(2, Math.min(22, room - 2));
       const h = 3 + (19 * c.n) / peak;
-      return { ...c, x: ctx.x(c.from) + Math.max(0, room - w) / 2, w, h, part: c.bad ? Math.max(4, (h * c.bad) / c.n) : 0, written: c.counted && room >= 60 };
+      const flagged = c.bad || c.unsure || 0;
+      return { ...c, x: ctx.x(c.from) + Math.max(0, room - w) / 2, w, h, part: flagged ? Math.max(4, (h * flagged) / c.n) : 0, written: c.counted && room >= 60 };
     }),
   );
 
@@ -80,7 +81,7 @@
   const b = $derived(ctx.lens ? ctx.b : ctx.x1);
   const bad = (m: Mark) => m.tone === 'bad' || m.tone === 'refused';
 
-  const fromCells = (cells: Cell[]) => cells.map((c) => ({ x: ctx.x(c.at), n: c.n, bad: c.bad ?? 0, off: c.off ?? 0 }));
+  const fromCells = (cells: Cell[]) => cells.map((c) => ({ x: ctx.x(c.at), n: c.n, bad: c.bad ?? 0, off: (c.off ?? 0) + (c.warn ?? 0) }));
 
   interface Said {
     x: number;
@@ -123,7 +124,7 @@
       g.s.words = say(g.s.x, g.last, text, a + 4, b - 4) ?? (g.s.m.short ? say(g.s.x, g.last, g.s.m.short, a + 4, b - 4) : undefined);
     }
     // Outside it, only what went wrong is said; everything where no moment is opened.
-    for (const s of signs.filter((s) => !ctx.inside(s.m.at) && (bad(s.m) || !ctx.lens) && !s.m.note && !s.m.minor)) {
+    for (const s of signs.filter((s) => !ctx.inside(s.m.at) && (bad(s.m) || s.m.tone === 'warn' || !ctx.lens) && !s.m.note && !s.m.minor)) {
       const [lo, hi] = !ctx.lens ? [ctx.x0, ctx.x1] : s.x < a ? [ctx.x0, a - 4] : [b + 4, ctx.x1];
       s.words = say(s.x, s.x, s.m.short ?? s.m.text, lo, hi);
     }
@@ -210,13 +211,13 @@
   <g data-testid="lane-history" data-n={c.n}>
     <title>{c.title}</title>
     <rect class="column" x={c.x} y={ctx.y + 29 - c.h} width={c.w} height={c.h} rx="2" />
-    {#if c.part}<rect class="wrong" x={c.x} y={ctx.y + 29 - c.part} width={c.w} height={c.part} rx="2" />{/if}
+    {#if c.part}<rect class={c.bad ? 'wrong' : 'odd'} x={c.x} y={ctx.y + 29 - c.part} width={c.w} height={c.part} rx="2" />{/if}
     {#if c.written}<text class="m" x={c.x + c.w + 4} y={ctx.y + 27} font-size="12">{num(c.n)}</text>{/if}
   </g>
 {/each}
 
 {#each lines as l (l.row.key)}
-  <LaneRow {ctx} y={l.y} h={l.opened ? 26 : l.h} icon={l.row.icon} name={l.row.name} total={l.row.total} bad={l.row.bad} pick={rowPick?.(l.row)} />
+  <LaneRow {ctx} y={l.y} h={l.opened ? 26 : l.h} icon={l.row.icon} name={l.row.name} total={l.row.total} bad={l.row.bad} unsure={l.row.unsure} pick={rowPick?.(l.row)} />
   {#each hours(l) as u, i (i)}<rect class="usual" x={u.x} y={l.y + 2} width={Math.max(0, u.w)} height={(l.opened ? 26 : l.h) - 4} rx="4" />{/each}
   {#if l.row.blind}
     {#each ctx.gaps as g (g.from)}<rect class="hatch" x={ctx.x(g.from)} y={l.y + 3} width={Math.max(0, ctx.x(g.to) - ctx.x(g.from))} height={Math.max(0, l.h - 6)} rx="4" />{/each}
@@ -241,7 +242,7 @@
         {:else}
           <g class:faint={s.m.minor}><Glyph tone={s.m.tone} x={s.x} y={l.mid} r={s.m.minor ? 4 : 5.5} /></g>
         {/if}
-        {#if s.words}<text class={bad(s.m) ? 'b bad' : ''} x={s.words.x} y={l.mid + 4.2} font-size="12" text-anchor={s.words.anchor}>{s.words.text}</text>{/if}
+        {#if s.words}<text class={bad(s.m) ? 'b bad' : s.m.tone === 'warn' ? 'b warn' : ''} x={s.words.x} y={l.mid + 4.2} font-size="12" text-anchor={s.words.anchor}>{s.words.text}</text>{/if}
         {#if picked}<circle class="chosen" cx={s.x} cy={l.mid} r="9" />{/if}
       </DrawPick>
   {/each}
@@ -262,7 +263,7 @@
 {/if}
 
 {#if others}
-  <LaneRow {ctx} y={others.y} h={others.h} icon="people" name={tn('lanes.rows.others', others.n)} total={others.total} bad={others.bad} />
+  <LaneRow {ctx} y={others.y} h={others.h} icon="people" name={tn('lanes.rows.others', others.n)} total={others.total} bad={others.bad} unsure={others.unsure} />
   {@render crowd(others.columns, others.y + 4, Math.max(8, others.h - 6))}
 {/if}
 

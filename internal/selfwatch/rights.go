@@ -464,7 +464,7 @@ func countOps(by map[string][]string, op string, describeIsHeld bool) (NeedState
 }
 
 // ACLPlaceholder is the account of Koncierge in the lines to copy: the health of Koncierge does not know the principal that the brokers see.
-const ACLPlaceholder = "User:<compte de Koncierge>"
+const ACLPlaceholder = "User:<koncierge-account>"
 
 // ACLLines writes the lines of kafka-acls that grant the rights given: one line per resource, the operations together. The bootstrap
 // address is a placeholder; the principal too.

@@ -8,7 +8,7 @@ Both open on **Description**: the verdict (the share of the cluster's traffic, a
 reframed, with the same **View** choice as on [Racks and brokers](overview.md).
 
 - A **rack** shows its machines and brokers, with their topics and leaders.
-- A **machine** shows its brokers, the disk of each and, when the host agent answers, its CPU, memory and system disk.
+- A **machine** shows its brokers, the disk of each and, when the host agent answers, its CPU, its memory and its other mount points.
 
 The column on the right says what happens if it stops: readable, writable, leaders to elect again, quorum, topics and consumer
 groups touched. **Simulate its stop** draws it.

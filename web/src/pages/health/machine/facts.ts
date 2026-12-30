@@ -5,7 +5,7 @@ import type { Grid } from '../../../lib/api/flow.ts';
 import type { DiskItem } from '../../../lib/api/health.ts';
 import type { BrokerDetail, LogDir, MetricsAnswer } from '../../../lib/api/home.ts';
 import { LOAD_THRESHOLDS } from '../../../lib/brokerHealth.svelte.ts';
-import { hostDisk, level, type Level } from '../../../lib/limits.ts';
+import { level, mountDisk, type Level } from '../../../lib/limits.ts';
 import { fullSoon } from '../../../lib/fullDay.ts';
 import { isrPeak, type IsrPeak } from './isrPeak.ts';
 
@@ -120,6 +120,8 @@ export interface Input {
   /** undefined: live. */
   at: number | undefined;
   now: number;
+  /** The objective of filling of the disks of the cluster (0 to 1): it judges a file system that holds a log directory. Default 85 %. */
+  objective?: number;
 }
 
 
@@ -196,7 +198,7 @@ function disksOf(i: Input, none: boolean, mute: boolean): Disk[] {
       overSince: sat?.over_since ?? null,
       overBefore: !!sat?.over_before,
       overFrom: sat?.over_before ? firstMeasure(i.began, i.now) : null,
-      level: used === null ? null : level(used, hostDisk),
+      level: used === null ? null : level(used, mountDisk(brokers.length > 0, i.objective)),
     };
   });
   // Those of the brokers first, then the others.

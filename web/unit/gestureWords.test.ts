@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { gestureWords } from '../src/lib/gestureWords.ts';
 import { rowsOfEntries } from '../src/pages/audit/rows.ts';
 
-const known: Record<string, string> = { 'journal.action.topic.delete': 'Topic deleted' };
+const known: Record<string, string> = { 'journal.action.topic.delete': 'Topic deleted', 'event.group_deleted': 'Consumer group deleted' };
 const tk = ((k: string, p?: { name?: string }, f?: string) => known[k] ?? (k.startsWith('audit.entry.outcome.') ? `${p!.name} (${k.slice('audit.entry.outcome.'.length)})` : (f ?? k))) as never;
 
 test('a gesture that failed, ended in part or only began has a name and says so, never its code', () => {
@@ -28,4 +28,15 @@ test('an answer without details says which election it was', () => {
   const named = ((k: string, p?: { name?: string }, f?: string) => (k.startsWith('journal.action.placement.') ? k.slice('journal.action.placement.'.length) : (f ?? k))) as never;
   assert.equal(gestureWords('action.placement.leaders', named, { leaders: 'balance' }), 'leadersBalance');
   assert.equal(gestureWords('action.placement.leaders', named, { leaders: 'away' }), 'leadersAway');
+});
+
+test('a change seen on the cluster has the words of its event, never its code', () => {
+  assert.equal(gestureWords('group_deleted', tk), 'Consumer group deleted');
+});
+
+test('a failed or partial gesture with no answer says so', () => {
+  assert.equal(gestureWords('action.failed.topic.delete', tk, { unsure: true }), 'Topic deleted (unknown)');
+  assert.equal(gestureWords('action.partial.topic.delete', tk, { state: 'unknown' }), 'Topic deleted (unknown)');
+  assert.equal(gestureWords('action.topic.delete', tk, { unsure: true }), 'Topic deleted');
+  assert.equal(gestureWords('action.failed.topic.delete', tk, { unsure: false }), 'Topic deleted (failed)');
 });

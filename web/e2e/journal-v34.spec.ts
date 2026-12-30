@@ -21,24 +21,25 @@ test.beforeEach(async ({ page }) => {
 const pose = (page: Page, items: AuditEntry[]) => page.route('**/api/v1/audit*', (route) => route.fulfill({ json: items }));
 
 // The drawing of the journal of a cluster, posed: a row by account, or by family of object when it is asked so.
-type Item = { id: number; ts: number; actor: string; action: string; target?: string; nature: 'gesture' | 'denied' | 'failed' | 'change'; change_id?: string };
+type Item = { id: number; ts: number; actor: string; action: string; target?: string; nature: 'gesture' | 'denied' | 'failed' | 'change'; change_id?: string; unsure?: boolean };
 const item = (id: number, o: Partial<Item> = {}): Item => ({ id, ts: FROM + 1_400_000, actor: 'alice', action: 'action.topic.create', target: `atelier/topic-${id}`, nature: 'gesture', ...o });
 // One cell a minute: its count, its failures, its refusals.
 const minutes = (list: Item[]) => [...new Set(list.map((x) => Math.floor(x.ts / 60_000) * 60_000))].map((at) => {
   const of = list.filter((x) => Math.floor(x.ts / 60_000) * 60_000 === at);
-  return [at, of.length, of.filter((x) => x.nature === 'failed').length, of.filter((x) => x.nature === 'denied').length];
+  return [at, of.length, of.filter((x) => x.nature === 'failed' && !x.unsure).length, of.filter((x) => x.nature === 'denied').length];
 });
 const gestures = (page: Page, items: Item[], more: { partial?: boolean; total?: number } = {}) =>
   page.route(/\/chronicle\/gestures\?/, (route) => {
     const by = new URL(route.request().url()).searchParams.get('by');
     const of = (x: Item) => (by === 'object' ? (x.action.startsWith('action.topic') ? 'topics' : 'groups') : x.nature === 'change' ? 'outside' : x.actor);
-    const count = (list: Item[], n: Item['nature']) => list.filter((x) => x.nature === n).length;
+    const count = (list: Item[], n: Item['nature']) => list.filter((x) => x.nature === n && !x.unsure).length;
+    const unsure = (list: Item[]) => list.filter((x) => x.unsure).length;
     const rows = [...new Set(items.map(of))].map((key) => {
       const mine = items.filter((x) => of(x) === key);
       const total = more.total ?? mine.length;
-      return { key, kind: key === 'outside' ? 'outside' : 'person', total, denied: count(mine, 'denied'), failed: count(mine, 'failed'), cells: minutes(mine), items: mine };
+      return { key, kind: key === 'outside' ? 'outside' : 'person', total, denied: count(mine, 'denied'), failed: count(mine, 'failed'), ...(unsure(mine) ? { unsure: unsure(mine) } : {}), cells: minutes(mine), items: mine };
     });
-    const natures = Object.fromEntries((['gesture', 'denied', 'failed', 'change'] as const).map((n) => [n, count(items, n)]).filter(([, n]) => n));
+    const natures = Object.fromEntries([...(['gesture', 'denied', 'failed', 'change'] as const).map((n) => [n, count(items, n)]), ['unsure', unsure(items)]].filter(([, n]) => n));
     return route.fulfill({ json: { total: more.total ?? items.length, natures, people: new Set(items.map((x) => x.actor)).size, rows, from: FROM, to: TO, step_ms: 60_000, partial: more.partial } });
   });
 const marks = (page: Page) => page.getByTestId('lane-mark');
@@ -488,6 +489,17 @@ test('refusals and changes outside Koncierge: the verdict says them, « Que fair
   await page.getByTestId('journal-figure-outside').click();
   await expect(page).toHaveURL(/show=changes/);
   await expect(page.getByTestId('audit-view-table')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a gesture that Kafka did not answer is counted apart from the failures: the figure, the pill and « Que faire ? » say to check on the cluster', async ({ page }) => {
+  await gestures(page, [item(1), item(2, { nature: 'failed', unsure: true, action: 'action.failed.topic.create', target: 'orders' })]);
+  await page.goto('/c/atelier/journal');
+  await expect(pill(page)).toHaveAttribute('data-niveau', 'warn');
+  await expect(pill(page)).toContainText('1 à revoir');
+  await expect(page.getByTestId('journal-figure-unsure')).toContainText('1 sans réponse');
+  await expect(page.getByTestId('journal-figure-failed')).toHaveCount(0);
+  await expect(page.getByTestId('side-todo')).toContainText('Vérifier sur le cluster le geste sans réponse, sur orders, avant de le refaire.');
+  await expect(page.getByTestId('side-todo')).not.toContainText('Reprendre');
 });
 
 test('nothing unusual: the pill is green and « Que faire ? » has nothing to review; an empty journal says the same, unmeasured', async ({ page }) => {

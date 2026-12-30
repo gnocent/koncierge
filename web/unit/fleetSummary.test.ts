@@ -62,6 +62,7 @@ test('the label of the strip names the first run of high slots, even with a long
 test('a summary that the server dates is not shown as the state of now', () => {
   const lost = { summary: { produce: 12, replication: 3 }, summary_at: 1000 };
   assert.deepEqual(currentSummary(lost).summary, {});
+  assert.deepEqual(currentSummary(lost).last, lost.summary);
   const ok = { summary: { produce: 12 } };
   assert.equal(currentSummary(ok), ok);
 });

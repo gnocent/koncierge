@@ -30,7 +30,7 @@ const brokers = (n: number, bad: number[] = [], kinds: Record<number, string> = 
   }));
 const securityOk = (n = 6, bad: number[] = [], kinds: Record<number, string> = {}) => ({ files: [], connection: { state: 'ok', cluster_id: 'ZxC1' }, brokers: brokers(n, bad, kinds) });
 const tiles = (missing: string[] = []) =>
-  ['topics', 'groups', 'broker_configs', 'topic_configs', 'acls', 'log_dirs'].map((code) =>
+  ['topics', 'groups', 'broker_configs', 'topic_configs', 'acls', 'log_dirs', 'messages'].map((code) =>
     missing.includes(code)
       ? { code, state: 'missing', cause: 'TOPIC_AUTHORIZATION_FAILED', command: `kafka-acls.sh --bootstrap-server kafka-1:9092 --add --allow-principal User:koncierge --operation DescribeConfigs --${code === 'acls' ? 'cluster' : 'topic'} '*'` }
       : { code, state: 'ok' },
@@ -141,7 +141,7 @@ test.describe('assistant « Add a cluster »: the path', () => {
 
     await here(page, 'rights');
     await expect(page.getByTestId('wizard-rights-verdict')).toBeVisible();
-    await expect(page.getByTestId('wizard-right')).toHaveCount(6);
+    await expect(page.getByTestId('wizard-right')).toHaveCount(7);
     await next(page).click();
 
     await here(page, 'metrics');
@@ -371,7 +371,7 @@ test.describe('assistant « Add a cluster »: the path', () => {
     await securityNone(page);
     await next(page).click();
     await here(page, 'rights');
-    await expect(page.getByTestId('wizard-right')).toHaveCount(6);
+    await expect(page.getByTestId('wizard-right')).toHaveCount(7);
     await expect(page.getByTestId('wizard-right').and(page.locator('[data-state="missing"]'))).toHaveCount(2);
     await expect(page.getByTestId('wizard-rights-verdict')).toHaveCount(0);
     const howto = page.getByTestId('wizard-right-howto');
@@ -381,6 +381,35 @@ test.describe('assistant « Add a cluster »: the path', () => {
     await expect(howto.first().locator('pre')).toContainText('kafka-acls.sh');
     await expect(howto.first().getByTestId('wizard-right-copy')).toBeVisible();
     await expect(next(page)).toBeEnabled();
+  });
+
+  test('rights: the messages missing, then partial, do not hold the step back; the summary says ok', async ({ page }) => {
+    const a = defaults();
+    a.rights = tiles(['messages']);
+    await mock(page, a);
+    await page.goto('/clusters/new');
+    await addresses(page);
+    await next(page).click();
+    await securityNone(page);
+    await next(page).click();
+    await here(page, 'rights');
+    await expect(page.getByTestId('wizard-right').and(page.locator('[data-code="messages"][data-state="missing"]'))).toHaveCount(1);
+    await expect(next(page)).toBeEnabled();
+    await expect(page.getByTestId('wizard-rights-verdict')).toContainText('sauf les messages');
+    a.rights = tiles().map((x) => (x.code === 'messages' ? { code: 'messages', state: 'partial', have: 1, of: 214, command: "kafka-acls.sh --add --operation Read --topic '*'" } : x));
+    await page.getByTestId('wizard-rights-test').click();
+    await expect(page.getByTestId('wizard-right').and(page.locator('[data-code="messages"][data-state="partial"]'))).toHaveCount(1);
+    await expect(next(page)).toBeEnabled();
+    await expect(page.getByTestId('wizard-rights-verdict')).toContainText('sauf les messages');
+    await next(page).click();
+    await page.getByTestId('wizard-metrics-prometheus').click();
+    await page.getByTestId('wizard-metrics-port').fill('9404');
+    await page.getByTestId('wizard-metrics-test').click();
+    await expect(page.getByTestId('wizard-metrics-verdict')).toBeVisible();
+    await next(page).click();
+    await page.getByTestId('wizard-name').fill('Prod Paris');
+    await expect(recapLine(page, 'rights')).toHaveAttribute('data-state', 'ok');
+    await expect(recapLine(page, 'rights')).toContainText('sauf les messages');
   });
 
   test('metrics: a mute agent on one broker, the step is optional', async ({ page }) => {

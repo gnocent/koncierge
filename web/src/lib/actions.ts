@@ -7,9 +7,10 @@ import { clusters } from './clusters.svelte';
 import { bytes, duration, num, timeOfDay } from './format';
 import { de, t, tk, tn, tnk, type Key } from './i18n';
 import { prefs } from './prefs.svelte';
-import { codedOf, inline, refusalPhrase } from './refusals';
+import { codedOf, groupPhrase, inline, refusalPhrase } from './refusals';
 import type { Notice } from './notice.svelte';
 import { enc, href } from './router.svelte';
+import { electSaid, type ElectResult, type ElectWords } from './electSaid';
 import { closedBy } from './writeRule';
 
 /** Why no action is offered here, if none is. */
@@ -401,19 +402,35 @@ export function keepMarks(most: number): number[] {
 /** The notches of a retention, in hours: 0 leaves the default of the cluster. */
 export const RETENTION_MARKS = [0, 1, 24, 168, 720];
 
+/** The words of an election told: the sentences of the catalogue, the sentence of a code for the gesture. */
+export const electWords: ElectWords = {
+  elected: (n) => tn('action.done.elected', n),
+  refusedOld: (n) => tn('action.done.refused', n),
+  refused: (n, names, code) => tn('action.done.refusedWhy', n, { names, phrase: groupPhrase('elect', code) }),
+  unknown: (n) => tn('action.done.electUnknown', n),
+  notSent: (n) => tn('action.done.notSent', n),
+  notStarted: (n) => tn('action.done.notStarted', n),
+  more: (n) => tn('refusal.more', n),
+};
+
 /** `fresh`: the plan made a group that did not exist (the body had `fresh`). */
 export function doneNotice(cluster: string, plan: ActionPlan, given: ActionResult | undefined, opts: { fresh?: boolean } = {}): Notice {
   const result = given as Record<string, number> | undefined;
   const base = `/c/${enc(cluster)}`;
   const topic = `${base}/t/${enc(plan.target)}`;
-  if (result?.job !== undefined) return { text: t('action.done.job', { what: jobTitle(plan.kind, plan.target) }) };
+  if (result?.job !== undefined) {
+    const job = t('action.done.job', { what: jobTitle(plan.kind, plan.target) });
+    const said = plan.kind === 'placement.leaders' ? electSaid(given as ElectResult, electWords) : null;
+    // An even-out that started: the job first, then what its election did not do.
+    return said?.more ? { text: `${job} ${said.text}`, href: href(`${base}/journal`), link: t('action.unknown.journal') } : { text: job };
+  }
   if (result?.replay !== undefined) {
     const v = plan.after as ReplayView | undefined;
     return { text: t('action.done.replay', { source: v?.source ?? plan.target, target: replayTarget(v?.target ?? '', v?.target_cluster) }) };
   }
   if (plan.kind === 'placement.leaders') {
-    const { elected = 0, failed = 0 } = result ?? {};
-    return { text: [tn('action.done.elected', elected), failed ? tn('action.done.refused', failed) : ''].filter(Boolean).join(' ') };
+    const said = electSaid(given as ElectResult, electWords);
+    return said.more ? { text: said.text, href: href(`${base}/journal`), link: t('action.unknown.journal') } : { text: said.text };
   }
   if (plan.kind === 'message.produce') {
     const { partition = 0, offset = 0 } = result ?? {};
@@ -594,6 +611,8 @@ export interface JournalLine {
   /** The action, without its prefix; null for what is not an action. */
   kind: string | null;
   failed: boolean;
+  /** The entry of a gesture that Kafka took in part: refused in part, or with no answer for some. */
+  partial: boolean;
   /** The entry written before the writing, which nothing completed (the process stopped between the two): what it holds is what was meant. */
   started: boolean;
   what: string;
@@ -603,7 +622,7 @@ export interface JournalLine {
 }
 
 export function journalLine(cluster: string, e: AuditEntry): JournalLine {
-  const m = /^action\.(failed\.|started\.)?(.+)$/.exec(e.action);
+  const m = /^action\.(failed\.|started\.|partial\.)?(.+)$/.exec(e.action);
   const kind = m ? m[2] : null;
   const details = (e.details ?? {}) as Details;
   const prefix = `${cluster}/`;
@@ -614,6 +633,7 @@ export function journalLine(cluster: string, e: AuditEntry): JournalLine {
   return {
     kind,
     failed: m?.[1] === 'failed.',
+    partial: m?.[1] === 'partial.',
     started: m?.[1] === 'started.',
     what: away ? t('journal.action.placement.leadersAway') : balanced ? t('journal.action.placement.leadersBalance') : tk(`journal.action.${kind ?? e.action}`, {}, kind ?? e.action),
     target: e.target?.startsWith(prefix) ? e.target.slice(prefix.length) : (e.target ?? ''),

@@ -1132,7 +1132,7 @@ components:
         quiet: {type: boolean, description: Nothing saturates.}
     TopicState:
       type: string
-      description: "The one state of a topic, the first true one in this order: `offline` (a partition without leader); `under_min_isr`; `under_replicated`; `late` (a consumer group that reads it has an oldest unread message of 5 minutes or more); `abandoned` (nobody reads it any more and a stopped group is that far behind, or the retention is about to catch it); `watch` (a reader 1 minute behind or whose lag grows, a stopped one under 5 minutes, or a topic gone silent); `unmeasured` (no known reader while they are not all known, a topic that cannot be described, or, at a date in the past, unread messages of unknown age); `no_reader`; `ok`. At a date in the past only the groups that had members then are judged, on the ages known then."
+      description: "The one state of a topic, the first true one in this order: `offline` (a partition without leader); `under_min_isr`; `under_replicated`; `late` (a consumer group that reads it has an oldest unread message of 5 minutes or more); `abandoned` (nobody reads it any more and a stopped group is that far behind, or the retention is about to catch it); `watch` (a reader 1 minute behind or whose lag grows, a stopped one under 5 minutes, or a topic gone silent); `unmeasured` (no known reader while they are not all known, a topic that cannot be described, or, at a date in the past, unread messages of unknown age); `no_reader`; `ok`. At a date in the past only the groups that had members then, or a group known to be stopped then, are judged, on the ages known then."
       enum: [offline, under_min_isr, under_replicated, late, abandoned, watch, unmeasured, no_reader, ok]
     TopicReader:
       type: object
@@ -1165,7 +1165,7 @@ components:
         at_risk: {type: integer, description: Topics where the retention caught a consumer group or is about to.}
         groups: {type: integer, description: Distinct consumer groups that read them.}
         cause: {$ref: "#/components/schemas/TopicsGroup", description: "The consumer group at fault on the most topics read late; absent when none is late."}
-        stopped: {$ref: "#/components/schemas/TopicsGroup", description: "The group with a position and nobody reading on the most topics; absent when none, and at a date in the past."}
+        stopped: {$ref: "#/components/schemas/TopicsGroup", description: "The group with a position and nobody reading on the most topics; absent when none."}
         split:
           type: object
           description: "Topics by verdict on their partitioning. Live only."

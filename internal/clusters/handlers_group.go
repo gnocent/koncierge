@@ -107,6 +107,8 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
+	// The pairs of this group are calculated before the verdict, which reads their deadline; the others are what the cycle held.
+	c.projectRetentionOf(r.Context(), v, in.Lags, func(l *diag.GroupLag) bool { return l.Group == g.Name })
 	var pairs []diag.GroupLag
 	for _, l := range in.Lags {
 		if l.Group == g.Name {
@@ -155,12 +157,6 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		summary.RetentionLeft = diag.RetentionLeft(rows)
-		if summary.RetentionLeft != nil && summary.RetentionLeft.BytesToo && c.coll != nil {
-			// The purge by size is told by the projection of the corridor (kept five minutes): the sheet alone reads it.
-			if _, next, ok := c.retentionOutlook(r.Context(), v, g.Name); ok {
-				summary.RetentionLeft.WithProjection(next, v.At)
-			}
-		}
 		summary.Behind = worstBehindOf(rows)
 		summary.Lost = lostOf(rows)
 		summary.LagContext = lagContextOf(c.usualFor(v), &summary)

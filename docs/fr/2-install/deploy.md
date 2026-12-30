@@ -48,7 +48,10 @@ healthcheck:
 
 `GET /healthz` dit que le processus vit et reste à 200 même si un cluster est en panne ; `koncierge healthcheck -config koncierge.yaml`
 le demande en ligne de commande et sort avec 0 ou 1. L'état d'un cluster est dans
-`GET /api/v1/clusters/{id}/summary`. `GET /metrics` n'exige pas de session et nomme les clusters : réservez-le au réseau de supervision.
+`GET /api/v1/clusters/{id}/summary`. `GET /metrics` n'exige pas de session et nomme les clusters.
+Réservez-le au réseau de supervision, ou protégez-le par un jeton : `server.metrics_token_file` donne le chemin d'un fichier, et la page
+répond alors `401` sans `Authorization: Bearer <jeton>`. Avec un jeton, elle donne aussi l'état de Kafka : voir
+[export vers l'observabilité](../3-configure/observability-export.md).
 
 ## Derrière un reverse proxy
 

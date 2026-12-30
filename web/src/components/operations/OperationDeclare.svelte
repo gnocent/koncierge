@@ -6,6 +6,8 @@
   import { api, type ClusterMap, type MapBroker, type OperationBody, type OperationKind, type OperationUnitKind } from '../../lib/api';
   import { dateTime } from '../../lib/format';
   import { t, type Key } from '../../lib/i18n';
+  import { carry, local, localMoment } from '../../lib/localDate';
+  import { onZoneChange } from '../../lib/zoneCarry.svelte';
   import { KINDS, kindLabel } from '../../lib/operations';
   import { tip } from '../../lib/tip';
   import BrokerPicker from '../BrokerPicker.svelte';
@@ -39,7 +41,7 @@
   let parallel = $state<1 | 2>(seed?.parallel ?? 1);
   let hours = $state(seed?.hours ?? 4);
   let later = $state(!!seed?.start);
-  let when = $state(seed?.start ? local(seed.start) : local(Date.now() + 3600_000));
+  let when = $state((seed?.start ? local(seed.start) : local(Date.now() + 3600_000)).slice(0, 16));
   let note = $state(seed?.note ?? '');
   // The brokers picked; null: the whole cluster.
   let picked = $state<number[] | null>(seed?.brokers?.length ? [...seed.brokers] : null);
@@ -47,10 +49,8 @@
   let busy = $state(false);
   let failure = $state('');
 
-  function local(ms: number): string {
-    const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
-    return d.toISOString().slice(0, 16);
-  }
+  // The person chose UTC while the form is open: the hour typed keeps its instant.
+  onZoneChange((was) => (when = carry(when, was).slice(0, 16)));
 
   $effect(() => {
     const c = cluster;
@@ -64,7 +64,8 @@
 
   const all = $derived(map?.racks.flatMap((r) => r.machines).flatMap((m) => m.brokers) ?? []);
   const brokers = $derived(picked ?? all.map((b) => b.id));
-  const start = $derived(later ? new Date(when).getTime() : 0);
+  const moment = $derived(localMoment(when));
+  const start = $derived(later ? moment.ms : 0);
   const from = $derived(later && Number.isFinite(start) ? start : Date.now());
   const rack = $derived(namedBy('rack'));
   const machine = $derived(namedBy('machine'));
@@ -78,7 +79,7 @@
   }
 
   const body = $derived<OperationBody | null>(
-    brokers.length && Number.isFinite(from)
+    brokers.length && Number.isFinite(from) && !(later && !Number.isFinite(start))
       ? { kind, brokers, unit, parallel: unit === 'rack' ? 1 : parallel, hours, ...(later ? { start } : {}), ...(rack ? { rack } : {}), ...(machine ? { machine } : {}), ...(note.trim() ? { note: note.trim() } : {}) }
       : null,
   );
@@ -182,10 +183,11 @@
         name="operation-start"
       />
       {#if later}
-        <label class="small muted">{t('operation.form.when')} <input type="datetime-local" bind:value={when} data-testid="operation-when" /></label>
+        <label class="small muted">{t('operation.form.when')} <input type="datetime-local" bind:value={when} aria-invalid={moment.gap} title={moment.gap ? t('action.reset.gap') : undefined} data-testid="operation-when" /></label>
+        {#if moment.gap}<span class="small warn" role="alert" data-testid="operation-gap">{t('action.reset.gap')}</span>{:else if moment.offset}<span class="small muted" data-testid="operation-offset">{moment.offset}</span>{/if}
       {/if}
       <Blocks label={t('operation.form.hours')} choices={hourChoices} value={hours} onchange={(v) => (hours = v)} name="operation-hours" />
-      <span class="small" data-testid="operation-window">{t('operation.form.window', { from: dateTime(from), to: dateTime(from + hours * 3600_000) })}</span>
+      {#if !(later && moment.gap)}<span class="small" data-testid="operation-window">{t('operation.form.window', { from: dateTime(from), to: dateTime(from + hours * 3600_000) })}</span>{/if}
     </div>
     <label class="small muted note">{t('operation.form.note')} <input type="text" maxlength="500" bind:value={note} placeholder={t('operation.form.note.hint')} data-testid="operation-note" /></label>
   </div>
@@ -227,6 +229,9 @@
   }
   .aside {
     min-width: 0;
+  }
+  .small.warn {
+    color: var(--warn-ink);
   }
   header,
   footer,

@@ -1688,7 +1688,7 @@ components:
               overrun: {type: integer, description: "retention_risk only: the partitions of the group that the retention has already caught (their start is past the position of the group); left out when none, or when the series do not say. Given to the first 10 groups only, worst first."}
               next:
                 type: object
-                description: "retention_risk only: the nearest date, within 6 hours, at which the retention is projected to catch the group on a partition not yet caught (the same projection as `GET /groups/{name}/retention`, kept 5 minutes); left out when there is none."
+                description: "retention_risk only: the nearest date, within 6 hours, at which the retention is projected to catch the group on a partition not yet caught (the same projection as `GET /groups/{name}/retention`, kept 5 minutes); given beyond the first 10 groups too when it is known; left out when there is none."
                 required: [topic, partition, at]
                 properties:
                   topic: {type: string}
@@ -1703,6 +1703,7 @@ components:
         since:
           type: integer
           format: int64
+          description: "Start of the problem, ms. For `rule_crossed`: when the rule began to hold, absent when the start was not seen (the object was over the threshold at the first reading)."
         cause:
           type: string
           enum: [disk_full, unreadable_message, schema_incompatible, message_too_large, plugin_missing, topic_missing, kafka_acl, timeout, target_unreachable, target_auth, target_rejected, invalid_config, data_conversion, target_missing]

@@ -8,7 +8,7 @@
   import { t, tn } from '../../../lib/i18n';
   import { keep } from '../../../lib/links';
   import { enc } from '../../../lib/router.svelte';
-  import { lines, underMinCell } from './table';
+  import { lines, toElect, underMinCell } from './table';
 
   let { cluster, past, ready, impact, failed = false }: { cluster: string; /** A past date is read. */ past: boolean; ready?: RestartReady; impact?: BrokerImpact; failed?: boolean } = $props();
 
@@ -63,8 +63,8 @@
             {#if first}
               <td class="name">{@render picto(icon(x.topic))}<a href={keep(`${base}/t/${enc(x.topic)}`, {})}>{x.topic}</a></td>
               <td class="n">{num(x.here)}</td>
-              <td class="n"><b>{none(x.leaders)}</b></td>
-              <td>{x.takers?.join(', ') ?? (x.leaders ? '—' : '')}</td>
+              <td class="n"><b>{none(toElect(x))}</b></td>
+              <td>{[x.takers?.join(', '), x.leaders_stuck ? t('brst.table.noTaker', { n: num(x.leaders_stuck) }) : undefined].filter(Boolean).join(', ') || (x.leaders ? '—' : '')}</td>
               <td class="n" class:bad={x.under_min > 0}>{none(x.under_min)}</td>
             {:else}
               <td colspan="5"></td>

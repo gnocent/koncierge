@@ -18,7 +18,7 @@ const { boardAxes } = await import('../src/pages/place/board/axes.ts');
 const { pairOf, toneOf } = await import('../src/pages/place/board/tiles.ts');
 const { firstFull } = await import('../src/pages/place/board/placeTop.ts');
 const { notifiedPart } = await import('../src/pages/events/notified.ts');
-const { unmeasuredKey } = await import('../src/pages/alerts/rules/unmeasured.ts');
+const { unmeasuredKey, worstSaid } = await import('../src/pages/alerts/rules/unmeasured.ts');
 const { factsOf } = await import('../src/pages/messages/read/facts.ts');
 const { externalName } = await import('../src/pages/connector/flow/top.ts');
 
@@ -90,4 +90,11 @@ test('a field whose type changes is said with how often', () => {
 test('a system of no known family keeps the name of its class', () => {
   assert.equal(externalName('com.splunk.kafka.connect.SplunkSinkConnector'), 'Splunk');
   assert.equal(externalName(undefined), '');
+});
+
+test('« the worst » is said unless it is a 0 that crosses nothing', () => {
+  assert.equal(worstSaid({ value: 0 }, 'calm'), false);
+  assert.equal(worstSaid({ value: 0 }, 'crossed'), true);
+  assert.equal(worstSaid({ value: 3 }, 'calm'), true);
+  assert.equal(worstSaid(undefined, 'crossed'), false);
 });

@@ -1,6 +1,6 @@
 // Types and calls of the domain "platform" of the koncierge REST API (see web/src/lib/api.ts, the façade).
 import type { LanesRead } from './chronicle';
-import { prefs } from '../prefs.svelte';
+import { zoneName as zone } from '../localDate';
 import { get, post, put, send } from './http';
 import type { ActionBody } from './actions';
 
@@ -73,6 +73,8 @@ export interface AuditSummary {
   width: number;
   /** Where the columns start: ms east of UTC (the days of the viewer). */
   offset: number;
+  /** The zone the columns are the days of: they are then all given, empty ones included, and each ends where the next starts. */
+  zone?: string;
   columns: { start: number; total: number; natures: Record<string, number>; families?: Record<string, number> }[];
   retention: {
     gestures: { days: number; oldest?: number };
@@ -177,10 +179,13 @@ export interface SecurityCheck {
 }
 /** One thing Koncierge reads: missing carries the kafka-acls command that grants it, unknown says it could not be proved. */
 export interface RightTile {
-  code: 'topics' | 'groups' | 'broker_configs' | 'topic_configs' | 'acls' | 'log_dirs';
-  state: 'ok' | 'missing' | 'unknown';
+  code: 'topics' | 'groups' | 'broker_configs' | 'topic_configs' | 'acls' | 'log_dirs' | 'messages';
+  /** `partial` and `none` only for the tile `messages`: readable on `have` of `of` topics, or no topic to try. */
+  state: 'ok' | 'missing' | 'unknown' | 'partial' | 'none';
   cause?: string;
   command?: string;
+  have?: number;
+  of?: number;
 }
 
 /** One agent of metrics as the check read it (internal/clustercheck/metrics.go); null when the cluster has no metrics section. */
@@ -204,8 +209,6 @@ export interface AddPlan {
   needs_password: boolean;
 }
 
-/** The IANA name of the zone the hours are written in: the usual hours of an account are judged date by date in it. */
-const zone = () => (prefs.zone === 'utc' ? 'UTC' : Intl.DateTimeFormat().resolvedOptions().timeZone || undefined);
 
 export const platformApi = {
   list: () => get<PlatformAccess[]>('/platform-accesses'),
@@ -221,7 +224,7 @@ export const platformApi = {
   auditGesture: (entry: number, s?: AbortSignal, mine?: boolean) => get<AuditGestureDetail>(`/audit/gestures/${entry}`, { mine: mine ? 1 : undefined }, s),
   /** "Mes actions": open to every account. */
   /** The counts under the filters of the list (no page): the strip of time, the bars, the retention. */
-  auditSummary: (q: AuditQuery, mine: boolean, s?: AbortSignal) => get<AuditSummary>('/audit/summary', { ...q, limit: undefined, before: undefined, cbefore: undefined, changes: q.changes ? 1 : undefined, mine: mine ? 1 : undefined, tz: -new Date().getTimezoneOffset() }, s),
+  auditSummary: (q: AuditQuery, mine: boolean, s?: AbortSignal) => get<AuditSummary>('/audit/summary', { ...q, limit: undefined, before: undefined, cbefore: undefined, changes: q.changes ? 1 : undefined, mine: mine ? 1 : undefined, tz: -new Date().getTimezoneOffset(), zone: zone() }, s),
   auditMine: (q: AuditQuery, s?: AbortSignal) => get<AuditEntry[] | null>('/audit/mine', { ...q, changes: undefined, zone: zone() }, s).then((r) => r ?? []),
 };
 
@@ -517,10 +520,10 @@ export interface AuditGestures {
   to: number;
   step_ms: number;
   total: number;
-  natures: Partial<Record<'gesture' | 'read' | 'denied' | 'failed' | 'change', number>>;
+  natures: Partial<Record<'gesture' | 'read' | 'denied' | 'failed' | 'unsure' | 'change', number>>;
   people: number;
   rows: AuditGestureRow[];
-  rest?: { rows: number; total: number; denied: number; failed: number; cells: AuditGestureCell[]; inner?: AuditGestureCell[] };
+  rest?: { rows: number; total: number; denied: number; failed: number; unsure?: number; cells: AuditGestureCell[]; inner?: AuditGestureCell[] };
   missing?: string[];
   partial?: boolean;
   scope: 'all' | 'part' | 'clusters';
@@ -549,7 +552,7 @@ export interface AuditGestures {
 }
 
 /** [at, total, failed, denied] */
-export type AuditGestureCell = [number, number, number, number];
+export type AuditGestureCell = [number, number, number, number, number?];
 
 export interface AuditGestureRow {
   /** An account, an object or a cluster ("": what bears on none). */
@@ -558,9 +561,10 @@ export interface AuditGestureRow {
   total: number;
   denied: number;
   failed: number;
+  unsure?: number;
   cells: AuditGestureCell[];
   /** Those inside the frame asked for, cut finer. */
   inner?: AuditGestureCell[];
   usual?: [number, number][];
-  items: { id: number; change_id?: string; ts: number; actor: string; action: string; target?: string; cluster?: string; leaders?: 'balance' | 'away'; off?: boolean; rescue?: boolean; nature: 'gesture' | 'read' | 'denied' | 'failed' | 'change'; failed?: boolean }[];
+  items: { id: number; change_id?: string; ts: number; actor: string; action: string; target?: string; cluster?: string; leaders?: 'balance' | 'away'; off?: boolean; rescue?: boolean; nature: 'gesture' | 'read' | 'denied' | 'failed' | 'change'; failed?: boolean; unsure?: boolean }[];
 }

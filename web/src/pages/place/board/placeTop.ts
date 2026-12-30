@@ -10,7 +10,8 @@ import { count, DASH, list, when } from '../../../lib/groupSay.ts';
 import type { AdviceTarget } from '../../../lib/objectAdvice.ts';
 import { canStop, staleIn } from './loss.ts';
 import { atLeast, floorOf, type TopItem, type Words } from '../map/top.ts';
-import { diskSpace, diskTone, oddOf, total, type BrokerFact, type Facts, type MachineFact, type RackFact } from './facts.ts';
+import { diskTone } from '../../../lib/limits.ts';
+import { diskSpace, oddOf, total, type BrokerFact, type Facts, type MachineFact, type RackFact } from './facts.ts';
 
 export type PlaceKind = Scope & ('rack' | 'machine');
 
@@ -164,11 +165,12 @@ function judged({ facts, kind, name, counts: c, loss, quorum, incomplete, now, w
   if (lost) return lost;
   // A red disk before the reds that follow, an amber one after all of them.
   const fullest = (): Verdict => {
+    const warn = Math.round(facts.objective * 100);
     const [b] = s.full;
     const others = s.live.filter((x) => x !== b);
     // « The others under 85 % » is only said when every one of them is measured.
-    const rest = s.full.length > 1 ? tn('pb.place.otherFull', s.full.length - 1, { n: s.full.length - 1 })
-      : others.length && others.every((x) => x.cells.disk) ? t('pb.place.othersUnder') : '';
+    const rest = s.full.length > 1 ? tn('pb.place.otherFull', s.full.length - 1, { n: s.full.length - 1, warn })
+      : others.length && others.every((x) => x.cells.disk) ? t('pb.place.othersUnder', { warn }) : '';
     return { niveau: b.disk || 'warn', nom: t(b.disk === 'bad' ? 'pb.nearlyFull' : 'pb.filling', { id: b.id }), texte: rest ? `${fullestDir(b)} ; ${rest}` : fullestDir(b) };
   };
   // What the server holds as good is not raised above it: the gap of a broker is then said by a green head, without colour.
@@ -295,7 +297,7 @@ export function placeTopline(input: PlaceInput): { verdict: Verdict; items: TopI
     if (!top) return tile('storage', null, t('pb.disk'));
     const dir = top.dir.split('/').filter(Boolean).at(-1);
     const label = top.many && dir ? t('pb.place.fullestDisk', { dir }) : t('pb.ofDisk', { v: bytes(top.size) });
-    const tone = diskTone(top.v);
+    const tone = diskTone(top.v, facts.objective);
     return tile('storage', percent(top.v), label, tone ? { niveau: tone } : {});
   };
   return {

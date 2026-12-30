@@ -3,6 +3,7 @@
 import { ApiError, composeApi, type MessageDraft, type MessageDraftBody, type MessagePhoto, type MessagePhotoBody, type MessagePreview } from './api';
 import { timeOfDay } from './format';
 import { t } from './i18n';
+import { zoneName } from './localDate';
 import { prefs } from './prefs.svelte';
 
 const KEY = 'koncierge.draft';
@@ -180,7 +181,7 @@ class Compose {
   save(id: number, body: Omit<MessageDraftBody, 'rev' | 'tz'>): Promise<MessageDraft> {
     return this.line(id, async () => {
       const rev = this.base.get(id)?.rev ?? this.drafts?.find((x) => x.id === id)?.rev ?? 0;
-      const n = await composeApi.changeMessageDraft(id, { ...body, rev, tz: zoneMinutes() });
+      const n = await composeApi.changeMessageDraft(id, { ...body, rev, tz: zoneMinutes(), zone: zoneName() });
       this.adopt(n);
       this.drafts = (this.drafts ?? []).map((x) => (x.id === id ? { ...n, pieces: n.pieces ?? x.pieces } : x));
       return n;
@@ -317,7 +318,7 @@ class Compose {
     if (this.drafts === null) await this.refresh();
     if (this.drafts === null) throw new Error(this.failed);
     const gen = this.gen;
-    const d = await composeApi.addMessageDraft({ lang: prefs.lang, template, tz: zoneMinutes(), ...more });
+    const d = await composeApi.addMessageDraft({ lang: prefs.lang, template, tz: zoneMinutes(), zone: zoneName(), ...more });
     if (gen !== this.gen) return d; // the account left meanwhile: its draft is not put in the list of the next one
     this.drafts = [d, ...(this.drafts ?? [])];
     this.open(d.id);

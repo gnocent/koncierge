@@ -205,6 +205,9 @@ func TestAdviceKnowsWhatTheRetentionIsAboutToCatch(t *testing.T) {
 	r, to := retRig(t, 1, false)
 	r.seedRetention("rt", "rg", 0, to-24*3600, to, retDanger)
 	h := &handlers{s: r.server, reg: r.reg}
+	if _, _, _, err := r.c.issuesNow(r.ctx); err != nil { // the cycle of the alerts calculates; the index reads
+		t.Fatal(err)
+	}
 	snap := r.c.coll.Latest()
 	x, err := h.adviceIndex(r.ctx, r.c, &view{Live: true, At: snap.Topology.At, Topology: snap.Topology, Snapshot: snap})
 	if err != nil {

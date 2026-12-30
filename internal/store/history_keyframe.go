@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -122,6 +123,14 @@ func (h *History) load(ctx context.Context) (*cstate, error) {
 	cs.movesAt, _ = strconv.ParseInt(markers["moves_at"], 10, 64)
 	cs.kafkaID = markers["cluster_id"]
 	cs.keptAll = markers["kept_all"] != ""
+	if raw := markers["absent_since"]; raw != "" {
+		if json.Unmarshal([]byte(raw), &cs.absentSince) == nil {
+			cs.absentSaved, cs.absentWeek = raw, cs.week.Key
+		}
+		if cs.absentSince == nil {
+			cs.absentSince = map[string]int64{}
+		}
+	}
 	cs.runs = parseRuns(markers["broker_runs"])
 	if markers["broker_runs"] != "" {
 		cs.runsSaved, cs.runsWeek = encodeRuns(cs.runs), cs.week.Key

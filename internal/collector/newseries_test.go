@@ -325,3 +325,23 @@ func TestTheLeaderServesEachOfItsFollowers(t *testing.T) {
 		t.Errorf("key %q", c.est[1].keys[estBytesServed])
 	}
 }
+
+// A partition with no size of its own counts, for its topic, at the mean of the others; the counters of the brokers keep
+// saying "at least"; a compacted topic, which has no mean, stays at 0.
+func TestAnUnsizedPartitionCountsAtTheMeanOfItsTopic(t *testing.T) {
+	c := &Cluster{est: map[int32]*brokerEst{1: newBrokerEst(1), 2: newBrokerEst(2)}}
+	r := &route{leader: []int32{1, 2}, followers: [][]int32{nil, nil}, perMsg: []float64{10, 0}, sized: 1000, sizedHeld: 100}
+	if got := c.estimate(r, 0, 100, false); got != 1000 {
+		t.Errorf("the sized partition counts %v, want 1000", got)
+	}
+	if got := c.estimate(r, 1, 100, false); got != 1000 {
+		t.Errorf("the unsized partition counts %v for the topic, want 1000 (the mean of 10 bytes)", got)
+	}
+	if b := c.est[2]; b.n[estBytesIn] != 0 || b.n[estUnsizedIn] != 100 {
+		t.Errorf("its broker counts %v bytes and %v unsized messages, want 0 and 100", b.n[estBytesIn], b.n[estUnsizedIn])
+	}
+	compacted := &route{leader: []int32{1}, followers: [][]int32{nil}, perMsg: []float64{0}}
+	if got := c.estimate(compacted, 0, 100, false); got != 0 {
+		t.Errorf("a compacted topic counts %v, want 0", got)
+	}
+}

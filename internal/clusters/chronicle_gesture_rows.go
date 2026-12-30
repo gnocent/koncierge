@@ -89,9 +89,11 @@ func changeLine(typ string) string {
 }
 
 type gestureCounts struct {
-	Total  int                `json:"total"`
-	Denied int                `json:"denied"`
-	Failed int                `json:"failed"`
+	Total  int `json:"total"`
+	Denied int `json:"denied"`
+	Failed int `json:"failed"`
+	// Unsure counts apart the failed gestures that Kafka did not answer.
+	Unsure int                `json:"unsure,omitempty"`
 	Cells  []lanesGestureCell `json:"cells"` // outside the focus
 	Inner  []lanesGestureCell `json:"inner,omitempty"`
 }
@@ -227,7 +229,7 @@ type gestureLineOf struct {
 func (h *handlers) gestureRows(ctx context.Context, rd api.AuditReader, q gestureRowsQuery) (*gestureRowsAnswer, error) {
 	width := (q.to - q.from + q.cols - 1) / q.cols
 	out := &gestureRowsAnswer{From: q.from, To: q.to, StepMs: width, Focus: q.focus, Rows: []gestureRow{},
-		Natures: map[string]int{"gesture": 0, "read": 0, "denied": 0, "failed": 0, "change": 0}}
+		Natures: map[string]int{"gesture": 0, "read": 0, "denied": 0, "failed": 0, "unsure": 0, "change": 0}}
 	parts := cutParts(q.from, q.to, width, q.focus)
 	lines, err := h.gestureEntries(ctx, rd, q, out)
 	if err != nil {
@@ -247,7 +249,11 @@ func (h *handlers) gestureRows(ctx context.Context, rd api.AuditReader, q gestur
 	for _, l := range lines {
 		byKey[l.key] = append(byKey[l.key], l)
 		out.Total++
-		out.Natures[l.nature]++
+		if l.Unsure {
+			out.Natures["unsure"]++
+		} else {
+			out.Natures[l.nature]++
+		}
 	}
 	byActor := !q.byObject && !q.byCluster
 	for key, list := range byKey {
@@ -317,9 +323,14 @@ func countGestures(list []gestureLineOf, parts []lanesPart) gestureCounts {
 	cells := map[int64]*lanesGestureCell{}
 	inner := map[int64]bool{}
 	for _, l := range list {
-		var failed, denied int64
+		var failed, denied, unsure int64
 		switch l.nature {
 		case "failed":
+			if l.Unsure {
+				unsure = 1
+				out.Unsure++
+				break
+			}
 			failed = 1
 			out.Failed++
 		case store.NatureDenied:
@@ -339,6 +350,7 @@ func countGestures(list []gestureLineOf, parts []lanesPart) gestureCounts {
 			c[1]++
 			c[2] += failed
 			c[3] += denied
+			c[4] += unsure
 		}
 	}
 	for at, c := range cells {
@@ -387,7 +399,7 @@ func (h *handlers) gestureEntries(ctx context.Context, rd api.AuditReader, q ges
 				target = e.Target // a refusal may name no cluster in its target
 			}
 			l := gestureLineOf{lanesGesture: lanesGesture{ID: e.ID, Ts: e.Ts, Actor: e.Actor, Action: e.Action, Leaders: leadersSaid(e), Target: target,
-				Nature: nature, Failed: nature == "failed"}, key: e.Actor, kind: rowPerson, nature: nature, entry: e}
+				Nature: nature, Failed: nature == "failed", Unsure: gestureUnsure(e)}, key: e.Actor, kind: rowPerson, nature: nature, entry: e}
 			if global {
 				l.Cluster = cluster
 			}

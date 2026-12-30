@@ -39,8 +39,8 @@ function firstCase({ data, gaps, narrow, words }: Omit<Input, 'past' | 'stale'>)
   if (!data.total && !floor) return null;
   const least = (x: string) => (floor ? t('jrb.top.since.atLeast', { n: x }) : x);
 
-  const { denied = 0, failed = 0, gesture = 0, read = 0, change = 0 } = data.natures;
-  const bad = denied + failed;
+  const { denied = 0, failed = 0, unsure = 0, gesture = 0, read = 0, change = 0 } = data.natures;
+  const bad = denied + failed + unsure;
   const items = data.rows.flatMap((r) => r.items);
   const period = about((data.to - data.from) / 1000);
   const accounts = tn('jrb.top.accounts', data.people);
@@ -60,7 +60,7 @@ function firstCase({ data, gaps, narrow, words }: Omit<Input, 'past' | 'stale'>)
       items: [
         tile('since', cut ? t('jrb.top.since.atLeast', { n: count(since) }) : tn('jrb.top.since', since), t('jrb.top.since.why')),
         tile('gestures', gestures, t('jrb.top.period', { span: period, accounts })),
-        ...(bad ? [tile('review', least(t('jrb.top.toReview', { n: count(bad) })), t('jrb.top.toReview.why'), { niveau: 'bad' })] : []),
+        ...(bad ? [tile('review', least(t('jrb.top.toReview', { n: count(bad) })), t('jrb.top.toReview.why'), { niveau: denied + failed ? 'bad' : 'warn' })] : []),
       ],
       advice: { texte: t('jrb.todo.blind', { time }), link: 'health' },
     };
@@ -73,16 +73,20 @@ function firstCase({ data, gaps, narrow, words }: Omit<Input, 'past' | 'stale'>)
   const figures: TopItem[] = [];
   if (denied) figures.push(tile('denied', least(tn('jrb.top.refused', denied)), who, { niveau: 'bad' }));
   if (failed) figures.push(tile('failed', least(t('jrb.top.failed', { n: count(failed) })), t('jrb.top.failed.why'), { niveau: 'bad' }));
+  if (unsure) figures.push(tile('unsure', least(t('jrb.top.unsure', { n: count(unsure) })), t('jrb.top.unsure.why'), { niveau: 'warn' }));
   if (change) figures.push(tile('outside', least(tn('jrb.top.outside', change)), t('jrb.top.outside.why')));
   // Reads and nothing done: they head the screen, rather than a count of gestures at zero.
   const readOnly = !gesture && !bad && !change && !!read;
   if (read && !readOnly) figures.push(tile('reads', least(tn('jrb.top.reads', read)), t(narrow ? 'jrb.top.reads.why.short' : 'jrb.top.reads.why')));
 
-  const errors = items.filter((i) => i.nature === 'failed');
+  const errors = items.filter((i) => i.nature === 'failed' && !i.unsure);
+  const unanswered = items.find((i) => i.unsure);
   const advice: string[] = [];
   const names: string[] = [];
   const cite = (name: string) => (name && names.push(name), name);
   if (refused.length) advice.push(tn('jrb.todo.refused', refused[0][1], { actor: cite(refused[0][0]) }));
+  // To check before anything is done again: the advice comes before that of the failures.
+  if (unsure) advice.push(unsure === 1 && !unanswered?.target ? t('jrb.todo.unsure.unnamed') : tn('jrb.todo.unsure', unsure, { target: cite(unanswered?.target ?? '') }));
   // A failed gesture that no row lists has no target to name.
   if (failed) advice.push(failed === 1 && !errors[0]?.target ? t('jrb.todo.failed.unnamed') : tn('jrb.todo.failed', failed, { target: cite(errors[0]?.target ?? '') }));
 

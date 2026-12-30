@@ -1,5 +1,5 @@
 "use strict";
-/* ================= 1. suivre un retard, 2. un broker travaille trop, 3. trois dessins qui se resserrent ================= */
+/* ================= 1. suivre un retard, 2. un broker travaille trop, 3. trois dessins qui se resserrent, 4. tout le parc, puis un cluster ================= */
 (function(){
   // the drawings of a page of the product, and the bars of its partitions
   const lignes=(a,b,g,d)=>E=>{const [x,y]=E.at[a],[,v,,k]=E.at[b];return [x-g,y-46,serre(d),v+k-y+70];};
@@ -49,8 +49,17 @@
     {...tel(pres('rack',560,.5,.1)),vise:'rack',clic:1},
     {e:'lost',...tel(tout),vie:envol,apres:.3,dure:3,tient:1.4},
   ],{h:574});
+  const F4=film('s4',[
+    {e:'parc',pas:0,coupe:1,cam:tout,tient:2.4},
+    {cam:pres('cluster',760,.5,.42),vise:'cluster',clic:1},
+    {e:'parcCluster',pas:1,cam:pres('cluster',620,.42,.4),tient:1.1},
+    {cam:pres('link',560,.66,.3),vise:'link',clic:1},
+    {e:'disques',pas:2,cam:tout,tient:.7},
+    {cam:pres('broker',760,.3,.5),tient:1.3},
+    {cam:pres('advice',600,.68,.34),vise:'link',tient:3},
+  ]);
   if(!inner.anime)return;
-  const f1=$('#s1 .fen'), f2=$('#s2 .fen'), f3=$('#s3 .fen');
+  const f1=$('#s1 .fen'), f2=$('#s2 .fen'), f3=$('#s3 .fen'), f4=$('#s4 .fen');
   // behind the opening title: the drawing alone, without its words, large and tilted; it straightens and becomes the window
   inner.s1=(t,In,Out,stat,vie)=>{
     const p=eio(In);
@@ -72,7 +81,13 @@
     F3.joue(vie);
   };
   inner.s3.duree=F3.duree;
+  inner.s4=(t,In,Out,stat,vie)=>{
+    const q=1-eo(clamp((In-.15)/.7));
+    f4.style.transform=`translate(${-300*q-Out*Out*900}px,${760*q-Out*Out*200}px) rotate(${-9*q-9*Out}deg)`; f4.style.opacity=clamp((1-q)*1.5)*(1-clamp(Out*1.5));
+    F4.joue(vie);
+  };
+  inner.s4.duree=F4.duree;
   // the screens of the later scenes are written while the reader reads the first one
-  const suite=[F1,F2,F3], ecrire=()=>{const f=suite.shift();if(f){f.prepare();(window.requestIdleCallback||setTimeout)(ecrire);}};
+  const suite=[F1,F2,F3,F4], ecrire=()=>{const f=suite.shift();if(f){f.prepare();(window.requestIdleCallback||setTimeout)(ecrire);}};
   F1.prepare(); suite.shift(); (window.requestIdleCallback||(f=>setTimeout(f,300)))(ecrire);
 })();

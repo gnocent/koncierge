@@ -67,3 +67,8 @@ test('the alerts going on, and the last one received', () => {
   assert.deepEqual([f.open.severe.length, f.open.warn.length], [1, 0]);
   assert.equal(f.channels[0].lastReceived, 'new');
 });
+
+test('a channel that sends again keeps the amber state whatever it gave up, messages included', () => {
+  const c = one({ failing: givenUp, state: 'given_up', sent: 1, last: day(1), lost: 1 });
+  assert.deepEqual([c.kind, c.tone, c.lost], ['restarted', 'warn', 1]);
+});

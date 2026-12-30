@@ -27,7 +27,7 @@ export interface Row {
   h: number;
   /** The alerts: from the first to the last send; `late`: from the first to now. */
   bars: (Box & { item: Item; kind: 'sent' | 'late' | 'held' })[];
-  /** The mails, at their centre. */
+  /** The mails, at their centre; and the messages given up (approval, event), which no alert keeps. */
   mails: { x: number; item: Item }[];
   /** In place of the bars of the alerts sent, when they are too many to be told apart. */
   columns?: (Box & { n: number; share: number; at?: number })[];
@@ -94,7 +94,7 @@ export function lanes({ lines, by, width, height, from, to, offset, counted, unl
       const b = kind === 'late' ? x1 : Math.max(a + 7, xOf(item.last));
       return { item, kind, x: a, w: b - a };
     });
-    const row: Row = { line, y: TOP + i * h, h, bars, mails: line.items.filter((it) => it.mail).map((item) => ({ item, x: clamp(xOf(item.at), x0 + 11, x1 - 12) })) };
+    const row: Row = { line, y: TOP + i * h, h, bars, mails: line.items.filter((it) => it.mail || it.message).map((item) => ({ item, x: clamp(xOf(item.at), x0 + 11, x1 - 12) })) };
     if (many) {
       const n = new Array<number>(COLUMNS).fill(0);
       for (const it of told) n[clamp(Math.floor(((it.at - from) / (to - from)) * COLUMNS), 0, COLUMNS - 1)] += it.sent;

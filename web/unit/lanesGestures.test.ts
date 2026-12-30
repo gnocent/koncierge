@@ -8,9 +8,9 @@ const mark = (id: string, o: Partial<Mark> = {}): Mark => ({ id, at: 1000, tone:
 const row = (key: string, total: number, bad = 0, o: Partial<GestureRow> = {}): GestureRow => ({ key, icon: 'gesture', name: key, total, bad, items: [mark(`g:${key}`)], ...o });
 const keys = (a: ReturnType<typeof arrange>) => a.rows.map((r) => r.row.key);
 
-test('refusals first, then what was done out of hours, then the busiest; what was done outside last', () => {
-  const rows = [row('few', 2), row('outside', 90, 9, { blind: true }), row('night', 1, 0, { items: [mark('n', { tone: 'off' })] }), row('busy', 30), row('refused', 3, 1), row('worse', 3, 2)];
-  assert.deepEqual(keys(arrange({ rows, y: 100, h: 500 })), ['worse', 'refused', 'night', 'busy', 'few', 'outside']);
+test('refusals first, then what has no answer, what was done out of hours, and the busiest; what was done outside last', () => {
+  const rows = [row('few', 2), row('outside', 90, 9, { blind: true }), row('night', 1, 0, { items: [mark('n', { tone: 'off' })] }), row('unsure', 2, 0, { unsure: 1 }), row('busy', 30), row('refused', 3, 1), row('worse', 3, 2)];
+  assert.deepEqual(keys(arrange({ rows, y: 100, h: 500 })), ['worse', 'refused', 'unsure', 'night', 'busy', 'few', 'outside']);
 });
 
 test('the opened row is taller, and the gesture it made possible stands just above it', () => {
@@ -52,9 +52,9 @@ test('a lane too low for the protected rows keeps them all the same', () => {
   assert.equal(a.rest!.n, 1);
 });
 
-test('too many gestures are counted by columns, the refused and those out of hours apart', () => {
-  const items = [mark('a', { at: 0 }), mark('b', { at: 3, tone: 'refused' }), mark('c', { at: 20, tone: 'off', count: 4 })];
-  assert.deepEqual(bins(items, (ms) => 100 + ms, 100), [{ x: 100, n: 2, bad: 1, off: 0 }, { x: 114, n: 4, bad: 0, off: 4 }]);
+test('too many gestures are counted by columns, the refused apart, those out of hours and without an answer in amber', () => {
+  const items = [mark('a', { at: 0 }), mark('b', { at: 3, tone: 'refused' }), mark('c', { at: 20, tone: 'off', count: 4 }), mark('d', { at: 20, tone: 'warn' })];
+  assert.deepEqual(bins(items, (ms) => 100 + ms, 100), [{ x: 100, n: 2, bad: 1, off: 0 }, { x: 114, n: 5, bad: 0, off: 5 }]);
 });
 
 test('the lane asks for the height of its rows, and at that height keeps them all', () => {

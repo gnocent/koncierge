@@ -10,14 +10,17 @@ import (
 
 // A group whose delay is not known (Koncierge began to watch it a minute ago, the marks of the ends are young) is told
 // caught by the retention as soon as the corridor projects it, the first week like the others: the problem names it
-// with its deadline. (That no proof by age is made up for it, an oldest unread message "0 s old", is told by
-// diag.TestAProjectedPairWithNoAgeHasNoCountByAge: the projection exists for the problem of the home alone, the page of
-// a group does not see it.)
+// diag.TestAProjectedPairWithNoAgeHasNoCountByAge: the pages read the projection too, as the problem does.) The cycle of
+// the alerts calculates; the page of the problems reads what it left.
+// a group does not see it.) The cycle of the alerts calculates; the page of the problems reads what it left.
 func TestAGroupOfUnknownAgeIsTheRetentionRiskWhenTheCorridorProjectsACatch(t *testing.T) {
 	r, to := retRig(t, 1, false)
 	from := to - 24*3600
 	issue := func() *diag.Item {
 		t.Helper()
+		if _, _, _, err := r.c.issuesNow(r.ctx); err != nil { // the cycle of the alerts calculates; the page reads
+			t.Fatal(err)
+		}
 		var issues struct {
 			Items []diag.Issue `json:"items"`
 		}
@@ -65,8 +68,8 @@ func TestTheGroupsOfUnknownAgeProjectedAreBounded(t *testing.T) {
 	}
 	r.c.coll.CollectTopology(r.ctx)
 	r.c.coll.CollectOffsets(r.ctx)
-	if status := r.get("/api/v1/clusters/demo/issues", nil); status != 200 {
-		t.Fatalf("issues: %d", status)
+	if _, _, _, err := r.c.issuesNow(r.ctx); err != nil { // only the cycle of the alerts calculates the 50
+		t.Fatal(err)
 	}
 	r.c.retention.mu.Lock()
 	read := len(r.c.retention.by)

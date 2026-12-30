@@ -47,7 +47,7 @@ paths:
   /api/v1/clusters/{id}/actions/execute:
     post:
       summary: Run an action
-      description: A `message.produce` runs once (see `execution_token`), so when the answer of a gesture is lost, a second call with the same token writes nothing and gives what the first recorded, or 409 `produce_result_unknown` with `audit_id`, the entry of the journal to read (the same code, 502, answers the call that itself got no word from Kafka about a message, wholly or in part). Computes the preview again and runs it if the cluster is still where the preview found it (409 plan_stale otherwise), if nothing blocks it (409 plan_blocked) and, for a destructive action, if `confirm` repeats the name (400 confirm_mismatch). A body with `draft` is refused (400 draft_plan). On a cluster that submits the family of the action to approval, it stops there instead of running, and answers 202 with the request. For a scram.upsert the password is not kept. It is salted at once (the password typed, else one that Koncierge makes, given once in `generated_password`) and the request keeps the salted form until it is decided, which no answer and no trail repeats. The state moves on between the preview and the run, so `latest` is the end of the log at the run. Everything goes to the audit trail, failures included, and the answer comes after a new reading of the cluster. While the address of the cluster answers for another Kafka cluster id than the one its history keeps (`cluster_changed` in the problems), it is refused with 409 `cluster_changed`, whose message says to correct the address or to declare the new cluster under another name in the YAML. Refused the same, with 409 `reading_incomplete`, for an action that is computed on the whole cluster while the reading is said incomplete (see `actions/plan`).
+      description: A `message.produce` runs once (see `execution_token`), so when the answer of a gesture is lost, a second call with the same token writes nothing and gives what the first recorded, or 409 `produce_result_unknown` with `audit_id`, the entry of the journal to read (the same code, 502, answers the call that itself got no word from Kafka about a message, wholly or in part). Computes the preview again and runs it if the cluster is still where the preview found it (409 plan_stale otherwise), if nothing blocks it (409 plan_blocked) and, for a destructive action, if `confirm` repeats the name (400 confirm_mismatch). A body with `draft` is refused (400 draft_plan). On a cluster that submits the family of the action to approval, it stops there instead of running, and answers 202 with the request. For a scram.upsert the password is not kept. It is salted at once (the password typed, else one that Koncierge makes, given once in `generated_password`) and the request keeps the salted form until it is decided, which no answer and no trail repeats. The state moves on between the preview and the run, so `latest` is the end of the log at the run. A write that Kafka did not answer is a 502 `action_result_unknown` (it may have been applied). Everything goes to the audit trail, failures included, and the answer comes after a new reading of the cluster. While the address of the cluster answers for another Kafka cluster id than the one its history keeps (`cluster_changed` in the problems), it is refused with 409 `cluster_changed`, whose message says to correct the address or to declare the new cluster under another name in the YAML. Refused the same, with 409 `reading_incomplete`, for an action that is computed on the whole cluster while the reading is said incomplete (see `actions/plan`).
       tags: [actions]
       security:
         - session: []
@@ -95,11 +95,12 @@ paths:
                   result:
                     type: object
                     description: >-
-                      Partition and offset of a produced message (the first form of a message.produce); for a list of `messages`, `status` (`written`, or `partial`), `total`, `written`, `refused`, `unknown` and `messages`, one per message of the body in its order, with `index`, `state` (`written`: acknowledged by Kafka at `partition` and `offset`; `refused`: Kafka answered with a code whose meaning is that it appended nothing (MESSAGE_TOO_LARGE, RECORD_LIST_TOO_LARGE, INVALID_RECORD, TOPIC_AUTHORIZATION_FAILED, CLUSTER_AUTHORIZATION_FAILED, INVALID_TOPIC_EXCEPTION, INVALID_REQUIRED_ACKS, UNSUPPORTED_FOR_MESSAGE_FORMAT, INVALID_TIMESTAMP), `error` says which; `unknown`: any other failure, without exception (no answer, a timeout, UNKNOWN_SERVER_ERROR, a code that the client retries, an error that is not Kafka's): Kafka may have written it all the same, `error` says what was heard) and, for the two others, the `partition` that the preview said when it said one. For a scram.upsert with no password given, the user, the mechanism, the iterations and the password that Koncierge made, which this answer is the only place to give, and it is not shown again.
+                      Partition and offset of a produced message (the first form of a message.produce); for a list of `messages`, `status` (`written`, or `partial`), `total`, `written`, `refused`, `unknown` and `messages`, one per message of the body in its order, with `index`, `state` (`written`: acknowledged by Kafka at `partition` and `offset`; `refused`: Kafka answered with a code whose meaning is that it appended nothing (MESSAGE_TOO_LARGE, RECORD_LIST_TOO_LARGE, INVALID_RECORD, TOPIC_AUTHORIZATION_FAILED, CLUSTER_AUTHORIZATION_FAILED, INVALID_TOPIC_EXCEPTION, INVALID_REQUIRED_ACKS, UNSUPPORTED_FOR_MESSAGE_FORMAT, INVALID_TIMESTAMP), `error` says which; `unknown`: any other failure, without exception (no answer, a timeout, UNKNOWN_SERVER_ERROR, a code that the client retries, an error that is not Kafka's): Kafka may have written it all the same, `error` says what was heard) and, for the two others, the `partition` that the preview said when it said one. For a scram.upsert with no password given, the user, the mechanism, the iterations and the password that Koncierge made, which this answer is the only place to give, and it is not shown again. For a placement.leaders (an election, alone or at the start of an even-out), `status` (`done`, `partial`, `unknown`), `elected`, `failed` (the partitions that Kafka refused), `refused` (groups of `code`, `text`, `n` and `objects`, the partitions refused for one reason), `unknown` (partitions with no answer: the leader may have changed) and `not_sent` with their `unknown_objects` and `not_sent_objects`, `error`, the `job` of an even-out that started one, `not_started` (the partitions whose order of replicas was not changed because the job did not start; omitted at 0) and `job_error` (why the job did not start, when it failed after an election: the answer is then a 200 `partial`).
                     additionalProperties: true
                   warning:
                     type: object
                     description: >-
+                      For a placement.leaders that Kafka took in part, or of which an answer was lost (200): code `partial_elect`, the detail counts what was elected, refused, left with no answer and not sent; the journal says `action.partial.placement.leaders`. When Kafka refuses every partition, it is a 200 whose `result` carries the groups, and the journal says `action.failed.placement.leaders`.
                       For a message.produce of several messages that Kafka took in part (200, the ones acknowledged are written): code `partial_write`, and in the
                       detail how many were written, refused and left with no answer. Neither a success nor an error: `result` says which message is in which case,
                       and the same is in the journal under `action.partial.message.produce`. Writing the gesture again would write the messages
@@ -150,7 +151,21 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
         "502":
-          $ref: "#/components/responses/Error"
+          description: >-
+            `action_failed`: the system written to (Kafka, a registry, Connect) refused; nothing was written, except for the offsets of a group, of which a part may be (the message says how many). `action_result_unknown`: the write was sent and Kafka did not
+            answer, so it may have been applied (the audit state is `unknown`); check on the cluster before starting again. For a
+            scram.upsert whose password Koncierge made, this second answer also carries `generated_password`, the only place that
+            gives it (a password typed is never repeated).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - type: object
+                    properties:
+                      generated_password:
+                        type: string
+                        description: The password that Koncierge made, when the write of a scram.upsert got no answer.
         "503":
           description: >-
             `masking_unavailable`: the masking rules are not in force, so nothing that shows or writes messages
@@ -218,7 +233,7 @@ paths:
                       days: {type: integer, description: The window, in days (7).}
                       decided: {type: integer}
                       median_ms: {type: integer, format: int64, description: "Median time from the asking to the decision, in ms, over the same `days`; absent under 5 decisions."}
-                      failed: {type: integer, description: "Those of `decided` that failed, over the same `days` (a failure older than the window is not counted)."}
+                      failed: {type: integer, description: "Those of `decided` that failed, over the same `days` (a failure older than the window is not counted). Requests interrupted by a stop of Koncierge (`interrupted: `) and those with no answer from Kafka (`unknown: `) are decided but not counted here: they are to check on the cluster."}
                   counts:
                     type: object
                     description: The requests of the cluster by state; a state with none is absent.
@@ -1078,7 +1093,7 @@ components:
         state:
           type: string
           enum: [pending, running, executed, failed, refused, withdrawn, expired]
-          description: A request is decided once. A pending request past its date reads as expired. An approval takes it from pending to running before the action starts, then to executed or failed; a request left running by a stop of Koncierge is failed at the next sweep (approval.interrupted in the audit trail), and must be checked on the cluster before it is submitted again.
+          description: A request is decided once. A pending request past its date reads as expired. An approval takes it from pending to running before the action starts, then to executed or failed; a request left running by a stop of Koncierge is failed at the next sweep (approval.interrupted in the audit trail), and must be checked on the cluster before it is submitted again. `failed` also covers a request whose action Kafka did not answer (its `result` starts with the word `unknown` and a colon, the 502 is `action_result_unknown`), and it may have run, in whole or in part, so it must be checked the same way. The two (a result that starts with `interrupted` or `unknown`) are to check, not failures, and `stats.failed` leaves them out.
         created: {type: integer, format: int64, description: Unix ms.}
         expires: {type: integer, format: int64, description: Unix ms; 24 hours after the request.}
         decided_by: {type: string, description: Who approved, refused or withdrew; absent while pending.}
@@ -1263,7 +1278,8 @@ components:
             cannot apply. Reached by a client certificate (tls.cert_file or keystore_file, no SASL), Koncierge is told its principal by the `principal`
             key of the cluster, as the ACLs write it (`User:CN=koncierge,O=Banc,C=FR`; nothing is guessed from the certificate); without the key, an acl
             plan that takes a right from anyone on the cluster or on the wildcard of a type is blocked (koncierge_principal_missing), and a
-            quota.set on a user is warned of (koncierge_unknown). When an acl plan names several principals, its target is the first and
+            quota.set on a user is warned of (koncierge_unknown). An acl.delete while no ACL names the account that the `principal` key gives to Koncierge, on a
+            cluster reached by a certificate, is warned of (koncierge_unnamed, the key probably misspelt unless that account is a super user), never blocked. When an acl plan names several principals, its target is the first and
             the number that follow (`User:a (+1)`), the whole list being `principals` in the details of the audit entry. A quota.set that reaches the account of Koncierge, by its user or its client id, or by a default that applies to
             it because it has no quota of its own, is warned of (koncierge_quota), not blocked. A scram.delete is destructive, the name typed again; the ACLs of the account stay (scram_acls_remain). The
             password of a scram.upsert is never in a plan, a fingerprint, the audit trail, the logs or the export. The audit trail
@@ -1299,8 +1315,8 @@ components:
             not reversible (a version is deleted by a schema.delete) and not destructive. The fingerprint holds the last version and the level
             read: it is stale (409 plan_stale) if a version was registered or the level moved since the preview. The execution registers the schema
             and answers in `result` the `subject`, the `version` and the `id`; `reread` is true when the answer of the registry was lost and the
-            schema was found there afterwards. A write that is not answered and that the registry did not take is a 502 action_failed that says the
-            state is unknown; a write is sent to one address of the registry only, never to the next one. The audit trail keeps the action under
+            schema was found there afterwards. A write that is not answered and that the registry did not take is a 502 action_result_unknown (the
+            state is unknown); a write is sent to one address of the registry only, never to the next one. The audit trail keeps the action under
             `action.schema.register`, the target being the subject.
             A schema.delete deletes a version of a subject (`scope` version, with its `version`) or a subject with all its versions (`scope`
             subject), in the two times of the registry: without `permanent` the versions are kept out of sight and the registry still holds them
@@ -1315,7 +1331,7 @@ components:
             the subject, which wins over the one of the registry (registry_readonly). The fingerprint holds the versions with what is deleted and who
             refers to those that go: it is stale (409 plan_stale) if any moved since the preview. The execution answers in `result` the `versions`
             that the registry deleted, with `reread` true when the answer was lost and the registry was found to hold the deletion afterwards; a write
-            that was not answered and that did not go through is a 502 action_failed that says the state is unknown. A schema.compat is blocked too in
+            that was not answered and that did not go through is a 502 action_result_unknown (the state is unknown). A schema.compat is blocked too in
             READONLY (registry_readonly: the mode of its subject, the global one for the level of the registry). The audit trail keeps the action
             under `action.schema.delete`, the target being the subject, followed by `#` and the version for the scope version.
             The kind connector.stop (Connect 3.5 and later) stops a connector like the others of this family: its tasks are freed, those that failed
@@ -1458,7 +1474,8 @@ components:
             (`host.cpu_busy`, from its host agent). Only a measure of less than two minutes counts: a broker without one is not left out. The
             broker may still lose copies (a drain empties it, a rebalance relieves it). The plan names the brokers left out
             (warning cap_excluded, and `capped` in `after`); with no recent measure for any broker, it says the ceiling is
-            inactive (warning cap_inactive) and is the plan without it; when the others leave no place that keeps the rule, the
+            inactive (warning cap_inactive) and is the plan without it; a broker with no recent measure for an active ceiling is not left out,
+            and the plan names it (warning cap_unmeasured, the brokers in detail); when the others leave no place that keeps the rule, the
             partitions are refused as before (blocker plan_refused). Absent or 0: no ceiling, the plan of before. Above 1 or
             below 0: 400. On any other kind, 400 that names the field.
         cap_net:

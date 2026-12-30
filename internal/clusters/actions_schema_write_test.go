@@ -265,7 +265,7 @@ func TestALostWriteThatDidNotGoInIsAnError(t *testing.T) {
 	body := register("orders-value", orderCompatible)
 	p := r.plan(body)
 	status, out := r.execute(body, p.Fingerprint, "")
-	if status != 502 || !strings.Contains(string(out), "state unknown") {
+	if status != 502 || !strings.Contains(string(out), "state unknown") || !strings.Contains(string(out), `"action_result_unknown"`) {
 		t.Fatalf("execute: %d %s", status, out)
 	}
 	if v, _ := r.versionsOf("orders-value"); !slices.Equal(v, []int{1, 2}) {

@@ -582,3 +582,21 @@ func TestChatStreamDashboard(t *testing.T) {
 		}
 	}
 }
+
+// A date of the summer read in winter keeps its own offset when the zone is named; without a known name, today's offset.
+func TestChatLocFollowsTheZone(t *testing.T) {
+	summer := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name, label string
+		want        string
+	}{
+		{"Europe/Paris", "Europe/Paris", "2026-07-01T12:00:00+02:00"},
+		{"Local", "Local", "2026-07-01T11:00:00+01:00"},
+		{"Nowhere/Atlantis", "Nowhere/Atlantis", "2026-07-01T11:00:00+01:00"},
+		{"", "UTC+60 min", "2026-07-01T11:00:00+01:00"},
+	} {
+		if got := summer.In(requestLoc(c.name, c.label, 60)).Format(time.RFC3339); got != c.want {
+			t.Errorf("%q: %s, want %s", c.name, got, c.want)
+		}
+	}
+}

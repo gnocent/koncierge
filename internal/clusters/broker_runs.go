@@ -371,12 +371,15 @@ func linesOfOthers(events []store.Event, subject string, at int64) []runLine {
 	return out
 }
 
+// usualStopMax is the longest stop that is a usual one: a broker kept away for a day says nothing of a restart.
+const usualStopMax = 2 * time.Hour
+
 // runUsualOf takes the medians of the clean stops that came back; a duration never measured has none. Runs counts the absences measured, the stops when none is.
 func runUsualOf(lines []runLine, of string) *runUsual {
 	var down, synced, led []int64
 	n := 0
 	for _, l := range lines {
-		if l.How != store.HowClean || l.BackAt == 0 {
+		if l.How != store.HowClean || l.BackAt == 0 || l.DownMs > usualStopMax.Milliseconds() {
 			continue
 		}
 		n++

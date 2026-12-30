@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/twmb/franz-go/pkg/kerr"
+
 	"koncierge/internal/api"
 	"koncierge/internal/diag"
 	"koncierge/internal/offsets"
@@ -324,7 +326,7 @@ func (h *handlers) planGroupRemoveMember(ctx context.Context, c *Cluster, topo *
 		}
 	}
 	p.run = func(ctx context.Context) (any, error) {
-		return nil, c.src.MemberRemove(ctx, b.Group, b.Member, b.Instance)
+		return nil, sent(c.src.MemberRemove(ctx, b.Group, b.Member, b.Instance), kerr.UnknownMemberID)
 	}
 	return p, nil
 }

@@ -22,6 +22,7 @@
   import type { Cells, Series } from './lanes';
   import { groupsOf, type Detail } from './side';
   import { gapSaid } from './top';
+  import { groupsWay } from '../../broker/description/floor';
   import { fullDay } from '../../../lib/fullDay';
 
   let { detail, facts, broker, cluster, at, series: s, near, now, limits, points, mean, ways, onways }: {
@@ -84,7 +85,7 @@
   });
 
   // The consumer groups that read on the broker, and those of them that are late.
-  let groups = $state<{ total: number; late: number } | null>(null);
+  let groups = $state<{ total: number; late: number; partial?: boolean } | null>(null);
   const groupsKey = $derived(`${cluster}|${at}|${broker.id}`);
   $effect(() => {
     const [c, date, id] = groupsKey.split('|');
@@ -93,7 +94,7 @@
       groups = null;
       try {
         const board = await api.groupsBoard(c, { broker: id, at: date === 'undefined' ? undefined : Number(date) }, stop.signal);
-        groups = groupsOf(board.rows);
+        groups = groupsOf(board.rows, board.groups_partial);
       } catch {
         // The line is not written.
       }
@@ -125,7 +126,7 @@
   $effect(() => {
     onways([
       ...(points ? [{ href: href(`/c/${enc(cluster)}/alerts`, {}), name: tn('hbroker.side.points', points), testid: 'broker-health-points' }] : []),
-      { href: ways.groups, name: !groups ? t('broker.toTopology') : groups.total ? tnk('pb.place.groups', groups.total, { n: num(groups.total) }) : t('mhealth.side.noGroup'), under: groups?.late ? [{ text: t('pb.place.late', { n: num(groups.late) }), tone: 'bad' as const }] : undefined, testid: 'broker-to-topology' },
+      { href: ways.groups, name: !groups ? t('broker.toTopology') : groups.partial ? groupsWay(groups.total, true, { t, tn, num }) : groups.total ? tnk('pb.place.groups', groups.total, { n: num(groups.total) }) : t('mhealth.side.noGroup'), under: groups?.late ? [{ text: t('pb.place.late', { n: num(groups.late) }), tone: 'bad' as const }] : undefined, testid: 'broker-to-topology' },
     ]);
     return () => onways([]);
   });

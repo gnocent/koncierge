@@ -70,8 +70,10 @@ func (c *Cluster) input(ctx context.Context, v *view) (diag.Input, error) {
 		in.GroupsMissing = groupsMissing(v.Snapshot)
 		in.Incomplete = c.coll.Health().ReadingIncomplete != nil
 		in.Offsets = v.Snapshot.Offsets
+		in.PositionsOld = in.Offsets == nil || !recent(c.clk.Now().UnixMilli(), in.Offsets.At)
 		setAsideAbandoned(in.Lags, v.Topology, a.Manual, a.Activity, c.clk.Now().UnixMilli(), int(c.abandoned.Load()))
 		in.ShareNotRead = shareNotRead(v, in.Lags)
+		c.readRetention(v, in.Lags) // what the cycle of the alerts calculated; nothing is calculated, nothing is waited for
 		if v.Snapshot.Offsets != nil {
 			in.Means = c.topicMeans(v.Topology, v.Snapshot.Offsets)
 		}
@@ -390,14 +392,19 @@ func (c *Cluster) diskTrend(ctx context.Context, v *view, in *diag.Input) {
 }
 
 // issuesOf is viewIssues on the input of the view, already gathered.
+// It calculates no projection of the retention: the input carries what the cycle of the alerts calculated (issuesNow).
 func (c *Cluster) issuesOf(ctx context.Context, v *view, in diag.Input) ([]diag.Issue, error) {
+	return c.issuesWith(ctx, v, in, false)
+}
+
+// issuesWith is issuesOf; calculate says that the corridor of retention may be asked for the groups of the problem (the cycle).
+func (c *Cluster) issuesWith(ctx context.Context, v *view, in diag.Input, calculate bool) ([]diag.Issue, error) {
 	c.diskTrend(ctx, v, &in)
-	c.projectRetention(ctx, v, in.Lags)
 	// Live, the problems keep the names of all their objects: the alerts of one object are looked for among them.
 	in.KeepObjects = in.KeepObjects || v.Live
 	items := diag.Issues(in)
 	drainHours(v, items)
-	c.retentionDeadlines(ctx, v, items)
+	c.retentionDeadlines(ctx, v, items, calculate)
 	if err := c.dateCauses(ctx, v, items); err != nil {
 		return nil, err
 	}
@@ -632,8 +639,9 @@ func (c *Cluster) issuesNow(ctx context.Context) (items []diag.Issue, in *diag.I
 	}
 	// The alerts go to the teams of all the objects of a problem, not of the fifty it shows.
 	inp.Teams = c.teamsNow()
-	c.diskTrend(ctx, v, &inp) // the gestures of the problems are built on this input
-	items, err = c.issuesOf(ctx, v, inp)
+	c.diskTrend(ctx, v, &inp)            // the gestures of the problems are built on this input
+	c.projectRetention(ctx, v, inp.Lags) // the only place where the 50 groups nearest to the purge are calculated
+	items, err = c.issuesWith(ctx, v, inp, true)
 	if err != nil {
 		return nil, nil, false, err
 	}

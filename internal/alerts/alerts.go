@@ -89,6 +89,9 @@ type Notification struct {
 	At       int64    `json:"at"`
 	Total    int      `json:"total"`
 	Items    []string `json:"items,omitempty"`
+	// Objects is, for a batch of events, the number of distinct objects it is about (Total counts the
+	// events); absent for the others and for a message queued before it existed.
+	Objects int `json:"objects,omitempty"`
 	// Episode is the number of the opening of the alert that the phase is about (a-<n> on the page).
 	Episode int64 `json:"episode,omitempty"`
 	// Link is the address of the page that the message is about (alerts.notify.public_url and a path);
@@ -118,6 +121,14 @@ type Notification struct {
 
 	// Digest is what a digest says (digest.go).
 	Digest *Digest `json:"digest,omitempty"`
+}
+
+// more is the number of objects that Items does not name.
+func (n Notification) more() int {
+	if n.Objects > 0 {
+		return n.Objects - len(n.Items)
+	}
+	return n.Total - len(n.Items)
 }
 
 // Headline is the line of a notification, for people: what, where, how many.
@@ -523,6 +534,18 @@ func Silenced(silences []store.Silence, kind, subject string, items []string, to
 	return silenced(silences, kind, subject, items, total)
 }
 
+// unmeasuredOf says how many of the objects an issue lists are no longer measured, whether all of the alert's objects
+// are so (the list is the whole of them), and the date of the last measure among them (0 when not known).
+func unmeasuredOf(iss *diag.Issue) (n int, all bool, at int64) {
+	for _, it := range iss.Items {
+		if it.Unmeasured {
+			n++
+			at = max(at, it.MeasuredAt)
+		}
+	}
+	return n, n > 0 && n == len(iss.Items) && iss.Total == len(iss.Items), at
+}
+
 func itemNames(iss *diag.Issue) []string {
 	out := make([]string, len(iss.Items))
 	for i := range iss.Items {
@@ -660,6 +683,7 @@ func (e *Engine) Observe(ctx context.Context, cluster string, issues []diag.Issu
 		}
 		// Seen and Stop hold whatever the link says: link() hands back a bare link.
 		a.Link.Seen, a.Link.Stop = now, 0
+		a.Link.Mute, a.Link.MuteAll, a.Link.MuteAt = unmeasuredOf(iss)
 		// An alert that an operation declared on the cluster expects keeps its episode and its line, and sends nothing: only one that
 		// nobody heard of is expected, so that who heard a start hears its end (expected.go).
 		expected := a.Notified == 0 && e.expects(cluster, iss, issues)
@@ -950,6 +974,56 @@ func (e *Engine) recordDelivery(ctx context.Context, n Notification, channel str
 	}
 }
 
+// lost says what a message that is given up was, when no alert keeps its failure: "approval" or "event", with its
+// title (its line without its start, which the cluster and the severity say elsewhere). A trial, and whatever an
+// alert names, is not a message lost.
+func (n Notification) lost() (kind, title string) {
+	// A digest that carried events with its alerts loses the events too (its alerts are noted by their episodes, as they are
+	// elsewhere): its title is made of the events alone, the first one and how many others.
+	if d := n.Digest; n.Phase == PhaseDigest && d != nil && len(d.List) > 0 && len(d.Events) > 0 {
+		title = fmt.Sprintf("%s %d", d.Events[0].Rule, d.Events[0].N)
+		if more := len(d.Events) - 1; more > 0 {
+			title += fmt.Sprintf(" and %d other%s", more, plural(more))
+		}
+		return "event", title
+	}
+	if len(n.Episodes()) > 0 {
+		return "", ""
+	}
+	switch {
+	case n.Phase == PhaseApproval:
+		return "approval", n.Headline()
+	case n.Phase == PhaseEvent:
+		return "event", strings.TrimPrefix(n.Headline(), "["+n.Cluster+"] ")
+	case n.Phase == PhaseDigest && n.Digest != nil && len(n.Digest.List) == 0 && len(n.Digest.Events) > 0:
+		sev := n.Severity
+		if sev == "" {
+			sev = diag.Info
+		}
+		return "event", strings.TrimPrefix(n.Headline(), "["+sev+"] "+n.Cluster+": ")
+	}
+	return "", ""
+}
+
+// LostApproval is what the audit keeps of an approval request whose message was given up: enough to name it and open it.
+type LostApproval struct {
+	ID     int64  `json:"id"`
+	State  string `json:"state"`
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+	// Unknown: approved and run, but Kafka did not answer (see ApprovalInfo); absent when false.
+	Unknown bool `json:"unknown,omitempty"`
+}
+
+// lostApproval names the request of a message of phase approval that is given up; nil for any other message.
+func (n Notification) lostApproval() *LostApproval {
+	if n.Phase != PhaseApproval || n.Approval == nil || len(n.Episodes()) > 0 {
+		return nil
+	}
+	a := n.Approval
+	return &LostApproval{ID: a.ID, State: a.State, Kind: a.Kind, Target: a.Target, Unknown: a.Unknown}
+}
+
 // Episodes lists the episodes a notification is about: its own, or those that a reminder names.
 func (n Notification) Episodes() []int64 {
 	if d := n.Digest; d != nil && n.Phase == PhaseDigest {
@@ -1119,6 +1193,14 @@ func (e *Engine) deliverChannel(ctx context.Context, channel string, lines []sto
 				}
 			}
 			permanent := permanentFailure(err)
+			if giveUp {
+				if kind, title := n.lost(); kind != "" {
+					details["lost"], details["title"] = kind, title
+					if a := n.lostApproval(); a != nil {
+						details["approval"] = a
+					}
+				}
+			}
 			if o.Tries == 0 || o.Tries+1 >= maxTries || permanent {
 				e.audit(ctx, "alert.failed", target, details)
 			}

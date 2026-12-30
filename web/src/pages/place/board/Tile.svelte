@@ -9,6 +9,7 @@
   import { textWidth } from '../../../lib/fitText';
   import { bytes, pct, written } from '../../../lib/format';
   import { TINTS } from '../../../lib/groupDraw';
+  import { clusters } from '../../../lib/clusters.svelte';
   import { count, date, endedAt, hour } from '../../../lib/groupSay';
   import { reading, span } from '../../../lib/readout';
   import { t, tnk } from '../../../lib/i18n';
@@ -184,7 +185,7 @@
         <rect class="sw out" x={tight ? readX : mid + 3} y={fy - 9} width={tight ? 7 : 9} height="9" rx="2" fill="url(#gd-read)" />
         <text class="b" class:t12={tight} x={tight ? readX + 9 : mid + (narrow ? 15 : 18)} y={fy}>{read}</text>
       {:else if axis === 'disk'}
-        <Tank x={x0 + 3} y={a + 4} w={tankW} h={Math.max(20, z - a - 6)} v={data.disk} mark />
+        <Tank x={x0 + 3} y={a + 4} w={tankW} h={Math.max(20, z - a - 6)} v={data.disk} warn={clusters.diskTarget()} mark />
         <text class="b value {b.disk}" x={x0 + tankW + (narrow ? 11 : 16)} y={(a + z) / 2 + 2}>{part(data.disk)}</text>
         {#if growth !== null}<text class="m t12" x={x0 + tankW + (narrow ? 11 : 16)} y={(a + z) / 2 + 21}>{growth === 0 ? t('pb.tile.stable') : t('pb.tile.growth', { v: `${growth > 0 ? '+' : '−'} ${bytes(Math.abs(growth))}` })}</text>{/if}
       {:else if axis === 'load' && radius > 14}
@@ -222,7 +223,7 @@
           </g>
         {:else if name === 'disk'}
           <g use:tip={word}>
-            <Tank x={cx(i) - 11 * k} y={gy} w={22 * k} h={24 * k} v={data.disk} />
+            <Tank x={cx(i) - 11 * k} y={gy} w={22 * k} h={24 * k} v={data.disk} warn={clusters.diskTarget()} />
             <text class="m t12" x={cx(i)} y={y + h - 8} text-anchor="middle">{part(data.disk)}</text>
           </g>
         {:else if name === 'crown'}
@@ -242,7 +243,7 @@
       </g>
     {:else}
       {#if axis === 'disk'}
-        {#each tanks as k, i (i)}<Tank x={k.x} y={la} w={k.w} h={lz - la} v={k.v} />{/each}
+        {#each tanks as k, i (i)}<Tank x={k.x} y={la} w={k.w} h={lz - la} v={k.v} warn={clusters.diskTarget()} />{/each}
       {:else if axis === 'load'}
         <Dial cx={mid} cy={lz - 2} r={Math.min((lx1 - lx0) / 2 - 3, lz - la - 4)} cpu={data.cpu} mem={memory} />
       {:else if axis === 'leaders' && squared <= 12}

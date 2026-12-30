@@ -56,7 +56,7 @@
 
   // The effect of a stop and the groups are read again when the topology changes, not at every reading of the map.
   let exposure = $state.raw<Exposure | null>(null);
-  let groups = $state.raw<ReturnType<typeof groupsOf> | null>(null);
+  let groups = $state.raw<(ReturnType<typeof groupsOf>) | null>(null);
   const subject = $derived(`${cluster}|${kind}|${name}|${at ?? ''}`);
   const topology = $derived(topologyKey(map));
   const stop = new Poll();
@@ -96,7 +96,8 @@
     return untrack(() => {
       if (!broker) return;
       around.start(async (s) => {
-        groups = groupsOf((await api.groupsBoard(c, { broker, at: d }, s)).rows);
+        const board = await api.groupsBoard(c, { broker, at: d }, s);
+        groups = groupsOf(board.rows, board.groups_partial);
       }, d === undefined);
       return () => around.stop();
     });
@@ -168,7 +169,7 @@
     {#if around.status === 'failed'}
       <p class="muted">{t('pb.place.groupsUnread')}</p>
     {:else if groups?.total === 0}
-      <p class="muted">{t('pb.place.noGroups')}</p>
+      <p class="muted">{t(groups.partial ? 'bdesc.detail.groupsUnread' : 'pb.place.noGroups')}</p>
     {/if}
     <Around
       {cluster}

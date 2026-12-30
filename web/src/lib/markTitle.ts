@@ -16,7 +16,9 @@ export function markTitle(kind: MarkKind, code: string | undefined, details?: Re
     case 'gesture': {
       const g = gestureOf(type);
       const label = leadersAway(g.kind, details) ? t('journal.action.placement.leadersAway') : tk(`journal.action.${g.kind}`, {}, own);
-      return g.outcome ? `${label} (${t(`marks.outcome.${g.outcome}` as Key)})` : label;
+      // A failed or partial gesture that Kafka did not answer (`unsure`): it may have been done.
+      const outcome = (g.outcome === 'failed' || g.outcome === 'partial') && details?.unsure ? 'unknown' : g.outcome;
+      return outcome ? `${label} (${t(`marks.outcome.${outcome}` as Key)})` : label;
     }
     case 'operation':
       return tk(`operation.kind.${type}`, {}, own);

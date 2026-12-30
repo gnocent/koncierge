@@ -13,7 +13,7 @@ registerHooks({
     return next(bare ? `${specifier}.ts` : specifier, context);
   },
 });
-const { attention, checksPath, companions, faults, figures, later, others, resorbing, stateCell, unconfigured } = await import('../src/pages/fleet/detail.ts');
+const { checksPath, companions, faults, figures, resorbing, stateCell, unconfigured } = await import('../src/pages/fleet/detail.ts');
 const { fr: board } = await import('../src/lib/i18n/fleetBoard.ts');
 const { fr: home } = await import('../src/lib/i18n/home.ts');
 const { fr: checks } = await import('../src/lib/i18n/checks.ts');
@@ -72,26 +72,6 @@ test('the longest catch-up, and how many others', () => {
   assert.equal(resorbing({ resorbing: [r('a', 60_000)], resorbing_more: 0 }, w)?.more, '');
 });
 
-test('the points of the clusters shown: counted by the counts, listed without what informs', () => {
-  const counts = (severe: number, warn: number) => ({ severe, warn, info: 4, upcoming: 0 });
-  const items = [item({ counts: counts(1, 1), attention: 2 }), item({ id: 'b', name: 'b', state: 'never', counts: counts(0, 0), attention: 0 })];
-  const a = (cluster: string, kind: string, level: string, more: object = {}) => ({ id: `${cluster}/${kind}`, cluster, kind, level, severity: level, total: 1, ...more });
-  const list = [a('kafka-a', 'disk_full', 'severe'), a('b', 'cluster_never', 'warn'), a('b', 'collection_failed', 'warn'), a('kafka-a', 'growing_lag', 'warn'), a('kafka-a', 'no_reader', 'info'), a('gone', 'disk_full', 'warn')];
-  const got = attention(items, { items: list, total: list.length } as never, w);
-  assert.equal(got.n, 3);
-  assert.equal(got.cut, false);
-  assert.deepEqual(got.entries.map((e) => e.a.kind), ['disk_full', 'cluster_never', 'growing_lag']);
-  assert.equal(got.entries[1].point.text, 'Jamais joint depuis sa déclaration');
-  assert.equal(attention(items, { items: list, total: 500 } as never, w).cut, true);
-});
-
-test('two or three points of the others, by what the one chosen says', () => {
-  const entries = Array.from({ length: 9 }, (_, i) => ({ c: item({ id: i ? 'b' : 'a' }), a: {}, point: {} })) as never[];
-  assert.equal(others(entries, 'a', 0).length, 3);
-  assert.equal(others(entries, 'a', 1).length, 3);
-  assert.equal(others(entries, 'a', 7).length, 2);
-});
-
 test('connect, the registry and the configuration are said, and a lost cluster invents none', () => {
   const morning = { failed: false, answer: { at: AT, clusters: [{ id: 'kafka-a', state: 'online', config: { at: AT - 60_000, severe: 1, warn: 2, info: 0, unjudged: 0 } }] } } as never;
   const rows = companions(item(), { connect: { clusters: 1, unread: 0, unreachable: 0, connectors: 4, failed: 0 } }, morning, w);
@@ -114,11 +94,6 @@ test('the grey line of a cluster names what is in default, and what a point alre
   // Sound, for information only, or not read: no default is said.
   assert.equal(faults(item(), { registry: { state: 'ok' } } as never, day({ info: 3, unjudged: 2 }), [], w), null);
   assert.equal(faults(item(), {}, { failed: true, answer: null }, [], w), null);
-});
-
-test('what comes later is said of a cluster that has some, on a card as in a bubble', () => {
-  assert.equal(later(item({ counts: { severe: 0, warn: 0, info: 0, upcoming: 2 } }), w), '2 à venir');
-  assert.equal(later(item(), w), '');
 });
 
 test('the finding of the configuration leads to the checks of the cluster, a sound one leads nowhere', () => {

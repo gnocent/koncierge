@@ -320,6 +320,11 @@ export const unnamedButtons = (bar: Locator): Promise<(string | null)[]> =>
 /** Ticks columns in the list of columns of a table: those it keeps folded are in the page, not seen. The choice stays in the browser. */
 export async function showColumns(page: Page, testid: string, ...ids: string[]): Promise<void> {
   await page.getByTestId(`${testid}-columns`).click();
-  for (const id of ids) await page.getByTestId(`${testid}-column-${id}`).check();
+  for (const id of ids) {
+    const box = page.getByTestId(`${testid}-column-${id}`);
+    // A box that is ticked before anyone asked only says that its column fits for now: asked, the column stays when the words grow.
+    if (await box.isChecked()) await box.uncheck();
+    await box.check();
+  }
   await page.keyboard.press('Escape');
 }

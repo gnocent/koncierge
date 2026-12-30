@@ -42,7 +42,7 @@ An authority file is a problem only through the authorities that serve (those a 
 
 ## Check
 
-`koncierge check` prints `certificate` lines and a `server` line for the HTTPS certificate of Koncierge itself, which only `check` reports (also not read: LDAP, exports, SMTP, the assistant's model).
+`koncierge check` prints `certificate` lines and a `server` line for the HTTPS certificate of Koncierge itself, which only `check` reports (also not read: LDAP, exports, the end date of the SMTP certificate, the assistant's model).
 
 ## Reading messages when the cluster is unreachable
 

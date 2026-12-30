@@ -159,7 +159,8 @@
   }
 
   async function copyPassword() {
-    if (sent?.password) copied = await copyText(sent.password);
+    const pw = sent?.password ?? unknown?.password;
+    if (pw) copied = await copyText(pw);
   }
 
   const toggleForce = (e: Event) => act.setForce((e.currentTarget as HTMLInputElement).checked);
@@ -240,10 +241,17 @@
     {@render refusal(changed)}
     <p class="muted hint" data-testid="action-hint">{t('action.clusterChanged.hint')}</p>
   {/if}
-  {#snippet lost(u: { audit?: number; call: { cluster: string; body: { kind: string } } })}
+  {#snippet lost(u: { audit?: number; password?: string; call: { cluster: string; body: { kind: string } } })}
     {@const produce = u.call.body.kind === 'message.produce'}
     <div class="banner warn unknown" role="alert" data-testid="action-unknown">
       <p><b>{t('action.unknown.title')}</b> {t(produce ? 'action.unknown.text' : 'action.unknown.gesture')}</p>
+      {#if u.password}
+        <p class="made">
+          {t('action.unknown.password')}
+          <code class="mono" data-testid="unknown-password">{u.password}</code>
+          <button type="button" onclick={copyPassword} data-testid="unknown-password-copy">{copied ? t('secret.copied') : t('secret.copy')}</button>
+        </p>
+      {/if}
       {#if u.audit}<p class="muted small" data-testid="action-unknown-audit">{t('action.unknown.audit', { id: u.audit })} <span class="mono">produce_result_unknown</span></p>{/if}
       <p class="tools">
         {#if produce}
@@ -701,13 +709,15 @@
   .submitted p {
     margin: 0 0 var(--s2);
   }
-  .submitted .made {
+  .submitted .made,
+  .unknown .made {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--s1) var(--s2);
   }
-  .submitted code {
+  .submitted code,
+  .unknown .made code {
     padding: var(--s1) var(--s2);
     border-radius: var(--r1);
     border: 1px solid var(--border);

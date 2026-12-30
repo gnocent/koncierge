@@ -42,7 +42,7 @@ Un fichier d'autorités n'est un problème que par les autorités qui servent (c
 
 ## Vérifier
 
-`koncierge check` affiche des lignes `certificate` et une ligne `server` pour le certificat HTTPS de Koncierge lui-même, que seul `check` signale (ne sont pas lus non plus : LDAP, exports, SMTP, le modèle de l'assistant).
+`koncierge check` affiche des lignes `certificate` et une ligne `server` pour le certificat HTTPS de Koncierge lui-même, que seul `check` signale (ne sont pas lus non plus : LDAP, exports, la date de fin du certificat SMTP, le modèle de l'assistant).
 
 ## Lire des messages quand le cluster est injoignable
 

@@ -114,7 +114,7 @@
     shown
       ? history(shown, !!tz().timeZone).map((c) => {
           const said = tn('jrb.hist', c.n, { when: c.daily ? shortDate(c.from) : when(c.from / 1000, shown.to / 1000) });
-          return { ...c, counted: c.daily, title: c.bad ? `${said}, ${t('jrb.hist.bad', { n: num(c.bad) })}` : said };
+          return { ...c, counted: c.daily, title: [said, c.bad && t('jrb.hist.bad', { n: num(c.bad) }), c.unsure && t('jrb.hist.unsure', { n: num(c.unsure) })].filter(Boolean).join(', ') };
         })
       : [],
   );
@@ -128,14 +128,14 @@
   });
   const top = $derived(read && topline({ data: read.whole, gaps: read.lanes.gaps, narrow: false, past: at !== undefined, stale, words }));
   // Each figure leads to the lines it counts; the failures stay on the drawing, which alone can isolate them.
-  const SHOW: Record<string, string> = { denied: 'denied', outside: 'changes', reads: 'reads', gestures: 'actions', failed: 'failed', since: 'actions' };
+  const SHOW: Record<string, string> = { denied: 'denied', outside: 'changes', reads: 'reads', gestures: 'actions', failed: 'failed', unsure: 'failed', since: 'actions' };
   const period = $derived(router.query.get('win') === '7d' ? '7d' : undefined);
-  const figures = $derived((top?.items ?? []).map((i) => ({ ...i, href: keep(`${base}/journal`, { as: i.id === 'failed' ? undefined : 'table', show: SHOW[i.id], period: i.id === 'failed' ? undefined : period }) })));
+  const figures = $derived((top?.items ?? []).map((i) => ({ ...i, href: keep(`${base}/journal`, { as: i.id === 'failed' || i.id === 'unsure' ? undefined : 'table', show: SHOW[i.id], period: i.id === 'failed' || i.id === 'unsure' ? undefined : period }) })));
   const dots = { denied: dotDenied, actions: dotActions, reads: dotReads, changes: dotChanges };
   const pills = $derived.by(() => {
     const n = read?.whole.natures ?? {};
     const said = (c: number) => (read?.whole.partial ? `≥ ${num(c)}` : num(c));
-    const failed = show === 'failed' ? [{ id: 'failed', texte: t('jrb.pill.failed'), compte: said(n.failed ?? 0), on: true, testid: 'journal-show-failed' }] : [];
+    const failed = show === 'failed' ? [{ id: 'failed', texte: t(!n.unsure ? 'jrb.pill.failed' : n.failed ? 'jrb.pill.failedUnsure' : 'jrb.pill.unsure'), compte: said((n.failed ?? 0) + (n.unsure ?? 0)), on: true, testid: 'journal-show-failed' }] : [];
     return failed.concat(([['denied', n.denied ?? 0], ['actions', n.gesture ?? 0], ['reads', n.read ?? 0], ['changes', n.change ?? 0]] as const)
       .filter(([id, c]) => c || show === id)
       .map(([id, c]) => ({ id, signe: dots[id], texte: t(`jrb.pill.${id}`), compte: said(c), on: show === id, testid: `journal-show-${id}` })));

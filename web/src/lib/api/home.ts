@@ -1507,6 +1507,8 @@ export interface FleetItem {
   summary: FleetSummary;
   /** For a cluster that is not ok, the date of the reading that `summary` comes from (Unix ms). */
   summary_at?: number;
+  /** Never sent: what `summary` was at `summary_at`, set aside by the screen of the fleet (`currentSummary`). */
+  last?: FleetSummary;
   /** The level of the cluster: the worst of its objects; mute while it is read, bad when it cannot be reached. */
   level?: ObjectLevel;
   last_contact?: number;

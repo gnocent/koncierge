@@ -124,7 +124,10 @@ export function topline(i: Input): { verdict: Verdict; items: TopItem[] } | null
     const n = refused(r);
     if (n) items.push(item('refused', tn('brst.top.partitions', n, { n: w.num(n) }), t('brst.top.wouldRefuse'), { niveau: 'bad' }));
     // A broker that is away leads nothing: there is no leader to elect.
-    if (!away(i) && !now && r.ready.counts.leaders !== undefined) items.push(item('leaders', w.num(r.ready.counts.leaders), t('brst.top.leaders')));
+    if (!away(i) && !now && r.ready.counts.leaders !== undefined) {
+      const stuck = r.ready.counts.leaders_stuck ?? 0;
+      items.push(item('leaders', w.num(r.ready.counts.leaders - stuck), stuck ? t('brst.top.leadersStuck', { n: w.num(stuck) }) : t('brst.top.leaders')));
+    }
     items.push(r.groups === undefined ? unknown('groups', t('brst.top.groups'), t('brst.top.noOffsets')) : item('groups', w.num(r.groups), t('brst.top.groups')));
     items.push(r.unread === undefined ? unknown('unread', t('brst.top.unread'), t('brst.top.noLag')) : item('unread', w.short(r.unread), t('brst.top.unread')));
   }

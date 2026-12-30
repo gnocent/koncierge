@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 )
 
 // Alert is a problem being followed. It lives in the meta database, so that a
@@ -44,13 +45,16 @@ type AlertLink struct {
 	Heard    *Told    `json:"heard,omitempty"`     // what the channels of HeldMore were told, at the earliest
 	Seen     int64    `json:"seen,omitempty"`      // the last pass that saw the problem
 	Stop     int64    `json:"stop,omitempty"`      // a stop of Koncierge hid its end: the pass it is closed at, as an end not known
+	Mute     int      `json:"mute,omitempty"`      // objects of the alert that are no longer measured, at the last pass
+	MuteAll  bool     `json:"mute_all,omitempty"`  // none of them is measured
+	MuteAt   int64    `json:"mute_at,omitempty"`   // the last measure of those objects, when known
 }
 
 // IsZero says that nothing is kept: such a link is written as an empty string.
 func (l AlertLink) IsZero() bool {
 	return len(l.Brokers) == 0 && len(l.Channels) == 0 && l.Opened == 0 && l.Root == "" && l.Episode == 0 &&
 		l.Touch == 0 && l.Of == 0 && l.At == 0 && len(l.Held) == 0 && len(l.HeldMore) == 0 && l.Heard == nil &&
-		l.Seen == 0 && l.Stop == 0
+		l.Seen == 0 && l.Stop == 0 && l.Mute == 0 && !l.MuteAll && l.MuteAt == 0
 }
 
 func (l AlertLink) encode() (string, error) {
@@ -527,4 +531,106 @@ func (s *Store) Postpone(ctx context.Context, id int64, tries int, next int64) e
 func (s *Store) Sent(ctx context.Context, id int64) error {
 	_, err := s.Meta.ExecContext(ctx, `DELETE FROM alert_outbox WHERE id = ?`, id)
 	return err
+}
+
+// LostMessage is a message that no alert keeps the failure of (an approval, an event) and that was given up.
+type LostMessage struct {
+	Cluster string
+	Kind    string // approval or event
+	Title   string
+	Channel string
+	At      int64
+	Reason  string // the class of the failure
+	Tries   int
+	// Approval names the request of a message of kind approval; absent for an event and for the abandons written before it was kept.
+	Approval *LostApproval
+}
+
+// LostApproval is the request that a message given up was about.
+type LostApproval struct {
+	ID     int64  `json:"id"`
+	State  string `json:"state"`
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+	// Unknown: Kafka did not answer on a request that was run; absent when false and for the abandons written before it was kept.
+	Unknown bool `json:"unknown,omitempty"`
+}
+
+func approvalOf(raw string) *LostApproval {
+	if raw == "" {
+		return nil
+	}
+	var a LostApproval
+	if json.Unmarshal([]byte(raw), &a) != nil {
+		return nil
+	}
+	return &a
+}
+
+// LostMessages lists the messages given up in the period for the clusters named, the last first, limit at most; none
+// named reads nothing. The trail of the audit keeps them: only a failure that gave up says what was lost.
+func (s *Store) LostMessages(ctx context.Context, clusters []string, from, to int64, limit int) ([]LostMessage, error) {
+	out := []LostMessage{}
+	if len(clusters) == 0 {
+		return out, nil
+	}
+	args := []any{}
+	for _, c := range clusters {
+		args = append(args, c)
+	}
+	args = append(args, from, to, limit)
+	err := queryRows(ctx, s.rdb, `SELECT cluster, ts, json_extract(details, '$.lost'), coalesce(json_extract(details, '$.title'), ''),
+			coalesce(json_extract(details, '$.channel'), ''), coalesce(json_extract(details, '$.reason'), ''), coalesce(json_extract(details, '$.tries'), 0),
+			coalesce(json_extract(details, '$.approval'), '')
+		FROM audit
+		WHERE cluster IN (?`+strings.Repeat(",?", len(clusters)-1)+`) AND ts >= ? AND ts < ? AND action = 'alert.failed'
+			AND json_valid(details) AND json_extract(details, '$.lost') IS NOT NULL
+		ORDER BY ts DESC, id DESC LIMIT ?`, args, func(r *sql.Rows) error {
+		var m LostMessage
+		var approval string
+		err := r.Scan(&m.Cluster, &m.At, &m.Kind, &m.Title, &m.Channel, &m.Reason, &m.Tries, &approval)
+		if err == nil {
+			m.Approval = approvalOf(approval)
+			out = append(out, m)
+		}
+		return err
+	})
+	return out, err
+}
+
+// LostChannel is what a channel gave up in the period: how many messages, and the last of them.
+type LostChannel struct {
+	LostMessage
+	N int
+}
+
+// LostByChannel counts the messages given up in the period by channel, whatever the list of LostMessages cuts.
+func (s *Store) LostByChannel(ctx context.Context, clusters []string, from, to int64) (map[string]LostChannel, error) {
+	out := map[string]LostChannel{}
+	if len(clusters) == 0 {
+		return out, nil
+	}
+	args := []any{}
+	for _, c := range clusters {
+		args = append(args, c)
+	}
+	args = append(args, from, to)
+	// The columns that max() does not name are those of the row of the max: the last message of the channel.
+	err := queryRows(ctx, s.rdb, `SELECT coalesce(json_extract(details, '$.channel'), '') AS channel, count(*), max(ts), cluster,
+			json_extract(details, '$.lost'), coalesce(json_extract(details, '$.title'), ''), coalesce(json_extract(details, '$.reason'), ''),
+			coalesce(json_extract(details, '$.tries'), 0), coalesce(json_extract(details, '$.approval'), '')
+		FROM audit
+		WHERE cluster IN (?`+strings.Repeat(",?", len(clusters)-1)+`) AND ts >= ? AND ts < ? AND action = 'alert.failed'
+			AND json_valid(details) AND json_extract(details, '$.lost') IS NOT NULL
+		GROUP BY channel`, args, func(r *sql.Rows) error {
+		var c LostChannel
+		var approval string
+		if err := r.Scan(&c.Channel, &c.N, &c.At, &c.Cluster, &c.Kind, &c.Title, &c.Reason, &c.Tries, &approval); err != nil {
+			return err
+		}
+		c.Approval = approvalOf(approval)
+		out[c.Channel] = c
+		return nil
+	})
+	return out, err
 }

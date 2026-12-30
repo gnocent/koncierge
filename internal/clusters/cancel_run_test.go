@@ -232,3 +232,24 @@ func TestASkippedObjectIsNotAnAllRefusedGesture(t *testing.T) {
 		t.Errorf("unthrottle: a skipped object makes it partial: %v %s", err, o.Status)
 	}
 }
+
+// A passing code on one partition without any cut: the result is unknown, and every batch's partitions with no answer are named.
+func TestTheCancelWithAPassingCodeIsUnknownAndNamesEveryBatch(t *testing.T) {
+	defer func(n int) { cancelBatch = n }(cancelBatch)
+	r := rigWith(t, openCluster)
+	b := threeMoving(t, r)
+	one := source.PartitionRef{Topic: b.Reassigned[0].Topic, Partition: b.Reassigned[0].Parts[0].Partition}
+	out, err := runCancel(t, r, &flakyCancel{refuse: map[source.PartitionRef]error{one: kafkaclient.NewRefusal(6, nil)}}, b)
+	if err != nil || out.Status != "unknown" || out.Unknown != 1 || len(out.UnknownObjects) != 1 || out.Error != "" {
+		t.Errorf("%v %+v", err, out)
+	}
+	// A passing code in the first batch, then a cut in the second: both are named.
+	cancelBatch = 1
+	r = rigWith(t, openCluster)
+	b = threeMoving(t, r)
+	first := source.PartitionRef{Topic: b.Reassigned[0].Topic, Partition: b.Reassigned[0].Parts[0].Partition}
+	out, err = runCancel(t, r, &flakyCancel{cutAt: 2, refuse: map[source.PartitionRef]error{first: kafkaclient.NewRefusal(6, nil)}}, b)
+	if err != nil || out.Unknown != 2 || len(out.UnknownObjects) != 2 {
+		t.Errorf("%v %+v", err, out)
+	}
+}

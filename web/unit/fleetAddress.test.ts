@@ -26,9 +26,10 @@ test('the old addresses', () => {
   for (const s of ['', 'as=table&sort=name', 'sort=env&env=none&q=a&span=7d&cluster=c']) assert.equal(of(s), null);
 });
 
-test('the chosen cluster', () => {
+test('the chosen cluster, and none by default', () => {
   assert.equal(choose('b', ['a', 'b']), 'b');
-  assert.equal(choose('z', ['a', 'b']), 'a');
+  assert.equal(choose('z', ['a', 'b']), null);
+  assert.equal(choose(null, ['a', 'b']), null);
   assert.equal(choose(null, []), null);
 });
 

@@ -87,6 +87,8 @@ test('a machine with agents: a disk per file system, the fullest one marked', as
   for (const b of machine.brokers) await expect(page.getByTestId(`board-disks-${b.id}`)).toBeVisible();
   await expect(page.locator('[data-testid^="board-disks-"] a[aria-label*="le plus plein"], [data-testid^="board-disks-"] a[aria-label*="fullest"]')).toHaveCount(1);
   await expect(page.getByTestId('board-machine-panel')).not.toContainText(/sans agent|no agent/);
+  // The mount points that no broker draws: `/`, `/var` and `/var/log` of the simulator.
+  await expect(page.getByTestId('board-machine-mount')).toHaveCount(3);
 });
 
 test('a machine of demo: a disk per broker, and the word that there is no agent', async ({ page }) => {
@@ -94,8 +96,8 @@ test('a machine of demo: a disk per broker, and the word that there is no agent'
   await page.goto(`/c/demo/m/${machine.name}`);
   await expect(page.getByTestId('board-machine-panel')).toContainText(/sans agent|no agent/);
   await expect(diskRows(page)).toHaveCount(machine.brokers.length);
-  // Without an agent, no file system of the machine is said: only the log directories Kafka gives.
-  await expect(page.getByTestId('board-machine-panel')).not.toContainText(/système|system/);
+  // Without an agent, no mount point of the machine is drawn: only the log directories Kafka gives.
+  await expect(page.getByTestId('board-machine-mount')).toHaveCount(0);
 });
 
 test.describe('racine', () => {

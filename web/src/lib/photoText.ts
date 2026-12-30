@@ -11,8 +11,8 @@ export interface Clock {
   hour: (ms: number) => string;
   /** The date and hour of the reading (30/11/2026 09:14). */
   stamp: (ms: number) => string;
-  /** The zone said after the stamp (UTC+1). */
-  zone: () => string;
+  /** The zone said after the stamp (UTC+1), with the offset it had at that instant: a date of summer is not said UTC+1. */
+  zone: (ms: number) => string;
 }
 
 export interface IncidentText {
@@ -82,6 +82,6 @@ export function incidentText(i: IncidentText, clock: Clock, t: Say): string {
   else if (i.beforeFailed) out.push(t('photoText.chronicleFailed'));
   if (i.checks.length) out.push(t('photoText.next'), ...i.checks.map((c, n) => `${n + 1}. ${c}`));
   else if (i.checksFailed) out.push(t('photoText.checksFailed'));
-  out.push(t('photoText.reading', { when: clock.stamp(i.at), zone: clock.zone() }));
+  out.push(t('photoText.reading', { when: clock.stamp(i.at), zone: clock.zone(i.at) }));
   return out.join('\n');
 }

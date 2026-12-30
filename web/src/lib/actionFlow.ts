@@ -25,7 +25,7 @@ export interface FlowState {
   // written some or all of it. The confirmation is gone for this preview: it can be read again (the second call with the same token, which
   // writes nothing and gives what the first recorded), or the person says that they checked and starts again, which is a new decision.
   // Neither a new preview nor a change of the form takes it away: it keeps the call that was sent, to be read again as it went.
-  unknown: { audit?: number; call: RunCall } | null;
+  unknown: { audit?: number; call: RunCall; password?: string } | null;
   // A message.produce whose token was consumed and that Kafka certainly refused (nothing was written): the plan is finished, and confirming
   // it again could only give the same recorded refusal. Only a new preview goes on; replayed says that the refusal shown is the one of a
   // first call read again.
@@ -145,7 +145,9 @@ export async function runPlan(s: FlowState, io: FlowIO, call: RunCall) {
     // Kept whatever the screen has become: Kafka may have written.
     if (lost) {
       const audit = Number(api?.body?.audit_id);
-      s.unknown = { audit: Number.isFinite(audit) && audit > 0 ? audit : undefined, call };
+      // The password that Koncierge made for an account comes with an answer that may have changed it: shown once, here.
+      const password = api?.body?.generated_password;
+      s.unknown = { audit: Number.isFinite(audit) && audit > 0 ? audit : undefined, call, ...(typeof password === 'string' && password ? { password } : {}) };
       return;
     }
     if (api?.body?.plan_finished === true) s.unknown = null;

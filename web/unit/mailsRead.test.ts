@@ -76,7 +76,7 @@ test('the failing recipient is picked at the start, never over what the reader p
 });
 
 test('the counts of a row of a cut list are floors, on the drawing as in the table', () => {
-  const line = { waiting: 0, refused: 2, unsure: 1, held: 3, sent: 200 } as Line;
+  const line = { waiting: 0, refused: 2, unsure: 1, held: 3, sent: 200, lost: 0 } as Line;
   const all = countsOf(line, () => true);
   assert.deepEqual([all.late.text, all.unsure.text, all.held.text, all.sent.text], ['≥ 2', '≥ 1', '≥ 3', '≥ 200']);
   assert.deepEqual([countsOf(line, () => false).sent.text, countsOf(line, (c) => c === 'refused').late.text], ['200', '≥ 2']);

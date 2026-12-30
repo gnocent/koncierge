@@ -137,7 +137,7 @@
       const details = (e.details ?? {}) as Record<string, unknown>;
       // A correlation with Koncierge or a proof by Kafka; else nobody can say who.
       const by = e.gesture || e.job ? 'byKoncierge' : details.by === 'kafka' ? 'byKafka' : type === 'replicas_changed' ? 'outside' : 'unknown';
-      return { by: t(`audit.change.${by}`), what: `${eventLabel(type)} · ${eventText({ id: 0, ts_lo: e.ts, ts_hi: e.ts, type, severity: 'info', subject: target.slice(target.indexOf('/') + 1), details })}` };
+      return { by: t(`audit.change.${by}`), what: [eventLabel(type), eventText({ id: 0, ts_lo: e.ts, ts_hi: e.ts, type, severity: 'info', subject: target.slice(target.indexOf('/') + 1), details })].filter(Boolean).join(' · ') };
     },
   });
   let unfolded = $state<Record<string, boolean>>({});
@@ -225,7 +225,7 @@
 </script>
 
 {#snippet name(r: Row)}{r.when}{/snippet}
-{#snippet natureCell(r: Row)}<span class="nature {r.nature}">{t(`aub.nature.${r.nature}`)}</span>{/snippet}
+{#snippet natureCell(r: Row)}{#if r.unsure}<span class="nature unsure" data-testid="audit-unsure">{t('aub.unsure')}</span>{:else}<span class="nature {r.nature}">{t(`aub.nature.${r.nature}`)}</span>{/if}{/snippet}
 {#snippet whatCell(r: Row)}
   {#if r.fold}
     <span class="series">
@@ -234,7 +234,7 @@
       {#if r.fold.job}<a href={href(`/c/${enc(clusterOf(r.entry))}/moves`, { job: r.fold.job })} onclick={(ev) => ev.stopPropagation()} data-testid="audit-fold-link">{t('journal.job', { id: r.fold.job })} ↗</a>{/if}
     </span>
   {:else}
-    <span class="cut what" class:child={r.child} class:bad={BAD.includes(r.nature)}>{r.what}</span>
+    <span class="cut what" class:child={r.child} class:bad={BAD.includes(r.nature) && !r.unsure} class:unsure={r.unsure}>{r.what}</span>
     <!-- What it did is not known: the line never reads as a gesture that succeeded. -->
     {#if r.entry.action.startsWith('action.started.')}<span class="unsure" title={t('journal.started.say')} data-testid="journal-started">{t('journal.started')}</span>
     {:else if r.pending}<span class="muted" data-testid="audit-pending">{t('audit.change.notYet')}</span>{/if}
@@ -246,7 +246,7 @@
 {/snippet}
 {#snippet objectCell(r: Row)}<span class="cut object">{dash(r.object)}</span>{/snippet}
 {#snippet beforeCell(r: Row)}<span class="cut">{dash(r.before)}</span>{/snippet}
-{#snippet afterCell(r: Row)}<span class="cut" class:bad={BAD.includes(r.nature)}>{dash(r.after)}</span>{/snippet}
+{#snippet afterCell(r: Row)}<span class="cut" class:bad={BAD.includes(r.nature) && !r.unsure} class:unsure={r.unsure}>{dash(r.after)}</span>{/snippet}
 
 {#snippet restoreCell(r: Row)}{#if restorable(r.entry)}<button type="button" onclick={(ev) => { ev.stopPropagation(); restoring = r.entry; }} data-testid={`journal-restore-${r.entry.id}`}>{t('journal.restore')}</button>{/if}{/snippet}
 
@@ -398,6 +398,12 @@
   .nature.off::before {
     border-color: var(--warn);
     background: var(--warn-soft);
+  }
+  .nature.unsure {
+    color: var(--warn);
+  }
+  .nature.unsure::before {
+    border-color: var(--warn);
   }
   .nature.denied,
   .nature.failed {

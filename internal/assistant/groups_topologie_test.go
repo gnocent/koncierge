@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
+
+	"koncierge/internal/sim"
 )
 
 const topologieYAML = "clusters:\n  - id: demo\n    name: Demo\n    sim: topologie\n    collect: {consumer_offsets: true}\n"
@@ -153,6 +156,9 @@ func TestGroupsBoardTool(t *testing.T) {
 	if len(rows) == 0 || summary["total"] != float64(len(rows)) || whole["axes"] == nil || whole["values"] != nil {
 		t.Fatalf("board: %v", whole)
 	}
+	if _, there := whole["groups_partial"]; there {
+		t.Errorf("a whole reading says nothing of a missing group: %v", whole["groups_partial"])
+	}
 	if summary["read_bytes_s"] == nil || summary["produced_bytes_s"] == nil || summary["read_bytes"] != nil {
 		t.Errorf("the summary gives its rates in bytes, and says their unit: %v", summary)
 	}
@@ -167,5 +173,39 @@ func TestGroupsBoardTool(t *testing.T) {
 	}
 	if s := one["summary"].(map[string]any); s["total"] != summary["total"] {
 		t.Errorf("the summary follows the filters: %v", s)
+	}
+}
+
+// A coordinator that is stopped leaves its groups out: the board says its total is a floor. The balance of a group gives the fair
+// share of a member in messages per second, which the ratios are multiples of.
+func TestGroupsBoardSaysWhenACoordinatorIsStopped(t *testing.T) {
+	b := newBench(t, topologieYAML)
+	s, err := sim.New("topologie", b.clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := b.reg.List()[0]
+	c.Collector().SetSource(s)
+	b.collect(12)
+	if _, there := b.run("groups_board", `{"limit":50}`)["groups_partial"]; there {
+		t.Fatal("whole reading: nothing is missing")
+	}
+	topo := c.Collector().Latest().Topology
+	if err := s.BrokerDown(topo.Groups[0].Coordinator); err != nil {
+		t.Fatal(err)
+	}
+	b.clk.Advance(15 * time.Second)
+	c.Collector().CollectTopology(context.Background())
+	if got := b.run("groups_board", `{"limit":50}`)["groups_partial"]; got != true {
+		t.Errorf("groups_partial: %v", got)
+	}
+}
+
+func TestGroupDetailBalanceGivesTheFairRate(t *testing.T) {
+	b := newBench(t, topologieYAML)
+	b.collect(12)
+	lb, _ := b.run("group_detail", `{"group":"orders-enricher"}`)["load_balance"].(map[string]any)
+	if f, ok := lb["fair_rate_msgs_per_s"].(float64); !ok || f <= 0 {
+		t.Errorf("load_balance: %v", lb)
 	}
 }

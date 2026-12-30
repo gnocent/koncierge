@@ -150,6 +150,7 @@ func (c *Cluster) cancelRun(b actionBody) func(context.Context) (any, error) {
 		}
 		set := cancelOf(topo, b.Reassigned)
 		out := &cancelOutcome{Status: "done", Refused: []cancelRefusal{}, Skipped: set.View.Asked - set.View.Partitions}
+		var unsure []source.PartitionRef // the partitions with no answer, of every batch
 		if len(set.Refs) == 0 {
 			return nil, api.Error(http.StatusConflict, "cancel_nothing", "cancel_nothing: the reassignments named have finished, moved elsewhere or could lose messages")
 		}
@@ -166,9 +167,10 @@ func (c *Cluster) cancelRun(b actionBody) func(context.Context) (any, error) {
 			}
 			if err != nil {
 				out.Status, out.Error = "unknown", err.Error()
-				out.Unknown = len(batch)
+				out.Unknown += len(batch) // the passing codes of the batches before it stay counted
 				out.NotSent = len(set.Refs) - i - len(batch)
-				out.UnknownObjects, out.NotSentObjects = refNames(batch), refNames(set.Refs[i+len(batch):])
+				unsure = append(unsure, batch...)
+				out.NotSentObjects = refNames(set.Refs[i+len(batch):])
 				break
 			}
 			slices.SortFunc(batch, func(x, y source.PartitionRef) int {
@@ -183,12 +185,19 @@ func (c *Cluster) cancelRun(b actionBody) func(context.Context) (any, error) {
 					out.Skipped++ // finished in the meantime
 				case passingRefusal(e):
 					out.Unknown++ // a passing code: the partition may have been taken
+					unsure = append(unsure, ref)
 				default:
 					out.refuse(ref, e)
 				}
 			}
 		}
-		if out.Status == "done" && out.refusedN() > 0 {
+		if len(unsure) > 0 {
+			out.UnknownObjects = refNames(unsure)
+		}
+		switch {
+		case out.Unknown > 0:
+			out.Status = "unknown"
+		case out.Status == "done" && out.refusedN() > 0:
 			out.Status = "partial"
 		}
 		if out.nothingDone() {

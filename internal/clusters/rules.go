@@ -219,7 +219,12 @@ func (c *Cluster) ruleIssues(v *view, in diag.Input) []diag.Issue {
 		src.stamp(rule, readings)
 		hits := set.track.StepExisting(rule, now, readings, src.gone(rule))
 		if len(hits) > 0 {
-			out = append(out, src.issue(rule, hits))
+			iss := src.issue(rule, hits)
+			// The date the rule began to hold, when the tracker saw it begin: the one /rules gives.
+			if _, since := set.track.Standing(rule); since > 0 && !set.track.StandingBefore(rule) {
+				iss.Since = since
+			}
+			out = append(out, iss)
 		}
 	}
 	return out

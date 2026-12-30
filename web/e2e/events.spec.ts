@@ -177,7 +177,7 @@ test('a line of the journal that notified says the rule', async ({ page }) => {
 // The channels are not set on the test server (alerts.spec.ts waits for the banner that says so): their words come from an answer of the
 // API written by hand here, a rule that went to a webhook and to the channel of a team, another to a mail, a burst of 400 of which 3 notified.
 // What the server says of the channels is proved by the tests of the package clusters.
-test('the column says the channels in clear, in both languages', async ({ page }) => {
+test('the column names the channels as their screen does, in both languages', async ({ page }) => {
   await page.route('**/api/v1/clusters/offsets/events/groups?*', async (route) => {
     const r = await route.fetch();
     const body = await r.json();
@@ -200,14 +200,14 @@ test('the column says the channels in clear, in both languages', async ({ page }
   const rules = mark.getByTestId('events-notified-rule');
   await expect(rules).toHaveCount(2);
   await expect(rules.nth(0)).toHaveAttribute('title', 'machine-perdue');
-  await expect(rules.nth(0)).toContainText('webhook, équipe paiements');
+  await expect(rules.nth(0)).toContainText('Webhook des alertes, paiements');
   await expect(rules.nth(1)).toHaveAttribute('title', 'courrier');
-  await expect(rules.nth(1)).toContainText('mail, équipe paiements (mail)');
+  await expect(rules.nth(1)).toContainText('Destinataires des alertes, paiements (mail)');
   await expect(rules.nth(1)).toContainText('3 sur');
 
   await prefs(page).lang('en');
   await expect(page.locator('th[data-head="notified"]')).toHaveText('Notified');
-  await expect(rules.nth(0)).toContainText('webhook, team paiements');
+  await expect(rules.nth(0)).toContainText('Alert webhook, paiements');
   await expect(rules.nth(1)).toContainText('3 of');
   await prefs(page).lang('fr');
   await expect(page.locator('th[data-head="notified"]')).toHaveText('Notifié');

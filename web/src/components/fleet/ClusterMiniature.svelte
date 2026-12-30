@@ -24,7 +24,7 @@
     const d = (topology?.racks ?? []).flatMap((r) => r.hosts.flatMap((h) => h.brokers.filter((b) => b.online && !!b.disk).map((b) => b.disk as number)));
     return d.length ? d.reduce((a, b) => a + b, 0) / d.length : undefined;
   });
-  const over = (disk?: number) => diskTarget !== undefined && diskTarget > 0 && disk !== undefined && disk > diskTarget;
+  const over = (disk?: number) => diskTarget !== undefined && diskTarget > 0 && disk !== undefined && disk >= diskTarget;
   const TONE = { ok: 'kept', hot: 'warn', full: 'bad' } as const;
   const title = (c: { id?: number; state?: 'ok' | 'hot' | 'full' | 'off'; disk?: number; more?: number }) =>
     c.more !== undefined ? t('miniature.more', { n: c.more }) : `${t('miniature.broker', { id: c.id ?? 0 })} · ${t(`miniature.state.${c.state ?? 'ok'}`, { disk: Math.round(c.disk ?? 0) })}`;

@@ -515,13 +515,22 @@ func (s *Service) ldapLogin(ctx context.Context, w http.ResponseWriter, r *http.
 	// In none of the global groups is not yet a refusal: the groups of a
 	// cluster may still give a role.
 	roles := clusterRoles(res.Groups, s.access)
-	if (err != nil && !errors.Is(err, errNoGlobalRole)) || (res.Role == RoleNone && !hasRole(roles)) {
+	if err != nil && !errors.Is(err, errNoGlobalRole) {
 		at.failure(ctx, "ldap")
+		return User{}, ErrInvalid
+	}
+	if res.Role == RoleNone && !hasRole(roles) {
+		// The password was right: like a local account without role, the refusal is no failure of the person. The attempt is
+		// given back, never cleared with success (it would reset the failures of the name), and the refusal is kept in the audit trail.
+		s.log.Warn("directory login refused: the account has no role", "user", res.Name)
+		at.release()
+		at.failure(ctx, "ldap: no role")
 		return User{}, ErrInvalid
 	}
 	if ReservedName(res.Name) {
 		// The directory has a person by a name that the audit trail keeps for Koncierge itself: no account is made for it.
 		s.log.Warn("directory login refused: the name is reserved", "user", res.Name)
+		at.release()
 		at.failure(ctx, "ldap: reserved name")
 		return User{}, ErrInvalid
 	}
@@ -532,6 +541,7 @@ func (s *Service) ldapLogin(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 	if uerr == nil && existing.Source != SourceLDAP {
 		s.log.Warn("directory login refused: a local account has that name", "user", res.Name)
+		at.release()
 		at.failure(ctx, "ldap: local account")
 		return User{}, ErrInvalid
 	}

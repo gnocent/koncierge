@@ -54,6 +54,7 @@ var exportDecisions = map[Decision][]string{
 		"alerts.future_timestamp.ahead",
 		"alerts.mail.addr",
 		"alerts.mail.from",
+		"alerts.mail.require_tls",
 		"alerts.min_duration",
 		"alerts.notify.channels.channel",
 		"alerts.notify.channels.max_per_hour",
@@ -238,6 +239,7 @@ var exportDecisions = map[Decision][]string{
 		"export.elastic.username",
 	},
 	File: {
+		"alerts.mail.ca_file",
 		"alerts.mail.password_file",
 		"assistant.api_key_file",
 		"assistant.models.api_key_file",

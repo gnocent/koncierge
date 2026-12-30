@@ -142,7 +142,8 @@ func (outgoingAPI) Call(_ context.Context, _ auth.User, _, path string, _ any) (
 	switch {
 	case strings.HasPrefix(path, "/api/v1/messages/outgoing"):
 		return 200, []byte(`{"channels":[{"id":"webhook","kind":"webhook","state":"ok","alerts":{"severe":2,"warn":1,"info":0},"undelivered":{"waiting":1,"given_up":3},` +
-			`"refused":0,"unsure":1,"last_trial":{"at":1790000000000,"ok":false,"reason":"timeout","duration_ms":10000},"last_title":"topic_offline orders"}],` +
+			`"refused":0,"unsure":1,"lost":2,"failing":{"since":1790000000000,"reason":"status","max":8,"message":{"cluster":"a","kind":"approval","title":"Refused by bob: topic.delete orders","approval":{"id":3,"state":"refused","kind":"topic.delete","target":"orders"}}},"last_trial":{"at":1790000000000,"ok":false,"reason":"timeout","duration_ms":10000},"last_title":"topic_offline orders"}],` +
+			`"messages":[{"cluster":"a","kind":"approval","title":"Refused by bob: topic.delete orders","channel":"webhook","at":1790000000000,"error":"status","tries":1}],"messages_partial":true,` +
 			`"rung":{"severe":{"n":2},"warn":{"n":1},"info":{"n":0}},"scope":{"clusters":1,"all":false},"counted_since":0,"total":{"sent":0,"waiting":2,"failed":0,"unsure":0,"alerts_waiting":1}}`), nil
 	case strings.HasPrefix(path, "/api/v1/alerts"):
 		return 200, []byte(`{"items":[],"channel_settings":[],"delay":{"hold_ms":120000,"watch_ms":30000,"send_ms":5000,"rule":"disks-full"}}`), nil
@@ -155,7 +156,8 @@ func (outgoingAPI) Call(_ context.Context, _ auth.User, _, path string, _ any) (
 func TestChannelsToolSaysTheLastTrial(t *testing.T) {
 	for tool, wants := range map[string][]string{
 		"message_sends": {`"last_trial":{"at":1790000000000,"ok":false,"reason":"timeout","duration_ms":10000}`, `"undelivered":{"waiting":1,"given_up":3}`,
-			`"alerts":{"severe":2,"warn":1,"info":0}`, `"unsure":1`, `"rung":{"severe":{"n":2}`, `"scope":{"clusters":1,"all":false}`},
+			`"alerts":{"severe":2,"warn":1,"info":0}`, `"unsure":1`, `"lost":2`,
+			`"message":{"cluster":"a","kind":"approval","title":"Refused by bob: topic.delete orders","approval":{"id":3,"state":"refused","kind":"topic.delete","target":"orders"}}`, `"messages":[{"cluster":"a","kind":"approval"`, `"messages_partial":true`, `"rung":{"severe":{"n":2}`, `"scope":{"clusters":1,"all":false}`},
 		"alert_channels": {`"delay":{"hold_ms":120000,"watch_ms":30000,"send_ms":5000,"rule":"disks-full"}`},
 	} {
 		out, err := New(outgoingAPI{}).Run(context.Background(), Env{User: operator, Base: "https://k.local"}, tool, json.RawMessage(`{}`))

@@ -29,6 +29,11 @@ type DigestEntry struct {
 	Ended    bool     `json:"ended,omitempty"`
 	Linked   int      `json:"linked,omitempty"` // the linked alerts that the channel does not know, for a root
 	Items    []string `json:"items,omitempty"`  // the first objects, digestItems at most
+	// Unmeasured, Of and UnmeasuredSince: how many of its Of objects are no longer measured when the digest leaves, and
+	// the date (ms) of their last measure when all are and it is known. Absent for an alert that is over.
+	Unmeasured      int   `json:"unmeasured,omitempty"`
+	Of              int   `json:"of,omitempty"`
+	UnmeasuredSince int64 `json:"unmeasured_since,omitempty"`
 }
 
 // digestItems is how many objects an entry keeps; the list stays bounded whatever the alerts say.
@@ -210,13 +215,20 @@ func (e *Engine) refreshDigest(ctx context.Context, n Notification, channel stri
 	}
 	d := *n.Digest
 	d.List = append([]DigestEntry(nil), d.List...)
-	roots, err := e.heldOnErr(ctx, n.Cluster, channel)
+	roots, byID, err := e.stateOf(ctx, n.Cluster, channel)
 	if err != nil {
 		return n, err
 	}
 	for i := range d.List {
 		d.List[i].Ended = d.List[i].Ended || closed[d.List[i].Episode]
 		d.List[i].Linked = roots[d.List[i].ID]
+		d.List[i].Unmeasured, d.List[i].Of, d.List[i].UnmeasuredSince = 0, 0, 0
+		if !d.List[i].Ended {
+			a, ok := byID[d.List[i].ID]
+			if d.List[i].Unmeasured, d.List[i].UnmeasuredSince = unmeasuredNow(a, ok); d.List[i].Unmeasured > 0 {
+				d.List[i].Of = a.Total
+			}
+		}
 	}
 	d.summarize()
 	n.Digest = &d
@@ -291,6 +303,7 @@ func (n Notification) digestBody() string {
 			if len(a.Items) > 0 {
 				p += " (" + strings.Join(a.Items, ", ") + ")"
 			}
+			p += unmeasuredText(a.Unmeasured, a.Of, a.UnmeasuredSince)
 			parts = append(parts, p)
 		}
 		b.WriteString("\nMost severe: " + strings.Join(parts, "; "))

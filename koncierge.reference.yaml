@@ -182,6 +182,8 @@
 #     to: [kafka-oncall@example]
 #     username: koncierge
 #     password_file: smtp.pw
+#     # require_tls: true      # refuse a relay without STARTTLS, nothing leaves in clear (default false)
+#     # ca_file: smtp-ca.pem   # authority of a private relay, besides those of the system
 
 # Teams own topics, groups and principals by their names, on every cluster. Each
 # pattern is a regular expression found anywhere in the name (anchor it with ^

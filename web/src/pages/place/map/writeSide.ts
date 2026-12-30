@@ -7,18 +7,23 @@ import { hour } from '../../../lib/groupSay';
 import { brokerNames, writeTodo, type WriteTop, type WriteWords } from '../../../lib/writes/said';
 
 export interface WriteEtat {
-  conseils: { texte: string; gras: string[]; action?: { texte: string; run: () => void }; suite?: Snippet; testid: string; texteTestid: string }[];
+  conseils: { texte: string; gras: string[]; action?: { texte: string; run: () => void }; suite?: Snippet; testid: string; texteTestid: string; href?: string; voir?: { more: string } }[];
   /** The calm, said where there is no advice. */
   rien?: string;
+  /** The calm and its way to the topics by batches, given where the caller knows the address: shown in the place of `rien`, only if nothing else is advised. */
+  calme?: WriteEtat['conseils'][number];
   /** The command of the advice, when it changes a setting. */
   command: string | null;
 }
 
 /** `move` gives the way to prepare the move of the copies of a broker, when it can be done here (none: no button). `short`: the advice without what to do meanwhile, which has its button elsewhere. */
-export function writeEtat(w: Writes, words: WriteWords, ids: readonly number[], move: (broker: number) => (() => void) | undefined, suite: Snippet, how: { short?: boolean } = {}): WriteEtat | null {
+export function writeEtat(w: Writes, words: WriteWords, ids: readonly number[], move: (broker: number) => (() => void) | undefined, suite: Snippet, how: { short?: boolean; batches?: string } = {}): WriteEtat | null {
   const todo = writeTodo(w, words, ids, how);
   if (!todo) return null;
-  if (todo.calm) return { conseils: [], rien: todo.text, command: null };
+  if (todo.calm) {
+    const calme = how.batches ? { texte: todo.text, gras: [], href: how.batches, voir: { more: words.t('wr.calm.batches') }, testid: 'write-batches', texteTestid: 'write-calm' } : undefined;
+    return { conseils: [], rien: todo.text, command: null, ...(calme ? { calme } : {}) };
+  }
   const command = todo.advice ? adviceCommand(todo.advice) : null;
   const run = todo.advice?.code === 'follower' && todo.broker !== undefined ? move(todo.broker) : undefined;
   return {

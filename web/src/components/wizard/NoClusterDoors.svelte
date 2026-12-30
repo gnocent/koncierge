@@ -49,7 +49,7 @@
 <style>
   .doors { max-width: 780px; margin: var(--s5) auto; text-align: center; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); margin: var(--s5) 0 var(--s3); }
-  .door { display: flex; flex-direction: column; align-items: center; gap: var(--s1); background: var(--surface); border: 1.5px solid var(--line); border-radius: var(--r2); padding: var(--s5) var(--s4); cursor: pointer; color: inherit; text-decoration: none; }
+  .door { display: flex; flex-direction: column; align-items: center; gap: var(--s1); background: var(--surface); border: 1.5px solid var(--border-strong); border-radius: var(--r2); padding: var(--s5) var(--s4); cursor: pointer; color: inherit; text-decoration: none; }
   .door:hover { border-color: var(--accent); }
   .door b { font-weight: 600; margin-top: var(--s2); }
   .door span { color: var(--muted); font-size: var(--t2); }

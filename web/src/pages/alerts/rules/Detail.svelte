@@ -1,6 +1,6 @@
 <script lang="ts">
   // The rule chosen on the right, yours or shipped: what it measures, its threshold, whom it tells, and its last 7 days.
-  import { unmeasuredKey } from './unmeasured';
+  import { unmeasuredKey, worstSaid } from './unmeasured';
   import { offByDefault } from './switching';
   import DayBars from './DayBars.svelte';
   import ObjectDetail from '../../../components/group/draw/ObjectDetail.svelte';
@@ -197,7 +197,7 @@
         row(t('rboard.d.threshold'), t(pillKey(kind, !!thr || !!limit) as 'rboard.pill.unknown', { n, d: limit?.unit === 's' ? words.duration(limit.value * 1000) : n }), { whole: true }),
         ...(held ? [row(t('rboard.d.for'), words.duration(held))] : []),
         ...(severity ? [row(t('rboard.d.severity'), t(`events.severity.${severity}`), { tone: TONE[severity] })] : []),
-        ...(worst && !objects.length ? [row(t('rboard.d.worst'), `${/disk_full$/.test(kind) ? ratio(worst.value) : words.value(thr?.unit ?? 'count', worst.value)} · ${worst.name}`, { whole: true })] : []),
+        ...(worstSaid(worst, r.state) && worst && !objects.length ? [row(t('rboard.d.worst'), `${/disk_full$/.test(kind) ? ratio(worst.value) : words.value(thr?.unit ?? 'count', worst.value)} · ${worst.name}`, { whole: true })] : []),
         ...told(r.tells),
         ...(problem && r.active ? [week(episodes, known, false), row(t('rboard.d.days'), tn('rboard.d.alerts', problem.days.reduce((a, b) => a + b, 0)))] : []),
       ],

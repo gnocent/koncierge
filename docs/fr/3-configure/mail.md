@@ -17,7 +17,7 @@ La page a deux onglets :
 
 ## Destinataires et relais
 
-Seules les adresses déjà réglées peuvent recevoir un courrier : `alerts.mail.to` et `teams[].mail.to`, 20 au plus. Le relais est celui des courriers d'alerte. Sans relais réglé, la feuille le dit et rien ne peut être envoyé. Cette page n'a aucun réglage propre.
+Seules les adresses déjà réglées peuvent recevoir un courrier : `alerts.mail.to` et `teams[].mail.to`, 20 au plus. Le relais est celui des courriers d'alerte. Sans relais réglé, la feuille le dit et rien ne peut être envoyé. Cette page n'a aucun réglage propre. Le chiffrement du relais (`require_tls`, `ca_file`) se règle avec les alertes.
 
 ```yaml
 alerts:

@@ -8,6 +8,7 @@
   import { aboutAny, onParam, type Alerted } from '../../lib/alertsOn';
   import { alertsOf, around, EVERY, groupLines, heard, topicKnown, type Cell, type Known, type Target, type Testids } from '../../lib/around';
   import { api } from '../../lib/api';
+  import { groupsWay } from '../../pages/broker/description/floor';
   import { clusters } from '../../lib/clusters.svelte';
   import { toFoot } from '../../lib/foot';
   import { fitMiddle, textWidth } from '../../lib/fitText';
@@ -92,7 +93,7 @@
       api.shortTopics(c, { ...on, ...EVERY, limit: 1, offset: 0, at: date } as Parameters<typeof api.shortTopics>[1], s),
       api.groups(c, { ...readers, limit: 1, offset: 0, at: date } as Parameters<typeof api.groups>[1], s),
     ]);
-    return { topics: topics.total, groups: groups.total, behind: groups.counts?.late };
+    return { topics: topics.total, groups: groups.total, behind: groups.counts?.late, groupsPartial: groups.groups_partial };
   }
 
   // The alerts that sound now on this object, read with the same pace. An answer names only the first objects of an alert: the
@@ -176,7 +177,7 @@
         {#if l.unread}
           <span class="line none"><CurveIcon name="people" size={16} />{t('around.unread')}</span>
         {:else if !l.headless}
-          <See {...l.way} under={l.behind ? [{ text: t('around.behind', { n: num(l.behind) }), tone: 'bad' }] : undefined} row />
+          <See {...l.way} name={l.partial ? groupsWay(l.way.count as number, true, { t, tn, num }) : undefined} count={l.partial ? undefined : l.way.count} under={l.behind ? [{ text: t('around.behind', { n: num(l.behind) }), tone: 'bad' }] : undefined} row />
         {/if}
         {#if grey}
           <span class="line ghost"><i></i></span><span class="line ghost"><i></i></span>

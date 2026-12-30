@@ -56,7 +56,7 @@
   const l = $derived(journalLine(cluster, e));
   // A cancel or a removal of throttles that Kafka refused wholly: the groups of its result, in words, the text of the broker folded.
   const gesture = $derived(refusedGesture(e.action));
-  const groups = $derived(gesture && l.failed ? refusalGroupsOf(l.details.result) : null);
+  const groups = $derived(gesture && (l.failed || l.partial) ? refusalGroupsOf(l.details.result) : null);
   // An entry that was started and never completed is restored only once the person has read that nobody knows whether it happened.
   let understood = $state(false);
   // An entry that is not an action of a cluster has its words in audit.entry.<action>; the others in journal.action.<kind>.
@@ -68,6 +68,8 @@
   const way = $derived(sayWay(e));
   const asked = $derived(sayAsked(e));
   const failedForRights = $derived(e.nature === 'denied');
+  // Kafka did not say whether it applied the gesture: neither done nor failed for certain.
+  const unsure = $derived((l.failed || l.partial) && l.details.state === 'unknown');
   // A refusal of Koncierge says which route it refused, which role that route asks and which role the person has.
   const denied = $derived(e.action === 'auth.denied' ? (l.details as DeniedDetails) : undefined);
   const deniedSay = $derived.by(() => {
@@ -136,7 +138,7 @@
 </script>
 
 {#snippet whatCell()}
-    {#if l.failed}<span class="flag" data-testid={`${testid}-failed`}>{t('journal.failed')}</span>{/if}
+    {#if unsure}<span class="flag unsure" data-testid={`${testid}-unknown`}>{t('action.unknown.title')}</span>{:else if l.failed}<span class="flag" data-testid={`${testid}-failed`}>{t('journal.failed')}</span>{/if}
     {#if l.started}<span class="flag unsure" data-testid="journal-started">{t('journal.started')}</span>{/if}
     {what}
     {#if denied}
@@ -205,7 +207,7 @@
     {/if}
   </div>
 {:else}
-<tr class:failed={l.failed || failedForRights} class:started={l.started} class:quiet={!l.kind} class:wanted data-testid={`${testid}-entry`} data-id={e.id} data-action={e.action} data-target={l.target} data-nature={e.nature} data-state={l.started ? 'started' : l.failed ? 'failed' : undefined}>
+<tr class:failed={(l.failed && !unsure) || failedForRights} class:started={l.started} class:quiet={!l.kind} class:wanted data-testid={`${testid}-entry`} data-id={e.id} data-action={e.action} data-target={l.target} data-nature={e.nature} data-state={l.started ? 'started' : unsure ? 'unknown' : l.failed ? 'failed' : undefined}>
   <td class="when">{dateTime(e.ts, true)}</td>
   <td class="nature">{#if e.nature}<span class={`pill ${e.nature}`}>{t(`audit.nature.${e.nature}` as 'audit.nature.gesture')}</span>{/if}</td>
   <td>{#if e.actor === 'anonymous'}{t('audit.denied.anonymous')}{denied?.ip ? ` (${denied.ip})` : ''}{:else}{e.actor}{/if}</td>

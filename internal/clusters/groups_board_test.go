@@ -558,3 +558,31 @@ func TestGroupsBoardSummaryFollowsTheObject(t *testing.T) {
 		t.Errorf("brokers repeated: summary %+v, in one value %+v", one.Summary, list.Summary)
 	}
 }
+
+// A coordinator that does not answer leaves its groups out: the board and the list say that their total is a floor.
+func TestGroupsBoardSaysWhenGroupsAreMissing(t *testing.T) {
+	r := newRig(t)
+	r.run(8)
+	list := func() (partial bool) {
+		t.Helper()
+		var l struct {
+			Partial bool `json:"groups_partial"`
+		}
+		if status := r.get("/api/v1/clusters/demo/groups?limit=1", &l); status != 200 {
+			t.Fatalf("list: %d", status)
+		}
+		return l.Partial
+	}
+	if b := r.board(t, ""); b.GroupsPartial || list() {
+		t.Fatalf("whole: %+v, list partial %v", b.boardRoot, list())
+	}
+	down := r.c.coll.Latest().Topology.Groups[0].Coordinator
+	if err := r.sim.BrokerDown(down); err != nil {
+		t.Fatal(err)
+	}
+	r.clk.Advance(15 * time.Second)
+	r.c.coll.CollectTopology(r.ctx)
+	if b := r.board(t, ""); !b.GroupsPartial || !list() {
+		t.Errorf("partial: %+v, list partial %v", b.boardRoot, list())
+	}
+}

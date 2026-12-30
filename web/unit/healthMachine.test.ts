@@ -189,3 +189,11 @@ test('the replicas out of the ISR of a host: the hour of the most, and of the re
   assert.equal(f.isrPeak?.back, f.isrPeak!.at + 3600_000);
   assert.match(plain(top().items.find((i) => i.id === 'isr')!.bulle), /^au plus 3 à \d\d:\d\d, revenu à \d\d:\d\d$/);
 });
+
+test('a file system under the log directories of a broker takes the objective of the cluster', () => {
+  const o = input();
+  const metrics = { ...o.metrics!, items: [{ metric: 'fs_used_ratio', value: 0.78, item: '/', unit: '' }] } as never;
+  const levels = (objective?: number) => facts({ ...o, metrics, objective }).disks.map((d) => d.level);
+  assert.deepEqual(levels(0.7), ['warn']);
+  assert.deepEqual(levels(), ['ok']);
+});

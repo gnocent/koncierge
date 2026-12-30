@@ -88,7 +88,10 @@ type auditSummaryOut struct {
 	Clusters []summaryCount `json:"clusters"`
 	Width    int64          `json:"width"`
 	// Offset (ms east of UTC, from tz=, in minutes) is where the columns start: a column is a day or an hour of the viewer.
-	Offset    int64           `json:"offset"`
+	Offset int64 `json:"offset"`
+	// Zone is the name asked (zone=): the columns are then the days or hours of that zone date by date, empty ones included, and
+	// Offset is 0; a column ends where the next one starts (a day is 23 or 25 hours the night the clock changes).
+	Zone      string          `json:"zone,omitempty"`
 	Columns   []summaryColumn `json:"columns"`
 	Retention struct {
 		Gestures struct {
@@ -156,6 +159,30 @@ func (s *Server) handleAuditSummary(w http.ResponseWriter, r *http.Request) {
 	if span <= 2*dayMs {
 		out.Width = hourMs
 	}
+	// With a zone, the counts are asked by quarter of an hour (the offsets of the world are multiples of it) and folded below.
+	countWidth, countOffset := out.Width, out.Offset
+	var loc *time.Location
+	if zone := r.URL.Query().Get("zone"); zone != "" {
+		loc, err = time.LoadLocation(zone)
+		if err != nil || zone == "Local" {
+			s.Fail(w, r, BadRequest("zone is not a name of the IANA base of zones"))
+			return
+		}
+		out.Zone, out.Offset = zone, 0
+		countWidth, countOffset = int64(15*time.Minute/time.Millisecond), 0
+	}
+	// startOf is the start of the column of an instant: the local midnight, or the local hour.
+	startOf := func(ms int64) int64 {
+		if loc == nil {
+			return ms
+		}
+		if out.Width == dayMs {
+			y, m, d := time.UnixMilli(ms).In(loc).Date()
+			return store.DayStart(loc, y, m, d)
+		}
+		_, sec := time.UnixMilli(ms).In(loc).Zone()
+		return ms - ((ms+int64(sec)*1000)%hourMs+hourMs)%hourMs
+	}
 
 	switch {
 	case query.Text != "":
@@ -175,6 +202,7 @@ func (s *Server) handleAuditSummary(w http.ResponseWriter, r *http.Request) {
 
 	byStart := map[int64]*summaryColumn{}
 	column := func(start int64) *summaryColumn {
+		start = startOf(start)
 		c := byStart[start]
 		if c == nil {
 			c = &summaryColumn{Start: start, Natures: map[string]int{}, Families: map[string]int{}}
@@ -185,7 +213,7 @@ func (s *Server) handleAuditSummary(w http.ResponseWriter, r *http.Request) {
 	byCluster := map[string]int{}
 	// The gestures (the entries of the journal), unless the nature asked is the changes.
 	if out.Counts && filters.Show != ShowChanges {
-		counts, err := s.store.AuditCounts(r.Context(), query, store.AuditCountsOptions{Width: out.Width, Actors: 8, Offset: out.Offset, Keep: rd.counted()})
+		counts, err := s.store.AuditCounts(r.Context(), query, store.AuditCountsOptions{Width: countWidth, Actors: 8, Offset: countOffset, Keep: rd.counted()})
 		if err != nil {
 			s.Fail(w, r, err)
 			return
@@ -224,7 +252,7 @@ func (s *Server) handleAuditSummary(w http.ResponseWriter, r *http.Request) {
 				From: query.From, To: query.To,
 				Operates: func(id string) bool { return me.RoleOn(id) == auth.RoleOperator },
 			},
-			Width: out.Width, Offset: out.Offset, Counts: out.Counts,
+			Width: countWidth, Offset: countOffset, Counts: out.Counts,
 		}
 		ch, err := s.auditSummary(r.Context(), req)
 		if err != nil {
@@ -263,6 +291,25 @@ func (s *Server) handleAuditSummary(w http.ResponseWriter, r *http.Request) {
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
+	if loc != nil {
+		// Every column of the period, the empty ones too: the next one starts where this one ends.
+		if out.Width == dayMs {
+			// The days are counted apart from the instants: in a zone whose midnight does not exist on the day of the change, the
+			// instant of a day is not a date that can be read back.
+			y, m, d := time.UnixMilli(out.From).In(loc).Date()
+			for n := 0; n < 1000; n++ {
+				start := store.DayStart(loc, y, m, d+n)
+				if start >= to {
+					break
+				}
+				column(start)
+			}
+		} else {
+			for start := startOf(out.From); start < to && len(byStart) < 1000; start += hourMs {
+				column(start)
+			}
+		}
+	}
 	for _, c := range byStart {
 		out.Columns = append(out.Columns, *c)
 	}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The fleet as a table: ten columns, all sorted in place.
+  // The fleet as a table, all its columns sorted in place.
   import { faults, tableState, type Morning } from './detail';
   import Broken from '../../components/frame/Broken.svelte';
   import DataTable, { type Column } from '../../components/frame/DataTable.svelte';
@@ -24,11 +24,9 @@
     dir: Dir | null;
     onsort: (sort: string, desc: boolean) => void;
     onpick: (id: string | null) => void;
-    /** The cluster the address chooses: a second click on it enters it. */
-    asked: string | null;
   }
 
-  let { items, blocks, chosen, words, morning, sort, dir, onsort, onpick, asked }: Props = $props();
+  let { items, blocks, chosen, words, morning, sort, dir, onsort, onpick }: Props = $props();
 
   const list = $derived(sorted(rows(items, blocks), sort, dir));
   const said = (c: FleetItem) => {
@@ -84,7 +82,7 @@
   rowAttrs={(r) => ({ 'data-testid': `fleet-table-row-${r.c.id}` })}
   choisi={chosen ?? undefined}
   onchoisi={onpick}
-  zoom={asked && list.some((r) => r.c.id === asked) ? { key: asked, name: list.find((r) => r.c.id === asked)!.c.name, open: true } : undefined}
+  zoom={chosen && list.some((r) => r.c.id === chosen) ? { key: chosen, name: list.find((r) => r.c.id === chosen)!.c.name, open: true } : undefined}
 />
 
 <style>

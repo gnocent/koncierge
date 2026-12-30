@@ -13,6 +13,7 @@ export interface Others {
   n: number;
   total: number;
   bad: number;
+  unsure?: number;
   cells?: Cell[];
 }
 
@@ -35,8 +36,8 @@ export const panelHeight = (p?: Panel): number => (p ? (p.kind === 'cols' ? 3 : 
 /** `y`, `h`: the open lane. `rest`: the rows the server left out already. */
 export function arrange(o: { rows: GestureRow[]; rest?: Others; opened?: { id: string; panel?: Panel }; chosen?: string; y: number; h: number }): Arranged {
   const holds = (r: GestureRow) => r.items.some((m) => m.id === o.opened?.id);
-  // What was done outside last; refusals and failures first, then what was done out of hours, then the opened one.
-  const weight = (r: GestureRow) => (r.blind ? -1e6 : 0) + (r.bad ? 1e5 + r.bad * 100 : 0) + (r.items.some((m) => m.tone === 'off') ? 5e4 : 0) + (holds(r) ? 2e4 : 0) + r.total;
+  // What was done outside last; refusals and failures first, then what was left without an answer, what was done out of hours, and the opened one.
+  const weight = (r: GestureRow) => (r.blind ? -1e6 : 0) + (r.bad ? 1e5 + r.bad * 100 : 0) + (r.unsure ? 7e4 : 0) + (r.items.some((m) => m.tone === 'off') ? 5e4 : 0) + (holds(r) ? 2e4 : 0) + r.total;
   const rows = [...o.rows].sort((p, q) => weight(q) - weight(p));
   // The row of the sign chosen is never one of the others.
   const picked = (r: GestureRow) => r.items.some((m) => m.id === o.chosen);
@@ -71,8 +72,8 @@ export function arrange(o: { rows: GestureRow[]; rest?: Others; opened?: { id: s
     return place;
   });
   if (!others) return { rows: placed };
-  const sum = (of: 'total' | 'bad') => (o.rest?.[of] ?? 0) + out.reduce((s, r) => s + r[of], 0);
-  return { rows: placed, rest: { n: (o.rest?.n ?? 0) + out.length, total: sum('total'), bad: sum('bad'), cells: o.rest?.cells, rows: out, y, h: Math.max(0, o.y + o.h - y - 5) } };
+  const sum = (of: 'total' | 'bad' | 'unsure') => (o.rest?.[of] ?? 0) + out.reduce((s, r) => s + (r[of] ?? 0), 0);
+  return { rows: placed, rest: { n: (o.rest?.n ?? 0) + out.length, total: sum('total'), bad: sum('bad'), unsure: sum('unsure'), cells: o.rest?.cells, rows: out, y, h: Math.max(0, o.y + o.h - y - 5) } };
 }
 
 /** The height at which the open lane holds every row and leaves no ground under them. */
@@ -92,7 +93,7 @@ export function bins(items: Mark[], x: (ms: number) => number, x0: number, width
     const b = by.get(k) ?? { x: x0 + k * width, n: 0, bad: 0, off: 0 };
     b.n += m.count ?? 1;
     if (m.tone === 'bad' || m.tone === 'refused') b.bad += m.count ?? 1;
-    else if (m.tone === 'off') b.off += m.count ?? 1;
+    else if (m.tone === 'off' || m.tone === 'warn') b.off += m.count ?? 1;
     by.set(k, b);
   }
   return [...by.values()].sort((p, q) => p.x - q.x);
