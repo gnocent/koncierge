@@ -33,7 +33,7 @@
     i.outcome === 'refused'
       ? t('connect.outcome.refused', { why: tk(`connect.refused.${i.reason ?? 'error'}`, {}, t('connect.refused.error')) + (i.status ? t('connect.refused.status', { status: i.status }) : '') })
       : i.outcome === 'skipped'
-        ? t('connect.outcome.skipped', { why: tk(`connect.skip.${i.reason ?? ''}`, {}, '').replace(/^sauté : |^skipped: /, '') })
+        ? t('connect.outcome.skipped', { why: tk(`connect.skip.${i.reason ?? ''}`, {}, '').replace(/^sauté\s: |^skipped: /, '') })
         : t(`connect.outcome.${i.outcome}` as Key);
 </script>
 

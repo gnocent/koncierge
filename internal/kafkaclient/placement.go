@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
@@ -89,6 +90,16 @@ func (c *Client) AlterAssignments(ctx context.Context, list []Assignment) (map[s
 	return out, nil
 }
 
+// electTimeout is the delay that Kafka is given to elect: what is left of the context less five seconds, to hear its
+// answer before the context ends, thirty seconds at most (Kafka's own is 60) and one at least.
+func electTimeout(ctx context.Context) int32 {
+	d := 30 * time.Second
+	if dl, ok := ctx.Deadline(); ok {
+		d = min(d, time.Until(dl)-5*time.Second)
+	}
+	return int32(max(d, time.Second).Milliseconds())
+}
+
 // ElectPreferred gives the partitions back to their first replica. One that
 // has it already is no failure. The request is raw: kadm says of an error of
 // the whole request only a refusal of rights, and a controller that answers
@@ -100,6 +111,7 @@ func (c *Client) ElectPreferred(ctx context.Context, parts map[string][]int32) (
 	}
 	req := kmsg.NewPtrElectLeadersRequest()
 	req.ElectionType = int8(kadm.ElectPreferredReplica)
+	req.TimeoutMillis = electTimeout(ctx)
 	for _, topic := range slices.Sorted(maps.Keys(parts)) {
 		t := kmsg.NewElectLeadersRequestTopic()
 		t.Topic, t.Partitions = topic, parts[topic]

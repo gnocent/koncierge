@@ -327,7 +327,7 @@ func (f *EventFeed) auditEvent(a store.AuditEntry) export.Event {
 		e.Source = export.SourceAction
 	}
 	switch {
-	case strings.HasPrefix(a.Action, "action.failed."), a.Action == "move.paused", a.Action == "alert.failed",
+	case strings.HasPrefix(a.Action, "action.failed."), a.Action == "move.paused", a.Action == "alert.failed", a.Action == "alert.dropped",
 		a.Action == "login.failure", a.Action == "login.ldap_unavailable":
 		e.Severity = store.SevWarn
 	}

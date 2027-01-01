@@ -13,6 +13,7 @@
   import { inkOf, paintOf } from '../../lib/dashboardInk';
   import { fitMiddle, textWidth } from '../../lib/fitText';
   import { t, tn } from '../../lib/i18n';
+  import { pointIn } from '../../lib/readout';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
 
@@ -100,9 +101,8 @@
   const cluster = $derived(block.clusters[0] ?? '');
   let tip = $state<{ x: number; y: number; text: string } | null>(null);
   const hover = (e: PointerEvent, b: Bar) => {
-    const r = (e.currentTarget as Element).closest('svg')!.getBoundingClientRect();
     const part = b.share != null ? ` · ${b.share} %` : '';
-    tip = { x: e.clientX - r.left, y: e.clientY - r.top, text: `${b.name} · ${b.text}${part}` };
+    tip = { ...pointIn((e.currentTarget as Element).closest('svg')!, e), text: `${b.name} · ${b.text}${part}` };
   };
 
   const total = $derived.by(() => {

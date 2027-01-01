@@ -1,0 +1,1 @@
+{"cluster":"c","id":"approval-7","kind":"approval","severity":"info","phase":"approval","since":1767123672000,"at":1767123672000,"total":0,"approval":{"id":7,"state":"refused","kind":"topic.delete","target":"orders","author":"ann","decided_by":"bob","decision_reason":"not now"},"text":"Refused by bob: topic.delete orders (requested by ann)\nDecision: not now"}

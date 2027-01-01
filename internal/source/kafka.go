@@ -1610,6 +1610,67 @@ func readContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return ctx, func() {}
 }
 
+// rereadBrokers is how many other brokers ReadAgain asks at most.
+const rereadBrokers = 3
+
+// ReadAgain asks the brokers other than the one that served topo (Topology.ReadBy), one after the other and three at
+// most, for the structure of the topics, each within the read timeout of ctx (WithReadTimeout) if it has one. For
+// each one it puts the leader, epoch, replicas, ISR and offline replicas it tells in a copy of topo (the partitions of
+// the topics of the same ID; Adding and Removing stay, they come from the controller) and asks fresh whether that copy
+// is good enough: if it is, those partitions are put in topo and the broker is given. An answer of another cluster is
+// left aside. ok is false when no broker did better, with an error when others were asked and none answered.
+func (k *Kafka) ReadAgain(ctx context.Context, topo *Topology, fresh func(*Topology) (bool, error)) (broker int32, ok bool, err error) {
+	var last error
+	asked := 0
+	answered := false // a broker of this cluster gave an answer, whatever its worth: an error of another is not the news
+	for _, id := range k.cl.OtherBrokers(ctx, topo.ReadBy, rereadBrokers) {
+		if ctx.Err() != nil {
+			break
+		}
+		asked++
+		actx, cancel := readContext(ctx)
+		md, merr := k.cl.MetadataAt(actx, id)
+		cancel()
+		if merr != nil {
+			last = merr
+			continue
+		}
+		if md.ClusterID != topo.ClusterID {
+			continue
+		}
+		answered = true
+		cp := *topo
+		cp.Topics = slices.Clone(topo.Topics)
+		for i := range cp.Topics {
+			tm, found := md.Topics[cp.Topics[i].Name]
+			if !found || tm.Err != nil || tm.ID == "" || tm.ID != cp.Topics[i].ID {
+				continue
+			}
+			cp.Topics[i].Partitions = slices.Clone(cp.Topics[i].Partitions)
+			for j := range cp.Topics[i].Partitions {
+				p := &cp.Topics[i].Partitions[j]
+				// tm.Partitions is sorted by ID (topicMetas)
+				if x, hit := slices.BinarySearchFunc(tm.Partitions, p.ID, func(m kafkaclient.PartitionMeta, id int32) int { return cmp.Compare(m.ID, id) }); hit {
+					m := tm.Partitions[x]
+					p.Leader, p.LeaderEpoch, p.Replicas, p.ISR, p.Offline = m.Leader, m.LeaderEpoch, m.Replicas, m.ISR, m.OfflineReplicas
+				}
+			}
+		}
+		good, ferr := fresh(&cp)
+		if ferr != nil {
+			return 0, false, ferr
+		}
+		if good {
+			topo.Topics = cp.Topics
+			return id, true, nil
+		}
+	}
+	if asked > 0 && !answered && last != nil {
+		return 0, false, last
+	}
+	return 0, false, nil
+}
+
 // TotalOpinion gives the total of the partitions that the brokers other than the one that served topo list: the
 // greatest of the totals of two of them (two are asked whether topo says which broker served it or not: a
 // broker that lags may be any of them), and the broker that gave it. The two are asked at once, each within the
@@ -1648,4 +1709,15 @@ func (k *Kafka) TotalOpinion(ctx context.Context, topo *Topology) (partitions in
 		return partitions, broker, true, nil
 	}
 	return 0, 0, false, err
+}
+
+// NothingLeft says whether a consumer in read_committed that stands at from has nothing to read up to end, the last
+// stable offset (collector.LeftAsker); sure is false when the question was not answered (kafkaclient.NothingLeft).
+func (k *Kafka) NothingLeft(ctx context.Context, topic string, partition int32, from, end int64) (to int64, none, sure bool) {
+	return k.cl.NothingLeft(ctx, topic, partition, from, end)
+}
+
+// LeftDenied says whether the last question of NothingLeft on a partition was refused for lack of the right to read it.
+func (k *Kafka) LeftDenied(topic string, partition int32) bool {
+	return k.cl.LeftDenied(topic, partition)
 }

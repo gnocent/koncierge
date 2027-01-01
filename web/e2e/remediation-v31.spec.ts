@@ -283,7 +283,7 @@ test.describe('aide', () => {
     await login(page);
     // Alerts and events say it in the bubble of the title (the other screens still have their section).
     await page.goto('/c/banc/alerts');
-    await expect.poll(() => titleHelpWords(page), { timeout: 90_000 }).toMatch(/Que faire \?/);
+    await expect.poll(() => titleHelpWords(page), { timeout: 90_000 }).toMatch(/Que faire\s\?/);
     await expect(page.locator('details.help')).toHaveCount(0);
     // The events too (the other screens still have their section).
     await page.goto('/c/banc/events');

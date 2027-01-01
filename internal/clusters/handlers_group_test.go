@@ -1,7 +1,9 @@
 package clusters
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"koncierge/internal/collector"
 	"koncierge/internal/diag"
@@ -114,6 +116,36 @@ func TestTheGroupRouteServesTheRetentionLeftOfItsPositions(t *testing.T) {
 		if po.Left != nil {
 			t.Errorf("partition %d: a figure without a date of the message", po.Partition)
 		}
+	}
+}
+
+// A group asked at a date says when the capture it stands on was taken, and how often the cluster is read: the screen of a rebalance
+// needs both to tell a reading before its end from one after it. Live, only the rhythm.
+func TestGroupAtADateSaysWhenItWasRead(t *testing.T) {
+	r, first := ageRig(t, 2, nil)
+	r.clk.Advance(2 * time.Minute)
+	r.c.coll.CollectTopology(r.ctx)
+	second := r.c.coll.Latest().Topology.At
+	if second <= first*1000 {
+		t.Fatalf("the second capture %d is not after the first %d", second, first*1000)
+	}
+	type answer struct {
+		ReadAt  int64 `json:"read_at"`
+		EveryMs int64 `json:"every_ms"`
+	}
+	var past, live answer
+	between := first*1000 + 60_000
+	if status := r.get(fmt.Sprintf("/api/v1/clusters/demo/groups/rg?at=%d", between), &past); status != 200 {
+		t.Fatalf("at a date: %d", status)
+	}
+	if past.ReadAt != first*1000 || past.EveryMs <= 0 {
+		t.Errorf("at a date: read_at %d (want %d), every_ms %d", past.ReadAt, first*1000, past.EveryMs)
+	}
+	if status := r.get("/api/v1/clusters/demo/groups/rg", &live); status != 200 {
+		t.Fatalf("live: %d", status)
+	}
+	if live.ReadAt != 0 || live.EveryMs <= 0 {
+		t.Errorf("live: read_at %d (want none), every_ms %d", live.ReadAt, live.EveryMs)
 	}
 }
 

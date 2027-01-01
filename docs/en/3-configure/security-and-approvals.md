@@ -51,7 +51,7 @@ A change that takes a right from the account Koncierge signs in with is refused.
 
 - The approver is an operator of the cluster and not the author (403 `approval_own`). A request is decided once.
 - The approver sees the preview computed again now; what is approved is that preview (409 `plan_stale` if the cluster moved).
-- States: Pending, Running, Executed, Failed, Refused, Withdrawn, Expired (24 h without a decision).
+- States: Pending, Running, Executed, Failed or to check, Refused, Withdrawn, Expired (24 h without a decision).
 - A SCRAM request keeps only the derivative, erased as soon as the request leaves Pending. A cluster with a single operator lets requests expire; with `auth.mode: none` none can be approved.
 
 ## OIDC sign-in

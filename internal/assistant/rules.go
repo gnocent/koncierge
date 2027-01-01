@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"koncierge/internal/diag"
+	"koncierge/internal/store"
 )
 
 // The thresholds of the operators (alerts.rules): a problem of the kind rule_crossed carries the
@@ -123,6 +124,11 @@ func relativeCondition(r *ruleOf, fr bool) string {
 // relativeReading words the reading of an object of a relative rule, with its reference and its
 // variation: "120 messages/s against 480 messages/s yesterday at the same time (-75%)".
 func relativeReading(r *ruleOf, reading, reference float64, fr bool) string {
+	return relativeReadingWith(r, reading, reference, fr, func(v float64) string { return ruleValue(v, r.Unit, fr) })
+}
+
+// relativeReadingWith is relativeReading with the values written by say: the webhook keeps the units of the metrics, the clear text says them in words.
+func relativeReadingWith(r *ruleOf, reading, reference float64, fr bool, say func(float64) string) string {
 	against, when := " against ", vsWords(r.Vs, false)
 	if fr {
 		against, when = " contre ", vsWords(r.Vs, true)
@@ -150,7 +156,7 @@ func relativeReading(r *ruleOf, reading, reference float64, fr bool) string {
 			slice = " sur 5 min"
 		}
 	}
-	s := ruleValue(reading, r.Unit, fr) + slice + against + ruleValue(reference, r.Unit, fr)
+	s := say(reading) + slice + against + say(reference)
 	if sep == " " {
 		s += sep + when
 	} else {
@@ -328,6 +334,12 @@ func ruleObjects(r *ruleOf) (one, many string) {
 // brokers wait, 55 ms per write." Correlation only: what the verdict of the writes says. Empty when the problem is not one of the writes
 // or says no time.
 func writesSentence(iss diag.Issue, fr bool) string {
+	return writesSentenceWith(iss, fr, func(v float64) string { return ruleValue(v, "ms", fr) })
+}
+
+// writesSentenceWith is writesSentence with the time written by duration: the clear text puts the thousands apart in it, and only in it
+// (the number of a broker is not a quantity).
+func writesSentenceWith(iss diag.Issue, fr bool, duration func(float64) string) string {
 	r := ruleOfIssue(iss)
 	if r == nil || len(iss.Items) == 0 || iss.Items[0].Reading == nil {
 		return ""
@@ -336,7 +348,7 @@ func writesSentence(iss diag.Issue, fr bool) string {
 	if v >= 10 {
 		v = math.Round(v) // as the screens say it: 38 ms, not 38.11 ms
 	}
-	ms := ruleValue(v, "ms", fr)
+	ms := duration(v)
 	say := func(en, f string) string {
 		if fr {
 			return f
@@ -411,14 +423,12 @@ func ruleHeadlineFR(iss diag.Issue) string {
 
 // ruleFacts gives the figures of a rule that is crossed: the rule, then its worst objects, each
 // with its reading and the link of its screen.
-func (d *diagnosing) ruleFacts(iss diag.Issue, home string) {
+func (d *diagnosing) ruleFacts(iss diag.Issue, home string) []store.Fact {
 	r := ruleOfIssue(iss)
 	d.fact("Rule", d.say(iss.Subject+": ", iss.Subject+" : ")+conditionIn(r, d.fr), "")
 	screen := ruleScreen(r)
-	for i, it := range iss.Items {
-		if i == 4 {
-			break
-		}
+	var plain []store.Fact
+	d.first(iss, func(it diag.Item) {
 		name := it.Name
 		if screen == "/m/" {
 			name, _, _ = strings.Cut(name, ":")
@@ -451,5 +461,12 @@ func (d *diagnosing) ruleFacts(iss diag.Issue, home string) {
 			label = "Broker " + it.Name
 		}
 		d.fact(label, value, home+screen+esc(name))
+		if v := d.plainItemValue(r, it); v != "" {
+			plain = append(plain, store.Fact{Label: d.label(label), Value: v})
+		}
+	})
+	if n := iss.Total - len(plain); n > 0 && len(plain) > 0 {
+		plain = append(plain, store.Fact{Label: d.say("Others", "Autres"), Value: d.num(int64(n))})
 	}
+	return plain
 }

@@ -1,7 +1,14 @@
-*(English version: [README.md](README.md))*
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo.svg" width="96" alt="">
+  </picture>
+</p>
 
 <h1 align="center">Koncierge</h1>
 <h3 align="center">L'assistant SRE pour Kafka</h3>
+
+<p align="center"><a href="README.md">English version</a></p>
 
 <p align="center">
   <a href="https://github.com/gnocent/koncierge/releases"><img src="https://img.shields.io/github/v/release/gnocent/koncierge?include_prereleases" alt="Release"></a>
@@ -72,7 +79,7 @@ Labo Docker, démo complète, déploiement : [Installer](docs/fr/2-install/READM
 
 ## État
 
-Version 0.62, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
+Version 0.62.1, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
 ([limites](docs/fr/1-understand/limits.md)). Vos retours : [discussions](https://github.com/gnocent/koncierge/discussions) et [issues](https://github.com/gnocent/koncierge/issues).
 
 ## Avertissement

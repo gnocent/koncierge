@@ -188,7 +188,7 @@
     <strong>{t('zones.panel.title')}</strong>
     {#if counts.length}
       <ul class="counts">
-        {#each counts as [s, n] (s)}<li><span class="dot {s}"></span>{stateName(s)} : {n}</li>{/each}
+        {#each counts as [s, n] (s)}<li><span class="dot {s}"></span>{stateName(s)}&nbsp;: {n}</li>{/each}
       </ul>
     {:else}
       <p class="muted">{t('zones.panel.none')}</p>

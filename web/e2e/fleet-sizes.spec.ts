@@ -42,7 +42,7 @@ async function fleetOf(page: Page, n: number, change: (c: Record<string, unknown
     const ids = (new URL(route.request().url()).searchParams.get('ids') ?? '').split(',');
     const day = Array.from({ length: 48 }, (_, k) => 900 + 200 * Math.sin(k / 6));
     await route.fulfill({
-      json: { blocks: ids.map((b) => ({ id: b, lines: points(Number(b.slice(-2)) - 1), operations: [], summary: {}, band: [], rates: { to: Date.now(), produced: day, read: day.map((v) => v * 0.9) }, topology: racks('abc') })) },
+      json: { blocks: ids.map((b) => ({ id: b, lines: points(Number(b.slice(-2)) - 1), operations: [], summary: {}, band: [], rates: { to: Date.now(), produced: day, read: day.map((v) => v * 0.9), produced_bytes: day.map((v) => Math.round(v * 1500)), read_bytes: day.map((v) => Math.round(v * 1350)) }, topology: racks('abc') })) },
     });
   });
 }
@@ -149,7 +149,31 @@ test('the pointer on a curve says the date, the two rates, the health and that t
   await expect(said).toContainText(/\d{2}:\d{2}/);
   await expect(said).toContainText(/produits.*msg\/s/s);
   await expect(said).toContainText(/lus.*msg\/s/s);
+  // The bytes are read on the line of the produced alone: none of the line of the read is borrowed.
+  await expect(said).toContainText(/produits(?:(?!lus).)*?(≈|≥)\s[\d,\s\u00a0\u202f]+([KMG]i)?o\/s/s);
+  await expect(said).toContainText(/lus.*(≈|≥)\s[\d,\s\u00a0\u202f]+([KMG]i)?o\/s/s);
   await expect(said).toContainText('échelle propre à ce cluster');
+});
+
+test('a slot without any message says no bound on its bytes, though the figures of the period are floors', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fleetOf(page, 4);
+  await page.route(isBlocks, async (route: Route) => {
+    const ids = (new URL(route.request().url()).searchParams.get('ids') ?? '').split(',');
+    const day = Array.from({ length: 48 }, () => 0);
+    const bytes = Array.from({ length: 48 }, () => 0);
+    await route.fulfill({
+      json: { blocks: ids.map((b) => ({ id: b, lines: points(Number(b.slice(-2)) - 1), operations: [], summary: {}, band: [], rates: { to: Date.now(), produced: day, read: day, produced_bytes: bytes, read_bytes: bytes, produced_bytes_partial: true, read_bytes_partial: true }, topology: racks('abc') })) },
+    });
+  });
+  await page.goto('/');
+  await held(page, 4);
+  const box = (await card(page, 1).getByTestId('fleet-curve').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const said = page.getByTestId('readout');
+  await expect(said).toContainText(/produits\s*0\s*msg\/s/);
+  await expect(said).toContainText(/produits\s*0\s*msg\/s\s*0\s*o\/s/);
+  await expect(said).not.toContainText('≥');
 });
 
 test('over the curve of the cluster chosen, Escape closes the bubble first, then takes the choice back', async ({ page }) => {

@@ -7,7 +7,7 @@ Cette page répond à : que va changer cette demande, et puis-je l'accepter ?
 Sur un cluster configuré pour cela, certaines familles d'actions ne sont pas exécutées par celui qui les lance : elles
 deviennent une demande. Le compteur du menu montre les demandes que tu peux trancher. En haut, ce qui attend ta décision ;
 les demandes sont rangées **Par échéance**, **Par genre** ou **Par demandeur**, ou en **Tableau**, et se retrouvent aussi par
-état : en attente, en cours, exécutées, échouées, refusées, retirées, expirées (24 h sans décision).
+état : en attente, en cours, exécutées, échouées ou à vérifier, refusées, retirées, expirées (24 h sans décision).
 
 La demande choisie montre l'aperçu recalculé sur une lecture fraîche, et dit quand il a changé depuis la demande. On approuve
 l'aperçu d'à présent : si le cluster a encore bougé, Koncierge refuse et le dit.

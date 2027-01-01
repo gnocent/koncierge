@@ -10,7 +10,7 @@
   import { value as figure } from '../../lib/chart';
   import { chartUnit } from '../../lib/dashboardChart';
   import { inkOf, paintOf } from '../../lib/dashboardInk';
-  import { objectLabel, objectPath } from '../../lib/dashboardPage';
+  import { isPairs, objectLabel, objectPath } from '../../lib/dashboardPage';
   import { insideAnchor, spreadLabels } from '../../lib/dashboardLabels';
   import { fitMiddle, textWidth } from '../../lib/fitText';
   import { locale, tz } from '../../lib/format';
@@ -18,6 +18,7 @@
   import Icon from '../Icon.svelte';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
+  const pair = $derived(isPairs(block));
 
   const uid = `ba${++seq}`;
   let w = $state(0);
@@ -79,7 +80,7 @@
   const before = (r: (typeof shown)[number]) => (isNew(r) || r.before == null ? '' : exact(r.before));
   const change = (r: (typeof shown)[number]) => changeText(isNew(r) ? null : r.change);
   const wide = (f: (r: (typeof shown)[number]) => number) => Math.ceil(Math.max(0, ...shown.map(f)));
-  const names = $derived(wide((r) => textWidth(objectLabel(r.name), font)));
+  const names = $derived(wide((r) => textWidth(objectLabel(r.name, pair), font)));
   const befores = $derived(wide((r) => textWidth(before(r), font)));
   const afters = $derived(wide((r) => textWidth(exact(r.after ?? 0), font)));
   const changes = $derived(wide((r) => textWidth(change(r), `600 ${NAME}px ${face}`)));
@@ -108,7 +109,7 @@
   // The hour of a column (the end of its period).
   const at = (end: number | undefined) => (end == null ? '' : ` (${new Date(end * 1000).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', ...tz() })})`);
   const tip = (r: { name: string; before: number | null; after: number | null; change: number | null }) =>
-    `${objectLabel(r.name)} · ${isNew(r) ? '' : `${r.before == null ? '–' : exact(r.before)}${at(ba?.before[1])} → `}${r.after == null ? '–' : exact(r.after)}${at(ba?.after[1])} · ${changeText(isNew(r) ? null : r.change)}`;
+    `${objectLabel(r.name, pair)} · ${isNew(r) ? '' : `${r.before == null ? '–' : exact(r.before)}${at(ba?.before[1])} → `}${r.after == null ? '–' : exact(r.after)}${at(ba?.after[1])} · ${changeText(isNew(r) ? null : r.change)}`;
   const useLog = $derived(shown.length > 1);
   const foot = $derived.by(() => {
     const n = (ba?.others ?? 0) + hidden;
@@ -153,16 +154,16 @@
           {@const yLeft = lefts.get(r.name)}
           {#if yLeft != null}
             <circle cx={xL} cy={scale(r.before ?? 0)} r="3" style:fill={hues[k]} />
-            <text class="side" x={xL - GAP} y={yLeft + 4.5} text-anchor="end">{#if both}{objectLabel(r.name)}<tspan class="figure" dx="8">{before(r)}</tspan>{:else}{before(r)}{/if}</text>
+            <text class="side" x={xL - GAP} y={yLeft + 4.5} text-anchor="end">{#if both}{objectLabel(r.name, pair)}<tspan class="figure" dx="8">{before(r)}</tspan>{:else}{before(r)}{/if}</text>
           {/if}
           <text class="name" x={xR + GAP} y={it.y + 4.5}>
-            {fitMiddle(objectLabel(r.name), nameRoom, font)}{#if withAfter}<tspan class="figure" dx="8">{exact(r.after ?? 0)}</tspan>{/if}<tspan class={k} class:red dx="8">{change(r)}</tspan>
+            {fitMiddle(objectLabel(r.name, pair), nameRoom, font)}{#if withAfter}<tspan class="figure" dx="8">{exact(r.after ?? 0)}</tspan>{/if}<tspan class={k} class:red dx="8">{change(r)}</tspan>
           </text>
           <title>{tip(r)}</title>
         {/snippet}
         <g data-testid="beforeafter-row">
           {#if cluster}
-            <a href={objectPath(cluster, block.object, r.name)} data-testid="beforeafter-link" aria-label={tip(r)}>{@render body()}</a>
+            <a href={objectPath(cluster, block.object, r.name, pair)} data-testid="beforeafter-link" aria-label={tip(r)}>{@render body()}</a>
           {:else}
             <g>{@render body()}</g>
           {/if}

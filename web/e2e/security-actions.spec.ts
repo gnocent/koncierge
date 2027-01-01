@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { actionCall, login } from './helpers';
+import { act, actionCall, login } from './helpers';
 import { baseURL } from './ports';
 import { eventsList } from './exploitation-helpers';
 import { view } from './frame-helpers';
@@ -70,6 +70,33 @@ test('an ACL made with the form shows who gains what in its preview, is listed o
   await page.getByTestId('action-confirm').click();
   await expect(page.getByTestId('action-panel')).toHaveCount(0);
   await expect(aclRows(page)).toHaveCount(0);
+});
+
+test('the ACLs of an account that has a team go too, from the table and from its detail: the team of the list is not sent', async ({ page }) => {
+  // The accounts that start with orders- are of the team sales (serve.sh): the list says it on each of their ACLs.
+  const user = `orders-e2e-${Date.now()}`;
+  const acl = { resource_type: 'topic', pattern: 'literal', principal: `User:${user}`, host: '*', permission: 'allow' };
+  await act(page, { kind: 'acl.create', acls: [{ ...acl, name: 'orders', operation: 'Read' }, { ...acl, name: 'payments', operation: 'Read' }] });
+  const losses = page.locator(`[data-testid="plan-rights-row"][data-principal="User:${user}"]`);
+  await page.goto('/c/atelier/security');
+  await view(page, 'security-view-table');
+  await filterACLs(page, user);
+  await expect(aclRows(page)).toHaveCount(2);
+  await expect(page.getByTestId('acl-team').first()).toHaveText('Équipe sales');
+  await aclRows(page).first().getByTestId('acl-select').check();
+  await page.getByTestId('acls-delete').click();
+  await expect(losses).toHaveCount(1);
+  await page.getByTestId('action-confirm').click();
+  await expect(page.getByTestId('action-panel')).toHaveCount(0);
+  await expect(aclRows(page)).toHaveCount(1);
+
+  await page.goto(`/c/atelier/security?by=account&open=p:User:${user}`);
+  await page.getByTestId('principal-sheet-remove').click();
+  await expect(losses).toHaveCount(1);
+  await page.getByTestId('action-confirm').click();
+  await expect(page.getByTestId('action-panel')).toHaveCount(0);
+  const left = (await (await page.request.get(`/api/v1/clusters/atelier/security/acls?principal=User:${user}`)).json()) as { total: number };
+  expect(left.total).toBe(0);
 });
 
 test('the recipe of a producer, from the access of a topic, is filled in, previewed ACL by ACL, and gives the rights', async ({ page }) => {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
@@ -410,5 +411,39 @@ func TestElectPreferredKeepsTheCodeAndTheTextOfTheBroker(t *testing.T) {
 	var r *Refusal
 	if err != nil || len(out["a"]) != 1 || !errors.As(out["a"][0], &r) || r.Code != "PREFERRED_LEADER_NOT_AVAILABLE" || r.Text != "not in sync" {
 		t.Errorf("%v %v", out, err)
+	}
+}
+
+// The delay that Kafka is given to elect follows the context: what is left of it less five seconds, thirty at most, one at least.
+func TestElectPreferredAsksKafkaForADelayThatFollowsTheContext(t *testing.T) {
+	fc, cl := fake(t)
+	var mu sync.Mutex
+	var asked []int32
+	fc.ControlKey(int16(kmsg.ElectLeaders), func(req kmsg.Request) (kmsg.Response, error, bool) {
+		fc.KeepControl()
+		mu.Lock()
+		asked = append(asked, req.(*kmsg.ElectLeadersRequest).TimeoutMillis)
+		mu.Unlock()
+		return req.ResponseKind().(*kmsg.ElectLeadersResponse), nil, true
+	})
+	for _, c := range []struct {
+		left     time.Duration // 0: no deadline
+		min, max int32
+	}{{0, 30000, 30000}, {60 * time.Second, 30000, 30000}, {20 * time.Second, 14000, 15000}, {3 * time.Second, 1000, 1000}} {
+		ctx := context.Background()
+		if c.left > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, c.left)
+			defer cancel()
+		}
+		if _, err := cl.ElectPreferred(ctx, map[string][]int32{"a": {0}}); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		got := asked[len(asked)-1]
+		mu.Unlock()
+		if got < c.min || got > c.max {
+			t.Errorf("left %v: delay asked %d ms, want %d to %d", c.left, got, c.min, c.max)
+		}
 	}
 }

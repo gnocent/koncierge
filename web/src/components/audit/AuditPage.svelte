@@ -94,6 +94,8 @@
   // A change of filter, of page or of access reads the first page again; what is on screen stays until the new one arrives.
   // A reader of the cluster (or of all) is told so without a request: the journal is for operators, "Mes actions" is theirs.
   const waiting = $derived(!clusters.loaded && !mine);
+  // The list of clusters cannot be read: the banner stands alone, with no figures, no filters and no right column.
+  const unread = $derived(waiting && !!clusters.error);
   const blocked = $derived(!waiting && !mine && !platform && (cluster ? !clusters.operates(cluster) : !clusters.list.some((c) => clusters.operates(c.id))));
   const key = $derived(JSON.stringify([cluster, filters, platform, mine, wanted, waiting, blocked]));
   $effect(() => {
@@ -462,7 +464,7 @@
   {#if summary}<AuditSummaryView part="bars" {summary} {filters} onchange={apply} fixedCluster={!!cluster} me={session.info?.user ?? ''} {nameOf} readers={readersOf} />{/if}
   <p class="muted scope" data-testid="audit-retention">
     {#if retention}
-      <b>{t('audit.sum.retention')}</b> : {t('audit.sum.keep', { days: retention.days })}{retention.oldest ? t('audit.sum.oldest', { date: shortDate(retention.oldest) + '/' + new Date(retention.oldest).getFullYear() }) : ''}.
+      <b>{t('audit.sum.retention')}</b>&nbsp;: {t('audit.sum.keep', { days: retention.days })}{retention.oldest ? t('audit.sum.oldest', { date: shortDate(retention.oldest) + '/' + new Date(retention.oldest).getFullYear() }) : ''}.
       {#if retention.parts.length}{t('audit.sum.changes', { parts: retention.parts.map((p) => t('audit.sum.part', { days: p.days, names: p.clusters.map(nameOf).join(', ') })).join(', ') })}{/if}
       {#each retention.down as d (d.cluster)}{t('audit.sum.down', { names: nameOf(d.cluster), last: d.last ? t('audit.sum.last', { date: dateTime(d.last) }) : '' })}{/each}
     {:else}
@@ -475,10 +477,10 @@
   {#if summary}<AuditSummaryView part="time" flush {summary} {filters} onchange={apply} fixedCluster={!!cluster} me={session.info?.user ?? ''} {nameOf} readers={readersOf} />{/if}
 {/snippet}
 
-<Screen id={screenId} {fil} {etat} titre={title} actions={platform || known || barItems.length ? bar : undefined} droite={denied ? undefined : openedRow ? sheet : side}>
+<Screen id={screenId} {fil} {etat} titre={title} actions={platform || known || barItems.length ? bar : undefined} droite={denied || unread ? undefined : openedRow ? sheet : side}>
 {@render banners?.()}
 
-{#if !denied}
+{#if !denied && !unread}
   <Indicators items={band} testid="audit-indicators" />
   <AuditFiltersBar {filters} onchange={apply} {prefix} clusters={operated} fixedCluster={!!cluster} {mine} platform={!!platform} />
   {#if summary && !inPanel}
@@ -488,12 +490,14 @@
   {/if}
 {/if}
 
-{#if known && !denied}
+{#if known && !denied && !unread}
   <div class="viewbar"><ViewSwitch items={views} valeur={view} onchange={switchTo} /></div>
 {/if}
 
 {#if denied}
   <div class="banner warn" data-testid={`${prefix}-denied`}>{t('journal.denied')}</div>
+{:else if waiting && clusters.error}
+  <div class="banner warn" role="alert" data-testid="cluster-list-failed">{t('clusters.failed')} <button type="button" onclick={() => void clusters.load()} data-testid="cluster-list-retry">{t('fleet.retry')}</button></div>
 {:else if poll.status === 'failed' && !items}
   <div class="banner warn" role="alert" data-testid="audit-failed">
     {t('audit.failed', { msg: poll.message })}

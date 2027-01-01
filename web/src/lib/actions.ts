@@ -535,6 +535,15 @@ export function leadersAway(kind: string | null | undefined, details: { away?: u
   return kind === 'placement.leaders' && (Array.isArray(a) ? a.length > 0 : a === true);
 }
 
+/** A balance of the leaders is a placement.leaders that reorders the replicas first (`balance` in the request). */
+export const leadersBalance = (kind: string | null | undefined, details: { balance?: unknown } | null | undefined): boolean => kind === 'placement.leaders' && details?.balance === true;
+
+/** The words of a gesture of an approval ("Supprimer un topic"): a removal or a balance of the leaders has its own, a code that has none is shown as it is. */
+export function approvalGesture(kind: string, request: { away?: unknown; balance?: unknown } | null | undefined, tk: (key: string, vars?: Record<string, string | number>, fallback?: string) => string): string {
+  const key = leadersAway(kind, request) ? 'placement.leadersAway' : leadersBalance(kind, request) ? 'placement.leadersBalance' : kind;
+  return tk(`approval.kind.${key}`, {}, kind);
+}
+
 export function jobTitle(kind: string, target: string, request?: { away?: number[] }): string {
   if (leadersAway(kind, request)) return t('move.title.placement.leadersAway', { target: request!.away!.join(', ') });
   const broker = brokerOf(target);

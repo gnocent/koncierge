@@ -73,7 +73,7 @@ test('the column of a late consumer group names the topics it reads, the most be
   const bubble = page.locator('#tip-bubble');
   await page.goto('/c/banc/org?tab=groups&lu=group:clickstream-agg');
   await page.getByTestId('groups-detail-topics').hover();
-  await expect(bubble).toContainText(/clickstream : [\d\s  ]+/);
+  await expect(bubble).toContainText(/clickstream\s: [\d\s  ]+/);
 
   // A group that reads many topics: how many it reads, and the five most behind.
   await expect.poll(async () => (await rows('large')).some((r) => r.topics > 5 && r.topics_by_lag?.length === 5), { timeout: 40_000, intervals: [2000] }).toBe(true);
@@ -83,7 +83,7 @@ test('the column of a late consumer group names the topics it reads, the most be
   await page.getByTestId('groups-detail-topics').hover();
   await expect(bubble).toContainText(' : ');
   const lags = ((await bubble.textContent()) ?? '').split('\n').flatMap((l) => {
-    const m = /^.+ : ([\d\s  ]+)$/.exec(l);
+    const m = /^.+\s: ([\d\s  ]+)$/.exec(l);
     return m ? [Number(m[1].replace(/\D/g, ''))] : [];
   });
   expect(lags).toHaveLength(5);

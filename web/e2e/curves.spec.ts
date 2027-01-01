@@ -231,7 +231,7 @@ test('a hole in the series of the day before breaks the dashed line, and the cur
   const curve = page.getByTestId('curve-topic_end');
   const gap = curve.getByTestId('curve-cmp-gap');
   await expect(gap).toBeVisible({ timeout: 60_000 });
-  await expect(gap).toHaveText(/^Veille : .+ sans relevé \((de \d\d:\d\d à|à) \d\d:\d\d(, (de \d\d:\d\d à|à) \d\d:\d\d)*\)\. Le trait pointillé est interrompu, jamais relié en ligne droite\.$/);
+  await expect(gap).toHaveText(/^Veille\s: .+ sans relevé \((de \d\d:\d\d à|à) \d\d:\d\d(, (de \d\d:\d\d à|à) \d\d:\d\d)*\)\. Le trait pointillé est interrompu, jamais relié en ligne droite\.$/);
   // Two pieces at least, one on each side: the hole is not joined.
   expect(await curve.getByTestId('curve-cmp-line').count()).toBeGreaterThanOrEqual(2);
 });

@@ -151,7 +151,7 @@
             {/if}
           {/each}
           {#if lost.has(row.broker)}<text class="b bad" x={row.x + row.w - 9} y={mid + 4.5} text-anchor="end">{t('tabout.draw.lost')}</text>{:else if held.get(row.broker)?.rate && rateRoom(row)}<text class="m" x={row.x + row.w - 9} y={mid + 4.5} text-anchor="end">{written(row.broker)}</text>{/if}
-          <title>{t('tabout.draw.broker', { id: row.broker })}{lost.has(row.broker) ? ` (${t('tabout.draw.lost')})` : ''} : {list([tn('tabout.draw.leaders', row.chips.filter((c) => c.leads).length), tn('tabout.top.copies', row.chips.filter((c) => !c.leads).length)])}</title>
+          <title>{t('tabout.draw.broker', { id: row.broker })}{lost.has(row.broker) ? ` (${t('tabout.draw.lost')})` : ''}&nbsp;: {list([tn('tabout.draw.leaders', row.chips.filter((c) => c.leads).length), tn('tabout.top.copies', row.chips.filter((c) => !c.leads).length)])}</title>
         </g>
       {/if}
     {/each}

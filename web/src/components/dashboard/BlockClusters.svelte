@@ -3,7 +3,7 @@
   // sentence, racks and brokers). An unreachable cluster is grey and dated; a cluster the caller no longer sees says only that.
   import type { DashboardClusterRow } from '../../lib/api';
   import { clusterShortNames } from '../../lib/dashboardNames';
-  import { fitClusterGrid, minMiniWidth } from '../../lib/dashboardFit';
+  import { diskSpread, fitClusterGrid, minMiniWidth } from '../../lib/dashboardFit';
   import { layoutMiniature } from '../../lib/fleetMiniature';
   import { fitLines, fitMiddle } from '../../lib/fitText';
   import { mainCause } from '../../lib/fleetCause';
@@ -64,14 +64,11 @@
     const k = Math.min(1, aw / width, ah / height);
     return k >= 0.85 ? { width, room, w: Math.floor(width * k), h: Math.floor(height * k) } : undefined;
   }
-  // The spread of the disks of a cluster, from the brokers of its drawing when there are, nothing without a measure (a disk at 0 is no measure).
   type OkRow = Extract<DashboardClusterRow, { item: unknown }>;
   function diskRange(r: OkRow): string {
-    const fromTopo = (r.topology?.racks ?? []).flatMap((k) => k.hosts.flatMap((h) => h.brokers.filter((b) => b.online && !!b.disk).map((b) => b.disk as number)));
-    const d = fromTopo;
-    if (!d.length) return '';
-    const avg = d.reduce((a, b) => a + b, 0) / d.length;
-    return t('dashboard.disk.range', { min: Math.round(Math.min(...d)), max: Math.round(Math.max(...d)), avg: Math.round(avg) });
+    const d = diskSpread(r.topology);
+    if (!d) return '';
+    return d.min === d.max ? t('dashboard.disk.same', { p: d.min }) : t('dashboard.disk.range', d);
   }
   const ago = (at?: number) => (at ? ageText(Date.now() - at) : '');
 </script>
@@ -94,12 +91,15 @@
       {@const causeText = cause ? issueTitle(cause) : ''}
       {@const freshText = r.item.last_contact ? t('dashboard.state.fresh', { ago: ago(r.item.last_contact) }) : t(`fleet.state.${r.item.state}` as never)}
       {@const range = diskRange(r)}
-      {@const causeLines = stacked || fit.cardH >= 90 ? 2 : fit.cardH >= 66 ? 1 : 0}
-      {@const used = 2 * PAD + HEAD + LINE + (causeText ? causeLines * LINE : 0)}
       {@const side = !stacked && inner >= 380}
+      {@const beside = side && r.topology ? miniOf(r.topology, inner * 0.5, fit.cardH - 2 * PAD) : undefined}
+      <!-- With no drawing beside it the card says its disks on a last line: a low card then cuts the cause to one line, and keeps its air. -->
+      {@const causeLines = stacked || fit.cardH >= (range && !beside ? 102 : 90) ? 2 : fit.cardH >= 66 ? 1 : 0}
+      {@const used = 2 * PAD + HEAD + LINE + (causeText ? causeLines * LINE : 0)}
       {@const roomy = stacked && !!range && fit.cardH - used >= 90}
-      {@const mini = r.topology && (stacked || side) ? miniOf(r.topology, side ? inner * 0.5 : inner, side ? fit.cardH - 2 * PAD : fit.cardH - used - (roomy ? LINE : 0) - 8) : undefined}
-      <div class="card" class:side data-layout={stacked ? 'stack' : 'one'} style:height="{fit.cardH}px" data-testid="dashboard-cluster-row" data-state="ok" use:tip={roomy ? '' : range}>
+      {@const mini = stacked && r.topology ? miniOf(r.topology, inner, fit.cardH - used - (roomy ? LINE : 0) - 8) : beside}
+      {@const showRange = !!range && (mini ? roomy : fit.cardH >= PAD + 2 + HEAD + LINE + (causeText ? causeLines * LINE : 0) + 4 + LINE)}
+      <div class="card" class:side={side && !!mini} data-layout={stacked ? 'stack' : 'one'} style:height="{fit.cardH}px" data-testid="dashboard-cluster-row" data-state="ok" use:tip={showRange ? '' : range}>
         <div class="txt">
           <div class="top">
             <span class="name" use:tip={r.item.name}>{nameText(r.item.name, (side && mini ? inner - mini.w - 8 : inner) - (r.item.last_contact ? 16 : 120))}</span>
@@ -109,7 +109,7 @@
           {#if causeText && causeLines}<span class="cause muted" style:max-height="{causeLines * LINE}px" use:tip={causeText} use:lines={{ text: causeText, lines: causeLines, font: `13px ${family}` }}></span>{/if}
         </div>
         {#if mini && r.topology}<span class="mini" style:width="{mini.w}px" style:height="{mini.h}px"><ClusterMiniature topology={r.topology} width={mini.width} room={mini.room} diskTarget={r.disk_target} /></span>{/if}
-        {#if roomy}<span class="range muted cut" data-testid="dashboard-cluster-disk" use:tip={range}>{range}</span>{/if}
+        {#if showRange}<span class="range muted cut" class:under={!!mini} data-testid="dashboard-cluster-disk" use:tip={range}>{range}</span>{/if}
       </div>
     {/if}
   {/each}
@@ -231,7 +231,11 @@
     overflow: hidden;
   }
   .range {
-    text-align: center;
+    text-align: left;
     font-size: var(--t1);
+  }
+  /* Under the small drawing, the line is centred with it; alone, it follows the name and the phrase. */
+  .range.under {
+    text-align: center;
   }
 </style>

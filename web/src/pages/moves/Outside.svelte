@@ -58,7 +58,7 @@
 {#if part === 'beside'}
   <div class="beside" data-testid="moves-beside">
     <span>
-      <b>{t('outside.title')}</b> :
+      <b>{t('outside.title')}</b>&nbsp;:
       {[
         outside.move_partitions ? tn('movesp.away.beside', outside.move_partitions, { topics }) : '',
         throttles ? t('outside.throttled', { brokers: tn('outside.brokers', outside.brokers_total ?? outside.brokers.length), topics: tn('outside.topics', outside.throttle_topics) }) : '',

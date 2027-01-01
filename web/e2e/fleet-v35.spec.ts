@@ -158,7 +158,7 @@ test('the points of attention, gravest first, and the legend of the drawing', as
 test('the drawing of a cluster: its brokers, in its row', async ({ page }) => {
   test.setTimeout(120_000); // the shape of a cluster comes with its block
   await page.goto(FIRST_ROWS);
-  const brokers = firstBlock(page, 'banc').locator('title', { hasText: /^broker \d+ : / });
+  const brokers = firstBlock(page, 'banc').locator('title', { hasText: /^broker \d+\s: / });
   await expect(brokers.first()).toBeAttached({ timeout: 90_000 });
   expect(await brokers.count()).toBeGreaterThan(1);
 });

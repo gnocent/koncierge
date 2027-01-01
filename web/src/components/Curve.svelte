@@ -663,9 +663,9 @@
       {/if}
       {#if (active && compared) || usualNow || meanNow}
         <p class="reads muted">
-          {#if active && compared}<span data-testid="curve-cmp-read" data-value={compared.v}>{t(`curve.cmp.read.${active}`)} : <b>{format(compared.v)}</b>{variation}</span>{/if}
-          {#if meanNow}<span data-testid="curve-mean-read" data-value={meanNow.v}>{t('curve.lat.mean.read')} : <b>{format(meanNow.v)}</b></span>{/if}
-          {#if usualNow}<span data-testid="curve-usual-read" data-value={usualNow.v}>{t('curve.usual.read')} : <b>{format(usualNow.v)}</b>{gap(usualNow.v)}</span>{/if}
+          {#if active && compared}<span data-testid="curve-cmp-read" data-value={compared.v}>{t(`curve.cmp.read.${active}`)}&nbsp;: <b>{format(compared.v)}</b>{variation}</span>{/if}
+          {#if meanNow}<span data-testid="curve-mean-read" data-value={meanNow.v}>{t('curve.lat.mean.read')}&nbsp;: <b>{format(meanNow.v)}</b></span>{/if}
+          {#if usualNow}<span data-testid="curve-usual-read" data-value={usualNow.v}>{t('curve.usual.read')}&nbsp;: <b>{format(usualNow.v)}</b>{gap(usualNow.v)}</span>{/if}
         </p>
       {/if}
       {#if cmpFailed}<p class="gapnote" data-testid="curve-cmp-error">{t('common.error', { msg: cmpPoll.message })}</p>{/if}
@@ -806,8 +806,8 @@
     {/if}
     {#if cmpOff || usualOff}
       <ul class="legend">
-        {#if cmp && cmpOff}<li data-testid="curve-compare-off">{t(`curve.cmp.${cmp}`)} : {t(`curve.cmp.off.${cmpOff}`)}</li>{/if}
-        {#if usualOff}<li data-testid="curve-usual-off">{t('curve.usual.label')} : {t(`curve.usual.off.${usualOff}`)}</li>{/if}
+        {#if cmp && cmpOff}<li data-testid="curve-compare-off">{t(`curve.cmp.${cmp}`)}&nbsp;: {t(`curve.cmp.off.${cmpOff}`)}</li>{/if}
+        {#if usualOff}<li data-testid="curve-usual-off">{t('curve.usual.label')}&nbsp;: {t(`curve.usual.off.${usualOff}`)}</li>{/if}
       </ul>
     {/if}
     {#if lineRules.length || peerRules.length}

@@ -58,16 +58,22 @@ const pairGroup = (name: string): string | null => {
   return i > 0 ? name.slice(0, i) : null;
 };
 
-/** What a block shows for the name of one of its objects: "topic · group" for a pair "group|topic", else the name itself. */
-export function objectLabel(name: string): string {
-  const g = pairGroup(name);
+/** The forms that unfold a group into its pairs when the measure is the delay in time: the list of `pairForm` (internal/clusters/dashresolve.go), to keep the same. */
+const PAIR_FORMS = ['line', 'heat', 'peaks', 'multiples', 'ranking', 'beforeafter', 'deviation', 'horizon'];
+
+/** The names of this block are pairs "group|topic" (else a name with a "|" is a consumer group's, and is left whole): the rule of `pairForm` and `pairValues` of the server. */
+export const isPairs = (b: Pick<DashboardBlock, 'object' | 'measure' | 'form'>): boolean => b.object === 'group' && b.measure === 'group_topic_delay' && PAIR_FORMS.includes(b.form);
+
+/** What a block shows for the name of one of its objects: "topic · group" for a pair "group|topic" (`pair`), else the name itself. */
+export function objectLabel(name: string, pair = false): string {
+  const g = pair ? pairGroup(name) : null;
   return g === null ? name : `${name.slice(g.length + 1)} · ${g}`;
 }
 
-/** The page of one object of a block (a tile, a small curve, a broker of the topology): the cluster's own page when the object has none; a pair "group|topic" opens its group. */
-export function objectPath(cluster: string, object: DashboardBlock['object'], name: string): string {
+/** The page of one object of a block (a tile, a small curve, a broker of the topology): the cluster's own page when the object has none; a pair "group|topic" (`pair`) opens its group. */
+export function objectPath(cluster: string, object: DashboardBlock['object'], name: string, pair = false): string {
   const c = `/c/${encodeURIComponent(cluster)}`;
-  const n = encodeURIComponent(object === 'group' ? (pairGroup(name) ?? name) : name);
+  const n = encodeURIComponent(object === 'group' && pair ? (pairGroup(name) ?? name) : name);
   const page: Partial<Record<DashboardBlock['object'], string>> = { topic: `${c}/t/${n}`, group: `${c}/g/${n}`, broker: `${c}/b/${n}`, rack: `${c}/rack/${n}`, host: `${c}/m/${n}` };
   return page[object] ?? c;
 }

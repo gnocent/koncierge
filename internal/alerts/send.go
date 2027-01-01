@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"koncierge/internal/config"
 	"koncierge/internal/netsafe"
+	"mime"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -54,6 +56,9 @@ func (e *Engine) webhook(ctx context.Context, n Notification) error {
 // each send so that a change of type is in force at once.
 func (e *Engine) postTyped(ctx context.Context, channel, target string, headers map[string]string, n Notification) error {
 	kind, tpl, _ := e.ChannelKind(channel)
+	if kind == "teams" || kind == "mattermost" { // read by people: the language of the assistant, said at the moment of sending
+		n.Lang = cmp.Or(n.Lang, e.lang)
+	}
 	body, err := webhookBodyOf(kind, tpl, n)
 	if err != nil {
 		return err
@@ -129,6 +134,7 @@ func (e *Engine) mail(ctx context.Context, n Notification) error {
 
 // sendMail writes the mail of a notification through the relay. The recipients are those of alerts.mail, or of a team.
 func (e *Engine) sendMail(ctx context.Context, recipients []string, n Notification) error {
+	n.Lang = cmp.Or(n.Lang, e.lang) // the language of the assistant, said at the moment of sending
 	return e.relay(ctx, recipients, message(e.cfg.Mail.From, recipients, n))
 }
 
@@ -196,21 +202,17 @@ func (e *Engine) relay(ctx context.Context, recipients []string, raw []byte) err
 	return nil
 }
 
-// message is the mail of a notification. The subject comes from the cluster
-// and its objects: a line break in it would add headers.
+// message is the mail of a notification, in clear words (clear.go). The subject comes from the cluster and its objects: a line break
+// in it would add headers, and a word that is not ASCII goes in an encoded word.
 func message(from string, to []string, n Notification) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\n", from, strings.Join(to, ", "))
-	fmt.Fprintf(&b, "Subject: %s\r\n", strings.NewReplacer("\r", " ", "\n", " ").Replace(n.Headline()))
-	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
-	// The body, as the lines of Text; its line breaks are those of mail.
-	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(n.body(), "\r\n", "\n"), "\n", "\r\n"))
-	if n.Since > 0 { // no line for a notification that has no start: the epoch is not a date to tell
-		fmt.Fprintf(&b, "\r\n\r\nSince %s\r\n", time.UnixMilli(n.Since).UTC().Format(time.RFC3339))
-	}
-	if n.Link != "" { // the last line
-		fmt.Fprintf(&b, "%s\r\n", n.Link)
-	}
+	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(n.sayHeadline())
+	fmt.Fprintf(&b, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", subject))
+	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
+	// The text, link last; its line breaks are those of mail.
+	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(n.clearText(), "\r\n", "\n"), "\n", "\r\n"))
+	b.WriteString("\r\n")
 	return b.Bytes()
 }
 

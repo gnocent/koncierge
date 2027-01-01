@@ -274,6 +274,45 @@ test('on opening, the focus is inside the sheet; the window comes before the for
   expect(order.indexOf('editor-window')).toBeLessThan(order.indexOf('editor-form'));
 });
 
+for (const width of [1440, 900]) {
+  test(`the preview stays beside the forms at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/c/${BOARD}/dashboard`);
+    await page.getByTestId('dashboard-add-block').click();
+    const sheet = page.getByTestId('block-editor');
+    await expect(sheet).toBeVisible();
+    const form = sheet.getByTestId('editor-form');
+    await form.scrollIntoViewIfNeeded();
+    await sheet.getByTestId('editor-placing').scrollIntoViewIfNeeded();
+    const preview = sheet.getByTestId('editor-preview');
+    await expect(preview).toBeInViewport();
+    const f = (await form.boundingBox())!;
+    const p = (await preview.boundingBox())!;
+    expect(p.x).toBeGreaterThanOrEqual(f.x + f.width - 1);
+  });
+}
+
+test('the preview draws the block as the board will: at its size, then made smaller', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const sheet = await openLine(page);
+  const size = sheet.getByTestId('editor-size-value');
+  await expect(size).toHaveText(/^\d+×\d+$/);
+  // One step at a time, each one drawn before the next: at the largest size the button takes no more clicks.
+  const largest = (await sheet.getByTestId('editor-size').locator('.note').textContent())!.match(/\d+×\d+\s*$/)![0].trim();
+  for (let was = await size.textContent(); was !== largest; was = await size.textContent()) {
+    await sheet.getByTestId('editor-size-plus').click();
+    await expect(size).not.toHaveText(was!);
+  }
+  const columns = Number(largest.split('×')[0]);
+  const board = await page.locator('.dash-wrap').evaluate((e) => e.clientWidth);
+  const block = sheet.getByTestId('editor-preview').getByTestId('dashboard-block').first();
+  // Laid out on the width it will have on the board, and drawn inside the column of the preview.
+  await expect.poll(() => block.evaluate((e) => (e as HTMLElement).offsetWidth)).toBeGreaterThan(((board - 88) / 12) * columns);
+  const drawn = (await block.boundingBox())!;
+  const pane = (await sheet.getByTestId('editor-preview').boundingBox())!;
+  expect(drawn.x + drawn.width).toBeLessThanOrEqual(pane.x + pane.width + 1);
+});
+
 test('a narrow screen (under 900 px) has no add button', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await page.goto(`/c/${BOARD}/dashboard`);

@@ -159,7 +159,7 @@ func TestCommentFollowsTheDiagnosis(t *testing.T) {
 	if text := n.Text(); !strings.HasSuffix(text, "\nAssistant · Model B: "+c.Text) || !strings.HasPrefix(text, "[severe] c: machine_lost kafka-b, assistant comment\n") {
 		t.Errorf("text: %q", text)
 	}
-	if mail := string(message("a@x", []string{"b@x"}, n)); !strings.Contains(mail, "Subject: [severe] c: machine_lost kafka-b, assistant comment\r\n") || !strings.Contains(mail, "\r\nAssistant · Model B: Probable cause") {
+	if mail := string(message("a@x", []string{"b@x"}, n)); !strings.Contains(mail, "Subject: [To handle] c: Machine lost, kafka-b (1 topic), assistant comment\r\n") || !strings.Contains(mail, "\r\nAssistant · Model B: Probable cause") {
 		t.Errorf("mail: %q", mail)
 	}
 	if rows, _ := r.st.AlertEventsAfter(r.ctx, 0, 10); len(rows) != 2 || !strings.Contains(string(rows[1].Payload), `"phase":"comment"`) {

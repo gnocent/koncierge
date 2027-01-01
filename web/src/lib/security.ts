@@ -66,6 +66,9 @@ export const aclText = (a: ACL) => `${a.permission} ${a.operation} ${a.pattern =
 export const aclKey = (a: { resource_type: string; pattern: string; name: string; principal: string; host: string; operation: string; permission: string }) =>
   [a.resource_type, a.pattern, a.name, a.principal, a.host, a.operation, a.permission].join('\u0000');
 
+/** An ACL as an action takes it: what Kafka knows of it, without the team of its account, which the lists add and an action refuses. */
+export const bareACL = ({ resource_type, pattern, name, principal, host, operation, permission }: ACL): ACL => ({ resource_type, pattern, name, principal, host, operation, permission });
+
 /**
  * The quotas that apply to an account, one phrase for each limit (« user svc · 50 MB/s written »; « cluster default » when the limit comes
  * from a default entry), « no quota » when none applies, « quotas unreadable » when the server did not say.

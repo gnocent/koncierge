@@ -18,6 +18,19 @@ test.describe('the frame of the v34', () => {
     await expect(page.locator('main h1')).toHaveText('nimporte');
   });
 
+  // The list of clusters that cannot be read is not "not configured": it is said, and read again at the click.
+  test('a list of clusters that cannot be read is said so, and read again at the click', async ({ page }) => {
+    await page.route('**/api/v1/clusters', (r) => r.abort());
+    await page.goto('/c/atelier');
+    await expect(page.getByTestId('cluster-list-failed')).toBeVisible();
+    await expect(page.getByTestId('cluster-unknown')).toHaveCount(0);
+    await page.unroute('**/api/v1/clusters');
+    await page.getByTestId('cluster-list-retry').click();
+    await expect(page.getByTestId('cluster-list-failed')).toHaveCount(0);
+    await expect(page.getByTestId('cluster-unknown')).toHaveCount(0);
+    await expect(page.getByTestId('menu-band')).toBeVisible();
+  });
+
   // A phone drives the tool too: the page never scrolls sideways (what does not fit scrolls in its own line).
   for (const width of [600, 420]) {
     for (const path of ['/c/atelier', '/c/atelier/org']) {
@@ -144,4 +157,52 @@ test.describe('the template of the frame on every screen', () => {
       expect(overflow).toBeLessThanOrEqual(0);
     });
   }
+});
+
+/** The reading of the fleet, whatever its span and its order. */
+const isFleet = (u: URL) => u.pathname === '/api/v1/fleet';
+test.describe('a list of clusters that cannot be read, on the home and the audit', () => {
+  test('the home of a super administrator says it, with no doors and no empty fleet; the click reads again', async ({ page }) => {
+    await login(page, 'supa');
+    await page.route('**/api/v1/clusters', (r) => r.abort());
+    await page.route(isFleet, (r) => r.abort());
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await expect(page.getByTestId('cluster-list-failed')).toBeVisible();
+    expect((await page.getByTestId('cluster-list-failed').boundingBox())!.height, 'height of the banner').toBeLessThan(90);
+    await expect(page.getByTestId('doors-demo')).toHaveCount(0);
+    await expect(page.getByTestId('fleet-none')).toHaveCount(0);
+    await page.unroute('**/api/v1/clusters');
+    await page.unroute(isFleet);
+    await page.getByTestId('cluster-list-retry').click();
+    await expect(page.getByTestId('cluster-list-failed')).toHaveCount(0);
+    await expect(page.getByTestId('doors-demo')).toHaveCount(0);
+    await expect(page.getByTestId('fleet-card').first()).toBeVisible();
+  });
+
+  // The list fails and the fleet answers: the screen says it did not read the list, and describes no fleet.
+  test('the home with a list that cannot be read and a fleet that answers has no figures, no right column and no export', async ({ page }) => {
+    await login(page, 'supa');
+    await page.route('**/api/v1/clusters', (r) => r.abort());
+    // The fleet is read and given to the screen before anything is said of what it does not draw.
+    const answered = page.waitForResponse((r) => isFleet(new URL(r.url())) && r.ok());
+    await page.goto('/');
+    await (await answered).finished();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await expect(page.getByTestId('cluster-list-failed')).toBeVisible();
+    await expect(page.getByTestId('fleet-card')).toHaveCount(0);
+    await expect(page.getByTestId('fleet-points')).toHaveCount(0);
+    await expect(page.getByTestId('export-button')).toHaveCount(0);
+  });
+
+  test('the audit of an operator says the list cannot be read, and is not a refusal of access', async ({ page }) => {
+    await login(page, 'alice');
+    await page.route('**/api/v1/clusters', (r) => r.abort());
+    await page.goto('/audit');
+    await expect(page.getByTestId('cluster-list-failed')).toBeVisible();
+    await expect(page.getByTestId('audit-denied')).toHaveCount(0);
+    await expect(page.getByTestId('journal-denied')).toHaveCount(0);
+    await expect(page.getByTestId('audit-indicators')).toHaveCount(0);
+    await expect(page.getByTestId('audit-filters')).toHaveCount(0);
+  });
 });

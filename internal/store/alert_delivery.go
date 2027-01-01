@@ -230,26 +230,32 @@ func (s *Store) FailedTry(ctx context.Context, id, at int64, class string) error
 // observed: what a reminder lists.
 type ReminderCandidate struct {
 	Episode   int64
-	Alert     Alert // the live row: cluster, id, kind, severity, subject, objects, count
+	Alert     Alert // the live row: cluster, id, kind, severity, subject, objects, count, and the diagnosis of a threshold
 	Opened    int64
 	Last      int64 // the last successful send on the channel, a reminder included
 	Reminders int   // the reminders already sent on the channel that named it
 }
 
-const candidateColumns = `e.id, e.opened_ms, d.last_ms, d.reminders, a.cluster, a.id, a.kind, a.severity, a.subject, coalesce(a.items, ''), a.total, a.since
+const candidateColumns = `e.id, e.opened_ms, d.last_ms, d.reminders, a.cluster, a.id, a.kind, a.severity, a.subject, coalesce(a.items, ''), a.total, a.since,
+	CASE WHEN a.kind = 'rule_crossed' THEN coalesce(a.diagnosis, '') ELSE '' END
 	FROM alert_episode e JOIN alert a ON a.cluster = e.cluster AND a.id = e.alert
 	JOIN alert_delivery d ON d.episode = e.id AND d.channel = ?
 	WHERE e.closed_ms = 0 AND e.notified_ms != 0 AND e.taken_by = '' AND a.gone = 0 AND d.first_ms != 0`
 
 func scanCandidate(r *sql.Rows) (ReminderCandidate, error) {
 	var c ReminderCandidate
-	var items string
+	var items, diagnosis string
 	if err := r.Scan(&c.Episode, &c.Opened, &c.Last, &c.Reminders, &c.Alert.Cluster, &c.Alert.ID, &c.Alert.Kind, &c.Alert.Severity,
-		&c.Alert.Subject, &items, &c.Alert.Total, &c.Alert.Since); err != nil {
+		&c.Alert.Subject, &items, &c.Alert.Total, &c.Alert.Since, &diagnosis); err != nil {
 		return c, err
 	}
 	if items != "" {
 		if err := json.Unmarshal([]byte(items), &c.Alert.Items); err != nil {
+			return c, err
+		}
+	}
+	if diagnosis != "" {
+		if err := json.Unmarshal([]byte(diagnosis), &c.Alert.Diagnosis); err != nil {
 			return c, err
 		}
 	}

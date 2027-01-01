@@ -66,7 +66,8 @@ const (
 	retentionSegmentMs    = 7 * 24 * 3600 * 1000
 	retentionSegmentBytes = 1 << 30
 	// retentionRecent is the steps of the last hour, which the position is also judged on.
-	retentionRecent = 3600 / retentionStep
+	retentionRecent      = 3600 / retentionStep
+	retentionRecentLeast = 900 // the line of the last hour is believed from a quarter of an hour, seconds
 	// retentionEtaMax is how far a date is projected beyond the horizon, seconds: past a year the lines are as
 	// good as parallel, and a date that far means nothing.
 	retentionEtaMax = 365 * 24 * 3600
@@ -685,6 +686,21 @@ func trendOf(vals []int64, from int64) retentionTrend {
 	return retentionTrend{slope: (n*sxy - sx*sy) / den, span: lastT - firstT, ok: true}
 }
 
+// recentTrend is the line of the last hour. After a hole (Koncierge was stopped) the first step is left out: its reading
+// carries the date of its minute and may have been taken up to a minute later, which bends a short line.
+func recentTrend(vals []int64, from int64) retentionTrend {
+	i := len(vals) - retentionRecent
+	if vals[i-1] == noReading || vals[i] == noReading { // the second: a hole that begins right at the edge of the hour
+		for i < len(vals) && vals[i] == noReading {
+			i++
+		}
+		i = min(i+1, len(vals))
+	}
+	tr := trendOf(vals[i:], from+int64(i)*retentionStep)
+	tr.ok = tr.ok && tr.span >= retentionRecentLeast
+	return tr
+}
+
 // risesOf counts the times a series went up from one reading to the next.
 func risesOf(vals []int64) int {
 	n := 0
@@ -803,7 +819,7 @@ func analyzeRetention(p *retentionPartition, from int64, past bool, b *retention
 	// A group that has just stopped keeps the slope of the day: the line of the last hour, when it is lower,
 	// is the one that goes on. The trend of the lag and the projection both read it.
 	pc := tc.slope
-	if recent := trendOf(p.Commit[len(p.Commit)-retentionRecent:], from+int64(len(p.Commit)-retentionRecent)*retentionStep); recent.ok && recent.slope < pc {
+	if recent := recentTrend(p.Commit, from); recent.ok && recent.slope < pc {
 		pc = recent.slope
 	}
 	if !past && e0 != noReading && tc.ok && te.ok && min(tc.span, te.span) >= retentionHistory {
@@ -891,7 +907,7 @@ func stairsOf(p *retentionPartition, from int64, l int, tl, e0 int64, ps float64
 	}
 	st := stairs{ok: true, rate: ps, segment: gain / float64(n), owed: ps * float64(max(tl-last, 0)) / 3600}
 	if p.bySize {
-		if recent := trendOf(p.End[len(p.End)-retentionRecent:], from+int64(len(p.End)-retentionRecent)*retentionStep); recent.ok {
+		if recent := recentTrend(p.End, from); recent.ok {
 			st.rate = max(st.rate, recent.slope)
 		}
 		if e0 != noReading {

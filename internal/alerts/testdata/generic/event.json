@@ -1,0 +1,1 @@
+{"cluster":"c","id":"event:r","kind":"event","severity":"info","subject":"r","phase":"event","since":1767123672000,"at":1767123673000,"total":2,"items":["orders","audit"],"rule":"r","event_types":["topic_created"],"last":1767123672500,"by":"koncierge","lang":"fr","text":"[c] 2 topics créés à 19:41 UTC : orders, audit, par Koncierge"}

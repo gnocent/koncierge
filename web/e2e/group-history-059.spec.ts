@@ -74,6 +74,27 @@ test('a group that keeps rebalancing: the answer says who leaves, the last cycle
   expect(problems).toEqual([]);
 });
 
+test('a rebalance read only by a capture taken before its end does not show the members of before as those after', async ({ page }) => {
+  test.setTimeout(150_000);
+  await rebalanced(page, 'storm', 'stock-reservations', 3);
+  // Every reading of the group at a date is said to be an old one, whatever the server holds.
+  await page.route(/\/api\/v1\/clusters\/storm\/groups\/stock-reservations\?(.*&)?at=/, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), read_at: 1 } });
+  });
+  await page.goto(url('storm', 'stock-reservations'));
+  await expect(moves(page).first()).toBeVisible({ timeout: 30_000 });
+  // The one before the latest: the first ones may have ended more than half an hour ago (« missed »), the latest too soon to be read.
+  await moves(page).nth(-2).click();
+  const body = page.getByTestId('group-rebalance-body');
+  // The answer that is imposed has come when the members of before are there.
+  await expect(body.getByTestId('group-rebalance-before').getByTestId('group-rebalance-member').first()).toBeVisible({ timeout: 60_000 });
+  await expect(body.getByTestId('group-rebalance-after-unread')).toBeVisible({ timeout: 60_000 });
+  await expect(body.getByTestId('group-rebalance-after').getByTestId('group-rebalance-member')).toHaveCount(0);
+  // The period is still open: the next reading is awaited, and « Pas encore lu. » is true.
+  await expect(body.getByTestId('group-rebalance-moved-count')).toHaveText('Pas encore lu.');
+});
+
 test('over a Monday the numbers of the events start again: the table keeps a line per rebalance, and the one chosen is the one told', async ({ page }) => {
   test.setTimeout(150_000);
   const problems = problemsOf(page);

@@ -135,7 +135,7 @@
   <div class="step">
     <h4><span class="n">2</span>{t('operation.form.step.scope')}</h4>
     <p class="row small">
-      <span>{t('operation.form.scope')} : <b data-testid="operation-scope">{scopeText}</b></span>
+      <span>{t('operation.form.scope')}&nbsp;: <b data-testid="operation-scope">{scopeText}</b></span>
       {#if map}<button type="button" class="link" onclick={() => (choosing = !choosing)} data-testid="operation-scope-pick">{choosing ? t('operation.form.scope.done') : t('operation.form.scope.pick')}</button>{/if}
       {#if picked}<button type="button" class="link" onclick={() => (picked = null)} data-testid="operation-scope-all">{t('operation.form.scope.every')}</button>{/if}
     </p>

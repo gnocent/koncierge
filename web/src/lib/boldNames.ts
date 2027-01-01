@@ -9,6 +9,9 @@ export function bolded(text: string, names: (string | null | undefined)[]): stri
 /** What a line never starts with: the signs that French sets apart, the arrow of a link. The space before them does not break. */
 export const held = (text: string): string => text.replace(/ (?=[:;?!»↗])/g, '\u00a0').replace(/« /g, '«\u00a0');
 
+/** The reverse of `held`, for what leaves the screen as a text to paste: ordinary spaces. */
+export const loose = (text: string): string => text.replace(/\u00a0/g, ' ');
+
 /** A figure keeps its unit on its line: « 3 min », « 24 / h »; a duration of two units stays whole: « 6 j 4 h ». */
 export const measured = (text: string): string => text.replace(/(\d) (?=[\p{L}/%])/gu, '$1\u00a0').replace(/(?<=\u00a0\/) (?=\p{L})/gu, '\u00a0').replace(/(\u00a0(?:j|d|h|min)) (?=\d+\u00a0(?:h|min|s)(?!\p{L}))/gu, '$1\u00a0');
 

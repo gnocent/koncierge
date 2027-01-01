@@ -397,7 +397,7 @@ test.describe('assistant charts', () => {
     const sentence = page.locator(`[id="${described}"]`);
     await expect(sentence).toContainText('clickstream : de');
     await expect(sentence).toContainText('orders : de');
-    await expect(card.getByTestId('chart-plot')).toHaveAttribute('aria-label', /clickstream : de .*orders : de/);
+    await expect(card.getByTestId('chart-plot')).toHaveAttribute('aria-label', /clickstream\s: de .*orders\s: de/);
 
     // The reading: the last instant, then one chosen by the keys, the legend giving every series at it.
     const reads = card.getByTestId('chart-reads');

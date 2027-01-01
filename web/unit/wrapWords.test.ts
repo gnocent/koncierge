@@ -22,3 +22,7 @@ test('a word wider than the room stays alone', () => {
 test('an empty text has no line', () => {
   assert.deepEqual(wrapWords('  ', 5, m), []);
 });
+
+test('a space that does not break keeps a mark with its word', () => {
+  assert.deepEqual(wrapWords('aaaa bbbb\u00a0: cc', 9, m), ['aaaa', 'bbbb\u00a0: cc']);
+});

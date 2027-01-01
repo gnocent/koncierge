@@ -5,6 +5,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import Blocks from '../Blocks.svelte';
   import { ApiError, composeApi, type MessageDraft, type MessagePreview, type MessageRecipient } from '../../lib/api';
+  import { loose } from '../../lib/boldNames';
   import { copyText } from '../../lib/clipboard';
   import { draft } from '../../lib/draft.svelte';
   import { dateTime } from '../../lib/format';
@@ -266,7 +267,7 @@
 
   async function copy() {
     if (!preview) return;
-    said = (await copyText(preview.text)) ? t('compose.sheet.copied') : t('compose.photo.copyFailed');
+    said = (await copyText(loose(preview.text))) ? t('compose.sheet.copied') : t('compose.photo.copyFailed');
   }
 </script>
 

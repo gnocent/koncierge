@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"koncierge/internal/auth"
 	"koncierge/internal/buildinfo"
 	"koncierge/internal/export"
 	"koncierge/internal/kafkaclient"
@@ -27,8 +28,8 @@ func (h *handlers) metricsKafka() bool { return h.reg.metricsToken != "" }
 // fleet and never from the cluster, with no topic, partition or group in a label.
 func (h *handlers) metrics(w http.ResponseWriter, r *http.Request) {
 	if tok := h.reg.metricsToken; tok != "" {
-		got, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if got == r.Header.Get("Authorization") || subtle.ConstantTimeCompare([]byte(got), []byte(tok)) != 1 {
+		got := auth.Bearer(r)
+		if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(tok)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "metrics token required", http.StatusUnauthorized)
 			return

@@ -40,8 +40,8 @@ func (s *Service) CreateToken(ctx context.Context, name, label string) (string, 
 	return raw, t, nil
 }
 
-// bearer returns the token of the Authorization header ("" when none).
-func bearer(r *http.Request) string {
+// Bearer returns the token of the Authorization header ("" when none).
+func Bearer(r *http.Request) string {
 	h := r.Header.Get("Authorization")
 	if len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") {
 		return strings.TrimSpace(h[7:])
@@ -57,7 +57,7 @@ func (s *Service) ResolveToken(ctx context.Context, r *http.Request) (User, erro
 	if s.cfg.Mode == ModeNone {
 		return Anonymous(), nil
 	}
-	raw := bearer(r)
+	raw := Bearer(r)
 	if !strings.HasPrefix(raw, TokenPrefix) {
 		return User{}, ErrUnauthenticated
 	}

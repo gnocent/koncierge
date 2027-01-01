@@ -375,7 +375,7 @@
           <div class="bar bad" role="alert" data-testid="settings-import-error">
             <span>
               <b>{t('settings.import.refused')}</b>
-              {#if where(preview.error)}<span class="mono">{where(preview.error)}</span> : {/if}{preview.error.error}
+              {#if where(preview.error)}<span class="mono">{where(preview.error)}</span>&nbsp;: {/if}{preview.error.error}
             </span>
           </div>
         {/if}

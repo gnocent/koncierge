@@ -538,7 +538,7 @@
     </p>
   {/if}
   {#if own.length}
-    <p class="said" data-testid="plan-log-own">{t(to.closes ? 'connect.log.plan.ownBack' : 'connect.log.plan.ownSet')} : <span class="mono">{names}</span> ({own.length}).</p>
+    <p class="said" data-testid="plan-log-own">{t(to.closes ? 'connect.log.plan.ownBack' : 'connect.log.plan.ownSet')}&nbsp;: <span class="mono">{names}</span> ({own.length}).</p>
   {/if}
 {:else if (kind.startsWith('connector.') || kind === 'task.restart') && after}
   {@const from = (before ?? {}) as ConnectView}

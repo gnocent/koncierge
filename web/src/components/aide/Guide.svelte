@@ -6,7 +6,7 @@
   import { ligneDe, memeEcran } from '../../lib/aide/guide';
   import { lecteur } from '../../lib/aide/lecteur.svelte';
   import { assistant, type ChatGuide } from '../../lib/assistant.svelte';
-  import { t } from '../../lib/i18n';
+  import { marks, t } from '../../lib/i18n';
   import { router } from '../../lib/router.svelte';
 
   let { guide }: { guide: ChatGuide } = $props();
@@ -41,7 +41,7 @@
           <li>
             <button type="button" class:ici={actif && lecteur.i === j} aria-current={actif && lecteur.i === j ? 'step' : undefined} onclick={() => aller(j)} data-testid="assistant-guide-etape">
               <span class="n">{e.rang ?? j + 1}</span>
-              <span class="l">{ligneDe(e)}</span>
+              <span class="l">{marks(ligneDe(e))}</span>
             </button>
           </li>
         {/each}

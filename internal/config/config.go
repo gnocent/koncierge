@@ -703,6 +703,7 @@ func (c *Config) readSecrets(only ...string) error {
 		if err := read("server.metrics_token_file", c.Server.MetricsTokenFile, &c.Server.MetricsToken); err != nil {
 			return err
 		}
+		c.Server.MetricsToken = strings.TrimSpace(c.Server.MetricsToken)
 		if c.Server.MetricsToken == "" {
 			return fmt.Errorf("server.metrics_token_file %s: the file is empty; write the token in it", c.Server.MetricsTokenFile)
 		}

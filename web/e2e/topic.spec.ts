@@ -84,7 +84,7 @@ test('every tab names in the path the partition it shows, and none is shown with
 
   // Up from a partition, the same tab for the whole topic.
   await page.goto('/c/demo/t/orders?tab=activity&view=curves&partition=2');
-  await crumbs(page).getByRole('link', { name: /Zoom arrière : topic orders/ }).click();
+  await crumbs(page).getByRole('link', { name: /Zoom arrière\s: topic orders/ }).click();
   await expect(page).toHaveURL(/\/t\/orders\?tab=activity&view=curves$/);
   await expect(page.getByTestId('partition-heat')).toBeVisible();
 });
@@ -164,7 +164,7 @@ test('the path writes the kind before each name: group, topic, partition', async
   await expect(crumbs(page).locator('.type')).toHaveText(['partition']);
   // The topic is named by the title of the page: the link up says « Zoom arrière » alone, its name stays in the accessible name (checked below).
   await expect(crumbs(page)).toContainText('partition 2');
-  await expect(crumbs(page).getByRole('link', { name: /Zoom arrière : topic orders/ })).toBeVisible();
+  await expect(crumbs(page).getByRole('link', { name: /Zoom arrière\s: topic orders/ })).toBeVisible();
   await expect(crumbs(page).locator('a.up')).toHaveText('Zoom arrière');
   await page.screenshot({ path: 'test-results/passe2/chemin-partition.png', clip: { x: 0, y: 0, width: 1500, height: 300 } });
 });

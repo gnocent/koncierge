@@ -6,6 +6,7 @@
   import type { SchemaVersion } from '../../../lib/api/ecosystem';
   import type { TopicTimeline } from '../../../lib/api/topics';
   import type { Picto } from '../../../lib/pictos';
+  import { loose } from '../../../lib/boldNames';
   import { copyText } from '../../../lib/clipboard';
   import { clusters } from '../../../lib/clusters.svelte';
   import { shortTime } from '../../../lib/format';
@@ -96,7 +97,7 @@
   <div class="ask" data-testid="messages-request">
     <h4>{t('mread.refused.ask')}</h4>
     <p class="letter">{request}</p>
-    <button type="button" class="link" onclick={async () => (copied = await copyText(request))} data-testid="messages-request-copy">{t('mread.refused.copy')}</button>
+    <button type="button" class="link" onclick={async () => (copied = await copyText(loose(request)))} data-testid="messages-request-copy">{t('mread.refused.copy')}</button>
     {#if copied !== null}<p class="muted" role="status">{t(copied ? 'mread.refused.copied' : 'mread.refused.notCopied')}</p>{/if}
     <a href={href(`/c/${enc(cluster)}/t/${enc(name)}`)}>{t('mread.refused.open')}</a>
   </div>

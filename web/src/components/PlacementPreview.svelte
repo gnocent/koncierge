@@ -373,7 +373,7 @@
   {#if capped.length}
     <div class="cap-box" data-testid="plan-capped" data-brokers={[...cut].join(',')}>
       <p class="cap-note" data-testid="plan-capped-note">
-        <strong>{tn('placement.cap.excluded', cut.size)}</strong>{#if left > 0}<span> ; {tn('placement.cap.left', left)}</span>{/if}
+        <strong>{tn('placement.cap.excluded', cut.size)}</strong>{#if left > 0}<span>&nbsp;; {tn('placement.cap.left', left)}</span>{/if}
       </p>
       <table class="cap-table">
         <thead>

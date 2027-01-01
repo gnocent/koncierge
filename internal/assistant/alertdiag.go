@@ -58,6 +58,9 @@ type diagnosing struct {
 	fr      bool
 	facts   []store.Fact
 	links   []store.Link
+	now     time.Time
+	// plain is the clear text of a threshold that is crossed (rules_plain.go).
+	plain *store.Plain
 }
 
 // say gives the text in the language of the diagnosis.
@@ -104,6 +107,24 @@ func (d *diagnosing) fact(label, value, link string) {
 	}
 }
 
+// first gives the figures of the first four objects of a problem, then how many objects they leave out: those past the
+// fourth, and those that have no figure.
+func (d *diagnosing) first(iss diag.Issue, figure func(it diag.Item)) {
+	before := len(d.facts)
+	for _, it := range iss.Items[:min(4, len(iss.Items))] {
+		figure(it)
+	}
+	if named := len(d.facts) - before; named > 0 {
+		d.others(iss.Total - named)
+	}
+}
+
+func (d *diagnosing) others(n int) {
+	if n > 0 {
+		d.fact(d.say("Others", "Autres"), d.num(int64(n)), "")
+	}
+}
+
 func (d *diagnosing) link(label, path string) {
 	d.links = append(d.links, store.Link{Label: d.label(label), Path: path})
 }
@@ -113,7 +134,7 @@ func (d *diagnosing) link(label, path string) {
 // problem alone.
 func (a *AlertDiagnoser) Diagnose(ctx context.Context, cluster string, iss diag.Issue) (store.Diagnosis, error) {
 	env := Env{User: systemUser, Loc: time.UTC, Now: a.now(), Lang: a.lang}
-	d := &diagnosing{cluster: cluster, fr: a.lang == "fr"}
+	d := &diagnosing{cluster: cluster, fr: a.lang == "fr", now: env.Now}
 	d.link("Problem", "/c/"+esc(cluster)+"?"+url.Values{"focus": {iss.ID}}.Encode())
 	summary := headline(iss)
 	if d.fr {
@@ -146,7 +167,7 @@ func (a *AlertDiagnoser) Diagnose(ctx context.Context, cluster string, iss diag.
 		}
 		summary += " " + cause
 	}
-	return store.Diagnosis{Summary: summary, Facts: d.facts, Links: d.links}, nil
+	return store.Diagnosis{Summary: summary, Facts: d.facts, Links: d.links, Plain: d.plain}, nil
 }
 
 // which names the objects of a problem: the one, or how many.
@@ -266,7 +287,7 @@ func headline(iss diag.Issue) string {
 		if one {
 			return fmt.Sprintf("The disk of broker %s will be full in %s at this rate.", iss.Items[0].Name, inHours(iss.Items[0].Value))
 		}
-		return fmt.Sprintf("%d disks will be full within %s at this rate.", iss.Total, inHours(iss.Items[0].Value))
+		return fmt.Sprintf("%d disks will be full at this rate, the first in %s.", iss.Total, inHours(iss.Items[0].Value))
 	case diag.KindProducerSilent:
 		if one {
 			return fmt.Sprintf("Topic %s has been silent for %s (usually %s msg/min).", iss.Items[0].Name, silentFor(iss.Items[0].Value, false), silentRate(iss.Items[0], false))
@@ -346,7 +367,10 @@ func headline(iss diag.Issue) string {
 		if one {
 			return fmt.Sprintf("The file system %s will be full in %s at this rate.", iss.Items[0].Name, inHours(iss.Items[0].Value))
 		}
-		return fmt.Sprintf("%d file systems of hosts will be full within %s at this rate.", iss.Total, inHours(iss.Items[0].Value))
+		return fmt.Sprintf("%d file systems of hosts will be full at this rate, the first in %s.", iss.Total, inHours(iss.Items[0].Value))
+	}
+	if s := moreHeadline(iss, false); s != "" {
+		return s
 	}
 	return strings.ReplaceAll(iss.Kind, "_", " ") + "."
 }
@@ -404,8 +428,21 @@ func (d *diagnosing) objectNames(iss diag.Issue, n int, withValue bool) string {
 			parts = append(parts, it.Name)
 		}
 	}
+	return d.andMore(parts, iss.Total)
+}
+
+// brokerNames is the first five brokers of a list, and how many it leaves out.
+func (d *diagnosing) brokerNames(ids []int32) string {
+	var parts []string
+	for _, id := range ids[:min(5, len(ids))] {
+		parts = append(parts, strconv.Itoa(int(id)))
+	}
+	return d.andMore(parts, len(ids))
+}
+
+func (d *diagnosing) andMore(parts []string, total int) string {
 	s := strings.Join(parts, ", ")
-	if more := iss.Total - len(parts); more > 0 {
+	if more := total - len(parts); more > 0 {
 		s += d.say(fmt.Sprintf(" and %d more", more), fmt.Sprintf(" et %s %s", frInt(more), frPlural(more, "autre", "autres")))
 	}
 	return s
@@ -584,50 +621,35 @@ func (d *diagnosing) issueFacts(iss diag.Issue) {
 		return
 	case diag.KindLogDirOffline:
 		d.link("Broker", home+"/b/"+esc(iss.Subject))
-		for i, it := range iss.Items {
-			if i == 4 {
-				break
-			}
+		d.first(iss, func(it diag.Item) {
 			d.fact(d.say("Directory", "Répertoire"), it.Name, "")
-		}
+		})
 		return
 	case diag.KindDiskFull, diag.KindDiskImbalance:
-		for i, it := range iss.Items {
-			if i == 4 {
-				break
-			}
+		d.first(iss, func(it diag.Item) {
 			d.fact("Broker "+it.Name, d.say(fmt.Sprintf("%d%% used", it.Value), fmt.Sprintf("%s %% occupé", frInt(it.Value))), home+"/b/"+esc(it.Name))
-		}
+		})
 		return
 	case diag.KindDiskSaturation:
-		for i, it := range iss.Items {
-			if i == 4 {
-				break
-			}
+		d.first(iss, func(it diag.Item) {
 			d.fact("Broker "+it.Name, d.say("full in "+inHours(it.Value), "plein dans "+inHoursFR(it.Value)), home+"/b/"+esc(it.Name))
-		}
+		})
 		return
 	case diag.KindHostDiskSaturation:
-		for i, it := range iss.Items {
-			if i == 4 {
-				break
-			}
+		d.first(iss, func(it diag.Item) {
 			host, _, _ := strings.Cut(it.Name, " ")
 			d.fact(it.Name, d.say("full in "+inHours(it.Value), "plein dans "+inHoursFR(it.Value)), home+"/m/"+esc(host))
-		}
+		})
 		return
 	case diag.KindProducerSilent:
-		for i, it := range iss.Items {
-			if i == 4 {
-				break
-			}
+		d.first(iss, func(it diag.Item) {
 			d.fact("Topic "+it.Name, d.say(
 				fmt.Sprintf("nothing written for %s · usually %s msg/min", silentFor(it.Value, false), silentRate(it, false)),
 				fmt.Sprintf("rien écrit depuis %s · %s msg/min d’habitude", silentFor(it.Value, true), silentRate(it, true))), home+"/t/"+esc(it.Name))
-		}
+		})
 		return
 	case diag.KindRuleCrossed:
-		d.ruleFacts(iss, home)
+		d.plain = d.plainOf(iss, d.ruleFacts(iss, home))
 		return
 	case diag.KindCollectionFailed, diag.KindCollectionPartial, diag.KindStorageFailed:
 		d.fact("Reason", iss.Subject, "")
@@ -655,16 +677,13 @@ func (d *diagnosing) issueFacts(iss diag.Issue) {
 		} else if q != nil {
 			d.fact("Voters answering", d.say(fmt.Sprintf("%d out of %d", q.Responding, q.Voters), fmt.Sprintf("%d sur %d", q.Responding, q.Voters)), "")
 		}
-		for i, it := range iss.Items {
-			if i == 4 {
-				break
-			}
+		d.first(iss, func(it diag.Item) {
 			when := d.say("silent", "muet")
 			if it.Since > 0 {
 				when = d.say("silent since ", "muet depuis ") + time.UnixMilli(it.Since).UTC().Format("2006-01-02 15:04 MST")
 			}
 			d.fact(d.say("Controller ", "Contrôleur ")+it.Name, when, "")
-		}
+		})
 		return
 	case diag.KindMovePaused:
 		d.fact("Reason", pauseSubject(d, iss.Subject), home+"/moves")
@@ -726,21 +745,17 @@ func (d *diagnosing) issueFacts(iss diag.Issue) {
 		d.fact("Groups", d.objectNames(iss, 3, false), "")
 		return
 	}
+	if d.moreFacts(iss, home) {
+		return
+	}
 	if iss.Kind == diag.KindOutOfISR && len(iss.Focus.Brokers) > 0 {
-		ids := make([]string, 0, 5)
-		for i, b := range iss.Focus.Brokers {
-			if i == 5 {
-				break
-			}
-			ids = append(ids, strconv.Itoa(int(b)))
-		}
-		d.fact("Brokers", strings.Join(ids, ", "), "")
+		d.fact("Brokers", d.brokerNames(iss.Focus.Brokers), "")
 	}
 	count("Partitions", int64(c.Partitions))
 	count("Without leader", int64(c.Offline))
 	count("Below min.insync.replicas", int64(c.UnderMinISR))
 	count("Under-replicated", int64(c.UnderReplicated))
-	if len(iss.Items) > 0 {
+	if len(iss.Items) > 0 && diag.ItemsOf(iss.Kind) == diag.ItemsTopics {
 		d.fact("Topics", d.objectNames(iss, 3, true), home+"/t/"+esc(iss.Items[0].Name))
 	}
 }

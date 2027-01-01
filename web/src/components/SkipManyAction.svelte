@@ -75,7 +75,7 @@
 </script>
 
 <ActionPanel {cluster} title={t('action.skipMany.title', { group, topic, n: chosen.length })} {request} {label} live help={t('action.skipMany.help')} onplan={planArrived} {onclose}>
-  <p class="where" data-testid="skipmany-where">{group} · {topic} · {tn('unit.partitions', chosen.length)} : <span class="mono" data-testid="skipmany-partitions">{chosen.join(', ')}</span></p>
+  <p class="where" data-testid="skipmany-where">{group} · {topic} · {tn('unit.partitions', chosen.length)}&nbsp;: <span class="mono" data-testid="skipmany-partitions">{chosen.join(', ')}</span></p>
   {#if refused.length}
     <div class="banner warn" role="alert" data-testid="skipmany-refused">
       <p>{tn('action.skipMany.refused', refused.length)}</p>

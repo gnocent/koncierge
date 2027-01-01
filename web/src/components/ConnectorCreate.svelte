@@ -233,7 +233,7 @@
   </label>
   {#if badJson}<p class="err wide" role="alert" data-testid="connector-create-json-error">{badJson}</p>{/if}
   {#each strays as k (k)}
-    <p class="err wide" role="alert" data-testid={`connector-field-error-${k}`}><span class="mono">{k}</span> : {errors[k]}</p>
+    <p class="err wide" role="alert" data-testid={`connector-field-error-${k}`}><span class="mono">{k}</span>&nbsp;: {errors[k]}</p>
   {/each}
 </ActionPanel>
 

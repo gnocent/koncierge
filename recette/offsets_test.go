@@ -48,7 +48,7 @@ const offsCompose = "../bench/offsets/compose.yaml"
 
 var (
 	offsPlain = []string{"localhost:18111", "localhost:18112", "localhost:18113", "localhost:18114"}
-	offsSASL  = []string{"localhost:18121", "localhost:18122", "localhost:18123", "localhost:18124"}
+	offsSASL  = []string{"localhost:18221", "localhost:18222", "localhost:18223", "localhost:18224"}
 )
 
 // --- the bench ------------------------------------------------------------------------

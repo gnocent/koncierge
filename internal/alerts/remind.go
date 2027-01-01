@@ -39,6 +39,8 @@ type ReminderAlert struct {
 	Link      string `json:"link,omitempty"`
 	// Linked counts the alerts going on that coincide with this one and that the channel never heard of (held back).
 	Linked int `json:"linked,omitempty"`
+	// Scope is the kind of object that a threshold counts, for the clear text only (see Notification.Scope).
+	Scope string `json:"scope,omitempty"`
 }
 
 // Remind looks, for each cluster and each channel that has an interval, at whether a reminder is due: an
@@ -142,7 +144,7 @@ func (e *Engine) reminder(cluster string, now int64, list []store.ReminderCandid
 	for _, c := range list {
 		a := ReminderAlert{Episode: c.Episode, ID: c.Alert.ID, Kind: c.Alert.Kind, Severity: c.Alert.Severity, Subject: c.Alert.Subject,
 			Items: c.Alert.Items, Total: c.Alert.Total, Since: c.Opened, Reminders: c.Reminders,
-			Link: e.linkOf(Notification{Cluster: cluster, Episode: c.Episode, Phase: PhaseStart}), Linked: held[c.Alert.ID]}
+			Link: e.linkOf(Notification{Cluster: cluster, Episode: c.Episode, Phase: PhaseStart}), Linked: held[c.Alert.ID], Scope: scopeOf(c.Alert.Diagnosis)}
 		if len(a.Items) > eventItems {
 			a.Items = a.Items[:eventItems]
 		}

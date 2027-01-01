@@ -22,12 +22,12 @@ test('the zoom goes down from a broker to the messages of a partition, and comes
   await expect(page).toHaveURL(/\/c\/banc\/t\/[^?]+\?broker=1$/);
 
   const crumbs = page.locator('nav.crumbs');
-  await expect(crumbs.getByRole('link', { name: /Zoom arrière : broker 1/ })).toBeVisible();
+  await expect(crumbs.getByRole('link', { name: /Zoom arrière\s: broker 1/ })).toBeVisible();
   await expect(crumbs).toContainText('broker 1');
   // The topic opens on its Résumé: the lines of the partitions are on the pane Partitions.
   await page.getByTestId('topic-tab-partitions').click();
   // There the broker is a filter: the way up shows every partition again.
-  const whole = crumbs.getByRole('link', { name: /Zoom arrière : topic / });
+  const whole = crumbs.getByRole('link', { name: /Zoom arrière\s: topic / });
   await expect(whole).toHaveAttribute('href', /tab=partitions/);
   await expect(whole).not.toHaveAttribute('href', /broker=/);
   const line = page.locator('[data-testid^="partition-row-"]').first();
@@ -41,10 +41,10 @@ test('the zoom goes down from a broker to the messages of a partition, and comes
 
   // The line of the object carries one link up only: from the partition to the topic, then from the topic to the broker.
   // The first tile is the first topic placed on the broker (not always `orders`): its name is the one of the page.
-  await crumbs.getByRole('link', { name: /Zoom arrière : topic / }).click();
+  await crumbs.getByRole('link', { name: /Zoom arrière\s: topic / }).click();
   await expect(page).toHaveURL(/\/c\/banc\/t\/[^?]+\?/);
   await expect(page).not.toHaveURL(/partition=/);
-  await crumbs.getByRole('link', { name: /Zoom arrière : broker 1/ }).click();
+  await crumbs.getByRole('link', { name: /Zoom arrière\s: broker 1/ }).click();
   await expect(page).toHaveURL(/\/c\/banc\/b\/1$/);
 });
 
@@ -90,7 +90,7 @@ test('the list of the partitions opens the messages of one', async ({ page }) =>
   await page.getByTestId('partition-messages-2').click();
   await expect(page).toHaveURL(/tab=messages&partition=2$/);
   await expect(page.locator('nav.crumbs')).toContainText('partition 2');
-  await expect(page.locator('nav.crumbs').getByRole('link', { name: /Zoom arrière : topic orders/ })).toBeVisible();
+  await expect(page.locator('nav.crumbs').getByRole('link', { name: /Zoom arrière\s: topic orders/ })).toBeVisible();
 });
 
 test('the menus stay in place when zooming, and the path comes under them', async ({ page }) => {

@@ -523,6 +523,58 @@ components:
         window: {type: string, enum: [now, 1h, 6h, 24h, 72h, 7d, 15d]}
         usual: {type: boolean, description: "Form line only: draws the usual range (the band of the same hour over the 7 days before) behind the curve of the one series; over 24h or 7d, for a measure marked `usual` in the catalogue, without the reductions sum and max (else a 400)."}
         scale: {type: string, enum: [shared, own], description: "Form multiples only: one scale for every curve (shared, the default) or one per curve (own)."}
+    DashboardObject:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        value: {type: number, description: "The last value; absent when the object has no reading."}
+        trend: {type: number, description: "Indicator only: the value less the first value of the window (the last hour for `now`)."}
+        points:
+          type: array
+          description: "The curve over the window ([] for a series with no point); absent for bars and for the measures that keep no curve of their own (racks, the reads of a group). Form saturation, object broker: the share of the disk over 7 days, `v` from 0 to 1, 96 points at most, no point where there is no measure."
+          items:
+            type: object
+            properties:
+              t: {type: integer, format: int64, description: Unix seconds.}
+              v: {type: number}
+        partial:
+          type: array
+          description: "The points that do not count every member of the object. A sum or a maximum over brokers or machines (the brokers of a rack, or those the block folds) where some have no measure, so that a dip there may not be real. One entry per incomplete point; absent when every point counts all the members, and on the objects that fold none."
+          items:
+            type: object
+            required: [t, measured, of, stopped]
+            properties:
+              t: {type: integer, format: int64, description: "The `t` of the point, Unix seconds."}
+              measured: {type: integer, description: The number of members that have a measure in the point.}
+              of: {type: integer, description: "The number of members the object folds, brokers or machines."}
+              stopped: {type: integer, description: "The number of members without measure known to be stopped brokers (still holding replicas); always 0 for machines. For a traffic measure, a point where `measured` and `stopped` make `of` is complete and not listed; for the other measures it is, the data of a stopped broker still existing."}
+        at_least:
+          type: boolean
+          description: "True when `value` is an estimate of bytes from the offsets that leaves out messages of unknown size (a compacted topic with no known size of a message) in the last 15 minutes: the value is a floor. Absent otherwise, and for every measure that is not an estimate."
+        since: {type: integer, format: int64, description: "Unix seconds. Present when the curve starts later than its window (an object younger than it, a hole at its start): the date it really starts at, which `trend` is counted from. Absent when it starts with the window. With a partial first point (`partial`), `trend` is absent."}
+        value_partial:
+          type: object
+          description: "The same as `partial`, for `value`: absent when the value counts every member (a traffic value also when the missing ones are stopped brokers), when there is no value and on the objects that fold none."
+          required: [measured, of, stopped]
+          properties:
+            measured: {type: integer, description: The number of members that have a value.}
+            of: {type: integer, description: "The number of members the object folds, brokers or machines."}
+            stopped: {type: integer, description: The number of members without value known to be stopped brokers.}
+        gone: {type: boolean, description: The object has left the topology.}
+        last_at: {type: integer, format: int64, description: "For a gone object: the date of the last point of its series, Unix ms."}
+        group: {type: string, description: "Forms topology and multiples: the rack of the broker, empty for a broker without one."}
+        growth: {type: number, description: "Form treemap: the growth of the size of the topic over the window, the colour of its cell."}
+        share: {type: number, description: "Form topology: how full the tile is drawn, from 0 to 1. For `broker_disk`, the part of the disk that is used; for the other measures, the value over the one of the busiest broker."}
+        level: {type: string, description: "Form topology: the level of alert of the broker."}
+        mean_size: {type: number, description: "Messages per second of a topic or a consumer group (`topic_rate`, `group_read`), live only: the mean size of a message, in bytes, for the bytes per second beside the rate. Absent when it is not known (a topic with no mean size, a group that reads a topic whose size is not known), never 0."}
+        level_cause: {type: string, description: "Form topology: why the level is not ok (a kind of problem, or uneven); absent when it is ok."}
+        lost: {type: boolean, description: "Form topology: the broker is lost."}
+        item: {type: string, description: "Form saturation: the mount point of a machine's disk."}
+        of: {type: string, description: "Form saturation, object rack: the broker that carries the disk."}
+        days_left: {type: number, description: "Form saturation: the days before the disk is full, by the line of the trend."}
+        full_at: {type: integer, format: int64, description: "Form saturation: the date the disk is full, Unix ms."}
+        status: {type: string, enum: [full_in, insufficient_history, lost, stable, unread], description: "Form saturation: `full_in` when the line gives a date; `unread` when it is followed but nothing proves how it goes (the positions of a consumer group were not read, the projection of a disk has no word on it): it comes after the dated lines and before `insufficient_history`; `insufficient_history` when it cannot (`share` is then the last share measured); `lost` when the retention of a topic has already deleted messages the group had not read; `stable` when the use of a file descriptor or memory limit does not climb."}
     DashboardBlockData:
       type: object
       required: [form, unit, at, state, more, objects]
@@ -535,58 +587,7 @@ components:
         objects:
           type: array
           description: "An indicator folding a selection (sum or max) has one object named `sum` or `max`. Bars are in decreasing order of value."
-          items:
-            type: object
-            required: [name]
-            properties:
-              name: {type: string}
-              value: {type: number, description: "The last value; absent when the object has no reading."}
-              trend: {type: number, description: "Indicator only: the value less the first value of the window (the last hour for `now`)."}
-              points:
-                type: array
-                description: "The curve over the window ([] for a series with no point); absent for bars and for the measures that keep no curve of their own (racks, the reads of a group). Form saturation, object broker: the share of the disk over 7 days, `v` from 0 to 1, 96 points at most, no point where there is no measure."
-                items:
-                  type: object
-                  properties:
-                    t: {type: integer, format: int64, description: Unix seconds.}
-                    v: {type: number}
-              partial:
-                type: array
-                description: "The points that do not count every member of the object. A sum or a maximum over brokers or machines (the brokers of a rack, or those the block folds) where some have no measure, so that a dip there may not be real. One entry per incomplete point; absent when every point counts all the members, and on the objects that fold none."
-                items:
-                  type: object
-                  required: [t, measured, of, stopped]
-                  properties:
-                    t: {type: integer, format: int64, description: "The `t` of the point, Unix seconds."}
-                    measured: {type: integer, description: The number of members that have a measure in the point.}
-                    of: {type: integer, description: "The number of members the object folds, brokers or machines."}
-                    stopped: {type: integer, description: "The number of members without measure known to be stopped brokers (still holding replicas); always 0 for machines. For a traffic measure, a point where `measured` and `stopped` make `of` is complete and not listed; for the other measures it is, the data of a stopped broker still existing."}
-              at_least:
-                type: boolean
-                description: "True when `value` is an estimate of bytes from the offsets that leaves out messages of unknown size (a compacted topic with no known size of a message) in the last 15 minutes: the value is a floor. Absent otherwise, and for every measure that is not an estimate."
-              since: {type: integer, format: int64, description: "Unix seconds. Present when the curve starts later than its window (an object younger than it, a hole at its start): the date it really starts at, which `trend` is counted from. Absent when it starts with the window. With a partial first point (`partial`), `trend` is absent."}
-              value_partial:
-                type: object
-                description: "The same as `partial`, for `value`: absent when the value counts every member (a traffic value also when the missing ones are stopped brokers), when there is no value and on the objects that fold none."
-                required: [measured, of, stopped]
-                properties:
-                  measured: {type: integer, description: The number of members that have a value.}
-                  of: {type: integer, description: "The number of members the object folds, brokers or machines."}
-                  stopped: {type: integer, description: The number of members without value known to be stopped brokers.}
-              gone: {type: boolean, description: The object has left the topology.}
-              last_at: {type: integer, format: int64, description: "For a gone object: the date of the last point of its series, Unix ms."}
-              group: {type: string, description: "Forms topology and multiples: the rack of the broker, empty for a broker without one."}
-              growth: {type: number, description: "Form treemap: the growth of the size of the topic over the window, the colour of its cell."}
-              share: {type: number, description: "Form topology: how full the tile is drawn, from 0 to 1. For `broker_disk`, the part of the disk that is used; for the other measures, the value over the one of the busiest broker."}
-              level: {type: string, description: "Form topology: the level of alert of the broker."}
-              mean_size: {type: number, description: "Messages per second of a topic or a consumer group (`topic_rate`, `group_read`), live only: the mean size of a message, in bytes, for the bytes per second beside the rate. Absent when it is not known (a topic with no mean size, a group that reads a topic whose size is not known), never 0."}
-              level_cause: {type: string, description: "Form topology: why the level is not ok (a kind of problem, or uneven); absent when it is ok."}
-              lost: {type: boolean, description: "Form topology: the broker is lost."}
-              item: {type: string, description: "Form saturation: the mount point of a machine's disk."}
-              of: {type: string, description: "Form saturation, object rack: the broker that carries the disk."}
-              days_left: {type: number, description: "Form saturation: the days before the disk is full, by the line of the trend."}
-              full_at: {type: integer, format: int64, description: "Form saturation: the date the disk is full, Unix ms."}
-              status: {type: string, enum: [full_in, insufficient_history, lost, stable], description: "Form saturation: `full_in` when the line gives a date; `insufficient_history` when it cannot (`share` is then the last share measured); `lost` when the retention of a topic has already deleted messages the group had not read; `stable` when the use of a file descriptor or memory limit does not climb."}
+          items: {$ref: "#/components/schemas/DashboardObject"}
         worst:
           type: boolean
           description: "True when the value that stands for several objects is the worst of them, not their sum: the measure does not add up (a share, a latency, an age, a fill; the worst is the highest, the lowest for an idle share) and the form is topology (the value of a rack) or a stored block asked for a `sum` of it, which now shows the worst. Absent (false) when the values add up."
@@ -666,6 +667,10 @@ components:
             followed: {type: integer, description: The disks of the selection that have a measure.}
             calm: {type: integer, description: The followed disks that are not listed.}
             limit: {type: string, enum: [disk, retention, fd, memory], description: "What the block follows: the disks, the retention of a group, the file descriptors of a broker or the memory of a machine."}
+            steady:
+              type: array
+              description: "The followed disks that are not listed, the fullest first, then by name, as many as a block can draw (`objects` and `steady` together make 40 lines at most; `calm` counts them all). Status `stable`, no curve; a rack stands for its fullest broker (`of`), a consumer group has no share."
+              items: {$ref: "#/components/schemas/DashboardObject"}
         heat:
           type: object
           description: "Form heat only: the grid of the block (its objects keep no points)."

@@ -380,10 +380,22 @@ test('fits: a flow at its three sizes, the legend under the drawing', async ({ p
 test('fits: a cluster state, with the cluster that cannot be reached, at its three sizes', async ({ page }) => {
   test.setTimeout(240_000);
   const block = { form: 'cluster_state', object: 'cluster', selection: { mode: 'names', names: ['demo', 'perdu'] }, measure: '', clusters: ['demo', 'perdu'] };
-  await sweep(page, 'cluster_state', undefined, 'f7', block, '/dashboard');
+  // Whatever the height of a card, what it says keeps off its edges.
+  const tight = (cell: Locator) =>
+    cell.evaluate((root) =>
+      [...root.querySelectorAll('[data-testid=dashboard-cluster-row][data-state=ok]')].flatMap((card) => {
+        const c = card.getBoundingClientRect();
+        return [...card.querySelectorAll('.name, .verdict, .cause, .range, .mini')].flatMap((e) => {
+          const r = e.getBoundingClientRect();
+          return r.height && (r.top < c.top + 3 || r.bottom > c.bottom - 3) ? [`${e.className} at ${Math.round(r.top - c.top)} to ${Math.round(r.bottom - c.top)} of ${Math.round(c.height)}`] : [];
+        });
+      }),
+    );
+  await sweep(page, 'cluster_state', undefined, 'f7', block, '/dashboard', { each: async (cell, _i, size) => expect(await tight(cell), `two clusters at ${size}`).toEqual([]) });
   // One cluster alone: the miniature is as wide as the row, the phrase under it. The phrase has the width of the row (it is not shortened
   // from the width of its own text), and in the miniature a rack name ends before the dot of its rack.
   const alone = { ...block, selection: { mode: 'names', names: ['demo'] }, clusters: ['demo'] };
+  let disksChecked = 0; // the sizes where the check of the disks was played
   await sweep(page, 'cluster_state', undefined, 'f8', alone, '/dashboard', {
     each: async (cell, _i, size) => {
       const got = await cell.evaluate((root) => {
@@ -399,6 +411,14 @@ test('fits: a cluster state, with the cluster that cannot be reached, at its thr
         return out;
       });
       expect(got, `cluster alone at ${size}`).toEqual([]);
+      expect(await tight(cell), `cluster alone at ${size}`).toEqual([]);
+      // Without the small drawing, a card that has the room for a line still says the disks.
+      const row = cell.getByTestId('dashboard-cluster-row').first();
+      if ((await row.getByTestId('fleet-miniature').count()) === 0 && ((await row.boundingBox())?.height ?? 0) >= 92) {
+        disksChecked++;
+        await expect(row.getByTestId('dashboard-cluster-disk'), `disks said without the drawing at ${size}`).toBeVisible();
+      }
     },
   });
+  expect(disksChecked, 'a size has a card without its drawing and with the room for the disks: the check was played').toBeGreaterThanOrEqual(1);
 });

@@ -4,7 +4,7 @@
   // may carry its series over the period (`serie`, the shape of the `grid` route), drawn as a micro-curve (48 × 28) on the right.
   // `bare` keeps the old discreet line (no tile): a figure that a tile of the screen carries.
   import type { Snippet } from 'svelte';
-  import { t } from '../../lib/i18n';
+  import { marks, t } from '../../lib/i18n';
   import Spark from '../Spark.svelte';
   import FitSpark from './FitSpark.svelte';
   import Band from '../band/Band.svelte';
@@ -65,11 +65,13 @@
   /** `verdict`: one joined line, the verdict first then five figures at most, each over its few words: no mark, no curve, no detail (the bubble says it). Neither `bare` nor `compact`. */
   let { items, testid = 'indicators', bare = false, compact = false, minTile, verdict, maxFont }: { items: Indicateur[]; testid?: string; bare?: boolean; compact?: boolean; /** The narrowest a tile may get before the band folds in two rows (default: the band's 150 px); for a screen whose tiles carry long text. */ minTile?: number; verdict?: Verdict; /** Compact: the figure never grows past this size. */ maxFont?: number } = $props();
   const joined = $derived(!!verdict && !compact && !bare);
+  // Some screens join their verdict by hand: a « ; » never starts its second line.
+  const words = $derived(verdict ? marks(verdict.texte) : '');
   // A verdict longer than its room says itself whole in its bubble.
   let verdictCut = $state(false);
   const verdictTip = $derived(verdictCut ? [verdict?.nom, verdict?.texte, verdict?.bulle].filter(Boolean).join(' · ') : verdict?.bulle);
   // Where the line lacks room, the verdict gives its own first, down to its words on two lines: the figures keep theirs on one.
-  const verdictMin = $derived(verdict ? Math.ceil(Math.max(textWidth(verdict.nom, '600 18px sans-serif'), twoLines(verdict.texte, '13px sans-serif'))) + 36 : 0);
+  const verdictMin = $derived(verdict ? Math.ceil(Math.max(textWidth(verdict.nom, '600 18px sans-serif'), twoLines(words, '13px sans-serif'))) + 36 : 0);
   // Words on two lines under one figure: all the figures then stand at the same height, not each in the middle of its tile.
   let strip = $state<HTMLElement>();
   let stripW = $state(0);
@@ -162,7 +164,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="verdict {verdict.niveau}" style:min-width="min(45%, {verdictMin}px)" role="group" aria-label={t('frame.verdict.label')} tabindex={verdictTip ? 0 : undefined} use:tip={verdictTip} data-testid="{testid}-verdict" data-niveau={verdict.niveau}>
       <b>{verdict.nom}</b>
-      <span>{verdict.texte}</span>
+      <span>{words}</span>
     </div>
     {#each items.slice(0, 5) as it (it.id)}
       {@const off = !!it.indisponible}

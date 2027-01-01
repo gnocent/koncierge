@@ -114,7 +114,7 @@
     <p class="no">{#each said as piece, i (piece.id)}{i ? ', ' : ''}<span class:bad={piece.tone === 'bad'} title={piece.title} data-testid={`fleet-detail-${piece.id}-${c.id}`}>{piece.text}</span>{/each}</p>
   {/if}
   {#each companion as f (f.id)}
-    <p class="no">{f.label} : <span class:bad={f.tone === 'bad'} title={f.title} data-testid={`fleet-detail-${f.id}-${c.id}`}>{f.value}</span></p>
+    <p class="no">{f.label}&nbsp;: <span class:bad={f.tone === 'bad'} title={f.title} data-testid={`fleet-detail-${f.id}-${c.id}`}>{f.value}</span></p>
   {/each}
   {#if without}<p class="no" data-testid={`fleet-detail-unconfigured-${c.id}`}>{without}</p>{/if}
   {#if catching}

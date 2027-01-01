@@ -163,7 +163,7 @@ test('the hover reads a cell and the column of the others, a click leads to the 
     const text = (await tip.textContent()) ?? '';
     const kept = drawn.map((c) => c.name);
     const gathered = last.data.marimekko!.topics.filter((t) => !kept.includes(t.name));
-    for (const t of gathered) expect(text).toContain(`${t.name} : `);
+    for (const t of gathered) expect(text.replace(/\u00a0/g, " ")).toContain(`${t.name} : `);
   }).toPass({ timeout: 30_000 });
 
   const href = `/c/${cluster}/t/${encodeURIComponent(top.name)}`;

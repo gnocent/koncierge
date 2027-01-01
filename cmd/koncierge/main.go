@@ -265,6 +265,9 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 		log.Warn(w)
 	}
 	engine := alerts.New(cfg.Alerts, st, clk, log)
+	if cfg.Settings.Fallback != nil || cfg.Settings.FromYAML {
+		engine.KeepRemoved() // the channels in force are not those of the settings: what waits for the others stays
+	}
 	engine.SetDiagnoser(cat.AlertDiagnoser(clk.Now).In(cfg.Assistant.Language))
 	if writer := cat.AlertCommenter(cfg.Assistant, clk.Now, st.Audit); writer != nil {
 		engine.SetCommenter(writer, cfg.Assistant.MaxAlertComments())

@@ -43,11 +43,13 @@ func MixedIssue(rels []BrokerRelease, now time.Time) (Issue, bool) {
 		return Issue{}, false
 	}
 	var items []Item
+	var kept []BrokerRelease
 	tl := make([]BrokerTimeline, 0, len(rels))
 	for _, r := range rels {
 		if r.Line == "" {
 			continue
 		}
+		kept = append(kept, r)
 		tl = append(tl, BrokerTimeline{Spans: []SpanAt{{From: r.From, Line: r.Line, Patch: r.Patch}}})
 		items = append(items, Item{Name: strconv.Itoa(int(r.Broker))})
 	}
@@ -57,7 +59,7 @@ func MixedIssue(rels []BrokerRelease, now time.Time) (Issue, bool) {
 		severity = Warn
 	}
 	return Issue{ID: KindBrokersVersionsMixed, Kind: KindBrokersVersionsMixed, Severity: severity, Items: items, Total: known,
-		Counts: Counts{Brokers: known}, Since: since}, true
+		Counts: Counts{Brokers: known}, Since: since, Releases: kept}, true
 }
 
 // versionCmp orders "3.9" before "4.0" before "4.10": number by number.

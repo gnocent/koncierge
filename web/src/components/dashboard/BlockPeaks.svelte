@@ -7,7 +7,7 @@
   import { chartUnit } from '../../lib/dashboardChart';
   import { inkOf, paintOf } from '../../lib/dashboardInk';
   import { commonPrefix, shortName } from '../../lib/dashboardNames';
-  import { objectLabel } from '../../lib/dashboardPage';
+  import { isPairs, objectLabel } from '../../lib/dashboardPage';
   import { peakOf, peakRanks, peakSummary, peakTime } from '../../lib/dashboardPeaks';
   import { titleOf } from '../../lib/dashboardDescribe';
   import { medianOf } from '../../lib/dashboardTimeRows';
@@ -19,12 +19,13 @@
   import TimeRows, { type RowPlace, type TimeRow } from './TimeRows.svelte';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
+  const pair = $derived(isPairs(block));
 
   const tr = { t: (k: string, v?: Record<string, string | number>) => t(k as never, v) };
   const heat = $derived(data.heat!);
   const unit = $derived(chartUnit(data.unit));
   const ink = $derived(inkOf(block.measure));
-  const prefix = $derived(commonPrefix(heat.rows.map((r) => objectLabel(r.name)), titleOf(block, tr)));
+  const prefix = $derived(commonPrefix(heat.rows.map((r) => objectLabel(r.name, pair)), titleOf(block, tr)));
   const habits = $derived(heat.rows.map((r) => medianOf(r.cells)));
   const peaks = $derived(heat.rows.map((r) => peakOf(r.cells)));
   const scales = $derived(heat.rows.map((r, i) => Math.max(habits[i] ?? 0, ...r.cells.map((v) => v ?? 0))));
@@ -36,7 +37,7 @@
   );
   const rows = $derived<TimeRow[]>(
     heat.rows.map((r, i) => {
-      const full = objectLabel(r.name);
+      const full = objectLabel(r.name, pair);
       const p = peaks[i];
       return {
         name: r.name,
@@ -57,7 +58,7 @@
     const p = peaks[i];
     return {
       when: span((heat.from + col * heat.step) * 1000, heat.step * 1000),
-      lines: [{ colour: p.state === 'peak' && v != null ? paintOf(ink, v).line : usual.line, name: objectLabel(heat.rows[i].name), value: v == null ? null : figure(v, unit) }],
+      lines: [{ colour: p.state === 'peak' && v != null ? paintOf(ink, v).line : usual.line, name: objectLabel(heat.rows[i].name, pair), value: v == null ? null : figure(v, unit) }],
       more: habit === undefined ? undefined : t('dashboard.heat.usual', { v: figure(habit, unit) }),
     };
   };

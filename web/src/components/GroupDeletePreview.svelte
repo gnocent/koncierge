@@ -25,7 +25,7 @@
     {#if view.last_commit !== undefined}<span class="muted" data-testid="group-delete-last">{t('action.groupDelete.lastCommit', { at: dateTime(view.last_commit, true) })}</span>{/if}
     <ul>
       {#each view.topics as x (x.topic)}
-        <li data-testid="group-delete-topic" data-topic={x.topic}><span class="mono">{x.topic}</span> : {tn('unit.partitions', x.partitions)}</li>
+        <li data-testid="group-delete-topic" data-topic={x.topic}><span class="mono">{x.topic}</span>&nbsp;: {tn('unit.partitions', x.partitions)}</li>
       {/each}
     </ul>
   </div>

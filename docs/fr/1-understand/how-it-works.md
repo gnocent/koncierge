@@ -25,7 +25,8 @@ flowchart LR
 
 Le collecteur lit chaque cluster par l'Admin API de Kafka, à son propre rythme : la topologie (brokers, topics, partitions,
 configurations, log dirs) toutes les 30 secondes par défaut, les offsets des groupes toutes les 15 secondes. Il peut aussi lire
-`__consumer_offsets` pour avoir les dates exactes des commits, le journal de métadonnées des contrôleurs et les agents de métriques qu'un cluster déclare.
+`__consumer_offsets` pour avoir les dates exactes des commits, le journal de métadonnées des contrôleurs, les messages après la position d'un consumer group qui semble bloqué
+([sécurité et confiance](security-and-trust.md)) et les agents de métriques qu'un cluster déclare.
 Il se retire de lui-même quand un broker ralentit ([empreinte](footprint.md)).
 
 ## Le stockage local

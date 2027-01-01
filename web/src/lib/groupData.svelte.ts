@@ -9,7 +9,7 @@ import { api, type ChronicleItem, type CurvePoint, type GroupDetail, type LagGri
 import { partitionKey } from './groupChoice';
 import { matching } from './groupFilter';
 import { completed, groupModel, type GroupModel, type Row } from './groupModel';
-import { came, readings, readPeriod, settled, settledBy, whole, type Came, type Reading } from './groupRead';
+import { came, cutOf, readings, readPeriod, settled, settledBy, whole, type Came, type Reading } from './groupRead';
 import { LIVE_MS, Poll, type PollStatus } from './poll.svelte';
 
 const EVENTS = 200;
@@ -86,8 +86,7 @@ export class GroupData {
   get pending() { return this.#d.pending(); }
   /** When the server has not read every partition. */
   get partial() {
-    const s = this.served;
-    return s && !s.complete ? { read: s.read, total: s.partitions } : null;
+    return cutOf(this.detail, this.served);
   }
   get events() { return this.#d.read()?.events ?? []; }
   get noEvents() { return this.#d.read()?.noEvents ?? false; }

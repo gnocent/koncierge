@@ -197,7 +197,7 @@ func (b *Buffer) Unhold(blocks []Keyed) {
 	for _, k := range blocks {
 		gone[id{k.Key, k.Start}] = true
 	}
-	kept := b.writing[:0:0]
+	var kept []Keyed
 	for _, k := range b.writing {
 		if !gone[id{k.Key, k.Start}] {
 			kept = append(kept, k)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,8 @@ type DigestEntry struct {
 	Ended    bool     `json:"ended,omitempty"`
 	Linked   int      `json:"linked,omitempty"` // the linked alerts that the channel does not know, for a root
 	Items    []string `json:"items,omitempty"`  // the first objects, digestItems at most
+	Total    int      `json:"total,omitempty"`  // how many there were, for the clear text only
+	Scope    string   `json:"scope,omitempty"`  // the kind of object that a threshold counts, for the clear text only
 	// Unmeasured, Of and UnmeasuredSince: how many of its Of objects are no longer measured when the digest leaves, and
 	// the date (ms) of their last measure when all are and it is known. Absent for an alert that is over.
 	Unmeasured      int   `json:"unmeasured,omitempty"`
@@ -128,9 +131,11 @@ func (e *Engine) buildDigestErr(ctx context.Context, channel, cluster string, li
 				i = len(d.List)
 				at[key] = i
 				d.List = append(d.List, DigestEntry{Episode: n.Episode, ID: n.ID, Kind: n.Kind, Subject: n.Subject, Linked: roots[n.ID]})
-				d.List[i].Items = n.Items[:min(digestItems, len(n.Items))]
 			}
 			a := &d.List[i]
+			if !ok || n.Phase == PhaseStart { // an alert that grew is told again, with the objects it has now
+				a.Items, a.Total, a.Scope = n.Items[:min(digestItems, len(n.Items))], n.Total, n.Scope
+			}
 			a.Severity = worstOf(a.Severity, n.Severity)
 			a.Ended = a.Ended || n.Phase == PhaseEnd
 		default:
@@ -236,11 +241,24 @@ func (e *Engine) refreshDigest(ctx context.Context, n Notification, channel stri
 }
 
 // rendered is the notification as a channel receives it: a digest without its list (the list is for the engine,
-// and grows with the alerts).
+// and grows with the alerts), and without what only the clear text says (Plain, Scope, and the total of an entry).
 func (n Notification) rendered() Notification {
+	n.Plain, n.Scope = nil, "" // the clear text only
+	n.Alerts = slices.Clone(n.Alerts)
+	for i := range n.Alerts {
+		n.Alerts[i].Scope = ""
+	}
+	if n.Approval != nil && n.Approval.Gesture != "" {
+		a := *n.Approval
+		a.Gesture = ""
+		n.Approval = &a
+	}
 	if n.Digest != nil {
 		d := *n.Digest
-		d.List = nil
+		d.List, d.Top = nil, slices.Clone(d.Top)
+		for i := range d.Top {
+			d.Top[i].Total, d.Top[i].Scope = 0, ""
+		}
 		n.Digest = &d
 	}
 	return n

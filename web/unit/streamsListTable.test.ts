@@ -12,7 +12,7 @@ registerHooks({
     return next(bare ? `${specifier}.ts` : specifier, context);
   },
 });
-const { sorted } = await import('../src/pages/streams/table.ts');
+const { sorted, stepAge } = await import('../src/pages/streams/table.ts');
 const { lagBubble } = await import('../src/pages/streams/facts.ts');
 
 const app = (name: string, more: Partial<StreamItem> = {}) =>
@@ -37,4 +37,12 @@ test('the rise the server judged is said in the bubble of the unread', () => {
   assert.equal(lagBubble(app('a', { lag_rising: true }), words), 'slist.lag.rising');
   assert.equal(lagBubble(app('a'), words), undefined);
   assert.equal(lagBubble(app('a', { lag_known: false }), words), 'streams.lag.unknown.help');
+});
+
+test('the tip of a step says its age: nothing when not known, up to date under a minute', () => {
+  assert.equal(stepAge(null), null);
+  assert.equal(stepAge(undefined), null);
+  assert.equal(stepAge(0), 'upToDate');
+  assert.equal(stepAge(5_000), 'upToDate');
+  assert.equal(stepAge(90_000), 90_000);
 });

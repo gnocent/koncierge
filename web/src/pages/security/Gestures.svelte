@@ -12,7 +12,7 @@
   import { clusters } from '../../lib/clusters.svelte';
   import { t } from '../../lib/i18n';
   import { preparedPlan } from '../../lib/plan.svelte';
-  import { aclKey } from '../../lib/security';
+  import { aclKey, bareACL } from '../../lib/security';
 
   let {
     cluster,
@@ -67,7 +67,7 @@
   export function tick(a: ACL) {
     const k = aclKey(a);
     if (k in selected) selected = Object.fromEntries(Object.entries(selected).filter(([key]) => key !== k));
-    else selected = { ...selected, [k]: a };
+    else selected = { ...selected, [k]: bareACL(a) };
   }
   export function allTicked(list: ACL[] = []) {
     return !!list.length && list.every(ticked);
@@ -77,13 +77,13 @@
     const next = { ...selected };
     for (const a of list) {
       if (all) delete next[aclKey(a)];
-      else next[aclKey(a)] = a;
+      else next[aclKey(a)] = bareACL(a);
     }
     selected = next;
   }
   /** The removal of these ACLs, of those ticked with none given: its preview, nothing written yet. */
   export function remove(list?: ACL[]) {
-    acting = { what: 'delete-acls', acls: list };
+    acting = { what: 'delete-acls', acls: list?.map(bareACL) };
   }
   /** `principal`: the account the form opens on. */
   export function create(principal?: string) {

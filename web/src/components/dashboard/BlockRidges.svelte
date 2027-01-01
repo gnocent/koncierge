@@ -13,7 +13,7 @@
   import { locale } from '../../lib/format';
   import { t } from '../../lib/i18n';
   import { minutesAt } from '../../lib/localDate';
-  import { reading, type Reading } from '../../lib/readout';
+  import { pointIn, reading, type Reading } from '../../lib/readout';
   import { onHide } from './onHide';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
@@ -71,7 +71,7 @@
 
   // The height of the pointer in the drawing: with the column, it tells the day.
   let pointerY = 0;
-  const aim = (e: PointerEvent) => (pointerY = e.clientY - (e.currentTarget as SVGElement).closest('svg')!.getBoundingClientRect().top);
+  const aim = (e: PointerEvent) => (pointerY = pointIn((e.currentTarget as SVGElement).closest('svg')!, e).y);
   function readAt(x: number): Reading | null {
     const hit = hitRidges(layout, x, pointerY);
     at = hit ? { day: hit.day, hour: hit.hour } : null;

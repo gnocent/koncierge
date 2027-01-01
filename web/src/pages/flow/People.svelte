@@ -30,7 +30,7 @@
           </div>
           {#if m.kind === 'member'}<div class="muted">{[m.machine, m.rack || t('flowp.broker.noRack')].filter(Boolean).join(' · ')}</div>{/if}
           {#if m.partitions !== undefined}
-            <div class="held">{t('flowp.member.partitions')} : {count(m.partitions)}{#if m.held}{' '}<span class="muted">{m.held}{m.more ? ` ${t('flowp.member.more', { n: count(m.more) })}` : ''}</span>{/if}</div>
+            <div class="held">{t('flowp.member.partitions')}&nbsp;: {count(m.partitions)}{#if m.held}{' '}<span class="muted">{m.held}{m.more ? ` ${t('flowp.member.more', { n: count(m.more) })}` : ''}</span>{/if}</div>
           {/if}
           <div class={m.state === 'bad' || m.state === 'warn' ? m.state : 'muted'}>{[m.kind === 'unheld' ? '' : t('flowp.line.reads', { v: speed(m.rate) }), m.lag ? unread(m.lag) : ''].filter(Boolean).join(', ')}</div>
         </li>

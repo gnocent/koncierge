@@ -145,7 +145,7 @@ test('the detail shows the brokers of each rack as pastilles of identifiers, and
   const b = await firstRow(page, 'flotte');
   await expect(b).toContainText('dc-a', { timeout: 90_000 });
   // each broker is drawn in its rack, and says its identifier on hover
-  await expect(b.locator('title').filter({ hasText: /^broker \d+ :/ }).first()).toBeAttached();
+  await expect(b.locator('title').filter({ hasText: /^broker \d+\s:/ }).first()).toBeAttached();
   const d = page.getByTestId('fleet-detail-flotte');
   await expect(d.getByTestId('fleet-detail-topics-flotte')).toHaveText(/\d/);
   await expect(d.getByTestId('fleet-detail-groups-flotte')).toHaveText(/\d/);
@@ -284,21 +284,26 @@ for (const [view, query, rowId] of [
   });
 }
 
-test('the bar of the header declares a cluster: the operator has the link to Settings, Clusters', async ({ page }) => {
+test('the bar of the header declares a cluster: the super administrator has the link to Settings, Clusters', async ({ page }) => {
+  await page.context().clearCookies();
+  await login(page, 'supa');
   await page.goto('/');
   const bar = page.getByTestId('fleet-declare-bar');
   await expect(bar).toBeVisible();
   await expect(bar).toHaveAttribute('href', '/settings?section=clusters');
+  await expect(bar).toBeEnabled();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await secondBottom(page, 'fleet-declare-bar'), 'bottom of the bar').toBeLessThanOrEqual(900);
 });
 
-test('the bar of the header is closed for a reader, with its reason', async ({ page }) => {
-  await page.context().clearCookies();
-  await login(page, 'lecteur');
-  await page.goto('/');
-  const bar = page.getByTestId('fleet-declare-bar');
-  await expect(bar).toBeVisible();
-  await expect(bar).toBeDisabled();
-  await expect(bar).toHaveAttribute('title', /Votre rôle ne permet pas d’en déclarer/);
+test('no button for who may not declare: neither the reader nor the operator', async ({ page }) => {
+  for (const who of ['lecteur', 'admin']) {
+    await page.context().clearCookies();
+    await login(page, who);
+    await page.goto('/');
+    await expect(page.getByTestId('fleet-card')).toBeVisible();
+    await expect(page.getByTestId('fleet-declare-bar'), who).toHaveCount(0);
+  }
 });
 
 for (const [view, query] of [
@@ -359,7 +364,7 @@ test.describe('1440 x 900', () => {
     await page.goto('/?as=full');
     await expect(page.getByTestId('fleet-card')).toBeVisible();
     for (const d of ['exploitation', 'donnees', 'consommation', 'organisation', 'securite', 'hors']) await expect(page.getByTestId(`dom-${d}`)).toHaveCount(0);
-    for (const id of ['fleet-declare-bar', 'fleet-indicators', 'fleet-view-draw', 'fleet-search']) expect(await secondBottom(page, id), `bottom of ${id}`).toBeLessThanOrEqual(900);
+    for (const id of ['fleet-indicators', 'fleet-view-draw', 'fleet-search']) expect(await secondBottom(page, id), `bottom of ${id}`).toBeLessThanOrEqual(900);
     await expect(page.locator('[data-testid^="fleet-block-"]').first()).toBeVisible();
     const ids = (await order(page)).slice(0, 6);
     expect(ids.length).toBe(6);

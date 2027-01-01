@@ -1574,6 +1574,12 @@ export interface FleetRates {
   to?: number;
   produced: (number | null)[];
   read: (number | null)[];
+  /** The same in bytes/s, estimated from the mean size of the messages; null where no topic of a known size moved. Absent when no size is known (or from an older server). */
+  produced_bytes?: (number | null)[];
+  read_bytes?: (number | null)[];
+  /** Some topics that moved have no known size: the bytes are floors. */
+  produced_bytes_partial?: boolean;
+  read_bytes_partial?: boolean;
 }
 
 export interface FleetTopologyBroker {

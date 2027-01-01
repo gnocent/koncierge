@@ -19,7 +19,7 @@ func TestMattermostBodyIsTheTextAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got map[string]any
-	if err := json.Unmarshal(b, &got); err != nil || len(got) != 1 || got["text"] != n.Text() {
+	if err := json.Unmarshal(b, &got); err != nil || len(got) != 1 || got["text"] != n.clearText() {
 		t.Fatalf("body: %s (%v)", b, err)
 	}
 }
@@ -48,7 +48,7 @@ func TestTeamsBodyIsAMessageWithAnAdaptiveCard(t *testing.T) {
 		t.Fatalf("envelope: %s", b)
 	}
 	c := got.Attachments[0].Content
-	if c.Type != "AdaptiveCard" || len(c.Body) != 2 || c.Body[0]["text"] != n.Headline() {
+	if c.Type != "AdaptiveCard" || len(c.Body) != 2 || c.Body[0]["text"] != n.clearHeadline() {
 		t.Errorf("card: %s", b)
 	}
 	if !strings.Contains(c.Body[1]["text"].(string), "Lag: 9 000") {

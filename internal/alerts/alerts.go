@@ -110,6 +110,10 @@ type Notification struct {
 	// is what a comment phase says.
 	Diagnosis *Diagnosis `json:"diagnosis,omitempty"`
 	Comment   *Comment   `json:"comment,omitempty"`
+	// Plain and Scope are, for a threshold that is crossed only, what the clear text says in place of the rule: the summary and
+	// the figures in clear words, and the kind of object the rule counts (broker, host, group or topic).
+	Plain *store.Plain `json:"plain,omitempty"`
+	Scope string       `json:"scope,omitempty"`
 
 	// The notification of a phase event (events.go): ID is event:<rule>, Subject the rule, Since
 	// the date of the first event (ms), Total their number and Items the first objects.
@@ -220,11 +224,12 @@ func (e *Engine) SetMeasures(f func(cluster, alert string) []byte) { e.measures 
 
 // Engine follows the problems and sends what they call for.
 type Engine struct {
-	cfg  config.Alerts
-	st   *store.Store
-	clk  clock.Clock
-	log  *slog.Logger
-	send map[string]func(context.Context, Notification) error
+	keepRemoved atomic.Bool
+	cfg         config.Alerts
+	st          *store.Store
+	clk         clock.Clock
+	log         *slog.Logger
+	send        map[string]func(context.Context, Notification) error
 
 	// team is what the teams of the configuration give: replaced as a whole by SetTeams, which may be
 	// called while the engine runs (see teamSet).
@@ -329,6 +334,9 @@ func New(cfg config.Alerts, st *store.Store, clk clock.Clock, log *slog.Logger) 
 	}
 	return e
 }
+
+// KeepRemoved says that the channels in force are not those of the settings: what waits for the others stays.
+func (e *Engine) KeepRemoved() { e.keepRemoved.Store(true) }
 
 // global lists the channels of alerts, which every notification goes to.
 func (e *Engine) global() []string {
@@ -858,6 +866,13 @@ func (e *Engine) Bypass(ctx context.Context, cluster string, iss diag.Issue) {
 func (e *Engine) announce(a *store.Alert, phase string, now int64, d *Diagnosis, owning []string) (Notification, []string) {
 	n := Notification{Cluster: a.Cluster, ID: a.ID, Kind: a.Kind, Severity: a.Severity, Subject: a.Subject, Phase: phase, Since: a.Since, At: now, Total: a.Total, Items: a.Items}
 	n.Diagnosis = d
+	if a.Kind == "rule_crossed" {
+		src := a.Diagnosis
+		if d != nil {
+			n.Plain, src = d.Plain, d
+		}
+		n.Scope = scopeOf(src)
+	}
 	// A start goes to the teams of the objects it shows, and to those that the
 	// diagnosis found among all of them; what follows it goes to every team that
 	// heard it.
@@ -868,6 +883,34 @@ func (e *Engine) announce(a *store.Alert, phase string, now int64, d *Diagnosis,
 	// that the alert showed since, and that no message said, opens nothing for a channel that heard no start.
 	n.gate = a.Told.Severity
 	return n, a.Told.Teams
+}
+
+// scopeOf is the kind of object a threshold counts, from the screen its figures link to: /g/ group, /b/ broker, /t/ topic, /m/ host.
+// A machine only when the figure is named by the machine itself: a measure by mount point or by device counts mounts.
+func scopeOf(d *Diagnosis) string {
+	if d == nil {
+		return ""
+	}
+	for _, f := range d.Facts {
+		parts := strings.SplitN(f.Link, "/", 5) // "", c, cluster, g, name
+		if len(parts) < 5 || parts[1] != "c" {
+			continue
+		}
+		switch parts[3] {
+		case "g":
+			return "group"
+		case "b":
+			return "broker"
+		case "t":
+			return "topic"
+		case "m":
+			if name, err := url.PathUnescape(parts[4]); err == nil && name == f.Label {
+				return "host"
+			}
+			return ""
+		}
+	}
+	return ""
 }
 
 // worstOf gives the worse of two severities; an empty one is no severity.
@@ -1021,7 +1064,7 @@ func (n Notification) lostApproval() *LostApproval {
 		return nil
 	}
 	a := n.Approval
-	return &LostApproval{ID: a.ID, State: a.State, Kind: a.Kind, Target: a.Target, Unknown: a.Unknown}
+	return &LostApproval{ID: a.ID, State: a.State, Kind: cmp.Or(a.Gesture, a.Kind), Target: a.Target, Unknown: a.Unknown}
 }
 
 // Episodes lists the episodes a notification is about: its own, or those that a reminder names.
@@ -1076,6 +1119,9 @@ func (e *Engine) Deliver(ctx context.Context) {
 	if err := e.st.ReplaceCapped(ctx, now.UnixMilli()); err != nil { // a severe start does not wait behind a start kept by the cap
 		e.log.Error("alerts: cap", "err", err)
 	}
+	if !e.keepRemoved.Load() {
+		e.dropRemoved(ctx)
+	}
 	noDigest := e.takeDigests(ctx, now)
 	due, err := e.st.Due(ctx, now.UnixMilli(), duePage)
 	if err != nil {
@@ -1116,9 +1162,8 @@ func (e *Engine) deliverChannel(ctx context.Context, channel string, lines []sto
 			continue
 		}
 		send := e.sender(o.Channel)
-		if send == nil { // the channel left the configuration
-			e.sent(ctx, o.ID)
-			continue
+		if send == nil { // the channel left the configuration during the round: the next one says what it loses
+			return
 		}
 		if n.Phase == PhaseDigest && (n.Digest == nil || len(n.Digest.List) == 0 && len(n.Digest.Events) == 0) {
 			e.sent(ctx, o.ID) // it tells nothing (what was kept was reminders): nothing leaves
@@ -1248,4 +1293,113 @@ func (e *Engine) audit(ctx context.Context, action, target string, details map[s
 	if err := e.st.Audit(ctx, system, action, target, details); err != nil && ctx.Err() == nil {
 		e.log.Error("alerts: audit", "action", action, "err", err)
 	}
+}
+
+// droppedShown is how many of the messages lost with a channel the journal names.
+const droppedShown = 20
+
+// droppedObjects is how many objects of a message lost the journal names.
+const droppedObjects = 3
+
+// dropRemoved gives up what waits for a channel that left the configuration, and says it in the journal.
+func (e *Engine) dropRemoved(ctx context.Context) {
+	channels, err := e.st.ChannelsWaiting(ctx)
+	if err != nil {
+		e.log.Error("alerts: outbox", "err", err)
+		return
+	}
+	for _, ch := range channels {
+		if e.sender(ch) == nil {
+			e.dropChannel(ctx, ch)
+		}
+	}
+}
+
+// dropChannel writes one line of the journal by cluster and removes the lines, both in one transaction: a stop or a
+// failure leaves the lines to be said again and writes nothing twice. A cluster whose lines have nothing to say (an empty
+// digest) has no line.
+func (e *Engine) dropChannel(ctx context.Context, channel string) {
+	lines, err := e.st.ChannelLines(ctx, channel)
+	if err != nil || len(lines) == 0 {
+		if err != nil {
+			e.log.Error("alerts: outbox", "channel", channel, "err", err)
+		}
+		return
+	}
+	var clusters []string
+	lost := map[string][]map[string]any{}
+	waiting := map[string]int{} // the lines of the queue by cluster: n counts notifications, messages names the alerts they carry
+	for _, o := range lines {
+		var n Notification
+		if json.Unmarshal(o.Payload, &n) != nil {
+			continue // unreadable: it could never have been sent
+		}
+		msgs := n.droppedMessages()
+		if len(msgs) == 0 {
+			continue
+		}
+		if _, ok := lost[n.Cluster]; !ok {
+			clusters = append(clusters, n.Cluster)
+		}
+		lost[n.Cluster] = append(lost[n.Cluster], msgs...)
+		waiting[n.Cluster]++
+	}
+	var said []store.DroppedLine
+	for _, c := range clusters {
+		all := lost[c]
+		details := map[string]any{"channel": channel, "n": waiting[c]}
+		if len(all) > droppedShown {
+			details["more"], all = len(all)-droppedShown, all[:droppedShown]
+		}
+		details["messages"] = all
+		said = append(said, store.DroppedLine{Target: c + "/" + channel, Details: details})
+	}
+	if err := e.st.DropLinesSaying(ctx, system, "alert.dropped", channel, lines[len(lines)-1].ID, said); err != nil && ctx.Err() == nil {
+		e.log.Error("alerts: outbox", "channel", channel, "err", err)
+	}
+}
+
+// droppedMessages is what the journal keeps of a message lost with its channel: its phase, its kind, its subject and
+// its first objects, never its body or an address. A digest and a reminder give the alerts they carry.
+func (n Notification) droppedMessages() []map[string]any {
+	one := func(phase, kind, subject string, items []string) map[string]any {
+		m := map[string]any{"phase": phase, "kind": kind}
+		if subject != "" {
+			m["subject"] = subject
+		}
+		if len(items) > 0 {
+			m["items"] = items[:min(len(items), droppedObjects)] // the first objects, and how many there are
+			if len(items) > droppedObjects {
+				m["total"] = len(items)
+			}
+		}
+		return m
+	}
+	var out []map[string]any
+	switch {
+	case n.Phase == PhaseDigest && n.Digest != nil && (len(n.Digest.List) > 0 || len(n.Digest.Events) > 0):
+		for _, a := range n.Digest.List {
+			out = append(out, one(n.Phase, a.Kind, a.Subject, a.Items))
+		}
+		for _, ev := range n.Digest.Events {
+			out = append(out, one(PhaseEvent, ev.Rule, "", nil))
+		}
+	case n.Phase == PhaseReminder && len(n.Alerts) > 0:
+		for _, a := range n.Alerts {
+			out = append(out, one(n.Phase, a.Kind, a.Subject, a.Items))
+		}
+	case n.Phase == PhaseApproval && n.Approval != nil:
+		out = append(out, one(n.Phase, cmp.Or(n.Approval.Gesture, n.Approval.Kind), n.Approval.Target, nil))
+	case n.Phase == PhaseEvent:
+		kind := n.Rule
+		if len(n.EventTypes) > 0 {
+			kind = n.EventTypes[0]
+		}
+		out = append(out, one(n.Phase, kind, "", n.Items)) // the subject of an event is the name of its rule
+	case n.Phase == PhaseDigest || n.Phase == PhaseReminder:
+		// nothing to say
+	default:
+		out = append(out, one(n.Phase, n.Kind, n.Subject, n.Items))
+	}
+	return out
 }

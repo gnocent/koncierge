@@ -204,3 +204,9 @@ test('the families a cluster submits are said in a sentence, never by the names 
   assert.equal(said(['topics', 'messages', 'offsets']), 'Sur ce cluster, un second opérateur approuve les gestes de topics, de messages et d’offsets.');
   assert.equal(said(['all']), 'Sur ce cluster, un second opérateur approuve tous les gestes.');
 });
+
+test('the pill of the failed requests says that those to check are in it', async () => {
+  const { fr, en } = await import('../src/lib/i18n/approvalsScreen.ts');
+  assert.match(fr['aps.pill.failed'], /à vérifier/);
+  assert.match(en['aps.pill.failed'], /to check/);
+});

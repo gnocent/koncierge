@@ -516,13 +516,17 @@ func (r *Runner) next(ctx context.Context, job *store.MoveJob, pending, moving [
 	// unchangedLive has just read.
 	if elected := slices.DeleteFunc(slices.Clone(lot), func(it store.MoveItem) bool { return !it.Election() }); len(elected) > 0 {
 		lot = slices.DeleteFunc(lot, store.MoveItem.Election)
-		if err := r.elect(ctx, job, elected); err != nil {
+		waits, err := r.elect(ctx, job, elected)
+		if err != nil {
 			return r.noted(ctx, job, err)
+		}
+		if waits != nil && why == "" {
+			why = Coded(waits)
 		}
 	}
 	if len(lot) == 0 {
 		err := r.st.SetMoveItems(ctx, job.ID, failed, store.ItemFailed)
-		if why != job.Reason && (why != "" || strings.HasPrefix(job.Reason, ReasonBrokerLost)) {
+		if why != job.Reason && (why != "" || strings.HasPrefix(job.Reason, ReasonBrokerLost) || strings.HasPrefix(job.Reason, CodedPrefix)) {
 			err = errors.Join(err, r.st.SetMoveState(ctx, job.ID, job.State, why))
 		}
 		return err
@@ -565,10 +569,12 @@ func (r *Runner) next(ctx context.Context, job *store.MoveJob, pending, moving [
 	return nil
 }
 
-// elect gives the leader to the first replica of the elections alone of a lot: done when it leads (or is given the lead),
-// failed with the answer of Kafka otherwise. The failures are written here, at once: the rest of the lot may fail as a whole
-// (the same missing right) and leave without writing them, the elections would start again at every step.
-func (r *Runner) elect(ctx context.Context, job *store.MoveJob, items []store.MoveItem) error {
+// elect gives the leader to the first replica of the elections alone of a lot: done when it leads (or is given the lead), failed
+// with the answer of Kafka otherwise. A partition that Kafka makes wait too long (REQUEST_TIMED_OUT, NOT_CONTROLLER) is neither:
+// it stays pending, waits says why, and the next step tries again (the live read then tells if it was elected). The failures are
+// written here, at once: the rest of the lot may fail as a whole (the same missing right) and leave without writing them, and the
+// elections would start again at every step.
+func (r *Runner) elect(ctx context.Context, job *store.MoveJob, items []store.MoveItem) (waits error, err error) {
 	refs := make([]source.PartitionRef, len(items))
 	for i, it := range items {
 		refs[i] = refOf(it)
@@ -582,22 +588,28 @@ func (r *Runner) elect(ctx context.Context, job *store.MoveJob, items []store.Mo
 			bad = append(bad, it)
 		}
 		r.audit(ctx, Actor, "move.elected", job.ID, map[string]any{"elected": 0, "failed": len(items)})
-		return r.st.SetMoveItems(ctx, job.ID, bad, store.ItemFailed)
+		return nil, r.st.SetMoveItems(ctx, job.ID, bad, store.ItemFailed)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var done, bad []store.MoveItem
 	for _, it := range items {
 		if e, ok := refused[refOf(it)]; ok {
+			if errors.Is(e, kerr.RequestTimedOut) || errors.Is(e, kerr.NotController) {
+				waits = e
+				continue
+			}
 			it.Error = Coded(e)
 			bad = append(bad, it)
 		} else {
 			done = append(done, it)
 		}
 	}
-	r.audit(ctx, Actor, "move.elected", job.ID, map[string]any{"elected": len(done), "failed": len(bad)})
-	return errors.Join(r.st.SetMoveItems(ctx, job.ID, done, store.ItemDone), r.st.SetMoveItems(ctx, job.ID, bad, store.ItemFailed))
+	if len(done)+len(bad) > 0 {
+		r.audit(ctx, Actor, "move.elected", job.ID, map[string]any{"elected": len(done), "failed": len(bad)})
+	}
+	return waits, errors.Join(r.st.SetMoveItems(ctx, job.ID, done, store.ItemDone), r.st.SetMoveItems(ctx, job.ID, bad, store.ItemFailed))
 }
 
 // held sets apart the moves whose target names a broker the capture does not

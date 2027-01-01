@@ -4,20 +4,21 @@
 
 <script lang="ts">
   // The form `ranking`: one rank curve per object, rank 1 on top, broken where the rank is unknown (never joined across a gap). Thin grey
-  // lines; those that rose, or fell two ranks or more, between the start and the end of the window are in the colour of the measure, their
-  // name in bold; those only pushed down one rank are a stronger grey. The name sits at the last known rank, on the right, with the value of
+  // lines; those that rose, or fell two ranks or more, between the start and the end of the window are in the colour of the measure, the
+  // others grey, a stronger one for those only pushed down one rank; every name is bold in the text colour. The name sits at the last known rank, on the right, with the value of
   // now and the rank it had.
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
   import { value as figure } from '../../lib/chart';
   import { chartUnit } from '../../lib/dashboardChart';
   import { inkOf, paintOf } from '../../lib/dashboardInk';
-  import { objectLabel, objectPath } from '../../lib/dashboardPage';
+  import { isPairs, objectLabel, objectPath } from '../../lib/dashboardPage';
   import { fitMiddle, textWidth } from '../../lib/fitText';
   import { locale } from '../../lib/format';
   import { t, tn } from '../../lib/i18n';
   import { fewest, reading, span as dated, type ReadLine, type Reading } from '../../lib/readout';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
+  const pair = $derived(isPairs(block));
 
   const uid = `rk${++seq}`;
   let w = $state(0);
@@ -31,7 +32,6 @@
   const AXIS_H = 18;
   const PAD = 8;
   const NAME = 13;
-  const font = $derived(`${NAME}px ${face}`);
   const bold = $derived(`600 ${NAME}px ${face}`);
   const rk = $derived(data.ranking);
   const rows = $derived(rk?.rows ?? []);
@@ -63,7 +63,7 @@
   const labelW = (r: (typeof rows)[number], valued: boolean) => {
     const was = wasOf(r.ranks);
     const value = valued ? said(r.values[cols - 1]) : '';
-    return textWidth(objectLabel(r.name), stands(r.ranks) ? bold : font) + (value ? textWidth(value, small12) + 8 : 0) + (was == null ? 0 : textWidth(wasText(was), small12) + 8);
+    return textWidth(objectLabel(r.name, pair), bold) + (value ? textWidth(value, small12) + 8 : 0) + (was == null ? 0 : textWidth(wasText(was), small12) + 8);
   };
   const need = (valued: boolean) => Math.ceil(Math.max(0, ...rows.map((r) => labelW(r, valued)))) + 16;
   // The values are written when every label holds with its own on six tenths of the width.
@@ -80,7 +80,7 @@
     const lines = curves.map((c): ReadLine => {
       const rank = c.ranks[i];
       const v = c.values[i];
-      const name = rank == null ? objectLabel(c.name) : `${objectLabel(c.name)} · ${t('dashboard.ranking.rank', { n: String(rank) })}`;
+      const name = rank == null ? objectLabel(c.name, pair) : `${objectLabel(c.name, pair)} · ${t('dashboard.ranking.rank', { n: String(rank) })}`;
       return { key: c.name, colour: c.color, name, value: v == null ? null : figure(v, unit), rank: v ?? undefined, on: c.name === aimed };
     });
     return { when: dated(((rk?.from ?? 0) + i * (rk?.step ?? 3600)) * 1000, (rk?.step ?? 3600) * 1000), ...fewest(lines) };
@@ -191,7 +191,7 @@
           {/each}
           {#each curves as c, k}
             {#snippet row()}
-            <g data-testid="ranking-row" class={c.kind} data-name={c.name} aria-label={objectLabel(c.name)} use:reading={{ n: cols, x0: X0 - gapX / 2, x1: X1 + gapX / 2, read: (i) => readAt(i, c.name) }}>
+            <g data-testid="ranking-row" class={c.kind} data-name={c.name} aria-label={objectLabel(c.name, pair)} use:reading={{ n: cols, x0: X0 - gapX / 2, x1: X1 + gapX / 2, read: (i) => readAt(i, c.name) }}>
               {#each c.runs as d}
                 <path {d} fill="none" stroke={c.kind === 'moved' ? `url(#${c.g})` : c.color} stroke-width={c.kind === 'moved' ? 3 : c.kind === 'pushed' ? 2 : 1.2} stroke-opacity={c.kind === 'moved' ? 1 : c.kind === 'pushed' ? 0.85 : 0.4} stroke-linejoin="round" stroke-linecap="round" data-curve={c.name} />
                 <path class="hit" role="presentation" {d} fill="none" stroke="transparent" stroke-width="14" />
@@ -205,13 +205,13 @@
                   {@const was = c.was == null ? '' : wasText(c.was)}
                   {@const now = valued ? said(c.values[cols - 1]) : ''}
                   {@const free = w - c.lx - 12 - (was ? textWidth(was, small12) + 8 : 0) - (now ? textWidth(now, small12) + 8 : 0)}
-                  <text class="label" x={c.lx + 10} y={labelY(k)}>{fitMiddle(objectLabel(c.name), Math.max(20, free), c.kind === 'moved' ? bold : font)}{#if now}<tspan class="was" dx="8">{now}</tspan>{/if}{#if was}<tspan class="was" dx="8">{was}</tspan>{/if}<title>{[objectLabel(c.name), said(c.values[cols - 1]), was].filter(Boolean).join(' · ')}</title></text>
+                  <text class="label" x={c.lx + 10} y={labelY(k)}>{fitMiddle(objectLabel(c.name, pair), Math.max(20, free), bold)}{#if now}<tspan class="was" dx="8">{now}</tspan>{/if}{#if was}<tspan class="was" dx="8">{was}</tspan>{/if}<title>{[objectLabel(c.name, pair), said(c.values[cols - 1]), was].filter(Boolean).join(' · ')}</title></text>
                 {/if}
               {/if}
             </g>
             {/snippet}
             {#if cluster}
-              <a href={objectPath(cluster, block.object, c.name)} aria-label={objectLabel(c.name)} data-testid="ranking-link">{@render row()}</a>
+              <a href={objectPath(cluster, block.object, c.name, pair)} aria-label={objectLabel(c.name, pair)} data-testid="ranking-link">{@render row()}</a>
             {:else}
               {@render row()}
             {/if}
@@ -249,14 +249,8 @@
     font-family: var(--font);
   }
   .label {
-    fill: var(--muted);
-    font-size: var(--t2);
-  }
-  .moved .label,
-  .pushed .label {
     fill: var(--text);
-  }
-  .moved .label {
+    font-size: var(--t2);
     font-weight: 600;
   }
   .label .was {

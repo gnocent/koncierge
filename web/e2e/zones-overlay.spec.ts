@@ -51,7 +51,7 @@ test.describe('zones : étiquettes', () => {
     const badge = page.getByTestId('zone-badge').first();
     await expect(badge).toBeVisible();
     const id = (await badge.getAttribute('data-zone')) ?? '';
-    await expect(page.getByTestId('zones-labelled')).toContainText(/Étiquetées : 0 sur/);
+    await expect(page.getByTestId('zones-labelled')).toContainText(/Étiquetées\s: 0 sur/);
     // Pinned by its id: the badges are measured again as the page fills, `first()` could name another zone at the click.
     await page.locator(`[data-testid="zone-badge"][data-zone="${id}"]`).first().click();
     await expect(page.getByTestId('zone-registry')).toBeVisible();
@@ -65,7 +65,7 @@ test.describe('zones : étiquettes', () => {
     const marked = page.locator(`[data-testid="zone-badge"][data-zone="${id}"]`).first();
     await expect(marked).toHaveAttribute('data-mine', '1');
     await expect(marked).toHaveClass(/fusion/);
-    await expect(page.getByTestId('zones-labelled')).toContainText(/Étiquetées : 1 sur/);
+    await expect(page.getByTestId('zones-labelled')).toContainText(/Étiquetées\s: 1 sur/);
     // Echap closes the card; the filter hides the labelled zone; the copy gives the labels.
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('zone-card')).toHaveCount(0);

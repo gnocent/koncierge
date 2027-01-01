@@ -180,7 +180,7 @@
     {@const is = delaySaid(l.own)}
     <DrawPick label={l.topic} pressed={picked === l.topic} onpick={() => onpick(l.topic)} data-testid="connector-flow-node">
       <g>
-      <title>{l.topic} : {speed(l.made)}, {t('cflow.draw.read')} {speed(l.own.read)}</title>
+      <title>{l.topic}&nbsp;: {speed(l.made)}, {t('cflow.draw.read')} {speed(l.own.read)}</title>
       {@render line(b, l.topic, beside(l), is === 'late' || l.late > 0, bx)}
       {@render bar(bx, y, bw, share(l.made, l.own.read, l.own.unread))}
       <text class={is === 'late' ? 'b bad' : 'm'} x={right} y={y + 4.5} text-anchor="end">{delayWord(l.own, words, undefined, true)}</text>
@@ -212,7 +212,7 @@
     {@const m = b.y + b.h / 2}
     <DrawPick label={o.group} pressed={picked === `group:${o.group}`} onpick={() => onpick(`group:${o.group}`)} data-testid="connector-flow-reader">
       <g>
-      <title>{o.group} : {o.topics.map((x) => x.topic).join(', ')}</title>
+      <title>{o.group}&nbsp;: {o.topics.map((x) => x.topic).join(', ')}</title>
       {@render plain(b, o.late ? 'bad' : undefined, picked === `group:${o.group}`, 'var(--panel)')}
       <DrawPicto name="people" x={b.x + 10} y={m - 16} size={17} />
       <text class="b" x={b.x + 34} y={m - 3}>{fit(o.group, b.w - 42, 13, true)}</text>

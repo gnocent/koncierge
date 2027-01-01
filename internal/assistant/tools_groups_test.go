@@ -221,3 +221,21 @@ func TestDiagnoseGroupSaysWhetherARebalanceStopsOnlyWhenItKnows(t *testing.T) {
 		t.Errorf("eager: %s", s)
 	}
 }
+
+// At a past date a group of more partitions than the reading takes has the most behind read: the answer says how many of how
+// many, and that what is said of speeds holds for those.
+func TestGroupDetailSaysHowManyPositionsWereReadAtAPastDate(t *testing.T) {
+	m := runFake(t, groupBody(map[string]any{
+		"summary":         map[string]any{"positions_read": 2000},
+		"positions_total": 3400,
+		"positions":       []any{map[string]any{"topic": "t", "partition": 0, "lag": 4}}}), "group_detail", `{"cluster":"c","group":"g"}`)
+	if m["positions_read"] != 2000.0 || m["positions_total"] != 3400.0 {
+		t.Errorf("positions_read %v of %v, want 2000 of 3400", m["positions_read"], m["positions_total"])
+	}
+	if note := fmt.Sprint(m["note"]); !strings.Contains(note, "2000 of the group's 3400") {
+		t.Errorf("note without the count: %s", note)
+	}
+	if m := runFake(t, groupBody(map[string]any{"positions_total": 3400}), "group_detail", `{"cluster":"c","group":"g"}`); m["positions_read"] != nil {
+		t.Errorf("positions_read %v said though the route does not", m["positions_read"])
+	}
+}

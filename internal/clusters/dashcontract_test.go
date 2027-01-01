@@ -71,8 +71,8 @@ func contractCheck(t *testing.T, doc schemaNode, path string, typ reflect.Type, 
 			}
 		}
 		seen := map[string]bool{}
-		for i := 0; i < typ.NumField(); i++ {
-			name, opts, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		for _, f := range reflect.VisibleFields(typ) { // the fields of an embedded struct are those of the JSON too
+			name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
 			if name == "" || name == "-" {
 				continue
 			}
@@ -86,7 +86,7 @@ func contractCheck(t *testing.T, doc schemaNode, path string, typ reflect.Type, 
 			if req[name] && omit {
 				t.Errorf("%s.%s: required in the OpenAPI, omitempty in Go", path, name)
 			}
-			contractCheck(t, doc, path+"."+name, typ.Field(i).Type, p, req[name])
+			contractCheck(t, doc, path+"."+name, f.Type, p, req[name])
 		}
 		for name := range req {
 			if !seen[name] {

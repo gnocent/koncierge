@@ -85,7 +85,7 @@
         <span class="muted">{t('leadership.job', { job: r.d.job })} · {tk(`leadership.state.${r.d.state}`, {}, '')}{r.d.failed > 0 ? ` ${tn('leadership.refused', r.d.failed)}` : ''}</span>
         {#each r.d.away as b (b)}
           {@const n = away?.leaders?.[String(b)]}
-          <span class="muted" data-broker={b} data-leaders={n ?? ''}>{t('brst.scope.broker', { id: b })} : {n === undefined ? t('leadership.chipUnknown') : tn('leadership.chip', n)}</span>
+          <span class="muted" data-broker={b} data-leaders={n ?? ''}>{t('brst.scope.broker', { id: b })}&nbsp;: {n === undefined ? t('leadership.chipUnknown') : tn('leadership.chip', n)}</span>
         {/each}
         {#each r.acts as a (a.kind)}{@render act(a, false)}{/each}
         <a href={`/c/${enc(cluster)}/moves?job=${r.d.job}`} data-testid="leadership-away-job">{t('leadership.see')} ↗</a>

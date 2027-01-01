@@ -34,8 +34,20 @@ const bare = (s: string): string => (/<([^>]*)>/.exec(s)?.[1] ?? s.split(':').sl
 export async function startMailReceiver(port: number = smtpPort): Promise<MailReceiver> {
   const received: ReceivedMail[] = [];
   const alerts: ReceivedMail[] = [];
-  // « Subject: [warn] atelier: exposed_broker (legacy-events) »: what an alert writes, and nobody.
-  const ofAlert = (data: string[]) => data.some((d) => /^Subject: \[[a-z]+\] \S+: [a-z]+_[a-z_]+/.test(d));
+  // « Subject: [To watch] atelier: Exposed broker (legacy-events) », encoded when it holds an accent (« =?utf-8?q?…?= »): what an alert
+  // writes, and nobody. The subject may go over several lines.
+  const subjectOf = (data: string[]): string => {
+    const i = data.findIndex((d) => d.startsWith('Subject: '));
+    if (i < 0) return '';
+    let raw = data[i].slice('Subject: '.length);
+    for (let j = i + 1; j < data.length && /^[ \t]/.test(data[j]); j++) raw += data[j].trim();
+    return raw
+      .replace(/\?=\s*=\?utf-8\?q\?/gi, '')
+      .replace(/=\?utf-8\?q\?([^?]*)\?=/gi, (_, q: string) =>
+        Buffer.from(q.replace(/_/g, ' ').replace(/=([0-9A-F]{2})/gi, (__, h: string) => String.fromCharCode(parseInt(h, 16))), 'latin1').toString('utf8'),
+      );
+  };
+  const ofAlert = (data: string[]) => /^\[(To handle|To watch|For info|Over|À traiter|À surveiller|Pour info|Terminé)\] \S+[ \u00a0]?: /.test(subjectOf(data));
   const refused = new Map<string, number>();
   let cut = false;
   const sockets = new Set<net.Socket>();

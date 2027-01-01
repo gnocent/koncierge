@@ -38,6 +38,10 @@ func (h *handlers) withPastReads(ctx context.Context, c *Cluster, v *view, g *so
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(lag(b), lag(a)) })
 	read := order[:min(len(order), heatMaxRead)]
+	if len(read) < len(positions) {
+		n := len(read)
+		summary.PositionsRead = &n
+	}
 
 	// The partitions to read: those of the positions, then those assigned without one.
 	var refs []source.PartitionRef

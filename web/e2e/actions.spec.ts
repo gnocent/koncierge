@@ -289,12 +289,33 @@ test('the readers of a topic are said before it is deleted', async ({ page }) =>
 test('a message is produced from the tab of the messages, the journal keeps no content', async ({ page }) => {
   const topic = await newTopic(page, 1);
   const secret = `contenu-${unique('secret')}`;
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    (window as unknown as { __copied: string[] }).__copied = copied;
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => void copied.push(text) }, configurable: true });
+  });
   await page.goto(`${base}/t/${topic}?tab=messages`);
   await msgSide(page, 'produce');
   await page.getByTestId('produce-key').fill('cle-1');
   await page.getByTestId('produce-value').fill(secret);
   await page.getByTestId('produce-headers').fill('trace-id=abc');
   await page.getByTestId('action-preview-button').click();
+
+  // The call to copy hides the content; Copy keeps it whole, and a button shows it.
+  await page.getByTestId('action-api-toggle').click();
+  await expect(page.getByTestId('action-api-body')).toContainText('masqué');
+  await expect(page.getByTestId('action-api-body')).not.toContainText(secret);
+  await expect(page.getByTestId('action-api-body')).not.toContainText('cle-1');
+  await page.getByTestId('action-api-copy').click();
+  expect((await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied))[0]).toContain(secret);
+  await page.getByTestId('action-api-reveal').click();
+  await expect(page.getByTestId('action-api-body')).toContainText(secret);
+  // « Continuer » then « Retour à l'aperçu »: the content is hidden again, showing it is asked for each time.
+  await page.getByTestId('produce-continue').click();
+  await page.getByTestId('produce-back').click();
+  await expect(page.getByTestId('action-api-body')).toContainText('masqué');
+  await expect(page.getByTestId('action-api-body')).not.toContainText(secret);
+  await page.getByTestId('action-api-toggle').click();
 
   // The preview draws boxes; its table says the key, the bytes and the digest of each message, never the content.
   await page.getByTestId('produce-table-toggle').click();

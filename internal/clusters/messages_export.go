@@ -51,6 +51,9 @@ func (h *handlers) messagesExport(w http.ResponseWriter, r *http.Request) {
 	from, until, err := h.resolveWindow(wctx, r, c, topic, partition)
 	wcancel()
 	if err != nil {
+		if flow.Err() != nil && r.Context().Err() == nil {
+			err = errServerStopping
+		}
 		h.s.Fail(w, r, err)
 		return
 	}
@@ -130,7 +133,7 @@ func (h *handlers) messagesExport(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.Error(http.StatusBadGateway, "cluster_unreachable", failure.Error()))
 		return
 	case "server_stopping":
-		h.s.Fail(w, r, api.Error(http.StatusServiceUnavailable, "server_stopping", "the server is stopping: the export is not given, try again when it is back"))
+		h.s.Fail(w, r, errServerStopping)
 		return
 	case "masking_changed":
 		h.s.Fail(w, r, api.Error(http.StatusConflict, "masking_changed", maskingMessage))
@@ -144,6 +147,9 @@ func (h *handlers) messagesExport(w http.ResponseWriter, r *http.Request) {
 	page.ScannedBytes = scannedBytes
 	api.WriteJSON(w, http.StatusOK, page)
 }
+
+// errServerStopping is the answer when the server stops before the export is given.
+var errServerStopping = api.Error(http.StatusServiceUnavailable, "server_stopping", "the server is stopping: the export is not given, try again when it is back")
 
 // errJournal is the answer when the journal does not take the entry that must precede what leaves the server for a person to keep (a
 // file made from the messages, the bytes of one): the contents are not given without a trace of who took them.

@@ -36,7 +36,7 @@
   import { blind, readingFailed } from '../served';
   import Bars from './Bars.svelte';
   import Curves from './Curves.svelte';
-  import { series, type Raw } from './lanes';
+  import { lastRead, series, type Raw } from './lanes';
   import Lanes from './Lanes.svelte';
   import { readSeries } from './read';
   import Disks, { disksHeight } from './Disks.svelte';
@@ -172,16 +172,18 @@
   let hover = $state<number | null>(null);
   // The bars follow the instant looked at in the bands; at rest they are those of the lot.
   const hovered = $derived(hover === null ? null : (data?.raw.neighbours ?? null));
+  // Where the slice that has just begun holds nothing yet, the bars read the column that the bands draw.
+  const column = $derived(hovered && data && at === undefined && hover === data.raw.cols - 1 ? lastRead(hovered.written, data.raw.cols) : (hover ?? 0));
   const bars = $derived(
     hovered
-      ? hovered.written_by.map((b) => ({ id: b.id, rack: b.rack, v: b.values[hover!] ?? null }))
+      ? hovered.written_by.map((b) => ({ id: b.id, rack: b.rack, v: b.values[column] ?? null }))
       : (data?.lot?.brokers ?? []).map((b) => ({ id: b.id, rack: b.rack, v: b.cells.bytes_in?.value ?? null })),
   );
-  const median = $derived(hovered ? (hovered.written[hover!]?.cluster_median ?? null) : (data?.lot?.measures.find((m) => m.id === 'bytes_in')?.median ?? null));
+  const median = $derived(hovered ? (hovered.written[column]?.cluster_median ?? null) : (data?.lot?.measures.find((m) => m.id === 'bytes_in')?.median ?? null));
   let wide = $state(0);
   const many = $derived((facts?.disks.length ?? 0) > 6);
   const diskH = $derived(facts?.disks.length ? disksHeight(facts.disks, many && wide >= 680 ? 2 : 1) : 0);
-  const lanes = $derived(data ? series(data.raw, id, broker.machine) : null);
+  const lanes = $derived(data ? series(data.raw, id, broker.machine, data.raw.cols, at === undefined) : null);
   const past = $derived(data?.past ? series(data.past, id, broker.machine) : null);
   // What the foot offers to compare with.
   const footId = Symbol();
@@ -396,7 +398,7 @@
         <div class="fill scroll">
           <WritePath broker={own_} writes={data.writes} mute={facts.mute} now={facts.now} chosen={place} onpick={(p) => (picked = { id, place: p })} />
           <div class="bands wbands" data-anchor="bandes" {@attach measured((w, h) => { room = h; })}>
-            <WriteBands broker={own_} writes={data.writes} grid={data.metrics} from={data.raw.from} to={data.raw.to} n={data.raw.cols} now={facts.now} mute={facts.mute} h={Math.min(720, Math.max(240, room))} bind:at={bandAt} />
+            <WriteBands broker={own_} writes={data.writes} grid={data.metrics} from={data.raw.from} to={data.raw.to} n={data.raw.cols} now={facts.now} live={at === undefined} mute={facts.mute} h={Math.min(720, Math.max(240, room))} bind:at={bandAt} />
           </div>
         </div>
       {:else}

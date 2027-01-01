@@ -319,25 +319,25 @@ export function layoutSaturation(input: {
     const hidden = all.length - rows.length;
     const mini = miniOf(w, h, rows[0].share);
     const places = [place(0, 0, w, h, rows[0].share, labelWidth(object, w))];
-    return { ...base, ...none, rows, places, mini, hidden, footer: hidden > 0 || calm > 0, footerY: mini.footY - 12, columns: 1 };
+    // The foot of the mini says the rows left out only: the calm ones are not counted there.
+    return { ...base, ...none, rows, places, mini, hidden, footer: hidden > 0, footerY: mini.footY - 12, columns: 1 };
   }
 
-  const twoCols = mode === 'maxi' && object !== 'broker' && w >= 2 * MIN_COL_W + COL_GAP;
-  const curves = mode === 'maxi' && object === 'broker';
+  // How many rows are drawn: all when they fit and nothing needs the foot, else those that fit above it.
+  const shownIn = (cols: number) => {
+    const perCol = (room: number) => Math.floor(room / ROW_H);
+    if (all.length <= perCol(h) * cols && calm === 0) return { shown: all.length, footer: false };
+    const footer = h >= FOOTER_H + ROW_H;
+    return { shown: Math.min(all.length, perCol(pos(h - (footer ? FOOTER_H : 0))) * cols), footer };
+  };
+  // The chart of curves sits beside the list of brokers only when a disk of that list has something to draw: else the list takes the width, in two columns.
+  const curves = mode === 'maxi' && object === 'broker' && objects.slice(0, shownIn(1).shown).some((o) => (o.points?.length ?? 0) > 0 || o.full_at !== undefined);
+  const twoCols = mode === 'maxi' && !curves && w >= 2 * MIN_COL_W + COL_GAP;
   const listW = curves ? w * MAXI_LIST : w;
   const colW = twoCols ? (w - COL_GAP) / 2 : listW;
 
-  // How many rows are drawn: all when they fit and nothing needs the foot, else those that fit above it.
   const cols = twoCols ? 2 : 1;
-  const perCol = (room: number) => Math.floor(room / ROW_H);
-  let shown: number;
-  let footer = false;
-  const capNoFoot = perCol(h) * cols;
-  if (all.length <= capNoFoot && calm === 0) shown = all.length;
-  else {
-    footer = h >= FOOTER_H + ROW_H;
-    shown = Math.min(all.length, perCol(pos(h - (footer ? FOOTER_H : 0))) * cols);
-  }
+  const { shown, footer } = shownIn(cols);
   const rows = all.slice(0, shown);
   const perColRows = twoCols ? Math.ceil(rows.length / 2) : rows.length;
   // The rows spread over the height above the foot, each at most ROW_MAX high.
@@ -355,8 +355,23 @@ export function layoutSaturation(input: {
 }
 
 /** The calm objects the foot may count. For the descriptors and the memory the server counts the stable ones it also lists:
- * drawn or said far from the limit, they would be said twice. */
-export function unlistedCalm(saturation: DashboardSaturation | undefined, objects: DashboardObject[]): number {
+ * drawn or said far from the limit, they would be said twice. `drawn` is how many of the calm ones the server names are drawn as rows. */
+export function unlistedCalm(saturation: DashboardSaturation | undefined, objects: DashboardObject[], drawn = 0): number {
   const twice = saturation?.limit === 'fd' || saturation?.limit === 'memory' ? objects.filter((o) => o.status === 'stable').length : 0;
-  return Math.max(0, (saturation?.calm ?? 0) - twice);
+  return Math.max(0, (saturation?.calm ?? 0) - twice - drawn);
+}
+
+/**
+ * The calm objects are drawn as rows while there is room: `ranked`, then as many of `steady` (the calm ones the server names, the fullest first) as the
+ * layout hides none of, the others counted at the foot. Returns those objects, or null when not one fits or the block is the smallest: the caller then
+ * draws as ever (what stays far is said in a sentence, the calm ones counted at the foot). `layoutOf` lays out the objects it is given, with the calm ones that remain.
+ */
+export function foldSteady(ranked: DashboardObject[], steady: DashboardObject[], layoutOf: (objects: DashboardObject[]) => SaturationLayout): DashboardObject[] | null {
+  for (let n = steady.length; n >= (ranked.length ? 0 : 1); n--) {
+    const all = [...ranked, ...steady.slice(0, n)];
+    const l = layoutOf(all);
+    if (l.state !== 'ok' || l.mode === 'mini') return null;
+    if (l.hidden === 0) return all;
+  }
+  return null;
 }

@@ -116,3 +116,18 @@ func (c *Client) PartitionsAt(ctx context.Context, id int32) (int, error) {
 	}
 	return total, nil
 }
+
+// MetadataAt asks the broker id, and no other, for the metadata of every topic, in a cycle or out of one: the
+// cluster id and the topics, as that broker says them. The brokers of the answer are not read.
+func (c *Client) MetadataAt(ctx context.Context, id int32) (Metadata, error) {
+	kresp, err := c.askBroker(ctx, id, kmsg.NewPtrMetadataRequest(), true)
+	if err != nil {
+		return Metadata{}, err
+	}
+	resp := kresp.(*kmsg.MetadataResponse)
+	out := Metadata{Topics: topicMetas(resp), answeredBy: id, answered: true}
+	if resp.ClusterID != nil {
+		out.ClusterID = *resp.ClusterID
+	}
+	return out, nil
+}

@@ -11,6 +11,7 @@ baisse avec l'âge. Chaque intervalle ci-dessous est la valeur par défaut ; le
 | Topologie | brokers, topics, partitions, leaders, réplicas | API Admin de Kafka (Metadata) | 30 s |
 | Offsets | offsets de fin, offsets commités, groupes et membres | ListOffsets, OffsetFetch, DescribeGroups | 15 s |
 | Flux des commits | chaque commit et chaque rééquilibrage, au moment exact | lecture de `__consumer_offsets` | en continu |
+| Groupes bloqués | si ce qui suit leur position n'est qu'une transaction annulée | lecture des messages, aucun gardé | 15 s, quand un groupe semble bloqué |
 | Configurations | réglages des topics et des brokers | DescribeConfigs | 30 s à 10 min, selon la taille |
 | Disques | log dirs, taille de chaque réplica | DescribeLogDirs | 30 s à 2 min, selon la taille |
 | ACL | règles d'accès | API Admin | comme les configurations |

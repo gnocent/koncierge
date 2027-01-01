@@ -416,10 +416,14 @@
 
 {#snippet untitled()}{/snippet}
 
-{#if clusters.loaded && !info}
+{#if (clusters.loaded && !info) || (clusters.error && !clusters.loaded)}
   {#snippet unknownTitle()}<h1>{cluster}</h1>{/snippet}
   <Screen id="" titre={unknownTitle}>
-    <div class="banner warn" data-testid="cluster-unknown">{t('cluster.unknown', { id: cluster })} <a href="/">{t('absent.list')}</a></div>
+    {#if clusters.loaded}
+      <div class="banner warn" data-testid="cluster-unknown">{t('cluster.unknown', { id: cluster })} <a href="/">{t('absent.list')}</a></div>
+    {:else}
+      <div class="banner warn" role="alert" data-testid="cluster-list-failed">{t('clusters.failed')} <button onclick={() => void clusters.load()} data-testid="cluster-list-retry">{t('fleet.retry')}</button></div>
+    {/if}
   </Screen>
 {:else}
   {#snippet banners()}

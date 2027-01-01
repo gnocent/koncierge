@@ -57,7 +57,7 @@
     mine: boolean;
     waiting: boolean;
     moved: boolean;
-    kindWord: (kind: string, away?: number[]) => string;
+    kindWord: (kind: string, away?: number[], balance?: boolean) => string;
     stateWord: (r: { state: string; result?: string }) => string;
     when: (ms?: number) => string;
     left: (r: ApprovalRequest) => string;
@@ -107,7 +107,7 @@
   <p class="muted loading">{t('common.loading')}</p>
 {:else}
   <section class="detail" data-testid="approval-detail" data-id={detail.id} data-state={detail.state}>
-    <Summary {cluster} request={detail} kind={kindWord(detail.kind, detail.away)} {when} now={Date.now()} {touches} sheet />
+    <Summary {cluster} request={detail} kind={kindWord(detail.kind, detail.away, detail.balance)} {when} now={Date.now()} {touches} sheet />
     <p class="state">
       <span class="badge {detail.state}" data-testid="approval-state">{stateWord(detail)}</span>
       {#if mine}<span class="me" data-testid="approval-mine">{t('approval.yours')}</span>{/if}

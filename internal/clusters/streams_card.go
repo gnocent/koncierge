@@ -103,11 +103,13 @@ func streamCardStepsOf(rep *streamsReport, app *streams.Application) []streamSte
 	out := make([]streamStep, len(app.Subtopologies))
 	for i, sub := range app.Subtopologies {
 		step := streamStep{Index: sub.Index, Partitions: sub.Partitions, Reads: sub.Reads, Stores: []streamStepStore{}}
-		topics, known := 0, true
+		topics, known, undated := 0, true, false
 		add := func(lag int64, lagKnown bool, behind *int64) {
 			topics++
 			step.Lag += lag
 			known = known && lagKnown
+			// A topic that waits, or whose wait is not known, without an age: the age of another is not the step's.
+			undated = undated || ((!lagKnown || lag > 0) && behind == nil)
 			if behind != nil && (step.BehindMs == nil || *behind > *step.BehindMs) {
 				step.BehindMs = behind
 			}
@@ -122,6 +124,9 @@ func streamCardStepsOf(rep *streamsReport, app *streams.Application) []streamSte
 			for _, s := range app.Sources {
 				add(s.Lag, s.LagKnown, s.BehindMs)
 			}
+		}
+		if undated && step.BehindMs != nil && *step.BehindMs < 60_000 {
+			step.BehindMs = nil // from a minute the age stays: it is a minimum that is true
 		}
 		if step.LagKnown = known && topics > 0; !step.LagKnown {
 			step.Lag = 0 // an age found on another topic stays: the step is at least that late

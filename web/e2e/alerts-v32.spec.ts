@@ -155,12 +155,12 @@ test.describe('racine, cas lus sur une liste écrite', () => {
     await page.goto('/c/racine/alerts');
     const mark = page.getByTestId('alert-link-mark');
     await expect(mark).toBeVisible();
-    await expect(mark).toContainText(/était liée à : Rack perdu · dc-b, terminée à \d\d:\d\d/);
+    await expect(mark).toContainText(/était liée à\s: Rack perdu · dc-b, terminée à \d\d:\d\d/);
     await expect(mark).not.toContainText('retenue sur');
     await page.unroute(/\/api\/v1\/alerts\?cluster=racine/);
     await fakeRacine(page, { ended: 'unknown' });
     await page.reload();
-    await expect(page.getByTestId('alert-link-mark')).toHaveText(/^était liée à : Rack perdu · dc-b$/);
+    await expect(page.getByTestId('alert-link-mark')).toHaveText(/^était liée à\s: Rack perdu · dc-b$/);
     await expect(page.getByTestId('alert-link-root')).toContainText('↗');
   });
 
@@ -169,7 +169,7 @@ test.describe('racine, cas lus sur une liste écrite', () => {
     await fakeRacine(page, { held: true });
     await page.goto('/c/racine/alerts');
     await line(page, 'growing_lag').click();
-    await expect(page.getByTestId('alert-link-mark')).toContainText(/liée à : .*retenue sur/);
+    await expect(page.getByTestId('alert-link-mark')).toContainText(/liée à\s: .*retenue sur/);
     // What each channel did with the alert is folded under it, in the column on the right.
     await fold(page, 'course');
     await expect(page.getByTestId('alert-channels').locator('[data-channel=webhook]')).toContainText('ses ajouts sont retenus avec la racine');

@@ -15,7 +15,7 @@
     const former = translate(router.query);
     if (former) router.set(former);
   });
-  const lines = $derived(!(router.query.has('platform') && session.info?.super) && router.query.get('mine') !== '1' && clusters.loaded && !clusters.list.some((c) => clusters.operates(c.id)));
+  const lines = $derived(!(router.query.has('platform') && session.info?.super) && router.query.get('mine') !== '1' && ((clusters.loaded && !clusters.list.some((c) => clusters.operates(c.id))) || (!clusters.loaded && !!clusters.error)));
 </script>
 
 {#if lines}

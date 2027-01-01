@@ -178,8 +178,8 @@
     <pre data-testid="message-text">{m.value.text}</pre>
   {/if}
   {#if m.value.format === 'binary'}<p class="broken" data-testid="message-binary">{t('messages.binary')}</p>{/if}
-  {#if m.key.format === 'binary'}<p class="broken" data-testid="message-binary">{t('messages.key')} : {t('messages.binary')}</p>{/if}
-  {#if m.key.undecoded}<p class="broken" use:tip={m.key.undecoded}>{t('messages.key')} : {t('messages.undecoded', { reason: undecodedWords(m.key) })}</p>{/if}
+  {#if m.key.format === 'binary'}<p class="broken" data-testid="message-binary">{t('messages.key')}&nbsp;: {t('messages.binary')}</p>{/if}
+  {#if m.key.undecoded}<p class="broken" use:tip={m.key.undecoded}>{t('messages.key')}&nbsp;: {t('messages.undecoded', { reason: undecodedWords(m.key) })}</p>{/if}
   {#if m.value.unindented}<p class="muted" data-testid="message-unindented">{t('messages.unindented')}</p>{/if}
   {#if m.value.text && !blind && !m.value_null}
     <ValueSearch bind:query={vquery} count={vfound.length} at={vat} lines={vlines} truncated={!!m.value.truncated} size={bytes(m.value.size)} onstep={(by) => vfound.length && (vat = (vat + by + vfound.length) % vfound.length)} />

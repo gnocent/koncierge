@@ -7,7 +7,7 @@
   import { chartUnit } from '../../lib/dashboardChart';
   import { commonPrefix, shortName } from '../../lib/dashboardNames';
   import { FRAME_PAD, FRAME_TITLE_H, LEGEND_H, TILE_GAP, FRAME_GAP, layout, scaleOf, type TileGrid } from '../../lib/dashboardMultiples';
-  import { objectLabel, objectPath } from '../../lib/dashboardPage';
+  import { isPairs, objectLabel, objectPath } from '../../lib/dashboardPage';
   import { measureWord, nearest } from '../../lib/dashboardRead';
   import { timeOfDay } from '../../lib/format';
   import { hideTip, showTip } from '../../lib/tip';
@@ -18,6 +18,7 @@
   import { rackPaint } from '../../lib/groupDraw';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
+  const pair = $derived(isPairs(block));
 
   const uid = $props.id();
   const FS = 12; // the smallest size of the charter
@@ -50,7 +51,7 @@
   });
   // One pixel aside: the measured width is rounded, and the edge of the last frame fell outside.
   const lay = $derived(layout(w - 1, h, groups.map((g) => g.n), block.w, data.more));
-  const prefix = $derived(block.object === 'broker' ? '' : commonPrefix(objects.map((o) => objectLabel(o.name)), block.title ?? ''));
+  const prefix = $derived(block.object === 'broker' ? '' : commonPrefix(objects.map((o) => objectLabel(o.name, pair)), block.title ?? ''));
   const win = $derived(t(`dashboard.window.${block.window === 'now' ? '1h' : block.window}` as never));
   const legend = $derived(
     sc.shared ? `${t('dashboard.multiples.shared')} · 0 – ${figure(sc.max, unit)} · ${win}` : `${t('dashboard.multiples.own')} · ${win}`,
@@ -91,9 +92,9 @@
   }
   // The room of the curve in a tile (shared by the drawing and the reading of the pointer).
   const room = (tl: Tile) => ({ x: tl.x + 4, y: tl.y + 20, w: tl.w - 8, h: Math.max(4, tl.h - 20 - 4) });
-  const label = (o: DashboardObject) => (block.object === 'broker' ? o.name : shortName(objectLabel(o.name), prefix));
+  const label = (o: DashboardObject) => (block.object === 'broker' ? o.name : shortName(objectLabel(o.name, pair), prefix));
   // Who a bubble speaks of: a bare number gets its kind ("broker 2"), as under the figure of an indicator.
-  const who = (o: DashboardObject) => (/^\d+$/.test(o.name) ? `${block.object} ${o.name}` : objectLabel(o.name));
+  const who = (o: DashboardObject) => (/^\d+$/.test(o.name) ? `${block.object} ${o.name}` : objectLabel(o.name, pair));
   const word = $derived(measureWord(t(`dashboard.measure.${block.measure}` as never)));
   // What a tile says: its name, then the measure and its value; with a point read on the curve, the value of that point and its time.
   const exact = (o: DashboardObject, pt?: { t: number; v: number }) =>
@@ -191,7 +192,7 @@
   <!-- Inside a group, so that the link is built in the SVG namespace (alone at the root of a snippet, <a> is HTML). -->
   <g>
   {#if o.name}
-    <a href={objectPath(cluster, block.object, o.name)} data-testid="multiples-tile" data-object={o.name} data-gone={o.gone ? '' : undefined} aria-label={exact(o)} onpointerenter={(e) => move(e, tl)} onpointerleave={leave} onfocus={(e) => showTip(e.currentTarget, exact(o))} onblur={leave} use:reading={readingOf(tl)} use:onHide={unread(tl)}>{@render tileBody(tl)}</a>
+    <a href={objectPath(cluster, block.object, o.name, pair)} data-testid="multiples-tile" data-object={o.name} data-gone={o.gone ? '' : undefined} aria-label={exact(o)} onpointerenter={(e) => move(e, tl)} onpointerleave={leave} onfocus={(e) => showTip(e.currentTarget, exact(o))} onblur={leave} use:reading={readingOf(tl)} use:onHide={unread(tl)}>{@render tileBody(tl)}</a>
   {:else}
     <g role="group" data-testid="multiples-tile" data-object={o.name} data-gone={o.gone ? '' : undefined} aria-label={exact(o)} onpointerenter={(e) => move(e, tl)} onpointerleave={leave} use:reading={readingOf(tl)} use:onHide={unread(tl)}>{@render tileBody(tl)}</g>
   {/if}

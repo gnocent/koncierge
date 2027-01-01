@@ -59,7 +59,7 @@ test('the sentence says the address', () => {
 });
 
 test('the cost is never a zero when it is not known', () => {
-  assert.deepEqual(costOf('', null), ['rien n’est lu', 'avant « Lire »']);
+  assert.deepEqual(costOf('', null), ['rien n’est lu', 'avant «\u00a0Lire\u00a0»']);
   assert.deepEqual(costOf('orders', null), ['—', '']);
   assert.equal(costOf('orders', { duration_ms: 5000 } as never)[0], '—');
 });

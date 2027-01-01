@@ -1,7 +1,7 @@
 // The disks of a host and the verdict and figures of its Health tab, one case after the other: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 
 const PREFS = "data:text/javascript,export const prefs = { lang: 'fr', zone: 'utc' };";
 // The thresholds of the load live in a module of runes, which node does not run.
@@ -28,6 +28,7 @@ const words = { t, tn: (key: string, n: number, vars = {}) => t(`${key}.${n <= 1
 const plain = (v: unknown) => String(v).replace(/\s/g, ' ');
 
 const NOW = Date.UTC(2026, 11, 23, 12);
+mock.timers.enable({ apis: ['Date'], now: NOW }); // a date of another year than the clock's is written with its year
 const DAY = 86_400_000;
 const grid = (rows: Record<string, (number | null)[]>, hot: Record<string, object> = {}) => ({
   kind: 'host_metric', from: NOW / 1000 - 4 * 3600, step: 3600, cols: 4, speed: false,

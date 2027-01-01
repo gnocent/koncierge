@@ -29,8 +29,20 @@ test('after a departure the lines say what was received and the absent instance 
   await page.goto(streamUrl('streams33', 'orders-enricher', 'members'));
   const drawing = page.getByTestId('stream-presence');
   await expect(drawing).toBeVisible({ timeout: 120000 });
-  if (((await drawing.textContent()) ?? '').includes('partie')) {
-    await expect(drawing).toContainText(/portait \d+ partitions?/);
+  // An instance that left, whose assignment was not read, is rightly said « partitions pas connues »: each gone line is held against the API.
+  const api = await (await page.request.get('/api/v1/clusters/streams33/streams/orders-enricher')).json();
+  const carried = (api.instances?.carried ?? []) as { id: string; read: number; rep: number }[];
+  const gone = drawing.locator('[data-testid="stream-presence-instance"]').filter({ hasText: 'partie' });
+  if ((await gone.count()) > 0) {
+    await expect(async () => {
+      const ids = await gone.evaluateAll((els) => els.map((e) => e.getAttribute('data-instance') ?? ''));
+      const text = (await drawing.textContent()) ?? '';
+      for (const id of ids) {
+        const c = carried.find((x) => x.id === id);
+        const n = c && c.read != null && c.rep != null ? c.read + c.rep : null;
+        expect(text).toMatch(n === null ? /partitions pas connues/ : new RegExp(`portait ${n} partitions?`));
+      }
+    }).toPass({ timeout: 30_000 });
   } else {
     await expect(drawing.locator('path.got')).toHaveCount(0);
   }

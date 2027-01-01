@@ -7,6 +7,7 @@
   import { per } from '../../lib/groupSay';
   import { t, type Key } from '../../lib/i18n';
   import { reading, span } from '../../lib/readout';
+  import { estimated } from '../../lib/volume';
   import Band from './Band.svelte';
   import { onAxis } from './rates';
 
@@ -31,6 +32,8 @@
   const W = $derived(Math.max(20, box));
   const made = $derived(onAxis(rates?.produced ?? [], rates?.to, axisEnd, period));
   const read = $derived(onAxis(rates?.read ?? [], rates?.to, axisEnd, period));
+  const madeBytes = $derived(onAxis(rates?.produced_bytes ?? [], rates?.to, axisEnd, period));
+  const readBytes = $derived(onAxis(rates?.read_bytes ?? [], rates?.to, axisEnd, period));
   const measured = $derived(made.cells.some((v) => v !== null) || read.cells.some((v) => v !== null));
   const most = $derived(Math.max(1e-9, ...made.cells.map((v) => v ?? 0), ...read.cells.map((v) => v ?? 0)));
   const k = $derived((h - 3) / most);
@@ -75,13 +78,15 @@
     const step = (levels!.to_ms - levels!.from_ms) / slots, time = levels!.from_ms + i * step, hl = health(time + step / 2);
     return { when: span(time, step), lines: [{ key: 'health', colour: hl.colour, name: t('park.cards.health'), value: hl.word }] };
   };
+  // No message makes no byte, with no bound.
+  const bytesOf = (b: number | null | undefined, floor?: boolean) => (b === null || b === undefined ? undefined : estimated(b, floor && b > 0));
   const at = (i: number) => {
     const v = made.cells[i], r = read.cells[i], time = made.from + i * made.step, hl = health(time + made.step / 2);
     return {
       when: span(time, made.step),
       lines: [
-        { key: 'produced', colour: 'var(--series-1)', name: t('park.legend.produced'), value: v === null || v === undefined ? null : `${per(v)} msg/s` },
-        { key: 'read', colour: 'var(--series-2)', name: t('park.legend.read'), value: r === null || r === undefined ? null : `${per(r)} msg/s` },
+        { key: 'produced', colour: 'var(--series-1)', name: t('park.legend.produced'), value: v === null || v === undefined ? null : `${per(v)} msg/s`, also: bytesOf(madeBytes.cells[i], rates?.produced_bytes_partial) },
+        { key: 'read', colour: 'var(--series-2)', name: t('park.legend.read'), value: r === null || r === undefined ? null : `${per(r)} msg/s`, also: bytesOf(readBytes.cells[i], rates?.read_bytes_partial) },
         { key: 'health', colour: hl.colour, name: t('park.cards.health'), value: hl.word },
       ],
       more: t('park.cards.scale'),

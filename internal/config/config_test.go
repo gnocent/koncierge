@@ -726,12 +726,22 @@ func TestMetricsTokenFile(t *testing.T) {
 	if err != nil || cfg.Server.MetricsToken != "abc" {
 		t.Fatalf("token: %q, %v", cfg.Server.MetricsToken, err)
 	}
-	empty := filepath.ToSlash(filepath.Join(dir, "empty"))
-	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
+	spaced := filepath.ToSlash(filepath.Join(dir, "spaced"))
+	if err := os.WriteFile(spaced, []byte("abc \n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Parse([]byte("server:\n  metrics_token_file: " + empty + "\n")); err == nil {
-		t.Error("an empty token file must be an error")
+	cfg, err = Parse([]byte("server:\n  metrics_token_file: " + spaced + "\n"))
+	if err != nil || cfg.Server.MetricsToken != "abc" {
+		t.Fatalf("token with a trailing space: %q, %v", cfg.Server.MetricsToken, err)
+	}
+	for name, content := range map[string]string{"empty": "\n", "blank": " \n"} {
+		f := filepath.ToSlash(filepath.Join(dir, name))
+		if err := os.WriteFile(f, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Parse([]byte("server:\n  metrics_token_file: " + f + "\n")); err == nil {
+			t.Errorf("a %s token file must be an error", name)
+		}
 	}
 	if _, err := Parse([]byte("server:\n  metrics_token_file: " + dir + "/missing\n")); err == nil {
 		t.Error("an unreadable token file must be an error")

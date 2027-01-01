@@ -5,9 +5,9 @@ checked?
 
 ## What Koncierge reads
 
-The Admin API of Kafka: topics, partitions, offsets, groups, configurations, log dirs, ACLs. Message contents are read
-only on a gesture of a user, with the `Read` ACL, and masked by your [rules](../3-configure/masking.md). The minimal
-ACLs are in [requirements](../2-install/requirements.md).
+The Admin API of Kafka: topics, partitions, offsets, groups, configurations, log dirs, ACLs. Message contents are shown only on a gesture of a user, with the `Read` ACL, and masked by your [rules](../3-configure/masking.md). The minimal ACLs are in [requirements](../2-install/requirements.md).
+
+Two readings are automatic. When a consumer group seems blocked, Koncierge fetches the messages after its position, about 6 MiB a partition and twenty partitions at each cycle at most, up to the first one that the group could be given, to learn whether an aborted transaction explains it: it keeps and shows nothing of them. Without `Read` on the topic, or with `messages.enabled: false` on the cluster, it fetches nothing and the group stays said blocked. And it follows internal topics, which hold no message of yours: `__consumer_offsets` (`collect.consumer_offsets: false` stops it), `_schemas` if you declare a schema registry (`schema_registry.history_topic: ""` stops it), and `__cluster_metadata` if you declare `controller`.
 
 ## What it can write
 

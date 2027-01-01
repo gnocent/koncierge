@@ -121,7 +121,7 @@
     {@const y = f.sheaf.y + (i + 0.5) * sheaf.p}
     {@const x = f.scale.x(g.age ?? 0)}
     <g>
-      <title>{g.group} : {span(g.age ?? 0)}</title>
+      <title>{g.group}&nbsp;: {span(g.age ?? 0)}</title>
       <path class="thread" d={`M${x0} ${y}H${x}`} stroke-width={sheaf.p * 0.62} />
       <rect class="tip" x={x - 1.2} y={y - sheaf.p * 0.45} width="2.4" height={sheaf.p * 0.9} />
     </g>

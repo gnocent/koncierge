@@ -20,6 +20,7 @@
   import { areaOf, type StreamPeriod } from '../../lib/streamsDraw';
   import { keptWhy, lagBubble, quiet, wrongs } from './facts';
   import { frame, type Line, type Tall } from './frame';
+  import { stepAge } from './table';
   import { instancesOf } from './instances';
   import { whyText } from '../../lib/streamsWhy';
   import { lagRead } from '../../components/streams/lagRead';
@@ -48,6 +49,11 @@
   const part = (b: number | null) => (b === null ? null : b / most);
   const stepTip = (s: StreamStep) =>
     s.stores.length ? t('slist.stepTip', { n: s.index, states: tn('slist.states', s.stores.length), size: size(s) }) : t('slist.stepTip.none', { n: s.index });
+  /** The age of what waits for a step, for its tip; nothing when it is not known. */
+  const age = (s: StreamStep) => {
+    const v = stepAge(s.behind_ms);
+    return v === null ? '' : v === 'upToDate' ? t('slist.upToDate') : t('slist.stepTip.age', { d: span(v / 1000) });
+  };
   const oneCopy = (s: StreamStep) => s.stores.some((k) => k.copies === 1);
   const level = (a: StreamItem) => (a.findings?.some((f) => f.level === 'bad') ? 'bad' : a.findings?.length ? 'warn' : null);
 
@@ -114,7 +120,7 @@
 {#snippet small(l: Line, c: number)}
   {#each l.steps as s, i (s.step.index)}
     <g>
-      <title>{stepTip(s.step)}</title>
+      <title>{[stepTip(s.step), age(s.step)].filter(Boolean).join(' · ')}</title>
       <rect class="step" x={s.x} y={c - 8} width={s.w} height="16" rx="4" />
       {#if s.step.stores.length}<Barrel x={s.x + 8} base={c + 6} w={10} h={12} part={s.step.stores.some((k) => k.bytes === null) && !sum(s.step) ? null : Math.min(1, sum(s.step) / most)} red={oneCopy(s.step)} />{/if}
       {#if i}<path class="arrow" d="M{s.x - 8} {c}h6" />{/if}
@@ -154,8 +160,11 @@
       {@const ch = Math.min(74, l.y + l.h - 9 - cy)}
       {#each l.steps as s, i (s.step.index)}
         {@const kept = s.step.stores.length ? size(s.step) : s.w > 130 ? t('slist.stateless') : ''}
-        <rect class="step" x={s.x} y={cy} width={s.w} height={ch} rx="8"><title>{keptWhy(a, { t, tn })}</title></rect>
-        <text class="m" x={s.x + 9} y={cy + ch / 2 + 4.5}>{t('slist.step', { n: s.step.index })}</text>
+        <g>
+          <title>{[stepTip(s.step), age(s.step), keptWhy(a, { t, tn })].filter(Boolean).join(' · ')}</title>
+          <rect class="step" x={s.x} y={cy} width={s.w} height={ch} rx="8" />
+          <text class="m" x={s.x + 9} y={cy + ch / 2 + 4.5}>{t('slist.step', { n: s.step.index })}</text>
+        </g>
         {#each s.barrels as b (b.store.name)}
           <Barrel x={b.x} base={cy + ch - 6} w={17} h={ch - 12} part={part(b.store.bytes)} red={b.store.copies === 1} title={b.store.bytes === null ? t('slist.store.unsized', { name: b.store.name }) : t('slist.store', { name: b.store.name, size: bytes(b.store.bytes) })} />
         {/each}

@@ -168,7 +168,7 @@
       {/if}
     </div>
     <p class="note" data-testid="balance-note">
-      {#if stopped.length > 0}<span class="gone">{stopped.map((d) => `${brokerName(d.id)} : ${t('dashboard.balance.stopped')}`).join(' · ')}</span>{/if}
+      {#if stopped.length > 0}<span class="gone">{stopped.map((d) => t('dashboard.balance.named', { who: brokerName(d.id), what: t('dashboard.balance.stopped') })).join(' · ')}</span>{/if}
       {#if outside.length > 0}
         <span class="outs" data-testid="balance-off" title={offTitle}>
           {#each outside.slice(0, 2) as d}<span class:out={d.out === 'over'}>{gapText(d)}</span>{/each}

@@ -46,7 +46,7 @@ func TestOutgoingKeepsTheSecretsAndNamesTheRelay(t *testing.T) {
 	now := r.clk.Now().UnixMilli()
 	for _, ch := range []string{"webhook", "mail", "team:pay:mail"} {
 		if _, err := r.st.Meta.ExecContext(ctx, `INSERT INTO alert_outbox(channel, payload, next_at) VALUES (?,?,?)`, ch,
-			`{"cluster":"a","id":"k","kind":"topic_offline","severity":"severe","subject":"orders","phase":"start","link":"https://koncierge.example/c/a"}`, now); err != nil {
+			fmt.Sprintf(`{"cluster":"a","id":"k","kind":"topic_offline","severity":"severe","subject":"orders","phase":"start","since":%d,"link":"https://koncierge.example/c/a"}`, now), now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -75,7 +75,11 @@ func TestOutgoingKeepsTheSecretsAndNamesTheRelay(t *testing.T) {
 		t.Errorf("total: %+v", got.Total)
 	}
 	for _, c := range got.Channels {
-		if f := c.Failing; f == nil || f.Text != "[severe] a: topic_offline orders" || f.Tries != 1 {
+		want := "[severe] a: topic_offline orders" // the webhook says the codes, the mail the clear text and its date
+		if c.ID != "webhook" {
+			want = "[To handle] a: topic_offline, orders\n\nSince " + time.UnixMilli(now).UTC().Format("02/01 at 15:04 UTC")
+		}
+		if f := c.Failing; f == nil || (c.ID == "webhook" && f.Text != want) || (c.ID != "webhook" && !strings.HasPrefix(f.Text, want)) || f.Tries != 1 {
 			t.Errorf("%s: %+v", c.ID, c.Failing)
 		}
 	}

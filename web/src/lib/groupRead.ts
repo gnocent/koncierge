@@ -19,6 +19,16 @@ export function tooMany(d: GroupDetail): boolean {
 /** Drawn from the reading `by=all` alone: a share group, whose series are by topic, or a group too large for grids. */
 export const whole = (d: GroupDetail): boolean => d.summary.type === 'share' || tooMany(d);
 
+/**
+ * What the server read of the partitions, when it did not read them all: `served` is the reading `by=all` (read, out of how many), and at a past date
+ * the detail says its own cut (`positions_read` out of `positions_total`: the series of the most behind only). null: all were read.
+ */
+export function cutOf(d: GroupDetail | null, served: { complete: boolean; read: number; partitions: number } | null): { read: number; total: number } | null {
+  const read = d?.summary.positions_read;
+  if (d && read !== undefined) return { read, total: d.positions_total };
+  return served && !served.complete ? { read: served.read, total: served.partitions } : null;
+}
+
 /** The topics whose lag grid is read, the most behind first; none for a group too large. */
 export function gridTopics(d: GroupDetail): string[] {
   if (tooMany(d)) return [];

@@ -323,7 +323,7 @@ test.describe('the tab of the requests', () => {
 
 // --- after the captures of v14: what the screen of a request says, and to whom -------------------
 
-type Detail = { can_decide: boolean; can_approve: boolean; preview: { fingerprint: string; before?: Record<string, unknown> }; preview_now?: { fingerprint: string; before?: Record<string, unknown> } };
+type Detail = { kind: string; balance?: boolean; can_decide: boolean; can_approve: boolean; preview: { fingerprint: string; before?: Record<string, unknown> }; preview_now?: { fingerprint: string; before?: Record<string, unknown> } };
 
 /** Serves the detail of a request as `change` makes it, from what the server answers. */
 async function seen(page: Page, id: number, change: (d: Detail) => void) {
@@ -350,6 +350,17 @@ test.describe('what the screen of a request says', () => {
     await expect(page.getByTestId('approval-own')).toHaveText('Une autre personne opérateur d’Approvals doit l’approuver.');
     await expect(page.getByTestId('approval-mine')).toHaveCount(0);
     await expect(page.getByTestId('approval-withdraw')).toHaveCount(0);
+  });
+
+  test('a request to balance the leaders bears its name once opened, not that of an election', async ({ page }) => {
+    await login(page, 'auteur');
+    const id = await submit(page, await newTopic(page));
+    await seen(page, id, (d) => {
+      d.kind = 'placement.leaders';
+      d.balance = true;
+    });
+    await open(page, id);
+    await expect(page.getByTestId('approval-title')).toContainText('Équilibrer les leaders');
   });
 
   test('a withdrawal that the server refuses to a non-author says so, not that the screen is for operators', async ({ page }) => {

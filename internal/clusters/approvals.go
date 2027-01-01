@@ -53,6 +53,8 @@ type approvalOut struct {
 	// Away is the brokers a removal of leaders (placement.leaders with away) takes them from: the request is not given back, but its
 	// name is not the election of the preferred leaders.
 	Away []int32 `json:"away,omitempty"`
+	// Balance says that a placement.leaders reorders the replicas first (a balance of the leaders): not the election of the preferred leaders either.
+	Balance bool `json:"balance,omitempty"`
 	// Cannot says why the caller does not decide a request that waits: own (they made it), or target_role (they do
 	// not operate CannotCluster, which it writes to).
 	Cannot        string `json:"cannot,omitempty"`
@@ -65,6 +67,9 @@ type approvalOut struct {
 func withAway(a store.Approval, d map[string]any) map[string]any {
 	if away := awayOfRequest(a.Kind, a.Request); len(away) > 0 {
 		d["away"] = away
+	}
+	if balanceOfRequest(a.Kind, a.Request) {
+		d["balance"] = true
 	}
 	return d
 }
@@ -80,8 +85,27 @@ func awayOfRequest(kind string, request []byte) []int32 {
 	return ask.Away
 }
 
+// balanceOfRequest says that a request to elect leaders reorders the replicas first (a balance of the leaders).
+func balanceOfRequest(kind string, request []byte) bool {
+	var ask struct {
+		Balance bool `json:"balance"`
+	}
+	return kind == actLeaders && json.Unmarshal(request, &ask) == nil && ask.Balance
+}
+
+// leadersGesture names the gesture that a request to elect leaders runs when it is not the election of the preferred ones, "" otherwise.
+func leadersGesture(kind string, request []byte) string {
+	switch {
+	case len(awayOfRequest(kind, request)) > 0:
+		return "placement.leadersAway"
+	case balanceOfRequest(kind, request):
+		return "placement.leadersBalance"
+	}
+	return ""
+}
+
 func (h *handlers) asOut(r *http.Request, a store.Approval) approvalOut {
-	out := approvalOut{Approval: a, Away: awayOfRequest(a.Kind, a.Request), Summary: approvalFacts(a)}
+	out := approvalOut{Approval: a, Away: awayOfRequest(a.Kind, a.Request), Balance: balanceOfRequest(a.Kind, a.Request), Summary: approvalFacts(a)}
 	switch {
 	case a.State != store.ApprovalPending:
 	case a.Author == h.s.User(r).Name:
@@ -189,6 +213,9 @@ func (h *handlers) submit(w http.ResponseWriter, r *http.Request, c *Cluster, p 
 	asked := map[string]any{"kind": a.Kind, "id": a.ID, "reason": reason}
 	if away := awayOfRequest(a.Kind, request); len(away) > 0 {
 		asked["away"] = away
+	}
+	if balanceOfRequest(a.Kind, request) {
+		asked["balance"] = true
 	}
 	h.s.Audit(r, "approval.request", c.Cfg.ID+"/"+p.plan.Target, asked)
 	h.tellApproval(r.Context(), a, store.ApprovalPending, "", "", "")

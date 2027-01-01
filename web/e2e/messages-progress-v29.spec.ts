@@ -28,7 +28,7 @@ test('a slow reading shows its progress by partition as it goes, and « Arrêter
   // Every partition has its column, which says what it went through and what it kept.
   const lanes = page.getByTestId('messages-lanes').locator('.lane');
   await expect(lanes).toHaveCount(12);
-  await expect(lanes.first()).toHaveAttribute('title', /p0 : .*\d.* parcourus, .*\d.* gardés/, { timeout: 10_000 });
+  await expect(lanes.first()).toHaveAttribute('title', /p0\s: .*\d.* parcourus, .*\d.* gardés/, { timeout: 10_000 });
   expect(progress.length).toBeGreaterThan(1);
 
   // Something has been found: the stop keeps it.

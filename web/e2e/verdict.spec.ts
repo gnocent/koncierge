@@ -153,7 +153,7 @@ test('the page of a stuck group says since when, who is there, and marks the par
   const bubble = page.getByRole('tooltip');
   // The delay is counted by the page from the date of the proof, not read from the English text.
   await expect(pill).toHaveAttribute('title', /Aucune position n’avance depuis (le \d\d\/\d\d à )?\d\d:\d\d sur \d+ partitions sur 6, avec [\d\s]+ messages en attente\./);
-  await expect(pill).toHaveAttribute('title', /Les 3 membres sont présents et le consumer group n’est pas arrêté : un traitement coincé, pas un arrêt\./);
+  await expect(pill).toHaveAttribute('title', /Les 3 membres sont présents et le consumer group n’est pas arrêté\s: un traitement coincé, pas un arrêt\./);
   await page.getByRole('navigation', { name: 'Indicateurs' }).getByRole('group', { name: 'Verdict' }).hover();
   await expect(bubble).toContainText('D’après __consumer_offsets');
   // The v15 banners that the verdict says are gone: no banner of a manual group on a coordinated one.

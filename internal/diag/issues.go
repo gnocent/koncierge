@@ -196,6 +196,8 @@ type Issue struct {
 	Reading *ReadingInfo `json:"reading,omitempty"`
 	// Departure is, for broker_lost, machine_lost and rack_lost, how the brokers left, when the journal of events says it.
 	Departure *DepartureInfo `json:"departure,omitempty"`
+	// Releases are, for brokers_versions_mixed, the versions the brokers run (those read), for the words of the diagnosis. Left out of the answers.
+	Releases []BrokerRelease `json:"-"`
 	// Quorum is, for controller_lost, how many voters of the quorum answer out of how many.
 	Quorum *QuorumInfo `json:"quorum,omitempty"`
 	// ByVerdict is, for stopped_with_lag, how many of its groups have each verdict (Verdict* of

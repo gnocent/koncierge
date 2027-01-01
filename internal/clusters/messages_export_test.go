@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -534,5 +535,47 @@ func TestExportEndsWhenTheServerStops(t *testing.T) {
 	stopped()
 	if s := <-done; s != http.StatusServiceUnavailable {
 		t.Errorf("export stopped by the server: %d, want 503", s)
+	}
+}
+
+// A server that stops while the export looks for its start says why: 503, not a cluster that does not answer.
+type startGate struct {
+	source.Source
+	entered chan struct{}
+}
+
+func (g startGate) OffsetAfter(ctx context.Context, _ string, _ int32, _ int64) (int64, error) {
+	g.entered <- struct{}{}
+	<-ctx.Done()
+	return 0, ctx.Err()
+}
+
+func TestExportStoppedWhileItLooksForItsStartIs503(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	stop, stopped := context.WithCancel(context.Background())
+	defer stopped()
+	r.server.StopWith(stop)
+	g := startGate{r.c.src, make(chan struct{}, 1)}
+	r.c.src = g
+	type answer struct {
+		code int
+		body string
+	}
+	done := make(chan answer, 1)
+	go func() {
+		resp, err := http.Get(r.http.URL + ordersExport + "&from=2020-01-01T00:00:00Z")
+		if err != nil {
+			done <- answer{-1, err.Error()}
+			return
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		done <- answer{resp.StatusCode, string(b)}
+	}()
+	<-g.entered
+	stopped()
+	if a := <-done; a.code != http.StatusServiceUnavailable || !strings.Contains(a.body, "server_stopping") {
+		t.Errorf("export stopped while it looks for its start: %d %s, want 503 server_stopping", a.code, a.body)
 	}
 }

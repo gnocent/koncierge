@@ -5,7 +5,7 @@
   import { lecteur } from '../../lib/aide/lecteur.svelte';
   import { contient, inter, poseBulle, reunion, type Rect } from '../../lib/aide/pose';
   import { delaiAttente, dessine, type Etape } from '../../lib/aide/registre';
-  import { t } from '../../lib/i18n';
+  import { marks, t } from '../../lib/i18n';
   import { phrases } from '../../lib/aide/phrases';
   import { voix } from '../../lib/aide/voix.svelte';
   import { onEscape, PANEL } from '../../lib/keys';
@@ -480,7 +480,7 @@
         data-ancre={e.ancre}
       >
         <header>
-          <h2 id="aide-titre" data-testid="aide-titre" class:lue={lue('titre')}>{e.titre}</h2>
+          <h2 id="aide-titre" data-testid="aide-titre" class:lue={lue('titre')}>{marks(e.titre)}</h2>
           <span class="rang">{t('aide.rang', { i: rangDe(lecteur.i), n: rangs.length })}</span>
           {#if voix.disponible}
             <button type="button" class="voix" class:parle={lisait && voix.etat === 'lecture'} aria-pressed={voix.active} onclick={parler} title={t(voix.active ? 'aide.voix.arreter' : 'aide.voix.lire')} aria-label={t(voix.active ? 'aide.voix.arreter' : 'aide.voix.lire')} data-testid="aide-voix">
@@ -493,25 +493,25 @@
           {#if e.phrase}
             <li>
               <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4" class="point" /></svg>
-              <span>{e.phrase}</span>
+              <span>{marks(e.phrase)}</span>
             </li>
           {:else}
           {#if e.quoi}
           <li class:lue={lue('quoi')}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4" class="point" /></svg>
-            <span>{e.quoi}</span>
+            <span>{marks(e.quoi)}</span>
           </li>
           {/if}
           {#if e.regarder}
           <li class:lue={lue('regarder')}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8c2-3.5 4.3-5 7-5s5 1.5 7 5c-2 3.5-4.3 5-7 5S3 11.5 1 8Z" class="oeil" /><circle cx="8" cy="8" r="2.2" class="pupille" /></svg>
-            <span><span class="sr">{t('aide.regarder')} </span>{e.regarder}</span>
+            <span><span class="sr">{t('aide.regarder')} </span>{marks(e.regarder)}</span>
           </li>
           {/if}
           {#if e.ensuite}
             <li class:lue={lue('ensuite')}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h10M8 3.5 12.5 8 8 12.5" class="fleche" /></svg>
-              <span><span class="sr">{t('aide.ensuite')} </span>{e.ensuite}</span>
+              <span><span class="sr">{t('aide.ensuite')} </span>{marks(e.ensuite)}</span>
             </li>
           {/if}
           {/if}

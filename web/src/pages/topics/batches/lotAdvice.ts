@@ -1,6 +1,7 @@
 // Topics, axis Lots, « Que faire ? » of the topic chosen: what to say, and the Logstash settings to copy. Pure: the figures are those of GET batching
 // (`logstash` is the server's, never recomputed here); one that is absent is not written, the default of Logstash being enough.
 import type { BatchState, BatchTopic } from '../../../lib/api/writes';
+import { loose } from '../../../lib/boldNames.ts';
 
 /** A batch of the pipeline that takes this long to fill is said, in ms: a message may wait that long with one worker, and four times as long with four. */
 export const FILL_SAID = 250;
@@ -61,7 +62,7 @@ export function lotCommand(t: BatchTopic, say: Say, regroup?: number): string | 
         ]
       : [];
   const blocks = l.batch_size !== undefined ? [output, pipeline] : [pipeline, output];
-  return blocks.filter((b) => b.length).map((b) => b.join('\n')).join('\n\n');
+  return blocks.filter((b) => b.length).map((b) => loose(b.join('\n'))).join('\n\n');
 }
 
 /** What the state of the server makes of « nothing to regroup »: only `little` and `few` say more than « well filled ». */

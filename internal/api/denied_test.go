@@ -121,6 +121,21 @@ func TestDeniedWritesTheCrossSiteOfTheUI(t *testing.T) {
 	}
 }
 
+// A login from a page of another site is refused and traced, as the other routes.
+func TestDeniedWritesTheCrossSiteOfTheLogin(t *testing.T) {
+	e := localEnv(t)
+	c := call{method: "POST", path: "/api/v1/login", header: map[string]string{"Content-Type": "application/json", "Origin": "https://attacker.example"}}
+	for i := 0; i < 2; i++ {
+		if got := e.do(c).Code; got != 403 {
+			t.Fatalf("status %d, want 403", got)
+		}
+	}
+	lines := e.denials()
+	if len(lines) != 1 || lines[0].Actor != "anonymous" || detailsOf(t, lines[0])["reason"] != "cross_site" || detailsOf(t, lines[0])["route"] != "POST /api/v1/login" {
+		t.Errorf("lines %+v, want one cross_site of anonymous on the login", lines)
+	}
+}
+
 func TestDeniedWritesTheMissingCSRF(t *testing.T) {
 	e := localEnv(t)
 	e.srv.SetClusterLookup(func(id string) bool { return true })

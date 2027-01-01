@@ -6,7 +6,7 @@
   import { chartUnit } from '../../lib/dashboardChart';
   import { inkOf, paintOf } from '../../lib/dashboardInk';
   import { commonPrefix, shortName } from '../../lib/dashboardNames';
-  import { objectLabel, objectPath } from '../../lib/dashboardPage';
+  import { isPairs, objectLabel, objectPath } from '../../lib/dashboardPage';
   import { titleOf } from '../../lib/dashboardDescribe';
   import { cellKind, current, lastKnown, usualGap, widestFirst } from '../../lib/dashboardTimeRows';
   import { span } from '../../lib/readout';
@@ -15,6 +15,7 @@
   import TimeRows, { type RowPlace, type TimeRow } from './TimeRows.svelte';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
+  const pair = $derived(isPairs(block));
 
   const tr = { t: (k: string, v?: Record<string, string | number>) => t(k as never, v) };
   const uid = $props.id();
@@ -23,7 +24,7 @@
   const cols = $derived(lines.reduce((n, r) => Math.max(n, r.cells.length), 0));
   const cluster = $derived(block.clusters[0] ?? '');
   const unit = $derived(chartUnit(dv?.unit ?? data.unit));
-  const prefix = $derived(commonPrefix(lines.map((r) => objectLabel(r.name)), titleOf(block, tr)));
+  const prefix = $derived(commonPrefix(lines.map((r) => objectLabel(r.name, pair)), titleOf(block, tr)));
   const ink = $derived(paintOf(inkOf(block.measure)));
   const amber = paintOf('late', 60);
   const gaps = $derived(lines.map((r) => r.cells.map(usualGap)));
@@ -33,7 +34,7 @@
   const widest = $derived(widestFirst(gaps));
   const rows = $derived<TimeRow[]>(
     lines.map((r, i) => {
-      const full = objectLabel(r.name);
+      const full = objectLabel(r.name, pair);
       const values = r.cells.map((c) => c.v);
       const at = current(values);
       const old = at ? undefined : lastKnown(values);
@@ -42,7 +43,7 @@
         name: r.name,
         label: shortName(full, prefix),
         title: full,
-        href: cluster ? objectPath(cluster, block.object, r.name) : undefined,
+        href: cluster ? objectPath(cluster, block.object, r.name, pair) : undefined,
         value: at ? figure(at.v, unit) : '—',
         valueTip: old && t('dashboard.horizon.last', { v: figure(old.v, unit), when: span((dv?.from ?? 0) * 1000 + old.i * step, step) }),
         colour: at && gaps[i][at.i].far ? amber.text : undefined,
@@ -54,7 +55,7 @@
     const step = (dv?.step ?? 3600) * 1000;
     return {
       when: span((dv?.from ?? 0) * 1000 + col * step, step),
-      lines: [{ colour: gaps[i][col]?.far ? amber.line : ink.line, name: objectLabel(lines[i].name), value: !c || c.v == null ? null : figure(c.v, unit) }],
+      lines: [{ colour: gaps[i][col]?.far ? amber.line : ink.line, name: objectLabel(lines[i].name, pair), value: !c || c.v == null ? null : figure(c.v, unit) }],
       more: c?.v != null && c.lo != null && c.hi != null ? t('dashboard.deviation.range', { lo: figure(c.lo, unit), hi: figure(c.hi, unit) }) : undefined,
     };
   }

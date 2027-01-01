@@ -464,7 +464,7 @@ test.describe('règles, phrases des conditions', () => {
       await page.goto(`/c/kafka4-replay/t/web.pages?tab=curves&win=24h`);
       const key = page.getByTestId('curve-topic_end').getByTestId('curve-rules').locator('li[data-rule="bruyant-et-gros"]');
       await expect(key).toContainText('et topic.bytes > 1');
-      await expect(key).toHaveAttribute('title', /ne sonne que si toutes ses conditions tiennent ensemble sur le même objet ; la ligne tracée est celle de topic\.produced/);
+      await expect(key).toHaveAttribute('title', /ne sonne que si toutes ses conditions tiennent ensemble sur le même objet\s; la ligne tracée est celle de topic\.produced/);
     } finally {
       const now = await section();
       if (now.text !== before.text) {

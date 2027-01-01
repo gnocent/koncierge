@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { beside, kindRows, places, readable, steps } from '../src/pages/events/tall.ts';
+import { beside, kindRows, pastCurve, places, readable, steps } from '../src/pages/events/tall.ts';
 import type { LanesRead } from '../src/lib/api/chronicle.ts';
 
 const answer = {
@@ -34,4 +34,11 @@ test('the words of a cause near the end of the frame are written before it, and 
   assert.deepEqual(beside(200, 150, 100, 300), { x: 196, anchor: 'start', room: 98 });
   assert.equal(readable('3…', '33 partitions'), false);
   assert.equal(readable('ledger…yer', 'ledger-replayer'), true);
+});
+
+test('the words go past the end of the curve when they fit, not over it', () => {
+  assert.deepEqual(pastCurve(200, 400, 346, 1000), { x: 414, anchor: 'start', room: 582 });
+  assert.deepEqual(pastCurve(200, 100, 346, 1000), { x: 346, anchor: 'start', room: 650 });
+  assert.equal(pastCurve(200, 900, 346, 1000), null);
+  assert.equal(pastCurve(200, 1000, 346, 1000), null);
 });

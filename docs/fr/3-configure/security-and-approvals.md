@@ -51,7 +51,7 @@ Un changement qui retire un droit au compte avec lequel Koncierge se connecte es
 
 - L'approbateur est un opérateur du cluster et pas l'auteur (403 `approval_own`). Une demande est tranchée une seule fois.
 - L'approbateur voit l'aperçu recalculé maintenant ; ce qui est approuvé, c'est cet aperçu (409 `plan_stale` si le cluster a bougé).
-- États : En attente, En cours, Exécutées, Échouées, Refusées, Retirées, Expirées (24 h sans décision).
+- États : En attente, En cours, Exécutées, Échouées ou à vérifier, Refusées, Retirées, Expirées (24 h sans décision).
 - Une demande SCRAM ne garde que le dérivé, effacé dès que la demande quitte l'état En attente. Un cluster avec un seul opérateur laisse les demandes expirer ; avec `auth.mode: none`, aucune ne peut être approuvée.
 
 ## Connexion OIDC

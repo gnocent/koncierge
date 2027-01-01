@@ -412,9 +412,6 @@ test('the home says, for a fall against the day before, the reading, the referen
   await expect(page).toHaveURL(/\/c\/kafka4-replay\/t\/prod\.stocks\?tab=activity&view=curves/);
 });
 
-/** The last point of a path of the drawing: its height. */
-const lastY = (d: string) => Number(d.trim().split(/[ML]/).filter(Boolean).pop()!.trim().split(' ')[1]);
-
 /**
  * The replay reads its history at dates of its own, up to 5 min 38 s apart: by the minute at which the server started, a slice of
  * 5 minutes may hold no reading, and the page rightly says so. Where the hole is not the subject, such a slice takes the value of the one before it.
@@ -461,11 +458,22 @@ test('a fall is drawn with its reference and its limit, and the stretch where th
   const crossat = curve.getByTestId('curve-crossat-chute-production');
   await expect(crossat).toHaveText(/^franchi dès \d\d:\d\d( · sonne depuis (avant )?\d\d:\d\d)?$/);
   await expect(crossat).not.toContainText('sonne dès');
-  // The limit is the reference times 0,5: on the scale of the drawing (170 high, 2 at the foot), half its height at the last point.
-  const [ref, lim] = await Promise.all([curve.getByTestId('curve-ref-chute-production').last().getAttribute('d'), curve.getByTestId('curve-lim-chute-production').last().getAttribute('d')]);
-  const [refUp, limUp] = [168 - lastY(ref!), 168 - lastY(lim!)];
-  expect(refUp).toBeGreaterThan(10);
-  expect(Math.abs(limUp - refUp / 2)).toBeLessThan(0.3);
+  // The limit is the reference times 0,5: on the scale of the drawing (170 high, 2 at the foot), half its height. The limit stops as soon as
+  // the reference is under its floor, so its last point is not the reference's: each point of the limit is held to the reference at the same x.
+  const drawn = await curve.evaluate((root) => {
+    const ds = (id: string) => [...root.querySelectorAll(`[data-testid="${id}"]`)].map((e) => e.getAttribute('d') ?? '');
+    return { ref: ds('curve-ref-chute-production'), lim: ds('curve-lim-chute-production') };
+  });
+  const points = (ds: string[]) => ds.flatMap((d) => d.trim().split(/[ML]/).filter(Boolean).map((p) => p.trim().split(' ').map(Number)));
+  const refAt = new Map(points(drawn.ref).map(([x, y]) => [x.toFixed(1), 168 - y]));
+  const lims = points(drawn.lim);
+  expect(lims.length).toBeGreaterThan(0);
+  for (const [x, y] of lims) {
+    const r = refAt.get(x.toFixed(1));
+    expect(r, `no reference at x=${x}`).toBeDefined();
+    expect(Math.abs(168 - y - r! / 2)).toBeLessThan(0.3);
+  }
+  expect(Math.max(...refAt.values())).toBeGreaterThan(10);
   // The legend, the rule and its condition in words.
   await expect(block).toContainText('valeur');
   await expect(block).toContainText('référence : hier, décalée de 24 h');

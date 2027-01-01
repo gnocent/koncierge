@@ -314,3 +314,141 @@ test.describe('critères de l’écran', () => {
     expect(cut, 'actions cut').toEqual([]);
   });
 });
+
+const SIX = ['brokers', 'partitions', 'groups', 'topics', 'acl', 'connect'];
+// An incident at the left edge of the frame: the words of its partitions never stand over the curve drawn from its date.
+async function openIncident(page: Page, at: number, o: { offline?: number; hold: boolean; rows?: string[]; lead?: number; toldAt?: number; groups?: string[] }) {
+  await page.route(
+    (u) => u.pathname === `${API}/demo/chronicle/lanes`,
+    async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const from = at - (o.lead ?? 60_000);
+      const to = at + (o.lead ? 1_800_000 : 3_000_000);
+      const kinds = (o.rows ?? ['brokers', 'partitions']).map((kind) => ({ kind, total: 1, cells: [] }));
+      // A partition gone offline just after the stop of the broker: its label stands in the row of the partitions, where the words go.
+      const told = [{ ts: o.toldAt ?? (o.hold ? at + 60_000 : at + 610_000), type: o.groups ? 'group_state_changed' : 'partition_offline', level: 'severe', subject: o.groups ? 'billing' : 'orders-3', count: 1 }];
+      body.events = { total: 1, severities: {}, kinds, told };
+      body.focus = { from, to, step_ms: 60_000 };
+      body.moment = {
+        from, to, at, end: o.hold ? undefined : at + 600_000, kind: 'brokers', level: 'severe', brokers: [3], episodes: [], alerts: 0, still_open: 0,
+        partitions: 77, offline: o.offline, groups: o.groups, isr: o.hold ? [[at + 30_000, 77]] : [[at + 30_000, 77], [at + 600_000, 0]],
+      };
+      await route.fulfill({ response: res, json: body });
+    },
+  );
+}
+// The boxes of the labels of the events do not touch the letters of the words of the partitions. The box of the words counts their
+// halo and the blank above their capitals too, 5 px at least: those meet nothing.
+const ABOVE = 5;
+const touching = async (page: Page, which = 'events-curve') => {
+  const hit: string[] = [];
+  for (const said of await page.locator(`[data-testid="${which}"] text`).all()) {
+    const words = (await said.boundingBox())!;
+    for (const l of await page.getByTestId('events-told').all()) {
+      const b = (await l.locator('rect').boundingBox())!;
+      if (words.x < b.x + b.width && words.x + words.width > b.x && words.y + ABOVE < b.y + b.height && words.y + words.height > b.y) hit.push(`label ${JSON.stringify(b)} words ${JSON.stringify(words)}`);
+    }
+  }
+  return hit;
+};
+// The curve of the partitions passes under the labels of the events, never over them.
+const over = async (page: Page) => {
+  const drawn = page.locator('path.curve');
+  const hit: string[] = [];
+  if (!(await drawn.count())) return hit;
+  const curve = (await drawn.first().boundingBox())!;
+  for (const l of await page.getByTestId('events-told').all()) {
+    const b = (await l.locator('rect').boundingBox())!;
+    if (curve.x < b.x + b.width && curve.x + curve.width > b.x && curve.y < b.y + b.height && curve.y + curve.height > b.y) hit.push(`label ${JSON.stringify(b)} curve ${JSON.stringify(curve)}`);
+  }
+  return hit;
+};
+const crossing = async (page: Page) => {
+  const words = (await page.locator('[data-testid="events-curve"] text').first().boundingBox())!;
+  const curve = (await page.locator('path.curve').first().boundingBox())!;
+  return words.x < curve.x + curve.width && words.x + words.width > curve.x && words.y < curve.y + curve.height && words.y + words.height > curve.y;
+};
+
+test('an incident at the left edge: the words of its partitions go past the end of the curve, not over it', async ({ page }) => {
+  const s = await scenario(page);
+  const at = after(s) - 3_000_000;
+  await openIncident(page, at, { hold: false });
+  await page.goto(`/c/demo/events?at=${after(s)}&win=1h&moment=${at}`);
+  await expect(page.getByTestId('events-curve')).toBeVisible();
+  expect(await crossing(page)).toBe(false);
+});
+
+for (const [height, room] of [[900, true], [800, true], [640, false]] as const) {
+  test(`an incident that ended, six rows in a window ${height} px high: neither its curve nor its words meet the label over them`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height });
+    const s = await scenario(page);
+    const at = after(s) - 3_000_000;
+    await openIncident(page, at, { hold: false, rows: SIX, toldAt: at + 120_000 });
+    await page.goto(`/c/demo/events?at=${after(s)}&win=1h&moment=${at}`);
+    await expect(page.getByTestId('events-told').first()).toBeVisible();
+    // Too low for both, the row keeps its label: the column on the right says the figure.
+    await expect(page.locator('path.curve')).toHaveCount(room ? 1 : 0);
+    await expect(page.getByTestId('events-curve')).toHaveCount(room ? 1 : 0);
+    await expect(page.getByTestId('events-detail')).toContainText('77');
+    expect(await over(page)).toEqual([]);
+    expect(await touching(page)).toEqual([]);
+  });
+}
+
+// Two lines under the label, then the first alone, then none: the column on the right names them, whatever the row holds.
+for (const [height, lines] of [[1300, 2], [900, 1], [800, 0], [640, 0]] as const) {
+  test(`the consumer groups that an incident moved, six rows in a window ${height} px high: their words stand under the label of their row`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height });
+    const s = await scenario(page);
+    const at = after(s) - 3_000_000;
+    await openIncident(page, at, { hold: false, rows: SIX, toldAt: at + 120_000, offline: 4, groups: ['analytics-daily', 'billing', 'orders', 'payments', 'shipping', 'stock'] });
+    await page.goto(`/c/demo/events?at=${after(s)}&win=1h&moment=${at}`);
+    await expect(page.getByTestId('events-told').first()).toBeVisible();
+    await expect(page.getByTestId('events-moved').locator('text')).toHaveCount(lines);
+    // Five names in full, however narrow the column, and no line drawn to a row that says nothing.
+    await expect(page.getByTestId('events-detail')).toContainText(/analytics-daily, billing, orders, payments, shipping (et 1 autre|and 1 more)/);
+    await expect(page.locator('svg:has([data-testid="events-told"]) [data-testid="lane-link"][data-tie="time"]')).toHaveCount(lines ? 1 : 0); // the legend has one too
+    expect(await touching(page, 'events-moved')).toEqual([]);
+  });
+}
+
+test('an incident still open, its curve running to the edge: one line above it, its partitions offline', async ({ page }) => {
+  const s = await scenario(page);
+  const at = after(s) - 3_000_000;
+  await openIncident(page, at, { hold: true, offline: 4 });
+  await page.goto(`/c/demo/events?at=${after(s)}&win=1h&moment=${at}`);
+  await expect(page.getByTestId('events-curve')).toBeVisible();
+  await expect(page.getByTestId('events-curve').locator('text')).toHaveCount(1);
+  await expect(page.getByTestId('events-curve').locator('text')).toHaveText(/^4 partitions (hors ligne|offline)$/);
+  await expect(page.getByTestId('events-told').first()).toBeVisible();
+  expect(await crossing(page)).toBe(false);
+  expect(await touching(page)).toEqual([]);
+  expect(await over(page)).toEqual([]);
+});
+
+test('an incident still open in a window of 1280 by 800 with six rows: a low row keeps the label of its event, and draws nothing under it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const s = await scenario(page);
+  const at = after(s) - 3_000_000;
+  await openIncident(page, at, { hold: true, offline: 4, rows: SIX });
+  await page.goto(`/c/demo/events?at=${after(s)}&win=1h&moment=${at}`);
+  await expect(page.getByTestId('events-told').first()).toBeVisible();
+  await expect(page.locator('path.curve')).toHaveCount(0);
+  await expect(page.getByTestId('events-curve').locator('text')).toHaveCount(0);
+});
+
+for (const [side, shift] of [['before', -1_440_000], ['well after', 1_680_000]] as const) {
+  test(`a label that stands ${side} the words takes nothing from them, in the same low row`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const s = await scenario(page);
+    const at = after(s) - 1_800_000;
+    await openIncident(page, at, { hold: true, offline: 4, rows: SIX, lead: 1_500_000, toldAt: at + shift });
+    await page.goto(`/c/demo/events?at=${after(s)}&win=1h&moment=${at}`);
+    await expect(page.getByTestId('events-told').first()).toBeVisible();
+    await expect(page.getByTestId('events-curve').locator('text')).toHaveText(/^4 partitions (hors ligne|offline)$/);
+    expect(await crossing(page)).toBe(false);
+    expect(await touching(page)).toEqual([]);
+    expect(await over(page)).toEqual([]);
+  });
+}

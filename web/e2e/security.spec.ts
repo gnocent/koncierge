@@ -366,7 +366,7 @@ test('a denial of another pattern is told on the prefix it cuts into', async ({ 
   // Who refuses, what and from where: in the bubble of the dot.
   const bubble = page.getByRole('tooltip');
   await denied.hover();
-  await expect(bubble).toContainText(/Refusé par : deny Read \S+ · User:contractor · \*/);
+  await expect(bubble).toContainText(/Refusé par\s: deny Read \S+ · User:contractor · \*/);
   // The topic it names is told as denied in the table of its ACLs.
   const name = (await bubble.textContent())!.match(/deny Read (\S+) ·/)![1];
   await page.screenshot({ path: 'test-results/security/denied-by.png' });

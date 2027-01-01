@@ -45,5 +45,5 @@ test('the export of « Toutes » says to pick a partition', async ({ page }) => 
   await page.getByTestId('messages-export').locator('summary').click();
   const button = page.getByTestId('export-button');
   await expect(button).toBeDisabled();
-  await expect(button).toHaveAttribute('title', /Sur « Toutes », l’export lit une seule partition : choisissez-en une, puis exportez/);
+  await expect(button).toHaveAttribute('title', /Sur «\sToutes\s», l’export lit une seule partition\s: choisissez-en une, puis exportez/);
 });

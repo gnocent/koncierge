@@ -75,6 +75,15 @@ type Diagnosis struct {
 	// Unavailable says that the diagnosis did not finish in time: the alert was
 	// notified without it.
 	Unavailable bool `json:"unavailable,omitempty"`
+	// Plain is, for a threshold that is crossed, what the clear text of a message says in its place: the summary and the
+	// figures in the words and the formats of the mail, without the rule. Not kept.
+	Plain *Plain `json:"-"`
+}
+
+// Plain is the summary and the figures of a diagnosis, said for people (see Diagnosis.Plain).
+type Plain struct {
+	Summary string `json:"summary,omitempty"`
+	Facts   []Fact `json:"facts,omitempty"`
 }
 
 // Fact is a labelled figure of a diagnosis, with the screen it comes from.
@@ -519,6 +528,61 @@ func (s *Store) Due(ctx context.Context, now int64, limit int) ([]Outgoing, erro
 		return nil
 	})
 	return out, err
+}
+
+// ChannelsWaiting lists the channels that have a line in the outbox, due or not.
+func (s *Store) ChannelsWaiting(ctx context.Context) ([]string, error) {
+	var out []string
+	err := queryRows(ctx, s.rdb, `SELECT DISTINCT channel FROM alert_outbox ORDER BY channel`, nil, func(r *sql.Rows) error {
+		var c string
+		if err := r.Scan(&c); err != nil {
+			return err
+		}
+		out = append(out, c)
+		return nil
+	})
+	return out, err
+}
+
+// ChannelLines returns every line of a channel, due or not, by id.
+func (s *Store) ChannelLines(ctx context.Context, channel string) ([]Outgoing, error) {
+	var out []Outgoing
+	err := queryRows(ctx, s.rdb, `SELECT id, channel, payload, tries FROM alert_outbox WHERE channel = ? ORDER BY id`, []any{channel}, func(r *sql.Rows) error {
+		var o Outgoing
+		var payload string
+		if err := r.Scan(&o.ID, &o.Channel, &payload, &o.Tries); err != nil {
+			return err
+		}
+		o.Payload = []byte(payload)
+		out = append(out, o)
+		return nil
+	})
+	return out, err
+}
+
+// DroppedLine is one line of the journal that the removal of lines of a channel writes.
+type DroppedLine struct {
+	Target  string
+	Details any
+}
+
+// DropLinesSaying writes the lines of the journal and removes the lines of the channel up to an id in one transaction:
+// a failure writes nothing and removes nothing, a stop between the two cannot repeat a line.
+func (s *Store) DropLinesSaying(ctx context.Context, actor, action, channel string, upTo int64, said []DroppedLine) error {
+	tx, err := s.Meta.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, l := range said {
+		if err := s.auditOn(ctx, tx, actor, action, l.Target, l.Details); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM alert_outbox WHERE channel = ? AND id <= ?`, channel, upTo); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Postpone keeps a notification for another try.

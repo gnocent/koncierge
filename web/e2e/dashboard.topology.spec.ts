@@ -67,7 +67,7 @@ test('topology: a tile says its measure in the bubble of the application', async
   const data = await open(page, 't6', 'broker_leaders');
   const tile = cells(page).first().locator(`[data-testid="topology-broker"][data-broker="${data.objects[0].name}"]`);
   await tile.hover();
-  await expect(page.locator('#tip-bubble')).toContainText(/^broker .+ · rack .+ · .+ : /);
+  await expect(page.locator('#tip-bubble')).toContainText(/^broker .+ · rack .+ · .+\s: /);
 });
 
 test('topology: the value of a tank is centred in its tile, under the id', async ({ page }) => {

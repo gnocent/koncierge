@@ -46,11 +46,11 @@ test.describe('journal', () => {
     const billing = lines.filter({ hasText: 'billing-archive' });
     await expect(billing).toHaveCount(1);
     // The brokers of the preset say offsets.retention.minutes (12 h): the positions of billing-archive, empty for 18 h, expired.
-    await expect(billing.getByTestId('events-sentence')).toHaveText(/^Positions expirées : /);
+    await expect(billing.getByTestId('events-sentence')).toHaveText(/^Positions expirées\s: /);
     // nightly-export, empty too, left the list with its positions (Kafka forgot the group): its date of emptiness is kept, expired.
     const vanished = lines.filter({ hasText: 'nightly-export' });
     await expect(vanished).toHaveCount(1);
-    await expect(vanished.getByTestId('events-sentence')).toHaveText(/^Positions expirées : /);
+    await expect(vanished.getByTestId('events-sentence')).toHaveText(/^Positions expirées\s: /);
     // Those of ledger-replayer, empty for half an hour only, are not provable: the sentence says so instead of choosing one.
     const ledger = lines.filter({ hasText: 'ledger-replayer' });
     await expect(ledger).toHaveCount(1, { timeout: 60_000 });
@@ -105,7 +105,7 @@ test.describe('page', () => {
     await view(page, 'group-rebalances-view-table');
     // The note is told with a rebalance, on the right.
     await page.getByTestId('group-rebalance').first().click({ timeout: 30_000 });
-    await expect(page.getByTestId('group-eager')).toHaveText(/^carrier-sync utilise range : chaque rééquilibrage arrête ses \d+ membres, (au moins )?\d+ fois en 24 h\. cooperative-sticky n’arrêterait/, { timeout: 30_000 });
+    await expect(page.getByTestId('group-eager')).toHaveText(/^carrier-sync utilise range\s: chaque rééquilibrage arrête ses \d+ membres, (au moins )?\d+ fois en 24 h\. cooperative-sticky n’arrêterait/, { timeout: 30_000 });
   });
 
   test('6 : le problème eager_rebalances de l’accueil nomme carrier-sync et mène à ses rééquilibrages', async ({ page }) => {
@@ -136,9 +136,9 @@ test.describe('frise', () => {
   test('8b : les positions effacées de billing-archive, posées sur les courbes et listées dessous', async ({ page }) => {
     await page.goto('/c/suite/g/billing-archive?view=activity&win=7d');
     // 0.59: the erasure is a mark of the drawing, told in the column once chosen; the table of the tab lists it.
-    const mark = page.getByTestId('history-rung').and(page.getByRole('button', { name: /Positions expirées : / })).first();
+    const mark = page.getByTestId('history-rung').and(page.getByRole('button', { name: /Positions expirées\s: / })).first();
     await mark.click({ timeout: 30_000 });
-    await expect(page.getByTestId('group-moment-sentence')).toHaveText(/^Positions expirées : /);
+    await expect(page.getByTestId('group-moment-sentence')).toHaveText(/^Positions expirées\s: /);
     await view(page, 'group-rebalances-view-table');
     const moments = page.locator('[data-testid="group-change"][data-type="offsets_removed"]');
     await expect(moments.first()).toContainText('Positions expirées : ');

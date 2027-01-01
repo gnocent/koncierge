@@ -5,7 +5,7 @@
   import { value as figure } from '../../lib/chart';
   import { chartUnit } from '../../lib/dashboardChart';
   import { commonPrefix, shortName } from '../../lib/dashboardNames';
-  import { objectLabel } from '../../lib/dashboardPage';
+  import { isPairs, objectLabel } from '../../lib/dashboardPage';
   import { atLeast } from '../../lib/dashboardPartial';
   import { titleOf } from '../../lib/dashboardDescribe';
   import { medianOf, usualShift } from '../../lib/dashboardTimeRows';
@@ -18,18 +18,19 @@
   import TimeRows, { type RowPlace, type TimeRow } from './TimeRows.svelte';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
+  const pair = $derived(isPairs(block));
 
   const tr = { t: (k: string, v?: Record<string, string | number>) => t(k as never, v) };
   const heat = $derived(data.heat!);
   const unit = $derived(chartUnit(data.unit));
-  const prefix = $derived(commonPrefix(heat.rows.map((r) => objectLabel(r.name)), titleOf(block, tr)));
+  const prefix = $derived(commonPrefix(heat.rows.map((r) => objectLabel(r.name, pair)), titleOf(block, tr)));
   const habits = $derived(heat.rows.map((r) => medianOf(r.cells)));
   const classes = $derived(heat.rows.map((r) => rowClassifier(r.cells)));
   const now = $derived(presentOf(data.objects));
   const partial = $derived(new Map(data.objects.map((o) => [o.name, o.value_partial])));
   const rows = $derived<TimeRow[]>(
     heat.rows.map((r) => {
-      const full = objectLabel(r.name);
+      const full = objectLabel(r.name, pair);
       const v = now.get(r.name);
       return {
         name: r.name,
@@ -51,7 +52,7 @@
     const v = heat.rows[i].cells[col];
     return {
       when: span((heat.from + col * heat.step) * 1000, heat.step * 1000),
-      lines: [{ colour: v == null ? 'var(--muted)' : `var(--hm-${classes[i]!(v)})`, name: objectLabel(heat.rows[i].name), value: v == null ? null : figure(v, unit) }],
+      lines: [{ colour: v == null ? 'var(--muted)' : `var(--hm-${classes[i]!(v)})`, name: objectLabel(heat.rows[i].name, pair), value: v == null ? null : figure(v, unit) }],
       more: v == null ? undefined : said(v, habits[i]),
     };
   };

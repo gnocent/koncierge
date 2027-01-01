@@ -102,7 +102,7 @@ func TestDiagnosisJoinsAConfirmedAlert(t *testing.T) {
 		t.Errorf("text: %q", text)
 	}
 	mail := string(message("a@x", []string{"b@x"}, n))
-	if !strings.Contains(mail, "Subject: [severe] c: machine_lost kafka-b\r\n") || !strings.Contains(mail, "\r\n"+kafkaB.Summary+"\r\n- Brokers: 3\r\n- Topic: orders\r\n") {
+	if !strings.Contains(mail, "Subject: [To handle] c: Machine lost, kafka-b (1 topic)\r\n") || !strings.Contains(mail, "\r\n"+kafkaB.Summary+"\r\n- Brokers: 3\r\n- Topic: orders\r\n") {
 		t.Errorf("mail: %q", mail)
 	}
 	// The journal holds the same payload.

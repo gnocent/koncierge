@@ -153,7 +153,7 @@ func (p apiProof) french(now int64) string {
 	case "no_member":
 		last := ""
 		if at := p.n("last_advance"); at > 0 && now > at {
-			last = "; son dernier avancement date d’il y a " + durationDays(float64(now-at)/1000, "j")
+			last = " ; son dernier avancement date d’il y a " + durationDays(float64(now-at)/1000, "j")
 		}
 		return fmt.Sprintf("Aucun membre n’est connecté et %s messages attendent%s : rien ne lit, le retard ne peut que croître.", lag, last)
 	case "manual_inactive":

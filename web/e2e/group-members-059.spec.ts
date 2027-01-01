@@ -148,7 +148,7 @@ test('at a past date: the drawing and the table are filled, and no empty section
   const at = Date.now() - 300_000;
   const filled = async () => {
     const todo = page.getByTestId('side-todo');
-    if (await todo.count()) await expect(todo).not.toHaveText(/^\s*Que faire \?\s*$/);
+    if (await todo.count()) await expect(todo).not.toHaveText(/^\s*Que faire\s\?\s*$/);
   };
   await page.goto(url('demo', 'billing', `&at=${at}`));
   await drawn(page);

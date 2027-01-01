@@ -94,6 +94,13 @@ func bound(d Diagnosis) Diagnosis {
 	if len(d.Links) > maxLinks {
 		d.Links = d.Links[:maxLinks]
 	}
+	if p := d.Plain; p != nil {
+		q := store.Plain{Summary: cut(p.Summary, maxSummary), Facts: append([]Fact(nil), p.Facts[:min(len(p.Facts), maxFacts)]...)}
+		for i := range q.Facts {
+			q.Facts[i].Value = cut(q.Facts[i].Value, maxFactValue)
+		}
+		d.Plain = &q
+	}
 	return d
 }
 

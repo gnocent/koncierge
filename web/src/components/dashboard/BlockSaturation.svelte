@@ -5,7 +5,7 @@
   // shows the nearest disk alone, in big. The layout is dashboardSaturation.ts.
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
   type Obj = DashboardBlockData['objects'][number];
-  import { layoutSaturation, unlistedCalm, type SaturationRow } from '../../lib/dashboardSaturation';
+  import { foldSteady, layoutSaturation, unlistedCalm, type SaturationRow } from '../../lib/dashboardSaturation';
   import { fitEnd, fitMiddle } from '../../lib/fitText';
   import { dateTime, locale, tz, pct as percent } from '../../lib/format';
   import { t, tn } from '../../lib/i18n';
@@ -37,18 +37,25 @@
   // The rows of the other limits: the lost first, the stable last (the server's order inside each).
   const rank = (o: Obj) => {
     const st = o.status;
-    return st === 'lost' ? 0 : st === 'stable' ? 3 : st === 'insufficient_history' ? 2 : 1;
+    return st === 'lost' ? 0 : st === 'stable' ? 4 : st === 'insufficient_history' ? 3 : st === 'unread' ? 2 : 1;
   };
   const ranked = $derived(limit === 'disk' ? data.objects : data.objects.map((o, i) => ({ o, i })).sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).map((x) => x.o));
-  // What is far from its limit and does not move takes no row: one line says how many, and under what.
+  // What is far from its limit and does not move takes no row (one line says how many, and under what), unless there is room for all of them:
+  // then the calm ones the server names are drawn too.
   const isFar = (o: Obj) => !retention && o.status === 'stable' && typeof o.share === 'number' && o.share < 0.5;
-  const far = $derived(ranked.filter(isFar));
-  const objs = $derived(ranked.filter((o) => !isFar(o)));
+  const steady = $derived(data.saturation?.steady ?? []);
+  const whole = $derived(
+    foldSteady(ranked, steady, (objects) =>
+      layoutSaturation({ objects, saturation: data.saturation && { ...data.saturation, calm: unlistedCalm(data.saturation, data.objects, objects.length - ranked.length) }, object: layoutObject, size: { w, h: Math.max(0, h - headH), cols: block.w, rows: block.h }, now, tone: fillTone }),
+    ),
+  );
+  const far = $derived(whole ? [] : ranked.filter(isFar));
+  const objs = $derived(whole ?? ranked.filter((o) => !isFar(o)));
   const farLine = $derived.by(() => {
     if (!far.length) return '';
     const top = Math.max(...far.map((o) => o.share ?? 0)) * 100;
     const line = tn(`dashboard.saturation.far.${object}`, far.length, { max: percent(Math.max(1, Math.ceil(top))) });
-    return limit === 'disk' ? line : `${t(`dashboard.saturation.limit.${limit}`)} : ${line}`;
+    return limit === 'disk' ? line : t('dashboard.balance.named', { who: t(`dashboard.saturation.limit.${limit}`), what: line });
   });
   const farSaid = $derived([farLine, ...far.map((o) => `${o.name} · ${pct(o.share ?? null)}`)].join('\n'));
   const highest = $derived(far.reduce<Obj | undefined>((a, b) => (!a || (b.share ?? 0) > (a.share ?? 0) ? b : a), undefined));
@@ -59,14 +66,14 @@
     void data;
     return Date.now();
   });
-  const layout = $derived(layoutSaturation({ objects: objs, saturation: data.saturation && { ...data.saturation, calm: unlistedCalm(data.saturation, data.objects) }, object: layoutObject, size: { w, h: Math.max(0, h - headH - farH), cols: block.w, rows: block.h }, now, tone: fillTone }));
+  const layout = $derived(layoutSaturation({ objects: objs, saturation: data.saturation && { ...data.saturation, calm: unlistedCalm(data.saturation, data.objects, whole ? whole.length - ranked.length : 0) }, object: layoutObject, size: { w, h: Math.max(0, h - headH - farH), cols: block.w, rows: block.h }, now, tone: fillTone }));
 
-  type Row = SaturationRow & { kind: 'full' | 'short' | 'lost' | 'stable'; topic?: string };
+  type Row = SaturationRow & { kind: 'full' | 'short' | 'lost' | 'stable'; topic?: string; /** Followed, but nothing says how it goes: the positions or the projection were not read. */ unread: boolean };
   const rows: Row[] = $derived(
     layout.rows.map((r, i) => {
       const st = objs[i]?.status ?? '';
       const kind: Row['kind'] = st === 'lost' ? 'lost' : st === 'stable' ? 'stable' : r.insufficient ? 'short' : 'full';
-      return { ...r, kind, topic: objs[i]?.of, tone: kind === 'lost' ? 'severe' : kind === 'full' ? r.tone : null };
+      return { ...r, kind, unread: st === 'unread', topic: objs[i]?.of, tone: kind === 'lost' ? 'severe' : kind === 'full' ? r.tone : null };
     }),
   );
   const colorOf = (tone: SaturationRow['tone']) => (tone === 'severe' ? 'var(--bad)' : tone === 'warn' ? 'var(--warn)' : 'var(--series-1)');
@@ -74,6 +81,8 @@
   const tones = ['severe', 'warn', 'plain'] as const;
   const key = (tone: SaturationRow['tone']) => tone ?? 'plain';
   const toneClass = (tone: SaturationRow['tone']) => (tone === 'severe' ? 'bad' : tone === 'warn' ? 'warn' : '');
+  /** A calm line: "stable", or for a consumer group "no loss expected" (the retention reaches none of what it has not read). */
+  const stableText = $derived(t(retention ? 'dashboard.saturation.retention.calm' : 'dashboard.saturation.stable'));
   const pct = (share: number | null) => (share === null ? '–' : percent(share * 100));
 
   /** A retention delay: under 2 days in hours and minutes ("10 h 30"), else in days. */
@@ -111,7 +120,7 @@
   const subOf = (r: Row) => (retention ? (r.topic ? t('dashboard.saturation.to', { topic: r.topic }) : '') : r.broker ? t('dashboard.saturation.by', { id: r.broker }) : (r.host ?? ''));
   // What the bubble of a row says: who, the level, then the delay and the date, or that the history is too short.
   function said(r: Row): string {
-    const end = r.kind === 'lost' ? t('dashboard.saturation.lost') : r.kind === 'stable' ? t('dashboard.saturation.stable') : r.insufficient || r.fullAt === null ? t('dashboard.saturation.insufficient') : `${delay(r)} · ${dateTime(r.fullAt)}`;
+    const end = r.kind === 'lost' ? t('dashboard.saturation.lost') : r.kind === 'stable' ? stableText : r.unread ? t('dashboard.saturation.unread') : r.insufficient || r.fullAt === null ? t('dashboard.saturation.insufficient') : `${delay(r)} · ${dateTime(r.fullAt)}`;
     const level = retention ? '' : r.share === null ? t('dashboard.saturation.noShare') : t('dashboard.saturation.level', { p: pct(r.share) });
     return [titleOf(r), subOf(r), level, end].filter(Boolean).join(' · ');
   }
@@ -140,6 +149,7 @@
     const t0 = now - (SLOTS / 2) * SLOT;
     const at = t0 + (i + 0.5) * SLOT;
     const lines = rows.flatMap((r, k): ReadLine[] => {
+      if (r.kind === 'stable') return []; // a calm line has no curve
       const points = objs[k]?.points ?? [];
       let v: number | null = null;
       if (at <= now) v = points.find((p) => Math.abs(p.t * 1000 - at) <= SLOT / 2)?.v ?? null;
@@ -232,7 +242,9 @@
             {@render alert(m.textX, m.y.value - 17)}
             <text class="big bad" x={m.textX + 20} y={m.y.value}>{fitMiddle(t('dashboard.saturation.lost'), Math.max(0, w - m.textX - 20), '600 24px sans-serif')}</text>
           {:else if r.kind === 'stable'}
-            <text class="big sub" x={m.textX} y={m.y.value}>{t('dashboard.saturation.stable')}</text>
+            <text class="big sub" x={m.textX} y={m.y.value}>{fitMiddle(stableText, Math.max(0, w - m.textX), '600 24px sans-serif')}</text>
+          {:else if r.unread}
+            <text class="sub" x={m.textX} y={m.y.label}>{fitMiddle(t('dashboard.saturation.unread'), Math.max(0, w - m.textX), '12px sans-serif')}</text>
           {:else if r.insufficient && limit !== 'disk'}
             <text class="sub" x={m.textX} y={m.y.label}>{fitMiddle(t('dashboard.saturation.insufficient'), Math.max(0, w - m.textX), '12px sans-serif')}</text>
           {:else if r.insufficient}
@@ -296,7 +308,9 @@
                 {@render alert(p.sideX, cy - 16)}
                 <text class="days bad {p.fs > 12 ? 'f3' : ''}" x={p.sideX + 20} y={cy - 3}>{fitMiddle(t('dashboard.saturation.lost'), Math.max(0, sideW(p) - 20), `600 ${p.fs + 1}px sans-serif`)}</text>
               {:else if r.kind === 'stable'}
-                <text class="sub" x={p.sideX} y={cy + 4}>{t('dashboard.saturation.stable')}</text>
+                <text class="sub" x={p.sideX} y={cy + 4}>{fitMiddle(stableText, sideW(p), '12px sans-serif')}</text>
+              {:else if r.unread}
+                <text class="sub" x={p.sideX} y={cy + 4}>{fitMiddle(t('dashboard.saturation.unread'), sideW(p), '12px sans-serif')}</text>
               {:else if r.insufficient && limit !== 'disk'}
                 <text class="sub" x={p.sideX} y={cy + 4}>{fitMiddle(t('dashboard.saturation.insufficient'), sideW(p), '12px sans-serif')}</text>
               {:else if r.insufficient}

@@ -48,7 +48,7 @@
     </p>
   {/if}
   {#each reasons as [reason, names] (reason)}
-    <p class="muted small" data-testid="plan-cancel-left" data-reason={reason}>{tk(`cancel.left.${reason}`, {}, reason)} : {names.slice(0, 10).join(', ')}{names.length > 10 ? ` +${num(names.length - 10)}` : ''}</p>
+    <p class="muted small" data-testid="plan-cancel-left" data-reason={reason}>{tk(`cancel.left.${reason}`, {}, reason)}&nbsp;: {names.slice(0, 10).join(', ')}{names.length > 10 ? ` +${num(names.length - 10)}` : ''}</p>
   {/each}
 </div>
 

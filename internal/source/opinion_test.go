@@ -21,7 +21,7 @@ import (
 // the cluster as it is. kfake has one state for all its brokers and no way to make one of them diverge, so the
 // answer of that broker is written by hand, in a control function that tells which broker received the request
 // (CurrentNode); the requests to the other brokers are not touched. It counts the requests that it took.
-func lateBroker(fc *kfake.Cluster, node int32, keep map[string]int, took *atomic.Int64) {
+func lateBroker(fc *kfake.Cluster, node int32, keep map[string]int, took *atomic.Int64, clusterID ...string) {
 	var brokers []kmsg.MetadataResponseBroker
 	for i, addr := range fc.ListenAddrs() {
 		host, port, _ := net.SplitHostPort(addr)
@@ -40,6 +40,9 @@ func lateBroker(fc *kfake.Cluster, node int32, keep map[string]int, took *atomic
 		took.Add(1)
 		resp := req.ResponseKind().(*kmsg.MetadataResponse)
 		resp.Brokers = brokers
+		if len(clusterID) > 0 {
+			resp.ClusterID = &clusterID[0]
+		}
 		add := func(name string, partitions int) {
 			t := kmsg.NewMetadataResponseTopic()
 			t.Topic = kmsg.StringPtr(name)
@@ -49,6 +52,9 @@ func lateBroker(fc *kfake.Cluster, node int32, keep map[string]int, took *atomic
 			for p := range partitions {
 				mp := kmsg.NewMetadataResponseTopicPartition()
 				mp.Partition = int32(p)
+				// what this broker alone says: a copy of it is told from that of another
+				mp.Leader, mp.LeaderEpoch = node, 100+node
+				mp.Replicas, mp.ISR = []int32{node, (node + 1) % int32(len(brokers))}, []int32{node}
 				t.Partitions = append(t.Partitions, mp)
 			}
 			resp.Topics = append(resp.Topics, t)
@@ -420,5 +426,120 @@ func TestTopicsOpinionsOfAPreviewLeavesAMuteBrokerAfterTheReadTimeout(t *testing
 	}
 	if took > 5*time.Second {
 		t.Errorf("a mute broker cost %s, want about the read timeout of 1 s", took.Round(time.Millisecond))
+	}
+}
+
+// ReadAgain asks the other brokers one after the other, three at most, never the one that served the reading, and stops
+// at the first that is not behind; the moves of the reading are kept.
+func TestReadAgainStopsAtTheFirstBrokerThatIsNotBehind(t *testing.T) {
+	t.Parallel()
+	fc, k, topo, others := onFourBrokers(t)
+	var took [3]atomic.Int64
+	for i, id := range others {
+		cluster := topo.ClusterID
+		if i == 0 {
+			cluster = "another-cluster" // the first one asked is of another cluster: it is left out, not judged
+		}
+		lateBroker(fc, id, map[string]int{"orders": 4}, &took[i], cluster)
+	}
+	ordersOf := func(tp *Topology) []Partition {
+		i := slices.IndexFunc(tp.Topics, func(x Topic) bool { return x.Name == "orders" })
+		return tp.Topics[i].Partitions
+	}
+	ordersOf(topo)[0].Adding = []int32{9}
+	// what each broker says of the partitions, as the client reads it
+	said := func(id int32) []kafkaclient.PartitionMeta {
+		md, err := k.cl.MetadataAt(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return md.Topics["orders"].Partitions
+	}
+	same := func(ps []Partition, ms []kafkaclient.PartitionMeta) bool {
+		if len(ps) != len(ms) {
+			return false
+		}
+		for i, p := range ps {
+			m := ms[i]
+			if p.ID != m.ID || p.Leader != m.Leader || p.LeaderEpoch != m.LeaderEpoch || !slices.Equal(p.Replicas, m.Replicas) || !slices.Equal(p.ISR, m.ISR) {
+				return false
+			}
+		}
+		return true
+	}
+	if same(ordersOf(topo), said(others[1])) || said(others[1])[0].Leader == said(others[2])[0].Leader {
+		t.Fatal("two brokers say the same thing: the copy proves nothing")
+	}
+	reset := func() {
+		for i := range took {
+			took[i].Store(0)
+		}
+	}
+	reset()
+	var judged [][]Partition
+	broker, ok, err := k.ReadAgain(context.Background(), topo, func(cp *Topology) (bool, error) {
+		judged = append(judged, slices.Clone(ordersOf(cp)))
+		return true, nil // the first broker of the cluster is not behind
+	})
+	if err != nil || !ok || broker != others[1] {
+		t.Fatalf("broker %d ok %v err %v, want broker %d", broker, ok, err, others[1])
+	}
+	if took[0].Load() != 1 || took[1].Load() != 1 || took[2].Load() != 0 || len(judged) != 1 {
+		t.Errorf("requests taken %d, %d, %d, judged %d: the broker of another cluster is not judged, and none comes after the one that is not behind", took[0].Load(), took[1].Load(), took[2].Load(), len(judged))
+	}
+	if !same(judged[0], said(others[1])) || !same(ordersOf(topo), said(others[1])) {
+		t.Errorf("the copy judged and the reading do not hold what broker %d says (leader, epoch, replicas, ISR)", others[1])
+	}
+	if !slices.Equal(ordersOf(topo)[0].Adding, []int32{9}) {
+		t.Errorf("Adding %v: it comes from the controller and stays", ordersOf(topo)[0].Adding)
+	}
+	// none better: the three brokers are asked, and the reading stays though the last one says something else
+	reset()
+	asked := 0
+	if _, ok, err := k.ReadAgain(context.Background(), topo, func(*Topology) (bool, error) { asked++; return false, nil }); ok || err != nil || asked != 2 {
+		t.Errorf("ok %v err %v judged %d, want not ok, no error, two judged (the third broker is of another cluster)", ok, err, asked)
+	}
+	if took[0].Load() != 1 || took[1].Load() != 1 || took[2].Load() != 1 {
+		t.Errorf("requests taken %d, %d, %d, want 1 each", took[0].Load(), took[1].Load(), took[2].Load())
+	}
+	if !same(ordersOf(topo), said(others[1])) {
+		t.Error("a reading that is not better changed the topology")
+	}
+}
+
+// Three other brokers at most are asked, though the cluster has more, and the error of one is not said when another has
+// answered without doing better.
+func TestReadAgainAsksThreeBrokersAtMostAndSaysNoErrorWhenAnotherAnswered(t *testing.T) {
+	t.Parallel()
+	fc, k := onFake(t, KafkaOptions{}, kfake.NumBrokers(6), kfake.SeedTopics(4, "orders"))
+	ctx := context.Background()
+	if _, err := k.Topology(ctx); err != nil {
+		t.Fatal(err)
+	}
+	topo, err := k.Topology(ctx)
+	if err != nil || topo.ReadBy == nil {
+		t.Fatalf("topology: %v", err)
+	}
+	others := k.cl.OtherBrokers(ctx, topo.ReadBy, 16)
+	if len(others) != 5 {
+		t.Fatalf("others than %d: %v", *topo.ReadBy, others)
+	}
+	fc.ControlKey(int16(kmsg.Metadata), func(kmsg.Request) (kmsg.Response, error, bool) {
+		fc.KeepControl()
+		if fc.CurrentNode() == others[0] {
+			return nil, context.DeadlineExceeded, true
+		}
+		return nil, nil, false
+	})
+	var took [5]atomic.Int64
+	for i, id := range others[1:] {
+		lateBroker(fc, id, map[string]int{"orders": 4}, &took[i+1], topo.ClusterID)
+	}
+	var judged int
+	if _, ok, err := k.ReadAgain(ctx, topo, func(*Topology) (bool, error) { judged++; return false, nil }); ok || err != nil {
+		t.Errorf("the first broker failed and the next two answered: ok %v err %v, want not ok and no error", ok, err)
+	}
+	if judged != 2 || took[1].Load() != 1 || took[2].Load() != 1 || took[3].Load() != 0 || took[4].Load() != 0 {
+		t.Errorf("judged %d, requests taken %d, %d, %d, %d, want two judged and no broker past the third asked", judged, took[1].Load(), took[2].Load(), took[3].Load(), took[4].Load())
 	}
 }

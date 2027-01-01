@@ -423,14 +423,15 @@ type Cluster struct {
 	streamCtx    context.Context
 	streamTried  time.Time
 	streamErr    string
-	lags         map[string]*lagTrack       // group|topic, guarded by bufMu
-	topics       map[string]*topicTrack     // guarded by bufMu
-	ends         map[string]*topicMarks     // what is remembered of the ends, guarded by bufMu
-	topicIDs     map[string]string          // the ID of each topic as the last captures listed it, guarded by bufMu
-	stable       map[string]map[int32]int64 // the last stable offset of the partitions that seem still (stable.go), guarded by bufMu
-	activeAt     map[string]int64           // by group, the later of its first sight and its last advance (ms), guarded by bufMu (active.go)
-	retention    map[string]int64           // ms by topic, guarded by bufMu
-	retExtra     map[string]retExtra        // the topics that compaction cleans alone or that keep a retention in bytes, guarded by bufMu
+	lags         map[string]*lagTrack             // group|topic, guarded by bufMu
+	topics       map[string]*topicTrack           // guarded by bufMu
+	ends         map[string]*topicMarks           // what is remembered of the ends, guarded by bufMu
+	topicIDs     map[string]string                // the ID of each topic as the last captures listed it, guarded by bufMu
+	stable       map[string]map[int32]int64       // the last stable offset of the partitions that seem still (stable.go), guarded by bufMu
+	leftAsked    map[source.PartitionRef]leftMemo // what was answered of the partitions behind a transaction aborted (stable.go), guarded by bufMu
+	activeAt     map[string]int64                 // by group, the later of its first sight and its last advance (ms), guarded by bufMu (active.go)
+	retention    map[string]int64                 // ms by topic, guarded by bufMu
+	retExtra     map[string]retExtra              // the topics that compaction cleans alone or that keep a retention in bytes, guarded by bufMu
 	aggs         aggCache
 	aggMu        sync.Mutex       // one reading of aggregates at a time
 	lastPrune    time.Time        // the last attempt of the retention, owned by the maintenance loop
@@ -925,6 +926,7 @@ func (c *Cluster) CollectTopology(ctx context.Context) {
 		status = "partial"
 		c.log.Info("topology partial", "errors", len(topo.Errors), "first", topo.Errors[0])
 	}
+	c.freshen(ctx, cycle, topo)
 	c.keepOfflineSizes(topo)
 	c.observeClients(topo)
 	exact, taken := c.exactFor(topo)
@@ -1009,7 +1011,7 @@ func (c *Cluster) CollectOffsets(ctx context.Context) {
 	}
 	// The last stable offsets are read before the verdict, and kept after it, like the sample: both are read from the
 	// address, which may answer for another cluster by then.
-	stable, left, stableRead := c.readStable(cycle, topo, s)
+	stable, left, asked, stableRead := c.readStable(cycle, topo, s)
 	// The sample is kept once the id, read after it, is the one the history keeps: the client may have reconnected to
 	// another cluster inside the cycle, with no error of its own.
 	if ok, why := c.admit(cycle, gen); !ok {
@@ -1037,7 +1039,7 @@ func (c *Cluster) CollectOffsets(ctx context.Context) {
 	c.rewindSample(before, s)
 	c.beyondSample(before, s, topo.GroupsIncomplete)
 	if stableRead {
-		c.keepStable(stable, left)
+		c.keepStable(stable, left, asked)
 	}
 }
 

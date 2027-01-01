@@ -27,7 +27,7 @@ test('placement reads layout, 0-based to CSS lines', () => {
   assert.equal(placeStyle(view, 2), '');
 });
 
-import { objectHref, objectLabel, objectPath } from '../src/lib/dashboardPage.ts';
+import { isPairs, objectHref, objectLabel, objectPath } from '../src/lib/dashboardPage.ts';
 import type { DashboardBlock } from '../src/lib/api/dashboard.ts';
 
 test('object link: one named object has its page, otherwise the cluster', () => {
@@ -79,10 +79,20 @@ test('object link of the forms thread, events and saturation', () => {
 });
 
 test('a pair group|topic: labelled topic · group, opens its group', () => {
-  assert.equal(objectLabel('billing|orders.v2'), 'orders.v2 · billing');
-  assert.equal(objectLabel('orders.v2'), 'orders.v2');
-  assert.equal(objectLabel('a|b|orders'), 'orders · a|b'); // the cut is at the last "|"
-  assert.equal(objectPath('k', 'group', 'billing|orders.v2'), '/c/k/g/billing');
+  assert.equal(objectLabel('billing|orders.v2', true), 'orders.v2 · billing');
+  assert.equal(objectLabel('orders.v2', true), 'orders.v2');
+  assert.equal(objectLabel('a|b|orders', true), 'orders · a|b'); // the cut is at the last "|"
+  assert.equal(objectPath('k', 'group', 'billing|orders.v2', true), '/c/k/g/billing');
   assert.equal(objectPath('k', 'group', 'billing'), '/c/k/g/billing');
   assert.equal(objectPath('k', 'topic', 'orders.v2'), '/c/k/t/orders.v2');
+});
+
+test('a consumer group whose name holds a bar is left whole unless the block shows pairs', () => {
+  assert.equal(objectLabel('a|b'), 'a|b');
+  assert.equal(objectPath('k', 'group', 'a|b'), '/c/k/g/a%7Cb');
+  const delay = { object: 'group' as const, measure: 'group_topic_delay', form: 'heat' };
+  assert.equal(isPairs(delay), true);
+  assert.equal(isPairs({ ...delay, form: 'saturation' }), false); // not a form that unfolds the pairs
+  assert.equal(isPairs({ ...delay, measure: 'group_lag' }), false);
+  assert.equal(isPairs({ ...delay, object: 'topic' }), false);
 });

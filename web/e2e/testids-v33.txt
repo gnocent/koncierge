@@ -816,7 +816,6 @@ feature-*
 first-reading
 fleet-block-*
 fleet-clear
-fleet-declare
 fleet-detail-*
 fleet-detail-ops-*
 fleet-env-*

@@ -24,6 +24,7 @@ const (
 // historyMethods classifies each exported method of *History. A method that is not here fails
 // TestEveryHistoryMethodIsClassified: a write added later cannot forget the lock of the suspension.
 var historyMethods = map[string]methodKind{
+	"Behind":                 kindRead,
 	"BrokerConfigs":          kindRead,
 	"Captures":               kindRead,
 	"OpenIssue":              kindWrite,
@@ -223,6 +224,10 @@ var writeCalls = map[string]func(e *henv) error{
 }
 
 var readCalls = map[string]func(e *henv) error{
+	"Behind": func(e *henv) error {
+		_, err := e.h.Behind(e.ctx, baseTopo(hist0.UnixMilli()))
+		return err
+	},
 	"OpenIssues": func(e *henv) error {
 		_, err := e.h.OpenIssues(e.ctx)
 		return err

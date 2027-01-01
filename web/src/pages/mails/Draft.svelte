@@ -287,7 +287,7 @@
         {#if known}
           <p class="ban info">
             <CurveIcon name="mail" size={18} testid="compose-link-picto" />
-            <span><b>{t('compose.link.title')}</b> : {t('compose.link.what', link)}</span>
+            <span><b>{t('compose.link.title')}</b>&nbsp;: {t('compose.link.what', link)}</span>
           </p>
           <div class="row">
             <button type="button" class="go" disabled={busy} data-testid="compose-link-start" onclick={() => begin()}>{t('compose.link.start')}</button>

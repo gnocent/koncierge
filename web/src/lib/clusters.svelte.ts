@@ -14,10 +14,9 @@ class Clusters {
     try {
       this.list = await api.clusters();
       this.error = '';
+      this.loaded = true;
     } catch (e) {
       this.error = (e as Error).message;
-    } finally {
-      this.loaded = true;
     }
   }
 

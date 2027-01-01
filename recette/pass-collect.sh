@@ -76,7 +76,9 @@
 # Koncierge in a temporary directory (TestMain), so neither bin/koncierge nor make build is
 # needed. Environment: KONCIERGE_PASS_DIR is the working directory (/tmp/koncierge-pass-collect:
 # one log per image stays there). The lines "fact:" of the test, the findings of the run, are
-# printed after each pass. Whatever happens, the bench is removed at the end (the containers
+# printed after each pass. The script holds the lock of its bench (/tmp/kc-banc-collect.lock, the
+# same as pass-alertdelay.sh) and one place of two for a bench on the machine (/tmp/kc-banc-slot-1.lock
+# or -2): do not wrap it in flock. Whatever happens, the bench is removed at the end (the containers
 # kc-collect-*, their data, the network). Exit status 0 when every test passed on every image.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -87,12 +89,6 @@ if [ ${#images[@]} -eq 0 ]; then images=(apache/kafka:3.9.2 apache/kafka:4.4.0);
 tests='^(TestCollectOnARealKafka)$'
 node_image=prom/node-exporter:v1.8.2
 mkdir -p "$work"
-
-bench_down() {
-	docker rm -fv kc-collect-b1 kc-collect-b2 kc-collect-node1 kc-collect-node2 > /dev/null 2>&1 || true
-	docker network rm kc-collect-net > /dev/null 2>&1 || true
-}
-trap bench_down EXIT
 
 for tool in docker openssl; do
 	command -v "$tool" > /dev/null || {
@@ -107,6 +103,20 @@ for jar in jmx_prometheus_javaagent-1.0.1.jar jolokia-agent-1.7.2.jar jolokia-ag
 		exit 2
 	}
 done
+
+# The lock of the bench before anything is removed: the cleanup below then removes nobody else's containers.
+exec 9> /tmp/kc-banc-collect.lock
+if ! flock -n 9; then echo "waiting for the bench collect..."; flock 9; fi
+# One place of two: the first that is free, else wait.
+exec 7> /tmp/kc-banc-slot-1.lock
+exec 8> /tmp/kc-banc-slot-2.lock
+until flock -n 7 || flock -n 8; do sleep 5; done
+
+bench_down() {
+	docker rm -fv kc-collect-b1 kc-collect-b2 kc-collect-node1 kc-collect-node2 > /dev/null 2>&1 || true
+	docker network rm kc-collect-net > /dev/null 2>&1 || true
+}
+trap bench_down EXIT
 
 rows=()
 fails=0

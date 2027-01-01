@@ -6,7 +6,7 @@ This page answers: what will this request change, and can I accept it?
 
 On a cluster set up for it, some families of actions are not run by whoever launches them: they become a request. The menu
 counter shows the requests you can decide. At the top, what waits for your decision; the requests are ranked **By deadline**,
-**By kind** or **By requester**, or as a **Table**, and are also found by state: waiting, running, done, failed, refused,
+**By kind** or **By requester**, or as a **Table**, and are also found by state: waiting, running, done, failed or to check, refused,
 withdrawn, expired (24 h without a decision).
 
 The chosen request shows the preview computed again on a fresh reading, and says when it changed since the request. You

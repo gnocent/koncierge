@@ -1,7 +1,7 @@
 // Unit tests of the layout of the form saturation: `npm run test:unit`. The clock is fixed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fullDelayParts, growthPerDay, labelWidth, layoutSaturation, MAXI_MIN_W, saturationMode, trajectory, unlistedCalm, type SaturationSize, type ToneFn } from '../src/lib/dashboardSaturation.ts';
+import { foldSteady, fullDelayParts, growthPerDay, labelWidth, layoutSaturation, MAXI_MIN_W, saturationMode, trajectory, unlistedCalm, type SaturationSize, type ToneFn } from '../src/lib/dashboardSaturation.ts';
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const DAY = 86_400_000;
@@ -251,4 +251,69 @@ test('the pace written beside the date full is the one that gave the date', asyn
   assert.equal(fullPace({ full_basis: 'day', taken_day: 0.4, per_day: 0.1 }), 0.4);
   assert.equal(fullPace({ full_basis: 'week', taken_day: 0.4, per_day: 0.1 }), 0.1);
   assert.equal(fullPace({ full_basis: 'day', per_day: 0.1 }), 0.1);
+});
+
+const calmOne = (name: string, share = 0.3) => ({ name, share, status: 'stable' as const });
+const foldIn = (ranked: ReturnType<typeof disk>[], steady: ReturnType<typeof calmOne>[], sz: SaturationSize) =>
+  foldSteady(ranked, steady, (objects) => layoutSaturation({ objects, saturation: { ...sat, followed: 12, calm: Math.max(0, steady.length - (objects.length - ranked.length)) }, object: 'broker', size: sz, now: NOW, tone }));
+
+test('the calm objects the server names are drawn when there is room: three lines, no sentence', () => {
+  const steady = [calmOne('7'), calmOne('8'), calmOne('9')];
+  const all = foldIn([], steady, size(670, 309, 6, 3));
+  assert.equal(all?.length, 3);
+  const l = run(all as ReturnType<typeof disk>[], size(670, 309, 6, 3), 'broker', { ...sat, calm: 0 });
+  assert.equal(l.state, 'ok');
+  assert.equal(l.rows.length, 3);
+  assert.equal(l.hidden, 0);
+});
+
+test('as many calm objects as there is room for are drawn, the others are counted at the foot', () => {
+  const ten = Array.from({ length: 10 }, (_, i) => calmOne(String(i + 1)));
+  const some = foldIn([], ten, size(670, 170, 6, 3));
+  assert.deepEqual(some?.map((o) => o.name), ['1', '2', '3']);
+  const l = run(some as ReturnType<typeof disk>[], size(670, 170, 6, 3), 'broker', { ...sat, calm: 7 });
+  assert.deepEqual([l.rows.length, l.hidden, l.footer, l.calm], [3, 0, true, 7]);
+  assert.deepEqual(foldIn(six.slice(0, 2), ten, size(670, 170, 6, 3))?.map((o) => o.name), ['1', '2', '1']);
+});
+
+test('the calm objects stay in a sentence when the others take the room, or in the smallest block', () => {
+  assert.equal(foldIn(six, [calmOne('7')], size(670, 170, 6, 3)), null);
+  assert.equal(foldIn([], [calmOne('7')], size(330, 120, 3, 2)), null);
+  assert.equal(foldIn([], [], size(670, 309, 6, 3)), null);
+});
+
+test('the ones that fill come first, then the calm ones', () => {
+  const all = foldIn(six.slice(0, 2), [calmOne('7')], size(670, 309, 6, 3));
+  assert.deepEqual(all?.map((o) => o.name), ['1', '2', '7']);
+});
+
+test('the foot does not count the calm ones that are drawn', () => {
+  assert.equal(unlistedCalm({ ...sat, calm: 5 }, [], 3), 2);
+  assert.equal(unlistedCalm({ ...sat, calm: 2 }, [], 3), 0);
+});
+
+test('maxi of brokers with nothing that fills: no chart, the list over the whole width in two columns', () => {
+  const calm = ['1', '2', '3', '4', '5', '6'].map((n) => ({ name: n, share: 0.4, status: 'stable' as const }));
+  const maxi = (objects: ReturnType<typeof disk>[] | typeof calm) => layoutSaturation({ objects, saturation: { ...sat, followed: objects.length, calm: 0 }, object: 'broker', size: size(1360, 424, 12, 4), now: NOW, tone });
+  const l = maxi(calm);
+  assert.equal(l.chart, null);
+  assert.equal(l.trajectories.length, 0);
+  assert.equal(l.columns, 2);
+  assert.ok(l.places.some((p) => p.x > 0));
+  // one disk that fills brings the chart back
+  const one = maxi([...calm.slice(1), disk('1', 4)]);
+  assert.ok(one.chart);
+  assert.equal(one.columns, 1);
+  // a disk that fills but stands beyond what the list holds (9 rows of 44 in 424) brings none
+  const many = Array.from({ length: 12 }, (_, i) => ({ name: String(i + 1), share: 0.4, status: 'stable' as const }));
+  const far = maxi([...many, disk('13', 4)]);
+  assert.equal(far.chart, null);
+  assert.equal(far.columns, 2);
+});
+
+test('the foot of the smallest block says the rows left out, not the calm ones it does not count', () => {
+  const calmOnly = run([disk('1', 3)], size(330, 120, 3, 2), 'broker', { ...sat, followed: 4, calm: 3 });
+  assert.equal(calmOnly.mode, 'mini');
+  assert.equal(calmOnly.footer, false);
+  assert.equal(run(six, size(330, 120, 3, 2)).footer, true);
 });

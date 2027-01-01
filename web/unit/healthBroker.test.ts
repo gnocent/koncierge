@@ -1,7 +1,7 @@
 // The disks of a broker and the verdict and figures of its Health tab, one case after the other: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 
 const PREFS = "data:text/javascript,export const prefs = { lang: 'fr', zone: 'utc' };";
 registerHooks({
@@ -23,6 +23,7 @@ const words = { t, tn: (key: string, n: number, vars = {}) => t(`${key}.${n <= 1
 const plain = (v: unknown) => String(v).replace(/\s/g, ' ');
 
 const NOW = Date.UTC(2026, 11, 23, 12);
+mock.timers.enable({ apis: ['Date'], now: NOW }); // a date of another year than the clock's is written with its year
 const grid = (cells: (number | null)[]) => ({ kind: 'x', from: NOW / 1000 - 4 * 3600, step: 3600, cols: 4, speed: false, rows: [{ key: '3', cells }] }) as never;
 const dir = (path: string, used: number) => ({ broker: 3, dir: path, total: 1000, usable: 1000 * (1 - used), replicas: 5, led: 2 });
 const cell = (value: number, more: object = {}) => ({ value, estimated: false, uneven: false, ...more });

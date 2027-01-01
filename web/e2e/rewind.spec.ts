@@ -56,7 +56,7 @@ test('the rewinds and the position past the end are told in the journal, the res
   // By Koncierge: who, and the way to its entry of the journal of the actions; not an anomaly.
   const mine = line('offsets_rewound', 'relance');
   await expect(mine).toHaveCount(1);
-  await expect(mine.getByTestId('events-sentence')).toHaveText(/^Positions reculées par Koncierge \(audit de admin\) : 6 partitions de commandes\.validees\.v3, [\d\s]+ messages à relire$/);
+  await expect(mine.getByTestId('events-sentence')).toHaveText(/^Positions reculées par Koncierge \(audit de admin\)\s: 6 partitions de commandes\.validees\.v3, [\d\s]+ messages à relire$/);
   await expect(mine.getByTestId('events-sentence')).not.toHaveClass(/flag/);
   await expect(mine.locator('.level')).toHaveText('pour information');
 
@@ -64,7 +64,7 @@ test('the rewinds and the position past the end are told in the journal, the res
   const beyond = line('offset_beyond_end', 'audit-archivage');
   await expect(beyond).toHaveCount(1);
   await expect(beyond.getByTestId('events-sentence')).toHaveText(
-    /^Position au-delà de la fin : audit\.evenements partition 0 commitée à [\d\s]+ pour une fin à [\d\s]+ \(retard −[\d\s]+\) ; le consumer group ne lira rien avant ce point$/,
+    /^Position au-delà de la fin\s: audit\.evenements partition 0 commitée à [\d\s]+ pour une fin à [\d\s]+ \(retard −[\d\s]+\)\s; le consumer group ne lira rien avant ce point$/,
   );
   await expect(beyond.getByTestId('events-sentence')).toHaveClass(/flag/);
 

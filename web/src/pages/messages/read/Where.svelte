@@ -151,7 +151,7 @@
           {#if typed}{@render chip(typed, shown.on === 'field' && shown.name === typed, () => target('field', typed), 'messages-where-typed', undefined, t('mread.where.typed'))}{/if}
         </div>
       {/if}
-      {#if aimed}<p class="lockline" data-testid="masking-field-note">{@render lock()}<span><b>{aimed}</b> : {t('masking.fieldNote')}</span></p>
+      {#if aimed}<p class="lockline" data-testid="masking-field-note">{@render lock()}<span><b>{aimed}</b>&nbsp;: {t('masking.fieldNote')}</span></p>
       {:else if anyMasked}<p class="lockline" data-testid="masking-where-note">{@render lock()}<span>{t('masking.filterNote')}</span></p>{/if}
     </div>
 
@@ -202,7 +202,7 @@
         <button type="button" class="chip" disabled={!lines.length || blocks.and.length >= LIMITS.and} onclick={() => more('and')} data-testid="messages-where-and">+ {t('mread.where.and')}</button>
         <button type="button" class="chip" disabled={blocks.or.length >= LIMITS.or} onclick={() => more('or')} data-testid="messages-where-or">+ {t('mread.where.or')}</button>
         {#if blocks.and.length > 1}<small data-testid="messages-where-count">{t('messages.fb.count', { n: num(blocks.and.length), max: LIMITS.and })}</small>{/if}
-        {#if blocks.or.length > 1}<small data-testid="messages-where-or-count">{t('mread.where.or')} : {t('messages.fb.count', { n: num(blocks.or.length), max: LIMITS.or })}</small>{/if}
+        {#if blocks.or.length > 1}<small data-testid="messages-where-or-count">{t('mread.where.or')}&nbsp;: {t('messages.fb.count', { n: num(blocks.or.length), max: LIMITS.or })}</small>{/if}
         <button type="button" class="chip last" disabled={!lines.length} onclick={() => write({ and: [], or: [] }, { group: 'and', i: 0 })} data-testid="messages-where-clear">{t('mread.where.clear')}</button>
       </p>
       <p class="cold">{t('messages.fb.cold')} <button type="button" class="chip" onclick={goCold} data-testid="messages-fb-cold">{t('messages.fb.coldGo')}</button></p>

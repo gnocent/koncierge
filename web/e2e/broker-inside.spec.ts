@@ -32,7 +32,7 @@ test.describe('identité', () => {
     const odd = page.getByTestId('broker-identity-odd');
     await expect(odd).toContainText('adresse différente des autres');
     await expect(page.locator('[aria-description*="adresse IP"]').and(odd).or(odd.locator('[aria-description*="adresse IP"]')).first()).toBeVisible();
-    await expect(page.getByTestId('broker-identity')).toHaveAttribute('aria-description', /REPLICATION : \S+:\d+/);
+    await expect(page.getByTestId('broker-identity')).toHaveAttribute('aria-description', /REPLICATION\s: \S+:\d+/);
     // The broker chosen on the map says it in the column, another one does not.
     await page.goto('/c/agents');
     const column = page.getByRole('complementary');
@@ -47,7 +47,7 @@ test.describe('identité', () => {
     await page.goto('/c/agents/b/1?tab=description');
     await expect(page.getByTestId('broker-description-listeners')).toBeVisible();
     await expect(page.getByTestId('broker-identity-odd')).toHaveCount(0);
-    await expect(page.getByTestId('broker-identity')).toHaveAttribute('aria-description', /\S+ : \S+:\d+/);
+    await expect(page.getByTestId('broker-identity')).toHaveAttribute('aria-description', /\S+\s: \S+:\d+/);
   });
 });
 
@@ -248,7 +248,7 @@ test.describe('impact', () => {
     expect(lost, 'a broker is lost in the window').toBeTruthy();
     await page.goto(`/c/demo/b/${lost!.id}?tab=restarts&at=${at}&as=table`);
     await expect(page.getByRole('status')).toContainText('Perdu');
-    await expect(page.getByTestId('broker-restarts-table')).toContainText(/son absence a changé : à .*, comparé à /);
+    await expect(page.getByTestId('broker-restarts-table')).toContainText(/son absence a changé\s: à .*, comparé à /);
     const detail = page.getByTestId('broker-restarts-detail');
     await expect(detail).toContainText('Partitions sans leader');
     await expect(detail).toContainText('Leaders réélus');

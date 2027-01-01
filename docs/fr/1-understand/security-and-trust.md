@@ -5,9 +5,9 @@ et comment a-t-il été vérifié ?
 
 ## Ce que Koncierge lit
 
-L'API Admin de Kafka : topics, partitions, offsets, groupes, configurations, répertoires de logs, ACL. Le contenu des
-messages n'est lu que sur un geste d'un utilisateur, avec l'ACL `Read`, et masqué par vos
-[règles](../3-configure/masking.md). Les ACL minimales sont dans [prérequis](../2-install/requirements.md).
+L'API Admin de Kafka : topics, partitions, offsets, groupes, configurations, répertoires de logs, ACL. Le contenu des messages n'est montré que sur un geste d'un utilisateur, avec l'ACL `Read`, et masqué par vos [règles](../3-configure/masking.md). Les ACL minimales sont dans [prérequis](../2-install/requirements.md).
+
+Deux lectures sont automatiques. Quand un consumer group semble bloqué, Koncierge lit les messages après sa position, environ 6 Mio par partition et vingt partitions par cycle au plus, jusqu'au premier que le groupe pourrait recevoir, pour savoir si une transaction annulée l'explique : il n'en garde et n'en montre rien. Sans `Read` sur le topic, ou avec `messages.enabled: false` sur le cluster, il ne lit rien et le groupe reste dit bloqué. Et il suit des topics internes, qui ne contiennent aucun de vos messages : `__consumer_offsets` (`collect.consumer_offsets: false` l'arrête), `_schemas` si vous déclarez un registre de schémas (`schema_registry.history_topic: ""` l'arrête), et `__cluster_metadata` si vous déclarez `controller`.
 
 ## Ce qu'il peut écrire
 

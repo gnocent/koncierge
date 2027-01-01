@@ -690,7 +690,7 @@
     :global(:where(:root):not([data-page-gesture])) .screen.tient .contenu > :global(*) {
       flex: none;
     }
-    :global(:where(:root):not([data-page-gesture])) .screen.tient .contenu > :global(:last-child) {
+    :global(:where(:root):not([data-page-gesture])) .screen.tient .contenu > :global(:last-child:not(.banner)) {
       flex: 1;
       min-height: 0;
     }

@@ -1200,7 +1200,7 @@ components:
               reads: {type: string, description: "The repartition topic it reads; empty for the first, which reads the sources."}
               lag: {type: integer, format: int64, description: "Messages not read on what it reads (the sum of the sources for the first)."}
               lag_known: {type: boolean, description: "False when a position is missing on one of the topics it reads: `lag` is then 0 and means nothing."}
-              behind_ms: {type: integer, format: int64, nullable: true, description: "The largest age, in milliseconds, of the oldest message not read on its topics; null when none is dated."}
+              behind_ms: {type: integer, format: int64, nullable: true, description: "The largest age, in milliseconds, of the oldest message not read on its topics; null when none is dated, null too when under a minute beside a topic whose age is not known."}
               stores:
                 type: array
                 items:

@@ -227,3 +227,11 @@ func TestDiagnoseGroupSaysAnUnsettledGroupTheErasedMessagesAndTheHourSinceWhen(t
 		}
 	}
 }
+
+// The two halves of the sentence are parted as French parts them, with a space before the semicolon.
+func TestTheStoppedGroupInFrench(t *testing.T) {
+	p := apiProof{Code: "no_member", Values: map[string]any{"lag": 300.0, "last_advance": 1_000_000.0}}
+	if got, want := p.french(4_600_000), "Aucun membre n’est connecté et 300 messages attendent ; son dernier avancement date d’il y a 60 min : rien ne lit, le retard ne peut que croître."; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}

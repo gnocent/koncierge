@@ -229,7 +229,7 @@ test('beyond 2,000 replicas the tiles are grouped by family and stay fluid', asy
   const detail = await (await page.request.get('/api/v1/clusters/large/brokers/1?items=false')).json();
   expect(detail.replicas).toBeGreaterThan(2000);
   // One row per family, a square standing for one replica or several: said on the drawing.
-  await expect(card).toContainText(/un carré : \d+ réplicas|un carré par réplica/, { timeout: 15_000 });
+  await expect(card).toContainText(/un carré\s: \d+ réplicas|un carré par réplica/, { timeout: 15_000 });
   await expect(card).toContainText('Famille');
   const families = card.getByRole('button', { name: /,/ });
   expect(await families.count()).toBeGreaterThan(1);

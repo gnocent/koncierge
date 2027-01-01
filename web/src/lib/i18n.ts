@@ -1,6 +1,7 @@
 // UI catalogues. French is the reference; the English catalogue is typed on
 // its keys, so a missing translation does not compile.
 import { dateWords } from './dateWords';
+import { held } from './boldNames';
 import { num } from './format';
 import { prefs } from './prefs.svelte';
 import * as common from './i18n/common';
@@ -343,16 +344,21 @@ const en: Record<Key, string> = {
   ...aide.en,
 };
 
-const catalogues: Record<'fr' | 'en', Record<Key, string>> = { fr, en };
-
 export type { Key };
+
+// The French model with its marks held (a « : » never starts a line), made once per text and on demand, before it is filled: a name or a message put in {x} is never changed.
+const kept: Partial<Record<Key, string>> = {};
+const french = (key: Key): string => (kept[key] ??= held(fr[key] ?? key));
 
 /** Translates key, substituting {name} placeholders. A date takes the words its sentence asks for. */
 export function t(key: Key, vars: Record<string, string | number> = {}): string {
-  let s: string = catalogues[prefs.lang][key] ?? key;
+  let s: string = prefs.lang === 'fr' ? french(key) : (en[key] ?? key);
   for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
   return dateWords(s, vars, prefs.lang);
 }
+
+/** A text that does not come from the catalogue alone (joined by hand, read in a file), its marks held as those of the catalogue are. */
+export const marks = (text: string): string => (prefs.lang === 'fr' ? held(text) : text);
 
 /** « de » before a name, elided before a vowel (« d’Atelier »); « of » in English, which elides nothing. */
 export function de(name: string): string {

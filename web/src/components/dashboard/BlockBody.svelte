@@ -5,6 +5,7 @@
   import { value as figure } from '../../lib/chart';
   import { curveLines, inkOf, objectLine, paintOf } from '../../lib/dashboardInk';
   import { blockChart, chartUnit, VALUE_UNITS } from '../../lib/dashboardChart';
+  import { isPairs } from '../../lib/dashboardPage';
   import { compactNumber, titleNames, trendSense } from '../../lib/dashboardFit';
   import { atLeast } from '../../lib/dashboardPartial';
   import { commonPrefix } from '../../lib/dashboardNames';
@@ -45,7 +46,7 @@
   const tr = { t: (k: string, v?: Record<string, string | number>) => t(k as never, v) };
   const cluster = $derived(block.clusters[0] ?? '');
   const base = $derived(`/c/${encodeURIComponent(cluster)}`);
-  const chart = $derived(block.form === 'line' || block.form === 'bars' ? blockChart(data, tr, titleOf(block, tr)) : undefined);
+  const chart = $derived(block.form === 'line' || block.form === 'bars' ? blockChart(data, tr, titleOf(block, tr), isPairs(block)) : undefined);
   // The topics of a flow lose the prefix they share with the title ("topics orders": "created.v1").
   // The colour of the measure; for the curves and the bars, of each object.
   const last = (o: DashboardObject) => o.value ?? o.points?.at(-1)?.v;

@@ -191,7 +191,7 @@
   {#if positions.length}
     <p class="sum" data-testid="fresh-positions" data-count={positions.length}>
       <strong>{tn('action.fresh.written', positions.length)}</strong>
-      {#each byTopic as [topic, n] (topic)}<span data-testid="fresh-topic" data-topic={topic}>· {topic} : {tn('unit.partitions', n)}</span>{/each}
+      {#each byTopic as [topic, n] (topic)}<span data-testid="fresh-topic" data-topic={topic}>· {topic}&nbsp;: {tn('unit.partitions', n)}</span>{/each}
       <span>· {t('action.fresh.untouched', { group })}</span>
       {#if resolved?.at}<span class="muted" data-testid="fresh-read-at">· {t('action.fresh.read', { at: dateTime(resolved.at, true) })}</span>{/if}
     </p>

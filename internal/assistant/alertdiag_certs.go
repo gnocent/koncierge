@@ -186,4 +186,5 @@ func (d *diagnosing) certFacts(iss diag.Issue) {
 		label := upperFirst(certWhat(it, d.fr))
 		d.fact(label, certEnds(it, d.fr), "")
 	}
+	d.others(certCount(iss.Items[min(4, len(iss.Items)):])) // certificates, as the title counts them
 }

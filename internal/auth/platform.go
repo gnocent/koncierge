@@ -200,7 +200,7 @@ func (s *Service) CreatePlatformAccess(ctx context.Context, by string, o Platfor
 
 // IsPlatformSecret says whether the request presents a platform secret: the door that serves the
 // MCP server sends it to ResolvePlatform, and the other secrets to ResolveToken.
-func IsPlatformSecret(r *http.Request) bool { return strings.HasPrefix(bearer(r), PlatformPrefix) }
+func IsPlatformSecret(r *http.Request) bool { return strings.HasPrefix(Bearer(r), PlatformPrefix) }
 
 // maxPersonLen bounds the name of a person: it comes from a client, and goes to the directory and the audit trail.
 const maxPersonLen = maxNameLen
@@ -233,7 +233,7 @@ func (s *Service) ResolvePlatform(ctx context.Context, r *http.Request) (User, e
 	if s.cfg.Mode != ModeLDAP {
 		return User{}, ErrUnauthenticated
 	}
-	raw := bearer(r)
+	raw := Bearer(r)
 	if !strings.HasPrefix(raw, PlatformPrefix) {
 		return User{}, ErrUnauthenticated
 	}

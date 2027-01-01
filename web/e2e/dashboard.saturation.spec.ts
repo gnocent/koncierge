@@ -10,18 +10,21 @@ const objects = ['broker', 'rack', 'host'] as const;
 const page_of: Record<(typeof objects)[number], RegExp> = { broker: /^\/c\/demo\/b\/.+/, rack: /^\/c\/demo\/rack\/.+/, host: /^\/c\/demo\/m\/.+/ };
 const block = (object: string) => ({ form: 'saturation', object, selection: { mode: 'all' }, clusters: ['demo'], window: 'now' });
 
-type Served = { saturation?: { state: string; followed: number; calm: number }; objects?: { name: string }[] };
+type Served = { saturation?: { state: string; followed: number; calm: number; steady?: { name: string }[] }; objects?: { name: string }[] };
 async function served(page: Page, id: string): Promise<Served> {
   return (await (await page.request.get(`${base('demo')}/blocks/${id}/data`)).json()) as Served;
 }
 /** The state the screen must show for an answer (the rule of the page: off, none, empty, else rows). */
-function stateOf(d: Served): string {
+function stateOf(d: Served, mini = false): string {
   const s = d.saturation;
   if (!s) return 'none';
   if (s.state === 'off') return 'off';
   if (s.followed <= 0) return 'none';
-  return (d.objects ?? []).length === 0 ? 'empty' : 'ok';
+  if ((d.objects ?? []).length > 0) return 'ok';
+  // Nothing fills: the smallest size keeps its sentence; else the calm ones the server names are drawn when they all fit, or the sentence stays (the screen decides by the room).
+  return (s.steady ?? []).length > 0 && !mini ? 'ok-or-empty' : 'empty';
 }
+const sameState = (served: string, screen: string) => served === screen || (served === 'ok-or-empty' && (screen === 'ok' || screen === 'empty'));
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -56,11 +59,14 @@ async function agrees(page: Page, cell: Locator, id: string, object: string, s: 
   await expect
     .poll(async () => {
       d = await served(page, id);
-      return `${stateOf(d)}/${await draw.getAttribute('data-state')}`;
+      const screen = (await draw.getAttribute('data-state')) ?? '';
+      const want = stateOf(d, s.w === 3 && s.h === 2);
+      return sameState(want, screen) ? 'agree' : `${want}/${screen}`;
     }, { timeout: 60_000 })
-    .toMatch(/^(\w+)\/\1$/);
-  const state = stateOf(d);
-  const listed = (d.objects ?? []).length;
+    .toBe('agree');
+  const listed = (d.objects ?? []).length + (d.saturation?.steady ?? []).length;
+  const mini = s.w === 3 && s.h === 2;
+  const state = stateOf(d, mini) === 'ok-or-empty' ? (await draw.getAttribute('data-state')) : stateOf(d, mini);
   console.log(`saturation ${size}: state=${d.saturation?.state} followed=${d.saturation?.followed} calm=${d.saturation?.calm} objects=${listed} screen=${state}`);
   const rows = cell.getByTestId('dashboard-saturation-row');
   if (state === 'ok') {
@@ -68,8 +74,14 @@ async function agrees(page: Page, cell: Locator, id: string, object: string, s: 
     expect(n, `${size}: at least one row, at most the listed disks`).toBeGreaterThanOrEqual(1);
     expect(n).toBeLessThanOrEqual(listed);
     if (s.w === 3 && s.h === 2) expect(n, `${size}: the smallest size shows the nearest disk alone`).toBe(1);
-    await expect(rows.first()).toHaveAttribute('data-object', d.objects![0].name);
-    if ((d.saturation?.calm ?? 0) > 0) await expect(cell.getByTestId('dashboard-saturation-foot')).toBeVisible();
+    await expect(rows.first()).toHaveAttribute('data-object', (d.objects ?? [])[0]?.name ?? (d.saturation?.steady ?? [])[0].name);
+    // The foot: in the smallest block, only when some rows are left out (the calm ones are not counted there); else it counts the calm ones that are not drawn:
+    // when the server names none, or when some of the lines are left out.
+    const foot = cell.getByTestId('dashboard-saturation-foot');
+    if (mini) {
+      if ((d.objects ?? []).length > 1) await expect(foot).toBeVisible();
+      else await expect(foot).toHaveCount(0);
+    } else if ((d.saturation?.calm ?? 0) > 0 && (n < listed || (d.saturation?.steady ?? []).length === 0)) await expect(foot).toBeVisible();
     // Trajectories sit beside the rows of the brokers at the biggest size only.
     if (object !== 'broker' || s.w < 12) await expect(cell.getByTestId('dashboard-saturation-trajectory')).toHaveCount(0);
   } else {
@@ -117,7 +129,7 @@ for (const object of objects) {
     await expect(draw).toBeVisible({ timeout: 60_000 });
     const d = await served(page, `l-${object}`);
     const rows = cell.getByTestId('dashboard-saturation-row');
-    if (stateOf(d) !== 'ok') {
+    if (!['ok', 'ok-or-empty'].includes(stateOf(d)) || (await draw.getAttribute('data-state')) !== 'ok') {
       // The bench has no disk that fills for this object (or the projection is off): the empty or off state is what the screen must say.
       await expect(rows).toHaveCount(0);
       await expect(cell.getByTestId(`dashboard-saturation-${await draw.getAttribute('data-state')}`)).toBeVisible();
@@ -157,9 +169,47 @@ test('a saturation block with a selection top is refused by the server', async (
   expect(r.status()).toBeLessThan(500);
 });
 
+// Nothing for the retention to take: a block with room draws the calm groups the server names (one line each, "no loss expected", no sentence); the smallest keeps its sentence.
+test('a retention block of groups with no lag draws its calm lines when there is room, and keeps its sentence at 3x2', async ({ page }) => {
+  test.setTimeout(120_000);
+  const [mini, def] = await sizesOf(page, 'saturation');
+  const id = 'calm-lines';
+  const items = ((await (await page.request.get('/api/v1/clusters/retard/groups?limit=100')).json()).items ?? []) as { name: string; lag?: number }[];
+  const names = items.filter((g) => g.lag === 0).map((g) => g.name).slice(0, 3); // a group with no lag has nothing for the retention to take: calm with no history
+  expect(names.length, 'the bench has groups with no lag').toBeGreaterThanOrEqual(2);
+  const sel = { mode: 'names', names };
+  const body = { form: 'saturation', object: 'group', selection: sel, clusters: ['retard'], window: 'now' };
+  try {
+    expect((await put(page, 'retard', id, { ...body, ...def })).ok()).toBe(true);
+    await openNarrow(page, '/c/retard/dashboard');
+    const cell = cells(page).first();
+    const draw = cell.getByTestId('dashboard-saturation');
+    await expect(draw).toBeVisible({ timeout: 60_000 });
+    const d = await limitsOf(page, 'retard', id);
+    expect((d.objects ?? []).length, 'the retention reaches none of them').toBe(0);
+    expect(((d.saturation as { steady?: Listed[] }).steady ?? []).map((o) => o.name).sort()).toEqual([...names].sort());
+    await expect(draw).toHaveAttribute('data-state', 'ok');
+    const rows = cell.getByTestId('dashboard-saturation-row');
+    await expect(rows).toHaveCount(names.length);
+    for (let i = 0; i < names.length; i++) {
+      await expect(rows.nth(i)).toHaveAttribute('data-kind', 'stable');
+      await expect(rows.nth(i)).toContainText('aucune perte prévue');
+    }
+    await expect(cell.getByTestId('dashboard-saturation-foot')).toHaveCount(0);
+    // the smallest block: as before, the sentence and no row
+    expect((await put(page, 'retard', id, { ...body, ...mini })).ok()).toBe(true);
+    await openNarrow(page, '/c/retard/dashboard');
+    const small = cells(page).first();
+    await expect(small.getByTestId('dashboard-saturation')).toHaveAttribute('data-state', 'empty', { timeout: 60_000 });
+    await expect(small.getByTestId('dashboard-saturation-row')).toHaveCount(0);
+  } finally {
+    await clear(page, 'retard', id);
+  }
+});
+
 // The other limits of the form: what the screen says agrees with the route of the block, on the clusters whose state the bench fixes.
 type Listed = { name: string; of?: string; status?: string; share?: number | null };
-type Limits = { saturation?: { state: string; limit: string; followed: number }; objects?: Listed[] };
+type Limits = { saturation?: { state: string; limit: string; followed: number; steady?: Listed[] }; objects?: Listed[] };
 async function limitsOf(page: Page, cluster: string, id: string): Promise<Limits> {
   return (await (await page.request.get(`${base(cluster)}/blocks/${id}/data`)).json()) as Limits;
 }
@@ -214,26 +264,29 @@ test('a saturation block of the retention of groups shows the same rows as the r
     await expect
       .poll(async () => {
         d = await limitsOf(page, 'retard', id);
-        const listed = (d.objects ?? []).length;
-        return `${listed > 0 ? 'ok' : 'empty'}/${await draw.getAttribute('data-state')}`;
+        const want = stateOf(d as Served);
+        const screen = (await draw.getAttribute('data-state')) ?? '';
+        return sameState(want, screen) ? 'agree' : `${want}/${screen}`;
       }, { timeout: 60_000 })
-      .toMatch(/^(\w+)\/\1$/);
+      .toBe('agree');
     expect(d.saturation?.limit).toBe('retention');
     const listed = d.objects ?? [];
     console.log(`retention retard: groups=${groups.length} rows of the route=${listed.length}`);
-    if (listed.length === 0) {
+    const steady = (d.saturation?.steady ?? []).map((o) => ({ ...o, status: 'stable' }));
+    if (listed.length === 0 && (await draw.getAttribute('data-state')) === 'empty') {
       await expect(cell.getByTestId('dashboard-saturation-empty')).toBeVisible();
       return;
     }
+    expect(listed.length + steady.length, 'rows are drawn: the route names some').toBeGreaterThan(0);
     await expect(cell.getByTestId('dashboard-saturation-limit')).toHaveText('Rétention');
     const rows = cell.getByTestId('dashboard-saturation-row');
-    expect(await rows.count()).toBeLessThanOrEqual(listed.length);
-    await expect(rows.first()).toHaveAttribute('data-object', listed[0].name);
-    const kind = (st?: string) => (st === 'lost' ? 'lost' : st === 'stable' ? 'stable' : st === 'insufficient_history' ? 'short' : 'full');
+    expect(await rows.count()).toBeLessThanOrEqual(listed.length + steady.length);
+    await expect(rows.first()).toHaveAttribute('data-object', (listed[0] ?? steady[0]).name);
+    const kind = (st?: string) => (st === 'lost' ? 'lost' : st === 'stable' ? 'stable' : st === 'insufficient_history' || st === 'unread' ? 'short' : 'full');
     for (let i = 0; i < (await rows.count()); i++) {
       const row = rows.nth(i);
       const name = (await row.getAttribute('data-object')) as string;
-      const o = listed.find((x) => x.name === name);
+      const o = [...listed, ...steady].find((x) => x.name === name);
       expect(o, `the row ${name} is an object of the route`).toBeTruthy();
       await expect(row).toHaveAttribute('data-kind', kind(o!.status));
       if (o!.of) expect((await row.getAttribute('aria-label')) ?? '').toContain(`→ ${o!.of}`);

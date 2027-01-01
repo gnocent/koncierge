@@ -493,3 +493,17 @@ func TestKeptBlocksAreReadableUntilTheirSliceIsForgotten(t *testing.T) {
 		t.Error("still kept after Forget")
 	}
 }
+
+// Unholding everything leaves no array behind: the old one is not kept until the next Hold.
+func TestUnholdOfEverythingKeepsNoArray(t *testing.T) {
+	b := NewBuffer(300, 86400)
+	day := int64(1793000000) / 86400 * 86400
+	b.Add("a", day+86100, 7)
+	b.Add("a", day+86400+60, 8)
+	taken := b.Finished()
+	b.Hold(taken)
+	b.Unhold(taken)
+	if b.writing != nil {
+		t.Errorf("writing is %d long with capacity %d, want nil", len(b.writing), cap(b.writing))
+	}
+}

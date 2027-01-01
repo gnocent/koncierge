@@ -302,7 +302,7 @@ test.describe('step 5: the tab of the rebalances', () => {
     await page.locator(`[data-testid="group-rebalance"][data-id="${id0}"]`).click();
     const body = page.getByTestId('group-rebalance-body');
     const age = Date.now() - (latest?.ts_hi ?? Date.now());
-    const settled = age > 45_000;
+    const settled = age > 100_000; // 30 s, a reading of 30 s and a re-read of 60 s at the latest: the capture of before no longer stands for it
     if (settled) await expect(body.getByTestId('group-rebalance-moved-count')).toContainText('partition', { timeout: 30_000 });
     else if (age < 20_000) await expect(body.getByTestId('group-rebalance-moved-count')).toHaveText('Pas encore lu.');
     await expect(body.getByTestId('group-rebalance-before')).toContainText('Membres avant');

@@ -97,7 +97,7 @@
   {@const full = b.h >= FULL_H}
   {@const y0 = full ? b.y + b.h / 2 - (extra && b.h >= FULL_H + 24 ? 48 : 36) : b.y + b.h / 2 - 8}
   {@const say = late && r.oldest !== null ? lateness(r, b.w - 58) : halted ? t('cflow.draw.stopped') : is === 'unknown' ? t('cflow.draw.readUnknown') : is === 'upToDate' ? t('cflow.draw.upToDate') : t('cflow.loss.ageUnknown')}
-  <g><title>{name} : {say}</title>
+  <g><title>{name}&nbsp;: {say}</title>
     {@render plain(b, bad ? 'bad' : undefined, r.own, 'var(--panel)')}
     <DrawPicto name={r.own ? 'plug' : 'people'} x={b.x + 13} y={y0 - 11} size={24} />
     <text class="b" x={b.x + 46} y={y0} font-size="15">{fit(name, b.w - 58, 15, true)}</text>

@@ -123,8 +123,10 @@ test('usual: the band is carried with its hours in milliseconds; without usual t
 });
 
 test('a group|topic pair reads "topic · group" in the label, the raw name stays for the links', () => {
-  const b = blockChart(data({ form: 'bars', unit: 'seconds', objects: [{ name: 'g1|t1', value: 3 }] }));
+  const b = blockChart(data({ form: 'bars', unit: 'seconds', objects: [{ name: 'g1|t1', value: 3 }] }), undefined, undefined, true);
   assert.equal(b.type === 'bars' && b.items[0].label, 't1 · g1');
+  const whole = blockChart(data({ form: 'bars', unit: 'seconds', objects: [{ name: 'g1|t1', value: 3 }] }));
+  assert.equal(whole.type === 'bars' && whole.items[0].label, 'g1|t1');
 });
 
 test('a folded value that misses members is said as a floor', () => {

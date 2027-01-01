@@ -69,8 +69,8 @@ func TestPreviewGivesItsText(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	want := "[severe] kafka-prod-par1: retention_close audit.events (reporting-batch-nightly, audit.events and 1 more)"
-	if got.Text.Title != want || len(got.Text.Lines) != 1 || got.Text.Lines[0] != "A reader is catching up: it should be done around 05:40." {
+	want := "[To handle] kafka-prod-par1: Consumer groups threatened by the retention (3 consumer groups)"
+	if got.Text.Title != want || len(got.Text.Lines) != 3 || got.Text.Lines[0] != "A reader is catching up: it should be done around 05:40." || got.Text.Lines[1] != "" || !strings.HasPrefix(got.Text.Lines[2], "Since ") {
 		t.Errorf("%q %q", got.Text.Title, got.Text.Lines)
 	}
 }

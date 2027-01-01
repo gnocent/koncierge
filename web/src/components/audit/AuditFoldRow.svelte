@@ -29,7 +29,7 @@
 {#if sheet}
   <div class="sfold" class:out={!series.job} data-testid="audit-sheet-fold" data-key={series.key} data-count={n}>
     {#if series.job}
-      <b data-testid="audit-fold-job">{t('journal.job', { id: series.job })} : {jobTitle(first.job_kind ?? '', first.job_target ?? '', { away: first.job_away })}</b>, {t('audit.fold.by', { who: first.job_actor ?? '' })}
+      <b data-testid="audit-fold-job">{t('journal.job', { id: series.job })}&nbsp;: {jobTitle(first.job_kind ?? '', first.job_target ?? '', { away: first.job_away })}</b>, {t('audit.fold.by', { who: first.job_actor ?? '' })}
     {:else}
       <b data-testid="audit-fold-outside">{t('audit.fold.outside')}</b>
     {/if}
@@ -55,7 +55,7 @@
   <td class="nature"><span class="pill change">{t('audit.nature.change')}</span></td>
   <td colspan="4">
     {#if series.job}
-      <b data-testid="audit-fold-job">{t('journal.job', { id: series.job })} : {jobTitle(first.job_kind ?? '', first.job_target ?? '', { away: first.job_away })}</b>, {t('audit.fold.by', { who: first.job_actor ?? '' })}
+      <b data-testid="audit-fold-job">{t('journal.job', { id: series.job })}&nbsp;: {jobTitle(first.job_kind ?? '', first.job_target ?? '', { away: first.job_away })}</b>, {t('audit.fold.by', { who: first.job_actor ?? '' })}
     {:else}
       <b data-testid="audit-fold-outside">{t('audit.fold.outside')}</b>
     {/if}

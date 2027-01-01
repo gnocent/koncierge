@@ -145,7 +145,7 @@
   {#if typed.length}
     <div class="typed" data-testid="audit-typed">
       {#each typed as x (x.id)}
-        <button type="button" class="jeton" title={t('frame.filter.remove')} aria-label="{t('frame.filter.remove')} : {x.label} {x.value}" onclick={() => set(x.clear)} data-testid={`audit-typed-${x.id}`}>{x.label} : {x.value} ✕</button>
+        <button type="button" class="jeton" title={t('frame.filter.remove')} aria-label="{t('frame.filter.remove')} : {x.label} {x.value}" onclick={() => set(x.clear)} data-testid={`audit-typed-${x.id}`}>{x.label}&nbsp;: {x.value} ✕</button>
       {/each}
     </div>
   {/if}

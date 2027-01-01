@@ -10,6 +10,7 @@
   import type { TopicLog } from '../../../lib/api/messages';
   import type { TopicDetail } from '../../../lib/api/topics';
   import { clusters } from '../../../lib/clusters.svelte';
+  import { loose } from '../../../lib/boldNames';
   import { copyText } from '../../../lib/clipboard';
   import { rate } from '../../../lib/format';
   import { t, tn } from '../../../lib/i18n';
@@ -108,7 +109,7 @@
   {#each others as c (c.id)}
     <p><a href={href(`/c/${enc(c.id)}/messages`, { topic: name || undefined, mode: 'produce' })} data-testid={`messages-produce-on-${c.id}`}>{t('msgs.produce.on', { cluster: c.name })}</a></p>
   {/each}
-  <p><button type="button" class="btn" use:tip={request} onclick={async () => (copied = await copyText(request))} data-testid="messages-produce-request-copy">{t('msgs.produce.copy')}</button></p>
+  <p><button type="button" class="btn" use:tip={request} onclick={async () => (copied = await copyText(loose(request)))} data-testid="messages-produce-request-copy">{t('msgs.produce.copy')}</button></p>
   {#if copied !== null}<p role="status">{t(copied ? 'msgs.produce.copied' : 'msgs.produce.notCopied')}</p>{/if}
   <!-- A clipboard that refuses leaves the request to be selected by hand. -->
   {#if copied === false}<p>{request}</p>{/if}

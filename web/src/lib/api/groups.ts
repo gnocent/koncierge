@@ -541,6 +541,8 @@ export interface GroupRow extends ManualJudgement {
   topics: string[] | null;
   /** A share group: the lag the broker counts; absent, not 0, when it was not read (`lag_unreadable`). */
   lag?: number;
+  /** At a date, when more positions than the reading takes: how many had their series read (the most behind); absent otherwise. */
+  positions_read?: number;
   /** Known live only. */
   lag_max?: number;
   /** A share group: why its lag was not read; `lag` and `lag_max` are then absent. */
@@ -752,6 +754,8 @@ export interface TopicPositions {
 
 export interface GroupDetail extends Dated {
   summary: GroupRow;
+  /** How often the cluster is read, ms; live or at a date. */
+  every_ms?: number;
   group: {
     name: string;
     state: string;

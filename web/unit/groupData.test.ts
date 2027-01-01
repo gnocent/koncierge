@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { GroupDetail } from '../src/lib/api/groups.ts';
 import { groupModel } from '../src/lib/groupModel.ts';
-import { drawable, draws, gridTopics, readings, readPeriod, settled, settledBy, tooMany, whole, staleSince } from '../src/lib/groupRead.ts';
+import { cutOf, drawable, draws, gridTopics, readings, readPeriod, settled, settledBy, tooMany, whole, staleSince } from '../src/lib/groupRead.ts';
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 const DAY = 86_400_000;
@@ -102,4 +102,14 @@ test('a reading older than the period asked has nothing to draw: its date is giv
   assert.equal(staleSince(d, undefined, 3_600_000, 1_000_000 + 3_600_001), 1_000_000);
   assert.equal(staleSince(d, undefined, 3_600_000, 1_000_000 + 3_000_000), undefined);
   assert.equal(staleSince(d, 1_000_000, 3_600_000, 99_000_000), undefined);
+});
+
+test('the cut says how many partitions were read: that of the detail at a date, else that of the reading by=all', () => {
+  const served = { complete: false, read: 5000, partitions: 6000 };
+  assert.deepEqual(cutOf(detail({ a: 1 }, 3, { summary: { name: 'g', positions_read: 2000 }, positions_total: 3400 }), null), { read: 2000, total: 3400 });
+  // The cut of the detail comes first, and 0 is a value.
+  assert.deepEqual(cutOf(detail({ a: 1 }, 3, { summary: { name: 'g', positions_read: 0 }, positions_total: 3400 }), served), { read: 0, total: 3400 });
+  assert.deepEqual(cutOf(detail({ a: 1 }), served), { read: 5000, total: 6000 });
+  assert.equal(cutOf(detail({ a: 1 }), { ...served, complete: true }), null);
+  assert.equal(cutOf(null, null), null);
 });

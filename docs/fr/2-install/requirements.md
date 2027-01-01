@@ -12,7 +12,7 @@ Cette page répond à : de quoi ai-je besoin avant d'installer ?
 ## Kafka
 
 - Kafka 3.9 ou 4.x exploité par vous-même. Les brokers compatibles (Redpanda, Strimzi, MSK) devraient fonctionner mais n'ont pas été essayés.
-- L'Admin API est la seule source de données. Koncierge se connecte aux adresses bootstrap et découvre les autres brokers par les métadonnées.
+- Les chiffres viennent de l'Admin API et de quelques topics que Koncierge lit ([sécurité et confiance](../1-understand/security-and-trust.md)). Koncierge se connecte aux adresses bootstrap et découvre les autres brokers par les métadonnées.
 
 ## Le compte Kafka
 
@@ -27,10 +27,12 @@ En lecture seule, Koncierge a besoin de ces ACL. Une ACL manquante n'arrête pas
 | Log dirs, quorum, réassignations | `Describe` sur le cluster |
 | Groupes et leurs offsets | `Describe` sur les groupes |
 | Commits et rééquilibrages exacts (facultatif) | `Read` sur `__consumer_offsets` |
+| Dates des schémas, avec un registre (facultatif) | `Read` et `Describe` sur `_schemas` |
+| Groupe arrêté derrière une transaction annulée (facultatif, automatique) | `Read` sur le topic |
 | Dates exactes depuis les contrôleurs (facultatif) | `ClusterAction` et `Describe` sur le cluster, sur le listener des contrôleurs |
 | Suivre les changements d'ACL (facultatif) | `Describe` sur le cluster |
 
-Les écritures et la lecture des messages demandent leurs propres ACL, et seulement quand vous les ouvrez dans la configuration du cluster.
+Les écritures demandent leurs propres ACL, et seulement quand vous les ouvrez dans la configuration du cluster. La lecture des messages demande `Read` sur les topics ; elle est ouverte par défaut, `messages.enabled: false` la ferme.
 
 Le [contrôle](check.md) dit quel droit manque.
 

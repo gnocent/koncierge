@@ -196,9 +196,9 @@ test('each mode tells its cost before « Lire », and filters are said not to lo
   });
   await page.goto(OPEN);
   await expect(cost(page)).toHaveAttribute('title', /calculé avant de lire/);
-  await expect(cost(page)).toHaveAttribute('title', /Messages lus : /);
-  await expect(cost(page)).toHaveAttribute('title', /Partitions : 12\b/);
-  await expect(cost(page)).toHaveAttribute('title', /Durée prévue : 5 s au plus/);
+  await expect(cost(page)).toHaveAttribute('title', /Messages lus\s: /);
+  await expect(cost(page)).toHaveAttribute('title', /Partitions\s: 12\b/);
+  await expect(cost(page)).toHaveAttribute('title', /Durée prévue\s: 5 s au plus/);
   await expect(cost(page)).toContainText('5 s au plus');
   await expect(cost(page)).toContainText(/≈|—/);
   await expect(cost(page)).not.toHaveAttribute('title', /Kafka ne filtre pas côté broker/);
@@ -215,7 +215,7 @@ test('each mode tells its cost before « Lire », and filters are said not to lo
 
   // A window of dates: what is gone through, and the budget that stops a filtered one.
   await chooseHow(page, 'date');
-  await expect(cost(page)).toHaveAttribute('title', /Messages parcourus : /);
+  await expect(cost(page)).toHaveAttribute('title', /Messages parcourus\s: /);
   await expect.poll(() => estimates.at(-1) ?? '').toContain('mode=date');
   await filterBlock(page, 'value', 'x');
   await expect(cost(page)).toHaveAttribute('title', /budget de 200 000 messages/);
@@ -224,11 +224,11 @@ test('each mode tells its cost before « Lire », and filters are said not to lo
   await filterBlock(page, 'value', '');
   await choosePartitions(page, 3);
   await chooseHow(page, 'offset');
-  await expect(cost(page)).toHaveAttribute('title', /Partitions : 1\b/);
+  await expect(cost(page)).toHaveAttribute('title', /Partitions\s: 1\b/);
   await page.getByTestId('messages-around').fill('1000');
   await page.getByTestId('messages-around').press('Tab');
   await expect.poll(() => estimates.at(-1) ?? '').toMatch(/mode=around.*around=1000|around=1000.*mode=around/);
-  await expect(cost(page)).toHaveAttribute('title', /Messages lus : /);
+  await expect(cost(page)).toHaveAttribute('title', /Messages lus\s: /);
 
   // Nothing was read, and nothing is in the audit trail for it.
   expect(read).toEqual([]);
@@ -282,7 +282,7 @@ test('a reading that goes on shows its progress by partition, and « Arrêter et
   await expect(page.getByTestId('messages-run-kept')).toContainText('63 trouvés sur 100');
   // A column by partition: what it went through and kept in its bubble, hatched until it is done.
   const lanes = page.getByTestId('messages-lanes').locator('.lane');
-  await expect(lanes.nth(0)).toHaveAttribute('title', /^p0 : 8\s210 parcourus, 3 gardés$/);
+  await expect(lanes.nth(0)).toHaveAttribute('title', /^p0\s: 8\s210 parcourus, 3 gardés$/);
   await expect(lanes.nth(0)).not.toHaveClass(/wait/);
   await expect(lanes.nth(1)).toHaveClass(/wait/);
   await expect(page.getByTestId('messages-stop')).toHaveText('Arrêter et garder');

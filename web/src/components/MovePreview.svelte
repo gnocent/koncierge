@@ -172,7 +172,7 @@
         <LogStrip {log} selected={undefined} reading={null} canRead={false} moves={new Map(b.kept.map((c) => [c.partition, c]))} />
       {:else if loaded}
         <ul class="plain" data-testid="move-plain">
-          {#each b.kept as c (c.partition)}<li>{t('messages.partition')} {c.partition} : <span class="mono">{num(c.old)} → {num(c.new)}</span></li>{/each}
+          {#each b.kept as c (c.partition)}<li>{t('messages.partition')} {c.partition}&nbsp;: <span class="mono">{num(c.old)} → {num(c.new)}</span></li>{/each}
         </ul>
       {:else}
         <p class="muted loading">{t('common.loading')}</p>

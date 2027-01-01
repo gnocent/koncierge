@@ -61,7 +61,7 @@ test('in messages, the bars have one scale, said, and each topic says how seriou
   // analytics stopped 333 messages behind on each partition of orders.
   await page.goto('/c/banc/g/analytics?view=topics&by=topic&form=table');
   const full = page.getByTestId('group-lag-full');
-  await expect(full).toContainText(/barre pleine : [\d\s  ]+ non lus/, { timeout: 30_000 });
+  await expect(full).toContainText(/barre pleine\s: [\d\s  ]+ non lus/, { timeout: 30_000 });
   const scale = Number((await full.innerText()).replace(/\D/g, ''));
   const cell = page.getByTestId('group-lag-row').first().locator('td[data-col="lag"]');
   const lag = Number((await cell.locator('.mini > span').innerText()).replace(/\D/g, ''));

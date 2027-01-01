@@ -25,7 +25,8 @@ func (h *handlers) tellApproval(ctx context.Context, a store.Approval, state, de
 	case strings.HasPrefix(a.Kind, "offsets."):
 		object = "group"
 	}
+	gesture := leadersGesture(a.Kind, a.Request) // a placement.leaders that is not the election of the preferred leaders
 	h.reg.alerts.NotifyApproval(context.WithoutCancel(ctx), a.Cluster, alerts.ApprovalInfo{ID: a.ID, State: state, Kind: a.Kind, Target: a.Target,
 		Author: a.Author, Reason: a.Reason, DecidedBy: decidedBy, DecisionReason: decisionReason,
-		Unknown: state == store.ApprovalFailed && strings.HasPrefix(kept, store.UnknownResult)}, object)
+		Unknown: state == store.ApprovalFailed && strings.HasPrefix(kept, store.UnknownResult), Gesture: gesture}, object)
 }

@@ -13,7 +13,7 @@
 #   docker compose -f bench/offsets/compose.yaml down -v   (recette/pass-offsets.sh does both)
 #
 # The image is KC_KAFKA_IMAGE (apache/kafka:4.4.0 by default; 3.9.2 works too). Host ports, on
-# 127.0.0.1 only: plaintext 18111-18114 (nodes 1 to 4), SASL (PLAIN) 18121-18124. The tools of
+# 127.0.0.1 only: plaintext 18111-18114 (nodes 1 to 4), SASL (PLAIN) 18221-18224. The tools of
 # Kafka run in the containers (kc-offsets-n1...) on the network of the bench, kc-offsets-nN:9092.
 # KC_OFFSETS_HEAP and KC_OFFSETS_MEM raise the heap and the memory of each broker (the topic of 2,000 partitions of
 # 3 replicas of pass-parts.sh throttle needs them). Accounts (test values, used nowhere else): limited / limited-banc.
@@ -58,13 +58,13 @@ services:
     pull_policy: never
     cpus: 1.0
     mem_limit: ${KC_OFFSETS_MEM:-640m}
-    ports: ["127.0.0.1:18111:18111", "127.0.0.1:18121:18121"]
+    ports: ["127.0.0.1:18111:18111", "127.0.0.1:18221:18221"]
     environment:
       <<: *kafka-common
       KAFKA_NODE_ID: "1"
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9094,EXTERNAL://:18111,SASL://:18121
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-offsets-n1:9092,EXTERNAL://localhost:18111,SASL://localhost:18121
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9094,EXTERNAL://:18111,SASL://:18221
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-offsets-n1:9092,EXTERNAL://localhost:18111,SASL://localhost:18221
     healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}
 
   n2:
@@ -73,13 +73,13 @@ services:
     pull_policy: never
     cpus: 1.0
     mem_limit: ${KC_OFFSETS_MEM:-640m}
-    ports: ["127.0.0.1:18112:18112", "127.0.0.1:18122:18122"]
+    ports: ["127.0.0.1:18112:18112", "127.0.0.1:18222:18222"]
     environment:
       <<: *kafka-common
       KAFKA_NODE_ID: "2"
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9094,EXTERNAL://:18112,SASL://:18122
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-offsets-n2:9092,EXTERNAL://localhost:18112,SASL://localhost:18122
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9094,EXTERNAL://:18112,SASL://:18222
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-offsets-n2:9092,EXTERNAL://localhost:18112,SASL://localhost:18222
     healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}
 
   n3:
@@ -88,13 +88,13 @@ services:
     pull_policy: never
     cpus: 1.0
     mem_limit: ${KC_OFFSETS_MEM:-640m}
-    ports: ["127.0.0.1:18113:18113", "127.0.0.1:18123:18123"]
+    ports: ["127.0.0.1:18113:18113", "127.0.0.1:18223:18223"]
     environment:
       <<: *kafka-common
       KAFKA_NODE_ID: "3"
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9094,EXTERNAL://:18113,SASL://:18123
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-offsets-n3:9092,EXTERNAL://localhost:18113,SASL://localhost:18123
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9094,EXTERNAL://:18113,SASL://:18223
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-offsets-n3:9092,EXTERNAL://localhost:18113,SASL://localhost:18223
     healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}
 
   n4:
@@ -103,11 +103,11 @@ services:
     pull_policy: never
     cpus: 1.0
     mem_limit: ${KC_OFFSETS_MEM:-640m}
-    ports: ["127.0.0.1:18114:18114", "127.0.0.1:18124:18124"]
+    ports: ["127.0.0.1:18114:18114", "127.0.0.1:18224:18224"]
     environment:
       <<: *kafka-common
       KAFKA_NODE_ID: "4"
       KAFKA_PROCESS_ROLES: broker
-      KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:18114,SASL://:18124
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-offsets-n4:9092,EXTERNAL://localhost:18114,SASL://localhost:18124
+      KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:18114,SASL://:18224
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-offsets-n4:9092,EXTERNAL://localhost:18114,SASL://localhost:18224
     healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}

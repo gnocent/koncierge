@@ -224,7 +224,7 @@ func headlineFR(iss diag.Issue) string {
 		if one {
 			return fmt.Sprintf("Le disque du broker %s sera plein dans %s à ce rythme.", iss.Items[0].Name, inHoursFR(iss.Items[0].Value))
 		}
-		return fmt.Sprintf("%s disques seront pleins sous %s à ce rythme.", frInt(iss.Total), inHoursFR(iss.Items[0].Value))
+		return fmt.Sprintf("%s disques seront pleins à ce rythme, le premier dans %s.", frInt(iss.Total), inHoursFR(iss.Items[0].Value))
 	case diag.KindProducerSilent:
 		if one {
 			return fmt.Sprintf("Le topic %s est muet depuis %s (%s msg/min d’habitude).", iss.Items[0].Name, silentFor(iss.Items[0].Value, true), silentRate(iss.Items[0], true))
@@ -304,7 +304,10 @@ func headlineFR(iss diag.Issue) string {
 		if one {
 			return fmt.Sprintf("Le système de fichiers %s sera plein dans %s à ce rythme.", iss.Items[0].Name, inHoursFR(iss.Items[0].Value))
 		}
-		return fmt.Sprintf("%s systèmes de fichiers de machines seront pleins sous %s à ce rythme.", frInt(iss.Total), inHoursFR(iss.Items[0].Value))
+		return fmt.Sprintf("%s systèmes de fichiers de machines seront pleins à ce rythme, le premier dans %s.", frInt(iss.Total), inHoursFR(iss.Items[0].Value))
+	}
+	if s := moreHeadline(iss, true); s != "" {
+		return s
 	}
 	return strings.ReplaceAll(iss.Kind, "_", " ") + "."
 }

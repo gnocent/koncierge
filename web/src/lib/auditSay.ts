@@ -1,8 +1,10 @@
-import { leadersAway } from './actions';
+import { leadersAway, leadersBalance } from './actions';
 import type { AuditEntry } from './api';
 import { askedBy, wayOf } from './audit';
+import { channelLabel } from './alerts';
+import { droppedSaid } from './auditDropped.ts';
 import { num } from './format';
-import { t, tk } from './i18n';
+import { t, tk, tn } from './i18n';
 
 /** How an entry came when it is not by a screen: through an access and in whose name, a token, the assistant. */
 export function sayWay(e: AuditEntry): string {
@@ -31,14 +33,27 @@ export function sayDetails(action: string, d: Record<string, unknown>): string {
       return t('audit.d.person', { person: String(d.person ?? '') });
     case 'platform.enumeration':
       return t('audit.d.enumeration', { n: n('people_refused') });
+    case 'alert.dropped':
+      return sayDropped(d);
     case 'token.create':
     case 'token.revoke':
       return d.name ? t('audit.d.token', { name: String(d.name) }) : '';
   }
   if (action.startsWith('approval.')) {
-    const what = d.kind ? (leadersAway(String(d.kind), d) ? t('journal.action.placement.leadersAway') : tk(`journal.action.${d.kind}`, {}, String(d.kind))) : '';
+    const what = d.kind ? (leadersAway(String(d.kind), d) ? t('journal.action.placement.leadersAway') : leadersBalance(String(d.kind), d) ? t('journal.action.placement.leadersBalance') : tk(`journal.action.${d.kind}`, {}, String(d.kind))) : '';
     const reason = d.reason ? t('audit.d.reason', { reason: String(d.reason) }) : '';
     return [what, reason].filter(Boolean).join(' · ');
   }
   return '';
 }
+
+/** What a channel removed took with it. */
+const sayDropped = (d: Record<string, unknown>): string =>
+  droppedSaid(d, {
+    t,
+    tn,
+    num,
+    channel: channelLabel,
+    name: (phase, kind) =>
+      phase === 'approval' ? tk(`approval.kind.${kind}`, {}, kind) : phase === 'event' ? tk(`event.${kind}`, {}, kind) : tk(`alerts.kind.${kind}`, {}, kind),
+  });

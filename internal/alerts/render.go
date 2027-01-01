@@ -14,16 +14,17 @@ func genericBody(n Notification) ([]byte, error) {
 	}{n.rendered(), n.Text()})
 }
 
-// mattermostBody is the body of a Mattermost incoming webhook: {"text": …} and nothing more.
+// mattermostBody is the body of a Mattermost incoming webhook: {"text": …} and nothing more. Teams and Mattermost are read by people:
+// they say the clear text (clear.go), the generic webhook and the templates the codes.
 func mattermostBody(n Notification) ([]byte, error) {
-	return json.Marshal(map[string]string{"text": n.Text()})
+	return json.Marshal(map[string]string{"text": n.clearText()})
 }
 
 // teamsBody is the body of a Teams Workflows webhook: a message that carries an adaptive card, with the
 // headline, the lines that follow it and a button to the page of the alert when there is a link.
 func teamsBody(n Notification) ([]byte, error) {
-	head := n.Headline()
-	rest := strings.TrimSpace(strings.TrimPrefix(n.body(), head))
+	head := n.sayHeadline()
+	rest := strings.TrimSpace(strings.TrimPrefix(n.sayBody(), head))
 	card := []map[string]any{{"type": "TextBlock", "text": head, "weight": "Bolder", "size": "Medium", "wrap": true}}
 	if rest != "" {
 		card = append(card, map[string]any{"type": "TextBlock", "text": rest, "wrap": true})

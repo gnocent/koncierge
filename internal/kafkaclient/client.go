@@ -72,6 +72,8 @@ type Client struct {
 	quorumWait time.Duration
 	// newestOK is the instant (ns) of the last ApiVersions that said every broker knows ListOffsets v7; 0: not known.
 	newestOK atomic.Int64
+	// leftDenied holds the partitions whose last NothingLeft was refused for lack of the right to read (read.go).
+	leftDenied sync.Map
 }
 
 // Options builds the franz-go options from the cluster configuration.
@@ -371,7 +373,7 @@ func (c *Client) metadata(ctx context.Context) (Metadata, int32, error) {
 		return Metadata{}, noBroker, err
 	}
 	resp := kresp.(*kmsg.MetadataResponse)
-	out := Metadata{Topics: make(map[string]TopicMeta, len(resp.Topics)), answeredBy: from, answered: from != noBroker}
+	out := Metadata{answeredBy: from, answered: from != noBroker}
 	if resp.ClusterID != nil {
 		out.ClusterID = *resp.ClusterID
 	}
@@ -389,6 +391,13 @@ func (c *Client) metadata(ctx context.Context) (Metadata, int32, error) {
 	if c.known.set(slices.Clone(out.Brokers)) && muteOf(ctx) != nil {
 		c.cl.ForceMetadataRefresh()
 	}
+	out.Topics = topicMetas(resp)
+	return out, from, nil
+}
+
+// topicMetas reads the topics of an answer of metadata, partitions sorted by ID.
+func topicMetas(resp *kmsg.MetadataResponse) map[string]TopicMeta {
+	topics := make(map[string]TopicMeta, len(resp.Topics))
 	for _, t := range resp.Topics {
 		if t.Topic == nil {
 			continue
@@ -398,9 +407,9 @@ func (c *Client) metadata(ctx context.Context) (Metadata, int32, error) {
 			tm.Partitions = append(tm.Partitions, PartitionMeta{ID: p.Partition, Leader: p.Leader, LeaderEpoch: p.LeaderEpoch, Replicas: p.Replicas, ISR: p.ISR, OfflineReplicas: p.OfflineReplicas})
 		}
 		sort.Slice(tm.Partitions, func(i, j int) bool { return tm.Partitions[i].ID < tm.Partitions[j].ID })
-		out.Topics[*t.Topic] = tm
+		topics[*t.Topic] = tm
 	}
-	return out, from, nil
+	return topics
 }
 
 // Refused lists, among the given topics, those the cluster refuses to describe:

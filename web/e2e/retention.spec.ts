@@ -144,14 +144,14 @@ test('the page of a group says the deadline of the corridor, or how close the ol
   await page.goto(`/c/verdicts/g/${GROUP}`);
   await expect(page.getByTestId('state-pill')).toHaveAttribute(
     'title',
-    /Au rythme actuel, la rétention rejoint la position du consumer group sur sessions\.expirees partition 1 vers \d{2}[:h]\d{2}, dans environ \d+ h \d{2} : des messages seront perdus avant d’être lus\./,
+    /Au rythme actuel, la rétention rejoint la position du consumer group sur sessions\.expirees partition 1 vers \d{2}[:h]\d{2}, dans environ \d+ h \d{2}\s: des messages seront perdus avant d’être lus\./,
   );
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await proofs({ code: 'retention_near', values: { topic: 'sessions.expirees', topics: 2, age_ms: 20 * HOUR, retention_ms: 24 * HOUR, lag: 300 }, text: 'x' });
   await page.goto(`/c/verdicts/g/${GROUP}`);
   await expect(page.getByTestId('state-pill')).toHaveAttribute(
     'title',
-    /Le plus ancien message non lu sur sessions\.expirees et 1 autre topic a 20 h 00, pour une rétention de 1 j : peu de marge avant que des messages soient perdus\./,
+    /Le plus ancien message non lu sur sessions\.expirees et 1 autre topic a 20 h 00, pour une rétention de 1 j\s: peu de marge avant que des messages soient perdus\./,
   );
 });
 
@@ -386,7 +386,7 @@ test('a view at a past date has no future, and a group in good order says it', a
   await open(5);
   await expect(line_(page, 'retention')).toHaveText('non projetée');
   await expect(line_(page, 'loss')).toHaveText('–');
-  await expect(line_(page, 'loss')).toHaveAttribute('title', 'Vue à une date passée : rien n’est projeté');
+  await expect(line_(page, 'loss')).toHaveAttribute('title', /^Vue à une date passée\s: rien n’est projeté$/);
 });
 
 test('a corridor that cannot be read, or that has nothing to show, says so', async ({ page }) => {

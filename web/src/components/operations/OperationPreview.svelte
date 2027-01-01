@@ -91,7 +91,7 @@
       <ul class="small">
         {#each units as u (u.unit)}
           <li data-unit={u.unit} data-expected={u.expected}>
-            <span class="mono">{u.unit}</span> :
+            <span class="mono">{u.unit}</span>&nbsp;:
             {#if u.expected}
               <span class="ok-ink">{t('operation.preview.expected')}</span>
             {:else}

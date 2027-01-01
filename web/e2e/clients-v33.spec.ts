@@ -100,7 +100,7 @@ test.describe('phrases des mouvements', () => {
 
   test('nouveaux bornés par un seul relevé : coïncide avec un déploiement', async ({ page }) => {
     const line = await said(page, 'checkout-api', (e) => { e.details.one_reading = true; e.ts_lo = e.ts_hi - 9e5; });
-    await expect(line).toHaveText(/^2 membres avec un client\.id jamais vu : coïncide avec un déploiement$/);
+    await expect(line).toHaveText(/^2 membres avec un client\.id jamais vu\s: coïncide avec un déploiement$/);
   });
   test('nouveaux sans one_reading : « entre » deux relevés, jamais « coïncide »', async ({ page }) => {
     const line = await said(page, 'checkout-api', (e) => { delete e.details.one_reading; e.ts_lo = e.ts_hi - 72e5; });
@@ -277,7 +277,7 @@ test.describe('tenue', () => {
       await expect(sheet.getByTestId('group-member-hold').first()).toBeHidden(); // folded: the phrases are inside
       await sheet.getByTestId('group-member-holds-summary').click();
       await expect(sheet.getByTestId('group-member-hold').first()).toBeVisible();
-      shown.push(...(await sheet.getByTestId('group-member-hold').evaluateAll((els) => els.map((e) => [(e.textContent ?? '').split(' : ')[0], e.getAttribute('data-kind')]))));
+      shown.push(...(await sheet.getByTestId('group-member-hold').evaluateAll((els) => els.map((e) => [(e.textContent ?? '').split(/\s: /)[0], e.getAttribute('data-kind')]))));
       sizes.push(await sheet.getByTestId('group-member-hold').count());
     }
     expect(withHolds).toBe(by.length);

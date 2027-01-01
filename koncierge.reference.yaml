@@ -403,7 +403,9 @@ clusters:
     # Topic contents: for the operators, every reading audited. enabled: false
     # closes them, readers: true opens them to the reader role. The messages that
     # follow the format of the Schema Registry below are shown decoded to the same
-    # people, and a replay needs this right too.
+    # people, and a replay needs this right too. enabled: false also stops the
+    # only reading Koncierge makes of them by itself, not audited: what follows the
+    # position of a consumer group that seems blocked, of which it keeps nothing.
     # messages: {enabled: true, readers: false}
     # The Schema Registry of the cluster (API of Confluent, default context): its
     # subjects and schemas are shown, and the messages that follow its format are

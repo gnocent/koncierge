@@ -77,7 +77,7 @@
     const family = width ? getComputedStyle(document.documentElement).getPropertyValue('--font') || 'sans-serif' : '';
     const line = width - 26 - (onclose ? 24 : 0) - (aside ? textWidth(aside.text, `600 13px ${family}`) + 12 : 0);
     // A title of several words wraps between them, a name after its separators, on two lines at most; what is wider still is cut in the middle.
-    const wraps = !!width && (words(title) ? Math.max(...title.split(/\s/).map((w) => textWidth(w, `600 15px ${family}`))) <= line : inTwo(title, line, `600 15px ${family}`));
+    const wraps = !!width && (words(title) ? Math.max(...title.split(/[ \t\n]/).map((w) => textWidth(w, `600 15px ${family}`))) <= line : inTwo(title, line, `600 15px ${family}`));
     return {
       wraps,
       title: wraps ? title : fitMiddle(title, line, `600 15px ${family}`),
@@ -90,7 +90,7 @@
         // Each line stands alone: a short label leaves its room to its value (the gap of the line, and 2 px for what the measure rounds).
         const room = width - textWidth(r.label, `13px ${family}`) - 14 - ahead;
         const wide = textWidth(text, `600 13px ${family}`);
-        if (r.whole) return { text, place: Math.max(...text.split(/\s/).map((w) => textWidth(w, `600 13px ${family}`))) <= room ? 'whole' : 'wrap' };
+        if (r.whole) return { text, place: Math.max(...text.split(/[ \t\n]/).map((w) => textWidth(w, `600 13px ${family}`))) <= room ? 'whole' : 'wrap' };
         if (!words(text)) return wide <= room ? { text } : { text: fitMiddle(text, width - ahead, `600 13px ${family}`), place: 'under' };
         return { text, place: wide <= room ? undefined : wide + ahead <= width ? 'under' : 'wrap' };
       }),

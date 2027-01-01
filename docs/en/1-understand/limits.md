@@ -8,7 +8,7 @@ Koncierge was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), on a s
 4.4), on a fake broker speaking the real protocol and on a simulator of 100,000 partitions. A production broker answers differently from a
 bench, so capture times will follow.
 
-- Real brokers were measured up to 75,000 partitions, and only saturated; 100,000 rests on the simulator. The pace of a large placement job is unknown.
+- Real brokers were measured up to 100,080 partitions, but saturated: 12 brokers on a single machine, one CPU each. There is no measure at that size on brokers with room to spare ([scale](scale.md)). The pace of a large placement job is unknown.
 - On that saturated bench, from 50,000 partitions, a rebalance or drain plan was refused (409): the other brokers did not confirm the reading in time. The time they are given now follows the last reading, 20 s per broker at most; if that reading took more than 35 s, the plan may still be refused. This has not been measured again on the bench. Without a confirmation, Koncierge still computes no plan.
 - The speed of a rebalance is estimated, not measured.
 - Rights computed from ACLs were compared with a real broker for topics; host-restricted ACLs, groups and transactional IDs rest on the simulator.
@@ -17,7 +17,7 @@ bench, so capture times will follow.
 
 ## What it does not do
 
-- Only the Kafka Admin API is the source of data. Kafka 3.9 and 4.x run by yourself are aimed at. Strimzi, Redpanda and MSK are expected to
+- The figures come from the Kafka Admin API and from a few topics that Koncierge reads ([security and trust](security-and-trust.md)). Kafka 3.9 and 4.x run by yourself are aimed at. Strimzi, Redpanda and MSK are expected to
   be compatible and were not tried; there is no guarantee elsewhere.
 - Kerberos and OAUTHBEARER are not supported ([connect](../2-install/connect.md)).
 - `super.users` is hidden from the Admin API, so a security change is judged without knowing who may do anything.
@@ -27,6 +27,8 @@ bench, so capture times will follow.
 - A lag whose age is known is judged for every consumer group, from 80% of the retention. The purge by size, and that of a lag whose age is not known, is projected for the 50 groups nearest to the purge, 6 hours ahead at most. A topic that its size purges fewer than three times a day has no deadline by size.
 - A topic that Koncierge no longer has the right to see is not said deleted: it stays open in the history.
 - A group that Koncierge cannot see commit (a consumer that never commits) cannot be told from a broken one.
+- A reading served by a broker that lags is read again from other brokers when a leader epoch goes back. A lag that touches the ISR alone, with no leader epoch changed in the cluster, is not seen: Kafka answers only the epoch of the leader.
+- A consumer group that reads in `read_uncommitted` (the default of Kafka) does receive the messages of an aborted transaction. When it stops right before them and nothing else follows, Koncierge no longer calls it blocked until the next committed message. Kafka does not say which setting a consumer group uses. Behind a long stretch of aborted messages, the group stays said blocked until Koncierge has read it, 6 MiB a partition at each cycle: a producer that aborts faster is never caught up.
 
 ## Ecosystem tried
 

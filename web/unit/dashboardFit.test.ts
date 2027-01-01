@@ -1,7 +1,7 @@
 // Unit tests of the fit of an indicator to its cell: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_MIN, compactNumber, fitClusterGrid, fitHead, fitIndicator, fitRows, gridColumns, heatLabelRem, heatValueRem, minMiniWidth, titleNames, trendSense } from '../src/lib/dashboardFit.ts';
+import { CARD_MIN, compactNumber, diskSpread, fitClusterGrid, fitHead, fitIndicator, fitRows, gridColumns, heatLabelRem, heatValueRem, minMiniWidth, titleNames, trendSense } from '../src/lib/dashboardFit.ts';
 import { layoutMiniature } from '../src/lib/fleetMiniature.ts';
 
 const big = '1 845 744';
@@ -219,4 +219,14 @@ test('a gap that rounds to zero is steady, not « +0 »', () => {
   assert.equal(trendSense(3, brief), 'up');
   assert.equal(trendSense(-3, brief), 'down');
   assert.equal(trendSense(undefined, brief), undefined);
+});
+
+const brokers = (...b: { id: number; online: boolean; disk?: number }[]) => ({ racks: [{ name: '', hosts: [{ name: 'h', brokers: b }] }] });
+
+test('diskSpread: a disk at 0 is a measure, an unknown disk and a stopped broker are not, no disk at all gives null', () => {
+  assert.deepEqual(diskSpread(brokers({ id: 1, online: true, disk: 0 }, { id: 2, online: true, disk: 40 })), { min: 0, max: 40, avg: 20 });
+  assert.deepEqual(diskSpread(brokers({ id: 1, online: true, disk: 12.4 }, { id: 2, online: true })), { min: 12, max: 12, avg: 12 });
+  assert.deepEqual(diskSpread(brokers({ id: 1, online: true, disk: 10 }, { id: 2, online: false, disk: 90 })), { min: 10, max: 10, avg: 10 });
+  assert.equal(diskSpread(brokers({ id: 1, online: true }, { id: 2, online: false, disk: 50 })), null);
+  assert.equal(diskSpread(undefined), null);
 });

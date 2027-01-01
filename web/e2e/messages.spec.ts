@@ -304,7 +304,7 @@ test('a JSON nested too deeply is said not indented, and is said cut only when s
   });
   await page.goto('/c/demo/t/orders?tab=messages&partition=0&offset=7');
   await secondRow(page, 7, 0).click();
-  await expect(page.getByTestId('message-unindented')).toContainText(/non indenté : trop imbriqué/i);
+  await expect(page.getByTestId('message-unindented')).toContainText(/non indenté\s: trop imbriqué/i);
   await expect(page.getByTestId('message-truncated')).toHaveCount(0);
   await expect(secondDetail(page)).toContainText('{"a":{"a":');
   await secondRow(page, 8, 0).click();

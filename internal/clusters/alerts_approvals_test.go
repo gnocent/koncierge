@@ -103,3 +103,21 @@ func TestApprovalToldAsUnknownWhenKafkaDidNotAnswer(t *testing.T) {
 		t.Fatalf("messages: %+v", got)
 	}
 }
+
+// A removal of leaders is a placement.leaders with away: the message stored then read again says that gesture, and an election does not.
+func TestApprovalOfARemovalOfLeadersKeepsItsGesture(t *testing.T) {
+	r := newApprovalRig(t)
+	eng := alerts.New(config.Alerts{Webhook: config.AlertWebhook{URL: "http://127.0.0.1:1/hook"}}, r.st, r.clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r.reg.SetAlerts(eng)
+	h := &handlers{reg: r.reg}
+	away := store.Approval{ID: 5, Cluster: "a", Kind: actLeaders, Target: "a", Author: "alice", Request: []byte(`{"away":[2]}`)}
+	elect := store.Approval{ID: 6, Cluster: "a", Kind: actLeaders, Target: "a", Author: "alice", Request: []byte(`{}`)}
+	h.tellApproval(t.Context(), away, alerts.ApprovalAsked, "", "", "")
+	h.tellApproval(t.Context(), elect, alerts.ApprovalAsked, "", "", "")
+	balance := store.Approval{ID: 7, Cluster: "a", Kind: actLeaders, Target: "a", Author: "alice", Request: []byte(`{"balance":true}`)}
+	h.tellApproval(t.Context(), balance, alerts.ApprovalAsked, "", "", "")
+	got := outgoing(t, r)
+	if len(got) != 3 || got[0].Approval.Gesture != "placement.leadersAway" || got[1].Approval.Gesture != "" || got[2].Approval.Gesture != "placement.leadersBalance" {
+		t.Fatalf("gestures: %+v", got)
+	}
+}

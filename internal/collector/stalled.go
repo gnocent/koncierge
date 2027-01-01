@@ -33,7 +33,8 @@ type advanceReader interface {
 // the last message plus one and stops before the marker that closes the transaction, so it never
 // goes: it is left out, which leaves a group that stops with a single message to read unseen. A position that stands at
 // the last stable offset of its partition (stable.go) has read all that can be read: a transaction left open holds the
-// rest, and the group is not blocked by it.
+// rest, and the group is not blocked by it; so does one behind a transaction aborted that Kafka says has nothing left to
+// read (stable.go, askLeft).
 // The caller holds bufMu.
 func (c *Cluster) laggingOf(g *source.Group, off *source.OffsetsSample, window int64) []source.PartitionRef {
 	return c.lagging(g, off, window, true)
@@ -62,7 +63,8 @@ func (c *Cluster) lagging(g *source.Group, off *source.OffsetsSample, window int
 			// record at that offset is usually the marker that closes the transaction before the open one, but it may be a
 			// real message (a producer that is not transactional, transactions interleaved): then it is a lag of 1 that
 			// is not judged, the same class as the lag of 1 left out above. A client stopped behind a transaction aborted
-			// of N messages stands N+1 below the last stable offset: it is not covered, and is judged like any other.
+			// of N messages stands N+1 below the last stable offset: readStable asks Kafka whether anything is left to read from
+			// its position (askLeft), and a yes moves the last stable offset kept to one above it, so that it is covered too.
 			return
 		}
 		tm := c.ends[topic]

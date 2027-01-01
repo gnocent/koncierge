@@ -39,7 +39,7 @@
     {#if page.stats?.sizes.count}
       <SizeHistogram sizes={page.stats.sizes} onpick={(edge) => add({ ...newBlock('message'), op: 'size_ge', value: String(edge / 1024), unit: 'KiB' })} {full} />
     {:else if facts.size}
-      <p>{t('mread.fig.median', { most: bytes(facts.size.most) })} : <b>{bytes(facts.size.median)}</b></p>
+      <p>{t('mread.fig.median', { most: bytes(facts.size.most) })}&nbsp;: <b>{bytes(facts.size.median)}</b></p>
     {/if}
   {:else if id === 'shapes'}
     {#if page.stats}<SchemaCounts stats={page.stats} {items} onpick={(s) => add({ ...newBlock('message'), op: 'schema_id', value: String(s) })} {full} />{/if}

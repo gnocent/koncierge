@@ -17,8 +17,9 @@ type pastGroupAnswer struct {
 			Age  int64 `json:"age"`
 			Open bool  `json:"open"`
 		} `json:"behind"`
-		Usual any `json:"usual"`
-		Level struct {
+		Usual         any  `json:"usual"`
+		PositionsRead *int `json:"positions_read"`
+		Level         struct {
 			State string `json:"state"`
 			Cause string `json:"cause"`
 		} `json:"level"`
@@ -234,5 +235,16 @@ func TestPastGroupPastTheCap(t *testing.T) {
 	}
 	if dated != 1 || g.Summary.Behind == nil || !g.Summary.Behind.Open {
 		t.Errorf("%d dated, summary %+v", dated, g.Summary.Behind)
+	}
+	if n := g.Summary.PositionsRead; n == nil || *n != 1 {
+		t.Errorf("positions read: %v, want 1", n)
+	}
+	// Under the cap, and live, the field is absent.
+	heatMaxRead = old
+	if n := r.pastGroup("paced", at).Summary.PositionsRead; n != nil {
+		t.Errorf("under the cap: positions read %d", *n)
+	}
+	if n := r.pastGroup("paced", 0).Summary.PositionsRead; n != nil {
+		t.Errorf("live: positions read %d", *n)
 	}
 }

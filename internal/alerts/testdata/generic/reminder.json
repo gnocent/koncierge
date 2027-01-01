@@ -1,0 +1,1 @@
+{"cluster":"c","id":"reminder","kind":"reminder","severity":"warn","phase":"reminder","since":0,"at":1767123672000,"total":1,"alerts":[{"episode":3,"id":"a-3","kind":"disk_full","severity":"warn","items":["1","2"],"total":2,"since":1767123672000,"reminders":0}],"text":"[warn] c: 1 alert has not been taken\n- [warn] disk_full (1, 2), since 2025-12-30T19:41:12Z"}

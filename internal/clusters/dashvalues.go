@@ -229,28 +229,52 @@ func groupTopics(c *Cluster, groups []string) map[string][]string {
 // groupTopicDelay is the delay in time of a group: the worst of its pairs group|topic, not their sum.
 const groupTopicDelay = "group_topic_delay"
 
+// isPairName says whether a name with a "|" is a pair "group|topic": a consumer group may hold a "|" in its name, and is then a group.
+func isPairName(c *Cluster, n string) bool {
+	if !strings.Contains(n, "|") {
+		return false
+	}
+	return pairNamed(c.coll.Latest(), n)
+}
+
+// pairNamed is isPairName over a reading already made, for a name with a "|".
+func pairNamed(snap collector.Snapshot, n string) bool {
+	if snap.Offsets != nil {
+		if _, ok := snap.Offsets.Commits[n]; ok {
+			return false
+		}
+	}
+	return snap.Topology == nil || snap.Topology.Group(n) == nil
+}
+
 // pairValues sums, for each group, the measure over the pairs group|topic that its commits name; the delay in time of a
 // group is the largest of its pairs, since delays in time do not add up.
 func (h *handlers) pairValues(ctx context.Context, c *Cluster, m dashboard.Measure, groups []string) (map[string]float64, error) {
 	snap := c.coll.Latest()
 	var keys []string
-	owner := map[string]string{}
+	owner := map[string][]string{} // a key may be a pair asked for by its name and one of a group asked for as well
+	add := func(k, g string) {
+		if slices.Contains(owner[k], g) {
+			return // a group asked for twice counts once
+		}
+		if _, ok := owner[k]; !ok {
+			keys = append(keys, k)
+		}
+		owner[k] = append(owner[k], g)
+	}
 	for _, g := range groups {
 		if snap.Offsets == nil {
 			break
 		}
 		// a name the drawing gave to a pair group|topic is the pair itself
-		if i := strings.LastIndex(g, "|"); i > 0 {
+		if i := strings.LastIndex(g, "|"); i > 0 && pairNamed(snap, g) {
 			if _, ok := snap.Offsets.Commits[g[:i]][g[i+1:]]; ok {
-				keys = append(keys, g)
-				owner[g] = g
+				add(g, g)
 				continue
 			}
 		}
 		for topic := range snap.Offsets.Commits[g] {
-			k := g + "|" + topic
-			keys = append(keys, k)
-			owner[k] = g
+			add(g+"|"+topic, g)
 		}
 	}
 	byKey, err := h.latestOf(ctx, c, m, keys)
@@ -259,14 +283,15 @@ func (h *handlers) pairValues(ctx context.Context, c *Cluster, m dashboard.Measu
 	}
 	out := map[string]float64{}
 	for k, v := range byKey {
-		g := owner[k]
-		if m.Name == groupTopicDelay {
-			if cur, ok := out[g]; !ok || v > cur {
-				out[g] = v
+		for _, g := range owner[k] {
+			if m.Name == groupTopicDelay {
+				if cur, ok := out[g]; !ok || v > cur {
+					out[g] = v
+				}
+				continue
 			}
-			continue
+			out[g] += v
 		}
-		out[g] += v
 	}
 	return out, nil
 }

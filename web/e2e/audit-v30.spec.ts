@@ -49,14 +49,15 @@ test.describe('the nature and the type of action are filtered by the server', ()
     await page.getByTestId('audit-nature-reads').click();
     await expect(page).toHaveURL(/show=reads/);
     await expect(actions.first()).toBeVisible();
-    for (const a of await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action')))) expect(a).toMatch(/^(messages\.|assistant\.tool)/);
+    // The rows are those of the filter once the answer is in: poll, never read the rows of the answer before.
+    await expect.poll(async () => { const l = await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action') ?? '')); return l.length > 0 && l.every((a) => /^(messages\.|assistant\.tool)/.test(a)); }).toBe(true);
     await page.reload();
     await expect(page.getByTestId('audit-nature-reads-retirer')).toBeVisible();
     await openFilters(page);
     await page.getByTestId('audit-nature-actions').click();
     await expect(page).toHaveURL(/show=actions/);
     await expect(actions.first()).toBeVisible();
-    for (const a of await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action')))) expect(a).not.toMatch(/^(messages\.|assistant\.tool)/);
+    await expect.poll(async () => { const l = await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action') ?? '')); return l.length > 0 && l.every((a) => !/^(messages\.|assistant\.tool)/.test(a)); }).toBe(true);
     await page.getByTestId('audit-nature-actions-retirer').click();
     await expect(page).not.toHaveURL(/show=/);
     // A type of action: the topics only, then the messages.
@@ -64,7 +65,7 @@ test.describe('the nature and the type of action are filtered by the server', ()
     await page.getByTestId('audit-kind-topics').click();
     await expect(page).toHaveURL(/kind=topics/);
     await expect(actions.first()).toBeVisible();
-    for (const a of await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action')))) expect(a).toMatch(/topic[._]|catalog\.|critical\./);
+    await expect.poll(async () => { const l = await actions.evaluateAll((els) => els.map((e) => e.getAttribute('data-action') ?? '')); return l.length > 0 && l.every((a) => /topic[._]|catalog\.|critical\./.test(a)); }).toBe(true);
     // The period: 24 h is the default; "Tout" reads the whole journal and is in the address.
     await page.getByTestId('audit-period-all').click();
     await expect(page).toHaveURL(/period=all/);
@@ -368,7 +369,7 @@ test.describe('the object of a line, the retention, a history that cannot be rea
     await view(page, 'audit-view-table');
     await expect(page.getByTestId('audit-history-unreadable')).toContainText('historique de');
     await expect(page.getByTestId('audit-history-unreadable')).toContainText('illisible');
-    const saved = page.locator('[data-testid="audit-entry"][data-action="settings.save"]');
+    const saved = page.locator('[data-testid="audit-entry"][data-action="settings.save"][data-id="999999"]');
     await expect(saved).toContainText('Réglages enregistrés');
     await expect(page.getByTestId('audit-entry').filter({ hasText: 'scan.missing' })).toHaveCount(0);
   });

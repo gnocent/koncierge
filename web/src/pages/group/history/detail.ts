@@ -5,6 +5,7 @@ import type { LagSpell } from '../../../lib/groupFacts.ts';
 import type { GroupModel } from '../../../lib/groupModel.ts';
 import type { Around } from '../../../lib/groupStory.ts';
 import type { Moment } from './facts.ts';
+import type { StoredEvent } from '../../../lib/api/alerts.ts';
 import type { Told } from './pick.ts';
 
 /** The last departure and the return of who left; `pad`: the stable time drawn before the departure. */
@@ -104,6 +105,8 @@ export function movedTopics(members: Changed[]): { topic: string; n: number }[] 
 
 /** The lag and the read rate are read from 30 min before the end of a rebalance to 30 min after. */
 export const AROUND_S = 1800;
+/** A rebalance is read around 30 s after its end, not before. */
+export const SETTLE_MS = 30_000;
 export const AROUND_COLS = 12;
 
 /** The value before the start and the worst one from it on. `from` and `to`: the rebalance. Null: one of the two is not measured. */
@@ -228,3 +231,37 @@ export const nextDeparture = (from: number, every: number, now: number): number 
 
 /** The table is asked for by `rbview=table`, or by `as=table` as on the other views. */
 export const tableAsked = (query: URLSearchParams): boolean => query.get('rbview') === 'table' || query.get('as') === 'table';
+
+/**
+ * The reading a rebalance is read after: the answer when it was taken at or after the end of the rebalance (or does not say) and does not
+ * contradict what the event told (a member that left is still there, or one that joined is not), else null. The event names a static
+ * member by its instance, any other by its identifier; `Move` says them by band, the name of a client that no member bears.
+ */
+export const takenAfter = (g: GroupDetail, endMs: number, event?: StoredEvent | null): GroupDetail | null => {
+  if (g.read_at !== undefined && g.read_at < endMs) return null;
+  const ids = new Set(g.group?.members?.flatMap((m) => [m.id, m.instance_id ?? '']));
+  const told = (side: 'joined' | 'left') => (Array.isArray(event?.details[side]) ? (event.details[side] as string[]) : []);
+  if (g.group && (told('left').some((id) => ids.has(id)) || told('joined').some((id) => !ids.has(id)))) return null;
+  return g;
+};
+
+/** When the cluster is read again, given the last reading and the rhythm; null when that time is past. */
+export const nextReading = (at: number, every: number, now: number): number | null => (at + every > now ? at + every : null);
+
+/** What is said under « after » while no reading of the cluster after the end is there: a unit of words, not the words. */
+export type AfterUnread = { kind: 'missed' } | { kind: 'soon' } | { kind: 'next'; at: number };
+
+/**
+ * `loaded` is false while the requests are not answered, and when none is made (a view at a date less than 30 s after the end): nothing is
+ * claimed then, but the live view says the next reading in the first 30 s, when nothing could be asked yet.
+ */
+export const afterUnreadOf = (i: { hasAfter: boolean; failed: boolean; loaded: boolean; dated: boolean; now: number; endMs: number; lastAt: number; every?: number }): AfterUnread | null => {
+  if (i.hasAfter || i.failed) return null;
+  const live = (): AfterUnread => {
+    const next = i.every ? nextReading(i.lastAt, i.every, i.now) : null;
+    return next === null ? { kind: 'soon' } : { kind: 'next', at: next };
+  };
+  if (!i.dated && i.now - i.endMs < SETTLE_MS) return live();
+  if (!i.loaded) return null;
+  return i.dated || i.now - i.endMs > AROUND_S * 1000 ? { kind: 'missed' } : live();
+};

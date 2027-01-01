@@ -7,7 +7,8 @@ import type { Picto } from '../../lib/pictos';
 import { namedOf } from '../alerts/channels/top.ts';
 import { alertName, operationName, type LaneWords } from './data.ts';
 
-export interface Row { label: string; value: string; bad?: boolean }
+/** whole: a list of names, read in full under its label. */
+export interface Row { label: string; value: string; bad?: boolean; whole?: boolean }
 export type Said = { icon: Picto; title: string; rows: Row[] } & (
   | { of: 'cause'; broker?: number; at: number; from: number; to: number }
   | { of: 'alert' | 'operation' }
@@ -17,7 +18,7 @@ export type Said = { icon: Picto; title: string; rows: Row[] } & (
 
 /** `chosen` as the address names it. Null: nothing to tell; 'gone': what is chosen is not in the period. `now`: the date of the view. */
 export function detailOf(a: LanesRead, chosen: string | undefined, now: number, words: LaneWords): Said | 'gone' | null {
-  const { t, tk } = words;
+  const { t, tn, tk } = words;
   const at = (ms: number) => when(ms / 1000, now / 1000);
   const row = (key: Parameters<LaneWords['t']>[0], value: string | undefined, bad?: boolean): Row[] => (value ? [{ label: t(key), value, ...(bad ? { bad } : {}) }] : []);
 
@@ -30,7 +31,9 @@ export function detailOf(a: LanesRead, chosen: string | undefined, now: number, 
     const first = a.alerts.find((x) => x.id === m.episodes?.[0]);
     const time = m.end === undefined ? at(m.at) : `${at(m.at)}, ${span((m.end - m.at) / 1000)}`;
     const how = m.how === 'clean' || m.how === 'abrupt' || m.how === 'unknown' ? tk(`events.restarted.how.${m.how}`, {}, m.how) : undefined;
-    const partitions = m.partitions === undefined ? undefined : m.at_least ? t('evb.tall.atLeast', { what: count(m.partitions) }) : count(m.partitions);
+    const groups = m.groups?.slice(0, 5) ?? [];
+    const others = (m.groups_total ?? m.groups?.length ?? 0) - groups.length;
+    const least = (n: number | undefined) => (n === undefined ? undefined : m.at_least ? t('evb.tall.atLeast', { what: count(n) }) : count(n));
     return {
       of: 'cause',
       broker: many ? undefined : brokers[0],
@@ -46,7 +49,9 @@ export function detailOf(a: LanesRead, chosen: string | undefined, now: number, 
         ...row(m.kind === 'brokers' ? 'evb.detail.stopped' : m.kind === 'disk' ? 'evb.detail.lost' : m.end === undefined ? 'evb.detail.since' : 'evb.detail.when', time, true),
         ...row('evb.detail.dir', m.dir),
         ...row('evb.detail.how', how && (m.how_by === 'fetch' ? t('evb.detail.likely', { how }) : how)),
-        ...row('evb.detail.partitions', partitions),
+        ...row('evb.detail.partitions', least(m.partitions)),
+        ...row('evb.detail.leaders', least(m.leaders || undefined)),
+        ...row('evb.detail.groups', groups.join(', ') + (others > 0 ? ` ${tn('evb.tall.others', others)}` : '')).map((r) => ({ ...r, whole: true })),
         ...row('evb.detail.notified', m.channels && [...new Set(m.channels.map((c) => namedOf(c, { t })))].join(', ')),
         ...row('evb.detail.taken', m.taken === undefined ? undefined : `${m.taken_by ? `${m.taken_by}, ` : ''}${hour(m.taken / 1000)}`),
         ...row('evb.detail.still', m.still_open ? t('evb.detail.of', { n: count(m.still_open), total: count(followed) }) : undefined, true),

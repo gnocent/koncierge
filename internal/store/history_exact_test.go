@@ -437,3 +437,25 @@ func TestErasedPositionsAreWrittenByCause(t *testing.T) {
 		t.Error("offsets_removed is a change of the groups")
 	}
 }
+
+// Behind counts the partitions whose epoch is smaller than the history's, in the topics of the same ID read without
+// error, and nothing else; a reopened history answers the same.
+func TestBehindCountsTheOlderEpochsOfTheSameTopicOnly(t *testing.T) {
+	e, _ := exactEnv(t) // every partition of the first reading is at epoch 1
+	part := func(id, epoch int32) source.Partition { return source.Partition{ID: id, LeaderEpoch: epoch} }
+	topo := &source.Topology{Topics: []source.Topic{
+		{Name: "orders", ID: "id-orders", Partitions: []source.Partition{part(0, 0), part(1, 1), part(2, -1)}},
+		{Name: "audit-log", ID: "another-id", Partitions: []source.Partition{part(0, 0)}},
+		{Name: "clickstream", ID: "id-click", Err: "unavailable", Partitions: []source.Partition{part(0, 0)}},
+		{Name: "unknown", ID: "id-x", Partitions: []source.Partition{part(0, 0)}},
+	}}
+	check := func(when string) {
+		t.Helper()
+		if n, err := e.h.Behind(e.ctx, topo); err != nil || n != 1 {
+			t.Fatalf("%s: %d behind (err %v), want 1: the older epoch of orders only", when, n, err)
+		}
+	}
+	check("before the restart")
+	e.reopen()
+	check("after the restart")
+}

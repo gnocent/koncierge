@@ -758,6 +758,7 @@ test.describe('critères de l’écran', () => {
     const box = await todo(page);
     await expect(box.getByTestId('approvals-advice-todecide')).toContainText('2 demandes');
     await expect(box.getByTestId('approvals-advice-failed')).toContainText('1 demande');
+    await expect(box.getByTestId('approvals-advice-failed-link')).toContainText('en échec ou à vérifier');
     await expect(box.getByTestId('approvals-families')).toBeVisible();
     await box.getByTestId('approvals-advice-failed-link').click();
     await expect(page).toHaveURL(/state=failed/);

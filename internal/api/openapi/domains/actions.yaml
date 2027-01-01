@@ -1108,6 +1108,9 @@ components:
           type: array
           items: {type: integer, format: int32}
           description: For a removal of leaders (`placement.leaders` with `away`), the brokers it takes them from; left out for any other request. The request is not an election of the preferred leaders.
+        balance:
+          type: boolean
+          description: True for a balance of the leaders (`placement.leaders` with `balance`), which reorders the replicas before it elects; left out for any other request. The request is not an election of the preferred leaders either.
         can_decide:
           type: boolean
           description: The request waits, the caller is not its author, and, for a replay onto another cluster, the caller operates that cluster too. Every caller of these routes is an operator of the cluster the request is listed under.

@@ -35,6 +35,9 @@ type ApprovalInfo struct {
 	DecisionReason string `json:"decision_reason,omitempty"`
 	// Unknown: approved and run, but Kafka did not answer: it may have run.
 	Unknown bool `json:"unknown,omitempty"`
+	// Gesture is the gesture the clear text names when the kind alone says another one (placement.leadersAway for a removal of
+	// leaders, which is a placement.leaders). It is stored with the message and left out of the generic body (see rendered).
+	Gesture string `json:"gesture,omitempty"`
 }
 
 func (a ApprovalInfo) line() string {

@@ -118,7 +118,7 @@
     <p data-testid="compare-missing">{t(p.why === 'cutShape' ? 'msgshape.cut' : 'msgcmp.noShape')}</p>
   {/if}
   {#if same.length}
-    <p class="rest" data-testid="compare-same"><b>{tn('mread.diff.same', same.length)}</b> : {#each same as f, i (f.name)}{i ? ', ' : ''}{f.name}{#if !shapeOnly}{' '}<b>{clip(sides(f.a, f.a)[0]) ?? ''}</b>{/if}{/each}</p>
+    <p class="rest" data-testid="compare-same"><b>{tn('mread.diff.same', same.length)}</b>&nbsp;: {#each same as f, i (f.name)}{i ? ', ' : ''}{f.name}{#if !shapeOnly}{' '}<b>{clip(sides(f.a, f.a)[0]) ?? ''}</b>{/if}{/each}</p>
   {/if}
   {#if unsure.length}<p class="rest" data-testid="compare-unsure">{t('mread.diff.unsure', { list: unsure.map((f) => f.name).join(', ') })}</p>{/if}
 </section>

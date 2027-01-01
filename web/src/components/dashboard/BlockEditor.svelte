@@ -330,12 +330,13 @@
     return t(l.key as never, l.params);
   });
   const before = $derived(Object.fromEntries(view.blocks.filter((b): b is DashboardBlock => 'h' in b).map((b) => [b.id, b.h])));
-  // The preview is at the size of the board's columns, narrowed only when the sheet is narrower than the board.
+  // The preview is the block as the board will draw it, at its real size, then made smaller to fit its column: laid out narrower, it
+  // would fold what the board shows.
   const GAPPX = 8;
   let previewW = $state(0);
-  const fitCell = $derived(previewW > 0 ? (previewW - 11 * GAPPX) / 12 : 40);
-  const CELL = $derived(cell && cell > 0 ? Math.min(cell, fitCell) : fitCell);
+  const CELL = $derived(cell && cell > 0 ? cell : 96);
   const span = (n: number) => n * CELL + (n - 1) * GAPPX;
+  const scale = $derived(draft?.block && previewW > 0 ? Math.min(1, previewW / span(draft.block.w)) : 1);
 </script>
 
 <svelte:window onkeydown={onkey} />
@@ -355,6 +356,7 @@
       <p class="muted">{t('dashboard.menu.loading')}</p>
     {:else}
       <div class="parts">
+        <div class="choices">
         {#if isGlobal}
           <section data-testid="editor-cluster">
             <h3>{t('dashboard.menu.q.cluster')}</h3>
@@ -495,18 +497,6 @@
           <input type="text" class="title" maxlength="60" value={choices.title || draft?.block?.title || ''} data-testid="editor-title" aria-label={t('dashboard.menu.titleField')} oninput={(e) => (choices = { ...choices!, title: e.currentTarget.value.slice(0, 60) })} />
         </section>
 
-        <section data-testid="editor-preview" bind:clientWidth={previewW}>
-          <h3>{t('dashboard.menu.preview')}</h3>
-          {#if draft?.block && draft.data}
-            <div class="live" style="width: {span(draft.block.w)}px; height: {span(draft.block.h)}px">
-              <DashboardBlockView block={draft.block} {scope} data={draft.data} />
-            </div>
-          {:else if draft && !draft.error}
-            <p class="muted" data-testid="editor-preview-none">{t('dashboard.menu.preview.none')}</p>
-          {:else if !draft && !reason}
-            <p class="muted">{t('dashboard.menu.loading')}</p>
-          {/if}
-        </section>
 
         <section data-testid="editor-size">
           <h3>{t('dashboard.menu.size')}</h3>
@@ -525,7 +515,26 @@
         </section>
 
         {#if emptySel}<p class="note" data-testid="editor-empty">{choices.selection.mode === 'pattern' ? t('dashboard.menu.emptySelection', { object: objectWord, pattern: choices.selection.pattern ?? '' }) : t('dashboard.menu.count.none')}</p>{/if}
-        {#if reason}<p class="bad" role="alert" data-testid="editor-error">{t('dashboard.menu.refused', { reason })}</p>{/if}
+        </div>
+        <section data-testid="editor-preview">
+          <h3>{t('dashboard.menu.preview')}</h3>
+          <!-- Beside the forms, in sight: a preview left empty without a word would be read as a fault. -->
+          {#if reason}<p class="bad" role="alert" data-testid="editor-error">{t('dashboard.menu.refused', { reason })}</p>{/if}
+          <div class="inner" bind:clientWidth={previewW}>
+          {#if draft?.block && draft.data}
+            <div class="live" style="width: {span(draft.block.w) * scale}px; height: {span(draft.block.h) * scale}px">
+              <div class="real" style="width: {span(draft.block.w)}px; height: {span(draft.block.h)}px; transform: scale({scale})">
+                <DashboardBlockView block={draft.block} {scope} data={draft.data} />
+              </div>
+            </div>
+          {:else if draft && !draft.error}
+            <p class="muted" data-testid="editor-preview-none">{t('dashboard.menu.preview.none')}</p>
+          {:else if !draft && !reason}
+            <p class="muted">{t('dashboard.menu.loading')}</p>
+          {/if}
+          </div>
+        </section>
+
         <footer>
           <button type="button" data-testid="editor-cancel" onclick={close}>{t('dashboard.menu.cancel')}</button>
           <button type="button" class="primary" data-testid="editor-save" disabled={!canSave} onclick={save}>{t(editing ? 'dashboard.menu.submit.edit' : 'dashboard.menu.submit.add')}</button>
@@ -549,7 +558,7 @@
     display: grid;
     gap: var(--s3);
     align-content: start;
-    width: min(60rem, 100%);
+    width: min(88rem, 100%);
     max-height: 92vh;
     overflow: auto;
     padding: var(--s3);
@@ -577,7 +586,23 @@
   }
   .parts {
     display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr);
     gap: var(--s3);
+  }
+  .choices {
+    display: grid;
+    gap: var(--s3);
+    align-content: start;
+    min-width: 0;
+  }
+  [data-testid='editor-preview'] {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    min-width: 0;
+    padding: var(--s2);
+    border: 1px solid var(--border);
+    border-radius: var(--r2);
   }
   .note {
     margin: var(--s1) 0 0;
@@ -618,7 +643,10 @@
   }
   .live {
     max-width: 100%;
-    overflow: auto;
+    overflow: hidden;
+  }
+  .real {
+    transform-origin: 0 0;
   }
   .step {
     display: flex;
@@ -626,6 +654,7 @@
     gap: var(--s2);
   }
   footer {
+    grid-column: 1 / -1;
     display: flex;
     justify-content: flex-end;
     gap: var(--s2);

@@ -261,7 +261,7 @@ test.describe('écarts', () => {
     await expect(text).toContainText('1,5');
     await expect(page.getByTestId(`flow-panel-gap-topic-${topic.slice(2)}`)).toContainText('1,54 fois');
     // Why a topic is not drawn is said (here, folded into the others of its column).
-    await expect(page.getByTestId('flow-panel-gap-topic-shipments.scan-events')).toContainText(/non dessiné : regroupé dans « \d+ autres topics »/);
+    await expect(page.getByTestId('flow-panel-gap-topic-shipments.scan-events')).toContainText(/non dessiné\s: regroupé dans «\s\d+ autres topics\s»/);
     // What was looked at and is under the threshold is named with its ratio, and how many were looked at when not all are named.
     await expect(page.getByTestId('flow-panel-gap-below')).toContainText('Sous le seuil : orders.retry (1,1 fois).');
     await expect(page.getByTestId('flow-panel-gap-below')).toContainText('14 topics lus regardés, dessinés ou non.');
@@ -483,7 +483,7 @@ test.describe('comparaison, synthèse', () => {
     const many = Array.from({ length: 200 }, (_, i) => ({ id: `t:big-${i}`, kind: 'topic', name: `big-${i}`, change: 'rate', before: 10, after: 20, pct: 100 }));
     await compareWith(page, (b) => ({ ...vsOf(b), nodes: many, links: [], new: 0, gone: 0, rate: 1284, from_zero: 0, truncated: true }));
     await page.reload();
-    await expect(page.getByTestId('flow-compare-summary')).toContainText(/1\s?284 changements entre les deux dates : les 200 plus grands écarts/);
+    await expect(page.getByTestId('flow-compare-summary')).toContainText(/1\s?284 changements entre les deux dates\s: les 200 plus grands écarts/);
     await expect(page.getByTestId('flow-compare-summary')).toContainText('Zoomez sur une famille');
     // The sentence by kind stays when the lists are cut: it counts every change.
     await expect(page.getByTestId('flow-compare-totals')).toContainText(/Dont 1\s?284 débits changés/);

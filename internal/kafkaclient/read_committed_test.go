@@ -2,12 +2,17 @@ package kafkaclient
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
@@ -20,6 +25,7 @@ type txLog struct {
 	fc    *kfake.Cluster
 	plain *kgo.Client
 	n     int
+	pad   string // written after each message
 }
 
 func newTxLog(t *testing.T, fc *kfake.Cluster) *txLog {
@@ -36,7 +42,7 @@ func (l *txLog) records(prefix string, n int) []*kgo.Record {
 	out := make([]*kgo.Record, n)
 	for i := range out {
 		l.n++
-		out[i] = &kgo.Record{Topic: "a", Partition: 0, Value: fmt.Appendf(nil, "%s-%d", prefix, l.n)}
+		out[i] = &kgo.Record{Topic: "a", Partition: 0, Value: fmt.Appendf(nil, "%s-%d%s", prefix, l.n, l.pad)}
 	}
 	return out
 }
@@ -361,4 +367,191 @@ func TestAScanCommittedDoesNotEndOnASilenceWhenRecordsAreLeft(t *testing.T) {
 	if !errors.Is(err, ErrScanIdle) || len(got.messages) != 0 {
 		t.Errorf("scan: %v, %v", err, got.messages)
 	}
+}
+
+// A consumer stands below a transaction aborted and ended: its messages are never given, and the marker that closes it
+// is no message either. NothingLeft says there is nothing to read up to the last stable offset, though the marker
+// stands before it; it says no when a message validated comes after it, and says yes when another transaction is
+// still open (its messages are past the last stable offset).
+func TestNothingLeftAfterAnAbortedTransaction(t *testing.T) {
+	ctx := context.Background()
+	stableOf := func(t *testing.T, cl *Client) int64 {
+		t.Helper()
+		stable, _, _ := cl.CommittedOffsets(ctx, []string{"a"})
+		s, _ := stable.Get("a", 0)
+		return s
+	}
+	t.Run("aborted and ended", func(t *testing.T) {
+		fc, cl := fake(t)
+		l := newTxLog(t, fc)
+		l.transaction("aborted", 3, &tryAbort) // 0 to 2, the marker at 3
+		end := stableOf(t, cl)
+		if end != 4 {
+			t.Fatalf("last stable offset %d, want 4", end)
+		}
+		if _, none, sure := cl.NothingLeft(ctx, "a", 0, 0, end); !none || !sure {
+			t.Errorf("none %v, sure %v", none, sure)
+		}
+		// The proof of a scan keeps the markers among what is left, and is not made for this.
+		if _, none, sure := cl.nothingLeft(ctx, "a", 0, 0, end, true, proofRounds); none || !sure {
+			t.Errorf("with the markers: none %v, sure %v", none, sure)
+		}
+	})
+	t.Run("another transaction open", func(t *testing.T) {
+		fc, cl := fake(t)
+		l := newTxLog(t, fc)
+		l.transaction("aborted", 2, &tryAbort) // 0, 1, the marker at 2
+		l.transaction("open", 2, nil)          // 3, 4
+		end := stableOf(t, cl)
+		if end != 3 {
+			t.Fatalf("last stable offset %d, want 3", end)
+		}
+		if _, none, sure := cl.NothingLeft(ctx, "a", 0, 0, end); !none || !sure {
+			t.Errorf("none %v, sure %v", none, sure)
+		}
+	})
+	t.Run("a message validated after it", func(t *testing.T) {
+		fc, cl := fake(t)
+		l := newTxLog(t, fc)
+		l.transaction("aborted", 2, &tryAbort) // 0, 1, the marker at 2
+		l.write("plain", 1)                    // 3
+		end := stableOf(t, cl)
+		if to, none, sure := cl.NothingLeft(ctx, "a", 0, 0, end); none || !sure || to != 3 {
+			t.Errorf("none %v, sure %v, at %d, want the message at 3", none, sure, to)
+		}
+	})
+	t.Run("a stretch longer than the first fetch", func(t *testing.T) {
+		fc, cl := fake(t)
+		l := newTxLog(t, fc)
+		b := make([]byte, proofFirst)
+		_, _ = rand.Read(b)
+		l.pad = base64.StdEncoding.EncodeToString(b) // no compression brings it under the first fetch
+		l.transaction("long", 1, &tryAbort)
+		l.transaction("longer", 1, &tryAbort)
+		var fetches atomic.Int32
+		fc.ControlKey(int16(kmsg.Fetch), func(kmsg.Request) (kmsg.Response, error, bool) {
+			fetches.Add(1)
+			fc.KeepControl()
+			return nil, nil, false
+		})
+		if _, none, sure := cl.NothingLeft(ctx, "a", 0, 0, stableOf(t, cl)); !none || !sure || fetches.Load() != 2 {
+			t.Errorf("none %v, sure %v, %d fetches, want a small one then the rest", none, sure, fetches.Load())
+		}
+	})
+	t.Run("a stretch too long for a question", func(t *testing.T) {
+		fc, cl := fake(t)
+		l := newTxLog(t, fc)
+		for i := range 5 {
+			l.transaction(fmt.Sprintf("aborted-%d", i), 1, &tryAbort) // two batches each: the message, then the marker
+		}
+		end := stableOf(t, cl)
+		var fetches atomic.Int32
+		fc.ControlKey(int16(kmsg.Fetch), func(kreq kmsg.Request) (kmsg.Response, error, bool) {
+			fetches.Add(1)
+			fc.KeepControl()
+			kreq.(*kmsg.FetchRequest).Topics[0].Partitions[0].PartitionMaxBytes = 1 // one batch at a time
+			return nil, nil, false
+		})
+		// Each question goes on from where the last one stopped: ten batches in three questions of four fetches, none read twice.
+		var at []int64
+		for from, none := int64(0), false; !none && len(at) < 9; {
+			to, n, sure := cl.NothingLeft(ctx, "a", 0, from, end)
+			if n != sure || to <= from {
+				t.Fatalf("from %d: to %d, none %v, sure %v", from, to, n, sure)
+			}
+			at, from, none = append(at, to), to, n
+		}
+		if !slices.Equal(at, []int64{4, 8, 10}) || fetches.Load() != 10 {
+			t.Errorf("read up to %v in %d fetches, want 4, 8 then 10 in 10", at, fetches.Load())
+		}
+	})
+	t.Run("a log cut back in the middle of a question", func(t *testing.T) {
+		fc, cl := fake(t)
+		l := newTxLog(t, fc)
+		l.transaction("aborted", 1, &tryAbort)
+		l.transaction("again", 1, &tryAbort)
+		end := stableOf(t, cl)
+		var fetches atomic.Int32
+		fc.ControlKey(int16(kmsg.Fetch), func(kreq kmsg.Request) (kmsg.Response, error, bool) {
+			fc.KeepControl()
+			req := kreq.(*kmsg.FetchRequest)
+			if fetches.Add(1) > 1 {
+				return refusedFetch(req, kerr.OffsetOutOfRange.Code), nil, true
+			}
+			req.Topics[0].Partitions[0].PartitionMaxBytes = 1 // one batch at a time
+			return nil, nil, false
+		})
+		// The position asked existed, the one reached does not: that says nothing of what is left, and it is asked again.
+		if to, none, sure := cl.NothingLeft(ctx, "a", 0, 0, end); none || sure || to != 0 || fetches.Load() != 2 {
+			t.Errorf("to %d, none %v, sure %v, %d fetches", to, none, sure, fetches.Load())
+		}
+	})
+	t.Run("the messages of the cluster are closed", func(t *testing.T) {
+		fc, cl := fake(t)
+		l := newTxLog(t, fc)
+		l.transaction("aborted", 2, &tryAbort)
+		end := stableOf(t, cl)
+		var fetches atomic.Int32
+		fc.ControlKey(int16(kmsg.Fetch), func(kmsg.Request) (kmsg.Response, error, bool) {
+			fetches.Add(1)
+			return nil, nil, false
+		})
+		closed := false
+		cl.cfg.Messages.Enabled = &closed
+		if _, none, sure := cl.NothingLeft(ctx, "a", 0, 0, end); none || sure || fetches.Load() != 0 {
+			t.Errorf("none %v, sure %v, %d fetches: the messages are closed", none, sure, fetches.Load())
+		}
+	})
+	t.Run("a partition that does not exist", func(t *testing.T) {
+		_, cl := fake(t)
+		if _, none, sure := cl.NothingLeft(ctx, "a", 7, 0, 4); none || sure {
+			t.Errorf("none %v, sure %v", none, sure)
+		}
+	})
+}
+
+// The refusal of the broker is said of the last question alone: a passing error after it is no refusal.
+func TestNothingLeftSaysTheRefusalOfTheLastQuestionOnly(t *testing.T) {
+	fc, cl := fake(t)
+	l := newTxLog(t, fc)
+	l.write("plain", 3)
+	var code atomic.Int32
+	fc.ControlKey(int16(kmsg.Fetch), func(kreq kmsg.Request) (kmsg.Response, error, bool) {
+		fc.KeepControl()
+		return refusedFetch(kreq.(*kmsg.FetchRequest), int16(code.Load())), nil, true
+	})
+	for _, c := range []struct {
+		err    *kerr.Error
+		denied bool
+	}{{kerr.TopicAuthorizationFailed, true}, {kerr.NotLeaderForPartition, false}, {kerr.TopicAuthorizationFailed, true}, {kerr.OffsetOutOfRange, false}} {
+		code.Store(int32(c.err.Code))
+		to, _, sure := cl.NothingLeft(context.Background(), "a", 0, 1, 3)
+		if gone := errors.Is(c.err, kerr.OffsetOutOfRange); sure != gone || (to == 0) != gone {
+			t.Errorf("%s: read up to %d, sure %v; a log that does not hold the position any more is an answer", c.err.Message, to, sure)
+		}
+		if got := cl.LeftDenied("a", 0); got != c.denied {
+			t.Errorf("%s: refused %v, want %v", c.err.Message, got, c.denied)
+		}
+	}
+	// The refusal of a reading that a person asked for does not hold back the question asked at each cycle.
+	code.Store(int32(kerr.TopicAuthorizationFailed.Code))
+	if _, _, _ = cl.nothingLeft(context.Background(), "a", 0, 1, 3, true, 1); cl.LeftDenied("a", 0) {
+		t.Error("the refusal of a reading asked for by a person is kept for the question of the collector")
+	}
+}
+
+// refusedFetch answers every partition of a fetch with an error.
+func refusedFetch(req *kmsg.FetchRequest, code int16) *kmsg.FetchResponse {
+	resp := req.ResponseKind().(*kmsg.FetchResponse)
+	for _, t := range req.Topics {
+		rt := kmsg.NewFetchResponseTopic()
+		rt.Topic, rt.TopicID = t.Topic, t.TopicID
+		for _, p := range t.Partitions {
+			rp := kmsg.NewFetchResponseTopicPartition()
+			rp.Partition, rp.ErrorCode = p.Partition, code
+			rt.Partitions = append(rt.Partitions, rp)
+		}
+		resp.Topics = append(resp.Topics, rt)
+	}
+	return resp
 }

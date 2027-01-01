@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"koncierge/internal/api"
@@ -1089,7 +1088,7 @@ func memberKeys(c *Cluster, m dashboard.Measure, names []string) (string, map[st
 		}
 		var groups []string
 		for _, n := range names {
-			if m.Name == groupTopicDelay && strings.Contains(n, "|") {
+			if m.Name == groupTopicDelay && isPairName(c, n) {
 				// a pair "group|topic" (cut at the last "|") is its own series, with no unfolding
 				out[n] = []string{seriesKey(m, n)}
 				continue

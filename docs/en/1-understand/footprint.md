@@ -4,7 +4,7 @@ This page answers: what does Koncierge ask of Kafka, and of the machine that run
 
 ## On Kafka
 
-Koncierge only reads, through the Admin API. At 100,000 partitions, 25,000 topics and 12 brokers, one offsets cycle costs two requests
+The collection only reads, nearly all of it through the Admin API. At 100,000 partitions, 25,000 topics and 12 brokers, one offsets cycle costs two requests
 per broker, about 8.6 MiB read and 5.6 MiB written per cycle (counted on a fake broker): under 1 MB/s at one cycle every 15 s. A topology
 capture adds one metadata request, one log dirs request per broker and one configuration request per batch of 1,000 topics.
 
@@ -14,7 +14,7 @@ The collection protects the cluster:
 - a broker that stays silent for a step (15 s) is set aside until the next cycle, and its last figures stay on screen with the date they were read;
 - the requests to the controllers have their own short delay and connection.
 
-Optional readings (the groups' commit stream, controllers' log, ACLs, share groups, features) each add a bounded number of read requests.
+Optional readings (the groups' commit stream, controllers' log, ACLs, share groups, features) each add a bounded number of read requests. Behind a consumer group that seems blocked, Koncierge also fetches messages: about 6 MiB a partition, twenty partitions and 5 s a cycle at most ([security and trust](security-and-trust.md)).
 `koncierge_kafka_requests_total` and its neighbours in `/metrics` give the real count on your cluster, and
 `koncierge check` reports what one cycle costs ([check](../2-install/check.md)).
 

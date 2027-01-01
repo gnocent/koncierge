@@ -398,7 +398,7 @@ func TestMail(t *testing.T) {
 	r.tick(lost)
 	select {
 	case m := <-mail:
-		if !strings.Contains(m, "Subject: [severe] c: machine_lost kafka-b") || !strings.Contains(m, "To: oncall@example") {
+		if !strings.Contains(m, "Subject: [To handle] c: Machine lost, kafka-b (1 topic)") || !strings.Contains(m, "To: oncall@example") {
 			t.Errorf("mail:\n%s", m)
 		}
 	case <-time.After(5 * time.Second):

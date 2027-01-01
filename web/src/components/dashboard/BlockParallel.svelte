@@ -16,6 +16,7 @@
   import { hitParallel, layoutParallel, parallelMode, readingParallel, type ParallelRow } from '../../lib/dashboardParallel';
   import { fitEnd, fitLines, textWidth } from '../../lib/fitText';
   import { t } from '../../lib/i18n';
+  import { pointIn } from '../../lib/readout';
   import { hideTip, showTip } from '../../lib/tip';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
@@ -44,10 +45,12 @@
   const mode = $derived(parallelMode(block.w, block.h));
   const drawn = $derived(!!par && par.axes.length > 0 && par.rows.some((r) => r.values.some((v) => v !== null)));
   const noun = (m: string) => t(`dashboard.measure.${m}` as never).replace(/\s*\(.*\)$/, '');
-  const written = (r: { name: string; empty: boolean }) => `${objectLabel(r.name)}${r.empty ? ` ${t('dashboard.parallel.empty')}` : ''}`;
+  const written = (r: { name: string; empty: boolean }) => `${block.object === 'broker' ? t('dashboard.parallel.broker', { id: r.name }) : objectLabel(r.name)}${r.empty ? ` ${t('dashboard.parallel.empty')}` : ''}`;
   // Two measures may differ by their unit alone: those keep it.
   const header = (m: string) => ((par?.axes ?? []).filter((a) => noun(a.measure) === noun(m)).length > 1 ? t(`dashboard.measure.${m}` as never) : noun(m));
-  const layout = $derived(layoutParallel(par, { w, h, cols: block.w, rows: block.h }, { label: header, width, cut, name: written }));
+  // The two measures of the leaders have a long title: a word when it does not fit on one line.
+  const short = (m: string) => (m === 'broker_leaders' || m === 'rack_leaders' ? t('dashboard.parallel.leaders') : undefined);
+  const layout = $derived(layoutParallel(par, { w, h, cols: block.w, rows: block.h }, { label: header, width, cut, name: written, short }));
 
   // One colour per rack, in the order of their names; the other objects have one.
   const racks = $derived(block.object === 'broker' ? [...new Set((par?.rows ?? []).map((r) => r.rack).filter(Boolean))].sort() : []);
@@ -94,8 +97,8 @@
     });
   });
   function move(e: PointerEvent) {
-    const at = (e.currentTarget as SVGElement).getBoundingClientRect();
-    const i = hitParallel(layout, e.clientX - at.left, e.clientY - at.top);
+    const at = pointIn(e.currentTarget as SVGSVGElement, e);
+    const i = hitParallel(layout, at.x, at.y);
     follow(i === null ? null : layout.rows[i].name);
   }
 
@@ -178,7 +181,7 @@
               </g>
             {/each}
             {#each layout.names as n (n.name)}
-              <text class="name" data-testid="parallel-name" x={n.x} y={n.y} text-anchor="end">{n.text}{#if n.cut}<title>{n.title}</title>{/if}</text>
+              <text class="name" data-testid="parallel-name" x={n.x} y={n.y} text-anchor={n.anchor}>{n.text}{#if n.cut}<title>{n.title}</title>{/if}</text>
             {/each}
           </g>
           {#if active >= 0}

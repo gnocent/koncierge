@@ -245,6 +245,10 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		suite.Eager = c.eagerOrNone(r.Context(), g)
 		suite.Clients = c.clientsOf(g.Name)
 	}
+	var readAt int64
+	if !v.Live {
+		readAt = v.Topology.At
+	}
 	// Readings bound its delay live only: the bounds come from what the
 	// collection remembers of the ends.
 	api.WriteJSON(w, http.StatusOK, struct {
@@ -275,9 +279,13 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		OffsetsAt int64 `json:"offsets_at,omitempty"`
 		// CoordLost is set when the group is not listed because its coordinator is not reached: the page holds what is known of it.
 		CoordLost *coordLostOut `json:"coord_lost,omitempty"`
+		// ReadAt is the date of the capture a past view stands on (the date asked says only that it is not older); EveryMs is how often
+		// the cluster is read, live or not: the screen of a rebalance tells from them whether a reading after its end is still to come.
+		ReadAt  int64 `json:"read_at,omitempty"`
+		EveryMs int64 `json:"every_ms,omitempty"`
 		groupSuite
 	}{v.At, v.Live, summary, g, laggingOf(v, in, g.Name), pageOfPositions(all, strings.ToLower(r.URL.Query().Get("q")), limit, offset),
-		len(all), byTopic, diag.GroupTopics(in, g.Name), streamsApp, need, sessions, roles, balance, axes, c.timeoutsOf(v, g.Name), offsetsAtOf(v), lost, suite})
+		len(all), byTopic, diag.GroupTopics(in, g.Name), streamsApp, need, sessions, roles, balance, axes, c.timeoutsOf(v, g.Name), offsetsAtOf(v), lost, readAt, c.seenEvery(), suite})
 }
 
 // readOf gives what the positions of a group say of a partition; nothing for one without a position.

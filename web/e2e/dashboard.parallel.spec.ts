@@ -162,8 +162,8 @@ test('the screen is the answer the page received: axes, lines, holes and first p
     }
     const named = data.rows.filter((r) => (r.leads.length >= 2 || r.empty) && r.values.some((v) => v !== null));
     expect(got.names.length).toBe(named.length);
-    for (const r of named) expect(got.names.some((n) => n.startsWith(r.name)), `broker ${r.name} is named`).toBe(true);
-    for (const r of data.rows.filter((x) => x.empty)) expect(got.names.find((n) => n.startsWith(r.name))).toMatch(/(vide|empty)$/);
+    for (const r of named) expect(got.names.some((n) => n === `broker ${r.name}` || n.startsWith(`broker ${r.name} `)), `broker ${r.name} is named`).toBe(true);
+    for (const r of data.rows.filter((x) => x.empty)) expect(got.names.find((n) => n.startsWith(`broker ${r.name} `))).toMatch(/(vide|empty)$/);
   }).toPass();
 });
 
@@ -261,8 +261,8 @@ test('a broker first on two axes at least is drawn thick and named', async ({ pa
       expect(o.lead, `broker ${o.name}`).toBe(leads.includes(o.name));
       expect(o.strong, `broker ${o.name}: drawn thick only as a lead`).toBe(o.lead ? o.paths.length : 0);
     }
-    for (const name of leads) expect(got.names.some((n) => n.startsWith(name)), `broker ${name} is named`).toBe(true);
-    await expect(cell.getByTestId('parallel-legend')).toContainText(/trait épais : le premier d’au moins deux axes|thick line: first on two axes or more/, { timeout: 2000 });
+    for (const name of leads) expect(got.names.some((n) => n === `broker ${name}` || n.startsWith(`broker ${name} `)), `broker ${name} is named`).toBe(true);
+    await expect(cell.getByTestId('parallel-legend')).toContainText(/trait épais\s: le premier d’au moins deux axes|thick line: first on two axes or more/, { timeout: 2000 });
   }).toPass();
 });
 

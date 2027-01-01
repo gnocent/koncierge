@@ -9,7 +9,6 @@ const HEAD_GAP = 3; // between two headers
 const MAX_GAP = 8; // between the figure at the head of an axis and its top
 const FOOT = 20; // the zero under the axes
 const NAME_GAP = 12; // between a name and its axis
-const NAME_SHARE = 0.22; // the left margin takes at most this share of the width for the names
 const NAME_PITCH = 14;
 const HIT = 12; // the pointer takes a line this close
 const SAMPLES = 24; // per curve, to measure the distance of the pointer
@@ -32,6 +31,8 @@ export type ParallelOptions = {
   cut?: (text: string, avail: number, strong?: boolean) => string;
   /** What is written for an object, at the left of its line. Default: its name. */
   name?: (row: { name: string; empty: boolean }) => string;
+  /** A shorter header of a measure, taken when its whole title does not fit on one line; the title stays whole in `title`. */
+  short?: (measure: string) => string | undefined;
 };
 
 export type ParallelAxis = {
@@ -76,9 +77,10 @@ export type ParallelName = {
   /** The whole text. */
   title: string;
   cut: boolean;
-  /** The end of the text, left of the first axis where the object has a value. */
+  /** The start of the text (anchor `start`) right of the first axis where the object has a value, under its line; its end (`end`) left of the axis when it is the last one. */
   x: number;
   y: number;
+  anchor: 'start' | 'end';
   /** The index in rows. */
   row: number;
 };
@@ -105,7 +107,7 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 
 /** A header on one line when it fits, else cut between the two words that balance two lines best. */
 function headLines(text: string, avail: number, width: (s: string) => number): string[] {
-  const words = text.split(/\s+/);
+  const words = text.split(/[ \t\n]+/);
   if (width(text) <= avail || words.length < 2) return [text];
   let best: string[] = [];
   let wide = Infinity;
@@ -160,17 +162,19 @@ export function layoutParallel(data: DashboardParallel | undefined, size: Parall
 
   // The leaders last: drawn on top. The sort is stable, the order of the server stays otherwise.
   const ordered = [...data.rows].sort((a, b) => Number(a.leads.length >= 2) - Number(b.leads.length >= 2));
-  const named = (r: DashboardParallel['rows'][number]) => r.leads.length >= 2 || r.empty;
 
-  // Equal columns of w / n, the left one wider when a name needs the room.
+  // Equal columns of w / n; the names are written right of their axis, under the line.
   const half = size.w / (2 * n);
-  const firstNames = ordered.filter((r) => named(r) && r.values[0] !== null).map((r) => width(written(r), true));
-  const left = firstNames.length ? Math.max(half, Math.min(Math.max(...firstNames), size.w * NAME_SHARE) + NAME_GAP) : half;
+  const left = half;
   const step = n > 1 ? (size.w - left - half) / (n - 1) : 0;
   const x = (i: number) => r1(left + i * step);
 
   const avail = Math.max(12, (n > 1 ? Math.min(step, 2 * half) : size.w) - HEAD_GAP);
-  const heads = data.axes.map((a) => headLines(label(a.measure), avail, width));
+  const heads = data.axes.map((a) => {
+    const whole = label(a.measure);
+    const short = width(whole) > avail ? opts.short?.(a.measure) : undefined;
+    return short ? [short] : headLines(whole, avail, width);
+  });
   const lines = Math.max(...heads.map((h) => h.length));
   const maxY = (lines + 1) * LINE;
   const top = maxY + MAX_GAP;
@@ -208,16 +212,17 @@ export function layoutParallel(data: DashboardParallel | undefined, size: Parall
   rows.forEach((r, row) => {
     const first = r.points[0];
     if (!first || !(r.lead || r.empty)) return;
-    const room = first.axis === 0 ? left - NAME_GAP : step - NAME_GAP;
+    const atEnd = n > 1 && first.axis === n - 1;
+    const room = n === 1 ? left - NAME_GAP : step - NAME_GAP;
     const title = written(r);
     const text = cut(title, room, true);
     // The leaders keep their name first, the first of the server before the others.
     const rank = (r.lead ? 0 : rows.length) + row;
     const list = byAxis.get(first.axis) ?? [];
-    list.push({ name: r.name, text, title, cut: text !== title, x: first.x - NAME_GAP, y: first.y + 4, row, rank });
+    list.push({ name: r.name, text, title, cut: text !== title, x: atEnd ? first.x - 8 : first.x + 8, y: first.y + 16, anchor: atEnd ? 'end' : 'start', row, rank });
     byAxis.set(first.axis, list);
   });
-  const names = [...byAxis.values()].flatMap((list) => spread(list, top + 4, bottom + 4));
+  const names = [...byAxis.values()].flatMap((list) => spread(list, top + 16, bottom + 4));
 
   return { mode, empty: false, axes, top, bottom, maxY, zeroY: bottom + LINE + 2, rows, names };
 }
@@ -275,6 +280,8 @@ export function readingParallel(layout: ParallelLayout, row: number, w: number, 
     const value = text(layout.rows[row].values[p.axis] as number, p.axis);
     const wide = width(value);
     const sides = [p.x + VALUE_GAP, p.x - VALUE_GAP - wide].map((x0, i) => ({ x0, x1: x0 + wide, anchor: i === 0 ? ('start' as const) : ('end' as const) }));
+    // The names of an object stand right of its first axis: its value there goes to the left first (the last axis keeps its names on the left).
+    if (p === layout.rows[row].points[0] && !(layout.axes.length > 1 && p.axis === layout.axes.length - 1)) sides.reverse();
     const inside = sides.filter((s) => s.x0 >= 0 && s.x1 <= w);
     const clear = (s: { x0: number; x1: number }, y: number) => placed.every((o) => s.x1 <= o.x0 || o.x1 <= s.x0 || Math.abs(o.y - y) >= NAME_PITCH);
     let y = p.y + 4;

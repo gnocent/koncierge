@@ -18,7 +18,7 @@ la vue est **Dessin** ou **Tableau**.
   - les **racks** : des boîtes de couleur qui contiennent leurs machines, qui contiennent leurs brokers. Un broker arrêté porte
     une croix rouge. Un disque presque plein rend son broker orange, puis rouge ;
   - les premiers sujets, autant qu'il en tient, et tous au survol ;
-  - les messages produits et lus sur 24 h ou 7 j, posés sur la bande de santé, avec les deux débits du moment.
+  - les messages produits et lus sur 24 h ou 7 j, posés sur la bande de santé, avec les deux débits du moment. Au survol de la courbe, chaque débit est dit en messages et, quand la taille des messages est connue, en octets par seconde (« ≈ », ou « ≥ » quand certains n'en ont pas, comme dans un topic compacté).
 - **Tableau** : une ligne par cluster, douze colonnes triables.
 
 La taille des cartes suit le nombre de clusters et celle de la fenêtre. Avec peu de clusters, les cartes sont grandes : chaque

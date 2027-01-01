@@ -17,7 +17,7 @@
   import { assignWords } from '../../../lib/topologyText';
   import type { GroupModel } from '../../../lib/groupModel';
   import type { TabProps } from '../tabs';
-  import { AROUND_COLS, AROUND_S, laterOf, movedOf, movedTopics, nextDeparture, sameAsBefore, swing, until, zoomOf, type Cycle } from './detail';
+  import { afterUnreadOf, AROUND_COLS, AROUND_S, laterOf, movedOf, movedTopics, nextDeparture, SETTLE_MS, sameAsBefore, swing, takenAfter, until, zoomOf, type Cycle } from './detail';
   import type { HistoryFacts } from './facts';
   import type { Told } from './pick';
   import Zoom from './Zoom.svelte';
@@ -37,7 +37,7 @@
 
   // A capture sees a rebalance within this many seconds; the group has this long to settle before its members are read.
   const MARGIN_S = 15;
-  const SETTLE_S = 30;
+  const SETTLE_S = SETTLE_MS / 1000;
   const EVERY_MS = 60_000;
 
   const move = $derived(told.move);
@@ -95,12 +95,29 @@
     read: (number | null)[] | null;
     before: GroupDetail | null;
     after: GroupDetail | null;
+    /** When no reading after the end is there: the last reading seen before it, and how often the cluster is read. */
+    lastRead: { at: number; every?: number } | null;
     failed: { lag: boolean; read: boolean; members: boolean };
   }
   let last = $state.raw<Read | null>(null);
   const key = $derived(`${cluster}|${name}|${told.id}|${at}`);
   const read = $derived(last?.key === key ? last : null);
   const [from, to] = $derived([Math.floor(move.from), Math.ceil(move.at)]);
+
+  // The group at the end of the rebalance and 30 s later; the reading it stands on may precede the end, and the next one is then asked
+  // one rhythm later.
+  async function afterOf(c: string, n: string, endMs: number, b: number, limit: number, event: Told['event']): Promise<{ group: GroupDetail | null; lastRead: Read['lastRead'] }> {
+    const first = await api.group(c, n, Math.min((b + MARGIN_S * 2) * 1000, limit));
+    const got = takenAfter(first, endMs, event);
+    if (got) return { group: got, lastRead: null };
+    const of = (g: GroupDetail) => (g.read_at === undefined ? null : { at: g.read_at, every: g.every_ms });
+    // Bounded by the limit, the second date can be the first: the same answer is not asked twice.
+    const secondAt = Math.min((b + MARGIN_S * 2) * 1000 + (first.every_ms ?? SETTLE_S * 1000), limit);
+    if (secondAt <= Math.min((b + MARGIN_S * 2) * 1000, limit)) return { group: null, lastRead: of(first) };
+    const second = await api.group(c, n, secondAt);
+    const again = takenAfter(second, endMs, event);
+    return { group: again, lastRead: again ? null : (of(second) ?? of(first)) };
+  }
 
   async function load(c: string, n: string, k: string, a: number, b: number, date: number | undefined, topics: string[], signal: AbortSignal): Promise<boolean> {
     const limit = date ?? Date.now();
@@ -115,7 +132,7 @@
         return all.length ? Array.from({ length: AROUND_COLS }, (_, i) => (all.some((r) => r.cells[i] !== null) ? all.reduce((s, r) => s + (r.cells[i] ?? 0), 0) : null)) : null;
       }),
       api.group(c, n, Math.min((a - MARGIN_S * 2) * 1000, limit)),
-      api.group(c, n, Math.min((b + MARGIN_S * 2) * 1000, limit)),
+      afterOf(c, n, Math.round(move.at * 1000), b, limit, told.event),
     ] as const);
     if (signal.aborted) return false;
     const kept = last?.key === k ? last : null;
@@ -125,7 +142,8 @@
       lag: lag.status === 'fulfilled' ? until(lag.value, b, limit / 1000) : (kept?.lag ?? null),
       read: rates.status === 'fulfilled' ? until(rates.value, b, limit / 1000) : (kept?.read ?? null),
       before: before.status === 'fulfilled' ? before.value : (kept?.before ?? null),
-      after: after.status === 'fulfilled' ? after.value : (kept?.after ?? null),
+      after: after.status === 'fulfilled' ? after.value.group : (kept?.after ?? null),
+      lastRead: after.status === 'fulfilled' ? after.value.lastRead : (kept?.lastRead ?? null),
       failed,
     };
     // Nothing more will come: the 30 minutes after the end are over, or the view is at a date.
@@ -163,6 +181,14 @@
     { id: 'after', title: 'group.rebalanceList.after', members: read?.after?.group.members },
   ] as const);
   const toMs = $derived(Math.round(move.at * 1000));
+  // No reading of the cluster after the end yet: when the next is due, or that none came right after (a past view, or 30 minutes gone).
+  // While the requests are not answered nothing is claimed: the dash of before.
+  const afterUnread = $derived.by(() => {
+    const [lastAt, every] = read?.lastRead ? [read.lastRead.at, read.lastRead.every] : [group.at, group.every_ms];
+    const u = afterUnreadOf({ hasAfter: !!read?.after, failed: !!read?.failed.members, loaded: !!read, dated: at !== undefined, now: Date.now(), endMs: toMs, lastAt, every });
+    if (!u) return null;
+    return { missed: u.kind === 'missed', text: u.kind === 'missed' ? t('ghistoryTab.d.afterMissed') : u.kind === 'soon' ? t('ghistoryTab.d.afterSoon') : t('ghistoryTab.d.afterNext', { time: timeOfDay(u.at) }) };
+  });
 </script>
 
 <div data-testid="group-rebalance-body">
@@ -192,18 +218,22 @@
     {:else}
       <p class="muted">{t(same ? 'ghistoryTab.d.samePartitionsNote' : 'ghistoryTab.d.noChange')}</p>
     {/each}
-  {:else}
+  {:else if !afterUnread?.missed || read?.failed.members}
     <p class="muted" data-testid="group-rebalance-moved-count">{read?.failed.members ? t('ghistoryTab.d.membersFailed') : t('ghistoryTab.d.notYet')}</p>
   {/if}
 
   {#each sides as s (s.id)}
     <div data-testid="group-rebalance-{s.id}">
       <h5>{t(s.title)}</h5>
-      {#each s.members ?? [] as m (m.id)}
-        <p class="member" data-testid="group-rebalance-member" use:tip={[short(m.client_id) === m.client_id ? '' : m.client_id, m.client_host.replace(/^\//, ''), m.rack ? t('group.rebalanceList.rack', { rack: m.rack }) : '', m.instance_id ? t('group.rebalanceList.static', { id: m.instance_id }) : ''].filter(Boolean).join(' · ')}>{short(m.client_id)}</p>
+      {#if s.id === 'after' && afterUnread}
+        <p class="muted" data-testid="group-rebalance-after-unread">{afterUnread.text}</p>
       {:else}
-        <p class="muted">{s.members === undefined && !read ? DASH : t('group.rebalanceList.noMembers')}</p>
-      {/each}
+        {#each s.members ?? [] as m (m.id)}
+          <p class="member" data-testid="group-rebalance-member" use:tip={[short(m.client_id) === m.client_id ? '' : m.client_id, m.client_host.replace(/^\//, ''), m.rack ? t('group.rebalanceList.rack', { rack: m.rack }) : '', m.instance_id ? t('group.rebalanceList.static', { id: m.instance_id }) : ''].filter(Boolean).join(' · ')}>{short(m.client_id)}</p>
+        {:else}
+          <p class="muted">{s.members === undefined && !read ? DASH : t('group.rebalanceList.noMembers')}</p>
+        {/each}
+      {/if}
     </div>
   {/each}
 

@@ -2,6 +2,7 @@
   // An empty screen (v0.59): one sentence and one button at most, centred in the room it is given; an example may follow, smaller. `picto`: what
   // there is none of, over the sentence; without it (a reading under way, a failure), the sentence stays quiet.
   import type { Snippet } from 'svelte';
+  import { marks } from '../../lib/i18n';
   import type { Picto } from '../../lib/pictos';
   import DrawPicto from '../group/draw/DrawPicto.svelte';
 
@@ -23,7 +24,7 @@
 
 <div class="vide" class:rien={picto} data-vide data-testid={testid}>
   {#if picto}<svg class="signe" width="48" height="48" aria-hidden="true"><DrawPicto name={picto} x={0} y={0} size={48} /></svg>{/if}
-  <p>{phrase}</p>
+  <p>{marks(phrase)}</p>
   {#if action?.href}
     <a class="geste" href={action.href} data-testid={action.testid} onclick={action.onclick}>{action.texte}</a>
   {:else if action}

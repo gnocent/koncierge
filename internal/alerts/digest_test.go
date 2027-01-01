@@ -3,6 +3,8 @@ package alerts
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"koncierge/internal/store"
@@ -38,6 +40,23 @@ func TestDigestStartAndEndAreOneAlertOver(t *testing.T) {
 	}
 	if n.Severity != "warn" || n.Since != 50 {
 		t.Fatalf("severity %q since %d: a dropped reminder says nothing", n.Severity, n.Since)
+	}
+}
+
+// An alert that grew within the hour is told once, with the objects it has now, and with those it had when it ended.
+func TestDigestTellsAnAlertThatGrewWithItsLastObjects(t *testing.T) {
+	r := newRig(t)
+	start := func(total int, items ...string) Notification {
+		return Notification{Cluster: "c", ID: "disk_full", Kind: "disk_full", Severity: "warn", Phase: PhaseStart, Episode: 4, Items: items, Total: total}
+	}
+	grown := []store.Outgoing{lineOf(t, start(1, "5")), lineOf(t, start(9, "1", "3", "5"))}
+	over := start(0)
+	over.Phase = PhaseEnd
+	for _, lines := range [][]store.Outgoing{grown, append(grown[:2:2], lineOf(t, over))} {
+		n := r.e.buildDigest(r.ctx, "webhook", "c", lines, 99)
+		if d := n.Digest; len(d.List) != 1 || d.List[0].Total != 9 || !slices.Equal(d.List[0].Items, []string{"1", "3", "5"}) || !strings.Contains(n.clearBody(), "(brokers 1, 3, 5 and 6 more)") {
+			t.Errorf("%+v\n%s", d, n.clearBody())
+		}
 	}
 }
 

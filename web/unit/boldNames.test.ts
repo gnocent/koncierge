@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bolded, breakable, held, measured } from '../src/lib/boldNames.ts';
+import { bolded, breakable, held, loose, measured } from '../src/lib/boldNames.ts';
 
 test('a sentence is cut around the names it says', () => {
   assert.deepEqual(bolded('move web.raw to broker 1, now', ['web.raw', 'broker 1']), ['move ', 'web.raw', ' to ', 'broker 1', ', now']);
@@ -36,4 +36,8 @@ test('a sign that a space comes before never starts a line', () => {
 test('a duration of two units stays on one line', () => {
   assert.equal(measured('jusqu’à 6 j 4 h'), 'jusqu’à 6\u00a0j\u00a04\u00a0h');
   assert.equal(measured('3 min 20 s'), '3\u00a0min\u00a020\u00a0s');
+});
+
+test('a text to paste leaves with ordinary spaces', () => {
+  assert.equal(loose(held('Restart it : now ?')), 'Restart it : now ?');
 });

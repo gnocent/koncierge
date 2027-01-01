@@ -317,7 +317,7 @@ test.describe('constat copied', () => {
     expect(chronicle.length).toBeGreaterThan(before);
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toMatch(new RegExp(`^\\[(GRAVE|ALERTE|INFO|À SURVEILLER)\\] ${CLUSTER} : `));
-    expect(text).toContain((await issue.innerText()).split('\n')[0].slice(0, 12));
+    expect(text.replace(/\u00a0/g, ' ')).toContain((await issue.innerText()).replace(/\u00a0/g, ' ').split('\n')[0].slice(0, 12));
     expect(text).toContain('Où regarder ensuite :');
     expect(text).toMatch(/\n1\. \S/);
     expect(text).toMatch(/\nRelevé du \d\d\/\d\d\/\d{4} \d\d:\d\d \(UTC/);
@@ -339,7 +339,7 @@ test.describe('constat copied', () => {
     await expect(sheet.getByTestId('alert-photo-said')).toContainText('copié');
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toMatch(/^\[(GRAVE|ALERTE|INFO|À SURVEILLER)\] banc : /);
-    expect(text).toContain(title);
+    expect(text.replace(/\u00a0/g, ' ')).toContain(title.replace(/\u00a0/g, ' '));
     expect(text).toMatch(/\nRelevé du \d\d\/\d\d\/\d{4} \d\d:\d\d \(UTC/);
     for (const d of await never(page, 'banc')) expect(text).not.toContain(d);
     expect(text).not.toMatch(CAUSE);

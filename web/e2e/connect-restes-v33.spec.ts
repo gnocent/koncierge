@@ -50,7 +50,7 @@ test.describe('plugins', () => {
     // A dot carries the initial of its Connect cluster (the letter of the legend) or, when it gathers several, their count (the names of its tooltip).
     const dots = es.locator('.dot');
     for (const d of await dots.all()) {
-      const names = ((await d.getAttribute('title')) ?? '').split(' : ')[0].split(', ');
+      const names = ((await d.getAttribute('title')) ?? '').split(/\s: /)[0].split(', ');
       await expect(d.locator('i')).toHaveText(names.length > 1 ? String(names.length) : /^[A-Z]$/);
       // The letter of a single cluster is the one the legend gives to that very cluster.
       if (names.length === 1) await expect(page.getByText(`${(await d.locator('i').textContent()) ?? ''} ${names[0]}`).first()).toBeVisible();

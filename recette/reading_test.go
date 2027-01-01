@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os/exec"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1136,6 +1137,7 @@ func (r *rdBench) play(way string, round int) {
 	// A real deletion of everything made, which raises nothing.
 	r.setPhase(way + "-delete")
 	before := r.episodes()
+	deleting := time.Now()
 	for i := 0; i < len(names); i += 100 {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		res, err := r.adm.DeleteTopics(ctx, names[i:min(i+100, len(names))]...)
@@ -1178,10 +1180,13 @@ func (r *rdBench) play(way string, round int) {
 		t.Errorf("%s: the brokers do not agree within 3 minutes of the deletion", way)
 	}
 	time.Sleep(6 * time.Second) // three cycles
-	if after := r.episodes(); after != before {
-		t.Errorf("%s: the deletion of %d topics raised reading_incomplete (%d episodes)", way, len(names), after-before)
+	// An episode told during the deletion is wrong only if the brokers agreed: one that still lacks the deleted topics is told with reason.
+	told, founded := r.newEpisodes(before, deleting)
+	if told > founded {
+		t.Errorf("%s: the deletion of %d topics raised reading_incomplete %d times with no broker disagreeing (%d of %d episodes founded)", way, len(names), told-founded, founded, told)
 	}
-	r.fact("%s: deletion of %d topics: the problem told %d times", way, len(names), r.episodes()-before)
+	r.fact("%s: deletion of %d topics: the problem told %d times, %d of them founded by a disagreement of the brokers", way, len(names), told, founded)
+	r.fact("%s: false changes of leader (a change followed by its reverse) since the start of the way: %d", way, r.leaderFlaps(started))
 	if _, ok := r.falls(30 * time.Second); !ok {
 		t.Errorf("%s: the problem stands after the deletion", way)
 	}
@@ -1191,6 +1196,85 @@ func (r *rdBench) episodes() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.eps)
+}
+
+// episodeFounded says whether the truth disagreed (a broker not answering, or lacking topics) in the 10 s before the episode began,
+// or in the second after, at a date no earlier than since (zero: any date).
+func episodeFounded(e *rdEpisode, samples []rdSample, since time.Time) bool {
+	for _, s := range samples {
+		if s.at.Before(since) {
+			continue
+		}
+		if s.at.After(e.start.Add(-10*time.Second)) && s.at.Before(e.start.Add(time.Second)) && (s.anyParts > 0 || s.agedParts > 0 || s.up < rdBrokers) {
+			return true
+		}
+	}
+	return false
+}
+
+// foundedLocked is episodeFounded for the samples of the run; the caller holds r.mu.
+func (r *rdBench) foundedLocked(e *rdEpisode, since time.Time) bool {
+	return episodeFounded(e, r.samples, since)
+}
+
+// founded is foundedLocked for a caller that does not hold r.mu.
+func (r *rdBench) founded(e *rdEpisode, since time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.foundedLocked(e, since)
+}
+
+// newEpisodes counts the episodes after the first `from`, and those of them that a disagreement of the brokers founds, looked for
+// from `since` on: a disagreement before the gesture does not excuse what is told after it.
+func (r *rdBench) newEpisodes(from int, since time.Time) (told, founded int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.eps[from:] {
+		told++
+		if r.foundedLocked(e, since) {
+			founded++
+		}
+	}
+	return told, founded
+}
+
+// leaderFlaps counts the changes of leader of the journal, from `since` on, that the next change of the same partition undoes:
+// a broker that lags says its partitions have another leader, then the one they had.
+func (r *rdBench) leaderFlaps(since time.Time) int {
+	status, b, err := r.call("GET", "/api/v1/clusters/"+rdCluster+"/events?limit=1000&types=leader_changed", nil)
+	if err != nil || status != 200 {
+		r.t.Logf("the events of the leaders are not read: %d %v", status, err)
+		return 0
+	}
+	var out struct {
+		Items []offsEvent `json:"items"`
+	}
+	if json.Unmarshal(b, &out) != nil {
+		return 0
+	}
+	return leaderFlapsOf(out.Items, since.UnixMilli())
+}
+
+// leaderFlapsOf is the count of leaderFlaps on the events (any order) at or after sinceMs.
+func leaderFlapsOf(events []offsEvent, sinceMs int64) int {
+	byPartition := map[string][]offsEvent{}
+	for _, e := range events {
+		if e.TsHi >= sinceMs {
+			byPartition[e.Subject] = append(byPartition[e.Subject], e)
+		}
+	}
+	flaps := 0
+	for _, list := range byPartition {
+		sort.SliceStable(list, func(i, j int) bool {
+			return list[i].TsHi < list[j].TsHi || list[i].TsHi == list[j].TsHi && list[i].ID < list[j].ID
+		})
+		for i := 1; i < len(list); i++ {
+			if list[i].num("from") == list[i-1].num("to") && list[i].num("to") == list[i-1].num("from") {
+				flaps++
+			}
+		}
+	}
+	return flaps
 }
 
 // report gives the facts of the run, and fails it on a plan computed on a partial reading, or on none seen.
@@ -1273,13 +1357,7 @@ func (r *rdBench) report() {
 		d := e.lastSeen.Sub(e.start)
 		told += d
 		say[e.phase]++
-		founded := false
-		for _, s := range r.samples {
-			if s.at.After(e.start.Add(-10*time.Second)) && s.at.Before(e.start.Add(time.Second)) && (s.anyParts > 0 || s.agedParts > 0 || s.up < rdBrokers) {
-				founded = true
-				break
-			}
-		}
+		founded := r.foundedLocked(e, time.Time{})
 		b := "none"
 		if e.broker != nil {
 			b = strconv.Itoa(int(*e.broker))
@@ -1333,4 +1411,56 @@ func (r *rdBench) report() {
 		t.Logf("note: %d episodes were told while no broker was seen to disagree in the 10 s before", len(unfounded))
 	}
 	t.Logf("polls of the problems: %d; duration of the test: all phases above", r.polls)
+}
+
+// An episode is founded only by a disagreement of the brokers close before it: one before the deletion does not excuse an episode told
+// after it, one during does, and none at all founds nothing. This test needs no bench.
+func TestAnEpisodeIsFoundedOnlyByADisagreement(t *testing.T) {
+	deleting := time.Date(2026, 12, 31, 12, 0, 30, 0, time.UTC)
+	agree := func(at time.Time) rdSample { return rdSample{at: at, up: rdBrokers} }
+	lack := func(at time.Time) rdSample { return rdSample{at: at, up: rdBrokers, anyParts: 3, anyTopics: 1} }
+	told := func(at time.Time) *rdEpisode { return &rdEpisode{start: at, lastSeen: at.Add(5 * time.Second)} }
+
+	// Before the deletion: a broker lacked topics at :25, then they agreed; the episode begins at :32, 2 s into the deletion.
+	before := []rdSample{lack(deleting.Add(-5 * time.Second)), agree(deleting.Add(time.Second)), agree(deleting.Add(2 * time.Second))}
+	e := told(deleting.Add(2 * time.Second))
+	if !episodeFounded(e, before, time.Time{}) {
+		t.Error("with no bound, a disagreement 7 s before founds the episode")
+	}
+	if episodeFounded(e, before, deleting) {
+		t.Error("a disagreement before the deletion excused an episode told after it")
+	}
+	// During the deletion: a broker lacks the topics at :31, the episode begins at :32.
+	during := []rdSample{agree(deleting.Add(-time.Second)), lack(deleting.Add(time.Second)), agree(deleting.Add(3 * time.Second))}
+	if !episodeFounded(e, during, deleting) {
+		t.Error("a disagreement during the deletion does not found the episode")
+	}
+	// A broker not answering is a disagreement too.
+	down := []rdSample{{at: deleting.Add(time.Second), up: rdBrokers - 1}}
+	if !episodeFounded(e, down, deleting) {
+		t.Error("a broker that does not answer does not found the episode")
+	}
+	// Never: the brokers agreed all along.
+	never := []rdSample{agree(deleting.Add(-time.Second)), agree(deleting.Add(time.Second)), agree(deleting.Add(2 * time.Second))}
+	if episodeFounded(e, never, time.Time{}) {
+		t.Error("an episode told while the brokers agreed was founded")
+	}
+	// A disagreement later than the second after the start does not found it either.
+	if episodeFounded(e, []rdSample{lack(deleting.Add(4 * time.Second))}, time.Time{}) {
+		t.Error("a disagreement after the episode began founded it")
+	}
+}
+
+// A change of leader that the next change of the partition undoes is a flap; a change that goes on is not.
+func TestAReversedLeaderChangeIsAFlap(t *testing.T) {
+	ev := func(id int64, at int64, subject string, from, to float64) offsEvent {
+		return offsEvent{ID: id, TsHi: at, Type: "leader_changed", Subject: subject, Details: map[string]any{"from": from, "to": to}}
+	}
+	events := []offsEvent{ev(2, 20, "a/0", 2, 1), ev(1, 10, "a/0", 1, 2), ev(3, 30, "b/0", 1, 2), ev(4, 40, "b/0", 2, 3), ev(5, 5, "c/0", 1, 2), ev(6, 6, "c/0", 2, 1)}
+	if got := leaderFlapsOf(events, 0); got != 2 {
+		t.Errorf("flaps %d, want 2", got)
+	}
+	if got := leaderFlapsOf(events, 10); got != 1 {
+		t.Errorf("flaps since 10: %d, want 1", got)
+	}
 }

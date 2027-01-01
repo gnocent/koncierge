@@ -54,6 +54,9 @@ type groupOut struct {
 	// topic has a measured speed of reading, so Rate is not a speed of 0. The list only.
 	Produced    *float64 `json:"produced,omitempty"`
 	RateUnknown bool     `json:"rate_unknown,omitempty"`
+	// PositionsRead: in a view at a date, how many positions had their series read when there are more than the reading
+	// takes (the most behind, heatMaxRead); left out otherwise, 0 being a value (withPastReads).
+	PositionsRead *int `json:"positions_read,omitempty"`
 	// Level is the level of the group (diag.LevelsOf), beside its verdict and its health, which stay.
 	Level *diag.Level `json:"level,omitempty"`
 	// TopicsByLag are the topics it reads with the most lag, a list only.

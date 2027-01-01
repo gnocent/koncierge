@@ -190,7 +190,7 @@
         <p data-testid="operation-state">{t(`operation.state.${detail.state}` as Key)}</p>
         {#if detail.state === 'active'}
           <div data-testid="operation-expected">
-            <p>{t('opb.d.held')} : {#if !held}{t('opb.d.held.unknown')}{:else if !held.length}{t('opb.d.held.none')}{/if}</p>
+            <p>{t('opb.d.held')}&nbsp;: {#if !held}{t('opb.d.held.unknown')}{:else if !held.length}{t('opb.d.held.none')}{/if}</p>
             {#if held?.length}
               <See href={keep(`${base}/alerts`)} under={held.map((h) => ({ text: t(h.unit?.length ? 'opb.d.held.line' : 'opb.d.held.line.all', { kind: tk(`alerts.kind.${h.kind}`, {}, h.kind), units: (h.unit ?? []).join(', ') }) }))} />
             {/if}

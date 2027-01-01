@@ -24,8 +24,8 @@ type SessionInfo struct {
 	Role          auth.Role `json:"role,omitempty"`
 	// Unmasked: the caller reads the masked fields of messages in the clear.
 	Unmasked bool `json:"unmasked"`
-	// Super: the caller is a super administrator (the entry of the settings in the menu). Never in
-	// mode none, never without a session.
+	// Super: the caller is a super administrator (the entry of the settings in the menu). In mode
+	// none, on a loopback address only; never without a session.
 	Super bool `json:"super"`
 	// Rescue: the rescue account is open on this server (directory mode, started with
 	// KONCIERGE_BOOTSTRAP_PASSWORD): the screen shows the banner "rescue account open: restart without
@@ -162,6 +162,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// Not behind guard (no session yet), but under the same rules: a page of
 	// another site must not log a browser in.
 	if why := crossSite(r); why != "" {
+		s.DeniedWhy(r, "cross_site")
 		WriteError(w, http.StatusForbidden, "cross_site", why)
 		return
 	}

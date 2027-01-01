@@ -222,7 +222,7 @@ export async function panel(scope: Page | Locator, id: string): Promise<void> {
 export function prefs(page: Page) {
   const account = page.locator('header.ln1 details.user > summary');
   const langButton = page.locator('header.ln1').getByRole('button', { name: /^(English|Français)$/ });
-  const themeButton = page.locator('header.ln1').getByRole('button', { name: /^(Thème : |Theme: )/ });
+  const themeButton = page.locator('header.ln1').getByRole('button', { name: /^(Thème\s: |Theme: )/ });
   /** Opens the menu of the account if the control is not on line 1; says whether it opened it. */
   const reveal = async (control: Locator): Promise<boolean> => {
     await appReady(page);

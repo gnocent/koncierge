@@ -249,8 +249,10 @@ func (c *Client) pollScan(ctx context.Context, cl *kgo.Client, watch *reach, top
 				// Nothing came for scanIdle before the end: a hole, or a partition that
 				// does not answer. Never taken for the end, unless Kafka says that
 				// nothing is left to give.
-				if committed && c.nothingLeft(ctx, topic, partition, last+1, end) {
-					return nil
+				if committed {
+					if _, none, _ := c.nothingLeft(ctx, topic, partition, last+1, end, true, proofRounds); none {
+						return nil
+					}
 				}
 				if err := ctx.Err(); err != nil {
 					return err
@@ -297,7 +299,9 @@ func (c *Client) pollScan(ctx context.Context, cl *kgo.Client, watch *reach, top
 const (
 	proofBudget = 10 * time.Second
 	proofRounds = 16
+	leftRounds  = 4 // for the question that nobody asked (NothingLeft): about 6 MiB at a time
 	proofBytes  = 2 << 20
+	proofFirst  = 64 << 10 // the first fetch: most often its first batch answers, there is a record to give
 )
 
 // nothingLeft asks Kafka whether a consumer in read_committed has nothing more to give
@@ -314,43 +318,55 @@ const (
 //
 // Nothing less is a proof: a broker that does not answer, a request that fails, an answer
 // that makes no progress or still holds a record to give, and the result is false, the
-// silence staying a silence.
-func (c *Client) nothingLeft(ctx context.Context, topic string, partition int32, from, end int64) bool {
+// silence staying a silence. sure tells whether the question was answered: false for a broker that
+// did not answer, an error, a delay or a bound reached (rounds fetches), true for a record found (none
+// false) as for the proof (none true). to is how far the stretch was read with nothing to give: the offset
+// of the record found, from when nothing was read, 0 when the log does not hold what was asked any more. markers keeps the markers of
+// transactions among what is left to give (the scan is given them); a consumer never is, so the question
+// of NothingLeft skips them.
+func (c *Client) nothingLeft(ctx context.Context, topic string, partition int32, from, end int64, markers bool, rounds int) (to int64, none, sure bool) {
 	ctx, cancel := context.WithTimeout(ctx, proofBudget)
 	defer cancel()
 	meta, err := c.adm.Metadata(ctx, topic)
 	if err != nil {
-		return false
+		return from, false, false
 	}
 	detail, ok := meta.Topics[topic]
 	if !ok || detail.Err != nil {
-		return false
+		if !markers {
+			c.noteLeftDenied(topic, partition, detail.Err)
+		}
+		return from, false, false
 	}
 	led, ok := detail.Partitions[partition]
 	if !ok || led.Err != nil || led.Leader < 0 {
-		return false
+		return from, false, false
 	}
 	decompressor := kgo.DefaultDecompressor()
 	pos := from
 	for round := 0; pos < end; round++ {
-		if round == proofRounds {
-			return false
+		if round == rounds {
+			return pos, false, false
 		}
 		req := kmsg.NewPtrFetchRequest()
+		size := int32(proofBytes)
+		if round == 0 {
+			size = proofFirst
+		}
 		req.MaxBytes, req.IsolationLevel = proofBytes, 1 // read_committed
 		rt := kmsg.NewFetchRequestTopic()
 		rt.Topic, rt.TopicID = topic, detail.ID
 		rp := kmsg.NewFetchRequestTopicPartition()
-		rp.Partition, rp.FetchOffset, rp.PartitionMaxBytes = partition, pos, proofBytes
+		rp.Partition, rp.FetchOffset, rp.PartitionMaxBytes = partition, pos, size
 		rt.Partitions = append(rt.Partitions, rp)
 		req.Topics = append(req.Topics, rt)
 		resp, err := c.cl.Broker(int(led.Leader)).RetriableRequest(ctx, req)
 		if err != nil {
-			return false
+			return pos, false, false
 		}
 		answer, ok := resp.(*kmsg.FetchResponse)
 		if !ok || kerr.ErrorForCode(answer.ErrorCode) != nil || len(answer.Topics) != 1 || len(answer.Topics[0].Partitions) != 1 {
-			return false
+			return pos, false, false
 		}
 		got := answer.Topics[0].Partitions[0]
 		fp, next := kgo.ProcessFetchPartition(kgo.ProcessFetchPartitionOpts{
@@ -360,20 +376,62 @@ func (c *Client) nothingLeft(ctx context.Context, topic string, partition int32,
 			Topic:              topic,
 			Partition:          partition,
 		}, &got, decompressor, nil)
-		if got.Partition != partition || fp.Err != nil {
-			return false
+		if got.Partition != partition {
+			return pos, false, false
+		}
+		if fp.Err != nil {
+			if !markers {
+				c.noteLeftDenied(topic, partition, fp.Err)
+			}
+			// A position under the start of the log (its messages purged) is an answer: nothing is there to read from it, and it is not a failure to ask again.
+			if errors.Is(fp.Err, kerr.OffsetOutOfRange) {
+				return 0, false, pos == from // further on, the log was cut back since: that says nothing of from
+			}
+			return pos, false, false
 		}
 		for _, r := range fp.Records {
-			if r.Offset < end {
-				return false // something to give that the poll did not give
+			if r.Offset < end && (markers || !r.Attrs.IsControl()) {
+				return r.Offset, false, true // something to give that the poll did not give
 			}
 		}
 		if next <= pos {
-			return false
+			return pos, false, false
 		}
 		pos = next
 	}
-	return true
+	return min(pos, end), true, true
+}
+
+type partRef struct {
+	topic     string
+	partition int32
+}
+
+// noteLeftDenied keeps that the broker refused the reading of a partition (an error of authorization), for LeftDenied.
+func (c *Client) noteLeftDenied(topic string, partition int32, err error) {
+	if errors.Is(err, kerr.TopicAuthorizationFailed) {
+		c.leftDenied.Store(partRef{topic, partition}, true)
+	}
+}
+
+// LeftDenied says whether the last question of NothingLeft on a partition was refused for lack of the right to read it.
+func (c *Client) LeftDenied(topic string, partition int32) bool {
+	_, ok := c.leftDenied.Load(partRef{topic, partition})
+	return ok
+}
+
+// NothingLeft asks whether a consumer in read_committed that stands at from has nothing to read up to end, the last
+// stable offset: the markers of transactions, which it is never given, are not something to read. sure is false when
+// the question got no answer (no leader, error, delay, bound), and none is then false too. Whatever the answer, there is
+// nothing to read between from and to (what is to be read is at to, when there is something): the next question starts at
+// to, so that a long stretch is read once, a little at a time. A to under from says that the log was purged or cut back. Nobody asked for this reading: it is not made on a
+// cluster whose messages are closed (messages.enabled), and it keeps nothing of what it fetches.
+func (c *Client) NothingLeft(ctx context.Context, topic string, partition int32, from, end int64) (to int64, none, sure bool) {
+	if !c.cfg.MessagesEnabled() {
+		return from, false, false
+	}
+	c.leftDenied.Delete(partRef{topic, partition}) // the refusal of an earlier question says nothing of this one
+	return c.nothingLeft(ctx, topic, partition, from, end, false, leftRounds)
 }
 
 // ScanOne reads the message at an offset, or says why it cannot: the error of ctx when ctx ended

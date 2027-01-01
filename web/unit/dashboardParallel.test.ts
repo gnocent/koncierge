@@ -82,7 +82,7 @@ test('a missing value cuts the line; a lone point stays', () => {
   assert.deepEqual(by('lone').points.map((p) => p.alone), [true, false, false]);
 });
 
-test('leaders drawn last; only them and an empty broker are named, left of their first value, apart from each other', () => {
+test('leaders drawn last; only them and an empty broker are named, right of their first axis, under the line, apart from each other', () => {
   const l = layoutParallel(
     data([9, 9, 9], [
       { name: '3', values: [9, 9, 1], leads: [0, 1] },
@@ -98,8 +98,10 @@ test('leaders drawn last; only them and an empty broker are named, left of their
   const n = (name: string) => l.names.find((x) => x.name === name)!;
   // same height on the first axis
   assert.ok(Math.abs(n('3').y - n('5').y) >= 14);
-  assert.ok(n('3').x < l.axes[0].x && n('3').x > 0);
-  assert.ok(n('7').x < l.axes[1].x && n('7').x > l.axes[0].x);
+  assert.ok(n('3').x > l.axes[0].x && n('3').anchor === 'start');
+  assert.ok(n('7').x > l.axes[1].x && n('7').x < l.axes[2].x);
+  // 14 px at least under the largest values written at the head of the axes
+  assert.ok(l.names.every((x) => x.y >= l.maxY + 14));
   assert.equal(l.rows[n('7').row].name, '7');
 });
 
@@ -119,7 +121,13 @@ test('a name is measured in its own weight: it starts inside a narrow block', ()
   const d = data([10, 10, 10], [{ name: 'clickstream', values: [10, 10, 1], leads: [0, 1] }, { name: 'orders', values: [2, 3, 10], leads: [2] }]);
   const l = layoutParallel(d, { ...MINI, w: 420 }, { width: wide, cut: (s, avail, strong) => (wide(s, strong) <= avail ? s : '…') });
   assert.deepEqual(l.names.map((n) => n.text), ['clickstream']);
-  assert.ok(l.names[0].x - wide('clickstream', true) >= 0);
+  assert.ok(l.names[0].x + wide('clickstream', true) <= 420);
+  // in its own weight it ends before the next axis (not only inside the block)
+  assert.ok(l.names[0].x + wide('clickstream', true) <= l.axes[1].x);
+  // 285 px leave 83 to a name: the plain weight (77) would fit, the bold one (88) does not, so it is cut
+  const narrow = layoutParallel(d, { ...MINI, w: 285 }, { width: wide, cut: (s, avail, strong) => (wide(s, strong) <= avail ? s : '…') });
+  assert.ok(wide('clickstream') <= 83 && wide('clickstream', true) > 83);
+  assert.deepEqual(narrow.names.map((n) => [n.text, n.cut]), [['…', true]]);
 });
 
 test('six headers stay whole on a phone, next to a first axis with a name', () => {
@@ -170,7 +178,9 @@ test('the values of an object: next to their points, inside the block, none over
   const [a, b] = ['a', 'b'].map((n) => l.rows.findIndex((r) => r.name === n));
   const out = readingParallel(l, a, DEFAULT.w, (v) => `v ${v}`);
   assert.deepEqual(out.map((v) => v.text), ['v 5', 'v 0', 'v 5']);
-  assert.equal(out[0].anchor, 'start');
+  // the first axis keeps its right for the names: its value goes to the left
+  assert.equal(out[0].anchor, 'end');
+  assert.equal(out[1].anchor, 'start');
   assert.equal(out[0].y, l.rows[a].points[0].y + 4);
   assert.deepEqual(readingParallel(l, b, DEFAULT.w, (v) => `v ${v}`).map((v) => [v.axis, v.text]), [[1, 'v 1']]);
   // too wide to stand at the right of the last axis: at its left
@@ -181,4 +191,20 @@ test('the values of an object: next to their points, inside the block, none over
   const boxes = readingParallel(flat, 0, MINI.w, () => 'x'.repeat(12)).map((v) => ({ x0: v.anchor === 'start' ? v.x : v.x - 90, x1: v.anchor === 'start' ? v.x + 90 : v.x, y: v.y }));
   boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(a.x1 <= b.x0 || b.x1 <= a.x0 || Math.abs(a.y - b.y) >= 14)));
   for (const b of boxes) assert.ok(b.x0 >= 0 && b.x1 <= MINI.w);
+});
+
+test('a name at the last axis stands at its left; a short title is taken only when the whole one does not fit', () => {
+  const d = data([9, 9, 9], [{ name: 'z', empty: true, values: [null, null, 0] }]);
+  const l = layoutParallel(d, DEFAULT);
+  assert.equal(l.names[0].anchor, 'end');
+  assert.ok(l.names[0].x < l.axes[2].x);
+  const e = data([1, 1, 1], [{ name: 'a', values: [1, 1, 1] }]);
+  const short = (m: string) => (m === 'measure number 0' ? 'Short' : undefined);
+  const roomy = layoutParallel(e, MAXI, { short }).axes[0];
+  assert.deepEqual(roomy.lines.map((t) => t.text), ['measure number 0']);
+  assert.equal(roomy.cut, false);
+  const tight = layoutParallel(e, { ...MINI, w: 150 }, { short }).axes[0];
+  assert.deepEqual(tight.lines.map((t) => t.text), ['Short']);
+  assert.equal(tight.cut, true);
+  assert.equal(tight.title, 'measure number 0');
 });

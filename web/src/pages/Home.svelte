@@ -103,9 +103,13 @@
   const exportJob = (format: Format, when: number) =>
     snapshotJob({ cluster: 'all', view: 'clusters', at: when, filters: { env: address.env, q: address.q }, format: format === 'json' ? 'json' : 'csv', items: () => exportRows(items ?? [], fleetView.blocks) });
 
+  // The list of clusters cannot be read: the screen says so and nothing else, no figures, no views, no filters.
+  const listFailed = $derived(!!clusters.error && !clusters.loaded);
+
   // Mute until the first answer and while the reading fails: nothing is said of clusters that are not read.
   const etat = $derived.by<Etat>(() => {
     const mute = (key: Key, short: Key): Etat => ({ niveau: 'mute', texte: t(key), court: t(short) });
+    if (clusters.error && !clusters.loaded) return mute('clusters.failed', 'fleet.state.failing.short');
     if (!fleetView.fleet || !clusters.loaded) return mute('fleet.state.loading', 'fleet.state.loading.short');
     if (clusters.list.length === 0) return mute('fleet.state.empty', 'fleet.state.empty.short');
     if (fleetView.error) return mute('fleet.state.failing', 'fleet.state.failing.short');
@@ -124,22 +128,24 @@
   <ExportButton cluster="all" view="clusters" title={t('export.title.list')} at={undefined} filters={{ env: address.env ?? undefined, q: address.q || undefined }} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportJob} what={t('export.what.list')} />
 {/snippet}
 
-<Screen id="parc" {etat} aide={t('fleet.help')} pied={items?.length && !doorsOn ? foot : undefined} tient conseilsEnTete={false} droiteSansTitre>
-{#snippet titre()}<h1><Icon name="home" size={20} /> {t('home.title')}</h1>{/snippet}
-{#snippet actions()}
-  {#if session.info?.role === 'operator'}
-    <a class="declare" href={href('/settings', { section: 'clusters' })} data-testid="fleet-declare-bar">{t('fleet.declare.bar')}</a>
-  {:else}
-    <button type="button" disabled title={t('fleet.declare.off')} aria-label={`${t('fleet.declare.bar')} ${t('fleet.declare.off')}`} data-testid="fleet-declare-bar">{t('fleet.declare.bar')}</button>
-  {/if}
-{/snippet}
-{#snippet droite()}
+{#snippet park()}
   {#if opened}
     <Detail c={opened} body={fleetView.blocks[opened.id]} {words} onleave={() => void leave()} />
   {:else if fleetView.fleet && items}
     <Park {items} blocks={fleetView.blocks} actions={fleetView.fleet.actions} {words} />
   {/if}
 {/snippet}
+
+<Screen id="parc" {etat} aide={t('fleet.help')} pied={items?.length && !doorsOn && !listFailed ? foot : undefined} droite={listFailed ? undefined : park} tient conseilsEnTete={false} droiteSansTitre>
+{#snippet titre()}<h1><Icon name="home" size={20} /> {t('home.title')}</h1>{/snippet}
+{#snippet actions()}
+  {#if session.info?.super}
+    <a class="declare" href={href('/settings', { section: 'clusters' })} data-testid="fleet-declare-bar">{t('fleet.declare.bar')}</a>
+  {/if}
+{/snippet}
+{#if listFailed}
+  <div class="banner warn" role="alert" data-testid="cluster-list-failed">{t('clusters.failed')} <button onclick={() => { void clusters.load(); void fleetView.reload(); }} data-testid="cluster-list-retry">{t('fleet.retry')}</button></div>
+{:else}
 {#if clusters.error}<div class="banner warn">{t('common.error', { msg: clusters.error })}</div>{/if}
 {#if !clusters.loaded}
   <p class="muted loading">{t('common.loading')}</p>
@@ -148,12 +154,7 @@
     <NoClusterDoors />
   {:else}
   <div class="none" data-testid="fleet-none">
-    {#if session.info?.role === 'operator'}
-      <p>{t('fleet.none.admin')}</p>
-      <a class="btn" href={href('/settings')} data-testid="fleet-declare">{t('fleet.none.declare')}</a>
-    {:else}
-      <p class="muted" data-testid="fleet-none-reader">{t('fleet.none.reader')}</p>
-    {/if}
+    <p class="muted" data-testid="fleet-none-reader">{t('fleet.none.reader')}</p>
   </div>
   {/if}
 {:else if items}
@@ -174,6 +175,7 @@
   </div>
 {:else}
   <p class="muted loading">{t('common.loading')}</p>
+{/if}
 {/if}
 </Screen>
 

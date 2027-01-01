@@ -528,6 +528,8 @@ func groupDetail(x *exec, a args) (any, error) {
 			LagBytes     *float64               `json:"lag_bytes"`
 			BytesPartial bool                   `json:"bytes_partial"`
 			Rebalances   *diag.RebalanceSummary `json:"rebalances"`
+			// PositionsRead: at a past date, how many positions had their series read when it is fewer than the group holds.
+			PositionsRead *int `json:"positions_read"`
 			// The crossings whose verdict is blocked, one a topic: given without asking for a topic.
 			Blocked []struct {
 				Topic     string  `json:"topic"`
@@ -1002,6 +1004,14 @@ func groupDetail(x *exec, a args) (any, error) {
 		ans["note"] = note
 	}
 	g.Summary.into(ans)
+	if n := g.Summary.PositionsRead; n != nil && g.PositionsTotal > *n {
+		ans["positions_read"], ans["positions_total"] = *n, g.PositionsTotal
+		if x.env.Lang == "fr" {
+			ans["note"] = fmt.Sprint(ans["note"]) + fmt.Sprintf(" À cette date passée, %d des %d partitions du groupe ont leurs séries lues, les plus en retard : les vitesses, tendances et durées ne portent que sur elles.", *n, g.PositionsTotal)
+		} else {
+			ans["note"] = fmt.Sprint(ans["note"]) + fmt.Sprintf(" At this past date, %d of the group's %d partitions had their series read, the most behind: speeds, trends and times hold for those only.", *n, g.PositionsTotal)
+		}
+	}
 	if g.Summary.manual() {
 		ans["note"] = fmt.Sprint(ans["note"]) + " This group assigns its partitions itself, so it has no member: `active` says from its commits whether it runs (active, inactive, or unknown while fewer than two advances of its position were seen); active_source stream is every commit read, captures one reading every 15 s, which cannot tell a consumer that stopped from one that is stuck or commits rarely."
 	}

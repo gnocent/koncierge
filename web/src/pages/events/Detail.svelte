@@ -23,8 +23,8 @@
     {:else}
       <dl>
         {#each said.rows as r (r.label)}
-          <dt>{r.label}</dt>
-          <dd class:bad={r.bad} title={r.value}>{short(r.value)}</dd>
+          <dt class:whole={r.whole}>{r.label}</dt>
+          <dd class:bad={r.bad} class:whole={r.whole} title={r.value}>{r.whole ? r.value : short(r.value)}</dd>
         {/each}
       </dl>
     {/if}
@@ -53,6 +53,10 @@
     font-weight: 600;
     text-align: right;
     overflow-wrap: anywhere;
+  }
+  .whole {
+    grid-column: 1 / -1;
+    text-align: left;
   }
   ul {
     margin: 0 0 var(--s3);

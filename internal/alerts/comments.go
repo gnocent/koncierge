@@ -196,6 +196,9 @@ func (e *Engine) writeComment(ctx context.Context, cm *commenting, a store.Alert
 		return
 	}
 	n := Notification{Cluster: a.Cluster, ID: a.ID, Kind: a.Kind, Severity: a.Severity, Subject: a.Subject, Phase: PhaseComment, Since: a.Since, At: now, Total: a.Total, Items: a.Items, Comment: &c, gate: a.Told.Severity}
+	if a.Kind == "rule_crossed" {
+		n.Scope = scopeOf(a.Diagnosis) // the number of objects of a threshold
+	}
 	n.Episode, _ = e.st.EpisodeOf(ctx, a.Cluster, a.ID)
 	// The channels that heard no start of the alert (held back from its root's) hear no comment either; a start sent
 	// since the comment was asked has freed its channel.

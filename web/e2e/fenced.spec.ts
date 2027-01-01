@@ -83,7 +83,7 @@ test('the home has a card for each: broker_fenced for 4, broker_lost for 9', asy
   const panel = page.getByTestId('issues-panel');
   await expect(panel.getByTestId('issue-ask')).toHaveAttribute('data-issue', 'broker_fenced:4');
   await expect(panel).toContainText(/\d+ partitions?/);
-  await expect(page.getByTestId('issue-fenced-line')).toContainText(/Broker 4 isolé par le contrôleur depuis (le \d\d\/\d\d à )?\d\d:\d\d : il répond encore, mais ne porte plus aucun leader et ses réplicas sortent des ISR\./);
+  await expect(page.getByTestId('issue-fenced-line')).toContainText(/Broker 4 isolé par le contrôleur depuis (le \d\d\/\d\d à )?\d\d:\d\d\s: il répond encore, mais ne porte plus aucun leader et ses réplicas sortent des ISR\./);
   await page.getByTestId('issue-fenced-line').hover();
   await expect(page.locator('#tip-bubble')).toContainText('le réseau entre ce broker et les contrôleurs');
   // Its objects are topics, as those of a lost broker.

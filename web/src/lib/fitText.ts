@@ -47,7 +47,7 @@ export function fitLines(text: string, avail: number, font: string, lines: numbe
   ctx.font = own(font);
   const wide = (s: string) => ctx!.measureText(s).width;
   const room = avail - 1;
-  const words = text.split(/\s+/);
+  const words = text.split(/[ \t\n]+/);
   const done: string[] = [];
   let line = '';
   let i = 0;

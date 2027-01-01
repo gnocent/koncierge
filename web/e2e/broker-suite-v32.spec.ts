@@ -63,7 +63,7 @@ test.describe('redémarrages', () => {
     });
     await page.goto('/c/jbod/b/2?tab=restarts');
     const line = lines(page).first();
-    await expect(line).toHaveAttribute('aria-label', /^départ non relevé : Arrêt propre/);
+    await expect(line).toHaveAttribute('aria-label', /^départ non relevé\s: Arrêt propre/);
     await expect(line).not.toContainText('— →');
   });
 

@@ -87,7 +87,7 @@
   {#each rest as c, i (c.id)}
     {@const kind = KIND[stateOf(c)]}
     <g class="box" role="button" tabindex="0" aria-label={c.name} data-testid={`rights-cluster-${c.id}`} onclick={() => onpick(c.id)} onkeydown={(e) => e.key === 'Enter' && onpick(c.id)}>
-      <title>{c.name} : {words(c)}</title>
+      <title>{c.name}&nbsp;: {words(c)}</title>
       <rect x={x + (i % 9) * step} y={top + 30 + Math.floor(i / 9) * step} width={step - 4} height={step - 4} rx="4" fill={FILL[kind]} stroke={EDGE[kind]} />
     </g>
   {/each}

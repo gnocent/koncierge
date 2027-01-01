@@ -26,7 +26,7 @@ test('a reading that is 13 minutes old greys the cards and says its hour; a fres
   await page.goto('/c/streams33/streams');
   const banner = page.getByTestId('streams-state-stale');
   await expect(banner).toBeVisible({ timeout: 120000 });
-  await expect(banner).toContainText(/^Relevé de \d\d:\d\d : le cluster ne répond plus depuis 1[34] min/);
+  await expect(banner).toContainText(/^Relevé de \d\d:\d\d\s: le cluster ne répond plus depuis 1[34] min/);
   await expect(page.locator('.view.stale')).toHaveCount(1);
   await expect(page.getByTestId('stream-row').first()).toBeVisible();
 

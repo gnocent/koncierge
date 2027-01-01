@@ -175,6 +175,13 @@ export function minMiniWidth(topology: FleetTopology): number {
   return Math.max(120, Math.ceil(R * (len * 7.2 + 22) + 12 + (R - 1) * 8));
 }
 
+/** The spread of the disks of the brokers that are online and have a measure (a disk at 0 is one); null without any. */
+export function diskSpread(topology: FleetTopology | undefined): { min: number; max: number; avg: number } | null {
+  const d = (topology?.racks ?? []).flatMap((k) => k.hosts.flatMap((h) => h.brokers.filter((b) => b.online && b.disk !== undefined).map((b) => b.disk as number)));
+  if (!d.length) return null;
+  return { min: Math.round(Math.min(...d)), max: Math.round(Math.max(...d)), avg: Math.round(d.reduce((a, b) => a + b, 0) / d.length) };
+}
+
 /** A card of the cluster state takes this width and height at best; under `CARD_MIN` it is not drawn. */
 const CARD_W = 300;
 const CARD_H = 190;

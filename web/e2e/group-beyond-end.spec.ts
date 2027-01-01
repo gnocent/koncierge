@@ -29,7 +29,7 @@ test('a group committed past the end never says "up to date": the head says so a
   const state = page.getByTestId('state-pill');
   await expect(state).toHaveText('Indéterminé');
   await expect(state).toHaveAttribute('data-niveau', 'mute');
-  await expect(state).toHaveAttribute('title', /^Stable : le consumer group est formé/);
+  await expect(state).toHaveAttribute('title', /^Stable\s: le consumer group est formé/);
 
   // The partition is marked on the drawing, which does not say "à jour" for it; the topic is told in the table by topic.
   await page.goto('/c/rewind/g/audit-archivage?view=topics&sub=map');

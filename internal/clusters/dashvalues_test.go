@@ -494,3 +494,84 @@ func TestRankPutsTheWorstFirstForAMeasureBadWhenItFalls(t *testing.T) {
 		t.Error("direction of the fold")
 	}
 }
+
+// A pair asked for by its name and the group it belongs to, together: each has its value.
+func TestPairValuesOfAGroupBesideItsPair(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "second", Partitions: 1, RF: 3, RateMsgsPerSec: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "multi", Topics: []string{"clickstream", "second"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4 * 40)
+	h := &handlers{s: r.server, reg: r.reg}
+	m := measureOf(t, "group_topic_delay")
+	pairs, err := h.latestOf(r.ctx, r.c, m, []string{"multi|clickstream", "multi|second"})
+	if err != nil || len(pairs) != 2 {
+		t.Fatalf("%v %v", pairs, err)
+	}
+	worst := math.Max(pairs["multi|clickstream"], pairs["multi|second"])
+	for _, names := range [][]string{{"multi|second", "multi"}, {"multi", "multi|second"}} {
+		got, err := h.pairValues(r.ctx, r.c, m, names)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := got["multi|second"]; !ok || math.Abs(v-pairs["multi|second"]) > 1e-9 {
+			t.Errorf("%v: the pair = %v (%v), want %v", names, v, ok, pairs["multi|second"])
+		}
+		if v, ok := got["multi"]; !ok || math.Abs(v-worst) > 1e-9 {
+			t.Errorf("%v: the group = %v (%v), want the worst %v", names, v, ok, worst)
+		}
+	}
+}
+
+// A consumer group whose name holds a "|" is a group, not a pair: it has its value, and its key is group|topic.
+func TestAGroupWhoseNameHoldsABar(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "a|b", Topics: []string{"clickstream"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4 * 40)
+	h := &handlers{s: r.server, reg: r.reg}
+	m := measureOf(t, "group_topic_delay")
+	if isPairName(r.c, "a|b") || !isPairName(r.c, "x|y") {
+		t.Errorf("a known group is not a pair, an unknown name with a bar is: %v %v", isPairName(r.c, "a|b"), isPairName(r.c, "x|y"))
+	}
+	_, keys := memberKeys(r.c, m, []string{"a|b"})
+	if !slices.Equal(keys["a|b"], []string{"a|b|clickstream"}) {
+		t.Errorf("keys: %v", keys)
+	}
+	got, err := h.pairValues(r.ctx, r.c, m, []string{"a|b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["a|b"]; !ok {
+		t.Errorf("the group has no value: %v", got)
+	}
+}
+
+// A group named twice in a selection counts once: its value is the same as when it is named once.
+func TestPairValuesCountAGroupNamedTwiceOnce(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "second", Partitions: 1, RF: 3, RateMsgsPerSec: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "multi", Topics: []string{"clickstream", "second"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4 * 40)
+	h := &handlers{s: r.server, reg: r.reg}
+	m := measureOf(t, "group_read")
+	once, err := h.pairValues(r.ctx, r.c, m, []string{"multi"})
+	if err != nil || once["multi"] == 0 {
+		t.Fatalf("once: %v %v", once, err)
+	}
+	twice, err := h.pairValues(r.ctx, r.c, m, []string{"multi", "multi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if twice["multi"] != once["multi"] {
+		t.Errorf("named twice = %v, once = %v", twice["multi"], once["multi"])
+	}
+}

@@ -178,9 +178,9 @@ test.describe('suivre', () => {
     const advice = page.getByTestId('operations-live-todo');
     await expect(page.locator('[data-testid=operations-live-unit]:not([data-unit^="seen:"])')).toHaveCount(6);
     // The machines stop on a script: the first stops 30 s after the start of the server. The advice names the unit waited for.
-    await expect(advice).toContainText(/Attendre : .+ n’a pas retrouvé tous ses réplicas/, { timeout: 200_000 });
+    await expect(advice).toContainText(/Attendre\s: .+ n’a pas retrouvé tous ses réplicas/, { timeout: 200_000 });
     await expect(advice.locator('b').first()).toBeVisible();
-    await expect(advice).toContainText(/Le suivant peut s’arrêter : \S+/, { timeout: 200_000 });
+    await expect(advice).toContainText(/Le suivant peut s’arrêter\s: \S+/, { timeout: 200_000 });
     await expect(advice.locator('b').first()).toBeVisible();
   });
 });

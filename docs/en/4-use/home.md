@@ -18,7 +18,7 @@ and read per second, how full the disks are and the brokers. The **Clusters** li
   - the **racks**: coloured boxes that hold their machines, which hold their brokers. A stopped broker bears a red cross. A disk
     almost full turns its broker orange, then red;
   - the first subjects, as many as fit, and all of them on hover;
-  - the messages produced and read over 24 h or 7 d, set on the health band, with the two rates of the moment.
+  - the messages produced and read over 24 h or 7 d, set on the health band, with the two rates of the moment. Over the curve, each rate is said in messages and, when the size of the messages is known, in bytes per second (“≈”, or “≥” when some have no known size, as in a compacted topic).
 - **Table**: one line per cluster, twelve sortable columns.
 
 The size of the cards follows the number of clusters and the size of the window. With few clusters the cards are large: each

@@ -24,12 +24,12 @@ export function chartUnit(unit: string): string {
   return unit;
 }
 
-/** `title` (the title of the block, optional): the prefix it shares with every name is dropped from the labels, the whole name kept in `full`. */
-export function blockChart(data: DashboardBlockData, tr?: Tr, title?: string): BlockChart {
+/** `pair`: the names are pairs "group|topic" (see `isPairs`). `title` (the title of the block, optional): the prefix it shares with every name is dropped from the labels, the whole name kept in `full`. */
+export function blockChart(data: DashboardBlockData, tr?: Tr, title?: string, pair = false): BlockChart {
   const bars = data.form === 'bars';
-  const prefix = title ? commonPrefix(data.objects.map((o) => objectLabel(o.name)), title) : '';
+  const prefix = title ? commonPrefix(data.objects.map((o) => objectLabel(o.name, pair)), title) : '';
   const short = (name: string) => {
-    const shown = objectLabel(name);
+    const shown = objectLabel(name, pair);
     const label = shortName(shown, prefix);
     return label === shown ? { label } : { label, full: shown };
   };

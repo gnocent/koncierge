@@ -74,7 +74,7 @@ func stepsApp() *streams.Application {
 // A step carries the lag of what it reads, unknown without a position, and its stores with the size and the copies that
 // the pass knows, null for the others.
 func TestStreamCardStepsCarryTheirStoresAndCopies(t *testing.T) {
-	old := int64(2000)
+	old := int64(90_000)
 	app := stepsApp()
 	app.Sources[1].BehindMs = &old
 	rep := &streamsReport{Apps: map[string]*streamsAppReport{"app": {
@@ -88,6 +88,13 @@ func TestStreamCardStepsCarryTheirStoresAndCopies(t *testing.T) {
 	if steps[1].BehindMs != nil {
 		t.Fatalf("age of a reading not known: %d", *steps[1].BehindMs)
 	}
+	// Beside a topic whose messages have no age, an age under a minute is not the step's; from a minute it is a minimum.
+	young := int64(2000)
+	app.Sources[1].BehindMs = &young
+	if got := streamCardStepsOf(nil, app)[0].BehindMs; got != nil {
+		t.Fatalf("age of 2 s beside a topic without age: %d", *got)
+	}
+	app.Sources[1].BehindMs = &old
 	// Up to date is an age of 0, which a topic without position takes away.
 	up := stepsApp()
 	up.Sources = []streams.Source{{Topic: "a", LagKnown: true}, {Topic: "b", LagKnown: true}}

@@ -112,7 +112,7 @@ export interface DashboardObject {
   /** Saturation: days before the disk is full on the trend, and when (unix ms). */
   days_left?: number;
   full_at?: number;
-  status?: 'full_in' | 'insufficient_history' | 'lost' | 'stable';
+  status?: 'full_in' | 'insufficient_history' | 'lost' | 'stable' | 'unread';
 }
 
 /** The fil of a topic or a group: production, lecture and lag curves (FlowCurve: `null` = no measure) from `from` (unix s) by `step` s, and its first readers. */
@@ -178,6 +178,8 @@ export interface DashboardSaturation {
   calm: number;
   /** What is watched: the disk, the retention of a group, the descriptors of a broker, the memory of a machine. */
   limit?: 'disk' | 'retention' | 'fd' | 'memory';
+  /** The fullest of the calm ones that `calm` counts, as many as a block can draw: status `stable`, no curve. */
+  steady?: DashboardObject[];
 }
 
 /** A rack of the form topology: its machines and brokers, in the order of the drawing; `value` is its mean (absent: no measure). */

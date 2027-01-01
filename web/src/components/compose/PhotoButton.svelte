@@ -5,6 +5,7 @@
   import { PANEL, onEscape } from '../../lib/keys';
   import CurveIcon from '../CurveIcon.svelte';
   import type { MessagePhotoBody } from '../../lib/api';
+  import { loose } from '../../lib/boldNames';
   import { copyText } from '../../lib/clipboard';
   import { draft } from '../../lib/draft.svelte';
   import { t, tn } from '../../lib/i18n';
@@ -100,7 +101,7 @@
   }
 
   async function copied() {
-    const text = (await copy?.()) ?? '';
+    const text = loose((await copy?.()) ?? '');
     said = (await copyText(text)) ? { text: t('compose.photo.copied'), ok: true } : { text: t('compose.photo.copyFailed'), ok: false };
   }
 </script>

@@ -129,7 +129,7 @@
     {@const value = fitMiddle(odd.value, (bw - 40) / 3, FONT)}
     {@const names = fitMiddle(odd.names, bw - 40 - textWidth(value, FONT) - (size ? textWidth(size, FONT) + 8 : 0), '600 13px sans-serif')}
     <g class="box {v.f.severity}" class:chosen={chosen === `family:${v.f.family}`} role="button" tabindex="0" data-testid="checks-family" onclick={() => onpick(`family:${v.f.family}`)} onkeydown={press(() => onpick(`family:${v.f.family}`))}>
-      <title>{v.f.family} : {v.f.key}, {ratio}. {odd.all}</title>
+      <title>{v.f.family}&nbsp;: {v.f.key}, {ratio}. {odd.all}</title>
       <rect class="frame" x={p.x} y={p.y} width={bw} height={bh} rx="9" />
       <text class="strong" x={p.x + 12} y={c - 12}>{fitMiddle(v.f.family ?? '', bw - 34 - textWidth(ratio, FONT), '600 13px sans-serif')}</text>
       <text class="muted" x={p.x + bw - 12} y={c - 12} text-anchor="end">{ratio}</text>

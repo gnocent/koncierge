@@ -11,6 +11,7 @@ lowers with age. Every interval below is the default; the keys sit under `cluste
 | Topology | brokers, topics, partitions, leaders, replicas | Kafka Admin API (Metadata) | 30 s |
 | Offsets | end offsets, committed offsets, groups and members | ListOffsets, OffsetFetch, DescribeGroups | 15 s |
 | Commit stream | every commit and rebalance, exactly when it happens | reads `__consumer_offsets` | continuous |
+| Blocked groups | whether what follows their position is only an aborted transaction | reads the messages, keeps none | 15 s, when a group seems blocked |
 | Configurations | topic and broker settings | DescribeConfigs | 30 s to 10 min, by size |
 | Disks | log dirs, size of each replica | DescribeLogDirs | 30 s to 2 min, by size |
 | ACLs | access rules | Admin API | as configurations |

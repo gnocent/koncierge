@@ -15,8 +15,7 @@ Simulateur sans réseau, 36 brokers sur 3 racks, 25 000 topics, 112 015 partitio
 | Cycle des offsets | 408 ms | 1,7 s |
 | Un écran, avec tout l'historique | | 2,1 s |
 
-Un vrai Kafka de 12 brokers (1 CPU chacun) a été monté jusqu'à 100 080 partitions, 25 007 topics et 2 004 groupes. Les brokers étaient
-saturés ; la capture y a pris 3,1 s en médiane et le cycle des offsets 4,8 s. Les deux sont restés sous 15 s en médiane jusqu'à environ 80 000 partitions.
+Un vrai Kafka de 12 brokers (1 CPU chacun, sur une seule machine) a été monté jusqu'à 100 080 partitions, 25 007 topics et 2 004 groupes. Les brokers étaient saturés. Une fois la montée finie, la capture y a pris 3,1 s en médiane (56 s au pire) et le cycle des offsets 4,8 s (33 s au pire). Pendant la montée, les deux sont restés sous 15 s en médiane jusqu'à environ 80 000 partitions. À partir de 50 000 partitions, un plan de rééquilibrage ou de vidage y était refusé ([limites](limits.md)).
 
 ## Rythme de collecte
 

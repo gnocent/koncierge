@@ -2709,6 +2709,16 @@ components:
             read:
               type: array
               items: {type: number, nullable: true}
+            produced_bytes:
+              type: array
+              description: "The same flow in bytes per second, estimated from the mean size of the messages of each topic. Null when the point is not measured, or when messages moved and their bytes are not known or round to zero. Absent when no size is known."
+              items: {type: integer, format: int64, nullable: true}
+            read_bytes:
+              type: array
+              description: "As `produced_bytes`, for what the consumer groups read."
+              items: {type: integer, format: int64, nullable: true}
+            produced_bytes_partial: {type: boolean, description: "`produced_bytes` is a minimum: some topics that moved have no known size (compacted, tiered, empty, deleted)."}
+            read_bytes_partial: {type: boolean, description: "`read_bytes` is a minimum, for the same reason."}
         rates_state: {type: string, enum: [computing, unavailable], description: "Why `rates` is absent: being computed, or not computable (no history, or it could not be read). Absent with `rates`, and for a cluster that is being read for the first time."}
         topology:
           type: object

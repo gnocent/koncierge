@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"cmp"
 	"errors"
 	"strings"
 	"time"
@@ -11,10 +12,13 @@ import (
 // sample is the example that a preview is rendered on: nothing real, nothing sent.
 func (e *Engine) sample() Notification {
 	at := e.clk.Now().UnixMilli()
-	n := Notification{Cluster: "kafka-prod-par1", ID: "retention_close:sample", Kind: "retention_close", Severity: "severe",
+	n := Notification{Cluster: "kafka-prod-par1", ID: "retention_risk:sample", Kind: "retention_risk", Severity: "severe",
 		Subject: "audit.events", Phase: PhaseStart, Since: at - int64(40*time.Minute/time.Millisecond), At: at, Total: 3,
 		Items: []string{"reporting-batch-nightly", "audit.events"}, Lang: e.lang,
 		Diagnosis: &Diagnosis{Summary: "A reader is catching up: it should be done around 05:40."}}
+	if e.lang == "fr" {
+		n.Diagnosis.Summary = "Un lecteur rattrape son retard : il aura fini vers 05:40."
+	}
 	if base := e.PublicURL(); base != "" {
 		n.Link = base + "/c/" + n.Cluster + "/alerts"
 	}
@@ -44,11 +48,26 @@ func (e *Engine) PreviewText(kind, body string) (title string, lines []string) {
 		return "", strings.Split(body, "\n")
 	}
 	n := e.sample()
-	title, lines = n.Headline(), []string{}
-	if rest := strings.TrimSpace(strings.TrimPrefix(n.body(), title)); rest != "" {
+	head, text := n.Headline(), n.body()
+	if kind == "teams" || kind == "mattermost" { // read by people: the clear text
+		head, text = n.sayHeadline(), n.sayBody()
+	}
+	title, lines = head, []string{}
+	if rest := strings.TrimSpace(strings.TrimPrefix(text, title)); rest != "" {
 		lines = strings.Split(rest, "\n")
 	}
 	return title, lines
+}
+
+// TextFor is the text of a line of the queue of a channel as it will leave, link included: the clear text for the mail, Teams and
+// Mattermost, whose line has no language of its own, the text of the codes for the others.
+func (e *Engine) TextFor(channel string, n Notification) string {
+	kind, _, _ := e.ChannelKind(channel)
+	if channel == ChannelMail || strings.HasSuffix(channel, ":"+ChannelMail) || kind == "teams" || kind == "mattermost" {
+		n.Lang = cmp.Or(n.Lang, e.lang)
+		return n.clearText()
+	}
+	return n.Text()
 }
 
 // ErrUnknownKind is the answer of Preview to a type of channel that does not exist.

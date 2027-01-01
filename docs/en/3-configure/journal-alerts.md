@@ -28,7 +28,7 @@ alerts:
 - It goes to the global channels and to the teams that own a topic or group of the events.
 - A burst is one notification: a window of 60 s opens at the first event, and one message goes out at the end with the count and the first three objects (400 topics created at once: one message). Expect 60 to 70 s of delay.
 - A silence on the cluster or on the object, judged at the date of the event, takes it out for good.
-- The text follows `assistant.language`, gives times in UTC, and says "outside Koncierge" or "by Koncierge" when the origin is known (the followed ACLs know it).
+- The text follows `assistant.language`, gives times in UTC, and says "outside Koncierge" or "by Koncierge" when the origin is known (the followed ACLs know it). In the mail, `teams` and `mattermost`, the types of event are named as on the screen.
 
 ## No catch-up, no duplicate
 

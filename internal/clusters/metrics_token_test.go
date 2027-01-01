@@ -39,13 +39,15 @@ func TestMetricsToken(t *testing.T) {
 	}
 	r, reg := exportRig(t, yaml)
 	reg.SetMetricsToken("s3cret")
-	for name, auth := range map[string]string{"none": "", "wrong": "Bearer nope", "no scheme": "s3cret", "basic": "Basic s3cret"} {
+	for name, auth := range map[string]string{"none": "", "wrong": "Bearer nope", "no scheme": "s3cret", "basic": "Basic s3cret", "lower wrong": "bearer nope"} {
 		if code, www := get(r, auth); code != http.StatusUnauthorized || www != "Bearer" {
 			t.Errorf("%s: %d %q", name, code, www)
 		}
 	}
-	if code, _ := get(r, "Bearer s3cret"); code != http.StatusOK {
-		t.Errorf("right token: %d", code)
+	for _, auth := range []string{"Bearer s3cret", "bearer s3cret", "BEARER s3cret"} {
+		if code, _ := get(r, auth); code != http.StatusOK {
+			t.Errorf("right token (%q): %d", auth, code)
+		}
 	}
 	if !(&handlers{reg: reg}).metricsKafka() || (&handlers{reg: New(nil)}).metricsKafka() {
 		t.Error("metricsKafka must follow the token")

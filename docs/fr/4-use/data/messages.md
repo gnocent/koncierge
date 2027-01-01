@@ -35,7 +35,7 @@ message lu** le remplissent. Le dessin montre les partitions visées et les cons
 
 Trois étapes : **Saisie**, **Aperçu**, **Écriture**. **Voir l’aperçu** montre les octets encodés et la partition de chaque
 message ; lui seul peut être écrit, et toute modification de la saisie le retire. Sur un cluster à double accord, l'écriture
-devient une demande d'approbation.
+devient une demande d'approbation. L’**Appel API** de l’aperçu masque les clés, les valeurs et les valeurs d’en-tête (seul leur nombre d’octets reste) ; **Montrer le contenu** les affiche, et **Copier** garde toujours l’appel entier.
 
 Une fois écrit, chaque message dit son offset, son refus, ou qu'il est resté sans réponse (Kafka l'a peut-être écrit : lis la
 fin de la partition avant de le renvoyer). **Reprendre le refusé** ne reprend jamais les messages sans réponse.

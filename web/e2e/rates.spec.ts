@@ -311,7 +311,7 @@ test.describe('the bytes per second beside the messages per second', () => {
     await expect(est).toHaveText(/^≈ .*o\/s$/);
     await expect(est).toHaveAttribute('data-estimate', 'true');
     await est.hover();
-    await expect(page.locator('#tip-bubble')).toContainText(/Estimation : .* × taille moyenne d’un message/);
+    await expect(page.locator('#tip-bubble')).toContainText(/Estimation\s: .* × taille moyenne d’un message/);
     await expect(page.locator('#tip-bubble')).toContainText('Kafka ne mesure les octets que par broker');
     // A compacted topic has none, and says why: its size does not follow its messages.
     const compacted = page.locator('tr', { hasText: 'audit-log' }).first().locator('[data-col="bytes_rate"]').getByTestId('volume');
@@ -370,7 +370,7 @@ test.describe('the bytes per second beside the messages per second', () => {
     // The head of a topic: the bytes are in the bubble of what is produced, an estimate; a compacted topic says why it has none.
     await page.goto('/c/demo/t/clickstream');
     await page.getByTestId('topic-live-produced').hover();
-    await expect(page.locator('#tip-bubble')).toContainText(/≈ [\d,.\s]+ ?[KMGT]?i?o\/s · Estimation : .* × taille moyenne d’un message/);
+    await expect(page.locator('#tip-bubble')).toContainText(/≈ [\d,.\s]+ ?[KMGT]?i?o\/s · Estimation\s: .* × taille moyenne d’un message/);
     await labelled(page, 'head of a topic', 3);
     await page.goto('/c/demo/t/audit-log');
     await page.mouse.move(0, 0);

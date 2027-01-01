@@ -44,3 +44,10 @@ export function sorted(items: StreamItem[], col: Col, down: boolean): StreamItem
     return down ? -d : d;
   });
 }
+
+/** What the tip of a step says of its age: null when it is not known, 'upToDate' under a minute, else the age in ms. The server judges each step
+ * on its own topics: an age it gives is true, whatever is not known of the rest of the application. */
+export function stepAge(behindMs: number | null | undefined): 'upToDate' | number | null {
+  if (behindMs === null || behindMs === undefined) return null;
+  return behindMs < 60_000 ? 'upToDate' : behindMs;
+}

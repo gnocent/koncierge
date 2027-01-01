@@ -350,7 +350,7 @@ test('pause: 50 partitions are listed, the rest is counted and sent to the probl
   await expect(page.getByTestId('move-pause-partition').nth(1)).toContainText('partition disparue du cluster');
   const rest = page.getByTestId('move-pause-rest');
   await expect(rest).toContainText('et 212 autres partitions sous leur minimum, sur 262');
-  await expect(rest.getByRole('link', { name: /Problème « sous min.insync.replicas »/ })).toHaveAttribute('href', '/c/atelier?focus=under_min_isr');
+  await expect(rest.getByRole('link', { name: /Problème «\ssous min.insync.replicas\s»/ })).toHaveAttribute('href', '/c/atelier?focus=under_min_isr');
   // 49 of the 50 kept are still under and 212 are not listed: the wait is not counted from the 50.
   await expect(page.getByTestId('move-not-healthy')).toContainText('Des partitions sont encore sous leur minimum');
 });

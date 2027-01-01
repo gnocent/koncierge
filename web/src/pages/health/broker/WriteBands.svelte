@@ -14,7 +14,7 @@
   import type { Grid } from '../../../lib/api/flow';
   import { bandsOf } from './writeBands';
 
-  let { broker, writes, grid, from, to, n, now, mute, h, at = $bindable(null) }: {
+  let { broker, writes, grid, from, to, n, now, live = false, mute, h, at = $bindable(null) }: {
     broker: WriteBroker;
     writes: Writes;
     /** The series of the broker over the period; null: not read. */
@@ -23,13 +23,15 @@
     to: number;
     n: number;
     now: number;
+    /** The period ends now, not at a date. */
+    live?: boolean;
     mute: { since: number | null } | null;
     h: number;
     at?: number | null;
   } = $props();
 
   const step = $derived((to - from) / n);
-  const model = $derived(bandsOf(grid, broker, { from, step, n }));
+  const model = $derived(bandsOf(grid, broker, { from, step, n }, live));
   const limit = $derived(typeof writes.limit_ms === 'number' && writes.limit_ms > 0 ? writes.limit_ms : 20);
   const col = $derived(at ?? n - 1);
   const slow = $derived(broker.state === 'slow');

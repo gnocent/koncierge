@@ -184,9 +184,13 @@ type outgoingTotal struct {
 }
 
 // waitingText is the text of a line of the queue as it will leave, without its link.
-func waitingText(n alerts.Notification) string {
+// The mail, Teams and Mattermost lines say the clear text, the others the codes they will send.
+func waitingText(e *alerts.Engine, channel string, n alerts.Notification) string {
 	n.Link = ""
 	text := []rune(n.Text())
+	if e != nil {
+		text = []rune(e.TextFor(channel, n))
+	}
 	if len(text) > outgoingTextMax {
 		return string(text[:outgoingTextMax]) + "…"
 	}
@@ -404,7 +408,7 @@ func (h *handlers) outgoingAlerts(ctx context.Context, out *outgoingAnswer, clus
 	}
 	for ch, f := range failures { // a line still tried outweighs what was given up
 		n := f.note
-		fail := &outgoingFailing{Since: f.since, Reason: cmp.Or(f.line.FailClass, alerts.ReasonOther), Tries: f.line.Tries, Max: alerts.MaxTries, Next: f.line.Next, Text: waitingText(n)}
+		fail := &outgoingFailing{Since: f.since, Reason: cmp.Or(f.line.FailClass, alerts.ReasonOther), Tries: f.line.Tries, Max: alerts.MaxTries, Next: f.line.Next, Text: waitingText(h.reg.alerts, ch, n)}
 		if eps := n.Episodes(); len(eps) == 1 {
 			if e, ok := byID[eps[0]]; ok {
 				a := ref(e)

@@ -34,7 +34,7 @@ Each message is typed as text, or field by field when a schema is chosen; **Past
 it. The drawing shows the partitions targeted and the consumer groups that will read them.
 
 Three steps: **Entry**, **Preview**, **Writing**. **Preview** shows the encoded bytes and the partition of each message; only that
-can be written, and any change to the entry removes it. On a cluster with dual approval, writing becomes an approval request.
+can be written, and any change to the entry removes it. On a cluster with dual approval, writing becomes an approval request. The **API call** of the preview hides the keys, the values and the header values (only their byte count stays); **Show the content** displays them, and **Copy** always keeps the whole call.
 
 Once written, each message says its offset, its refusal, or that it got no answer (Kafka may have written it: read the end of the
 partition before sending it again). **Take the refused again** never takes the unanswered messages.

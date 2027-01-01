@@ -105,7 +105,7 @@
     <rect x={d.box.x0} y={d.box.y0} width={d.box.x1 - d.box.x0} height={d.box.y1 - d.box.y0} rx="9" style:fill="var(--surface)" style:stroke="var(--border-strong)" />
     <DrawPicto name="disk" x={d.box.x0 + 11} y={(d.box.y0 + d.box.y1) / 2 - 11} size={22} />
     {#if !d.lines.length}
-      <text class="m" x={d.box.x0 + 41} y={(d.box.y0 + d.box.y1) / 2 + 4.5}>{t('bdesc.draw.disk')} : {t('bdesc.draw.unread')}</text>
+      <text class="m" x={d.box.x0 + 41} y={(d.box.y0 + d.box.y1) / 2 + 4.5}>{t('bdesc.draw.disk')}&nbsp;: {t('bdesc.draw.unread')}</text>
     {/if}
     {#if gauge}<text class="b" x={d.box.x0 + 41} y={gauge.y + 4.5} use:tip={gauge.disk.dir}>{t('bdesc.draw.disk')}</text>{/if}
     {#each d.lines as l (l.disk.dir)}

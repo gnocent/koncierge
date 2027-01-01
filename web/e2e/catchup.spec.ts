@@ -103,7 +103,7 @@ test('a hypothesis is said apart from the figure, with its base', async ({ page 
   // Narrow figures say only the hour: the speed is in the bubble.
   await expect(page.getByTestId('group-lag-catch')).toContainText(/(rattrapé|au mieux) /);
   await bubble(page, 'group-lag-catch', /1\s?100 msg\/s/);
-  await bubble(page, 'group-lag-catch', /son bon rythme : 95 % du temps, il lit moins que cela\. Écrit : 900 msg\/s sur 1 topic, mesuré sur 7 jours\./);
+  await bubble(page, 'group-lag-catch', /son bon rythme\s: 95 % du temps, il lit moins que cela\. Écrit\s: 900 msg\/s sur 1 topic, mesuré sur 7 jours\./);
 });
 
 test('a hypothesis of a group of several topics says it is the whole group, with the production of all its topics', async ({ page }) => {
@@ -113,7 +113,7 @@ test('a hypothesis of a group of several topics says it is the whole group, with
     g.summary.catchup = { state: 'never', topic: 'orders', read: 640, produced: 900, hypothesis: { eta_ms: 7_800_000, read_p95: 1100, produced: 2100, topics: 3, days: 7 } };
   });
   await late(page);
-  await bubble(page, 'group-lag-catch', /Écrit : 2\s?100 msg\/s sur 3 topics/);
+  await bubble(page, 'group-lag-catch', /Écrit\s: 2\s?100 msg\/s sur 3 topics/);
 });
 
 test('a group that reads what is produced keeps pace: no time, no "ne rattrape pas", no hypothesis, its base said', async ({ page }) => {

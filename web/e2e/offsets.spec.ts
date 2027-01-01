@@ -83,11 +83,21 @@ test('a rebalance of the stream is in the journal at its exact time, once, and t
   const body = page.getByTestId('group-rebalance-body');
   await expect(body).toContainText('un membre est arrivé');
   await expect(body).toContainText('1 → 2');
-  // Who is there after is what the reading of 30 seconds later says: a replay on a loaded machine may hold no reading between the two,
+  // Who is there after is what the reading of 30 seconds later says: a replay on a loaded machine may hold no reading after the end,
   // and the screen has then nobody to show.
   const after = await (await page.request.get(`/api/v1/clusters/offsets/groups/analytics?at=${rb.ts_hi + 30_000}`)).json();
-  test.skip(!after.group.members?.length, 'no reading within the 30 seconds after the rebalance: the machine is loaded');
-  await expect(body.getByTestId('group-rebalance-member').first()).toContainText('analytics-');
+  test.skip(after.read_at < rb.ts_hi, 'no reading after the end of the rebalance: the machine is loaded');
+  await expect(body.getByTestId('group-rebalance-after').getByTestId('group-rebalance-member').first()).toContainText('analytics-');
+
+  // The same readings, their date as new but without who joined (a coordinator that did not answer): they are not the members after.
+  await page.route(/\/api\/v1\/clusters\/offsets\/groups\/analytics\?(.*&)?at=/, async (route) => {
+    const res = await route.fetch();
+    const said = await res.json();
+    await route.fulfill({ response: res, json: { ...said, group: { ...said.group, members: [] } } });
+  });
+  await page.reload();
+  await expect(body.getByTestId('group-rebalance-after-unread')).toBeVisible();
+  await expect(body.getByTestId('group-rebalance-after').getByTestId('group-rebalance-member')).toHaveCount(0);
 });
 
 /** The commits are told on the right once their band is chosen. */

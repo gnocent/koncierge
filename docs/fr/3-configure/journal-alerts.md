@@ -28,7 +28,7 @@ alerts:
 - Elle va aux canaux globaux et aux équipes qui possèdent un topic ou un groupe des événements.
 - Une rafale est une seule notification : une fenêtre de 60 s s'ouvre au premier événement, et un message part à la fin avec le nombre et les trois premiers objets (400 topics créés d'un coup : un seul message). Comptez 60 à 70 s de délai.
 - Un silence sur le cluster ou sur l'objet, jugé à la date de l'événement, la retire pour de bon.
-- Le texte suit `assistant.language`, donne les heures en UTC, et dit « hors Koncierge » ou « par Koncierge » quand l'origine est connue (les ACL suivies la connaissent).
+- Le texte suit `assistant.language`, donne les heures en UTC, et dit « hors Koncierge » ou « par Koncierge » quand l'origine est connue (les ACL suivies la connaissent). Dans le courrier, `teams` et `mattermost`, les types d'événement portent le nom de l'écran.
 
 ## Ni rattrapage, ni doublon
 

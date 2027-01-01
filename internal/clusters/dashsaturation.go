@@ -12,6 +12,7 @@ import (
 	"koncierge/internal/collector"
 	"koncierge/internal/dashboard"
 	"koncierge/internal/diag"
+	"koncierge/internal/source"
 )
 
 // Curves of the form saturation: the window of the series of the disk of a broker and the number of points of its curve.
@@ -28,6 +29,38 @@ type saturationAnswer struct {
 	Calm     int    `json:"calm"`
 	// Limit is what the block watches: disk, retention, fd or memory.
 	Limit string `json:"limit"`
+	// Steady names the fullest of the followed objects that Calm counts, as many as a block can draw (status stable, no curve).
+	Steady []dataObject `json:"steady,omitempty"`
+}
+
+// saturationSteadyMax is the most lines (listed and calm) a block can show: the biggest block, 12 by 4, holds two columns of about
+// fifteen on a high screen.
+const saturationSteadyMax = 40
+
+// nameTheCalm sets Steady, the calm objects most full first, then by name: as many as a block can draw beside the listed ones.
+func (a *saturationAnswer) nameTheCalm(listed int, steady []dataObject) {
+	room := saturationSteadyMax - listed
+	if len(steady) == 0 || room <= 0 {
+		return
+	}
+	slices.SortFunc(steady, func(x, y dataObject) int {
+		if c := cmp.Compare(-shareOrNone(x), -shareOrNone(y)); c != 0 {
+			return c
+		}
+		return cmp.Or(cmp.Compare(x.Name, y.Name), cmp.Compare(x.Item, y.Item))
+	})
+	a.Steady = steady[:min(len(steady), room)]
+	for i := range a.Steady {
+		a.Steady[i].Status = saturationStable
+	}
+}
+
+// shareOrNone is the share of an object, -1 when it has none.
+func shareOrNone(o dataObject) float64 {
+	if o.Share == nil {
+		return -1
+	}
+	return *o.Share
 }
 
 // saturationLimit is the limit a block of the form saturation watches, from its measure and its object.
@@ -47,6 +80,15 @@ func saturationLimit(b dashboard.Block) string {
 // first: a broker (with its curve), a file system of a machine, or, for a rack, its broker nearest to full. The other
 // objects answer with no object.
 func (h *handlers) saturationData(ctx context.Context, c *Cluster, b dashboard.Block, see bool, out blockData) (blockData, error) {
+	out, err := h.saturationRows(ctx, c, b, see, out)
+	if a := out.Saturation; a != nil && a.State == "off" {
+		a.Steady, a.Calm = nil, 0 // the projection is cut: nothing is said calm, whatever the exits above left
+	}
+	return out, err
+}
+
+// saturationRows is the answer of saturationData before the rule of the projection cut.
+func (h *handlers) saturationRows(ctx context.Context, c *Cluster, b dashboard.Block, see bool, out blockData) (blockData, error) {
 	days := int(c.satDays.Load())
 	out.Saturation = &saturationAnswer{State: "off", Days: days, Limit: saturationLimit(b)}
 	if days > 0 {
@@ -74,6 +116,9 @@ func (h *handlers) saturationData(ctx context.Context, c *Cluster, b dashboard.B
 	case out.Saturation.Limit == "fd" || out.Saturation.Limit == "memory":
 		return h.saturationRatios(ctx, c, b, names, out)
 	}
+	if days == 0 {
+		return out, nil // the disks are projected no more: the projection has no line to give, and says no calm
+	}
 	if b.Object == dashboard.ObjHost {
 		return h.saturationHosts(ctx, c, want, out)
 	}
@@ -99,9 +144,9 @@ func (h *handlers) saturationData(ctx context.Context, c *Cluster, b dashboard.B
 		}
 	}
 	var listed []dataObject
-	items, _ := c.saturation(ctx)
-	for _, it := range items {
-		if _, ok := rackOf[it.Name]; it.Scope != scopeBroker || !ok {
+	all, steadyDisk := c.projectedDisks(ctx) // steadyDisk: what the projection judged stable, the only disks said calm
+	for _, it := range all {
+		if _, ok := rackOf[it.Name]; it.Scope != scopeBroker || !ok || it.Status == statusStable {
 			continue
 		}
 		o := dataObject{Name: it.Name, Status: it.Status}
@@ -135,8 +180,49 @@ func (h *handlers) saturationData(ctx context.Context, c *Cluster, b dashboard.B
 			}
 		}
 		sortSaturation(rows)
+		var steady, unread []dataObject
+		for _, rack := range slices.Sorted(maps.Keys(followed)) {
+			if slices.ContainsFunc(rows, func(o dataObject) bool { return o.Name == rack }) {
+				continue
+			}
+			o := dataObject{Name: rack}
+			proven := true
+			var ids []string // the brokers of the rack, by number: one that is not measured, or has no projection, proves nothing
+			for id := range rackOf {
+				if rackOf[id] == rack {
+					ids = append(ids, id)
+				}
+			}
+			slices.SortFunc(ids, func(a, b string) int { return cmp.Compare(brokerNumber(a), brokerNumber(b)) })
+			for _, id := range ids {
+				if !steadyDisk[satKey{scopeBroker, id, ""}] && proven { // the first one not proven stands for the rack
+					proven, o.Of, o.Share = false, id, nil
+					if sh, ok := now[id]; ok {
+						o.setShare(sh)
+					}
+				}
+			}
+			if proven { // the broker of the rack with the most used disk stands for it
+				for _, id := range ids {
+					if sh, ok := now[id]; ok && (o.Share == nil || sh > *o.Share) {
+						o.Of = id
+						o.setShare(sh)
+					}
+				}
+			}
+			if proven {
+				steady = append(steady, o)
+			} else {
+				o.Status = saturationUnread // a disk of the rack has no projection: the rack is not said calm
+				unread = append(unread, o)
+			}
+		}
+		rows = append(rows, unread...)
+		sortSaturation(rows)
+		rows = unreadBeforeShort(rows)
 		out.Saturation.Followed = len(followed)
 		out.Saturation.Calm = max(0, len(followed)-len(rows))
+		out.Saturation.nameTheCalm(len(rows), steady)
 		out.Objects = append(out.Objects, rows...)
 		return out, nil
 	}
@@ -148,21 +234,44 @@ func (h *handlers) saturationData(ctx context.Context, c *Cluster, b dashboard.B
 	for _, o := range listed { // a broker listed with no measure now is followed all the same
 		followed[o.Name] = true
 	}
+	rows := listed
+	var steady []dataObject
+	for _, id := range slices.Sorted(maps.Keys(followed)) {
+		if slices.ContainsFunc(listed, func(o dataObject) bool { return o.Name == id }) {
+			continue
+		}
+		o := dataObject{Name: id}
+		if sh, ok := now[id]; ok {
+			o.setShare(sh)
+		}
+		if steadyDisk[satKey{scopeBroker, id, ""}] {
+			steady = append(steady, o)
+		} else {
+			o.Status = saturationUnread // measured, but the projection has no word on it
+			rows = append(rows, o)
+		}
+	}
+	sortSaturation(rows)
+	rows = unreadBeforeShort(rows)
 	out.Saturation.Followed = len(followed)
-	out.Saturation.Calm = max(0, len(followed)-len(listed))
-	if len(listed) == 0 {
+	out.Saturation.Calm = max(0, len(followed)-len(rows))
+	out.Saturation.nameTheCalm(len(rows), steady)
+	if len(rows) == 0 {
 		return out, nil
 	}
 	end := h.reg.clk.Now().Unix()
 	from := end - int64(saturationCurveSpan/time.Second)
-	for i := range listed {
-		blk, err := c.coll.Series(ctx, collector.KindBrokerDiskRatio, listed[i].Name, collector.StepAgg, from, end)
+	for i := range rows {
+		if rows[i].Status == saturationUnread {
+			continue // no series to draw: that is why it is not read
+		}
+		blk, err := c.coll.Series(ctx, collector.KindBrokerDiskRatio, rows[i].Name, collector.StepAgg, from, end)
 		if err != nil {
 			return out, err
 		}
-		listed[i].withPoints(shareCurve(samplesOf(blk, from, end), from, end, saturationCurvePoints))
+		rows[i].withPoints(shareCurve(samplesOf(blk, from, end), from, end, saturationCurvePoints))
 	}
-	out.Objects = listed
+	out.Objects = rows
 	return out, nil
 }
 
@@ -181,9 +290,9 @@ func (h *handlers) saturationHosts(ctx context.Context, c *Cluster, want map[str
 		}
 	}
 	var listed []dataObject
-	items, _ := c.saturation(ctx)
-	for _, it := range items {
-		if it.Scope != scopeHost || !want[it.Name] {
+	all, steadyDisk := c.projectedDisks(ctx)
+	for _, it := range all {
+		if it.Scope != scopeHost || !want[it.Name] || it.Status == statusStable {
 			continue
 		}
 		o := dataObject{Name: it.Name, Item: it.Item, Status: it.Status}
@@ -204,9 +313,29 @@ func (h *handlers) saturationHosts(ctx context.Context, c *Cluster, want map[str
 	for _, o := range listed { // a file system listed with no measure now is followed all the same
 		followed[fs{o.Name, o.Item}] = true
 	}
+	rows := listed
+	var steady []dataObject
+	for k := range followed {
+		if slices.ContainsFunc(listed, func(o dataObject) bool { return o.Name == k.host && o.Item == k.mount }) {
+			continue
+		}
+		o := dataObject{Name: k.host, Item: k.mount}
+		if sh, ok := now[k]; ok {
+			o.setShare(sh)
+		}
+		if steadyDisk[satKey{scopeHost, k.host, k.mount}] {
+			steady = append(steady, o)
+		} else {
+			o.Status = saturationUnread
+			rows = append(rows, o)
+		}
+	}
+	sortSaturation(rows)
+	rows = unreadBeforeShort(rows)
 	out.Saturation.Followed = len(followed)
-	out.Saturation.Calm = max(0, len(followed)-len(listed))
-	out.Objects = append(out.Objects, listed...)
+	out.Saturation.Calm = max(0, len(followed)-len(rows))
+	out.Saturation.nameTheCalm(len(rows), steady)
+	out.Objects = append(out.Objects, rows...)
 	return out, nil
 }
 
@@ -222,8 +351,12 @@ func (h *handlers) saturationGroups(ctx context.Context, c *Cluster, snap collec
 	if err != nil {
 		return out, err
 	}
+	var refused map[string]string // the groups whose positions the brokers refused: what the collection kept of them says nothing
+	if snap.Offsets != nil {
+		refused = snap.Offsets.GroupErrors
+	}
 	lags := map[string][]diag.GroupLag{}
-	for _, l := range in.Lags {
+	for _, l := range withoutRefused(in.Lags, refused) {
 		if want[l.Group] {
 			l.Abandoned = false
 			lags[l.Group] = append(lags[l.Group], l)
@@ -231,38 +364,117 @@ func (h *handlers) saturationGroups(ctx context.Context, c *Cluster, snap collec
 	}
 	nowMs := h.reg.clk.Now().UnixMilli()
 	followed := 0
-	var rows []dataObject
+	var rows, steady []dataObject
 	for i := range snap.Topology.Groups {
 		g := snap.Topology.Groups[i].Name
 		if !want[g] {
 			continue
 		}
 		followed++
-		left := diag.RetentionLeft(lags[g])
-		switch {
-		case left == nil:
-		case left.Lost:
-			rows = append(rows, dataObject{Name: g, Of: left.Topic, Status: saturationLost})
-		case left.Ms != nil:
-			days := float64(*left.Ms) / 86400000
-			rows = append(rows, dataObject{Name: g, Of: left.Topic, Status: diag.StateFull, DaysLeft: &days, FullAt: nowMs + *left.Ms})
-		case left.Reason == diag.RetentionAgeUnknown:
-			rows = append(rows, dataObject{Name: g, Of: left.Topic, Status: diag.StateTooShort})
+		if o, listed := groupSaturation(g, lags[g], positionsUnread(in, snap.Offsets, g, lags[g]), nowMs); listed {
+			rows = append(rows, o)
+		} else {
+			steady = append(steady, o)
 		}
 	}
 	sortSaturation(rows)
+	rows = unreadBeforeShort(rows)
 	moveFirst(rows, saturationLost)
 	out.Saturation.Followed = followed
 	out.Saturation.Calm = max(0, followed-len(rows))
+	out.Saturation.nameTheCalm(len(rows), steady)
 	out.Objects = append(out.Objects, rows...)
 	return out, nil
+}
+
+// positionsUnread says that what a group has not read cannot be told: the positions were not read (not at all, the commits of every
+// group, or those of this group, or the lag of a share group), or the group has some that gave no line of lag.
+func positionsUnread(in diag.Input, off *source.OffsetsSample, g string, lags []diag.GroupLag) bool {
+	if off == nil || commitsUnread(off) || off.GroupErrors[g] != "" || in.ShareNotRead[g] || in.ShareUnreadable[g] != "" {
+		return true
+	}
+	return len(lags) == 0 && len(off.Commits[g]) > 0
+}
+
+// groupSaturation is the row a group earns from what the retention does to the positions it has not read; the second result is
+// false for a group with no row (calm: no loss is expected, which a purge by size could still change).
+func groupSaturation(g string, lags []diag.GroupLag, unread bool, nowMs int64) (dataObject, bool) {
+	left := diag.RetentionLeft(lags)
+	if left == nil || !left.Lost && left.Ms == nil {
+		left = lossOf(lags, unread) // no date: what was not read is said; a date known on one topic stands, whatever another hides
+	}
+	switch {
+	case left == nil:
+	case left.Lost:
+		return dataObject{Name: g, Of: left.Topic, Status: saturationLost}, true
+	case left.Reason == lossUnread:
+		return dataObject{Name: g, Of: left.Topic, Status: saturationUnread}, true
+	case left.Ms != nil:
+		days := float64(*left.Ms) / 86400000
+		return dataObject{Name: g, Of: left.Topic, Status: diag.StateFull, DaysLeft: &days, FullAt: nowMs + *left.Ms}, true
+	case left.Reason == diag.RetentionAgeUnknown:
+		return dataObject{Name: g, Of: left.Topic, Status: diag.StateTooShort}, true
+	}
+	return dataObject{Name: g}, false
 }
 
 // Statuses of a row of the form saturation besides those of the projection of a disk.
 const (
 	saturationLost   = "lost"   // the retention has already deleted what the group had not read
 	saturationStable = "stable" // the use does not climb
+	saturationUnread = "unread" // followed, but nothing proves it calm: the positions or the projection were not read
 )
+
+// satKey names a disk of the projection: its scope, its broker or machine, and its mount point for a machine.
+type satKey struct{ scope, name, item string }
+
+// brokerNumber is the number a name is made of, or 0: the brokers go by number.
+func brokerNumber(id string) int {
+	n, _ := strconv.Atoi(id)
+	return n
+}
+
+// projectedDisks is the projection of the disks (all of them, the stable too) and the set of those it judged stable, the only ones
+// to be said calm: none when the last reading that succeeded is old (the projection fails and the old items stay).
+func (c *Cluster) projectedDisks(ctx context.Context) ([]satItem, map[satKey]bool) {
+	all, at := c.disks(ctx)
+	return all, steadyDisks(all, at, c.clk.Now())
+}
+
+// steadyDisks is the set of the stable disks of a projection read at `at`, empty when that is older than twice saturationEvery.
+func steadyDisks(all []satItem, at, now time.Time) map[satKey]bool {
+	steady := map[satKey]bool{}
+	if now.Sub(at) >= 2*saturationEvery {
+		return steady
+	}
+	for _, it := range all {
+		if it.Status != statusStable {
+			continue
+		}
+		item := it.Item
+		if it.Scope == scopeBroker {
+			item = "" // the log directory of a broker is not part of its name
+		}
+		steady[satKey{it.Scope, it.Name, item}] = true
+	}
+	return steady
+}
+
+// unreadBeforeShort puts the lines that were not read after those that have a date and before those that cannot have one yet,
+// the order of the others kept.
+func unreadBeforeShort(rows []dataObject) []dataObject {
+	rank := func(o dataObject) int {
+		switch o.Status {
+		case saturationUnread:
+			return 1
+		case diag.StateTooShort:
+			return 2
+		}
+		return 0
+	}
+	slices.SortStableFunc(rows, func(a, b dataObject) int { return cmp.Compare(rank(a), rank(b)) })
+	return rows
+}
 
 // saturationRatios answers the limits that are a share of 0 to 1 read as a series (the file descriptors of a broker, the
 // memory of a machine): the line of least squares through the last days, followed to 1. A row per object that has a series,

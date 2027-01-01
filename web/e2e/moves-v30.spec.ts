@@ -563,7 +563,7 @@ test.describe('états', () => {
       scope: { topics: 46 },
     });
     await page.goto('/c/atelier/moves?job=9');
-    await expect(tile(page, 'rate')).toHaveAttribute('aria-description', /sur la dernière heure : 34(,0)? Mio\/s à 44(,0)? Mio\/s/);
+    await expect(tile(page, 'rate')).toHaveAttribute('aria-description', /sur la dernière heure\s: 34(,0)? Mio\/s à 44(,0)? Mio\/s/);
     await expect(page.getByTestId('move-scope')).toHaveText('Portée : famille payments, 46 topics, topics internes laissés de côté, brokers écartés : 12');
   });
 

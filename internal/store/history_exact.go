@@ -397,6 +397,33 @@ func (h *History) CloseAbsent(ctx context.Context, c Capture, names []string) ([
 	return evs, nil
 }
 
+// Behind counts the partitions of topo whose leader epoch is smaller than the one the history holds: a reading
+// served by a broker that lags. Only the topics read without error and with the same non-empty ID as the history's
+// are compared (a topic created again starts over at epoch 0), and an epoch not read (below 0) is not. It writes nothing.
+func (h *History) Behind(ctx context.Context, topo *source.Topology) (int, error) {
+	h.imu.Lock()
+	defer h.imu.Unlock()
+	cs, err := h.state(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for i := range topo.Topics {
+		tp := &topo.Topics[i]
+		v := cs.topics[tp.Name]
+		if v == nil || tp.Err != "" || tp.ID == "" || tp.ID != v.id {
+			continue
+		}
+		for j := range tp.Partitions {
+			p := &tp.Partitions[j]
+			if old := v.parts[p.ID]; old != nil && p.LeaderEpoch >= 0 && p.LeaderEpoch < old.epoch {
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
 // eventAt writes an event at the date it happened, which another source knew: the stream of
 // __consumer_offsets, the last fetch of a broker. The journal is read, and exported, by date and
 // past the last write only, and it is stored in the file of the week of this capture, which is read

@@ -60,5 +60,12 @@ export function beside(need: number, xc: number, left: number, right: number): {
   return need > after && before > after ? { x: xc - 6, anchor: 'end', room: before } : { x: xc + 46, anchor: 'start', room: after };
 }
 
+/** Words after the end of a curve drawn from the date: where they begin and how much room they have, or none when they do not fit there. */
+export function pastCurve(need: number, last: number, from: number, right: number): { x: number; anchor: 'start'; room: number } | null {
+  const x = Math.max(from, last + 14);
+  const room = right - x - 4;
+  return room >= need ? { x, anchor: 'start', room } : null;
+}
+
 /** Cut words that keep too few letters say nothing: « 3… » is not a name. */
 export const readable = (cut: string, whole: string): boolean => cut === whole || cut.length >= 9;

@@ -232,6 +232,12 @@ export function hideReading(node: Element): void {
   if (owner === node) drop();
 }
 
+/** Where the pointer is in a drawing, in the units it is laid out in: the preview of a block shows it smaller than its size. */
+export function pointIn(svg: SVGGraphicsElement, e: PointerEvent): { x: number; y: number } {
+  const m = svg.getScreenCTM();
+  return m ? { x: (e.clientX - m.e) / m.a, y: (e.clientY - m.f) / m.d } : { x: 0, y: 0 };
+}
+
 /** Svelte action: the drawing says, under the pointer or the finger, what `read` gives for the column, with a ring on each of its paths
  *  marked `data-curve="<key of a line>"`. It stops no click. */
 export function reading(node: Element, options: Options) {

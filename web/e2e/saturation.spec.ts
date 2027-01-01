@@ -82,7 +82,7 @@ test('the page of a machine says it for each file system that fills', async ({ p
   await page.goto('/c/saturation/m/kafka-b?win=1h&pane=health&view=curves');
   const line = page.getByTestId('agent-curves').getByTestId('saturation-line');
   await expect(line).toHaveCount(1);
-  await expect(line).toContainText(/\/data\/broker-5 : plein dans [345]\sjours/);
+  await expect(line).toContainText(/\/data\/broker-5\s: plein dans [345]\sjours/);
   await expect(line).toHaveAttribute('data-tone', 'warn');
   await page.goto('/c/saturation/m/kafka-a?win=1h&pane=health&view=curves');
   await expect(page.getByTestId('agent-curves')).toBeVisible();

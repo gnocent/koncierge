@@ -134,7 +134,7 @@
         <div data-testid="cause-target" data-task={task?.id ?? -1}>
           {#each causes as c (c.code + c.rank)}
             <div data-testid="cause" data-code={c.code} data-rank={c.rank}>
-              <p><b data-testid="cause-title">{t(`connect.cause.${c.code}` as Key)}</b> : {t(`connect.cause.${c.code}.why` as Key)}</p>
+              <p><b data-testid="cause-title">{t(`connect.cause.${c.code}` as Key)}</b>&nbsp;: {t(`connect.cause.${c.code}.why` as Key)}</p>
               <p class="proof" data-testid="cause-proof" title={`${c.exception} ${c.line}`}><span class="lead">{t('connect.causes.proof')}</span> <code class="mono">{c.exception}</code> <span class="mono">{c.line}</span></p>
             </div>
           {/each}

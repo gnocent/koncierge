@@ -31,6 +31,7 @@
   import { causesOf, leftToRead, readWhole, rereadIn, topline, valuesOf, type End } from './top';
   import Way from './Way.svelte';
   import See from '../../../components/frame/See.svelte';
+  import { withoutContent } from './hidden';
 
   let { cluster, name, recent, onchoose, onadvice, ondetail, aside = $bindable() }: {
     cluster: string;
@@ -459,7 +460,12 @@
   // The call that the button sends, and the table of the preview: both folded.
   let shownToo = $state<'' | 'api' | 'table'>('');
   let copied = $state('');
-
+  // The call as copied is whole; as shown, its content is hidden until this text is asked for.
+  let revealed = $state('');
+  // Back at the entry or on to the write, the content is hidden again: showing it is asked for each time.
+  $effect(() => {
+    if (step !== 'preview') revealed = '';
+  });
 
   const figures = $derived(
     topline({
@@ -577,7 +583,7 @@
       {@render steps()}
       <span class="tools">
         {#if step === 'preview'}
-          {#if act.call}<button type="button" class="btn" aria-expanded={shownToo === 'api'} onclick={() => (shownToo = shownToo === 'api' ? '' : 'api')} data-testid="action-api-toggle">{t('mprod.act.api')}</button>{/if}
+          {#if act.call}<button type="button" class="btn" aria-expanded={shownToo === 'api'} onclick={() => ((shownToo = shownToo === 'api' ? '' : 'api'), (revealed = ''))} data-testid="action-api-toggle">{t('mprod.act.api')}</button>{/if}
           <button type="button" class="btn" aria-expanded={shownToo === 'table'} onclick={() => (shownToo = shownToo === 'table' ? '' : 'table')} data-testid="produce-table-toggle">{t('mprod.act.table')}</button>
           <button type="button" class="btn" onclick={() => (editing = true)} data-testid="produce-back">{t('mprod.act.back')}</button>
         {:else if step === 'send'}
@@ -629,11 +635,12 @@
     {#if step === 'preview' && shownToo === 'api' && act.call}
       <div class="said" data-testid="action-api">
         <p class="mono" data-testid="action-api-request"><b>POST</b> {act.call.path}</p>
-        <pre class="mono" data-testid="action-api-body">{act.call.text}</pre>
+        <pre class="mono" data-testid="action-api-body">{revealed === act.call.text ? act.call.text : withoutContent(act.call.text, (n) => t(n === 1 ? 'mprod.call.hidden.one' : 'mprod.call.hidden.other', { n }))}</pre>
         <p>
           <button type="button" class="btn" onclick={async () => act.call && (await copyText(act.call.text)) && (copied = act.call.text)} data-testid="action-api-copy">{copied === act.call.text ? t('secret.copied') : t('secret.copy')}</button>
-          <span class="note" data-testid="action-api-note">{t('action.api.note')}</span>
+          <button type="button" class="btn" aria-pressed={revealed === act.call.text} onclick={() => act.call && (revealed = revealed === act.call.text ? '' : act.call.text)} data-testid="action-api-reveal">{revealed === act.call.text ? t('mprod.call.hide') : t('mprod.call.show')}</button>
         </p>
+        <p><span class="note" data-testid="action-api-note">{t('action.api.note')}</span></p>
       </div>
     {:else if step === 'preview' && shownToo === 'table' && after}
       <ProducePreview {cluster} {after} blockers={act.shown?.blockers ?? []} />

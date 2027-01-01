@@ -34,3 +34,24 @@ test('the replication of now is the point of now of the server, not the last col
   const s = series({ ...none, from: 0, to: 2000, est }, 3, 'm', 2);
   assert.deepEqual([s.copiedNow, s.servedNow], [null, 4]);
 });
+
+test('the slice that has just begun keeps the last measure', () => {
+  const row = (cells: (number | null)[], now: number | null) => ({ ...grid('3', 0, 1, cells), rows: [{ key: '3', cells, now }] });
+  assert.deepEqual(series({ ...none, from: 0, to: 2000, leaders: row([7, null], 7) }, 3, 'm', 2, true).leaders, [7, 7]);
+  assert.deepEqual(series({ ...none, from: 0, to: 3000, leaders: row([7, null, null], 7) }, 3, 'm', 3, true).leaders, [7, null, null]);
+  assert.deepEqual(series({ ...none, from: 0, to: 2000, leaders: row([7, null], null) }, 3, 'm', 2, true).leaders, [7, null]);
+  const col = (own: number | null, cluster_median: number | null, cluster_sum: number | null) => ({ own, rack: null, cluster_median, cluster_sum });
+  const near = (written: ReturnType<typeof col>[]) => ({ at: 0, from: 0, to: 2000, cols: 2, scope: 'rack' as const, estimated: false, written, written_by: [] });
+  const empty = series({ ...none, from: 0, to: 2000, neighbours: near([col(4, 4, 8), col(null, null, null)]) }, 3, 'm', 2, true);
+  assert.deepEqual(empty.written.own, [4, 4]);
+  const silent = series({ ...none, from: 0, to: 2000, neighbours: near([col(4, 4, 8), col(null, 5, 10)]) }, 3, 'm', 2, true);
+  assert.deepEqual(silent.written.own, [4, null]);
+  // Two brokers measured at 0, no median under three: 0 is a measure, and this broker is silent.
+  const idle = series({ ...none, from: 0, to: 2000, neighbours: near([col(4, 4, 8), col(null, null, 0)]) }, 3, 'm', 2, true);
+  assert.deepEqual(idle.written.own, [4, null]);
+});
+
+test('at a date, an empty last slice stays a hole', () => {
+  const leaders = { ...grid('3', 0, 1, [7, null]), rows: [{ key: '3', cells: [7, null], now: 7 }] };
+  assert.deepEqual(series({ ...none, from: 0, to: 2000, leaders }, 3, 'm', 2).leaders, [7, null]);
+});

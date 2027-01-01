@@ -209,7 +209,7 @@
   {:else if !got}
     <p class="muted">{t('common.loading')}</p>
   {:else}
-    <p class="muted said">{changed(limits) ? tn('settingsLimits.limits.title.changed', changed(limits)) : t('settingsLimits.limits.title')} ; {t('settingsLimits.limits.title.apply')}</p>
+    <p class="muted said">{changed(limits) ? tn('settingsLimits.limits.title.changed', changed(limits)) : t('settingsLimits.limits.title')}&nbsp;; {t('settingsLimits.limits.title.apply')}</p>
     {#if got.partial}<p class="muted said">{t('settingsLimits.limits.partial')}</p>{/if}
     <div class="table">
       <div class="row head" aria-hidden="true">
@@ -242,7 +242,7 @@
             {/each}
             {#if p.past.length > shown.length}<span class="muted" use:tip={list(p.past.slice(shown.length))}>{tn('settingsLimits.limits.others', p.past.length - shown.length)}</span>{/if}
             {#if notYet(l) && p.unknown.some((c) => !c.unjudged)}<span class="muted" data-testid="settings-limit-unknown:{l.key}">{tn('settingsLimits.limits.notYet', p.unknown.filter((c) => !c.unjudged).length)}</span>{/if}
-            {#each p.unknown.filter((c) => c.unjudged) as c (c.id)}<span class="muted">{nameOf(c.id)} : {tn('settingsLimits.limits.unjudged', c.unjudged!)}</span>{/each}
+            {#each p.unknown.filter((c) => c.unjudged) as c (c.id)}<span class="muted">{nameOf(c.id)}&nbsp;: {tn('settingsLimits.limits.unjudged', c.unjudged!)}</span>{/each}
           </span>
         </div>
       {/each}

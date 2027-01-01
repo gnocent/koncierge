@@ -976,6 +976,8 @@ export interface ApprovalRequest {
   summary?: { code: string; before?: unknown; after?: unknown; n?: number }[];
   /** A removal of leaders: the brokers it takes them from. */
   away?: number[];
+  /** A balance of the leaders: the replicas are reordered before the election. */
+  balance?: boolean;
 }
 
 /** How a waiting request stands now (`check=1`). */

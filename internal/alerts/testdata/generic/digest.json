@@ -1,0 +1,1 @@
+{"cluster":"c","id":"digest","kind":"digest","severity":"info","phase":"digest","since":1767123672000,"at":1767127272000,"total":2,"digest":{"hour":1767123672000,"cap":20},"text":"[info] c: 2 alerts kept by the cap in the hour of 19:41 UTC, cap 20 per hour"}

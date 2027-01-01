@@ -13,15 +13,17 @@ registerHooks({
 });
 const { detailOf } = await import('../src/pages/events/detail.ts');
 
-const words = { t: (k: string, p?: Record<string, unknown>) => (p ? `${k} ${Object.values(p).join(' ')}` : k), tn: (k: string) => k, tk: (k: string) => k } as unknown as Parameters<typeof detailOf>[3];
+const words = { t: (k: string, p?: Record<string, unknown>) => (p ? `${k} ${Object.values(p).join(' ')}` : k), tn: (k: string, n: number) => `${k} ${n}`, tk: (k: string) => k } as unknown as Parameters<typeof detailOf>[3];
 const answer = (more: object) => ({ alerts: [], operations: [], ...more }) as unknown as Parameters<typeof detailOf>[0];
 const value = (d: ReturnType<typeof detailOf>, label: string) => (d && d !== 'gone' ? d.rows.find((r) => r.label === label)?.value : undefined);
 
 test('the cause by default, its cut count told as a floor', () => {
-  const a = answer({ moment: { at: 1000, from: 0, to: 9000, kind: 'brokers', brokers: [7], alerts: 2, episodes: [1], still_open: 1, partitions: 44, at_least: true } });
+  const a = answer({ moment: { at: 1000, from: 0, to: 9000, kind: 'brokers', brokers: [7], alerts: 2, episodes: [1], still_open: 1, partitions: 44, leaders: 12, groups: ['a', 'b', 'c', 'd', 'e', 'f'], groups_total: 9, at_least: true } });
   const d = detailOf(a, undefined, 9000, words);
   assert.ok(d && d !== 'gone' && d.of === 'cause' && d.broker === 7 && d.title === 'broker 7');
   assert.equal(value(d, 'evb.detail.partitions'), 'evb.tall.atLeast 44');
+  assert.equal(value(d, 'evb.detail.leaders'), 'evb.tall.atLeast 12');
+  assert.equal(value(d, 'evb.detail.groups'), 'a, b, c, d, e evb.tall.others 4');
   assert.equal(value(d, 'evb.detail.still'), 'evb.detail.of 1 3');
 });
 

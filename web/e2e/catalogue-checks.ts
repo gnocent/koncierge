@@ -530,7 +530,7 @@ export async function followShortcuts(page: Page, context: BrowserContext, claim
         if (response && response.status() >= 400) problems.push(`status ${response.status()}`);
         if (/introuvable|not found/i.test(arrival.lead)) problems.push('« introuvable » on the page');
         if (arrival.alert) problems.push(`banner: « ${arrival.alert} »`);
-        if (/^\s*Erreur :/m.test(arrival.lead)) problems.push('an error is written at the top of the page');
+        if (/^\s*Erreur\s:/m.test(arrival.lead)) problems.push('an error is written at the top of the page');
         const name = objectOf(link.href);
         if (name && !arrival.text.toLowerCase().includes(name.toLowerCase())) problems.push(`the page does not name « ${name} »`);
         if (problems.length) found.push({ control: 'shortcut', severity: 'à trier', target: what, message: problems.join('; ') });

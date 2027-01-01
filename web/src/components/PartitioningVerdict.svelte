@@ -67,7 +67,7 @@
         </p>
         {#each p.warnings ?? [] as w (w)}
           <p class="warn small" data-testid={`split-warn-${w}`}>
-            <b>{t(`split.warn.${w}.title` as Key)}</b> : {t(`split.warn.${w}` as Key, { topics: (p.copartitioned ?? []).join(', '), to: num(p.partitions) })}
+            <b>{t(`split.warn.${w}.title` as Key)}</b>&nbsp;: {t(`split.warn.${w}` as Key, { topics: (p.copartitioned ?? []).join(', '), to: num(p.partitions) })}
           </p>
         {/each}
         {#if p.kind === 'add'}<p class="warn small" data-testid="split-warn-keys">{t('split.warn.keys', { to: num(p.partitions) })}</p>{/if}

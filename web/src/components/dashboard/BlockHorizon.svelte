@@ -7,7 +7,7 @@
   import { chartUnit } from '../../lib/dashboardChart';
   import { inkOf, paintOf } from '../../lib/dashboardInk';
   import { commonPrefix, shortName } from '../../lib/dashboardNames';
-  import { objectLabel, objectPath } from '../../lib/dashboardPage';
+  import { isPairs, objectLabel, objectPath } from '../../lib/dashboardPage';
   import { titleOf } from '../../lib/dashboardDescribe';
   import { current, lastKnown } from '../../lib/dashboardTimeRows';
   import { span } from '../../lib/readout';
@@ -15,6 +15,7 @@
   import TimeRows, { type RowPlace, type TimeRow } from './TimeRows.svelte';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
+  const pair = $derived(isPairs(block));
 
   const tr = { t: (k: string, v?: Record<string, string | number>) => t(k as never, v) };
   const uid = $props.id();
@@ -24,14 +25,14 @@
   const cols = $derived(lines.reduce((n, r) => Math.max(n, r.values.length), 0));
   const cluster = $derived(block.clusters[0] ?? '');
   const unit = $derived(chartUnit(hz?.unit ?? data.unit));
-  const prefix = $derived(commonPrefix(lines.map((r) => objectLabel(r.name)), titleOf(block, tr)));
+  const prefix = $derived(commonPrefix(lines.map((r) => objectLabel(r.name, pair)), titleOf(block, tr)));
   const ink = $derived(paintOf(inkOf(block.measure)));
   const slate = paintOf('plain');
   const peaks = $derived(lines.map((r) => r.values.reduce<number>((m, v) => (v == null ? m : Math.max(m, Math.abs(v))), 0)));
   const known = $derived(lines.some((r) => r.values.some((v) => v != null && v !== 0)));
   const rows = $derived<TimeRow[]>(
     lines.map((r, i) => {
-      const full = objectLabel(r.name);
+      const full = objectLabel(r.name, pair);
       const at = current(r.values);
       const old = at ? undefined : lastKnown(r.values);
       const step = (hz?.step ?? 3600) * 1000;
@@ -39,7 +40,7 @@
         name: r.name,
         label: shortName(full, prefix),
         title: full,
-        href: cluster ? objectPath(cluster, block.object, r.name) : undefined,
+        href: cluster ? objectPath(cluster, block.object, r.name, pair) : undefined,
         value: at ? figure(at.v, unit) : '—',
         valueTip: old && t('dashboard.horizon.last', { v: figure(old.v, unit), when: span((hz?.from ?? 0) * 1000 + old.i * step, step) }),
         more: peaks[i] > 0 ? t('dashboard.horizon.peak', { v: figure(peaks[i], unit) }) : undefined,
@@ -53,7 +54,7 @@
     const step = (hz?.step ?? 3600) * 1000;
     return {
       when: span((hz?.from ?? 0) * 1000 + col * step, step),
-      lines: [{ colour: v != null && v < 0 ? slate.line : ink.line, name: objectLabel(lines[i].name), value: v == null ? null : figure(v, unit) }],
+      lines: [{ colour: v != null && v < 0 ? slate.line : ink.line, name: objectLabel(lines[i].name, pair), value: v == null ? null : figure(v, unit) }],
       more: peaks[i] > 0 ? t('dashboard.horizon.peak', { v: figure(peaks[i], unit) }) : undefined,
     };
   }

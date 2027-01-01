@@ -3,6 +3,8 @@
 // lines. Usage: <span use:tip={text}>…</span>. The native title attribute
 // is small, slow to appear and cannot be styled.
 
+import { marks } from './i18n';
+
 let bubble: HTMLDivElement | null = null;
 let owner: Element | null = null;
 
@@ -38,7 +40,7 @@ function show(node: Element, text: string) {
   // A panel open in the top layer would cover a bubble left in the body.
   const host = node.closest(':popover-open') ?? document.body;
   if (b.parentElement !== host) host.appendChild(b);
-  b.textContent = text;
+  b.textContent = marks(text);
   b.style.display = 'block';
   owner = node;
   // Below the element, centred; above when there is no room; kept on screen.

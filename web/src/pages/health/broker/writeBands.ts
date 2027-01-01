@@ -27,9 +27,9 @@ export interface BandsModel {
   since: number | null;
 }
 
-/** `grid`: the series of the broker (`broker_metric`, keys `id|metric`); `span`: the columns of the screen. */
-export function bandsOf(grid: Grid | null, b: WriteBroker, span: Span): BandsModel {
-  const cells = (k: string) => on(grid, `${b.id}|${k}`, span);
+/** `grid`: the series of the broker (`broker_metric`, keys `id|metric`); `span`: the columns of the screen; `live`: the period ends now. */
+export function bandsOf(grid: Grid | null, b: WriteBroker, span: Span, live = false): BandsModel {
+  const cells = (k: string) => on(grid, `${b.id}|${k}`, span, live);
   // The grid of the steps on the columns of the screen, in the shape that the physical view reads.
   const fake = { from: 0, step: 0, cols: span.n, rows: WRITE_METRICS.map((k) => ({ key: `${b.id}|${k}`, cells: cells(k) })) } as unknown as Grid;
   const lines = writeLines(b.id, fake, null, span.n);

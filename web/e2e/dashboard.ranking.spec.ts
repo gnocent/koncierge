@@ -88,3 +88,32 @@ test('the curves of the screen are the rows of the route and end at their final 
       if (ra === rb) expect(Math.abs(ya - yb), `${a.name} and ${b.name} end at the same rank ${ra}`).toBeLessThanOrEqual(1);
     }
 });
+
+test('every name of a curve is in the text colour and in bold; the values and the old ranks stay muted', async ({ page }) => {
+  const [, , max] = await sizesOf(page, 'ranking');
+  expect((await put(page, cluster, 'rk3', { ...block, ...max })).ok()).toBe(true);
+  const rows = await served(page, 'rk3');
+  test.skip(!rows.some((r) => finalRank(r) != null), 'no rank known on this cluster');
+  await openNarrow(page, path);
+  const cell = cells(page).first();
+  await expect(cell.getByTestId('dashboard-ranking')).toBeVisible({ timeout: 60_000 });
+  // The block draws once its size is known: the texts come after the block.
+  await expect(cell.locator('text.label').first()).toBeVisible({ timeout: 60_000 });
+  const got = await cell.evaluate((root) => {
+    const ink = (v: string) => {
+      const p = document.createElement('span');
+      p.style.color = `var(${v})`;
+      root.appendChild(p);
+      const c = getComputedStyle(p).color;
+      p.remove();
+      return c;
+    };
+    const labels = [...root.querySelectorAll<SVGTextElement>('text.label')].map((l) => ({ w: getComputedStyle(l).fontWeight, fill: getComputedStyle(l).fill }));
+    const was = [...root.querySelectorAll<SVGTSpanElement>('text.label tspan.was')].map((l) => getComputedStyle(l).fill);
+    return { text: ink('--text'), muted: ink('--muted'), labels, was };
+  });
+  expect(got.labels.length).toBeGreaterThan(0);
+  expect(got.was.length, 'a rank that moved is drawn with its former rank').toBeGreaterThan(0);
+  for (const l of got.labels) expect(l).toEqual({ w: '600', fill: got.text });
+  for (const f of got.was) expect(f).toBe(got.muted);
+});
