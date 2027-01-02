@@ -93,7 +93,7 @@
     const ctrl = new AbortController();
     aclTracking = null;
     api
-      .security(c, ctrl.signal)
+      .security(c, {}, ctrl.signal)
       .then((o) => {
         const s = o.acls.tracking.state;
         aclTracking = s === 'denied' || s === 'unsupported' ? s : null;

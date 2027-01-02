@@ -8,6 +8,9 @@ export function needLabel(n: Pick<RightNeed, 'operation' | 'resource' | 'name'>)
   return `${n.operation} · ${n.resource}${name}`;
 }
 
+/** Whether a command of kafka-acls is on every topic, or on every group: where the brokers let everyone use what has no ACL, it closes them to the other accounts. */
+export const closesOthers = (commands: string): boolean => /--(topic|group) '\*'/.test(commands);
+
 /** The pictogram of each function of Koncierge (drawings of the project, see pictos.ts). */
 export const functionPicto: Record<string, Picto> = {
   connection: 'plug',

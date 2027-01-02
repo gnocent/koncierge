@@ -13,13 +13,18 @@ assistant. Chaque étape vérifie depuis le serveur Koncierge, élément par él
 2. **Sécurité** : Aucune, TLS, TLS + certificat (mTLS) ou SASL. Vous donnez les chemins des fichiers (autorité, certificat, clé, mot de
    passe) ; Koncierge les lit, montre leur validité, puis se connecte et liste les brokers joints, avec leur rack.
 3. **Droits** : ce que Koncierge peut lire (topics, groupes et retard, réglages, ACL, tailles sur disque et, en option, les messages).
-   L'essai ne lit aucun message. La lecture seule suffit ; un droit manquant éteint un écran, et **Comment donner ce droit** dit la
-   commande.
+   L'essai ne lit aucun message. La lecture seule suffit ; un droit manquant éteint un écran, et **Donner les droits qui manquent** dit
+   la commande.
 4. **Métriques** : facultatif. JMX (jmx_exporter) ou Jolokia, avec le port des agents ; sans eux, les écrans de charge des brokers restent
    vides. **Passer** pour y revenir plus tard.
 5. **Nom** : le nom du cluster ; l'identifiant en est tiré (sans accents, unique).
 
-**Ajouter le cluster** écrit la configuration puis relance Koncierge ; la page revient seule (vérification toutes les 2 s, pendant 60 s) et
+Pour ce qui se fait du côté de Kafka (le compte, ses droits, les agents des métriques, une connexion qui échoue), chaque étape donne la
+commande à copier, déjà remplie : [les commandes Kafka à copier](kafka-commands.md).
+
+### Ajouter, puis relancer
+
+**Ajouter et lancer la collecte** écrit la configuration puis relance Koncierge ; la page revient seule (vérification toutes les 2 s, pendant 60 s) et
 la collecte démarre. La relance est refusée tant qu'un déplacement ou un rejeu est en cours. Sous Windows, Koncierge ne peut pas se relancer
 seul : relancez-le à la main, le cluster est déjà enregistré.
 

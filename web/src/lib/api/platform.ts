@@ -168,7 +168,7 @@ export interface BrokerLine {
   address: string;
   rack?: string;
   state: 'ok' | 'unreachable';
-  kind?: 'timeout' | 'refused' | 'tls' | 'sasl' | 'other';
+  kind?: 'timeout' | 'refused' | 'unreachable' | 'tls' | 'sasl' | 'other';
   cause?: string;
   duration_ms: number;
 }
@@ -177,10 +177,15 @@ export interface SecurityCheck {
   connection?: { state: 'ok' | 'failed'; kind?: string; cause?: string; cluster_id?: string };
   brokers?: BrokerLine[];
 }
+/** The lines to copy that the step `commands` gives (internal/clustercheck/commands.go): account only for a SCRAM user; the files say <password>, never a secret. */
+export interface CommandsCheck {
+  account?: { file: string; command: string };
+  connection: { prepare: string; file: string; command: string };
+}
 /** One thing Koncierge reads: missing carries the kafka-acls command that grants it, unknown says it could not be proved. */
 export interface RightTile {
   code: 'topics' | 'groups' | 'broker_configs' | 'topic_configs' | 'acls' | 'log_dirs' | 'messages';
-  /** `partial` and `none` only for the tile `messages`: readable on `have` of `of` topics, or no topic to try. */
+  /** `partial` and `none` only for the tile `messages`: readable on `have` of `of` topics, or no topic visible to it. */
   state: 'ok' | 'missing' | 'unknown' | 'partial' | 'none';
   cause?: string;
   command?: string;
@@ -467,6 +472,8 @@ export const platformBaseApi = {
   /** Checks the files, the connection and each broker of a cluster that is not saved yet; the password is that of the caller. */
   checkClusterSecurity: (cluster: Record<string, unknown>, current_password: string) =>
     post<SecurityCheck>('/clusters/check', { step: 'security', cluster, current_password: current_password || undefined }),
+  /** The commands of the tools of Kafka that make the account and redo the connection; opens no file, asks for no password. */
+  checkClusterCommands: (cluster: Record<string, unknown>) => post<CommandsCheck>('/clusters/check', { step: 'commands', cluster }),
   /** What the account of the client may read, tile by tile. */
   checkClusterRights: (cluster: Record<string, unknown>, current_password: string) =>
     post<RightTile[]>('/clusters/check', { step: 'rights', cluster, current_password: current_password || undefined }),

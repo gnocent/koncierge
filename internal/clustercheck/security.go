@@ -56,7 +56,7 @@ type BrokerLine struct {
 	Address string `json:"address"`
 	Rack    string `json:"rack,omitempty"`
 	State   string `json:"state"`
-	// Kind says why the broker was not joined: timeout, refused, tls, sasl or other (the interface translates it).
+	// Kind says why the broker was not joined: timeout, refused, unreachable, tls, sasl or other (the interface translates it).
 	Kind string `json:"kind,omitempty"`
 	// Cause is the raw detail of the failure.
 	Cause      string `json:"cause,omitempty"`

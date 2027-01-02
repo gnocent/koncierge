@@ -1,11 +1,15 @@
 <script lang="ts">
   // Step "Security": how to connect (four blocks), the files on the server, the check of each file, then of each broker by rack.
-  import { api, ApiError, type SecurityCheck, type BrokerLine } from '../../lib/api';
+  import { api, ApiError, type SecurityCheck, type BrokerLine, type CommandsCheck } from '../../lib/api';
   import { fullDate } from '../../lib/format';
+  import { untrack } from 'svelte';
   import { t, tk, tn } from '../../lib/i18n';
   import { copyText } from '../../lib/clipboard';
+  import { fileNamed, passwordSaid } from '../../lib/kafkaFiles';
   import Icon from '../Icon.svelte';
   import Info from '../Info.svelte';
+  import CopyBlock from './CopyBlock.svelte';
+  import { failKind } from './failKind';
   import { racksSeen } from './racks.svelte';
   import { clusterBody, namesSecretFile, type SecurityForm, type SecurityMode } from './cluster';
 
@@ -23,6 +27,12 @@
   let failure = $state('');
   let badPassword = $state(false);
   let copied = $state(false);
+  // The lines to copy (step `commands`): asked when a fold opens, forgotten as soon as the form changes, so never at each letter.
+  let commands = $state<CommandsCheck | null>(null);
+  let commandsFailure = $state('');
+  let accountOpen = $state(false);
+  let connectionOpen = $state(false);
+  let commandsAsk = 0;
 
   const needsPassword = $derived(namesSecretFile(form));
   const blocked = $derived(testing || (needsPassword && !form.password));
@@ -40,7 +50,37 @@
     brokers = connected && result?.brokers ? { n: joined, total: result.brokers.length } : null;
   });
 
+  const scram = $derived(form.mode === 'sasl' && form.mechanism.startsWith('SCRAM') && form.user.trim() !== '');
+  const tlsOn = $derived(form.mode === 'tls' || form.mode === 'mtls' || (form.mode === 'sasl' && form.saslTls));
+  // Offered once a test failed as a whole, or when a broker announced does not answer (never before: the files come first).
+  const refused = $derived(!fileFailed && (result?.connection?.state === 'failed' || (result?.brokers?.some((b) => b.state !== 'ok') ?? false)));
+  // What the refusal says, from the connection, or else from the first broker that does not answer.
+  const refusal = $derived.by(() => {
+    const broker = result?.brokers?.find((b) => b.state !== 'ok');
+    const k = result?.connection?.state === 'failed' ? failKind(result.connection) : failKind(broker ?? {});
+    return k === 'refused' || k === 'timeout' || k === 'unreachable' ? 'net' : k;
+  });
+  const noCa = $derived(tlsOn && form.ca.trim() === '' && form.truststore.trim() === '');
+  const passwordName = $derived(form.passwordFile.trim().split('/').pop() ?? '');
+  $effect(() => {
+    if ((accountOpen || connectionOpen) && !commands) untrack(loadCommands);
+  });
+  async function loadCommands() {
+    const ask = ++commandsAsk;
+    commandsFailure = '';
+    try {
+      const r = await api.checkClusterCommands(clusterBody(addresses, form));
+      if (ask === commandsAsk) commands = r;
+    } catch (e) {
+      if (ask === commandsAsk) commandsFailure = (e as Error).message;
+    }
+  }
   function reset() {
+    commandsAsk++;
+    commands = null;
+    commandsFailure = '';
+    accountOpen = false;
+    connectionOpen = false;
     result = null;
     failure = '';
     badPassword = false;
@@ -57,16 +97,6 @@
     } finally {
       testing = false;
     }
-  }
-  // Why the connection failed, in the words of the broker lines (the server may say its kind; else it is read from the cause).
-  function failKind(c: { kind?: string; cause?: string }): string {
-    if (c.kind) return c.kind;
-    const low = (c.cause ?? '').toLowerCase();
-    if (/sasl|authenticat/.test(low)) return 'sasl';
-    if (/tls|x509|certificate/.test(low)) return 'tls';
-    if (/refused/.test(low)) return 'refused';
-    if (/timeout|timed out|deadline/.test(low)) return 'timeout';
-    return 'other';
   }
   const date = (d?: string) => (d ? fullDate(new Date(d).getTime()) : '');
   function cause(f: { state: string; cause?: string; expires?: string }): string {
@@ -114,6 +144,21 @@
     {#if badPassword}<p class="bad" data-testid="wizard-security-badpassword">{t('wizard.field.passwordWrong')}</p>{/if}
   {/if}
 </div>
+{#if scram}
+  <details class="fold" bind:open={accountOpen} data-testid="wizard-account">
+    <summary>{t('wizard.cmd.account.title')}</summary>
+    {#if commands?.account}
+      <p class="muted">{passwordName ? t('wizard.cmd.account.file', { name: t('kafka.file.name'), pwd: passwordName }) : t('wizard.cmd.account.fileAny', { name: t('kafka.file.name') })}</p>
+      <CopyBlock text={passwordSaid(commands.account.file, t('wizard.cmd.password'))} testid="wizard-account-file" />
+      <p class="muted">{t('wizard.cmd.delete')} {t('wizard.cmd.escape')}</p>
+      <p class="muted">{t('wizard.cmd.account.then')}</p>
+      <CopyBlock text={fileNamed(commands.account.command, t('kafka.file.name'))} testid="wizard-account-command" />
+      <p class="muted">{t('wizard.cmd.account.admin')}</p>
+    {:else if commandsFailure}
+      <p class="bad">{commandsFailure}</p>
+    {/if}
+  </details>
+{/if}
 <div class="row"><button onclick={test} disabled={blocked} data-testid="wizard-security-test">{testing ? t('wizard.addresses.testing') : t('wizard.addresses.test')}</button></div>
 {#if failure}<p class="bad" data-testid="wizard-failure">{failure}</p>{/if}
 
@@ -146,6 +191,30 @@
         {#if failKind(result.connection) !== 'other'}<div class="cause" data-testid="wizard-connection-cause">{tk(`wizard.broker.${failKind(result.connection)}`)}</div>{/if}
       {/if}
     {/if}
+    {#if refused}
+      <details class="fold" bind:open={connectionOpen} data-testid="wizard-retry">
+        <summary>{t('wizard.cmd.conn.title')}</summary>
+        {#if commands}
+          {#if commands.connection.prepare}
+            <p class="muted">{t('wizard.cmd.conn.pem')}</p>
+            <CopyBlock text={commands.connection.prepare} testid="wizard-retry-prepare" />
+            <p class="muted">{t('wizard.cmd.deleteKey')}</p>
+          {/if}
+          {#if commands.connection.file}
+            <p class="muted">{t('wizard.cmd.conn.file')}</p>
+            <CopyBlock text={passwordSaid(commands.connection.file, t('wizard.cmd.password'))} testid="wizard-retry-file" />
+            {#if commands.connection.file.includes('<password>')}
+              <p class="muted">{t('wizard.cmd.delete')} {form.mode === 'sasl' ? t('wizard.cmd.escapeQuoted') : t('wizard.cmd.escape')}</p>
+            {/if}
+            <p class="muted">{t('wizard.cmd.conn.then')}</p>
+          {/if}
+          <CopyBlock text={commands.connection.command} testid="wizard-retry-command" />
+          <p class="muted" data-testid="wizard-retry-note">{t('wizard.cmd.conn.from')} <strong>{noCa && refusal === 'tls' ? t('wizard.cmd.noCa') : t(`wizard.cmd.same.${refusal === 'sasl' || refusal === 'tls' || refusal === 'net' ? refusal : 'other'}`)}</strong> {t('wizard.cmd.passes')}</p>
+        {:else if commandsFailure}
+          <p class="bad">{commandsFailure}</p>
+        {/if}
+      </details>
+    {/if}
     {#if racks.length}
       <div class="carte" data-testid="wizard-brokers">
         {#each racks as [rack, brokers]}
@@ -174,6 +243,9 @@
   .champ input { font-family: var(--mono, monospace); }
   .champ input.err { border-color: var(--bad); }
   .yn { display: flex; gap: var(--s2); }
+  .fold { border: 1px solid var(--border-strong); border-radius: var(--r2); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
+  .fold summary { cursor: pointer; font-weight: 600; }
+  .fold p { margin: var(--s1) 0; }
   .row { margin: var(--s3) 0; }
   .lines > div { padding: var(--s1) 0; }
   .addr { font-family: var(--mono, monospace); }

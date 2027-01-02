@@ -275,7 +275,7 @@ export const listedAccounts = (r: Pick<SecurityRights, 'accounts'>, filtered: bo
 /** The filters of an export, as the list of ACLs is read with them: what is exported is what is seen. */
 export function aclRead(f: Record<string, unknown>): Omit<ACLQuery, 'limit' | 'offset'> {
   const str = (k: string) => (f[k] === undefined || f[k] === '' ? undefined : String(f[k]));
-  return { principal: str('principal'), type: str('type'), name: str('name'), account: str('account'), exact: str('exact'), match: f.match === 'resource' ? 'resource' : undefined, operation: str('operation'), permission: str('permission'), team: str('team'), q: str('q'), everyone: f.everyone ? 1 : undefined };
+  return { principal: str('principal'), type: str('type'), name: str('name'), account: str('account'), exact: str('exact'), match: f.match === 'resource' ? 'resource' : undefined, operation: str('operation'), permission: str('permission'), host: str('host'), host_text: str('host_text'), team: str('team'), q: str('q'), everyone: f.everyone ? 1 : undefined };
 }
 
 /**

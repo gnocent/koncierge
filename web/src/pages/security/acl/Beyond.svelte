@@ -4,7 +4,7 @@
   import DrawPicto from '../../../components/group/draw/DrawPicto.svelte';
   import type { Account, Coverage, SecurityRights } from '../../../lib/api/security';
   import { fitMiddle, textWidth } from '../../../lib/fitText';
-  import { num } from '../../../lib/format';
+  import { num, dayDate } from '../../../lib/format';
   import { t, tn, type PluralKey } from '../../../lib/i18n';
   import type { Picto } from '../../../lib/pictos';
   import { router } from '../../../lib/router.svelte';
@@ -47,9 +47,11 @@
       out.push({ id: 'wide-more', picto: 'critical', title: t('securityAcl.plus', { n: rest.length }), sub: t(`securityAcl.beyond.${reachOf(rest)}`), look: rest.some((a) => a.everywhere!.write) ? 'bad' : 'warn', bubble: rest.map((a) => accountName(a.principal)).join(', ') });
     }
     if (!b.supers) out.push({ id: 'supers', picto: 'shield', title: t('securityAcl.beyond.supersUnknown'), sub: t('securityAcl.beyond.supersHidden'), look: 'unknown', open: 'settings' });
-    else if (b.supers.count) out.push({ id: 'supers', picto: 'shield', title: named(b.supers), sub: t('securityAcl.beyond.supers'), open: 'settings', bubble: b.supers.sample.join(', ') });
+    else if (b.supers.count) out.push({ id: 'supers', picto: 'shield', title: named(b.supers), sub: rights.declared?.super_users ? t('securityAcl.beyond.supersDeclared', { date: dayDate(rights.declared.at) }) : t('securityAcl.beyond.supers'), open: 'settings', bubble: b.supers.sample.join(', ') });
     if (b.admins.count) out.push({ id: 'admins', picto: 'person', title: named(b.admins), sub: t('securityAcl.beyond.admins'), open: b.admins.count === 1 ? `p:${b.admins.sample[0]}` : undefined, bubble: b.admins.sample.join(', ') });
     const seen = rights.all_topics === true ? '' : ` ${t('securityAcl.beyond.seen')}`;
+    // A default that a person declared, the brokers not saying it, is said where the card rests on it.
+    const byDeclared = rights.declared?.allow_everyone ? ` · ${t('securityAcl.beyond.defaultDeclared', { date: dayDate(rights.declared.at) })}` : '';
     if (!rights.topology) out.push({ id: 'topics', picto: 'queue', title: t('securityAcl.beyond.topicsUnread'), sub: '', look: 'unknown' });
     if (b.uncovered?.count) {
       const by = rights.summary?.fallback ?? 'unknown';
@@ -57,7 +59,7 @@
         id: 'uncovered',
         picto: 'queue',
         title: counted(by === 'allow' ? 'securityAcl.beyond.open' : 'securityAcl.beyond.uncovered', b.uncovered.count),
-        sub: t(by === 'allow' ? 'securityAcl.beyond.uncoveredAllow' : by === 'deny' ? 'securityAcl.beyond.uncoveredDeny' : 'securityAcl.beyond.uncoveredUnknown') + seen,
+        sub: t(by === 'allow' ? 'securityAcl.beyond.uncoveredAllow' : by === 'deny' ? 'securityAcl.beyond.uncoveredDeny' : 'securityAcl.beyond.uncoveredUnknown') + seen + (by === 'unknown' ? '' : byDeclared),
         look: 'warn',
         bubble: b.uncovered.sample.join(', '),
       });
@@ -66,7 +68,7 @@
     const groups = b.groups.named;
     if (groups.count) out.push({ id: 'groups', picto: 'people', title: counted('securityAcl.beyond.groups', groups.count), sub: counted('securityAcl.beyond.readers', b.groups.accounts.count), bubble: groups.sample.map((g) => (g.pattern === 'prefixed' ? `${g.name}*` : g.name)).join(', ') });
     const fallback = rights.summary?.fallback ?? 'unknown';
-    out.push({ id: 'other', picto: 'lock', title: t('securityAcl.beyond.other'), sub: t(fallback === 'deny' ? 'securityAcl.beyond.otherDeny' : fallback === 'allow' ? 'securityAcl.beyond.otherAllow' : 'securityAcl.beyond.otherUnknown'), look: 'ghost' });
+    out.push({ id: 'other', picto: 'lock', title: t('securityAcl.beyond.other'), sub: t(fallback === 'deny' ? 'securityAcl.beyond.otherDeny' : fallback === 'allow' ? 'securityAcl.beyond.otherAllow' : 'securityAcl.beyond.otherUnknown') + (fallback === 'unknown' ? '' : byDeclared), look: 'ghost' });
     return out;
   });
 

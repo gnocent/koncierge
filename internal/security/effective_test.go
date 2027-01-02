@@ -448,3 +448,58 @@ func TestAResourceMarksASuperUser(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterByHost(t *testing.T) {
+	x := NewIndex([]ACL{
+		acl(Topic, Literal, "a", "User:x", "*", Read, Allow),
+		acl(Topic, Literal, "b", "User:x", "10.1.2.3", Read, Allow),
+		acl(Topic, Literal, "c", "User:x", "10.1.2.30", Read, Allow),
+		acl(Topic, Literal, "d", "User:x", "Batch-01", Read, Allow),
+	})
+	for _, c := range []struct {
+		f    Filter
+		want int
+	}{
+		{Filter{Host: "10.1.2.3"}, 1},
+		{Filter{Host: "*"}, 1},
+		{Filter{Host: "batch"}, 0},
+		{Filter{HostText: "10.1.2.3"}, 2},
+		{Filter{HostText: "BATCH"}, 1},
+		{Filter{Host: "10.1.2.3", HostText: "10.1.2.30"}, 0},
+	} {
+		if got := len(x.Select(c.f)); got != c.want || !c.f.Choosy() {
+			t.Errorf("%+v: %d ACLs, expected %d", c.f, got, c.want)
+		}
+	}
+}
+
+func TestHostCountsMostFrequentFirst(t *testing.T) {
+	var acls []ACL
+	add := func(h string, n int) {
+		for i := 0; i < n; i++ {
+			acls = append(acls, acl(Topic, Literal, fmt.Sprint(h, i), "User:x", h, Read, Allow))
+		}
+	}
+	add("*", 3)
+	add("m-b", 2)
+	add("m-a", 2)
+	for i := 0; i < 8; i++ {
+		add(fmt.Sprintf("n-%d", i), 1+(i%2)*2)
+	}
+	x := NewIndex(acls)
+	hosts, total := x.HostCounts("")
+	if total != 10 || len(hosts) != 9 || hosts[0] != (HostCount{"*", 3}) {
+		t.Fatalf("%d machines, %v", total, hosts)
+	}
+	if hosts[1].Count != 3 || hosts[4].Count != 3 || hosts[5] != (HostCount{"m-a", 2}) || hosts[6] != (HostCount{"m-b", 2}) {
+		t.Errorf("order: %v", hosts)
+	}
+	// A machine asked for that is not among them is added.
+	hosts, _ = x.HostCounts("n-6")
+	if len(hosts) != 10 || hosts[9] != (HostCount{"n-6", 1}) {
+		t.Errorf("asked: %v", hosts)
+	}
+	if h, _ := x.HostCounts("nowhere"); len(h) != 9 {
+		t.Errorf("unknown asked: %v", h)
+	}
+}

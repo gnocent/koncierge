@@ -8,6 +8,7 @@
   import { t } from '../../lib/i18n';
   import { num } from '../../lib/format';
   import { stateCell } from '../../pages/approvals/lanes';
+  import { targetOf } from '../../pages/approvals/shape';
   import { tip } from '../../lib/tip';
 
   let {
@@ -47,7 +48,7 @@
   const by = (id: string) => ({ sort: id, sortTestid: `approval-sort-${id}` });
   const rowOf = (r: ApprovalRequest) => ({ testid: `approval-row-${r.id}` });
   const columns: Column<ApprovalRequest>[] = $derived([
-    { id: 'target', label: t('approval.col.target'), ...by('target'), text: (r) => r.target },
+    { id: 'target', label: t('approval.col.target'), ...by('target'), text: targetOf },
     { id: 'kind', label: t('approval.col.action'), ...by('kind'), text: (r) => word(r), cell: actionCell },
     { id: 'change', label: t('aps.col.change'), text: change, fold: true },
     { id: 'author', label: t('approval.col.author'), ...by('author'), text: (r) => (r.author === me ? `${r.author} (${t('approval.you')})` : r.author) },
@@ -60,7 +61,7 @@
 </script>
 
 {#snippet actionCell(r: ApprovalRequest)}{word(r)}{#if r.destructive}{' · '}<b class="destructive">{t('approval.destructive')}</b>{/if}{/snippet}
-{#snippet name(r: ApprovalRequest)}<a class="target" href={href(r.id)} use:tip={r.target} data-testid="approval-open"><CurveIcon name={kindPicto(r.kind)} size={16} /> <b><Broken text={r.target} /></b></a>{/snippet}
+{#snippet name(r: ApprovalRequest)}<a class="target" href={href(r.id)} use:tip={targetOf(r)} data-testid="approval-open"><CurveIcon name={kindPicto(r.kind)} size={16} /> <b><Broken text={targetOf(r)} /></b></a>{/snippet}
 
 <DataTable {columns} {rows} cle={(r) => String(r.id)} {name} {sort} {down} {onsort} {stale} testid="approvals-list" rowAttrs={(r) => ({ 'data-testid': rowOf(r).testid, 'data-id': String(r.id), 'data-state': r.state, 'data-target': r.target, 'data-kind': r.kind })} />
 

@@ -1,7 +1,7 @@
 // Unit tests of the flow of an action, preview to run: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { askPlan, canConfirm, forget, madeSecret, rereadRun, runCall, runPlan, shownPlan, startAgain, type FlowIO, type FlowState, type RunAnswer } from '../src/lib/actionFlow.ts';
+import { askPlan, canConfirm, drawnPlan, forget, madeSecret, rereadRun, runCall, runPlan, shownPlan, startAgain, type FlowIO, type FlowState, type RunAnswer } from '../src/lib/actionFlow.ts';
 import type { ActionBody, ActionPlan } from '../src/lib/api';
 
 const state = (): FlowState => ({ plan: null, planned: '', asked: 0, gesture: 0, ran: null, busy: null, failure: '', changed: null, moved: false, kafka: null, unknown: null, finished: null, sent: null });
@@ -266,4 +266,19 @@ test('the password made for an account comes with a lost answer, and only when i
   const none = state();
   await runPlan(none, fake({ execute: async () => Promise.reject(refusal('action_result_unknown', {})) }).io, call(gesture));
   assert.deepEqual(none.unknown, { audit: undefined, call: call(gesture) });
+});
+
+test('a click of the drawing keeps the previous drawing, stale, and the new preview replaces it', async () => {
+  const s = state();
+  await askPlan(s, fake().io, body, 'one', true);
+  assert.deepEqual(drawnPlan(s, 'one', true), { plan, stale: false });
+  // The form changed by a click: the old plan is drawn, stale; the form typed in (not live) draws nothing.
+  assert.deepEqual(drawnPlan(s, 'two', true), { plan, stale: true });
+  assert.deepEqual(drawnPlan(s, 'two', false), { plan: null, stale: false });
+  assert.equal(shownPlan(s, 'two'), null);
+  // A preview that fails takes it away; the new one replaces it.
+  await askPlan(s, fake({ preview: async () => Promise.reject(new Error('boom')) }).io, body, 'two', true);
+  assert.deepEqual(drawnPlan(s, 'two', true), { plan: null, stale: false });
+  await askPlan(s, fake().io, body, 'two', true);
+  assert.equal(drawnPlan(s, 'two', true).stale, false);
 });

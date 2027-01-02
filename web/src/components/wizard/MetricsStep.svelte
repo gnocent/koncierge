@@ -5,9 +5,10 @@
   import { t, tk, tn } from '../../lib/i18n';
   import Icon from '../Icon.svelte';
   import Info from '../Info.svelte';
+  import CopyBlock from './CopyBlock.svelte';
   import OutsideFiles from './OutsideFiles.svelte';
   import { racksSeen } from './racks.svelte';
-  import { clusterBody, namesSecretFile, type MetricsForm, type SecurityForm } from './cluster';
+  import { clusterBody, namesSecretFile, portMissing, portOf, type MetricsForm, type SecurityForm } from './cluster';
 
   // read: the agents read at the last test, for the summary of the step Name (null = not tested).
   let { addresses, security = $bindable(), metrics = $bindable(), read = $bindable(null) }: { addresses: string[]; security: SecurityForm; metrics: MetricsForm; read?: { n: number; total: number } | null } = $props();
@@ -40,7 +41,10 @@
     }
     return [...m];
   });
-  const steps = $derived(t('wizard.metrics.installSteps', { port: metrics.port || 9404 }));
+  // The lines of the install steps, to copy: the port typed, else the one of the tool.
+  const jmxOpts = $derived(`KAFKA_OPTS=-javaagent:/opt/jmx_exporter/jmx_prometheus_javaagent.jar=${portOf(metrics.port) ?? 9404}:/opt/jmx_exporter/kafka.yml`);
+  const joloOpts = $derived(`KAFKA_OPTS=-javaagent:/opt/jolokia/jolokia-agent.jar=port=${portOf(metrics.port) ?? 8778},host=0.0.0.0,policyLocation=file:///opt/jolokia/jolokia-access.xml`);
+  const restrict = $derived(`<restrict>\n  <remote><host>${t('wizard.metrics.step.address')}</host></remote>\n  <commands><command>read</command></commands>\n</restrict>`);
 
   function pick(s: MetricsForm['source']) {
     metrics.source = metrics.source === s ? 'none' : s;
@@ -81,11 +85,12 @@
 </div>
 {#if on}
   <label class="champ"><span>{t('wizard.metrics.port')}</span><input type="number" min="1" max="65535" bind:value={metrics.port} oninput={() => ((lines = null), (read = null))} data-testid="wizard-metrics-port" /></label>
+  {#if `${metrics.port ?? ''}` !== '' && portMissing(metrics)}<p class="bad" data-testid="wizard-metrics-port-bad">{t('wizard.metrics.portBad')}</p>{/if}
   {#if askPassword}
     <label class="champ"><span>{t('wizard.field.password')}</span>
       <input type="password" autocomplete="off" bind:value={security.password} placeholder={t('wizard.field.passwordPlaceholder')} data-testid="wizard-metrics-password" /></label>
   {/if}
-  <div class="row"><button onclick={test} disabled={testing || !(Number(metrics.port) > 0) || (needsPassword && !security.password)} data-testid="wizard-metrics-test">{testing ? t('wizard.addresses.testing') : t('wizard.addresses.test')}</button></div>
+  <div class="row"><button onclick={test} disabled={testing || portOf(metrics.port) === null || (needsPassword && !security.password)} data-testid="wizard-metrics-test">{testing ? t('wizard.addresses.testing') : t('wizard.addresses.test')}</button></div>
 {:else if later}
   <p class="warn" data-testid="wizard-metrics-skipped">⚠ {t('wizard.metrics.laterWhy')}</p>
 {/if}
@@ -111,7 +116,22 @@
 {#if metrics.source === 'prometheus'}
   <details class="install" data-testid="wizard-metrics-install">
     <summary>{t('wizard.metrics.install')}</summary>
-    <pre>{steps}</pre>
+    <p class="muted">{t('wizard.metrics.step.jmx1')}</p>
+    <CopyBlock text={'/opt/jmx_exporter/jmx_prometheus_javaagent.jar\n/opt/jmx_exporter/kafka.yml'} testid="wizard-metrics-install-files" />
+    <p class="muted">{t('wizard.metrics.step.jmx2')}</p>
+    <CopyBlock text={jmxOpts} testid="wizard-metrics-install-opts" />
+    <p class="muted">{t('wizard.metrics.step.jmx3')}</p>
+  </details>
+{:else if metrics.source === 'jolokia'}
+  <details class="install" data-testid="wizard-metrics-install-jolokia">
+    <summary>{t('wizard.metrics.installJolokia')}</summary>
+    <p class="muted">{t('wizard.metrics.step.jolo1')}</p>
+    <CopyBlock text="/opt/jolokia/jolokia-agent.jar" testid="wizard-jolokia-agent" />
+    <p class="muted">{t('wizard.metrics.step.jolo2')} <b class="warn">{t('wizard.metrics.step.jolo2warn')}</b></p>
+    <CopyBlock text={restrict} testid="wizard-jolokia-restrict" />
+    <p class="muted">{t('wizard.metrics.step.jolo3')}</p>
+    <CopyBlock text={joloOpts} testid="wizard-jolokia-opts" />
+    <p class="muted">{t('wizard.metrics.step.jolo4')}</p>
   </details>
 {/if}
 
@@ -128,8 +148,10 @@
   .carte { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: stretch; }
   .rack { flex: 1; min-width: 160px; border: 1px dashed var(--border-strong); border-radius: var(--r2); padding: var(--s2); background: linear-gradient(180deg, var(--surface), var(--surface-2, var(--surface))); }
   .rack small { display: block; color: var(--muted); margin-bottom: var(--s1); }
-  .install { margin-top: var(--s3); }
-  .install pre { white-space: pre-wrap; word-break: break-all; font-family: var(--mono, monospace); font-size: var(--t2); }
+  .install { border: 1px solid var(--border-strong); border-radius: var(--r2); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
+  .install summary { cursor: pointer; font-weight: 600; }
+  .install p { margin: var(--s1) 0; }
+  .muted { color: var(--muted); }
   .broker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
   .broker .cause { flex-basis: 100%; margin-left: var(--s4); color: var(--bad); font-size: var(--t2); }
   .carte p { flex-basis: 100%; margin: 0; }

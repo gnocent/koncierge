@@ -58,6 +58,8 @@
   let producers = $state.raw<Record<string, TopicInfo>>({});
   let retention = $state.raw<Record<string, number>>({});
   let access = $state.raw<ResourceAccess | null>(null);
+  // The default of the brokers comes from a declaration, not from them.
+  let accessDeclared = $state(false);
   // A large group: the flows with their detail take seconds, and its drawing says none of their words.
   const large = $derived((group.positions_total ?? 0) > 48 || (group.topics?.length ?? 0) > 4);
   const names = $derived(JSON.stringify((group.topics ?? []).map((x) => x.topic)));
@@ -83,7 +85,7 @@
                 if (v > 0) retention = { ...retention, [tp]: v };
               }),
             ),
-            ...(d === undefined ? [api.securityAccess(c, { resource: `group:${n}` }, signal).then((r) => (access = r.resource ?? null))] : []),
+            ...(d === undefined ? [api.securityAccess(c, { resource: `group:${n}` }, signal).then((r) => ((access = r.resource ?? null), (accessDeclared = !!r.settings.declared?.allow_everyone)))] : []),
           ]);
         },
         d === undefined,
@@ -121,7 +123,7 @@
   // The short words as soon as the long ones would be cut.
   const top = $derived.by(() => {
     if (!model) return null;
-    const of = (narrow: boolean) => topline({ model, share, group, access, topics: info, at, narrow, phone: across < 600, words: { t, tn } });
+    const of = (narrow: boolean) => topline({ model, share, group, access, accessDeclared, topics: info, at, narrow, phone: across < 600, words: { t, tn } });
     const long = of(false);
     return lineFits(long.verdict, long.items, across) ? long : of(true);
   });

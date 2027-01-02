@@ -64,11 +64,11 @@ var lists = map[string]listScreen{
 		takes: []string{"q", "health", "min_bytes", "min_lag", "by", "as"},
 		enums: map[string][]string{"health": stateHealths, "by": familyAxes, "as": familyViews}, rows: notIncluded("families")},
 	"acls": {path: "/security", tab: "acls", api: "/security/acls",
-		takes: []string{"type", "permission", "operation", "principal", "account", "name", "exact", "team", "by", "open"},
-		enums: map[string][]string{"type": resourceTypes(), "permission": {string(security.Allow), string(security.Deny)}, "operation": operationNames(), "by": {"resource", "account"}}, rows: notIncluded("acls"), view: "table"},
+		takes: []string{"type", "permission", "operation", "host", "host_text", "principal", "account", "name", "exact", "team", "by", "open"},
+		enums: map[string][]string{"type": resourceTypes(), "permission": {string(security.Allow), string(security.Deny)}, "operation": operationNames(), "by": {"resource", "account", "team"}}, rows: notIncluded("acls"), view: "table"},
 	"accounts": {path: "/security", tab: "users", api: "/security/users",
-		takes: []string{"q", "mechanism", "team", "no_acl", "review", "open"},
-		enums: map[string][]string{"mechanism": {"SCRAM-SHA-256", "SCRAM-SHA-512"}, "review": reviewReasons},
+		takes: []string{"q", "mechanism", "team", "no_acl", "origin", "review", "open"},
+		enums: map[string][]string{"mechanism": {"SCRAM-SHA-256", "SCRAM-SHA-512"}, "origin": accountOrigins, "review": reviewReasons},
 		rows:  notIncluded("accounts"), view: "table"},
 	"quotas": {path: "/security", tab: "quotas", api: "/security/quotas",
 		takes: []string{"q", "entity", "team", "as", "open"},
@@ -103,7 +103,7 @@ var (
 	// maxText bounds a name or a text to find: a topic is 249 characters at most.
 	maxText = 249
 	// listFilters is every filter of every list, for refusing one on a screen that is no list.
-	listFilters = []string{"q", "family", "team", "tag", "health", "readers", "state", "trend", "nature", "host", "net", "coordinator", "balance", "min_bytes", "min_lag", "min_partitions", "min_mean_size", "split", "as", "color", "type", "permission", "operation", "principal", "account", "name", "exact", "mechanism", "no_acl", "entity", "class", "sort", "open", "review"}
+	listFilters = []string{"q", "family", "team", "tag", "health", "readers", "state", "trend", "nature", "host", "net", "coordinator", "balance", "min_bytes", "min_lag", "min_partitions", "min_mean_size", "split", "as", "color", "type", "permission", "operation", "host_text", "principal", "account", "name", "exact", "mechanism", "no_acl", "entity", "class", "sort", "open", "review", "origin"}
 )
 
 // natureValues are the values of `nature` on every list: the parameter has one set of values by list.
@@ -287,8 +287,9 @@ func openList(x *exec, a args, id, name string) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			if v != "settings" && v != "who" && !((strings.HasPrefix(v, "p:") || strings.HasPrefix(v, "q:")) && len(v) > 2) {
-				return nil, fmt.Errorf("open must be p:<principal>, q:<entity>, settings or who")
+			inTeams := name == "acls" && strings.EqualFold(strings.TrimSpace(a.str("by")), "team")
+			if v != "settings" && v != "who" && !((strings.HasPrefix(v, "p:") || strings.HasPrefix(v, "q:") || inTeams && strings.HasPrefix(v, "team:")) && len(v) > strings.Index(v, ":")+1) {
+				return nil, fmt.Errorf("open must be p:<principal>, q:<entity>, settings or who, or with by=team on acls, team:<name> (team:- for no team, team:* for User:*)")
 			}
 			pairs = append(pairs, [2]string{"open", v})
 		case f == "no_acl":

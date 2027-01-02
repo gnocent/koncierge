@@ -44,6 +44,12 @@ func newBenchAccounts(t *testing.T, yaml string) *bench { return newBenchWith(t,
 
 func newBenchWith(t *testing.T, yaml string, accounts bool) *bench {
 	t.Helper()
+	return newBenchLogged(t, yaml, accounts, io.Discard)
+}
+
+// newBenchLogged is newBenchWith whose server writes its traces to logs.
+func newBenchLogged(t *testing.T, yaml string, accounts bool, logs io.Writer) *bench {
+	t.Helper()
 	ctx := context.Background()
 	clk := clock.NewManual(t0)
 	cfg, err := config.Parse([]byte(yaml))
@@ -52,7 +58,7 @@ func newBenchWith(t *testing.T, yaml string, accounts bool) *bench {
 	}
 	reg := clusters.New(cfg.Clusters)
 	reg.SetTeams(cfg.Teams)
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	log := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	if err := reg.Open(ctx, t.TempDir(), clk, log); err != nil {
 		t.Fatal(err)
 	}

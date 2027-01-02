@@ -30,7 +30,8 @@ and the follow-up of rolling restarts. Each gesture has its preview, its confirm
 ## Organization
 
 Teams that own topics, groups and principals, a catalogue with descriptions and tags, notes, the audit trail, approvals by a second
-operator, security (ACLs, SCRAM accounts, quotas), and alerts with their channels.
+operator, and alerts with their channels. Security: who may read and write what, by resource, by account or by team; the accounts by
+password and by certificate, with the name each listener gives; the rights of an account copied to another; the quotas.
 
 ## Time travel
 

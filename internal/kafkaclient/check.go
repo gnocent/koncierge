@@ -190,7 +190,8 @@ func (c *Client) Check(ctx context.Context) []CheckLine {
 			return "no group to read", CheckNone, nil
 		}
 		read, errs, err := c.Commits(ctx, groups[:min(len(groups), checkSample)])
-		if err != nil {
+		// A group is refused when its coordinator is asked for: every request failed, and the errors of the groups say why.
+		if err != nil && len(errs) == 0 {
 			return "", "", err
 		}
 		return partly(len(read), errs, "groups")

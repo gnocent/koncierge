@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"koncierge/internal/auth"
@@ -113,5 +115,123 @@ func TestUsersWithoutQuotas(t *testing.T) {
 	}
 	if status := r.get("/api/v1/clusters/demo/security/users?quotas=no", nil); status != 400 {
 		t.Errorf("quotas=no: %d", status)
+	}
+}
+
+// The accounts are told by where they come from: the page of a certificate origin holds the accounts that the certificates name, with
+// the listeners that name them and the name that each gives; without `origin` nothing changes for a cluster of SCRAM accounts.
+func TestUsersByOrigin(t *testing.T) {
+	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: certificates\n")
+	r.run(2)
+	const path = "/api/v1/clusters/demo/security/users?limit=10000"
+	var def, certs, unknown usersOut
+	r.get(path, &def)
+	r.get(path+"&origin=certificate", &certs)
+	r.get(path+"&origin=unknown", &unknown)
+	if def.Total != 0 || def.Origins[originCertificate] < 15 || def.Origins[originPassword] != 0 || len(def.Listeners) < 2 {
+		t.Errorf("by default: %d accounts, origins %v, %d listeners", def.Total, def.Origins, len(def.Listeners))
+	}
+	if certs.State != security.StateOK || certs.Total != certs.Origins[originCertificate] || certs.Total < 15 || unknown.Total != unknown.Origins[originUnknown] {
+		t.Fatalf("certificate: %s, %d accounts, origins %v; unknown: %d", certs.State, certs.Total, certs.Origins, unknown.Total)
+	}
+	if s := certs.Summary; s == nil || s.Accounts != certs.Total || s.Never != 1 || s.NeverACLs != 2 || s.NeverElsewhere != 0 || !s.NeverKnown {
+		t.Errorf("summary: %+v", s)
+	}
+	// The other blocks do not take it for theirs, and say that there is one.
+	for _, other := range []usersOut{def, unknown} {
+		if s := other.Summary; s != nil && (s.Never != 0 || s.NeverACLs != 0 || s.NeverElsewhere != 1) {
+			t.Errorf("the summary of another block: %+v", s)
+		}
+	}
+	var spaced *userOut
+	for i, u := range certs.Items {
+		if u.Mechanisms == nil || u.CN == "" && strings.HasPrefix(u.Name, "CN=") {
+			t.Errorf("%s: mechanisms %v, cn %q", u.Name, u.Mechanisms, u.CN)
+		}
+		if u.Name == "CN=facturation, OU=Paiement, O=Exemple" {
+			spaced = &certs.Items[i]
+		}
+	}
+	if spaced == nil || !spaced.Never || spaced.NeverWhy != neverSpaces || spaced.CN != "facturation" || spaced.OU != "Paiement" {
+		t.Fatalf("%+v", spaced)
+	}
+	var partners *listenerGives
+	for i, g := range spaced.Names {
+		if g.Listener == "PARTENAIRES" {
+			partners = &spaced.Names[i]
+		}
+	}
+	if partners == nil || partners.Gives != security.GivesNo || partners.Name != "facturation" {
+		t.Errorf("names: %+v", spaced.Names)
+	}
+	var served struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	r.get(path+"&origin=certificate&account="+url.QueryEscape(spaced.Name), &served)
+	if len(served.Items) != 1 || string(served.Items[0]["mechanisms"]) != "[]" || served.Items[0]["names"][0] != '[' {
+		t.Errorf("served: %v", served.Items)
+	}
+	if status := r.get("/api/v1/clusters/demo/security/users?origin=ldap", nil); status != 400 {
+		t.Errorf("origin=ldap: %d", status)
+	}
+	var small usersOut
+	sm := newRig(t)
+	sm.run(2)
+	sm.get("/api/v1/clusters/demo/security/users?limit=10000", &small)
+	if small.Total == 0 || small.Origins[originPassword] != small.Total || small.Origins[originCertificate] != 0 || small.Items[0].Never || small.Items[0].Names != nil {
+		t.Errorf("small: %d accounts, origins %v", small.Total, small.Origins)
+	}
+	var none usersOut
+	sm.get("/api/v1/clusters/demo/security/users?origin=certificate", &none)
+	if none.State != security.StateOK || none.Total != 0 || len(none.Items) != 0 {
+		t.Errorf("small, certificate: %+v", none.Page)
+	}
+}
+
+// onlyQuotas is a cluster whose account for Koncierge may read the quotas, neither the ACLs nor the SCRAM accounts.
+type onlyQuotas struct{ *refusingRead }
+
+func (s onlyQuotas) Quotas(ctx context.Context) ([]security.Quota, error) {
+	return s.Source.Quotas(ctx)
+}
+
+// Neither the ACLs nor the SCRAM accounts can be read: the quotas alone name accounts, whose origin is not known. The page is the one
+// of the quotas, it says that the ACLs are missing and why each account is there, and it accuses no name.
+func TestUsersByOriginWithoutTheACLs(t *testing.T) {
+	r := rigWith(t, securitySim)
+	r.run(2)
+	r.c.src = onlyQuotas{&refusingRead{Source: r.c.src, err: security.ErrDenied}}
+	var got usersOut
+	r.get("/api/v1/clusters/demo/security/users?limit=10000&origin=unknown", &got)
+	if got.State != security.StateOK || got.Total == 0 || got.Total != got.Origins[originUnknown] || got.ACLs == nil || got.ACLs.State != security.StateDenied {
+		t.Fatalf("%s, %d accounts, origins %v, ACLs %+v", got.State, got.Total, got.Origins, got.ACLs)
+	}
+	for _, u := range got.Items {
+		if u.Why != "scram_unread" || u.Never || u.ACLCount != nil {
+			t.Errorf("%+v", u)
+		}
+	}
+	if got.Summary.Never != 0 || got.Summary.NeverACLs != 0 || got.Summary.NeverKnown {
+		t.Errorf("summary: %+v", got.Summary)
+	}
+	var password usersOut
+	if r.get("/api/v1/clusters/demo/security/users", &password); password.State != security.StateDenied || password.Total != 0 {
+		t.Errorf("password: %s, %d accounts", password.State, password.Total)
+	}
+}
+
+// The overview counts the accounts that the certificates name, beside those of SCRAM.
+func TestSecurityOfAClusterCountsTheCertificates(t *testing.T) {
+	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: certificates\n")
+	r.run(2)
+	var got struct {
+		Users struct {
+			Count       int `json:"count"`
+			Certificate int `json:"certificate"`
+		} `json:"users"`
+	}
+	r.get("/api/v1/clusters/demo/security", &got)
+	if got.Users.Count != 0 || got.Users.Certificate < 15 {
+		t.Errorf("%+v", got.Users)
 	}
 }

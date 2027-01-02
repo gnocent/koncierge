@@ -10,7 +10,7 @@
   import MetricsStep from '../components/wizard/MetricsStep.svelte';
   import NameStep from '../components/wizard/NameStep.svelte';
   import ClusterAdded from '../components/wizard/ClusterAdded.svelte';
-  import { fromCluster, newMetricsForm, newSecurityForm, type Outcomes } from '../components/wizard/cluster';
+  import { fromCluster, newMetricsForm, newSecurityForm, portMissing, type Outcomes } from '../components/wizard/cluster';
   
   const steps = ['addresses', 'security', 'rights', 'metrics', 'name'] as const;
   const pictures = { addresses: 'adr', security: 'secu', rights: 'droits', metrics: 'metr', name: 'nom' } as const;
@@ -160,7 +160,7 @@
     <span class="grow"></span>
     {#if step !== 'addresses'}<button onclick={() => (step = steps[steps.indexOf(step) - 1])} data-testid="wizard-prev">{t('wizard.prev')}</button>{/if}
     {#if step === 'metrics' && metrics.source !== 'none'}<button onclick={() => ((metrics.source = 'none'), (step = 'name'))} data-testid="wizard-metrics-skip">{t('wizard.skip')}</button>{/if}
-    {#if step !== 'name'}<button class="primary" disabled={step === 'addresses' ? okCount === 0 : step === 'security' ? !connected : false} onclick={() => (step = steps[steps.indexOf(step) + 1])} data-testid="wizard-next">{step === 'metrics' && metrics.source === 'none' ? t('wizard.skip') : t('wizard.next')}</button>{/if}
+    {#if step !== 'name'}<button class="primary" disabled={step === 'addresses' ? okCount === 0 : step === 'security' ? !connected : step === 'metrics' ? portMissing(metrics) : false} onclick={() => (step = steps[steps.indexOf(step) + 1])} data-testid="wizard-next">{step === 'metrics' && metrics.source === 'none' ? t('wizard.skip') : t('wizard.next')}</button>{/if}
   </div>
 </div>
 {/if}

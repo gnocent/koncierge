@@ -223,6 +223,36 @@ func TestWithTheKeyAFirstACLThatClosesTheClusterToKonciergeIsBlocked(t *testing.
 	}
 }
 
+// The first ACL on the cluster shuts the brokers out of it, which then stop (seen on Kafka 3.9.2 and 4.4.0, three brokers that
+// super.users does not name): warned of when the default is open or not told, and only for the first one on the cluster.
+func TestTheFirstACLOnTheClusterWarnsOfTheBrokers(t *testing.T) {
+	onCluster := aclOf(security.Cluster, security.Literal, security.ClusterName, dnKon, security.All, security.Allow)
+	onTopic := aclOf(security.Topic, security.Literal, "t-0", dnKon, security.All, security.Allow)
+	closed := kfake.BrokerConfigs(map[string]string{"allow.everyone.if.no.acl.found": "false"})
+	for name, tc := range map[string]struct {
+		opts   []kfake.Opt
+		before []security.ACL
+		acl    security.ACL
+		want   bool
+	}{
+		"open to everyone":           {opts: []kfake.Opt{openBrokers}, acl: onCluster, want: true},
+		"a default that is not told": {acl: onCluster, want: true},
+		"closed by default":          {opts: []kfake.Opt{closed}, acl: onCluster},
+		"a topic only":               {opts: []kfake.Opt{openBrokers}, acl: onTopic},
+		"not the first one":          {opts: []kfake.Opt{openBrokers}, before: []security.ACL{aclOf(security.Cluster, security.Literal, security.ClusterName, dnPlus, security.Describe, security.Allow), onCluster}, acl: aclOf(security.Cluster, security.Literal, security.ClusterName, dnApp, security.Describe, security.Allow)},
+	} {
+		r, _ := secureRig(t, "root", tc.opts...)
+		byCertificate(r, dnKon)
+		if len(tc.before) > 0 {
+			r.apply(actionBody{Kind: actACLCreate, ACLs: tc.before})
+		}
+		p := r.plan(actionBody{Kind: actACLCreate, ACLs: []security.ACL{tc.acl}})
+		if len(p.Blockers) != 0 || p.warns("first_acl_brokers") != tc.want {
+			t.Errorf("%s: want the warning %v, warnings %+v, blockers %+v", name, tc.want, p.Warnings, p.Blockers)
+		}
+	}
+}
+
 // A deletion while no ACL names the account of Koncierge warns, as the key is then probably
 // misspelt; it never blocks. A super user the brokers show, a key that an ACL names, a SASL
 // account and a creation do not warn.

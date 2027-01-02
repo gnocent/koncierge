@@ -745,4 +745,15 @@ CREATE TABLE alert_sent_hour_new (
 INSERT INTO alert_sent_hour_new(channel, cluster, hour_ms, sent) SELECT channel, cluster, hour_ms, sent FROM alert_sent_hour;
 DROP TABLE alert_sent_hour;
 ALTER TABLE alert_sent_hour_new RENAME TO alert_sent_hour;
+`, `
+-- v0.63, what a super administrator declares of the security of a cluster that the brokers do not tell (super.users, and
+-- allow.everyone.if.no.acl.found when it is not given): one row a cluster, none when nothing is declared. Nothing of it is
+-- written to Kafka. IF NOT EXISTS, so that the tests that rewind the migrations apply it again.
+CREATE TABLE IF NOT EXISTS security_declared (
+  cluster        TEXT PRIMARY KEY,
+  super_users    TEXT NOT NULL,             -- a JSON list of principals ("User:alice")
+  allow_everyone INTEGER,                   -- NULL: not said
+  author         TEXT NOT NULL,
+  updated_ms     INTEGER NOT NULL
+) WITHOUT ROWID;
 `}

@@ -159,6 +159,7 @@ func (h *handlers) actionPlan(w http.ResponseWriter, r *http.Request) {
 	if p.forAuthor != nil {
 		plan = p.forAuthor(plan)
 	}
+	plan = c.withKafka(plan, p)
 	if plan.Kind == actProduce && !body.Draft {
 		if plan.ExecutionToken, err = h.issueToken(ctx, c.Cfg.ID, h.s.User(r).Name, plan.Fingerprint); err != nil {
 			h.s.Fail(w, r, err)

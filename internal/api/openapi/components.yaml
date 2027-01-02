@@ -22,6 +22,16 @@ components:
       in: query
       description: Text found in the principal or in the resource name, case aside.
       schema: {type: string}
+    ACLHost:
+      name: host
+      in: query
+      description: Keep the ACLs limited to this machine, as they are written; `*` keeps those without a limit.
+      schema: {type: string}
+    ACLHostText:
+      name: host_text
+      in: query
+      description: Text found in the machine that an ACL is limited to, case aside.
+      schema: {type: string}
     ACLEveryone:
       name: everyone
       in: query

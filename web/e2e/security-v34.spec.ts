@@ -253,7 +253,7 @@ test.describe('the sheet of the settings of the authorizer', () => {
     const sheet = page.getByTestId('security-settings-sheet');
     await expect(sheet.getByTestId('security-class')).toContainText('StandardAuthorizer');
     await expect(sheet.getByTestId('security-sheet-supers')).toContainText('User:koncierge');
-    await expect(sheet.getByTestId('security-allow')).toContainText('false');
+    await expect(sheet.getByTestId('security-allow')).toContainText('fermé');
     await expect(sheet.getByTestId('security-sheet-tracking')).toHaveAttribute('data-state', 'ok');
     await expect(sheet.getByTestId('security-go-journal')).toHaveAttribute('href', /\/c\/banc\/journal$/);
     await expect(sheet.getByTestId('security-go-approvals')).toHaveAttribute('href', /\/c\/banc\/approvals$/);
@@ -357,7 +357,7 @@ test.describe('the table opens the sheet of its rows', () => {
     await expect(page.getByTestId('user-iterations').first()).toBeVisible();
     const user = page.getByTestId('user-row').first();
     const name = (await user.getAttribute('data-user')) ?? '';
-    await user.getByTestId('user-mechanism').first().click();
+    await user.getByTestId('user-iterations').first().click();
     await expect(page).toHaveURL(new RegExp(`open=p%3AUser%3A${name}`));
     await expect(page.getByTestId('account-detail')).toHaveAttribute('data-user', name);
     await page.getByTestId('account-detail').getByTestId('principal-sheet-filter').click();

@@ -53,7 +53,7 @@ func superUserOf(topo *source.Topology, account string) *bool {
 	if account == "" {
 		return nil
 	}
-	settings, _ := settingsOf(topo)
+	settings, _ := toldSettings(topo)
 	return settings.SuperUser(account)
 }
 

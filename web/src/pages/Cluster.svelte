@@ -482,7 +482,10 @@
   {:else if view === 'checks'}
     <Checks {cluster} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'security'}
-    <Security {cluster} {base} screenId={screen?.id ?? ''} {fil} {banners} />
+    <!-- A form or a declaration being written belongs to its cluster: another one starts from nothing. -->
+    {#key cluster}
+      <Security {cluster} {base} screenId={screen?.id ?? ''} {fil} {banners} />
+    {/key}
   {:else if view === 'schemas'}
     <Schemas {cluster} {base} {at} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'connect'}

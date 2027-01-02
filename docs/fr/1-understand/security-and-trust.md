@@ -66,7 +66,7 @@ confirmée. Voir [assistant](../4-use/assistant.md). La [dictée](../4-use/voice
 ## Comment c'est vérifié
 
 Koncierge est écrit avec une IA, sous la direction et la vérification d'un humain : spécification, cadrage, recette.
-Avant chaque version, environ 4 300 tests de bout en bout de l'interface et une suite Go avec détection de courses
+Avant chaque version, environ 5 000 tests de bout en bout de l'interface et une suite Go avec détection de courses
 sont joués. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers et sur un mini-banc sécurisé (SASL, SCRAM,
 TLS, ACL). Un simulateur tient lieu de grands clusters. Le code qui écrit sur un cluster a eu une relecture séparée,
 par une IA qui ne l'avait pas écrit ; toutes les lignes n'ont pas été relues par un humain. Limites : c'est une bêta,

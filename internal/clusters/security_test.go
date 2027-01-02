@@ -466,9 +466,13 @@ func TestTheAccountsAndTheQuotas(t *testing.T) {
 	if some.Total != 1 || some.Items[0].Name != "contractor" {
 		t.Errorf("q: %+v", some)
 	}
-	// No secret anywhere in what is told.
+	// No secret anywhere in what is told: « password » is there as the name of an origin only, with the count of its accounts.
 	var raw map[string]any
 	r.get("/api/v1/clusters/demo/security/users", &raw)
+	if origins, _ := raw["origins"].(map[string]any); origins["password"] != float64(users.Total) {
+		t.Errorf("origins: %v", raw["origins"])
+	}
+	delete(raw, "origins")
 	if text := fmt.Sprint(raw); strings.Contains(text, "password") || strings.Contains(text, "salt") || strings.Contains(text, "secret") {
 		t.Errorf("a secret? %s", text)
 	}
@@ -661,5 +665,43 @@ func TestQuotasServeTheirLimits(t *testing.T) {
 	}
 	if s.AtDefault == nil || !s.AtDefault.Limited || s.AtDefault.Count == 0 || len(s.AtDefault.Names) == 0 {
 		t.Errorf("at default: %+v", s.AtDefault)
+	}
+}
+
+func TestSecurityCountsHosts(t *testing.T) {
+	r := rigWith(t, securitySim)
+	r.run(2)
+	var all aclPage
+	r.get("/api/v1/clusters/demo/security/acls?limit=1000", &all)
+	byHost := map[string]int{}
+	for _, a := range all.Items {
+		byHost[a.Host]++
+	}
+	var s struct {
+		ACLs struct {
+			Hosts      []security.HostCount `json:"hosts"`
+			HostsTotal int                  `json:"hosts_total"`
+		} `json:"acls"`
+	}
+	if status := r.get("/api/v1/clusters/demo/security", &s); status != 200 {
+		t.Fatalf("security: %d", status)
+	}
+	if len(s.ACLs.Hosts) == 0 || s.ACLs.Hosts[0].Host != "*" {
+		t.Fatalf("hosts: %v", s.ACLs.Hosts)
+	}
+	for _, h := range s.ACLs.Hosts {
+		var kept aclPage
+		r.get("/api/v1/clusters/demo/security/acls?limit=1000&host="+url.QueryEscape(h.Host), &kept)
+		if h.Count != byHost[h.Host] || kept.Total != h.Count {
+			t.Errorf("%s: counted %d, listed %d, read %d", h.Host, h.Count, kept.Total, byHost[h.Host])
+		}
+	}
+	if s.ACLs.HostsTotal != len(byHost)-1 && byHost["*"] > 0 || byHost["*"] == 0 && s.ACLs.HostsTotal != len(byHost) {
+		t.Errorf("%d machines told, %d read", s.ACLs.HostsTotal, len(byHost))
+	}
+	var part aclPage
+	r.get("/api/v1/clusters/demo/security/acls?limit=1000&host_text=%2A", &part)
+	if part.Total != byHost["*"] {
+		t.Errorf("host_text=* keeps %d, %d without a limit", part.Total, byHost["*"])
 	}
 }

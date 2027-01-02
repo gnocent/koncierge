@@ -13,12 +13,17 @@ step checks from the Koncierge server, element by element, and gives the cause w
 2. **Security**: None, TLS, TLS + certificate (mTLS) or SASL. You give the paths of the files (authority, certificate, key, password);
    Koncierge reads them, shows their validity, then connects and lists the brokers joined, with their rack.
 3. **Rights**: what Koncierge can read (topics, groups and lag, settings, ACLs, sizes on disk and, optionally, the messages). The test reads
-   no message. Read-only is enough; a missing right turns off one screen, and **How to grant this right** gives the command.
+   no message. Read-only is enough; a missing right turns off one screen, and **Grant the missing rights** gives the command.
 4. **Metrics**: optional. JMX (jmx_exporter) or Jolokia, with the port of the agents; without them, the broker load screens stay empty.
    **Skip** to come back later.
 5. **Name**: the name of the cluster; the identifier is drawn from it (no accents, unique).
 
-**Add the cluster** writes the configuration then restarts Koncierge; the page comes back by itself (checked every 2 s, for 60 s) and
+For what is done on the side of Kafka (the account, its rights, the agents of the metrics, a connection that fails), each step gives the
+command to copy, already filled: [the Kafka commands to copy](kafka-commands.md).
+
+### Adding, then restarting
+
+**Add and start collecting** writes the configuration then restarts Koncierge; the page comes back by itself (checked every 2 s, for 60 s) and
 collection starts. The restart is refused while a move or a replay is running. On Windows, Koncierge cannot restart by itself: restart it by
 hand, the cluster is already saved.
 

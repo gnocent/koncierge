@@ -2,20 +2,19 @@ package kafkaclient
 
 import (
 	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/asn1"
 	"encoding/pem"
 	"errors"
 	"os"
 
 	"koncierge/internal/config"
+	"koncierge/internal/security"
 )
 
 // ClientCertSubject reads the subject of the client certificate of a cluster (cert_file, or the
 // PKCS12 keystore) and writes it as a DN, the most specific RDN first, like the name that Kafka
-// gives a certificate by default. It is for people to read, to set beside the principal key: Kafka
-// may write a multi-valued RDN in another order, or an OID Go does not know otherwise, so the name
-// that counts is the one of the ACLs. "" and no error when the cluster has no client certificate.
+// gives a certificate by default (security.CertNameOfSubject). It is for people to read, to set
+// beside the principal key: Kafka may write a multi-valued RDN in another order, so the name that
+// counts is the one of the ACLs. "" and no error when the cluster has no client certificate.
 func ClientCertSubject(t config.TLS) (string, error) {
 	var cert *x509.Certificate
 	switch {
@@ -42,11 +41,11 @@ func ClientCertSubject(t config.TLS) (string, error) {
 	default:
 		return "", nil
 	}
-	var rdns pkix.RDNSequence
-	if rest, err := asn1.Unmarshal(cert.RawSubject, &rdns); err != nil || len(rest) > 0 {
+	name, err := security.CertNameOfSubject(cert.RawSubject)
+	if err != nil {
 		return "", errors.New("the subject of the client certificate cannot be read")
 	}
-	return rdns.String(), nil
+	return name.String(), nil
 }
 
 // leafOf reads the first certificate of a PEM file: the client's, which comes before its chain.

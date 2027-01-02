@@ -25,6 +25,7 @@ var auditInventory = []struct{ action, nature, family string }{
 	{"alert.test", NatureGesture, FamilyPlatform}, {"alert.sent", NatureGesture, FamilyPlatform}, {"alert.failed", NatureGesture, FamilyPlatform}, {"alert.dropped", NatureGesture, FamilyPlatform},
 	{"koncierge.diagnostic", NatureGesture, FamilyPlatform}, {"koncierge.rights.refresh", NatureGesture, FamilyPlatform},
 	{"catalog.update", NatureGesture, FamilyTopics}, {"critical.update", NatureGesture, FamilyTopics},
+	{"security.declare", NatureGesture, FamilyACL},
 	{"approval.request", NatureGesture, FamilyApprovals}, {"approval.refuse", NatureGesture, FamilyApprovals}, {"approval.withdraw", NatureGesture, FamilyApprovals},
 	{"approval.interrupted", NatureGesture, FamilyApprovals}, {"approval.expire", NatureGesture, FamilyApprovals},
 	{"messages.saved.add", NatureGesture, FamilyMessages}, {"messages.saved.update", NatureGesture, FamilyMessages}, {"messages.saved.delete", NatureGesture, FamilyMessages},

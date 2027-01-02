@@ -210,8 +210,7 @@ func (c *Cluster) aclInput(ctx context.Context, in *cleanup.Input) {
 		return
 	}
 	// A topic that the account cannot describe is not gone either.
-	settings, _ := settingsOf(c.coll.Latest().Topology)
-	if all := c.seesAllTopics(security.NewIndex(c.coll.ACLsHeld()), settings); all == nil || !*all {
+	if all := c.seesAllTopics(security.NewIndex(c.coll.ACLsHeld())); all == nil || !*all {
 		in.ACLsUnread = aclsTopicsUnseen
 		return
 	}

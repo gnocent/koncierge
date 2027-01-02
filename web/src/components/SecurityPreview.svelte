@@ -8,6 +8,7 @@
   import { num } from '../lib/format';
   import { t, tk, tn } from '../lib/i18n';
   import { limitText } from '../lib/security';
+  import AclCopyDraw from './AclCopyDraw.svelte';
 
   let { kind, before, after }: { kind: string; before?: unknown; after?: unknown } = $props();
 
@@ -37,8 +38,13 @@
 </script>
 
 {#if acls}
-  <h4>{t(creating ? 'plan.acl.create' : 'plan.acl.delete', { n: acls.bindings.length })}</h4>
-  {#if acls.bindings.length}
+  {#if acls.copy}
+    <!-- A copy is drawn, each ACL of the source across to the other account: the drawing says what is written and what is held already. -->
+    <AclCopyDraw copy={acls.copy} stopped={!acls.rights} />
+  {:else}
+    <h4>{t(creating ? 'plan.acl.create' : 'plan.acl.delete', { n: acls.bindings.length })}</h4>
+  {/if}
+  {#if acls.bindings.length && !acls.copy}
     <table class="data dense" data-testid="plan-acl-bindings">
       <thead>
         <tr>
@@ -64,12 +70,12 @@
       </tbody>
     </table>
   {/if}
-  {#if acls.skipped?.length}
+  {#if acls.skipped?.length && !acls.copy}
     <p class="muted small" data-testid="plan-acl-skipped">{tn(creating ? 'plan.acl.skipped.create' : 'plan.acl.skipped.delete', acls.skipped.length)}: {acls.skipped.map(aclLine).slice(0, 5).join(', ')}{acls.skipped.length > 5 ? '…' : ''}</p>
   {/if}
 
-  <h4>{t('plan.rights.title')}</h4>
-  {#if acls.rights.rows.length}
+  {#if acls.rights}<h4>{t('plan.rights.title')}</h4>{/if}
+  {#if acls.rights?.rows.length}
     <table class="data dense" data-testid="plan-rights">
       <thead>
         <tr><th>{t('security.col.principal')}</th><th>{t('plan.rights.resource')}</th><th>{t('plan.rights.gains')}</th><th>{t('plan.rights.losses')}</th></tr>
@@ -77,7 +83,7 @@
       <tbody>
         {#each acls.rights.rows as r, i (i)}
           <tr data-testid="plan-rights-row" data-principal={r.principal} data-resource={r.name} data-gains={r.gains.map((g) => g.operation).join(',')} data-losses={r.losses.map((g) => g.operation).join(',')}>
-            <td class="mono">{r.principal}{#if r.principal === 'User:*'} <span class="muted small">{t('security.access.everyone')}</span>{/if}</td>
+            <td class="mono">{r.principal}{#if r.principal === 'User:*'}{' '}<span class="muted small">{t('security.access.everyone')}</span>{/if}</td>
             <td class="name">
               {resource(r)}
               {#if r.count > 1 && r.sample?.length}<span class="muted small sample">{r.sample.join(', ')}{r.count > r.sample.length ? ', …' : ''}</span>{/if}
@@ -89,7 +95,7 @@
       </tbody>
     </table>
     {#if acls.rights.total > acls.rights.rows.length}<p class="muted small">{t('plan.rights.more', { n: num(acls.rights.total - acls.rights.rows.length) })}</p>{/if}
-  {:else}
+  {:else if acls.rights}
     <p class="muted" data-testid="plan-rights-none">{t('plan.rights.none')}</p>
   {/if}
 {:else if scramBefore && scramAfter}

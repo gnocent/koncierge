@@ -60,6 +60,11 @@ test('a rule not measured takes the green away', () => {
 const account = (name: string, ...ops: string[]) => ({ principal: `User:${name}`, everyone: name === '*', ops: Object.fromEntries(['Read', 'Describe', 'Delete'].map((o) => [o, { state: ops.includes(o) ? 'allow' : 'none' }])) });
 const acc = (o: object = {}) => toplineAccess({ facts: { unread: null, accounts: [account('app-2', 'Read', 'Describe'), account('ops', 'Describe')], truncated: false, supers: { list: ['User:admin', 'User:k'] }, noAcl: false, others: 'deny', ...o } as unknown as AccessFacts, words });
 
+test('access: declared super users say so', () => {
+  assert.equal(acc({ supers: { list: ['User:k'], declared: { by: 'alice', at: 1 } } }).items[2].libelle, 'déclaré, passe outre les ACL');
+  assert.equal(acc({ supers: { list: ['User:k', 'User:j'], declared: { by: 'alice', at: 1 } } }).items[2].libelle, 'déclarés, passent outre les ACL');
+});
+
 test('access: who reads, who sees, who deletes, the super users', () => {
   const r = acc();
   assert.deepEqual(said(r), ['note', '1 compte peut lire', 'app-2, par ACL']);
@@ -87,6 +92,11 @@ test('no ACL: what allow.everyone.if.no.acl.found says', () => {
   assert.deepEqual([no('allow').verdict.nom, no('allow').items[0].valeur], ['Tout compte peut lire', 'tous']);
   assert.deepEqual([no('deny').verdict.nom, no('deny').items[1].valeur], ['Aucun compte ne peut lire', 'aucun']);
   assert.deepEqual([no('unknown').verdict.niveau, no('unknown').items[0].valeur], ['mute', '–']);
+});
+
+test('no ACL: a default that was declared is not said as one read from the brokers', () => {
+  const no = (others: string) => acc({ noAcl: true, accounts: [], others, othersDeclared: { by: 'sofia', at: 1 } }).verdict.texte;
+  assert.deepEqual([no('allow'), no('deny')], ['aucune ACL, défaut déclaré ouvert par sofia', 'aucune ACL, défaut déclaré fermé par sofia']);
 });
 
 test('every key the file asks for exists, in both languages, and no short sentence has a semicolon', () => {

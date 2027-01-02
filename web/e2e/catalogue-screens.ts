@@ -704,6 +704,7 @@ export const screens: Screen[] = [
   { name: 'security-accounts-atelier', cluster: 'atelier', path: '/c/atelier/security?tab=users' },
   { name: 'security-accounts-table-atelier', cluster: 'atelier', path: '/c/atelier/security?tab=users&as=table', widths: [1280, 1500] },
   { name: 'security-principal-card-atelier', cluster: 'atelier', path: '/c/atelier/security?tab=users&open=p:User:contractor' },
+  { name: 'security-teams-banc', cluster: 'banc', path: '/c/banc/security?by=team', ready: testid('acl-team-link') },
   { name: 'security-settings-atelier', cluster: 'atelier', path: '/c/atelier/security?open=settings' },
   // v34 (O2): the forms that the gestures of the bar open, and the sheet of a principal with its "Touche ≈".
   { name: 'security-acl-form-atelier', cluster: 'atelier', path: '/c/atelier/security', ready: testid('acl-new'), act: async (p) => { await p.getByTestId('acl-new').click(); await p.getByTestId('acl-new-producer').waitFor(); }, widths: [1280, 1500] },

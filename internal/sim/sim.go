@@ -391,8 +391,14 @@ func build(spec Spec, clk clock.Clock) (*Cluster, error) {
 	}
 	if spec.Security != nil {
 		c.seedAccess()
+		if spec.Security.Certificates {
+			c.certifyAccess()
+		}
 		for _, b := range c.brokers {
 			securityConfig(b.config, spec.Security)
+			if spec.Security.Certificates {
+				certificateListeners(b.config)
+			}
 		}
 	}
 	for _, b := range c.brokers {

@@ -46,6 +46,13 @@ test('a list cut with no line for everyone: what the others may do is not known'
   assert.equal(of(read([], { truncated: true })).others, 'unknown');
 });
 
+test('super users a person declared say by whom and when; the brokers answering, nothing', () => {
+  const declared = { super_users: true, allow_everyone: false, by: 'alice', at: 42 };
+  const f = of(read([], { settings: { super_users_known: true, super_users: ['User:k'], declared } }));
+  assert.deepEqual(f.supers, { list: ['User:k'], declared: { by: 'alice', at: 42 } });
+  assert.deepEqual(of(read([], { settings: { super_users_known: true, super_users: ['User:k'], declared: { ...declared, super_users: false } } })).supers, { list: ['User:k'] });
+});
+
 test('no ACL: the fallback of the broker, and super users that cannot be read', () => {
   for (const fallback of ['allow', 'deny', 'unknown'] as const) {
     const f = of(read([], { settings: { super_users_known: false } }, { no_acl: true, fallback }));

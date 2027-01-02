@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { targetOf } from '../../pages/approvals/shape';
   import See from '../frame/See.svelte';
   // What a request is, in a few lines at the head of the column: the action, its object, who asked, until when, what it reaches and why.
   import CurveIcon from '../CurveIcon.svelte';
@@ -33,7 +34,7 @@
 </script>
 
 <div class="summary" data-testid={sheet ? undefined : 'approval-summary'}>
-  <h2 data-testid="approval-title"><span class="kind"><CurveIcon name={kindPicto(request.kind)} size={20} /> {kind}</span><span class="hidden">{' · '}</span><b>{request.target}</b></h2>
+  <h2 data-testid="approval-title"><span class="kind"><CurveIcon name={kindPicto(request.kind)} size={20} /> {kind}</span><span class="hidden">{' · '}</span><b>{targetOf(request)}</b></h2>
   <dl>
     <dt>{t('aps.sum.by')}</dt>
     <dd data-testid="approval-author"><span class="hidden">{t('approval.d.author', { user: '' })}</span>{request.author}</dd>

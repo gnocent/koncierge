@@ -8,7 +8,7 @@
   import SecurityState from '../SecurityState.svelte';
   import TeamBadge from '../TeamBadge.svelte';
   import type { PatternAccess, SecurityAccess } from '../../lib/api';
-  import { num } from '../../lib/format';
+  import { dateTime, num } from '../../lib/format';
   import { t, tn } from '../../lib/i18n';
   import { enc, href } from '../../lib/router.svelte';
   import { principalPiles } from '../../lib/principalPiles';
@@ -89,6 +89,7 @@
       {:else}
         <p class="muted small" data-testid="security-principal-super-unknown">{t('security.settings.superUnknown')}</p>
       {/if}
+      {#if access.settings.declared?.super_users}<p class="muted small" data-testid="security-principal-declared">{t('security.settings.superDeclared', { by: access.settings.declared.by, at: dateTime(access.settings.declared.at) })}</p>{/if}
       {#if can}
         <h3>{t('security.principal.can')}</h3>
         <p class="small" data-testid="principal-sheet-facts" data-acls={can.acls} data-denies={can.denies}>{tn('security.resource.acls', can.acls)}{#if can.denies} · <span class="denied-n">{t('security.flow.denies', { n: num(can.denies) })}</span>{/if}</p>

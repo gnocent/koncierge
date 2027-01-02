@@ -6,8 +6,9 @@ Cette page répond à : que peut lire Koncierge sur mon cluster, et que manque-
 koncierge check -config koncierge.yaml
 ```
 
-La commande n'écrit rien. Elle lit la configuration comme le serveur la compose, essaie ce dont la collecte a besoin pour chaque cluster, dit ce qui
-répond, ce qui est refusé et quelle ACL manque, puis lit un cycle complet et dit ce qu'il coûte. Le code de sortie est 1 quand un droit
+La commande n'écrit rien sur Kafka et ne change aucun réglage ; celle d'une version plus récente amène la base à son propre schéma ([mise à
+jour](backup-restore.md#mise-à-jour)). Elle lit la configuration comme le serveur la compose, essaie ce dont la collecte a besoin pour chaque cluster,
+dit ce qui répond, ce qui est refusé et quelle ACL manque, puis lit un cycle complet et dit ce qu'il coûte. Le code de sortie est 1 quand un droit
 manque ou qu'une cible échoue.
 
 ```text

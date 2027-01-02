@@ -1,6 +1,6 @@
 # Backup and restore
 
-This page answers: how do I copy the database while Koncierge runs, and get it back?
+This page answers: how do I copy the database while Koncierge runs, get it back, and move to a newer version?
 
 ```bash
 koncierge backup [-config koncierge.yaml] <folder>
@@ -29,6 +29,12 @@ configuration, bad target, disk too small, copy or check failed); 2 (usage).
 
 Stop Koncierge, replace the content of `data_dir` with the backup folder, start Koncierge. The history resumes at the date of the
 backup; the collection says the hole (`collection_gap`).
+
+## Upgrade
+
+Back up with the version that runs, stop it, replace the binary, start. The first command of the newer version that opens the database, `serve`
+but also `check` or `user`, brings it to its schema, even while the older one runs. If the schema changed, the older version then refuses to start
+(`database written by a newer version`): going back means restoring the backup.
 
 ## Limits
 

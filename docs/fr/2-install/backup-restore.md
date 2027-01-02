@@ -1,6 +1,6 @@
 # Sauvegarde et restauration
 
-Cette page répond à : comment copier la base pendant que Koncierge tourne, et la récupérer ?
+Cette page répond à : comment copier la base pendant que Koncierge tourne, la récupérer, et passer à une version plus récente ?
 
 ```bash
 koncierge backup [-config koncierge.yaml] <folder>
@@ -28,6 +28,12 @@ Une ligne `ok <path> <size> <duration>` par fichier, puis `total` et `integrity 
 
 Arrêtez Koncierge, remplacez le contenu de `data_dir` par le dossier de sauvegarde, démarrez Koncierge. L'historique reprend à la date de la
 sauvegarde ; la collecte signale le trou (`collection_gap`).
+
+## Mise à jour
+
+Sauvegardez avec la version en service, arrêtez-la, remplacez le binaire, démarrez. La première commande de la version plus récente qui ouvre la
+base, `serve` mais aussi `check` ou `user`, l'amène à son schéma, même si l'ancienne tourne encore. Si le schéma a changé, l'ancienne refuse
+alors de démarrer (`database written by a newer version`) : revenir en arrière, c'est restaurer la sauvegarde.
 
 ## Limites
 

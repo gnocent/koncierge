@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"koncierge/internal/api"
 	"koncierge/internal/security"
 	"koncierge/internal/source"
+	"koncierge/internal/store"
 )
 
 // securityTTL is how long a reading of the ACLs, the accounts or the quotas
@@ -31,11 +33,11 @@ const securitySettle = 3 * time.Second
 // answers; the total is told.
 const maxAccess = 500
 
-// reading is what a part of the security came to when it was read.
+// reading is what a part of the security came to when it was read: at is when the reading began, done when it ended.
 type reading[T any] struct {
-	at  time.Time
-	val T
-	err error
+	at, done time.Time
+	val      T
+	err      error
 	// pending says that the reading is not over: the caller stopped waiting (the budget of its route ended) and the reading goes on in
 	// the background. err then says so, and val is the last value that was kept (the zero value when none), at its date.
 	pending bool
@@ -90,20 +92,26 @@ type readOnce[T any] struct {
 
 // readFlight is a reading under way: done is closed when res is set.
 type readFlight[T any] struct {
+	at   time.Time // when it began
 	done chan struct{}
 	res  reading[T]
 }
 
 func (o *readOnce[T]) get(ctx context.Context, now func() time.Time, read func(context.Context) (T, error)) reading[T] {
+	return o.getSince(ctx, time.Time{}, now, read)
+}
+
+// getSince is get, where a reading that began before since is made again.
+func (o *readOnce[T]) getSince(ctx context.Context, since time.Time, now func() time.Time, read func(context.Context) (T, error)) reading[T] {
 	o.mu.Lock()
-	if o.last != nil && now().Sub(o.last.at) < securityTTL {
+	if o.last != nil && now().Sub(o.last.at) < securityTTL && !o.last.at.Before(since) {
 		r := *o.last
 		o.mu.Unlock()
 		return r
 	}
 	f := o.flight
-	if f == nil {
-		f = &readFlight[T]{done: make(chan struct{})}
+	if f == nil || f.at.Before(since) {
+		f = &readFlight[T]{at: now(), done: make(chan struct{})}
 		o.flight = f
 		go o.run(f, now, read)
 	}
@@ -131,8 +139,9 @@ func (o *readOnce[T]) get(ctx context.Context, now func() time.Time, read func(c
 func (o *readOnce[T]) run(f *readFlight[T], now func() time.Time, read func(context.Context) (T, error)) {
 	ctx, cancel := context.WithTimeout(context.Background(), readDetached)
 	defer cancel()
-	r := reading[T]{at: now()}
+	r := reading[T]{at: f.at}
 	r.val, r.err = read(ctx)
+	r.done = now()
 	if r.err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		r.err = fmt.Errorf("the cluster did not answer within %d s", int(readDetached.Round(time.Second)/time.Second))
 	}
@@ -140,11 +149,12 @@ func (o *readOnce[T]) run(f *readFlight[T], now func() time.Time, read func(cont
 	// A reading that was abandoned (its context cancelled) says nothing of the cluster: it marks no failure and keeps nothing.
 	if !errors.Is(r.err, context.Canceled) {
 		o.tried = &r
-		if (r.err == nil || security.StateOf(r.err) != security.StateError) && !r.at.Before(o.settling) {
+		// One that began before the last kept, and ends after it, tells an older state.
+		if (r.err == nil || security.StateOf(r.err) != security.StateError) && !r.at.Before(o.settling) && (o.last == nil || !r.at.Before(o.last.at)) {
 			o.last = &r
 		}
 	}
-	if o.flight == f { // a change made meanwhile (forget) may have given the place to a newer reading
+	if o.flight == f { // a change made meanwhile (forget), or a caller that wanted one from later, may have given the place to a newer reading
 		o.flight = nil
 	}
 	o.mu.Unlock()
@@ -190,6 +200,11 @@ type securityCache struct {
 	acls   readOnce[*security.Index]
 	users  readOnce[[]security.SCRAMUser]
 	quotas readOnce[[]security.Quota]
+	// settings is the settings of the brokers, read again before a name is said never given.
+	settings readOnce[settingsSet]
+	// named is the origin of the accounts and the names that the listeners give them, kept with the readings it comes from, judged on
+	// the settings of the collection; proven is the judgement of the same readings on the settings that the brokers gave again.
+	named, proven namedCache
 }
 
 // invalidate drops the readings, after a change of the security: the screens
@@ -199,6 +214,8 @@ func (s *securityCache) invalidate(now time.Time) {
 	s.acls.forget(settling)
 	s.users.forget(settling)
 	s.quotas.forget(settling)
+	s.named.forget()
+	s.proven.forget()
 }
 
 func (c *Cluster) readACLs(ctx context.Context) reading[*security.Index] {
@@ -212,7 +229,11 @@ func (c *Cluster) readACLs(ctx context.Context) reading[*security.Index] {
 }
 
 func (c *Cluster) readUsers(ctx context.Context) reading[[]security.SCRAMUser] {
-	return c.sec.users.get(ctx, c.clk.Now, func(ctx context.Context) ([]security.SCRAMUser, error) {
+	return c.readUsersSince(ctx, time.Time{})
+}
+
+func (c *Cluster) readUsersSince(ctx context.Context, since time.Time) reading[[]security.SCRAMUser] {
+	return c.sec.users.getSince(ctx, since, c.clk.Now, func(ctx context.Context) ([]security.SCRAMUser, error) {
 		users, err := c.src.SCRAMUsers(ctx)
 		if err != nil {
 			return nil, err
@@ -235,9 +256,10 @@ func (c *Cluster) readQuotas(ctx context.Context) reading[[]security.Quota] {
 	})
 }
 
-// settingsOf reads from the configuration of the brokers what the ACLs mean
-// beyond themselves, and the class of the authorizer.
-func settingsOf(t *source.Topology) (s security.Settings, authorizer string) {
+// toldSettings reads from the configuration of the brokers what the ACLs mean
+// beyond themselves, and the class of the authorizer: what the brokers say, and
+// only that. The guards, the previews and the cleanups read it, never a declaration.
+func toldSettings(t *source.Topology) (s security.Settings, authorizer string) {
 	if t == nil {
 		return s, ""
 	}
@@ -258,6 +280,51 @@ func settingsOf(t *source.Topology) (s security.Settings, authorizer string) {
 		if v := b.Config["authorizer.class.name"]; v != "" && authorizer == "" {
 			authorizer = v
 		}
+	}
+	return s, authorizer
+}
+
+// declared says what a super administrator declared of the settings that the brokers do not tell, as the screens say it.
+type declared struct {
+	SuperUsers    bool   `json:"super_users"`
+	AllowEveryone bool   `json:"allow_everyone"`
+	By            string `json:"by"`
+	At            int64  `json:"at"`
+}
+
+// shownSettings is what the screens show: by setting, the answer of a broker first, else the declaration (Declared, nil when
+// nothing is taken from it). It is another type than security.Settings so that a guard cannot be handed it by mistake.
+type shownSettings struct {
+	security.Settings
+	Declared *declared `json:"declared,omitempty"`
+	// DeclaredUnread says that the base did not answer: there may be a declaration that the screens do not show.
+	DeclaredUnread bool `json:"declared_unread,omitempty"`
+}
+
+// shownSettings gives the settings for the screens, and the class of the authorizer.
+// A setting that a broker answers is never replaced; an empty list of super users is "not said", not "there is none". A
+// declaration that cannot be read is left out and said so: the screens then show what the brokers tell, and no more.
+// ctx is that of the request, not the budget of the reading of the cluster: a slow cluster says nothing of the base.
+func (c *Cluster) shownSettings(ctx context.Context, st *store.Store) (s shownSettings, authorizer string) {
+	s.Settings, authorizer = toldSettings(c.coll.Latest().Topology)
+	if s.SuperUsersKnown && s.AllowEveryone != nil {
+		return s, authorizer
+	}
+	d, err := st.SecurityDeclared(ctx, c.Cfg.ID)
+	if err != nil {
+		s.DeclaredUnread = !errors.Is(err, store.ErrNotFound)
+		return s, authorizer
+	}
+	from := declared{By: d.Author, At: d.Updated}
+	if !s.SuperUsersKnown && len(d.SuperUsers) > 0 {
+		s.SuperUsersKnown, s.SuperUsers, from.SuperUsers = true, slices.Clone(d.SuperUsers), true
+	}
+	if s.AllowEveryone == nil && d.AllowEveryone != nil {
+		v := *d.AllowEveryone
+		s.AllowEveryone, from.AllowEveryone = &v, true
+	}
+	if from.SuperUsers || from.AllowEveryone {
+		s.Declared = &from
 	}
 	return s, authorizer
 }
@@ -293,18 +360,28 @@ func stateOf(err error, at time.Time) readState {
 }
 
 func registerSecurity(s *api.Server, h *handlers) {
-	s.Handle("GET /api/v1/clusters/{id}/security", api.Reader, h.security)
+	s.Handle("GET /api/v1/clusters/{id}/security", api.Reader, h.securityOverview)
 	s.Handle("GET /api/v1/clusters/{id}/security/acls", api.Reader, h.securityACLs)
 	s.Handle("GET /api/v1/clusters/{id}/security/flow", api.Reader, h.securityFlow)
 	s.Handle("GET /api/v1/clusters/{id}/security/rights", api.Reader, h.securityRights)
+	s.Handle("GET /api/v1/clusters/{id}/security/teams", api.Reader, h.securityTeams)
 	s.Handle("GET /api/v1/clusters/{id}/security/access", api.Reader, h.securityAccess)
+	// A test, not a change: nothing is kept, so a reader may ask.
+	s.Handle("POST /api/v1/clusters/{id}/security/certificate", api.Reader, h.securityCertificate)
 	s.Handle("GET /api/v1/clusters/{id}/security/users", api.Reader, h.securityUsers)
 	s.Handle("GET /api/v1/clusters/{id}/security/quotas", api.Reader, h.securityQuotas)
+	s.Handle("PUT /api/v1/clusters/{id}/security/declared", api.Super, h.securityDeclare)
 }
 
 type countSection struct {
 	readState
 	Count int `json:"count"`
+}
+
+// usersSection counts the SCRAM accounts, and the accounts that the certificates name (security_names.go).
+type usersSection struct {
+	countSection
+	Certificate int `json:"certificate"`
 }
 
 type aclSection struct {
@@ -313,7 +390,10 @@ type aclSection struct {
 	ByType map[security.ResourceType]int `json:"by_type"`
 	// ByOperation counts the ACLs by operation, as ByType does by type of resource.
 	ByOperation map[security.Operation]int `json:"by_operation"`
-	Denies      int                        `json:"denies"`
+	// Hosts counts the ACLs by machine (* first, then the most frequent, and the one asked by host=); HostsTotal counts the machines, * left out.
+	Hosts      []security.HostCount `json:"hosts"`
+	HostsTotal int                  `json:"hosts_total"`
+	Denies     int                  `json:"denies"`
 	// Tracking says whether the changes of the ACLs are followed (the journal tells those made outside Koncierge).
 	Tracking aclTracking `json:"tracking"`
 }
@@ -338,34 +418,35 @@ func (c *Cluster) aclTrackingOf() aclTracking {
 // securityOut is the state of the security of a cluster, part by part.
 type securityOut struct {
 	ACLs   aclSection   `json:"acls"`
-	Users  countSection `json:"users"`
+	Users  usersSection `json:"users"`
 	Quotas countSection `json:"quotas"`
-	// Settings are what the brokers say of super.users and
-	// allow.everyone.if.no.acl.found, when they say it; Authorizer is the class
-	// that they name.
-	Settings   security.Settings `json:"settings"`
-	Authorizer string            `json:"authorizer,omitempty"`
+	// Settings are super.users and allow.everyone.if.no.acl.found, as the brokers say them or, when
+	// they do not, as a super administrator declared them; Authorizer is the class that the brokers name.
+	Settings   shownSettings `json:"settings"`
+	Authorizer string        `json:"authorizer,omitempty"`
 }
 
-func (h *handlers) security(w http.ResponseWriter, r *http.Request) {
+func (h *handlers) securityOverview(w http.ResponseWriter, r *http.Request) {
 	c, ok := h.cluster(w, r)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), readBudget)
 	defer cancel()
-	acls, users, quotas := c.readACLs(ctx), c.readUsers(ctx), c.readQuotas(ctx)
+	acls, users, quotas := c.readNaming(ctx)
 	out := securityOut{
-		ACLs:   aclSection{readState: stateOf(acls.err, acls.at), ByType: map[security.ResourceType]int{}, ByOperation: map[security.Operation]int{}, Tracking: c.aclTrackingOf()},
-		Users:  countSection{readState: stateOf(users.err, users.at), Count: len(users.val)},
+		ACLs:   aclSection{readState: stateOf(acls.err, acls.at), ByType: map[security.ResourceType]int{}, ByOperation: map[security.Operation]int{}, Hosts: []security.HostCount{}, Tracking: c.aclTrackingOf()},
+		Users:  usersSection{countSection: countSection{readState: stateOf(users.err, users.at), Count: len(users.val)}},
 		Quotas: countSection{readState: stateOf(quotas.err, quotas.at), Count: len(quotas.val)},
 	}
+	out.Users.Certificate = c.namedAccounts(ctx, acls, users, quotas).Origins[originCertificate]
 	if acls.usable() {
 		out.ACLs.Count = acls.val.Len()
 		out.ACLs.ByType, out.ACLs.Denies = acls.val.Counts()
 		out.ACLs.ByOperation = acls.val.OperationCounts()
+		out.ACLs.Hosts, out.ACLs.HostsTotal = acls.val.HostCounts(r.URL.Query().Get("host"))
 	}
-	out.Settings, out.Authorizer = settingsOf(c.coll.Latest().Topology)
+	out.Settings, out.Authorizer = c.shownSettings(r.Context(), h.s.Store())
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -374,11 +455,12 @@ func (h *handlers) security(w http.ResponseWriter, r *http.Request) {
 // is a resource and the list keeps the ACLs that cover it, by its name, by the
 // wildcard or by a prefix. account is a principal to the letter, q is found in
 // the principal or the name, everyone=1 keeps those of User:*, and
-// exact=<literal|prefixed>:<name> those of that resource alone.
+// exact=<literal|prefixed>:<name> those of that resource alone, host=<address> those limited to that machine (host=* those
+// without a limit) and host_text=<part of an address> those whose machine contains it.
 func aclFilter(r *http.Request) (security.Filter, error) {
 	q := r.URL.Query()
 	everyone, err := choiceParam(r, "everyone", "1")
-	f := security.Filter{Principal: q.Get("principal"), Name: q.Get("name"), Account: q.Get("account"), Text: q.Get("q"), Everyone: everyone == "1"}
+	f := security.Filter{Principal: q.Get("principal"), Name: q.Get("name"), Account: q.Get("account"), Text: q.Get("q"), Everyone: everyone == "1", Host: q.Get("host"), HostText: q.Get("host_text")}
 	if err != nil {
 		return f, err
 	}
@@ -504,7 +586,7 @@ func (h *handlers) securityFlow(w http.ResponseWriter, r *http.Request) {
 type accessOut struct {
 	readState
 	// Settings tell whether super.users, who may do anything, is known.
-	Settings security.Settings `json:"settings"`
+	Settings shownSettings `json:"settings"`
 	// Total counts the principals of a resource or the patterns of a principal;
 	// only the first ones come back when there are more than maxAccess.
 	Total     int                      `json:"total"`
@@ -565,17 +647,17 @@ func (h *handlers) securityAccess(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	acls := c.readACLs(ctx)
 	out := accessOut{readState: stateOf(acls.err, acls.at)}
-	out.Settings, _ = settingsOf(c.coll.Latest().Topology)
+	out.Settings, _ = c.shownSettings(r.Context(), h.s.Store())
 	if acls.usable() {
 		if resource != "" {
-			ra := acls.val.Resource(rt, name, out.Settings)
+			ra := acls.val.Resource(rt, name, out.Settings.Settings)
 			out.Total = len(ra.Principals)
 			if out.Truncated = len(ra.Principals) > maxAccess; out.Truncated {
 				ra.Principals = ra.Principals[:maxAccess]
 			}
 			out.Resource = &ra
 		} else {
-			pr := acls.val.Principal(principal, c.names(), out.Settings)
+			pr := acls.val.Principal(principal, c.names(), out.Settings.Settings)
 			out.Total = len(pr.Patterns)
 			if out.Truncated = len(pr.Patterns) > maxAccess; out.Truncated {
 				pr.Patterns = pr.Patterns[:maxAccess]
@@ -610,7 +692,7 @@ func isSuper(s security.Settings, principal string) bool {
 type userOut struct {
 	security.SCRAMUser
 	Team string `json:"team,omitempty"`
-	// SuperUser is absent when the brokers hide super.users.
+	// SuperUser is absent when neither the brokers nor a declaration tell super.users.
 	SuperUser *bool `json:"super_user,omitempty"`
 	// AccountReview is absent when the ACLs are not read.
 	*security.AccountReview
@@ -623,6 +705,26 @@ type userOut struct {
 	// Kafka that sets each (security.EffectiveQuotas); left out when the quotas could not be read.
 	// An empty map says that no quota applies (served as {}), not that the quotas are unknown (absent).
 	Quotas map[string]security.QuotaValue `json:"quotas,omitzero"`
+	// What the listeners make of the name (security_names.go): CN and OU are those of a name written as a certificate's; Never says
+	// that no listener gives the name, and why; Why says why the origin is not known; Names holds, for an account of a certificate, the
+	// name that each listener that asks for one gives it.
+	CN       string          `json:"cn,omitempty"`
+	OU       string          `json:"ou,omitempty"`
+	Never    bool            `json:"never"`
+	NeverWhy string          `json:"never_why,omitempty"`
+	Why      string          `json:"why,omitempty"`
+	Names    []listenerGives `json:"names,omitzero"`
+}
+
+// usersSummary is the summary of the accounts of an origin, with the count of the names that no listener gives and of the ACLs that
+// name them; NeverElsewhere counts those of the other origins, which the page of this one does not hold. NeverKnown is false when the
+// names of this origin could not be judged (a listener may give any name, or is not read): a count of 0 then says nothing.
+type usersSummary struct {
+	security.UsersSummary
+	Never          int  `json:"never"`
+	NeverACLs      int  `json:"never_acls"`
+	NeverElsewhere int  `json:"never_elsewhere"`
+	NeverKnown     bool `json:"never_known"`
 }
 
 type usersOut struct {
@@ -632,11 +734,19 @@ type usersOut struct {
 	// topics it was compared with.
 	ACLs       *readState `json:"acls,omitempty"`
 	TopologyAt int64      `json:"topology_at,omitempty"`
+	// Declared is what the super users and the default owe to a declaration, when the page shows it; DeclaredUnread says that there
+	// may be one which could not be read.
+	Declared       *declared `json:"declared,omitempty"`
+	DeclaredUnread bool      `json:"declared_unread,omitempty"`
 	// WildcardACLs is, with no_acl=1, the number of ACLs on User:* (everyone): the accounts
 	// kept are named by no ACL, but these ACLs apply to them too, which the page says by this count.
 	WildcardACLs *int `json:"wildcard_acls,omitempty"`
 	// Summary counts every account, whatever the filters.
-	Summary *security.UsersSummary `json:"summary,omitempty"`
+	Summary *usersSummary `json:"summary,omitempty"`
+	// Origins counts every account of the cluster by where it comes from, whatever the origin asked for; Listeners are the listeners
+	// that the columns of the names are drawn from.
+	Origins   map[string]int `json:"origins"`
+	Listeners []listenerOut  `json:"listeners"`
 	// Families are absent when the ACLs are not read.
 	Families     []security.Family `json:"families,omitzero"`
 	FamiliesMore int               `json:"families_more,omitempty"`
@@ -653,6 +763,14 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
+	origin, err := choiceParam(r, "origin", originPassword, originCertificate, originUnknown)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	if origin == "" {
+		origin = originPassword
+	}
 	team, byTeam := teamParam(r)
 	// account is a name to the letter; the effective quotas, computed for the page served, are spared by quotas=0 unless it names one.
 	account := r.URL.Query().Get("account")
@@ -664,17 +782,28 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 	withQuotas := spared == "" || account != ""
 	ctx, cancel := context.WithTimeout(r.Context(), readBudget)
 	defer cancel()
-	users := c.readUsers(ctx)
-	out := usersOut{readState: stateOf(users.err, users.at), Page: api.Page[userOut]{Items: []userOut{}}}
-	settings, _ := settingsOf(c.coll.Latest().Topology)
+	acls, users, quotas := c.readNaming(ctx)
+	names := c.namedAccounts(ctx, acls, users, quotas)
+	// The SCRAM accounts are those of the password origin. The others are named by the ACLs and the quotas only: the state of the
+	// page is that of the one of them that was read (the ACLs first), and `acls` says how the other ended.
+	list, ready, from := users.val, users.usable(), stateOf(users.err, users.at)
+	if origin != originPassword {
+		list, ready = accountsOfOrigin(names, origin), acls.usable() || quotas.usable()
+		if from = stateOf(acls.err, acls.at); !acls.usable() && quotas.usable() {
+			from = stateOf(quotas.err, quotas.at)
+		}
+	}
+	out := usersOut{readState: from, Page: api.Page[userOut]{Items: []userOut{}}, Origins: names.Origins, Listeners: names.Listeners}
+	shown, _ := c.shownSettings(r.Context(), h.s.Store())
+	settings := shown.Settings
+	out.Declared, out.DeclaredUnread = shown.Declared, shown.DeclaredUnread
 	// Without ACL: the accounts that no ACL names, the known super users aside. The ACLs on User:* (everyone) do not name
 	// them and do not empty the list, since nearly every cluster has a narrow one; their
 	// number is given, as they apply to these accounts too. Without the ACLs there is
 	// nothing to tell the accounts by, and the list says why, as the ACLs do, rather than
 	// keep every account.
 	var named map[string]bool
-	if only.noACL && users.usable() {
-		acls := c.readACLs(ctx)
+	if only.noACL && ready {
 		if !acls.usable() {
 			out.readState = stateOf(acls.err, acls.at)
 			out.ACLs = &out.readState
@@ -688,9 +817,9 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 		everyone := acls.val.CountOf(security.WildcardPrincipal)
 		out.WildcardACLs = &everyone
 	}
-	if users.usable() {
-		kept := make([]userOut, 0, len(users.val))
-		for _, u := range users.val {
+	if ready {
+		kept := make([]userOut, 0, len(list))
+		for _, u := range list {
 			principal := security.Principal(u.Name)
 			owner := h.reg.teamsNow().Principal(principal)
 			if (account == "" || u.Name == account) && (q == "" || strings.Contains(strings.ToLower(u.Name), q)) && only.keep(u) && (!byTeam || owner == team) && (!only.noACL || !named[principal] && !isSuper(settings, principal)) {
@@ -703,30 +832,29 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The ACL count and the quotas of the page served only: not of every account of a large cluster.
-		acls := c.readACLs(ctx)
 		aclState := stateOf(acls.err, acls.at)
 		out.ACLs = &aclState
-		var quotas reading[[]security.Quota]
-		if withQuotas {
-			quotas = c.readQuotas(ctx)
-		}
 		var reviews *security.Reviews
 		seesGone := false
 		if acls.usable() {
 			t := c.coll.Latest().Topology
-			all := c.seesAllTopics(acls.val, settings)
+			all := c.seesAllTopics(acls.val)
 			current := topicsCurrent(c.coll.Health(), t, acls.at, c.Cfg.Collect.TopologyInterval)
 			query := security.TopicRightsQuery{Topology: t != nil, Settings: settings, AllTopics: all != nil && *all && current}
 			if t != nil {
 				out.TopologyAt = t.At
 				query.Topics, query.Internal = splitTopics(t)
 			}
-			found := acls.val.ReviewAccounts(security.AccountRightsQuery{TopicRightsQuery: query, Users: users.val, UsersRead: true})
+			found := acls.val.ReviewAccounts(security.AccountRightsQuery{TopicRightsQuery: query, Users: list, UsersRead: true})
 			reviews, seesGone = &found, query.Topology && query.AllTopics
 			out.Families, out.FamiliesMore = found.Families, found.FamiliesMore
 		}
-		summary := security.SummarizeUsers(users.val, settings, reviews, seesGone)
-		out.Summary = &summary
+		out.Summary = &usersSummary{UsersSummary: security.SummarizeUsers(list, settings, reviews, seesGone), Never: names.Never[origin], NeverACLs: names.NeverACLs[origin], NeverKnown: names.Judged[origin]}
+		for other, n := range names.Never {
+			if other != origin {
+				out.Summary.NeverElsewhere += n
+			}
+		}
 		for i := range page.Items {
 			u := &page.Items[i]
 			u.Weak = security.WeakMechanisms(u.SCRAMUser)
@@ -735,6 +863,9 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 				u.AccountReview = &review
 			}
 			u.SuperUser = settings.SuperUser(security.Principal(u.Name))
+			if a := names.Accounts[u.Name]; a != nil {
+				u.CN, u.OU, u.Never, u.NeverWhy, u.Why, u.Names = a.CN, a.OU, a.Never, a.NeverWhy, a.Why, a.Names
+			}
 			if acls.usable() {
 				n := acls.val.CountOf(security.Principal(u.Name))
 				u.ACLCount = &n
@@ -746,6 +877,31 @@ func (h *handlers) securityUsers(w http.ResponseWriter, r *http.Request) {
 		out.Page = page
 	}
 	api.WriteJSON(w, http.StatusOK, out)
+}
+
+// accountsOfOrigin lists the accounts of an origin that the ACLs and the quotas name, without mechanism (an empty list, never null):
+// the names that no listener gives come first, since a screen shows the first of a long list, then the alphabetical order.
+func accountsOfOrigin(n *named, origin string) []security.SCRAMUser {
+	var names []string
+	for name, a := range n.Accounts {
+		if a.Origin == origin {
+			names = append(names, name)
+		}
+	}
+	slices.SortFunc(names, func(x, y string) int {
+		if nx, ny := n.Accounts[x].Never, n.Accounts[y].Never; nx != ny {
+			if nx {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(x, y)
+	})
+	out := make([]security.SCRAMUser, 0, len(names))
+	for _, name := range names {
+		out = append(out, security.SCRAMUser{Name: name, Mechanisms: []security.SCRAMMechanism{}})
+	}
+	return out
 }
 
 // quotaOut is a quota and whom it applies to, computed on the whole list of the cluster, not on the page.

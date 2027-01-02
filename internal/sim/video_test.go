@@ -429,3 +429,16 @@ func TestVideoOrderServiceDeclaresOneRackPerMachine(t *testing.T) {
 		t.Errorf("%d machines, want 2", len(racks))
 	}
 }
+
+// The clusters of the video hide super.users and the default of the ACLs, as real brokers do; the others show them.
+func TestTheVideoClustersHideTheSettingsOfTheirAuthorizer(t *testing.T) {
+	for name, hidden := range map[string]bool{VideoPar1: true, VideoAms1: true, "small": false} {
+		spec, err := Preset(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spec.Security == nil || spec.Security.ShowSettings == hidden {
+			t.Errorf("%s: security %+v, hidden %v", name, spec.Security, hidden)
+		}
+	}
+}

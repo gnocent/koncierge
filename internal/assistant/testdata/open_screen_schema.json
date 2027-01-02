@@ -61,7 +61,7 @@
       "type": "string"
     },
     "by": {
-      "description": "What the overview, a rack or a machine looks at: flow (the rate, the default), disk, leaders, load, replication, requests, and on the overview exchanges (between racks). What the screen spread compares: broker (the default) or rack. List topics: the axis, size (the default), produced, read, lag, retention, split (under and over partitioned, concentrated) or batches (the topics whose batches are too small, to regroup). List families: the axis, size (the default), produced, read or lag. List groups: the axis of the drawing, host (the machines), subnet, broker, topic or size; omit it for one row a consumer group. Screen moves: past (the jobs that are over; the running ones without it). Screen compare: topic (broker without it). Screen audit: the rows by object or by cluster (actor, the default). List acls: the drawing by resource (the default) or account; without it the table opens. Screen teams: team (the default) or object. Screen notes: object (the default), subject or keyword.",
+      "description": "What the overview, a rack or a machine looks at: flow (the rate, the default), disk, leaders, load, replication, requests, and on the overview exchanges (between racks). What the screen spread compares: broker (the default) or rack. List topics: the axis, size (the default), produced, read, lag, retention, split (under and over partitioned, concentrated) or batches (the topics whose batches are too small, to regroup). List families: the axis, size (the default), produced, read or lag. List groups: the axis of the drawing, host (the machines), subnet, broker, topic or size; omit it for one row a consumer group. Screen moves: past (the jobs that are over; the running ones without it). Screen compare: topic (broker without it). Screen audit: the rows by object or by cluster (actor, the default). List acls: the drawing by resource (the default), account or team (who may write and read the topics of which team); without it the table opens. Screen teams: team (the default) or object. Screen notes: object (the default), subject or keyword.",
       "enum": [
         "broker",
         "rack",
@@ -199,7 +199,11 @@
       "type": "string"
     },
     "host": {
-      "description": "List groups: those with a member on this client address (10.20.3.14).",
+      "description": "List groups: those with a member on this client address (10.20.3.14). List acls: only the ACLs limited to this address, to the letter; * for those with no limit of machine.",
+      "type": "string"
+    },
+    "host_text": {
+      "description": "List acls: the host of the ACL holds this text (10.1.2).",
       "type": "string"
     },
     "idle": {
@@ -367,7 +371,7 @@
       "type": "string"
     },
     "open": {
-      "description": "Lists acls, accounts, quotas: the object that opens in the column on the right: p:\u003cprincipal\u003e (the rights of a principal, p:User:alice), q:\u003centity\u003e (a quota entity, as the quotas list names it, type=name joined by +), settings (the settings of the authorizer) or who (the rights of a principal to choose). Screen teams: team:\u003cname\u003e, t:\u003ctopic\u003e or g:\u003cgroup\u003e (the team, the topic or the consumer group chosen).",
+      "description": "Lists acls, accounts, quotas: the object that opens in the column on the right: p:\u003cprincipal\u003e (the rights of a principal, p:User:alice), q:\u003centity\u003e (a quota entity, as the quotas list names it, type=name joined by +), settings (the settings of the authorizer) or who (the rights of a principal to choose). List acls by team: team:\u003cname\u003e (team:- for the accounts of no team, team:* for User:*). Screen teams: team:\u003cname\u003e, t:\u003ctopic\u003e or g:\u003cgroup\u003e (the team, the topic or the consumer group chosen).",
       "type": "string"
     },
     "operation": {
@@ -387,6 +391,10 @@
         "CreateTokens",
         "DescribeTokens"
       ],
+      "type": "string"
+    },
+    "origin": {
+      "description": "List accounts: the block of the screen, password, certificate, unknown (the first, the SCRAM accounts, by default).",
       "type": "string"
     },
     "pane": {

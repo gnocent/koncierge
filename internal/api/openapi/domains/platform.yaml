@@ -1443,7 +1443,9 @@ paths:
         described) is `unknown`, never `missing`. Nothing is tried and no ACL is read. Read from memory, with no call to a cluster.
         No secret and no connection identifier, except for the session of a super administrator (never a call of a tool, never the
         diagnostic bundle): the account of Koncierge (`account`), whether it is in `super.users` (`super_user`), and that account,
-        quoted for a shell, in the lines of `kafka-acls.sh` to copy. Anyone else gets a placeholder in those lines.
+        quoted for a shell, in the lines of `kafka-acls.sh` to copy. Anyone else gets a placeholder in those lines. A line on every
+        topic or every group (`'*'`) closes those that had no ACL to the accounts that no ACL names, where the brokers let everyone
+        use what has none (`allow.everyone.if.no.acl.found`).
       tags: [koncierge]
       responses:
         "200":

@@ -9,6 +9,7 @@
   import { ageText, causesOf, rightText, sourceName } from '../../lib/healthText';
   import { health } from '../../lib/health.svelte';
   import { t, tk, tn } from '../../lib/i18n';
+  import { closesOthers } from '../../lib/rights';
   import { href } from '../../lib/router.svelte';
   import { session } from '../../lib/session.svelte';
   import { tip } from '../../lib/tip';
@@ -189,6 +190,7 @@
   {/if}
 
   {#if command}
+    {#if closesOthers(command)}<p class="warn" data-testid="health-closes-note">{t('wizard.rights.closes')}</p>{/if}
     <code data-testid="health-detail-command">{command}</code>
   {/if}
   <p class="links">
@@ -228,6 +230,7 @@
   .cap {
     margin-bottom: var(--s1);
   }
+  p.warn,
   dd.warn {
     color: var(--warn-ink);
   }

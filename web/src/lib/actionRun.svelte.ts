@@ -2,7 +2,7 @@
 // request for approval, what follows and the refusals. `ActionPanel` draws it; a screen may draw it another way. Called while a component
 // is created: it asks the first preview at the mount and follows the form.
 import { onDestroy, onMount, tick, untrack } from 'svelte';
-import { askPlan, canConfirm, forget, madeSecret, runCall, rereadRun, runPlan, shownPlan, startAgain, type FlowIO, type FlowState } from './actionFlow';
+import { askPlan, canConfirm, drawnPlan, forget, madeSecret, runCall, rereadRun, runPlan, startAgain, type FlowIO, type FlowState } from './actionFlow';
 import { clusterChange, doneNotice, errorText, kafkaRefusal, needsApproval, retypeGap } from './actions';
 import { api, ApiError, executeBody, executePath, type ActionBody, type ActionPlan, type ActionResult, type ConfigView, type PlacementView } from './api';
 import { clusters } from './clusters.svelte';
@@ -24,6 +24,8 @@ export interface ActionInput {
   readonly reload: boolean;
   /** A form of blocks only: the preview comes at once, and again at each change. */
   readonly live: boolean;
+  /** Keeps the previous drawing, pale, while the preview that a click of this drawing asked for is computed (the copy of rights only). */
+  readonly steady?: boolean;
   /** A form filled by a plan of the assistant: its preview comes once, as soon as it says something usable. */
   readonly previewFirst: boolean;
   /** Says what was done in the notice of the screens. */
@@ -69,7 +71,10 @@ export function actionRun(input: ActionInput) {
   const families = $derived(clusters.byId(input.cluster)?.approval ?? []);
   const body = $derived(input.request && (force ? { ...input.request, force } : input.request));
   const key = $derived(body ? JSON.stringify(body) : '');
-  const shown = $derived(shownPlan(s, key));
+  // A click of the drawing (`live`) keeps the previous drawing, pale, while the new preview is computed: it can be read, not confirmed.
+  const drawn = $derived(drawnPlan(s, key, !!input.steady));
+  const shown = $derived(drawn.plan);
+  const stale = $derived(drawn.stale);
   // Allowing to move back opens nothing on a group that refuses anyway.
   const refused = $derived(!!shown?.blockers.some((n) => n.code === 'group_active'));
   const backward = $derived(!refused && (force || !!shown?.blockers.some((n) => n.code === 'offsets_backward')));
@@ -80,7 +85,7 @@ export function actionRun(input: ActionInput) {
   const ofAGroup = $derived(!!shown?.kind.startsWith('group.'));
   const gap = $derived(ofAGroup && shown?.destructive && shown.confirm ? retypeGap(typed, shown.confirm) : null);
   const gapText = $derived(gap ? (gap.kind === 'differs' ? t('action.retype.gap.differs', { at: gap.at }) : tn(`action.retype.gap.${gap.kind}` as 'action.retype.gap.missing', gap.n, { typed: gap.typedEnd, wanted: gap.wantedEnd })) : '');
-  const ready = $derived(canConfirm(s, shown, typed));
+  const ready = $derived(!stale && canConfirm(s, shown, typed));
   // A replay onto another cluster is submitted when a family of either cluster applies: the one it writes to
   // is read from the summary of that cluster, the server deciding in the end.
   const target = $derived(input.request?.kind === 'topic.replay' && input.request.target_cluster && input.request.target_cluster !== input.cluster ? input.request.target_cluster : '');
@@ -104,7 +109,7 @@ export function actionRun(input: ActionInput) {
   // a connector that the server says are secrets (`secrets` of the form, which come from its fields, and those of
   // the plan shown, for a setting typed by hand too), or that a name gives away as secrets, as before the server said it.
   const call = $derived.by(() => {
-    if (!shown || !body) return null;
+    if (!shown || stale || !body) return null;
     const hide = t('action.api.atRun');
     const hidden = input.atRun ? Object.fromEntries(Object.entries(input.atRun).filter(([, v]) => v !== undefined).map(([k]) => [k, hide])) : undefined;
     // `********` is the marker that a connector sends to keep its secret in place, not a secret: it shows and
@@ -220,6 +225,7 @@ export function actionRun(input: ActionInput) {
     get families() { return families; },
     get body() { return body; },
     get shown() { return shown; },
+    get stale() { return stale; },
     get refused() { return refused; },
     get backward() { return backward; },
     get blocked() { return blocked; },

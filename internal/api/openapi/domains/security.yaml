@@ -17,6 +17,7 @@ paths:
         - session: []
       parameters:
         - $ref: "#/components/parameters/ClusterID"
+        - {name: host, in: query, schema: {type: string}, description: "A machine to count among `acls.hosts`, when it is not one of the most frequent."}
       responses:
         "200":
           description: The state of each part.
@@ -74,6 +75,8 @@ paths:
         - $ref: "#/components/parameters/ACLExact"
         - $ref: "#/components/parameters/ACLText"
         - $ref: "#/components/parameters/ACLEveryone"
+        - $ref: "#/components/parameters/ACLHost"
+        - $ref: "#/components/parameters/ACLHostText"
         - $ref: "#/components/parameters/Team"
         - name: limit
           in: query
@@ -128,6 +131,8 @@ paths:
         - $ref: "#/components/parameters/ACLExact"
         - $ref: "#/components/parameters/ACLText"
         - $ref: "#/components/parameters/ACLEveryone"
+        - $ref: "#/components/parameters/ACLHost"
+        - $ref: "#/components/parameters/ACLHostText"
         - $ref: "#/components/parameters/Team"
       responses:
         "200":
@@ -195,6 +200,8 @@ paths:
         - $ref: "#/components/parameters/ACLExact"
         - $ref: "#/components/parameters/ACLText"
         - $ref: "#/components/parameters/ACLEveryone"
+        - $ref: "#/components/parameters/ACLHost"
+        - $ref: "#/components/parameters/ACLHostText"
         - name: team
           in: query
           schema: {type: string}
@@ -217,6 +224,99 @@ paths:
           $ref: "#/components/responses/Error"
         "503":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/security/teams:
+    get:
+      summary: Which teams may write and read the topics of which team
+      description: |
+        Worked out per account from every ACL, as the standard authorizer of Kafka does, then counted in topics by
+        team of account and team of topic. What `User:*` is given is counted apart, under `everyone`; super users
+        are left out. The filters (those of the list of ACLs, and team) choose the accounts drawn, never what they
+        are given. Internal topics are not counted. `from` and `to` of a link are positions in the two lists.
+        Everything but state, at and message is absent when the ACLs are not read.
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: principal
+          in: query
+          schema: {type: string}
+        - name: name
+          in: query
+          schema: {type: string}
+        - name: match
+          in: query
+          schema: {type: string, enum: [text, resource]}
+        - name: type
+          in: query
+          schema: {type: string}
+        - name: operation
+          in: query
+          schema: {type: string}
+        - name: permission
+          in: query
+          schema: {type: string, enum: [allow, deny]}
+        - $ref: "#/components/parameters/ACLAccount"
+        - $ref: "#/components/parameters/ACLExact"
+        - $ref: "#/components/parameters/ACLText"
+        - $ref: "#/components/parameters/ACLEveryone"
+        - $ref: "#/components/parameters/ACLHost"
+        - $ref: "#/components/parameters/ACLHostText"
+        - name: team
+          in: query
+          schema: {type: string}
+      responses:
+        "200":
+          description: The teams of accounts, the teams of topics and the links between them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityTeams"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/security/certificate:
+    post:
+      summary: Try a certificate, or a name, on the listeners of the cluster
+      description: |
+        Says what each listener that asks for a client certificate makes of it (the rules of `ssl.principal.mapping.rules`: the
+        name it gets, the rule that gave it, or a refusal), and what that name may read and write among the topics Koncierge
+        sees, as the standard authorizer of Kafka answers for each. Give `certificate` (PEM text: only the `CERTIFICATE` blocks
+        are read, the first that is not an authority counts) or `name`, one of them: the subject as written, which the rules are
+        applied to, or a short name, for which each listener says whether it gives it to some certificate.
+        It is a test, not a change: nothing is kept, nothing goes to the journal, the answer is never cached, so a reader may ask.
+        A private key is refused, wherever it is in the text, and a name that is the body of one: 400 `private_key`, whose text
+        never repeats what was sent. A certificate that is expired, not yet valid, or whose usage leaves the client out, is
+        named but gets no `access`, unless it signs itself (`self_signed`). The body is 64 KiB at most.
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecurityCertificateIn"
+      responses:
+        "200":
+          description: What each listener does with it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityCertificate"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/security/access:
     get:
       summary: Who may do what on a resource, or what a principal may do
@@ -228,8 +328,8 @@ paths:
         User:*, a host exactly or as *; All covers every operation; a denial that
         matches wins; an allowed Read, Write, Delete or Alter allows Describe, and an
         allowed AlterConfigs DescribeConfigs; without any ACL on a resource,
-        allow.everyone.if.no.acl.found decides (`fallback`, unknown when the brokers
-        do not say); a super user may do anything. For a principal, a prefix or a
+        allow.everyone.if.no.acl.found decides (`fallback`, unknown when neither the brokers
+        nor a declaration say it); a super user may do anything. For a principal, a prefix or a
         wildcard of topics or groups says how many of those that exist it covers.
       tags: [security]
       security:
@@ -265,8 +365,11 @@ paths:
           $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/security/users:
     get:
-      summary: The SCRAM accounts of a cluster
-      description: The name, the mechanisms and their iterations; Kafka gives no secret and Koncierge keeps none.
+      summary: The accounts of a cluster, by where they come from
+      description: |
+        The name, the mechanisms and their iterations of the SCRAM accounts; Kafka gives no secret and Koncierge keeps none.
+        With `origin=certificate` or `origin=unknown`, the accounts that the ACLs and the quotas name without a SCRAM account:
+        those of a certificate (whose name the listeners compute, see `names`) and those whose origin is not known (see `why`). They come with the names that no listener gives (`never`) first, then in alphabetical order, so that a screen that shows the first lines of a long list shows them.
       tags: [security]
       security:
         - session: []
@@ -282,6 +385,13 @@ paths:
           schema:
             type: string
             enum: [SCRAM-SHA-256, SCRAM-SHA-512]
+        - name: origin
+          in: query
+          description: |
+            Where the accounts listed come from: `password` (the SCRAM accounts that the cluster lists, the default), `certificate`
+            (named by the certificate of their client) or `unknown`. Outside `password` the state of the page is that of the ACLs,
+            else of the quotas, since these are what names the accounts; `mechanism` then keeps none.
+          schema: {type: string, enum: [password, certificate, unknown], default: password}
         - $ref: "#/components/parameters/Team"
         - name: no_acl
           in: query
@@ -318,13 +428,17 @@ paths:
                           $ref: "#/components/schemas/SCRAMUser"
                       summary:
                         type: object
-                        description: Every account, whatever the filters.
+                        description: Every account of the origin listed, whatever the filters.
                         properties:
                           accounts: {type: integer}
                           weak: {type: integer, description: Accounts with a mechanism at 4096 iterations.}
                           sha256: {type: integer, description: Accounts that have SCRAM-SHA-256.}
                           sha512_only: {type: integer}
-                          supers: {type: integer, description: Absent when the brokers hide super.users.}
+                          supers: {type: integer, description: Absent when neither the brokers nor a declaration tell super.users.}
+                          never: {type: integer, description: "Those whose name no listener gives (`never` of an account). The ACLs that name them are not served by any connection."}
+                          never_acls: {type: integer, description: The ACLs that name these accounts.}
+                          never_elsewhere: {type: integer, description: The accounts of the other origins whose name no listener gives.}
+                          never_known: {type: boolean, description: "False when the names of this origin could not be judged (a listener that may give any name, or that is not read): a `never` of 0 then says nothing."}
                           review:
                             type: object
                             description: Accounts by reason; absent when the ACLs are not read.
@@ -354,6 +468,22 @@ paths:
                       wildcard_acls:
                         type: integer
                         description: With `no_acl=1` and the ACLs read, the number of ACLs whose principal is User:*; they apply to the accounts listed too, though they do not name them.
+                      declared:
+                        $ref: "#/components/schemas/SecurityDeclared"
+                      declared_unread: {type: boolean, description: "The base did not answer, so a declaration may exist that is not shown."}
+                      origins:
+                        type: object
+                        description: Every account of the cluster by where it comes from, whatever the origin listed.
+                        required: [password, certificate, unknown]
+                        properties:
+                          password: {type: integer}
+                          certificate: {type: integer}
+                          unknown: {type: integer}
+                      listeners:
+                        type: array
+                        description: The listeners of the brokers, one column each. A listener that a broker does not have is not left out; `differs` says that the brokers do not agree.
+                        items:
+                          $ref: "#/components/schemas/SecurityListener"
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -361,6 +491,42 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/security/declared:
+    put:
+      summary: Declare the super users and the default that the brokers do not tell
+      description: |
+        For a super administrator only (anyone else is answered 404, as for the settings). A setting left out of the body stays as
+        it was declared; nothing is written to Kafka, and a line `security.declare` of the journal keeps what it was and what it became.
+        A setting that a broker answers is never replaced by the declaration, which is kept. A `Type:name` principal each,
+        neither `User:*` nor holding `;` or a control character, 1024 characters and 100 names at most, doubles dropped.
+        Everything empty removes the declaration.
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                super_users: {type: array, items: {type: string}, description: "The principals of super.users, as `User:alice`. An empty list is no longer declared; left out, what was declared stays."}
+                allow_everyone: {type: boolean, nullable: true, description: "allow.everyone.if.no.acl.found; null is no longer declared; left out, what was declared stays."}
+      responses:
+        "200":
+          description: The settings as the screens show them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecuritySettings"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/security/quotas:
     get:
@@ -442,14 +608,26 @@ components:
       properties:
         super_users_known:
           type: boolean
-          description: False when the brokers do not give super.users (they usually take it for sensitive).
+          description: False when neither the brokers (they usually take it for sensitive) nor a declaration (see `declared`) give super.users.
         super_users:
           type: array
           items: {type: string}
           description: The principals who may do anything.
         allow_everyone_if_no_acl:
           type: boolean
-          description: allow.everyone.if.no.acl.found; absent when the brokers do not give it.
+          description: allow.everyone.if.no.acl.found, as the brokers give it or, when they do not, as a super administrator declared it (see `declared`); absent when neither says it.
+        declared:
+          $ref: "#/components/schemas/SecurityDeclared"
+        declared_unread: {type: boolean, description: The base did not answer, so a declaration may exist that is not shown.}
+    SecurityDeclared:
+      type: object
+      description: What a super administrator declared of the settings that the brokers do not tell, and that the answer shows. Absent when nothing is taken from a declaration, and when the brokers answer.
+      required: [super_users, allow_everyone, by, at]
+      properties:
+        super_users: {type: boolean, description: The super_users shown are declared, not read from the brokers.}
+        allow_everyone: {type: boolean, description: The allow_everyone_if_no_acl shown is declared, not read from the brokers.}
+        by: {type: string, description: Who declared.}
+        at: {type: integer, format: int64, description: When, epoch milliseconds.}
     SecurityNamed:
       type: object
       description: A count with a few of the names counted.
@@ -477,7 +655,7 @@ components:
             effect: {type: string, enum: [allow, deny], description: deny when no topic is left to it from any machine.}
             acls: {type: array, description: "Those that decide, denials first when cut: 10 at most, all with row=; none for a super user.", items: {type: object}}
             acls_total: {type: integer, description: How many decide in all.}
-            super_user: {type: boolean, description: Absent when the brokers hide super.users.}
+            super_user: {type: boolean, description: Absent when neither the brokers nor a declaration tell super.users.}
     SecurityRowKey:
       type: object
       required: [pattern, name]
@@ -534,7 +712,7 @@ components:
           properties:
             read: {$ref: "#/components/schemas/SecurityReach"}
             write: {$ref: "#/components/schemas/SecurityReach"}
-        super_user: {type: boolean, description: Absent when the brokers hide super.users.}
+        super_user: {type: boolean, description: Absent when neither the brokers nor a declaration tell super.users.}
         scram:
           type: array
           nullable: true
@@ -565,7 +743,10 @@ components:
               description: |
                 What `User:*` is given, judged over all its ACLs with the denials taken off, as any account;
                 absent when no ACL names it.
-            all_topics: {type: boolean, nullable: true, description: No topic is hidden from Koncierge; null when its account is not known.}
+            all_topics: {type: boolean, nullable: true, description: No topic is hidden from Koncierge; null when its account is not known. A declaration never says it.}
+            declared:
+              $ref: "#/components/schemas/SecurityDeclared"
+            declared_unread: {type: boolean, description: "The base did not answer, so a declaration may exist that is not shown."}
             topology_at:
               type: integer
               description: |
@@ -610,6 +791,153 @@ components:
                     any: {type: integer, description: "Every allowing ACL of User:*, Describe and DescribeConfigs included, denials aside."}
                     grants: {type: integer, description: "Allowing ACLs of User:* that its denials do not take back, Describe and DescribeConfigs aside."}
                     operations: {type: array, items: {type: string}}
+    SecurityCertificateIn:
+      type: object
+      description: One of the two.
+      properties:
+        certificate: {type: string, description: "PEM text. A private key in it, anywhere, is refused."}
+        name: {type: string, description: "The subject of a certificate as written (`CN=alice,OU=Paiement,O=Exemple`), or a short name (64 characters at most, none of them + / or =). One line, 1024 bytes at most."}
+    SecurityCertificate:
+      type: object
+      required: [at, name, listeners_read, listeners, topics, topics_read, all_topics, acls, settings]
+      properties:
+        at: {type: integer, format: int64, description: The time of the server that the dates of the certificate are judged by (epoch milliseconds).}
+        certificate:
+          type: object
+          description: The certificate that counts; absent when a name was given.
+          required: [cn, subject, rest, issuer_cn, issuer, not_before, not_after, state, self_signed, authority, others]
+          properties:
+            cn: {type: string}
+            subject: {type: string, description: "As Kafka writes it, in the order of the certificate."}
+            rest: {type: string, description: The subject without its CN.}
+            issuer_cn: {type: string}
+            issuer: {type: string}
+            not_before: {type: string, format: date-time}
+            not_after: {type: string, format: date-time}
+            state:
+              type: string
+              enum: [valid, expired, not_yet, not_client]
+              description: "not_client: its usage leaves the client out, and Java refuses it."
+            self_signed: {type: boolean, description: "A broker accepts such a certificate only if its own store holds it, and then looks neither at its dates nor at its usage: it keeps its `access` whatever `state` says."}
+            authority: {type: boolean, description: "The certificate is also an authority (CA:TRUE, which `openssl req -x509` sets by default)."}
+            others: {type: integer, description: The other certificates of the text.}
+        name: {type: string, description: What the rules were given.}
+        listeners_read: {type: boolean, description: "False when the settings of every broker could not be read again: a listener or a rule may be missing from what follows."}
+        listeners:
+          type: array
+          description: The listeners that ask for a client certificate.
+          items:
+            type: object
+            required: [name, auth, inter, differs, state]
+            properties:
+              name: {type: string}
+              auth: {type: string, enum: [certificate]}
+              inter: {type: boolean, description: The listener of the brokers between themselves.}
+              differs: {type: boolean, description: The brokers do not agree on it.}
+              state: {type: string, enum: [named, refused, not_given, unknown], description: "not_given: a short name was asked about, and this listener gives it to no certificate."}
+              why: {type: string, description: What cannot be computed, when unknown.}
+              why_code: {type: string, enum: [unread, protocol, class, rules, rule, anonymous, stale, unproven, no_cert, disagree], description: "The same as a code; see SecurityListener. stale: the brokers did not answer again, and what the last collection knows gives no name; unproven: nothing proves that a certificate gets the name, nor that none does; no_cert: no certificate is asked for; disagree: the brokers do not make the same of it, see `by_broker`."}
+              why_n: {type: integer, description: The broker that is not read (unread) or the rule that is not computed (rule).}
+              by_broker:
+                type: array
+                description: "What the brokers make of it when they do not all answer alike, those that give the same answer together: with `disagree`, or with `rule` when each is stopped by a rule of its own (`why_n` is then here, not above)."
+                items:
+                  type: object
+                  required: [brokers, state]
+                  properties:
+                    brokers: {type: array, items: {type: integer}}
+                    state: {type: string, enum: [named, refused, unknown]}
+                    principal: {type: string}
+                    why: {type: string}
+                    why_code: {type: string}
+                    why_n: {type: integer}
+              rule: {type: integer, description: "The position (from 1) of the rule that took the name."}
+              rule_text: {type: string}
+              principal: {type: string, description: The name that the listener gives, without `User:`; when named.}
+              access:
+                type: object
+                description: What the principal may do among the topics; absent when the certificate cannot connect, the ACLs or the topics are not read, or the listener does not name it.
+                required: [computed, acl_count, reads, reads_hosts, read_hosts, reads_except, read_except, writes, writes_hosts, write_hosts, writes_except, write_except, reads_everyone, writes_everyone, unknown]
+                properties:
+                  computed: {type: boolean, description: False when the time ran out; only `acl_count` is then told.}
+                  acl_count: {type: integer, description: The ACLs that name the account, of any resource.}
+                  super_user: {type: boolean, description: Absent when the super users are not known.}
+                  reads: {type: integer, description: The topics permitted from a machine that no ACL names.}
+                  reads_hosts: {type: integer, description: The topics permitted from the machines of `read_hosts` only.}
+                  read_hosts: {type: array, items: {type: string}}
+                  reads_except: {type: integer, description: Among `reads`, those that an ACL refuses from the machines of `read_except`.}
+                  read_except: {type: array, items: {type: string}}
+                  writes: {type: integer}
+                  writes_hosts: {type: integer}
+                  write_hosts: {type: array, items: {type: string}}
+                  writes_except: {type: integer}
+                  write_except: {type: array, items: {type: string}}
+                  reads_everyone: {type: integer, description: Among `reads`, those that only `User:*` or the default of the brokers permit.}
+                  writes_everyone: {type: integer}
+                  unknown: {type: integer, description: The topics that no ACL covers when the brokers do not say what the default is.}
+        topics: {type: integer, description: The topics that the access is worked out among (those Koncierge sees, the internal ones aside).}
+        topics_read: {type: boolean}
+        topology_at: {type: integer, format: int64, description: When the topics were read; absent when they are not.}
+        all_topics: {type: boolean, nullable: true, description: No topic is hidden from Koncierge; null when its account is not known.}
+        acls:
+          $ref: "#/components/schemas/SecurityRead"
+        settings:
+          $ref: "#/components/schemas/SecuritySettings"
+    SecurityTeams:
+      allOf:
+        - $ref: "#/components/schemas/SecurityRead"
+        - type: object
+          properties:
+            topology: {type: boolean, description: False when the topics are not read; nothing about them is then counted.}
+            all_topics: {type: boolean, nullable: true, description: No topic is hidden from Koncierge; null when its account is not known.}
+            topology_at: {type: integer, description: When the topics counted were read (Unix ms); absent when they are not.}
+            named: {type: integer, description: "The accounts that an ACL names (`User:*` apart), before the filters and before the super users are left out."}
+            teamed: {type: integer, description: "Among `named`, those that have a team. Zero says that no account has one."}
+            hint:
+              type: object
+              description: Only when `teamed` is zero and the topics are read. A rule that would give a team to accounts that have none, found from the names.
+              properties:
+                prefix: {type: string, description: "The start of the names of the accounts, with its separator (`orders-`)."}
+                accounts: {type: integer, description: "The accounts without a team that the rule would give a team to (two at least)."}
+                team: {type: string, description: The one team whose topics start with the same word.}
+            from:
+              type: array
+              description: The teams in order, then the accounts without a team, then `User:*` ("everyone").
+              items:
+                type: object
+                properties:
+                  kind: {type: string, enum: [team, none, everyone]}
+                  name: {type: string}
+                  accounts: {type: integer}
+            to:
+              type: array
+              description: The teams in order, then the topics without a team.
+              items:
+                type: object
+                properties:
+                  kind: {type: string, enum: [team, none]}
+                  name: {type: string}
+                  topics: {type: integer}
+            links:
+              type: array
+              items:
+                type: object
+                properties:
+                  from: {type: integer, description: Position in `from`.}
+                  to: {type: integer, description: Position in `to`.}
+                  right: {type: string, enum: [write, read]}
+                  topics: {type: integer}
+                  accounts: {type: integer}
+                  who:
+                    type: array
+                    description: Three accounts at most, those with most topics; `accounts` is the total.
+                    items:
+                      type: object
+                      properties:
+                        principal: {type: string}
+                        pattern: {type: string, enum: [literal, prefixed]}
+                        name: {type: string}
+                        topics: {type: integer}
     Security:
       type: object
       required: [acls, users, quotas, settings]
@@ -618,7 +946,7 @@ components:
           allOf:
             - $ref: "#/components/schemas/SecurityRead"
             - type: object
-              required: [count, by_type, by_operation, denies, tracking]
+              required: [count, by_type, by_operation, hosts, hosts_total, denies, tracking]
               properties:
                 count: {type: integer}
                 by_type:
@@ -628,6 +956,16 @@ components:
                   type: object
                   description: ACLs by operation (All, Read, Write, Describe...), over all the ACLs; an operation that no ACL gives is absent.
                   additionalProperties: {type: integer}
+                hosts:
+                  type: array
+                  description: ACLs by machine, over all the ACLs. First `*`, those without a limit, when there are some; then the eight machines that the most ACLs name, and the one asked by `host`.
+                  items:
+                    type: object
+                    required: [host, count]
+                    properties:
+                      host: {type: string}
+                      count: {type: integer}
+                hosts_total: {type: integer, description: "The machines that the ACLs name, `*` left out."}
                 denies: {type: integer}
                 tracking:
                   type: object
@@ -650,9 +988,10 @@ components:
           allOf:
             - $ref: "#/components/schemas/SecurityRead"
             - type: object
-              required: [count]
+              required: [count, certificate]
               properties:
                 count: {type: integer}
+                certificate: {type: integer, description: The accounts that the certificates name, beside the SCRAM accounts counted by `count`.}
         quotas:
           allOf:
             - $ref: "#/components/schemas/SecurityRead"
@@ -704,17 +1043,54 @@ components:
         team:
           type: string
           description: The team that owns the principal; left out when none does. Only in the answers of the security screens.
+    SecurityListener:
+      type: object
+      required: [name, auth, inter, state, differs]
+      properties:
+        name: {type: string}
+        auth: {type: string, enum: [certificate, sasl, none], description: How the listener names a client.}
+        inter: {type: boolean, description: The listener between the brokers.}
+        state: {type: string, enum: [ok, unknown], description: "`unknown` when its rules cannot be computed or its settings are not read: no name is then said given or not."}
+        why: {type: string, description: Why the state is unknown, or what to know of the listener (ssl.client.auth=requested).}
+        why_code: {type: string, enum: [unread, protocol, class, rules, rule, anonymous], description: "The same as a code. unread: the settings of a broker are not read; protocol: the protocol of the listener is not read; class: a setting gives the names to a class that is not Kafka's (`why` is the setting and the class); rules: the rules are not valid; rule: one rule is not computed; anonymous: a client without a certificate is named ANONYMOUS."}
+        why_n: {type: integer, description: The broker that is not read (unread) or the rule that is not computed (rule).}
+        rules: {type: string, description: The rules that name a certificate (ssl.principal.mapping.rules), for a listener of certificates.}
+        differs: {type: boolean, description: The brokers do not all give it the same settings.}
     SCRAMUser:
       type: object
       required: [name, mechanisms]
       properties:
         name: {type: string}
+        cn: {type: string, description: The CN of a name written as a certificate's. Only in the answer of the accounts route.}
+        ou: {type: string, description: The OU of such a name.}
+        never:
+          type: boolean
+          description: True when no listener gives the name (Koncierge has read them all, the one of the controllers too), so that the ACLs that name it serve nothing. Only in the answer of the accounts route.
+        never_why:
+          type: string
+          enum: [spaces, case, written, short, rule, no_certificate, refused]
+          description: Why, for a `never` account. spaces and case - Kafka writes the name otherwise; written - Kafka writes that certificate another way (an e-mail becomes a number, a quoted value loses its quotes); short - a short name that no rule gives, nor a SCRAM account; rule - the rules give that certificate another name; no_certificate - no listener asks for a certificate; refused - the listeners that ask for a certificate give that certificate no name at all, whatever way it is written (their rules cover no name and have no DEFAULT), so Kafka refuses its connection and there is no name to copy the rights to. It comes before spaces, case, written and rule.
+        why:
+          type: string
+          enum: [anonymous, scram_unread, sasl_any, no_listener, not_proven, settings_unread]
+          description: Why the origin is not known, for an account of the `unknown` origin.
+        names:
+          type: array
+          description: For an account of a certificate, what each listener that asks for one makes of the name.
+          items:
+            type: object
+            required: [listener, gives, rule]
+            properties:
+              listener: {type: string}
+              gives: {type: string, enum: [yes, no, unproven, unknown], description: Whether the listener can give this name.}
+              rule: {type: integer, description: The rule that gave the name; 0 when the name came whole.}
+              name: {type: string, description: The name the listener gives the certificate that this account names, when it says so.}
         team:
           type: string
           description: The team that owns the principal User:<name>; left out when none does.
         super_user:
           type: boolean
-          description: Whether User:<name> is in super.users. Absent when the brokers hide super.users. Only in the answer of the accounts route.
+          description: Whether User:<name> is in super.users. Absent when neither the brokers nor a declaration tell super.users. Only in the answer of the accounts route.
         admin:
           type: boolean
           description: A super user, or one that administers the cluster. Like reads, writes and review, absent when the ACLs are not read, and only in the answer of the accounts route.
@@ -938,7 +1314,7 @@ components:
               principal: {type: string}
               super:
                 type: boolean
-                description: In super.users, so above the ACLs; absent otherwise, or when the brokers hide super.users.
+                description: In super.users, so above the ACLs; absent otherwise, or when neither the brokers nor a declaration tell super.users.
               rights:
                 type: array
                 items:

@@ -75,7 +75,7 @@
     {/each}
     {#if rights.accounts_more}<text class="m" x="14" y={h - 8}>{tn('securityAcl.accounts.more', rights.accounts_more)}</text>{/if}
     {#if chosen && report?.principal === chosen}
-      <Rights {report} from={box.x + box.w} x={box.x + box.w + (w < 1051 ? 38 : 72)} end={w - 14} {cy} top={38} bottom={h - 26} />
+      <Rights {report} from={box.x + box.w} x={box.x + box.w + (w < 1051 ? 38 : 72)} end={w - 14} {cy} top={38} bottom={h - 26} declared={rights.declared?.super_users === true} />
       <text class="m" x={box.x + box.w + (w < 1051 ? 38 : 72)} y="24">{t('securityAcl.rights.head')}</text>
     {/if}
     {#if chosen}

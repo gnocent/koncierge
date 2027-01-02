@@ -394,18 +394,19 @@ func stateChanging(r *http.Request) bool {
 // when it falls short. A route about a cluster first hides it from whoever has no
 // role there (404), then wants the operator role there, not the global one.
 func (s *Server) allowed(w http.ResponseWriter, r *http.Request, u auth.User, role Role, clustered bool) bool {
-	if role == Super {
-		// 404, not 403, and the words of a path that is not a route: whoever is not a super
-		// administrator must not learn that the settings exist.
-		if !u.Super {
-			WriteError(w, http.StatusNotFound, "not_found", "no such route")
-		}
-		return u.Super
-	}
 	id := r.PathValue("id")
 	if clustered && s.hidden(u, id) {
 		WriteError(w, http.StatusNotFound, "not_found", "unknown cluster")
 		return false
+	}
+	if role == Super {
+		// 404, not 403, and the words of a path that is not a route: whoever is not a super
+		// administrator must not learn that the settings exist. A cluster that is hidden from them has
+		// answered above, in the words of every other route.
+		if !u.Super {
+			WriteError(w, http.StatusNotFound, "not_found", "no such route")
+		}
+		return u.Super
 	}
 	ok := true
 	switch {

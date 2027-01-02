@@ -11,6 +11,7 @@ import (
 
 	"koncierge/internal/api"
 	"koncierge/internal/auth"
+	"koncierge/internal/security"
 )
 
 // The account of Koncierge and its super user flag reach the session of a super administrator and nobody else; a reader sees only the
@@ -74,7 +75,7 @@ func TestRightsReader(t *testing.T) {
 			t.Errorf("%s: %v", who, ids(r))
 		}
 		noAccount(who, body)
-		if len(c.want) > 0 && !strings.Contains(body, "--allow-principal User:\\u003ckoncierge-account") {
+		if len(c.want) > 0 && !strings.Contains(body, "--allow-principal 'User:\\u003ckoncierge-account") {
 			t.Errorf("%s: the placeholder is gone from the lines", who)
 		}
 	}
@@ -120,7 +121,7 @@ func TestRightsReader(t *testing.T) {
 
 func TestRightsReaderShellWord(t *testing.T) {
 	for in, want := range map[string]string{"User:kc": "User:kc", "User:CN=kc": "'User:CN=kc'", "User:a'b": `'User:a'\''b'`, "User:$(x)": "'User:$(x)'"} {
-		if got := shellWord(in); got != want {
+		if got := security.ShellWord(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
 	}

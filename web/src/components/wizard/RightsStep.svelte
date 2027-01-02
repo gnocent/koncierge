@@ -1,11 +1,12 @@
 <script lang="ts">
   // Step "Rights": what Koncierge can read, tile by tile; for a missing right, the kafka-acls line that grants it.
   import { api, ApiError, type FileLine, type RightTile } from '../../lib/api';
-  import { t, tk } from '../../lib/i18n';
-  import { copyText } from '../../lib/clipboard';
+  import { t, tk, tn } from '../../lib/i18n';
+  import { closesOthers } from '../../lib/rights';
   import CurveIcon from '../CurveIcon.svelte';
   import Icon from '../Icon.svelte';
   import Info from '../Info.svelte';
+  import CopyBlock from './CopyBlock.svelte';
   import OutsideFiles from './OutsideFiles.svelte';
   import { clusterBody, rightsVerdict, type MessagesState, type SecurityForm } from './cluster';
 
@@ -17,12 +18,20 @@
   let outside = $state<FileLine[] | null>(null);
   let testing = $state(false);
   let failure = $state('');
-  let copied = $state('');
 
   // The six first rights count; the seventh, the messages, is optional: it has its own sentence and never holds the add back.
   const six = $derived(tiles?.filter((x) => x.code !== 'messages') ?? []);
   const seventh = $derived(tiles?.find((x) => x.code === 'messages'));
-  const missing = $derived([...six.filter((x) => x.state === 'missing'), ...(seventh && (seventh.state === 'missing' || seventh.state === 'partial') ? [seventh] : [])]);
+  // One block for the rights of the six that are missing, and for those not proved that have a command (the account sees nothing: an empty list, not a
+  // refusal), in the order of the tiles. The same line once (ACL and sizes on disk ask for the same), the messages apart.
+  const missing = $derived(six.filter((x) => x.state === 'missing'));
+  const unproved = $derived(six.filter((x) => x.state === 'unknown' && !!x.command));
+  const crossed = $derived(six.filter((x) => (x.state === 'missing' || x.state === 'unknown') && !!x.command));
+  const lines = $derived(crossed.map((x) => x.command as string));
+  const grants = $derived([...new Set(lines)].join('\n'));
+  const shared = $derived(new Set(lines).size < lines.length);
+  const title = $derived(unproved.length === 0 ? tn('wizard.rights.grant', missing.length) : missing.length === 0 ? tn('wizard.rights.grant.unproved', unproved.length) : tn('wizard.rights.grant.mixed', unproved.length, { total: missing.length + unproved.length }));
+  const readMessages = $derived(seventh && (seventh.state === 'missing' || seventh.state === 'partial' || (seventh.state === 'none' && !!grants)) ? (seventh.command ?? '') : '');
 
   async function test() {
     testing = true;
@@ -45,9 +54,6 @@
     } finally {
       testing = false;
     }
-  }
-  async function copy(code: string, text: string) {
-    if (await copyText(text)) copied = code;
   }
   test();
 </script>
@@ -76,15 +82,24 @@
       {/if}
     {/each}
   </div>
-  {#each missing as x}
-    {#if x.command}
-      <details data-testid="wizard-right-howto">
-        <summary>{t('wizard.rights.howTo')} · {x.code === 'messages' ? t('wizard.rights.messages.short') : tk(`wizard.rights.${x.code}`)}</summary>
-        <pre>{x.command}</pre>
-        <button onclick={() => copy(x.code, x.command ?? '')} data-testid="wizard-right-copy">{copied === x.code ? '✓' : t('wizard.copy')}</button>
-      </details>
-    {/if}
-  {/each}
+  {#if grants || readMessages}
+    <details class="fold" data-testid="wizard-right-howto">
+      <summary>{grants ? title : t('wizard.rights.grant.messages')}</summary>
+      {#if closesOthers(`${grants}\n${readMessages}`)}<p class="warn" data-testid="wizard-right-closes-note">{t('wizard.rights.closes')}</p>{/if}
+      {#if grants}
+        <p class="muted">{t('wizard.rights.asAdmin')}</p>
+        <CopyBlock text={grants} testid="wizard-right-commands" />
+        {#if unproved.length}<p class="muted" data-testid="wizard-right-unproved-note">{t('wizard.rights.unprovedNote')}</p>{/if}
+        {#if shared}<p class="muted" data-testid="wizard-right-shared-note">{t('wizard.rights.sameRight')}</p>{/if}
+      {/if}
+      {#if readMessages}
+        <p class="muted">{grants ? t('wizard.rights.apart') : t('wizard.rights.asAdmin')}</p>
+        <CopyBlock text={readMessages} testid="wizard-right-messages-command" />
+      {/if}
+      <p class="muted">{t('wizard.cmd.account.admin')}</p>
+      {#if form.mode === 'mtls'}<p class="muted" data-testid="wizard-right-mapped">{t('wizard.rights.mapped')}</p>{/if}
+    </details>
+  {/if}
   {#if six.every((x) => x.state === 'ok')}<p class="ok" data-testid="wizard-rights-verdict">✓ {t(rightsVerdict(seventh?.state as MessagesState | undefined))}</p>{/if}
 {/if}
 <div class="row"><button onclick={test} disabled={testing} data-testid="wizard-rights-test">{testing ? t('wizard.addresses.testing') : t('wizard.rights.retest')}</button></div>
@@ -100,7 +115,8 @@
   .off { display: block; font-weight: 400; color: var(--muted); font-size: var(--t2); }
   .e { margin-left: auto; font-weight: 600; }
   .warn { color: var(--warn-ink); }
-  details { margin-top: var(--s3); }
-  pre { white-space: pre-wrap; word-break: break-all; font-family: var(--mono, monospace); font-size: var(--t2); }
+  .fold { border: 1px solid var(--border-strong); border-radius: var(--r2); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
+  .fold summary { cursor: pointer; font-weight: 600; }
+  .fold p { margin: var(--s1) 0; }
   .row { margin: var(--s3) 0; }
 </style>

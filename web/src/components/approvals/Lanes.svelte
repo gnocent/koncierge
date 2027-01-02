@@ -4,6 +4,7 @@
   import Blocks from '../Blocks.svelte';
   import { kindPicto } from '../../pages/approvals/picto';
   import { lot, sorted, spread, tally, type Sort } from '../../pages/approvals/lanes';
+  import { targetOf } from '../../pages/approvals/shape';
   import { num } from '../../lib/format';
   import type { ApprovalCheck, ApprovalRequest } from '../../lib/api';
   import { hour, span } from '../../lib/groupSay';
@@ -79,9 +80,9 @@
       <div class="track" class:placed={l.placed}>
         {#each l.chips as c (c.r.id)}
           {@const bulk = lot(c.r)}
-          <a class="chip" class:on={c.r.id === opened} class:blocked={checks[c.r.id] === 'blocked'} href={href(c.r.id)} style={c.x === undefined ? undefined : `left: ${c.x}px; width: ${c.w}px`} use:tip={`${word(c.r)} · ${c.r.target}${c.r.state === 'pending' ? ` · ${span(Math.max(0, c.r.expires - now) / 1000)}` : ''}${bulk ? ` · ${t('approval.bulk.done')} ${num(bulk.done)} · ${t('approval.bulk.refused')} ${num(bulk.refused)} · ${t('approval.bulk.failed')} ${num(bulk.failed)}` : ''}`}>
+          <a class="chip" class:on={c.r.id === opened} class:blocked={checks[c.r.id] === 'blocked'} href={href(c.r.id)} style={c.x === undefined ? undefined : `left: ${c.x}px; width: ${c.w}px`} use:tip={`${word(c.r)} · ${targetOf(c.r)}${c.r.state === 'pending' ? ` · ${span(Math.max(0, c.r.expires - now) / 1000)}` : ''}${bulk ? ` · ${t('approval.bulk.done')} ${num(bulk.done)} · ${t('approval.bulk.refused')} ${num(bulk.refused)} · ${t('approval.bulk.failed')} ${num(bulk.failed)}` : ''}`}>
             <CurveIcon name={kindPicto(c.r.kind)} size={16} />
-            <span>{c.r.target}</span>
+            <span>{targetOf(c.r)}</span>
             {#if bulk}<b class="lot" class:deny={bulk.refused + bulk.failed} data-testid="approvals-bulk-chip">{num(bulk.done)}/{num(bulk.done + bulk.refused + bulk.failed)}</b>{/if}
           </a>
         {/each}

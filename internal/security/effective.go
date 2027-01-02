@@ -183,6 +183,7 @@ type Index struct {
 	byPrincipal map[string][]int32
 	byType      map[ResourceType]int
 	byOperation map[Operation]int
+	byHost      map[string]int
 	denies      int
 }
 
@@ -221,6 +222,7 @@ func NewIndex(acls []ACL) *Index {
 		byPrincipal: map[string][]int32{},
 		byType:      map[ResourceType]int{},
 		byOperation: map[Operation]int{},
+		byHost:      map[string]int{},
 	}
 	slices.SortStableFunc(x.acls, compare)
 	lengths := map[ResourceType]map[int]bool{}
@@ -241,6 +243,7 @@ func NewIndex(acls []ACL) *Index {
 		x.byPrincipal[a.Principal] = append(x.byPrincipal[a.Principal], id)
 		x.byType[a.ResourceType]++
 		x.byOperation[a.Operation]++
+		x.byHost[a.Host]++
 		if a.Permission == Deny {
 			x.denies++
 		}
@@ -274,6 +277,43 @@ func (x *Index) Counts() (byType map[ResourceType]int, denies int) {
 // OperationCounts gives the number of ACLs by operation.
 func (x *Index) OperationCounts() map[Operation]int { return maps.Clone(x.byOperation) }
 
+// HostCount is the number of ACLs limited to a machine; the host * is the ACLs without a limit.
+type HostCount struct {
+	Host  string `json:"host"`
+	Count int    `json:"count"`
+}
+
+// MaxHosts is how many machines HostCounts tells, apart from * and the one asked for.
+const MaxHosts = 8
+
+// HostCounts tells the machines the ACLs name: * first when some ACL has no limit, then the MaxHosts most frequent
+// (ties by name), and the asked machine when it is not among them. total counts the machines, * left out.
+func (x *Index) HostCounts(asked string) (hosts []HostCount, total int) {
+	hosts = []HostCount{}
+	var named []HostCount
+	for h, n := range x.byHost {
+		if h == "*" {
+			hosts = append(hosts, HostCount{h, n})
+			continue
+		}
+		named = append(named, HostCount{h, n})
+	}
+	total = len(named)
+	slices.SortFunc(named, func(a, b HostCount) int {
+		if a.Count != b.Count {
+			return b.Count - a.Count
+		}
+		return strings.Compare(a.Host, b.Host)
+	})
+	hosts = append(hosts, named[:min(len(named), MaxHosts)]...)
+	if asked != "" && asked != "*" && !slices.ContainsFunc(hosts, func(c HostCount) bool { return c.Host == asked }) {
+		if n := x.byHost[asked]; n > 0 {
+			hosts = append(hosts, HostCount{asked, n})
+		}
+	}
+	return hosts, total
+}
+
 // matching lists, in order, the ACLs that cover a resource: those on its exact
 // name, on the wildcard name, and on a prefix of it.
 func (x *Index) matching(t ResourceType, name string) []int32 {
@@ -300,7 +340,7 @@ func (x *Index) matching(t ResourceType, name string) []int32 {
 type PrincipalAccess struct {
 	Principal string `json:"principal"`
 	// Super says that super.users names it: its rights do not come from the
-	// ACLs. Absent otherwise, or when the brokers hide super.users.
+	// ACLs. Absent otherwise, or when the super users are not known.
 	Super  bool    `json:"super,omitempty"`
 	Rights []Right `json:"rights"`
 }
@@ -644,12 +684,16 @@ type Filter struct {
 	Text string
 	// Everyone keeps the ACLs of User:*.
 	Everyone bool
+	// Host keeps the ACLs limited to that machine, to the letter; * keeps those without a limit.
+	Host string
+	// HostText keeps the ACLs whose machine contains it, case aside.
+	HostText string
 }
 
 // Choosy says whether the filter may leave an ACL out.
 func (f Filter) Choosy() bool {
 	return f.Principal != "" || f.Name != "" || len(f.Types) > 0 || len(f.Operations) > 0 || f.Permission != "" ||
-		f.Account != "" || f.Exact != nil || f.Text != "" || f.Everyone
+		f.Account != "" || f.Exact != nil || f.Text != "" || f.Everyone || f.Host != "" || f.HostText != ""
 }
 
 // Select lists the positions of the ACLs a filter keeps, in the order of the list.
@@ -665,7 +709,7 @@ func (x *Index) Select(f Filter) []int32 {
 		}
 		slices.Sort(pool)
 	}
-	principal, name, text := strings.ToLower(f.Principal), strings.ToLower(f.Name), strings.ToLower(f.Text)
+	principal, name, text, hostText := strings.ToLower(f.Principal), strings.ToLower(f.Name), strings.ToLower(f.Text), strings.ToLower(f.HostText)
 	keep := func(a *ACL) bool {
 		return (principal == "" || strings.Contains(strings.ToLower(a.Principal), principal)) &&
 			(len(f.Types) == 0 || slices.Contains(f.Types, a.ResourceType)) &&
@@ -675,6 +719,8 @@ func (x *Index) Select(f Filter) []int32 {
 			(f.Account == "" || a.Principal == f.Account) &&
 			(f.Exact == nil || a.Pattern == f.Exact.Pattern && a.Name == f.Exact.Name) &&
 			(!f.Everyone || a.Principal == WildcardPrincipal) &&
+			(f.Host == "" || a.Host == f.Host) &&
+			(hostText == "" || strings.Contains(strings.ToLower(a.Host), hostText)) &&
 			(text == "" || strings.Contains(strings.ToLower(a.Principal), text) || strings.Contains(strings.ToLower(a.Name), text))
 	}
 	out := []int32{}

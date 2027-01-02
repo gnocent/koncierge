@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -153,6 +154,16 @@ func (c *Catalogue) Run(ctx context.Context, env Env, name string, raw json.RawM
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, fmt.Errorf("arguments: expected a JSON object: %v", err)
 		}
+	}
+	// Refused before the tool runs: its error, its answer or its link would repeat the value. One argument takes the text of a
+	// certificate, and its tool refuses a key there itself.
+	asked := a
+	if _, text := a["certificate"].(string); text && t.Name == "accounts" {
+		asked = maps.Clone(a)
+		delete(asked, "certificate")
+	}
+	if name := keyArgument("", asked); name != "" {
+		return nil, fmt.Errorf("%s holds what may be a private key: it is refused, and not repeated", name)
 	}
 	if env.Loc == nil {
 		env.Loc = time.UTC

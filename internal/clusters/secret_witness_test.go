@@ -138,6 +138,12 @@ func keptAndServed(t *testing.T, r *rig, broker string) map[string][]byte {
 		}
 		outputs[p] = b
 	}
+	// The route that tries a name reads the settings too: it is given a name, and says nothing of a secret or a path.
+	if st, b := r.post("/api/v1/clusters/demo/security/certificate", map[string]string{"name": "CN=orders,OU=Shop,O=Example"}); st != 200 {
+		t.Fatalf("POST certificate: %d %s", st, b)
+	} else {
+		outputs["/security/certificate"] = b
+	}
 	st, audit := r.rawGet("/api/v1/audit?limit=200")
 	if st != 200 {
 		t.Fatalf("GET /audit: %d %s", st, audit)

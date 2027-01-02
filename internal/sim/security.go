@@ -19,6 +19,9 @@ type SecuritySpec struct {
 	// allow.everyone.if.no.acl.found in their configuration. Real brokers
 	// usually hide both, and the interface then says they are not visible.
 	ShowSettings bool
+	// Certificates names the accounts by their certificate, as brokers that ask for one do (certificates.go):
+	// listeners PROD and PARTENAIRES in SSL, and no SCRAM account.
+	Certificates bool
 }
 
 const (

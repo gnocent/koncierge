@@ -9,9 +9,13 @@
   import { tip } from '../../../lib/tip';
   import { rowName } from '../acl/model';
   import Pill from '../Pill.svelte';
-  import { accountZones, type AccountCard } from './model';
+  import type { AccountOrigin } from '../../../lib/api/security';
+  import { accountZones, certLabels, type AccountCard } from './model';
 
-  let { cards, families, more, chosen, onchoose }: { cards: AccountCard[]; families: AccountFamily[]; more: number; chosen: string; onchoose: (name: string) => void } = $props();
+  let { cards, origin = 'password', families, more, chosen, onchoose }: { cards: AccountCard[]; /** A certificate is named by its CN. */ origin?: AccountOrigin; families: AccountFamily[]; more: number; chosen: string; onchoose: (name: string) => void } = $props();
+
+  const certName = $derived(certLabels(cards));
+  const shownName = (c: AccountCard) => (origin === 'certificate' ? certName(c).main : c.name);
 
   const FONT = '700 12px sans-serif';
   const zones = $derived(accountZones(cards));
@@ -29,7 +33,7 @@
       y += 24;
       let x = 0;
       const items = z.accounts.map((c) => {
-        const w = named(z) ? Math.min(width, textWidth(c.name, FONT) + 18) : SQ - 3;
+        const w = named(z) ? Math.min(width, textWidth(shownName(c), FONT) + 18) : SQ - 3;
         const step = named(z) ? w + 6 : SQ;
         if (x + w > width) {
           x = 0;
@@ -50,7 +54,7 @@
     e.preventDefault();
     onchoose(name);
   };
-  const bubble = (c: AccountCard) => [c.name, ...c.user.mechanisms.map((m) => `${m.mechanism}, ${num(m.iterations)}`), c.user.acl_count === undefined ? '' : tn('security.accounts.acls', c.user.acl_count)].filter(Boolean).join('\n');
+  const bubble = (c: AccountCard) => [c.name, c.user.ou ?? '', ...c.user.mechanisms.map((m) => `${m.mechanism}, ${num(m.iterations)}`), c.user.acl_count === undefined ? '' : tn('security.accounts.acls', c.user.acl_count)].filter(Boolean).join('\n');
   const tone = (zone: string) => (zone === 'fine' ? 'ok' : zone === 'unread' ? 'plain' : 'warn');
 </script>
 
@@ -75,7 +79,7 @@
     {@const m0 = 14 + sw + gap}
     {@const mw = w - 2 * m0}
     <text class="m" x="14" y="22">{t('securityAccounts.head.reads')}</text>
-    <text class="m" x={m0} y="22" use:tip={t('securityAccounts.secret')}>{t('securityAccounts.head.account')}</text>
+    <text class="m" x={m0} y="22" use:tip={origin === 'password' ? t('securityAccounts.secret') : undefined}>{t(origin === 'certificate' ? 'securityAccounts.head.certificate' : 'securityAccounts.head.account')}</text>
     <text class="m" x={w - 14 - sw} y="22">{t('securityAccounts.head.writes')}</text>
     {@render side(readers, 'readers', 14, sw, 14 + sw, m0, h)}
     {@render side(writers, 'writers', w - 14 - sw, sw, w - m0, w - 14 - sw, h)}
@@ -84,7 +88,7 @@
       {#each z.items as a (a.c.name)}
         <g class="pick" role="button" tabindex="0" aria-label={a.c.name} aria-pressed={a.c.name === chosen} onclick={() => onchoose(a.c.name)} onkeydown={(e) => key(e, a.c.name)} use:tip={bubble(a.c)} data-testid="account-card" data-user={a.c.name}>
           <rect class="sq" class:on={a.c.name === chosen} class:bare={a.c.tag === 'no_acl'} x={m0 + 14 + a.x} y={a.y} width={a.w} height={z.zone === 'review' ? 20 : SQ - 3} rx={z.zone === 'review' ? 6 : 3} fill={a.c.tag === 'no_acl' ? undefined : tint(tone(z.zone), 'chip')} />
-          {#if z.zone === 'review'}<text class="b" x={m0 + 23 + a.x} y={a.y + 14}>{fitMiddle(a.c.name, a.w - 16, FONT)}</text>{/if}
+          {#if z.zone === 'review'}<text class="b" x={m0 + 23 + a.x} y={a.y + 14}>{fitMiddle(shownName(a.c), a.w - 16, FONT)}</text>{/if}
         </g>
       {/each}
     {/each}

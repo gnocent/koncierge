@@ -65,3 +65,12 @@ func TestTheListSaysWhyARequestIsNotDecidedAndWhatItDoes(t *testing.T) {
 		t.Errorf("an operator of the source alone: %+v", got)
 	}
 }
+
+func TestTheSummaryOfACopyNamesItsTwoAccounts(t *testing.T) {
+	preview := `{"after":{"bindings":[{},{},{}],"copy":{"from":"User:contractor","to":"User:prestataire-2","held":1}}}`
+	got, err := json.Marshal(approvalFacts(store.Approval{Kind: actACLCreate, Preview: json.RawMessage(preview)}))
+	want := `[{"code":"rights","n":3},{"code":"copy","before":"User:contractor","after":"User:prestataire-2","n":1}]`
+	if err != nil || string(got) != want {
+		t.Errorf("summary of a copy: %s %v", got, err)
+	}
+}

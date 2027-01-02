@@ -2,12 +2,15 @@ package assistant
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +19,7 @@ import (
 	"koncierge/internal/buildinfo"
 	"koncierge/internal/config"
 	"koncierge/internal/netsafe"
+	"koncierge/internal/security"
 )
 
 // The MCP server: JSON-RPC 2.0 over the Streamable HTTP transport, tools
@@ -281,30 +285,143 @@ func (c *Catalogue) clusterOf(ctx context.Context, env Env, tool string, raw jso
 func auditEntry(via, tool, cluster string, raw json.RawMessage, err error) (string, map[string]any) {
 	var a args
 	json.Unmarshal(raw, &a)
+	// The cluster is an argument like the others: a key passed there is in neither the target nor the text of the error.
+	kept, hidden := hideKeys(cluster)
+	shown, _ := kept.(string)
 	target := tool
-	if cluster != "" {
-		target = cluster + "/" + tool
+	if shown != "" {
+		target = shown + "/" + tool
 	}
 	details := map[string]any{"via": via}
 	if len(a) > 0 {
 		details["args"] = journalArgs(a)
 	}
 	if err != nil {
-		details["error"] = err.Error()
+		msg := err.Error()
+		if hidden {
+			msg = strings.ReplaceAll(msg, strconv.Quote(cluster), strconv.Quote(keyHidden))
+			msg = strings.ReplaceAll(msg, cluster, keyHidden)
+		}
+		details["error"] = msg
 	}
 	return target, details
+}
+
+// keyHidden is what stands in place of a certificate, and of whatever may be, or hold, a key.
+const keyHidden = "(certificate)"
+
+// holdsKey says that a text holds a block of PEM, or the body of a key, be it among other words or between quotes.
+func holdsKey(text string) bool {
+	up := strings.ToUpper(text)
+	return strings.Contains(up, "-----BEGIN") || strings.Contains(up, "PRIVATE KEY-----") || security.LooksLikeKey(text) ||
+		slices.ContainsFunc(strings.FieldsFunc(text, notBase64), security.LooksLikeKey)
+}
+
+func notBase64(r rune) bool {
+	return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '+' || r == '/' || r == '-' || r == '_')
+}
+
+// keyArgument names the argument of a call that holds a key, at any depth; "" when none does. Two words in a note (private key) are
+// no key.
+func keyArgument(name string, v any) string {
+	switch x := v.(type) {
+	case string:
+		if holdsKey(x) {
+			return cmp.Or(name, "an argument")
+		}
+	case args:
+		return keyArgument(name, map[string]any(x))
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			if holdsKey(k) {
+				return cmp.Or(name, "the name of an argument")
+			}
+			if found := keyArgument(cmp.Or(name, k), x[k]); found != "" {
+				return found
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if found := keyArgument(name, e); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
+}
+
+// hideKeys gives the value of an argument without what may be a key, at any depth: an argument that is named certificate, and a text
+// that holds a key or the words of one. The panel and the journal both read arguments through it. It says whether it changed something.
+func hideKeys(v any) (any, bool) {
+	switch x := v.(type) {
+	case string:
+		if holdsKey(x) || strings.Contains(strings.ToUpper(x), "PRIVATE KEY") {
+			return keyHidden, true
+		}
+	case map[string]any:
+		out, changed := make(map[string]any, len(x)), false
+		for k, e := range x {
+			var c bool
+			if strings.EqualFold(k, "certificate") {
+				e, c = keyHidden, true
+			} else {
+				e, c = hideKeys(e)
+			}
+			if holdsKey(k) { // the name of an argument is the caller's own
+				k, c = keyHidden, true
+			}
+			out[k], changed = e, changed || c
+		}
+		return out, changed
+	case []any:
+		out, changed := make([]any, len(x)), false
+		for i, e := range x {
+			var c bool
+			out[i], c = hideKeys(e)
+			changed = changed || c
+		}
+		return out, changed
+	}
+	return v, false
+}
+
+// stepArgs gives the arguments of a call as the panel shows them, and as the browser keeps them: no key is copied there. Arguments
+// that are not a JSON object (a model may encode them twice, into a text) are not shown at all.
+func stepArgs(raw json.RawMessage) json.RawMessage {
+	var a map[string]any
+	if json.Unmarshal(raw, &a) != nil || a == nil {
+		return nil
+	}
+	hidden, changed := hideKeys(a)
+	if !changed {
+		return raw
+	}
+	out, err := json.Marshal(hidden)
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 // maxJournalArg bounds a text argument in the journal, in characters: the schema
 // that compatibility tests is not kept whole.
 const maxJournalArg = 500
 
-// journalArgs gives the arguments of a call as the journal keeps them: a long text is cut.
+// journalArgs gives the arguments of a call as the journal keeps them: a long text is cut, and a certificate is never kept
+// (whatever it holds, a key included).
 func journalArgs(a args) args {
 	out := make(args, len(a))
 	for k, v := range a {
+		if strings.EqualFold(k, "certificate") {
+			out[k] = keyHidden
+			continue
+		}
+		v, _ = hideKeys(v)
 		if s, ok := v.(string); ok {
 			v = clip(s, maxJournalArg)
+		}
+		if holdsKey(k) {
+			k = keyHidden
 		}
 		out[k] = config.MaskSecrets(v) // a secret written inline in an argument (a refused call) is not kept
 	}

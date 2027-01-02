@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -1031,5 +1032,179 @@ func TestAccessToolSaysWhichPrincipalsAreSuperUsers(t *testing.T) {
 	p := out["principals"].([]any)[0].(map[string]any)
 	if p["super"] != true || !strings.Contains(out["note"].(string), "super: named by super.users") {
 		t.Errorf("super user: %v, note %v", p, out["note"])
+	}
+}
+
+// A list of super users that a person declared is never told as read from the brokers, by the three tools that cite it.
+func TestTheToolsSayWhenSuperUsersAreDeclaredAndNotRead(t *testing.T) {
+	declared := map[string]any{"super_users": true, "allow_everyone": false, "by": "alice", "at": t0.UnixMilli()}
+	access := runFake(t, map[string]any{"/clusters/x/security/access": map[string]any{"state": "ok", "at": t0.UnixMilli(),
+		"settings": map[string]any{"super_users_known": true, "super_users": []any{"User:root"}, "declared": declared},
+		"total":    1, "resource": map[string]any{"resource_type": "topic", "name": "t", "acls": 1, "principals": []any{map[string]any{"principal": "User:root", "super": true}}}}},
+		"access", `{"cluster":"x","resource":"topic:t"}`)
+	if d, _ := access["declared"].(string); !strings.Contains(d, "declared by alice") || !strings.Contains(d, "not read from the brokers") ||
+		access["super_users_declared"] != true || !strings.Contains(access["note"].(string), "declared by alice") {
+		t.Errorf("access: declared %v, note %v", access["declared"], access["note"])
+	}
+	accounts := runFake(t, map[string]any{"/clusters/x/security/users": map[string]any{"state": "ok", "at": t0.UnixMilli(), "declared": declared,
+		"total": 1, "items": []any{map[string]any{"name": "root", "mechanisms": []any{}, "super_user": true}}}}, "accounts", `{"cluster":"x"}`)
+	if d, _ := accounts["declared"].(string); !strings.Contains(d, "declared by alice") {
+		t.Errorf("accounts: %v", accounts["declared"])
+	}
+	acls := runFake(t, map[string]any{"/clusters/x/security/rights": map[string]any{"state": "ok", "at": t0.UnixMilli(), "declared": declared, "declared_unread": true,
+		"rows": []any{}}, "/clusters/x/security/acls": map[string]any{"state": "ok", "at": t0.UnixMilli(), "total": 0, "items": []any{}}}, "acls", `{"cluster":"x"}`)
+	if d, _ := acls["declared"].(string); !strings.Contains(d, "declared by alice") || !strings.Contains(d, "could not read") {
+		t.Errorf("acls: %v", acls["declared"])
+	}
+	// Nothing declared, the brokers hide it: the old words, and no "declared".
+	hidden := runFake(t, map[string]any{"/clusters/x/security/access": map[string]any{"state": "ok", "at": t0.UnixMilli(), "settings": map[string]any{"super_users_known": false},
+		"total": 1, "resource": map[string]any{"resource_type": "topic", "name": "t", "acls": 1, "principals": []any{}}}}, "access", `{"cluster":"x","resource":"topic:t"}`)
+	if hidden["declared"] != nil || !strings.Contains(hidden["note"].(string), "not visible to Koncierge") || !strings.Contains(hidden["note"].(string), "/c/x/security?open=settings") {
+		t.Errorf("hidden: %v %v", hidden["declared"], hidden["note"])
+	}
+	unsaid := runFake(t, map[string]any{"/clusters/x/security/users": map[string]any{"state": "ok", "at": t0.UnixMilli(),
+		"total": 1, "items": []any{map[string]any{"name": "root", "mechanisms": []any{}, "super_user": nil}}}}, "accounts", `{"cluster":"x"}`)
+	if d, _ := unsaid["super_users_hidden"].(string); !strings.Contains(d, "/c/x/security?open=settings") || accounts["super_users_hidden"] != nil {
+		t.Errorf("hidden: %v, declared: %v", unsaid["super_users_hidden"], accounts["super_users_hidden"])
+	}
+	// The declaration could not be read: no one is said to have declared nothing.
+	unread := runFake(t, map[string]any{"/clusters/x/security/users": map[string]any{"state": "ok", "at": t0.UnixMilli(), "declared_unread": true,
+		"total": 1, "items": []any{map[string]any{"name": "root", "mechanisms": []any{}, "super_user": nil}}}}, "accounts", `{"cluster":"x"}`)
+	if d, _ := unread["super_users_hidden"].(string); strings.Contains(d, "no one declared") || !strings.Contains(d, "could not read") {
+		t.Errorf("unread: %v", unread["super_users_hidden"])
+	}
+}
+
+// host gives the ACLs of one address to the letter, host_text those whose host holds a text, and the link keeps both.
+func TestACLsToolByHost(t *testing.T) {
+	b := newBench(t, governanceYAML)
+	b.collect(4)
+	for _, c := range []struct{ args, query string }{
+		{`"host":"10.1.2.3"`, "host=10.1.2.3"},
+		{`"host":"*"`, "host=%2A"},
+		{`"host_text":"10.1"`, "host_text=10.1"},
+	} {
+		var oracle struct{ Total int }
+		b.apiGet("/clusters/atelier/security/acls?"+c.query, &oracle)
+		out := b.run("acls", `{"cluster":"atelier",`+c.args+`}`)
+		if oracle.Total == 0 || int(out["acls_matched"].(float64)) != oracle.Total {
+			t.Errorf("%s: %v, API %d", c.args, out["acls_matched"], oracle.Total)
+		}
+		if link, _ := out["link"].(string); !strings.Contains(link, c.query) {
+			t.Errorf("%s: link %v", c.args, out["link"])
+		}
+	}
+	var all struct{ Total int }
+	b.apiGet("/clusters/atelier/security/acls", &all)
+	var exact struct{ Total int }
+	b.apiGet("/clusters/atelier/security/acls?host=10.1.2.3", &exact)
+	if exact.Total >= all.Total {
+		t.Errorf("host filters nothing: %d of %d", exact.Total, all.Total)
+	}
+}
+
+// by_team gives the links of the screen by team as the route counts them, and says when they cannot be told.
+func TestACLsToolByTeam(t *testing.T) {
+	b := newBench(t, governanceYAML)
+	b.collect(4)
+	var screen struct {
+		Topology bool
+		From     []security.TeamFrom
+		To       []security.TeamTo
+		Links    []security.TeamLink
+	}
+	b.apiGet("/clusters/atelier/security/teams", &screen)
+	if !screen.Topology || len(screen.Links) == 0 {
+		t.Fatalf("the route draws no link: %+v", screen)
+	}
+	if plain := b.run("acls", `{"cluster":"atelier"}`); plain["teams"] != nil || plain["teams_not_read"] != nil {
+		t.Errorf("teams given without by_team: %v", plain["teams"])
+	}
+	out := b.run("acls", `{"cluster":"atelier","by_team":true}`)
+	teams, _ := out["teams"].(map[string]any)
+	if teams == nil || len(teams["links"].([]any)) != len(screen.Links) || len(teams["from"].([]any)) != len(screen.From) || len(teams["to"].([]any)) != len(screen.To) {
+		t.Fatalf("teams: %v, route %+v", teams, screen)
+	}
+	// Each link names its two ends, as open_screen takes them after team:.
+	name := func(kind security.TeamKind, name string) string {
+		return cmp.Or(map[security.TeamKind]string{security.TeamNone: "-", security.TeamEveryone: "*"}[kind], name)
+	}
+	kinds := map[security.TeamKind]bool{}
+	for i, v := range teams["links"].([]any) {
+		got, want := v.(map[string]any), screen.Links[i]
+		from, to := screen.From[want.From], screen.To[want.To]
+		kinds[from.Kind], kinds[to.Kind] = true, true
+		if got["from"] != name(from.Kind, from.Name) || got["to"] != name(to.Kind, to.Name) || got["right"] != want.Right || int(got["topics"].(float64)) != want.Topics || len(got["who"].([]any)) != len(want.Who) {
+			t.Errorf("link %d: %v, route %+v", i, got, want)
+		}
+	}
+	if !kinds[security.TeamTeam] || !kinds[security.TeamNone] {
+		t.Errorf("the cluster draws too little to tell: %v", kinds)
+	}
+	if link, _ := out["link"].(string); !strings.Contains(link, "by=team") {
+		t.Errorf("link: %v", out["link"])
+	}
+
+	// The ACLs or the topics not read, no team declared (the topics are then all of none), and links that do not fit.
+	ok := map[string]any{"state": "ok", "at": t0.UnixMilli(), "total": 0, "items": []any{}}
+	none := []any{map[string]any{"kind": "none", "accounts": 2, "topics": 3}}
+	for want, body := range map[string]map[string]any{
+		"The topics of the cluster are not read": {"state": "ok", "at": t0.UnixMilli(), "topology": false, "from": []any{}, "to": []any{}, "links": []any{}},
+		"No team is declared":                    {"state": "ok", "at": t0.UnixMilli(), "topology": true, "from": none, "to": none, "links": []any{map[string]any{"from": 0, "to": 0, "right": "read", "topics": 3, "accounts": 2}}},
+		"no_authorizer":                          {"state": "no_authorizer", "at": t0.UnixMilli(), "message": "no_authorizer"},
+	} {
+		got := runFake(t, map[string]any{"/clusters/x/security/acls": ok, "/clusters/x/security/teams": body}, "acls", `{"cluster":"x","by_team":true}`)
+		if said, _ := got["teams_not_read"].(string); said == "" || want != "no_authorizer" && !strings.Contains(said, want) || got["teams"] != nil {
+			t.Errorf("%s: %q, %v", want, said, got["teams"])
+		}
+	}
+	// Teams are declared and no account has one: said as the screen says it, with the rule it gives for example.
+	bare := map[string]any{"state": "ok", "at": t0.UnixMilli(), "topology": true, "all_topics": true, "named": 3, "teamed": 0, "hint": map[string]any{"prefix": "orders-", "accounts": 2, "team": "orders"},
+		"from": []any{map[string]any{"kind": "none", "accounts": 3}}, "to": []any{map[string]any{"kind": "team", "name": "orders", "topics": 3}}, "links": []any{}}
+	for teamed, want := range map[int]string{0: "start with User:orders- (2 of them) would give them the team orders", 1: ""} {
+		bare["teamed"] = teamed
+		got := runFake(t, map[string]any{"/clusters/x/security/acls": ok, "/clusters/x/security/teams": bare}, "acls", `{"cluster":"x","by_team":true}`)
+		said, _ := got["teams"].(map[string]any)["accounts_without_team"].(string)
+		if !strings.Contains(said, want) || (said == "") != (want == "") {
+			t.Errorf("%d accounts with a team: %q", teamed, said)
+		}
+	}
+	var links []any
+	for i := 0; i < 400; i++ {
+		links = append(links, map[string]any{"from": 0, "to": 1, "right": "write", "topics": i, "accounts": 1,
+			"who": []any{map[string]any{"principal": long("User:app", i, 120), "pattern": "literal", "name": long("topic", i, 120), "topics": i}}})
+	}
+	cut := runFake(t, map[string]any{"/clusters/x/security/acls": ok, "/clusters/x/security/teams": map[string]any{"state": "ok", "at": t0.UnixMilli(), "topology": true, "all_topics": true,
+		"from": []any{map[string]any{"kind": "team", "name": "a", "accounts": 1}}, "to": []any{map[string]any{"kind": "team", "name": "a", "topics": 1}, map[string]any{"kind": "none", "name": "", "topics": 1}}, "links": links}},
+		"acls", `{"cluster":"x","by_team":true}`)
+	shown := len(cut["teams"].(map[string]any)["links"].([]any))
+	if shown == 0 || cut["teams"].(map[string]any)["links_more"] != float64(400-shown) {
+		t.Errorf("cut: %d shown, %v", shown, cut["teams"].(map[string]any)["links_more"])
+	}
+	// Thirty teams beside the rights of thirty accounts and the rows of the topics leave room for their links; with three hundred
+	// the two sides are cut too, and the answer holds.
+	for _, n := range []int{30, 300} {
+		var from, to, links, accounts, rows []any
+		for i := range n {
+			from = append(from, map[string]any{"kind": "team", "name": fmt.Sprintf("team-%03d", i), "accounts": 4})
+			to = append(to, map[string]any{"kind": "team", "name": fmt.Sprintf("team-%03d", i), "topics": 12})
+			links = append(links, map[string]any{"from": i, "to": (i + 1) % n, "right": "read", "topics": 3, "accounts": 1,
+				"who": []any{map[string]any{"principal": fmt.Sprintf("User:app-%03d", i), "pattern": "prefixed", "name": "orders.", "topics": 3}}})
+		}
+		for i := range 30 {
+			accounts = append(accounts, map[string]any{"name": fmt.Sprintf("User:app-%03d", i), "count": 9, "denies": 1, "broad": 0})
+			rows = append(rows, map[string]any{"pattern": "prefixed", "name": long("family", i, 80), "topics": 9})
+		}
+		out := runFake(t, map[string]any{
+			"/clusters/x/security/acls":   ok,
+			"/clusters/x/security/flow":   map[string]any{"state": "ok", "at": t0.UnixMilli(), "principals": accounts},
+			"/clusters/x/security/rights": map[string]any{"state": "ok", "at": t0.UnixMilli(), "topology": true, "rows": rows},
+			"/clusters/x/security/teams":  map[string]any{"state": "ok", "at": t0.UnixMilli(), "topology": true, "all_topics": true, "from": from, "to": to, "links": links},
+		}, "acls", `{"cluster":"x","by_team":true}`)
+		teams := out["teams"].(map[string]any)
+		shown, sides, topics := len(teams["links"].([]any)), len(teams["from"].([]any)), len(out["by_topic"].([]any))
+		if shown < 15 || topics == 0 || (sides == n) != (n == 30) || n == 300 && teams["from_more"] != float64(n-sides) {
+			t.Errorf("%d teams: %d links, %d teams told, %d rows of topics, %v more", n, shown, sides, topics, teams["from_more"])
+		}
 	}
 }

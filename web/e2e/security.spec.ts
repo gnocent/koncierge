@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { login } from './helpers';
+import { act, login, putLang } from './helpers';
 import { prefs, screen, todo, view } from './frame-helpers';
 import { topicTab } from './donnees-helpers';
 import { openFilters, closeFilters } from './organisation-helpers';
@@ -17,9 +17,9 @@ const rows = (page: import('@playwright/test').Page) => page.getByTestId('acl-ro
 
 // The table is a line an account; the ACLs of one show once it is opened, one account at a time.
 const accounts = (page: import('@playwright/test').Page) => page.getByTestId('acl-account-row');
-/** The ACLs the lines of the accounts count: « 6 », or « 1 sur 6 » under a filter. */
+/** The ACLs the lines of the accounts count: « 6 », or « 1 sur 6 » (« 1 of 6 ») under a filter. */
 const counted = async (page: import('@playwright/test').Page) =>
-  (await page.getByTestId('acl-account-count').allTextContents()).reduce((n, c) => n + Number(c.split('sur')[0].replace(/\D/g, '')), 0);
+  (await page.getByTestId('acl-account-count').allTextContents()).reduce((n, c) => n + Number(c.split(/sur|of/)[0].replace(/\D/g, '')), 0);
 
 /** Every ACL of the table: each account opened in turn, its rows as many as its line counts. */
 async function everyAcl(page: import('@playwright/test').Page) {
@@ -60,8 +60,13 @@ test('the menu of the cluster opens it: the ACLs first, read now, with what the 
   // Who they are, the default and the class are read in the sheet of the settings, opened by the indicator of the authorizer.
   await page.getByTestId('security-authorizer').click();
   await expect(page.getByTestId('security-sheet-supers')).toContainText('User:koncierge');
-  await expect(page.getByTestId('security-allow')).toContainText('allow.everyone.if.no.acl.found : false');
+  // The drawing accepted for the 0.63 says it in a word, the setting itself in the bubble.
+  await expect(page.getByTestId('security-allow')).toContainText('fermé');
+  await page.getByTestId('security-allow').hover();
+  await expect(page.locator('#tip-bubble')).toContainText('allow.everyone.if.no.acl.found : false');
   await expect(page.getByTestId('security-class')).toContainText('StandardAuthorizer');
+  // One word on one line (the path is in the bubble).
+  await expect(page.getByTestId('security-class')).toHaveText(/^[A-Za-z]+$/);
   await page.screenshot({ path: 'test-results/security/acls.png' });
 });
 
@@ -175,7 +180,7 @@ test('the table of a cluster with tens of thousands of ACLs stays bounded and sa
   await expect(page.getByTestId('security-supers-unknown')).toContainText('super.users');
   await page.getByTestId('security-authorizer').click();
   await expect(page.getByTestId('security-sheet-supers-unknown')).toContainText('super.users n’est pas visible');
-  await expect(page.getByTestId('security-allow')).toContainText('inconnu');
+  await expect(page.getByTestId('security-allow')).toContainText('non dit');
   // A search over the 25,000 topics answers at once.
   await openFilters(page);
   await page.getByTestId('security-type-topic').click();
@@ -318,6 +323,10 @@ test('a cluster without an authorizer says so, on the screen and on a topic', as
   await expect(page.getByTestId('security-state-no_authorizer')).toContainText('n’a pas d’autorisateur');
   await expect(page.getByTestId('security-acls')).toHaveCount(0);
   await expect(page.getByTestId('security-allow')).toHaveCount(0);
+  // The line of the class says that there is none, in full: only the path of a class is cut to its last word.
+  await page.goto('/c/wide/security?open=settings');
+  await expect(page.getByTestId('security-class')).toHaveText('aucun (authorizer.class.name vide)');
+  await page.goto('/c/wide/security');
   // The accounts do not need an authorizer: none, and it says so too.
   await view(page, 'security-view-table');
   await page.getByTestId('security-tab-users').click();
@@ -413,4 +422,96 @@ test('the screen says when the ACLs are not followed, and says nothing when they
     }
     await p.close();
   }
+});
+
+test('a click on a machine keeps the ACLs limited to it, and the block counts what the table shows', async ({ page }) => {
+  await page.goto('/c/banc/security');
+  await view(page, 'security-view-table');
+  await expect(accounts(page).first()).toBeVisible();
+  await openFilters(page);
+  const block = page.getByTestId('security-host-10.1.2.3');
+  const tagged = Number((await block.locator('.tag').textContent())!.replace(/\D/g, ''));
+  expect(tagged).toBeGreaterThan(0);
+  await expect(page.getByTestId('security-host-none')).toBeVisible();
+  // Few machines: every one has its block, and no field.
+  await expect(page.getByTestId('security-host-filter')).toHaveCount(0);
+  await block.click();
+  await expect(page).toHaveURL(/host=10\.1\.2\.3/);
+  await closeFilters(page);
+  await expect.poll(() => counted(page)).toBe(tagged);
+});
+
+test('a machine of the address that no block shows is a chip: taken off, the ACLs come back', async ({ page }) => {
+  for (const [host, words] of [['10.255.0.1', 'depuis 10.255.0.1'], ['*', 'sans limite de machine']]) {
+    // A cluster where no ACL is limited to a machine has no block at all, not even for those without a limit.
+    if (host === '*')
+      await page.route(/\/api\/v1\/clusters\/atelier\/security(\?|$)/, async (route) => {
+        const r = await route.fetch();
+        const body = await r.json();
+        body.acls.hosts = body.acls.hosts.filter((h: { host: string }) => h.host === '*');
+        body.acls.hosts_total = 0;
+        await route.fulfill({ response: r, json: body });
+      });
+    await page.goto(`/c/atelier/security?as=table&host=${encodeURIComponent(host)}`);
+    await expect(page.getByTestId('security-chip-host')).toContainText(words);
+    if (host === '*') await expect(accounts(page).first()).toBeVisible();
+    else await expect(accounts(page)).toHaveCount(0);
+    await page.getByTestId('security-chip-host-remove').click();
+    await expect(page).not.toHaveURL(/host=/);
+    await expect(accounts(page).first()).toBeVisible();
+  }
+});
+
+test('with more than eight machines the field finds one beyond the first six, in both languages and at two widths', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const stamp = Date.now();
+  const long = 'batch-runner-with-a-very-long-name.datacenter-3.internal.example.org';
+  const hosts = [...Array.from({ length: 8 }, (_, i) => `10.9.${i}.1`), long];
+  const acls = hosts.map((host, i) => ({ resource_type: 'topic', pattern: 'literal', name: `e2e-host-${stamp}-${i}`, principal: `User:e2e-host-${stamp}`, host, operation: 'Read', permission: 'allow' }));
+  await act(page, { kind: 'acl.create', acls });
+  for (const lang of ['fr', 'en'] as const) {
+    for (const width of [1280, 1920]) {
+      await page.setViewportSize({ width, height: 1000 });
+      // The language of the account wins over the one that the browser keeps.
+      await putLang(page, lang);
+      await page.goto('/c/atelier/security');
+      await view(page, 'security-view-table');
+      await openFilters(page);
+      const box = page.getByTestId('security-host-box');
+      await expect(box).toBeVisible();
+      const field = page.getByTestId('security-host-filter');
+      await expect(field).toBeVisible();
+      await expect(field).toHaveAttribute('placeholder', new RegExp(lang === 'fr' ? 'Une autre des \\d+ machines' : 'Another of the \\d+ machines'));
+      // Six machines at most, the block of the ACLs without a limit, and the one for all.
+      expect(await box.locator('button.block').count()).toBeLessThanOrEqual(8);
+      const frame = await box.boundingBox();
+      expect(frame!.x + frame!.width).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: testInfo.outputPath(`hosts-${lang}-${width}.png`) });
+    }
+  }
+  await putLang(page, 'fr');
+  await page.goto('/c/atelier/security');
+  await view(page, 'security-view-table');
+  // A piece of the address finds a machine that has no block.
+  await openFilters(page);
+  await expect(page.getByTestId('security-host-filter')).toBeVisible();
+  await expect(page.getByTestId('security-host-10.9.7.1')).toHaveCount(0);
+  await page.getByTestId('security-host-filter').fill('10.9.7');
+  await expect(page).toHaveURL(/host_text=10\.9\.7/);
+  await closeFilters(page);
+  await expect.poll(() => counted(page)).toBe(1);
+  // The machine chosen has its block even past the first six; a long name is cut on it, and whole in the bubble.
+  await page.goto(`/c/atelier/security?as=table&host=${long}`);
+  await openFilters(page);
+  const chosen = page.getByTestId(`security-host-${long}`);
+  await expect(chosen).toHaveAttribute('aria-pressed', 'true');
+  await expect(chosen).toHaveAttribute('title', long);
+  const cut = await chosen.locator('.text').evaluate((e) => e.scrollWidth > e.clientWidth);
+  expect(cut).toBe(true);
+  const frame = await page.getByTestId('security-host-box').boundingBox();
+  expect(frame!.x + frame!.width).toBeLessThanOrEqual(1920);
+  await closeFilters(page);
+  await expect.poll(() => counted(page)).toBe(1);
+  // The specs that count the machines of `atelier` run on the same server.
+  await act(page, { kind: 'acl.delete', acls });
 });

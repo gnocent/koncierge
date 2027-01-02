@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -128,6 +129,90 @@ func (r *secureRun) accessTo(cluster, query string) accessAnswer {
 // aclOn is an ACL entry as the API takes it, from any host.
 func aclOn(typ security.ResourceType, pattern security.Pattern, name, principal string, op security.Operation) security.ACL {
 	return security.ACL{ResourceType: typ, Pattern: pattern, Name: name, Principal: principal, Host: "*", Operation: op, Permission: security.Allow}
+}
+
+// certificateTried pastes the certificate of a client in "Try a certificate" (0.63): the name that each listener gives it is the one
+// whose ACLs Kafka applies to its holder, and the topics counted are those that Kafka lets that holder read and write. The accounts
+// by certificate say the same of its line, and accuse no name: the listener of PLAIN of the bench may give any.
+func (r *secureRun) certificateTried(who string, topics []string) {
+	r.t.Helper()
+	text, err := os.ReadFile(filepath.Join(filepath.Dir(r.b.ca), who+".crt"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	status, body := r.c.do("POST", r.path("mtls", "/security/certificate"), map[string]string{"certificate": string(text)})
+	var tried struct {
+		ListenersRead bool `json:"listeners_read"`
+		Topics        int  `json:"topics"`
+		Listeners     []struct {
+			Name, State, Principal string
+			Access                 *struct {
+				Computed      bool
+				Reads, Writes int
+			}
+		}
+	}
+	if err := json.Unmarshal(body, &tried); status != 200 || err != nil {
+		r.t.Fatalf("%s tried: %d %v %s", who, status, err, body)
+	}
+	if !tried.ListenersRead || tried.Topics != len(topics) || len(tried.Listeners) != len(mtlsSides) {
+		r.t.Fatalf("%s tried: %s", who, body)
+	}
+	names := map[string]string{"MTLS": mtlsSides[0].a, "MTLSRULE": mtlsSides[1].a}
+	if who == "appli-b" {
+		names = map[string]string{"MTLS": mtlsSides[0].b, "MTLSRULE": mtlsSides[1].b}
+	}
+	addr := map[string]string{"MTLS": mtlsSides[0].addr, "MTLSRULE": mtlsSides[1].addr}
+	for _, l := range tried.Listeners {
+		if l.State != "named" || "User:"+l.Principal != names[l.Name] || l.Access == nil || !l.Access.Computed {
+			r.t.Errorf("%s on %s: %+v; Kafka names it %s", who, l.Name, l, names[l.Name])
+			continue
+		}
+		reads, writes := 0, 0
+		for _, topic := range topics {
+			if r.b.kafkaDoesAs(addr[l.Name], who, topic, "Read") == allowed {
+				reads++
+			}
+			if r.b.kafkaDoesAs(addr[l.Name], who, topic, "Write") == allowed {
+				writes++
+			}
+		}
+		if l.Access.Reads != reads || l.Access.Writes != writes {
+			r.t.Errorf("%s on %s: Koncierge says %d topics read and %d written, Kafka does %d and %d", who, l.Name, l.Access.Reads, l.Access.Writes, reads, writes)
+		}
+		r.t.Logf("fact: %s tried on %s is %s, which reads %d topics and writes %d, as Kafka does", who, l.Name, l.Principal, reads, writes)
+	}
+
+	var page struct {
+		Items []struct {
+			Name  string
+			Never bool
+			Names []struct{ Listener, Gives, Name string }
+		}
+	}
+	r.getJSON(r.path("mtls", "/security/users?origin=certificate&limit=200"), &page)
+	whole, short := strings.TrimPrefix(names["MTLS"], "User:"), strings.TrimPrefix(names["MTLSRULE"], "User:")
+	found := false
+	for _, u := range page.Items {
+		if u.Never {
+			r.t.Errorf("%s is said never given, and a listener of PLAIN may give any name", u.Name)
+		}
+		if u.Name != whole {
+			continue
+		}
+		found = true
+		for _, n := range u.Names {
+			if n.Listener == "MTLS" && n.Gives != "yes" || n.Listener == "MTLSRULE" && (n.Gives != "no" || n.Name != short) {
+				r.t.Errorf("%s among the accounts: %+v", whole, u.Names)
+			}
+		}
+		if len(u.Names) != len(mtlsSides) {
+			r.t.Errorf("%s among the accounts: %+v", whole, u.Names)
+		}
+	}
+	if !found {
+		r.t.Errorf("%s is not among the accounts by certificate: %+v", whole, page.Items)
+	}
 }
 
 func TestMTLSOnARealKafka(t *testing.T) {
@@ -259,6 +344,10 @@ func TestMTLSOnARealKafka(t *testing.T) {
 			}
 			t.Logf("fact: %s, the rights of %s match Kafka's on %d topics", side.cluster, who.principal, len(topics))
 		}
+	}
+
+	for _, who := range []string{"appli-a", "appli-b"} {
+		r.certificateTried(who, topics)
 	}
 
 	// --- an ACL written by Koncierge on the whole DN, or on the reduced form, is what Kafka applies:

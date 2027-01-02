@@ -65,7 +65,7 @@ export function toplineAccess({ facts, words }: { facts: AccessFacts; words: Wor
     if (!supers) return unknown('supers', tn('gsettings.top.supersPass', 2), t(`gsettings.top.unread.${unread?.state === 'ok' || !unread ? 'loading' : unread.state}`));
     if (!supers.list) return unknown('supers', tn('gsettings.top.supersPass', 2), t('gsettings.top.supersUnknown'));
     const l = supers.list.length;
-    return l ? item('supers', tn('gsettings.top.supers', l, { count: l }), tn('gsettings.top.supersPass', l)) : item('supers', t('gsettings.top.supersNone'), t('gsettings.top.supersNobody'));
+    return l ? item('supers', tn('gsettings.top.supers', l, { count: l }), tn(supers.declared ? 'gsettings.top.supersDeclared' : 'gsettings.top.supersPass', l)) : item('supers', t('gsettings.top.supersNone'), t('gsettings.top.supersNobody'));
   };
   const said = (niveau: Verdict['niveau'], nom: string, texte: string, see: TopItem, remove: TopItem): Said => ({ verdict: { niveau, nom, texte }, items: [see, remove, superItem()] });
 
@@ -75,8 +75,8 @@ export function toplineAccess({ facts, words }: { facts: AccessFacts; words: Wor
     return said('mute', t('gsettings.top.unread'), why, unknown('see', tn('gsettings.top.see', 1), bulle), unknown('remove', tn('gsettings.top.remove', 1), bulle));
   }
   if (facts.noAcl) {
-    if (facts.others === 'allow') return said('warn', t('gsettings.top.allRead'), t('gsettings.top.noAclAllow'), item('see', t('gsettings.top.all'), t('gsettings.top.seeAll')), item('remove', t('gsettings.top.all'), t('gsettings.top.removeAll')));
-    if (facts.others === 'deny') return said('warn', t('gsettings.top.noneRead'), t('gsettings.top.noAclDeny'), item('see', t('gsettings.top.aucun'), t('gsettings.top.seeNone')), item('remove', t('gsettings.top.aucun'), t('gsettings.top.removeNone')));
+    if (facts.others === 'allow') return said('warn', t('gsettings.top.allRead'), facts.othersDeclared ? t('gsettings.top.noAclAllowDeclared', { by: facts.othersDeclared.by }) : t('gsettings.top.noAclAllow'), item('see', t('gsettings.top.all'), t('gsettings.top.seeAll')), item('remove', t('gsettings.top.all'), t('gsettings.top.removeAll')));
+    if (facts.others === 'deny') return said('warn', t('gsettings.top.noneRead'), facts.othersDeclared ? t('gsettings.top.noAclDenyDeclared', { by: facts.othersDeclared.by }) : t('gsettings.top.noAclDeny'), item('see', t('gsettings.top.aucun'), t('gsettings.top.seeNone')), item('remove', t('gsettings.top.aucun'), t('gsettings.top.removeNone')));
     const why = t('gsettings.top.noAclUnknown');
     return said('mute', t('gsettings.top.readUnknown'), why, unknown('see', tn('gsettings.top.see', 1), why), unknown('remove', tn('gsettings.top.remove', 1), why));
   }

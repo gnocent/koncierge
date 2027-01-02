@@ -42,6 +42,8 @@
 
 <p align="center"><img src="docs/assets/topic.png" alt="The description of a topic: its producers, its partitions rack by rack and broker by broker, the consumer groups that read it and how late they are"><br><i>A topic in one drawing: who writes, where each partition lies, who reads and how late.</i></p>
 
+<p align="center"><img src="docs/assets/security.png" alt="The rights by team: the accounts of each team facing the topics of each team, one ribbon to write, one to read, and what any account may read"><br><i>Who may touch whose topics: the rights by team, by account or by certificate, and what any account can read.</i></p>
+
 <p align="center"><img src="docs/assets/explain.gif" width="760" alt="The Explain button: the screen darkens, one zone lights at a time, a bubble says what it is and what to look at"><br><i>New to Kafka, or to the screen? It explains itself, one zone at a time. <a href="https://github.com/gnocent/koncierge/releases/download/v0.62.0/koncierge-tour-en.mp4">The guided tour on video</a>, two minutes, read by a synthetic voice.</i></p>
 
 <p align="center"><img src="docs/assets/dashboard-menu.gif" width="760" alt="The add menu of the dashboard: an object, a measure, the drawing previewed, then the block placed"><br><i>A dashboard of your own: twenty-eight drawings, added from a menu or asked of the assistant.</i></p>
@@ -79,7 +81,7 @@ Docker lab, full demo, deployment: [Install](docs/en/2-install/README.md).
 
 ## Status
 
-Version 0.62.1, a beta: checked by its tests on a simulator and Docker labs, never yet on a production cluster
+Version 0.63, a beta: checked by its tests on a simulator and Docker labs, never yet on a production cluster
 ([limits](docs/en/1-understand/limits.md)). Your feedback: [discussions](https://github.com/gnocent/koncierge/discussions) and [issues](https://github.com/gnocent/koncierge/issues).
 
 ## Disclaimer

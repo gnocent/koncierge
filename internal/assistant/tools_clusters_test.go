@@ -223,3 +223,33 @@ func TestJournalArgsMasksSecrets(t *testing.T) {
 		t.Errorf("the rest is lost: %s", b)
 	}
 }
+
+func TestCheckClusterCommands(t *testing.T) {
+	b := newClusterBench(t)
+	out, err := b.as(rootUser, "check_cluster", `{"step":"commands","cluster":{"name":"x","bootstrap":["k1:9092"],"sasl":{"mechanism":"SCRAM-SHA-256","username":"koncierge"}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, _ := out["account"].(map[string]any)
+	conn, _ := out["connection"].(map[string]any)
+	if c, _ := account["command"].(string); !strings.Contains(c, "kafka-configs.sh --bootstrap-server k1:9092") {
+		t.Errorf("account: %v", out)
+	}
+	if c, _ := conn["command"].(string); !strings.Contains(c, "kafka-broker-api-versions.sh") {
+		t.Errorf("connection: %v", out)
+	}
+}
+
+// A key passed as the cluster is in neither the target of the entry of the journal nor the text of its error.
+func TestJournalTargetAndErrorHideAKeyPassedAsTheCluster(t *testing.T) {
+	key := "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"
+	raw := json.RawMessage(`{"cluster":"` + strings.ReplaceAll(key, "\n", `\n`) + `"}`)
+	target, details := auditEntry("mcp", "accounts", key, raw, fmt.Errorf("unknown cluster %q, or the person has no role on it", key))
+	b, _ := json.Marshal(details)
+	if strings.Contains(target+string(b), "PRIVATE KEY") || target != keyHidden+"/accounts" {
+		t.Errorf("target %q, details %s", target, b)
+	}
+	if target, _ := auditEntry("mcp", "accounts", "prod", raw[:0], nil); target != "prod/accounts" {
+		t.Errorf("an ordinary cluster: %q", target)
+	}
+}

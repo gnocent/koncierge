@@ -50,4 +50,4 @@ Kerberos et OAUTHBEARER.
 Le Schema Registry, Kafka Connect, les contrôleurs et les agents ont leur propre `tls` et leurs identifiants, de la même forme
 ([schema registry](../3-configure/schema-registry.md), [certificats](../3-configure/certificates.md)).
 
-Voir aussi : [ajouter un cluster](add-a-cluster.md), [contrôle](check.md), [prérequis](requirements.md).
+Voir aussi : [ajouter un cluster](add-a-cluster.md), [les commandes Kafka à copier](kafka-commands.md), [contrôle](check.md), [prérequis](requirements.md).

@@ -12,6 +12,7 @@ bench, so capture times will follow.
 - On that saturated bench, from 50,000 partitions, a rebalance or drain plan was refused (409): the other brokers did not confirm the reading in time. The time they are given now follows the last reading, 20 s per broker at most; if that reading took more than 35 s, the plan may still be refused. This has not been measured again on the bench. Without a confirmation, Koncierge still computes no plan.
 - The speed of a rebalance is estimated, not measured.
 - Rights computed from ACLs were compared with a real broker for topics; host-restricted ACLs, groups and transactional IDs rest on the simulator.
+- The name a listener gives a certificate was compared with the one Java computes, and with real brokers (3.9 and 4.4) for a few certificates only. The Kafka commands to copy were run on the same brokers.
 - Schema Registry and Connect were tried against a few real ones (see below), not against every connector.
 - Detectors (stuck groups, rebalances, silent topic) ran on simulators and small benches only.
 
@@ -20,7 +21,8 @@ bench, so capture times will follow.
 - The figures come from the Kafka Admin API and from a few topics that Koncierge reads ([security and trust](security-and-trust.md)). Kafka 3.9 and 4.x run by yourself are aimed at. Strimzi, Redpanda and MSK are expected to
   be compatible and were not tried; there is no guarantee elsewhere.
 - Kerberos and OAUTHBEARER are not supported ([connect](../2-install/connect.md)).
-- `super.users` is hidden from the Admin API, so a security change is judged without knowing who may do anything.
+- `super.users` is hidden from the Admin API, so a security change is judged without knowing who may do anything. A super administrator can declare that list in Koncierge ([security](../4-use/organization/security.md)): the screens and the assistant show it, with who declared it and when, but no guard, preview or cleanup ever relies on it.
+- A certificate account is only called "never given" when Koncierge reads every listener and none can give it. A SASL listener that accepts anything but SCRAM may give any name: nothing is then called so. The same goes for a `principal.builder.class` of your own, or for controllers of their own that listen on anything but `PLAINTEXT`. A stopped broker that no longer carries any replica is invisible: if it alone gives a name, that name may be called so wrongly, and copying its rights is safer than removing them.
 - There are no rights per topic: an operator of a cluster may act on all its topics.
 - A change shorter than one capture can escape the journal.
 - At a past date, replica sizes are unknown: views give partitions, not bytes.

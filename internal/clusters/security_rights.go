@@ -27,6 +27,10 @@ type SecurityRightsBody struct {
 	Summary  security.Summary  `json:"summary"`
 	// AllTopics says that no topic is hidden from Koncierge, null when its account is not known.
 	AllTopics *bool `json:"all_topics"`
+	// Declared is what the super users and the default owe to a declaration, absent when nothing is.
+	Declared *declared `json:"declared,omitempty"`
+	// DeclaredUnread says that there may be a declaration, which the base did not give.
+	DeclaredUnread bool `json:"declared_unread,omitempty"`
 	// TopologyAt dates the topics counted (Unix ms), absent when they are not read.
 	TopologyAt int64 `json:"topology_at,omitempty"`
 }
@@ -36,9 +40,14 @@ type rightsOut struct {
 	*SecurityRightsBody
 }
 
-// seesAllTopics says whether Kafka hides no topic from Koncierge: it is told only those it may
-// describe. Nil when the account it signs in as cannot be told.
-func (c *Cluster) seesAllTopics(x *security.Index, s security.Settings) *bool {
+// seesAllTopics says whether Kafka hides no topic from Koncierge: it is told only those it may describe. Nil when the account it signs
+// in as cannot be told. It reads by itself what the brokers told of the super users: a declaration proves nothing here.
+func (c *Cluster) seesAllTopics(x *security.Index) *bool {
+	told, _ := toldSettings(c.coll.Latest().Topology)
+	return c.describesAllTopics(x, told)
+}
+
+func (c *Cluster) describesAllTopics(x *security.Index, s security.Settings) *bool {
 	all := true
 	if c.Cfg.Sim != "" {
 		return &all
@@ -114,15 +123,16 @@ func (h *handlers) securityRights(w http.ResponseWriter, r *http.Request) {
 	acls := c.readACLs(ctx)
 	out := rightsOut{readState: stateOf(acls.err, acls.at)}
 	if acls.usable() {
-		out.SecurityRightsBody = h.rightsOfCluster(ctx, c, acls, f, row, team, byTeam)
+		shown, _ := c.shownSettings(r.Context(), h.s.Store())
+		out.SecurityRightsBody = h.rightsOfCluster(ctx, c, acls, shown, f, row, team, byTeam)
 	}
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
-func (h *handlers) rightsOfCluster(ctx context.Context, c *Cluster, acls reading[*security.Index], f security.Filter, row *security.RowKey, team string, byTeam bool) *SecurityRightsBody {
+func (h *handlers) rightsOfCluster(ctx context.Context, c *Cluster, acls reading[*security.Index], shown shownSettings, f security.Filter, row *security.RowKey, team string, byTeam bool) *SecurityRightsBody {
 	x, t := acls.val, c.coll.Latest().Topology
-	settings, _ := settingsOf(t)
-	all := c.seesAllTopics(x, settings)
+	settings := shown.Settings
+	all := c.seesAllTopics(x)
 	current := topicsCurrent(c.coll.Health(), t, acls.at, c.Cfg.Collect.TopologyInterval)
 	q := security.TopicRightsQuery{Topology: t != nil, Settings: settings, AllTopics: all != nil && *all && current, Row: row}
 	if t != nil {
@@ -143,7 +153,7 @@ func (h *handlers) rightsOfCluster(ctx context.Context, c *Cluster, acls reading
 	asked := security.AccountRightsQuery{TopicRightsQuery: q, Users: users.val, UsersRead: users.usable()}
 	accounts := x.AccountRights(asked)
 	rights := x.TopicRights(q)
-	out := &SecurityRightsBody{Topology: rights.Topology, Rows: rights.Rows, RowsMore: rights.RowsMore, AllTopics: all}
+	out := &SecurityRightsBody{Declared: shown.Declared, DeclaredUnread: shown.DeclaredUnread, Topology: rights.Topology, Rows: rights.Rows, RowsMore: rights.RowsMore, AllTopics: all}
 	if t != nil {
 		out.TopologyAt = t.At
 	}

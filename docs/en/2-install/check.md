@@ -6,9 +6,10 @@ This page answers: what can Koncierge read on my cluster, and what is missing?
 koncierge check -config koncierge.yaml
 ```
 
-The command writes nothing. It reads the configuration as the server composes it, tries what the collection needs for each cluster, says what
-answers, what is refused and which ACL is missing, then reads one full cycle and says what it costs. The exit code is 1 when a right is
-missing or a target fails.
+The command writes nothing on Kafka and changes no setting; that of a newer version brings the database to its own schema
+([upgrade](backup-restore.md#upgrade)). It reads the configuration as the server composes it, tries what the collection needs for each cluster, says
+what answers, what is refused and which ACL is missing, then reads one full cycle and says what it costs. The exit code is 1 when a right is missing
+or a target fails.
 
 ```text
 secure (localhost:29393)

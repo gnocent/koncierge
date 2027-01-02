@@ -2,6 +2,7 @@ package kafkaclient
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net"
 	"slices"
@@ -448,5 +449,23 @@ func TestReachCauseKinds(t *testing.T) {
 	tc := &Client{cfg: tlsCfg}
 	if f := tc.ReachCause(context.Background(), plain.Addr().String()); f == nil || f.Kind != ReachTLS {
 		t.Errorf("tls against a plain server: %v", f)
+	}
+}
+
+func TestReachFailureKindOfAMachineThatIsNotFound(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{&net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: "kafka-1.paris.example", IsNotFound: true}}, ReachUnreachable},
+		{errors.New("dial tcp 10.0.0.4:9092: connect: no route to host"), ReachUnreachable},
+		{errors.New("dial tcp 10.0.0.4:9092: connect: network is unreachable"), ReachUnreachable},
+		{errors.New("dial tcp 127.0.0.1:9092: connect: connection refused"), ReachRefused},
+	}
+	for _, c := range cases {
+		if got := reachFailure(c.err).Kind; got != c.want {
+			t.Errorf("%v: kind %q, want %q", c.err, got, c.want)
+		}
 	}
 }

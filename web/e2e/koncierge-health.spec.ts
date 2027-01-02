@@ -116,6 +116,7 @@ test('a cluster that was never joined says so, with the number of tries and the 
   await page.getByTestId('health-cell-closed-metadata').click();
   await expect(page.getByTestId('health-detail-never')).toContainText('jamais été joint');
   await expect(page.getByTestId('health-detail-command')).toHaveText('koncierge check -cluster closed');
+  await expect(page.getByTestId('health-closes-note')).toHaveCount(0); // it grants nothing
   await expect(page.getByTestId('health-detail-error')).toBeVisible();
   // The pastille is red for a cluster that is not read, and says which.
   await expect(page.getByTestId('health-badge')).toHaveAttribute('data-level', 'bad');
@@ -136,4 +137,16 @@ test('a source that is refused for a right is told apart from a mute broker and 
   // Neither the words of a broker that does not answer nor those of a server that is down.
   await expect(page.getByTestId('health-detail')).not.toContainText('ne répond pas');
   await expect(page.getByTestId('server-down')).toHaveCount(0);
+});
+
+test('a super administrator gets the line that grants a refused right, which says that it may close the groups to the other accounts', async ({ page }) => {
+  await login(page, 'supa');
+  await waitCell(page, 'refuse', 'metadata', (c) => c.state === 'denied');
+  // The line comes from the rights, which are read from the brokers apart.
+  const read = async () => (await (await page.request.get('/api/v1/koncierge/rights')).json()).clusters?.some((c: { id: string; read_at: number }) => c.id === 'refuse' && c.read_at > 0) ?? false;
+  await expect.poll(read, { timeout: 120_000, intervals: [1000] }).toBe(true);
+  await page.goto('/koncierge/health');
+  await page.getByTestId('health-cell-refuse-metadata').click();
+  await expect(page.getByTestId('health-detail-command')).toContainText("--group '*'");
+  await expect(page.getByTestId('health-closes-note')).toContainText('allow.everyone.if.no.acl.found=true');
 });

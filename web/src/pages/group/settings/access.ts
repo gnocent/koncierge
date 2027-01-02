@@ -39,10 +39,13 @@ export interface AccessFacts {
   /** More principals than those given. */
   truncated: boolean;
   /** `list` null: not readable. Null: the settings are not read. */
-  supers: { list: string[] | null } | null;
+  /** `declared`: a person said them (by, when), the brokers do not; absent when the brokers do, or when nothing is declared. */
+  supers: { list: string[] | null; declared?: { by: string; at: number } } | null;
   noAcl: boolean;
   /** What an account no ACL names may do; null when `User:*` has a line that says it. */
   others: 'allow' | 'deny' | 'unknown' | null;
+  /** A person said what a resource without ACL is (by, when), the brokers do not: only when no ACL reaches the consumer group. */
+  othersDeclared?: { by: string; at: number };
 }
 
 function scopeOf(acl: ACL): Line['scope'] {
@@ -73,7 +76,7 @@ function accountOf(principal: string, rights: Right[]): Account {
 
 export function access({ access: read, group }: { access: SecurityAccess | null; group: string }): AccessFacts {
   const settings = read?.settings;
-  const supers = settings ? { list: settings.super_users_known ? (settings.super_users ?? []) : null } : null;
+  const supers = settings ? { list: settings.super_users_known ? (settings.super_users ?? []) : null, ...(settings.declared?.super_users ? { declared: { by: settings.declared.by, at: settings.declared.at } } : {}) } : null;
   // An answer for another consumer group, kept while the next one is read, is not this one.
   const resource = read?.resource?.name === group ? read.resource : undefined;
   if (!read || read.state !== 'ok' || !resource) {
@@ -82,5 +85,6 @@ export function access({ access: read, group }: { access: SecurityAccess | null;
   }
   const accounts = resource.principals.map((p) => accountOf(p.principal, p.rights));
   const others = resource.no_acl ? (resource.fallback ?? 'unknown') : accounts.some((a) => a.everyone) ? null : read.truncated ? 'unknown' : 'deny';
-  return { unread: null, at: read.at, accounts, truncated: !!read.truncated, supers, noAcl: resource.no_acl, others };
+  const othersDeclared = resource.no_acl && settings?.declared?.allow_everyone ? { othersDeclared: { by: settings.declared.by, at: settings.declared.at } } : {};
+  return { unread: null, at: read.at, accounts, truncated: !!read.truncated, supers, noAcl: resource.no_acl, others, ...othersDeclared };
 }

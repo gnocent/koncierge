@@ -110,3 +110,32 @@ func TestClusterCheckAsksTheCurrentPasswordForASecret(t *testing.T) {
 		}
 	})
 }
+
+// TestClusterCheckCommandsOpenNoFileAndGiveNoSecret: the step commands needs no current password even where a secret would go
+// to a new address, opens no file, and the password of the request is not in the answer.
+func TestClusterCheckCommandsOpenNoFileAndGiveNoSecret(t *testing.T) {
+	e := newSettingsEnv(t)
+	cfg := &config.Config{}
+	cfg.Server.SecretsDir = e.secrets
+	e.srv.SetBootstrap(cfg, false)
+	const path = "/api/v1/clusters/check"
+	body := `{"step":"commands","cluster":{"id":"x","bootstrap":["127.0.0.1:1"],"sasl":{"mechanism":"SCRAM-SHA-512","username":"koncierge","password":"s3cr3t-inline","password_file":"/etc/hostname"},"tls":{"enabled":true,"ca_file":"/etc/hostname"}}}`
+	rec := e.root("POST", path, body)
+	var res struct {
+		Account    struct{ File, Command string }
+		Connection struct{ Prepare, File, Command string }
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &res) != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if res.Account.File != "SCRAM-SHA-512=iterations=8192,password=<password>" || !strings.Contains(res.Connection.File, "security.protocol=SASL_SSL") ||
+		!strings.Contains(res.Connection.File, "ssl.truststore.location=/etc/hostname") || res.Connection.Command == "" {
+		t.Errorf("%s", rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "s3cr3t") {
+		t.Errorf("the password is in the answer: %s", rec.Body)
+	}
+	if rec := e.root("POST", path, `{"step":"commands","cluster":{"id":"x","sasl":{"mechanism":"OAUTHBEARER","username":"u"}}}`); rec.Code != 400 || !strings.Contains(rec.Body.String(), "sasl.mechanism") {
+		t.Errorf("an unknown mechanism: %d %s", rec.Code, rec.Body)
+	}
+}

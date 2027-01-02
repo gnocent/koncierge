@@ -1274,7 +1274,8 @@ components:
             gained and lost are listed, the topics or groups that a prefix or the wildcard covers being one row when they fare alike
             (`count`, `sample`), and `closes` counting the resources that the first ACL closes. It warns of a denial (acl_deny), of
             a wildcard resource or principal, of the operation All, of a resource that was open to everyone and is closed (first_acl_closes;
-            first_acl_unknown when the brokers do not say) and of super.users, which the brokers keep from the Admin API
+            first_acl_unknown when the brokers do not say; first_acl_brokers when it is the cluster: where what has no ACL is open to everyone, the brokers
+            that neither super.users nor an ACL for ClusterAction names lose it and stop) and of super.users, which the brokers keep from the Admin API
             (super_users_unknown). It is blocked when the account of Koncierge (sasl.username) would lose a right it has, unless
             super.users names it (koncierge_loses_right); a scram.upsert or scram.delete of that account is blocked
             (koncierge_account); an account that cannot be told, without SASL, is warned of (koncierge_unknown) and the protection
@@ -1722,8 +1723,8 @@ components:
             The exact ACLs of an acl.create or an acl.delete, as the screen lists them. An ACL with a problem blocks the plan with a
             code that names it (acl_type, acl_pattern, acl_name, acl_cluster_name, acl_principal, acl_host, acl_operation,
             acl_permission). A creation writes those the cluster does not hold and warns of the others (acl_exists); a deletion removes
-            those it holds and warns of the others (acl_missing); with nothing to do the plan is blocked (no_change). Either of acls and
-            recipe is required (400 without both, or with both).
+            those it holds and warns of the others (acl_missing); with nothing to do the plan is blocked (no_change). One of acls, recipe
+            and copy is required (400 without any, or with two).
           items:
             $ref: "#/components/schemas/ACL"
         recipe:
@@ -1755,6 +1756,37 @@ components:
             transactional_id_pattern:
               type: string
               enum: [literal, prefixed]
+        copy:
+          type: object
+          description: >-
+            For an acl.create, the copy of the rights of an account to another: the server lists the ACLs that name `from` (read just now,
+            not the cache), gives them to `to` and plans those that `to` does not hold. 400 on another kind, with acls or recipe, or when
+            `from` or `to` is not a principal (User:name). The plan is blocked when both are the same account (copy_same), when `from` is
+            User:* (copy_everyone), when no ACL names `from` (copy_nothing; the detail super_user says that the brokers name it a super user, which
+            needs none, super_unknown that they do not say), when more than 500 ACLs are to be written (copy_too_many, with their number),
+            and when one of them cannot be written as it is (copy_unwritable: an operation or a type that Koncierge does not know, or a
+            control character in its name; the first ones are named); these two keep `after.copy`, without `after.rights`. `after.copy` says,
+            for each ACL of the source, whether it is created, already held by `to` or left out (`entries`: a thousand at most, those that
+            `to` holds left out first, `entries_more` counts the others; `counts` is about them all), how many ACLs `to` held (`held`), and in
+            `more` what accounts gain because a denial left out no longer takes it, `to` or, for a copy to `User:*`, the accounts that ACLs name (sixty rows at most, `more_total` counts them all; `more_unnamed` says that accounts that other ACLs name may gain too, too many to compare; warned acl_copy_more). A copy of a super user warns
+            (copy_super_user, and `after.copy.source_super` is true): only its ACLs are given. The denials are written first, in a request of their own, and nothing else is written
+            if one is refused: run again, the copy finishes what is missing. The audit entry names the other account as its target, with
+            `copied_from` and `left_out` (the count of ACLs left out) in its details. Quotas and passwords are not copied.
+          required: [from, to]
+          properties:
+            from: {type: string, example: "User:contractor"}
+            to: {type: string, example: "User:prestataire-2"}
+            without:
+              type: array
+              description: ACLs of the source to leave out; one that the source no longer has is ignored.
+              items:
+                $ref: "#/components/schemas/ACL"
+            seen:
+              type: string
+              description: >-
+                Written by Koncierge, read back from the request that waits: the fingerprint of the ACLs of the source when the plan was made.
+                When the request is approved and the source has changed since (an ACL added or removed), the plan is blocked
+                (copy_source_changed): ask the copy again. Leave it out when asking.
         user:
           type: string
           description: The SCRAM account of a scram.upsert or a scram.delete.
@@ -2443,6 +2475,18 @@ components:
             messages runs once: the execution sends this token back with the fingerprint, consumes it before it writes (in the same write as
             the entry of intent of the journal), and a second call with the same token never writes. Random, bound by a signature to the fingerprint,
             to the person who previewed and to the cluster, and good for 30 minutes (409 `execution_token_expired` after, if it was not used).
+        kafka:
+          type: object
+          description: >-
+            Only on the preview of an `acl.create`, `acl.delete`, `scram.upsert`, `scram.delete`, `quota.set` or `quota.delete`, and absent while the plan has a
+            blocker: the command of the tools of Kafka (`kafka-acls.sh`, `kafka-configs.sh`) that does the same, to paste in a terminal. Outside the fingerprint, a
+            request for approval, the journal and the audit trail. It never holds a password. The address is the first broker of the last reading, or
+            `'<broker:port>'` when none was read. A removal carries `--force`; several commands (one per resource of ACLs) are linked by `&&`.
+          required: [command, traced]
+          properties:
+            command: {type: string}
+            file: {type: string, description: "For a `scram.upsert`: the content of the file `account.properties` that the command reads, with `<password>` in place of the password."}
+            traced: {type: boolean, description: "The Journal would see the change made that way: an ACL, while the follow-up of the ACLs works. False for the accounts and the quotas, which the collection does not follow."}
         schema_readers:
           type: object
           description: >-

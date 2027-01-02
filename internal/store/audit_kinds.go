@@ -95,6 +95,7 @@ var familyRules = func() []auditRule {
 	}
 	return append(out,
 		auditRule{"messages.", FamilyMessages},
+		auditRule{"security.", FamilyACL},
 		auditRule{"catalog.", FamilyTopics}, auditRule{"critical.", FamilyTopics},
 		auditRule{"approval.", FamilyApprovals},
 		auditRule{"platform.", FamilyPlatform}, auditRule{"token.", FamilyPlatform}, auditRule{"login", FamilyPlatform},

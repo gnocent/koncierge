@@ -18,7 +18,7 @@ var paramsConsommation = map[string]any{
 	"members":        prop("boolean", "The members of the consumer groups in the flow (the switch « Détail des consommateurs »): a column of members before the consumer groups; on by default when the flow is zoomed on a consumer group."),
 	"state":          enum("List groups: their state in Kafka. Screen approvals: the state of the requests (pending is the default, then running, executed, failed, refused, withdrawn, expired, all). Screen connect: only the connectors in this state (FAILED: the connector or one of its tasks).", stateValues()...),
 	"trend":          enum("List groups: only those whose lag rises, stays (within 5 % of what is produced) or falls, or that are up to date.", groupTrends...),
-	"host":           prop("string", "List groups: those with a member on this client address (10.20.3.14)."),
+	"host":           prop("string", "List groups: those with a member on this client address (10.20.3.14). List acls: only the ACLs limited to this address, to the letter; * for those with no limit of machine."),
 	"net":            prop("string", "List groups: those with a member in this sub-network (10.20.3.0/24, fd00:10:5::/48)."),
 	"coordinator":    prop("string", "List groups: those that this broker coordinates, by its identifier (7)."),
 	"connect":        prop("string", "Screen connect: the Kafka Connect cluster whose connectors the list keeps (in= in the address), by its name as connectors gives it. Screen connector: the Kafka Connect cluster of the connector; may be left out when the connector name is found in one cluster only. Screen connect with peek: idem."),

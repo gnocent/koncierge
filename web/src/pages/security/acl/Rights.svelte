@@ -18,6 +18,7 @@
     cy,
     top,
     bottom,
+    declared = false,
   }: {
     report: PrincipalReport;
     /** The right edge of the card of the account. */
@@ -27,6 +28,8 @@
     cy: number;
     top: number;
     bottom: number;
+    /** The super users were declared, not read. */
+    declared?: boolean;
   } = $props();
 
   const sup = $derived(report.super_user === true);
@@ -80,7 +83,7 @@
     <rect class="card" class:ghost={!sup} x={x} y={cy - 31} width={end - x} height="62" rx="10" />
     <Mark x={x + 12} y={cy - 8} state={sup ? 'allow' : 'none'} />
     <text class="b" x={x + 38} y={cy - 4} font-size="13">{t(sup ? 'securityAcl.rights.everything' : 'securityAcl.rights.nothing')}</text>
-    <text class="m" x={x + 38} y={cy + 14} font-size="12">{sup ? t('securityAcl.line.super') : t('securityAcl.rights.onlyEveryone')}</text>
+    <text class="m" x={x + 38} y={cy + 14} font-size="12">{sup ? t(declared ? 'securityAcl.line.superDeclared' : 'securityAcl.line.super') : t('securityAcl.rights.onlyEveryone')}</text>
   </g>
 {/if}
 {#if laid.more}<text class="m" x={x} y={bottom + 16} font-size="12">{tn('securityAcl.line.more', laid.more)}</text>{/if}

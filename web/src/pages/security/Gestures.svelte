@@ -2,12 +2,15 @@
   // What the security screens change on a cluster: the forms and their preview, the ACLs ticked, the plan of the assistant and the password
   // Koncierge made. Mounted once above the three parts, so that the password stays from one to the other.
   import { untrack } from 'svelte';
+  import AclCopyForm from '../../components/AclCopyForm.svelte';
   import AclForm from '../../components/AclForm.svelte';
   import ActionPanel from '../../components/ActionPanel.svelte';
   import QuotaForm from '../../components/QuotaForm.svelte';
   import ScramForm from '../../components/ScramForm.svelte';
+  import TryCertificate from './accounts/TryCertificate.svelte';
   import type { ActionItem } from '../../components/frame/ActionBar.svelte';
-  import type { ACL, ActionBody, ActionResult, Quota, SCRAMUser } from '../../lib/api';
+  import type { ACL, ActionBody, ActionResult, Quota, SCRAMUser, SecurityRights } from '../../lib/api';
+  import type { AccountOrigin } from '../../lib/api/security';
   import { copyText } from '../../lib/clipboard';
   import { clusters } from '../../lib/clusters.svelte';
   import { t } from '../../lib/i18n';
@@ -20,6 +23,10 @@
     ready,
     openAccount,
     openQuota,
+    origin = 'password',
+    tryable = true,
+    quotas,
+    rights,
   }: {
     cluster: string;
     tab: string;
@@ -28,17 +35,26 @@
     /** The account and the quota chosen on their part: what is changed or removed. */
     openAccount: SCRAMUser | null;
     openQuota: Quota | null;
+    /** The block of accounts in view: a SCRAM account is made only on the block of the passwords. */
+    origin?: AccountOrigin;
+    /** A listener asks for a certificate, or the listeners are not read: the head of the accounts offers to try one. */
+    tryable?: boolean;
+    /** Every quota of the cluster and the accounts the page holds, null when not read: a copy of rights says what does not travel with them. */
+    quotas: Quota[] | null;
+    rights: SecurityRights | null;
   } = $props();
 
   // Only the operator of a cluster that opened its security to changes is offered them.
   const act = $derived(clusters.changesSecurity(cluster));
   type Acting =
     | { what: 'acl'; mode: 'acl' | 'producer' | 'consumer'; principal?: string; plan?: ActionBody }
+    | { what: 'copy'; from?: string; to?: string; plan?: ActionBody }
     | { what: 'delete-acls'; acls?: ACL[] }
     | { what: 'account'; user?: string; mechanisms?: string[] }
     | { what: 'delete-account'; user: string; mechanisms: string[] }
     | { what: 'quota'; quota?: Quota }
-    | { what: 'delete-quota'; quota: Quota };
+    | { what: 'delete-quota'; quota: Quota }
+    | { what: 'try'; name?: string };
   let acting = $state.raw<Acting | null>(null);
   // The ACLs ticked in the list, by all they say.
   let selected = $state.raw<Record<string, ACL>>({});
@@ -89,6 +105,14 @@
   export function create(principal?: string) {
     acting = { what: 'acl', mode: 'acl', principal };
   }
+  /** The copy of the rights of `from` to another account (`to` when one is meant): its form, nothing written before the confirmation. */
+  export function copyRights(from: string, to?: string) {
+    if (act) acting = { what: 'copy', from, to };
+  }
+  /** The panel that tries a certificate, for a reader too: `name` is written in its field. */
+  export function tryCertificate(name?: string) {
+    acting = { what: 'try', name };
+  }
   export function selection() {
     return chosen;
   }
@@ -108,7 +132,8 @@
   preparedPlan(
     () => cluster,
     (kind, body) => {
-      if (kind === 'acl.create') acting = { what: 'acl', mode: body.recipe?.kind ?? 'acl', plan: body };
+      if (kind === 'acl.create' && body.copy) acting = { what: 'copy', plan: body };
+      else if (kind === 'acl.create') acting = { what: 'acl', mode: body.recipe?.kind ?? 'acl', plan: body };
       else if (kind === 'acl.delete') acting = { what: 'delete-acls', acls: body.acls ?? [] };
       else return false;
       return true;
@@ -144,7 +169,9 @@
     // The ACLs have one gesture at the head: what removes stands with the account, the resource and the table.
     if (tab === 'acls') return gestures.filter((g) => g.id === 'acl-new');
     if (tab === 'quotas') return act ? [{ id: 'quota-new', libelle: t('quota.new'), primaire: true, icone: 'plus' as const, onclick: () => (acting = { what: 'quota' }), testid: 'quota-new' }] : [];
-    return act ? [{ id: 'user-new', libelle: t('scram.new'), primaire: true, icone: 'plus' as const, onclick: () => (acting = { what: 'account' }), testid: 'user-new' }] : [];
+    if (act && origin === 'password') return [{ id: 'user-new', libelle: t('scram.new'), primaire: true, icone: 'plus' as const, onclick: () => (acting = { what: 'account' }), testid: 'user-new' }];
+    // The passwords keep their own head button; a reader, who makes no account, is offered the trial there too.
+    return tryable ? [{ id: 'certificate-try', libelle: t('securityCertificate.head'), primaire: true, icone: 'plus' as const, onclick: () => tryCertificate(), testid: 'certificate-head-try' }] : [];
   }
   /** `first`: the mechanism the form opens on. */
   export function changeSecret(first?: string) {
@@ -171,11 +198,19 @@
     </section>
   {/if}
 
-  {#if act && acting}
+  {#if acting && acting.what === 'try'}
+    <div class="forms">
+    {#key acting}
+      <TryCertificate {cluster} start={acting.name} onclose={close} />
+    {/key}
+    </div>
+  {:else if act && acting}
     <div class="forms">
     {#key acting}
       {#if acting.what === 'acl'}
         <AclForm {cluster} start={{ mode: acting.mode, principal: acting.principal, plan: acting.plan }} onclose={close} ondone={done} />
+      {:else if acting.what === 'copy'}
+        <AclCopyForm {cluster} start={{ from: acting.from, to: acting.to, plan: acting.plan }} {quotas} {rights} onclose={close} ondone={done} />
       {:else if acting.what === 'delete-acls'}
         <ActionPanel {cluster} title={t('acl.title.delete')} help={t('acl.help.delete')} request={{ kind: 'acl.delete', acls: acting.acls ?? chosen }} label={t('acl.confirm.delete')} onclose={close} ondone={done} />
       {:else if acting.what === 'account'}

@@ -14,6 +14,32 @@ import (
 	"net/http"
 )
 
+// A reading asked from a date on does not join one that began before it, and the older one does not take its place when it ends.
+func TestAReadingFromLaterDoesNotJoinTheOneUnderWay(t *testing.T) {
+	var o readOnce[int]
+	var now atomic.Int64
+	clock := func() time.Time { return time.Unix(now.Load(), 0) }
+	release, began := make(chan struct{}), make(chan struct{})
+	first := make(chan reading[int])
+	now.Store(100)
+	go func() {
+		first <- o.get(context.Background(), clock, func(context.Context) (int, error) { close(began); <-release; return 1, nil })
+	}()
+	<-began
+	now.Store(105)
+	if r := o.getSince(context.Background(), time.Unix(103, 0), clock, func(context.Context) (int, error) { now.Store(107); return 2, nil }); r.val != 2 || r.at.Unix() != 105 || r.done.Unix() != 107 {
+		t.Errorf("a reading from 103 on: %+v", r)
+	}
+	close(release)
+	if r := <-first; r.val != 1 || r.at.Unix() != 100 {
+		t.Errorf("the one under way: %+v", r)
+	}
+	// It ended last, and what it read is older.
+	if r := o.peek(); r == nil || r.val != 2 {
+		t.Errorf("kept: %+v", r)
+	}
+}
+
 // A reading that is longer than the budget of the route is not lost: the route answers that it is in progress (with the last value kept),
 // the reading goes on apart from the request, and the call that follows gets its result without asking the cluster again.
 func TestAReadingLongerThanTheBudgetGoesOnAndTheNextCallGetsIt(t *testing.T) {

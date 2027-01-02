@@ -35,6 +35,10 @@ export interface Verdict {
   except?: number;
   /** The machines the right holds from; absent when from every one. */
   from?: HostScope;
+  /** When the default that the sentence rests on was declared (ms), the brokers not saying it. */
+  declared?: number;
+  /** What was declared is the super users alone: the default was read. */
+  onlySupers?: boolean;
 }
 
 const scope = (s: HostScope | undefined): HostScope | undefined => {
@@ -55,8 +59,17 @@ function everywhere(r: SecurityRights, side: Side): { principal: string; topics?
   return a && reach ? { principal: a.principal, topics: reach.topics, except: reach.except?.count, from: scope(reach) } : undefined;
 }
 
+const BY_DEFAULT: VerdictCode[] = ['empty_allow', 'empty_deny', 'uncovered_open', 'open_default'];
+
 /** `mute`: the cluster does not answer, what was read before is not to reassure. */
 export function aclVerdict(r: SecurityRights, mute = false): Verdict {
+  const v = judge(r, mute);
+  // The green rests on the default, and on the super users that it leaves out, as much as what a sentence by default does: a declaration of either is said.
+  if (r.declared?.allow_everyone && BY_DEFAULT.includes(v.code)) return { ...v, declared: r.declared.at };
+  return r.declared && v.code === 'calm' ? { ...v, declared: r.declared.at, ...(!r.declared.allow_everyone && { onlySupers: true }) } : v;
+}
+
+function judge(r: SecurityRights, mute: boolean): Verdict {
   if (r.state === 'no_authorizer') return { level: 'bad', code: 'no_authorizer' };
   const s = r.summary;
   if (mute || r.state !== 'ok' || !s) return { level: 'mute', code: 'unread' };
@@ -89,6 +102,8 @@ export interface Figure {
   names?: string[];
   fallback?: 'allow' | 'deny' | 'unknown';
   level?: 'warn';
+  /** Supers and fallback: when it was declared (ms), the brokers not saying it. */
+  declared?: number;
 }
 
 /** The figures of the first line; nothing when the ACLs are not read. `crowd`: the topics without ACL are counted there too. */
@@ -98,9 +113,9 @@ export function aclFigures(r: SecurityRights, crowd = false): Figure[] {
   if (!s || !b) return [];
   const out: Figure[] = [{ id: 'accounts', n: s.accounts, acls: s.acls }];
   if (crowd && b.uncovered?.count) out.push({ id: 'uncovered', n: b.uncovered.count, names: b.uncovered.sample, level: 'warn' });
-  out.push({ id: 'supers', n: b.supers?.count, names: b.supers?.sample });
+  out.push({ id: 'supers', n: b.supers?.count, names: b.supers?.sample, ...(r.declared?.super_users ? { declared: r.declared.at } : {}) });
   out.push({ id: 'denies', n: s.denies, names: s.denied.sample });
-  out.push({ id: 'fallback', fallback: s.fallback, level: s.fallback === 'allow' ? 'warn' : undefined });
+  out.push({ id: 'fallback', fallback: s.fallback, level: s.fallback === 'allow' ? 'warn' : undefined, ...(r.declared?.allow_everyone ? { declared: r.declared.at } : {}) });
   return out;
 }
 

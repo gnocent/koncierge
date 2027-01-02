@@ -19,6 +19,15 @@ test('the table of the ACLs is by account, the drawing is not written', () => {
   assert.deepEqual(of('as=table'), { by: 'account' });
   assert.deepEqual(of('as=draw'), { as: null });
   assert.deepEqual(of('tab=quotas&as=draw'), { as: null });
+  assert.deepEqual(of('as=table&by=resource'), { by: 'account' });
+});
+
+test('the table keeps the axis by team; an account chosen on the drawing by team opens By account', () => {
+  assert.equal(of('by=team&as=table'), null);
+  assert.equal(of('by=team&as=table&open=p:User:a'), null);
+  assert.equal(of('by=team&open=team:sales'), null);
+  assert.deepEqual(of('by=team&open=p:User:a'), { by: 'account' });
+  assert.deepEqual(of('by=team&open=who'), { by: 'account' });
 });
 
 test('a ribbon opens its account, and nothing when it left no account', () => {

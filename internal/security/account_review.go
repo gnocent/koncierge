@@ -174,7 +174,7 @@ type UsersSummary struct {
 	Weak       int `json:"weak"`
 	SHA256     int `json:"sha256"`
 	SHA512Only int `json:"sha512_only"`
-	// Supers is absent when the brokers hide super.users.
+	// Supers is absent when the super users are not known.
 	Supers *int `json:"supers,omitempty"`
 	// Review is absent when the ACLs are not read.
 	Review *ReviewCounts `json:"review,omitempty"`

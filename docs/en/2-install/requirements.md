@@ -32,6 +32,10 @@ Read-only, Koncierge needs these ACLs. A missing one does not stop the rest: Kon
 | Exact dates from the controllers (optional) | `ClusterAction` and `Describe` on the cluster, on the controllers' listener |
 | Follow the changes of ACLs (optional) | `Describe` on the cluster |
 
+**If your brokers let everyone use what has no ACL** (`allow.everyone.if.no.acl.found=true`), an ACL closes what it names to all the
+others. The first ACL on the cluster closes it to the brokers too, which stop, and to the account that writes the ACLs: check before that
+`super.users` names both. The first one on every topic, or on every consumer group, closes them to your applications.
+
 Writes need their own ACLs, and only when you open them in the cluster configuration. Reading messages needs `Read` on the topics; it is open by default, `messages.enabled: false` closes it.
 
 [Check](check.md) tells which right is missing.

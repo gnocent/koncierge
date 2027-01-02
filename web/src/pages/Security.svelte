@@ -25,8 +25,8 @@
   import { secPick } from './security/pick';
   import Accounts from './security/accounts/Accounts.svelte';
   import AccountDetail from './security/accounts/Detail.svelte';
-  import { accountAdvice, accountCards as drawnCards, accountVerdict, chosenCard, reviewed, sharedRights } from './security/accounts/model';
-  import { accountsSentence } from './security/accounts/say';
+  import { accountAdvice, accountCards as drawnCards, accountVerdict, certLabels, chosenCard, chosenOrigin, givenInstead, reviewed, sharedRights } from './security/accounts/model';
+  import { accountsSentence, neverAdvice } from './security/accounts/say';
   import Ladder from './security/quotas/Ladder.svelte';
   import QuotaDetail from './security/quotas/Detail.svelte';
   import QuotaTable from './security/quotas/Table.svelte';
@@ -36,11 +36,14 @@
   import Detail from './security/acl/Detail.svelte';
   import Table from './security/acl/Table.svelte';
   import AclAccount from './security/acl/AccountDetail.svelte';
+  import TeamDetail from './security/acl/TeamDetail.svelte';
+  import { chosenTeam, teamAdvice, teamsUsable } from './security/acl/teams';
+  import { session } from '../lib/session.svelte';
   import { aclSentence } from './security/acl/say';
   import { aclAdvice, aclVerdict, type Verdict } from './security/acl/verdict';
   import { accountName, aclRead, chosenAccount, defaultRow, listedAccounts, rowName, tableAccounts, unservedKey } from './security/acl/model';
   import { api, type ACL, type Quota, type SCRAMUser, type SecurityAccess, type SecurityFlow, type SecurityOverview, type SecurityPage, type SecurityRights } from '../lib/api';
-  import type { SecurityUsers } from '../lib/api/security';
+  import type { AccountOrigin, SecurityTeams, SecurityUsers } from '../lib/api/security';
   import type { Etat } from '../lib/frame.svelte';
   import { clusters } from '../lib/clusters.svelte';
   import { EXPORT_PAGE, listJob, offsetPages, type Format } from '../lib/export';
@@ -87,6 +90,8 @@
   const type = $derived(router.query.get('type') ?? '');
   const permission = $derived(router.query.get('permission') ?? '');
   const operation = $derived(router.query.get('operation') ?? '');
+  const host = $derived(router.query.get('host') ?? '');
+  const hostText = $derived(router.query.get('host_text') ?? '');
   const principal = $derived(router.query.get('principal') ?? '');
   // The sheet of a principal, in the column of the right: `open=p:<principal>` shows what that principal may do, `open=who` the search that asks which one.
   // The address of v33 (`tab=principal`) is redirected by the table of the tree.
@@ -114,8 +119,12 @@
   // The team that owns the principal (- for none), the mechanism of an account, and the accounts that no ACL names.
   const team = $derived(router.query.get('team') ?? '');
   const mechanism = $derived(router.query.get('mechanism') ?? '');
+  // The block of the accounts asked by the address (`origin=`); the one shown is `usersOrigin`, once its accounts are read.
+  const originAsked = $derived(router.query.get('origin') ?? '');
   const noAcl = $derived(router.query.get('no_acl') === '1');
   const teams = $derived(clusters.byId(cluster)?.teams ?? []);
+  // The third axis of the ACLs, only on a cluster that declares teams: what each team's accounts may touch of each team's topics.
+  const byTeam = $derived(tab === 'acls' && router.query.get('by') === 'team' && teams.length > 0);
 
   const poll = new Poll();
   let overview = $state.raw<SecurityOverview | null>(null);
@@ -130,31 +139,48 @@
   let rights = $state.raw<SecurityRights | null>(null);
   // What passes the filters of the ACLs, for the drawing alone: the verdict stays on the whole.
   let seen = $state.raw<SecurityRights | null>(null);
+  // The rights by team, read only for that axis drawn.
+  let teamsRead = $state.raw<SecurityTeams | null>(null);
   // Every account, whatever the filters: the sentence and the figures of the part are about all of them.
   let everyUser = $state.raw<SecurityUsers | null>(null);
+  // The block that `users` and `everyUser` hold: set with them, so that a switch never draws accounts of one block under the words of another.
+  let usersOrigin = $state<AccountOrigin>('password');
   const drawnUsers = $derived(tab === 'users');
 
   // The filters of the address, as the table and the rights take them.
-  const aclQuery = $derived({ principal: principal || undefined, account: router.query.get('account') || undefined, exact: router.query.get('exact') || undefined, type: type || undefined, name: name || undefined, match: covers ? ('resource' as const) : undefined, operation: operation || undefined, permission: permission || undefined, team: team || undefined, q: q || undefined, everyone: router.query.get('everyone') === '1' ? (1 as const) : undefined });
+  const aclQuery = $derived({ principal: principal || undefined, account: router.query.get('account') || undefined, exact: router.query.get('exact') || undefined, type: type || undefined, name: name || undefined, match: covers ? ('resource' as const) : undefined, operation: operation || undefined, host: host || undefined, host_text: hostText || undefined, permission: permission || undefined, team: team || undefined, q: q || undefined, everyone: router.query.get('everyone') === '1' ? (1 as const) : undefined });
   const drawnFilters = $derived(JSON.stringify(aclQuery));
   /** A resource filtered to the letter, as its chip names it. */
   const exactName = (v: string) => v.slice(v.indexOf(':') + 1) + (v.startsWith('prefixed:') ? '*' : '');
   // The resource that a link asks to the letter stands in the title, not among the chips.
   const resourceCritere = $derived(securityCriteres(router.query, tab).some((c) => c.params[0] === 'name'));
-  const clearFilters = () => router.set({ account: null, exact: null, principal: null, type: null, name: null, match: null, operation: null, permission: null, team: null, q: null, everyone: null }, false);
+  const clearFilters = () => router.set({ account: null, exact: null, principal: null, type: null, name: null, match: null, operation: null, permission: null, host: null, host_text: null, team: null, q: null, everyone: null }, false);
 
   // Read again at the pace of the cache of the server (30 s): the page follows the
   // cluster without asking it more often than that.
   $effect(() => {
-    const where = { cluster, tab, type, permission, operation, principal, who, resource: resourceKey || defaultKey, name, covers, q, entity, team, mechanism, noAcl, draw: mode === 'draw', drawn: drawnFilters };
+    const where = { by: byTeam && mode === 'draw', cluster, tab, type, permission, operation, host, principal, who, resource: resourceKey || defaultKey, name, covers, q, entity, team, mechanism, noAcl, origin: originAsked, draw: mode === 'draw', drawn: drawnFilters };
     untrack(() =>
       poll.start(async (signal) => {
         const c = where.cluster;
-        const o = await api.security(c, signal);
+        const o = await api.security(c, { host: where.host || undefined }, signal);
         // All the quotas (`limit: 10_000`) are read on their own part, and once elsewhere: the sheet of a quota is found in them.
-        const wantAll = o.quotas.state === 'ok' && o.quotas.count > 0 && (where.tab === 'quotas' || allQuotas === null);
-        const [u, qs, rw, none, all, ri, every, sn] = await Promise.all([
-          where.tab === 'users' ? api.securityUsers(c, { q: where.q, mechanism: where.mechanism, team: where.team, no_acl: where.noAcl && o.acls.state === 'ok' ? true : undefined, quotas: 0, limit: 1000, offset: 0 }, signal) : null,
+        const wantAll = o.quotas.state === 'ok' && o.quotas.count > 0 && (where.tab === 'quotas' || !allQuotas?.length);
+        // The block is guessed from the counts of the overview, and read again at the right one when the accounts say another: only for
+        // a cluster whose certificates and unknown names are the only accounts, or an address that asks for an empty block.
+        const usersAt = (origin: AccountOrigin) => {
+          const whole = { origin: origin === 'password' ? undefined : origin, quotas: 0, limit: 1000, offset: 0 } as const;
+          const every = api.securityUsers(c, whole, signal);
+          // Without a filter the list is the whole: one reading, so that the drawing and the sentence above it never say two things.
+          const noAcl = where.noAcl && o.acls.state === 'ok';
+          // Only an account with a password has a mechanism: an address that keeps one would empty the other blocks, which do not show that filter.
+          const scram = origin === 'password' ? where.mechanism : '';
+          const kept = where.q || scram || where.team || noAcl;
+          return Promise.all([kept ? api.securityUsers(c, { q: where.q, mechanism: scram, team: where.team, no_acl: noAcl || undefined, ...whole }, signal) : every, every]);
+        };
+        let guess = chosenOrigin({ password: o.users.count, certificate: o.users.certificate, unknown: where.origin === 'unknown' ? 1 : 0 }, where.origin);
+        const [mine, qs, rw, none, all, ri, sn, tm] = await Promise.all([
+          where.tab === 'users' ? usersAt(guess) : null,
           where.tab === 'quotas' ? api.securityQuotas(c, { type: where.entity, q: where.q, team: where.team, limit: 1000, offset: 0 }, signal) : null,
           where.resource ? api.securityAccess(c, { resource: where.resource }, signal) : null,
           // Short reads served by the same caches as the lists.
@@ -162,21 +188,32 @@
           wantAll ? api.securityQuotas(c, { limit: 10_000, offset: 0 }, signal) : null,
           // Without any filter: the sentence of the ACLs is about all of them.
           where.tab !== 'quotas' ? api.securityRights(c, {}, signal) : null,
-          where.tab === 'users' ? api.securityUsers(c, { quotas: 0, limit: 1000, offset: 0 }, signal) : null,
           where.tab === 'acls' && where.drawn !== '{}' ? api.securityRights(c, JSON.parse(where.drawn), signal) : null,
+          where.by ? api.securityTeams(c, JSON.parse(where.drawn), signal) : null,
         ]);
         if (signal.aborted) return;
+        let [u, every] = mine ?? [null, null];
+        const right = every ? chosenOrigin(every.origins, where.origin) : guess;
+        if (right !== guess) {
+          guess = right;
+          [u, every] = await usersAt(right);
+          if (signal.aborted) return;
+        }
         withoutAcl = none && none.state === 'ok' ? none.total : null;
         if (wantAll) {
           allQuotas = all && all.state === 'ok' ? all.items : null;
         } else if (o.quotas.state === 'ok' && !o.quotas.count) {
-          allQuotas = null;
+          allQuotas = [];
         }
         overview = o;
         if (ri) rights = ri;
         seen = sn;
-        if (u) users = u;
-        if (every) everyUser = every;
+        if (tm) teamsRead = tm;
+        if (u && every) {
+          users = u;
+          everyUser = every;
+          usersOrigin = guess;
+        }
         if (qs) quotas = qs;
         // The activity of 24 h is slow: it is not waited for here, and only the part that shows it does.
         readWho(c, where.who, signal);
@@ -208,7 +245,8 @@
   const asOf = (m: 'table' | 'draw') => (m === OFFICE ? undefined : m);
   /** The drawing or the table of the part in view: its filters stay. */
   function showView(id: string) {
-    router.set({ as: asOf(id === 'table' ? 'table' : 'draw') ?? null }, false);
+    // An account chosen in the table, or « Who can? », is no part of the drawing by team.
+    router.set({ as: asOf(id === 'table' ? 'table' : 'draw') ?? null, ...(byTeam && id !== 'table' && whoOpen && { open: null }) }, false);
   }
   const teamHref = (team: string, to: Tab = 'acls') => href(`${base}/security`, { tab: to === 'acls' ? undefined : to, team });
 
@@ -250,11 +288,39 @@
   const mechanismChoices = $derived<Choice<string>[]>([any(), ...['SCRAM-SHA-256', 'SCRAM-SHA-512'].map((v) => ({ value: v, text: v }))]);
   // The accounts that no ACL names need the ACLs to be read.
   const rightsChoices = $derived<Choice<string>[]>([any(), { value: '1', text: t('security.filter.noAcl'), off: overview?.acls.state !== 'ok', why: overview?.acls.state !== 'ok' ? t('security.filter.noAclOff') : undefined }]);
+  // The machines an ACL is limited to: all of them up to eight; past that the first six, the one chosen, and a field for the others.
+  const hostsAll = $derived(overview?.acls.hosts ?? []);
+  const hostsTotal = $derived(overview?.acls.hosts_total ?? 0);
+  const hostsMany = $derived(hostsTotal > 8);
+  const hostChoices = $derived.by<Choice<string>[]>(() => {
+    const named = hostsAll.filter((h) => h.host !== '*');
+    const shown = hostsMany ? named.filter((h, i) => i < 6 || h.host === host) : named;
+    return [
+      { value: '', key: 'all', text: t('security.hostAny') },
+      ...hostsAll.filter((h) => h.host === '*').map((h) => ({ value: '*', key: 'none', text: t('security.hostNone'), tag: num(h.count) })),
+      ...shown.map((h) => ({ value: h.host, text: h.host, title: h.host, tag: num(h.count) })),
+    ];
+  });
+  // A block and the field do not cumulate: one names the machine, the other a piece of its address.
+  let hostTimer: ReturnType<typeof setTimeout> | undefined;
+  function pickHost(v: string) {
+    clearTimeout(hostTimer); // what was being typed would undo the click
+    router.set({ host: v || null, host_text: null, offset: null });
+  }
+  function typeHost(e: Event) {
+    clearTimeout(hostTimer);
+    const v = (e.target as HTMLInputElement).value.trim();
+    hostTimer = setTimeout(() => router.set({ host_text: v || null, host: null, offset: null }), 220);
+  }
+  $effect(() => () => clearTimeout(hostTimer));
   const pick = (param: string) => (v: string) => router.set({ [param]: v || null, offset: null });
   // The filters that no block of the panel shows, but the team, which stands in the title.
   const orphans = $derived([
     ...(tab === 'acls' && aclQuery.account ? [{ param: 'account', text: aclQuery.account }] : []),
     ...(tab === 'acls' && aclQuery.exact ? [{ param: 'exact', text: exactName(aclQuery.exact) }] : []),
+    // A machine that no block shows, since no ACL is limited to it (any more), or to any: the address may still name one.
+    ...(tab === 'acls' && host && (hostsTotal === 0 || !hostsAll.some((h) => h.host === host)) ? [{ param: 'host', text: host === '*' ? t('security.chip.hostNone') : t('security.chip.host', { host }) }] : []),
+    ...(tab === 'acls' && hostsTotal === 0 && hostText ? [{ param: 'host_text', text: t('security.chip.host', { host: hostText }) }] : []),
   ]);
 
   const topicOrGroup = (a: { resource_type: string; pattern: string; name: string }) =>
@@ -267,11 +333,11 @@
   // moment of the reading dates the file.
   const exportView = $derived(tab === 'users' ? 'users' : tab === 'quotas' ? 'quotas' : 'acls');
   const exportFilters = $derived<Record<string, unknown>>(
-    tab === 'users' ? { q, mechanism, team, no_acl: noAcl && overview?.acls.state === 'ok' ? '1' : undefined } : tab === 'quotas' ? { type: entity, q, team } : { ...aclQuery },
+    tab === 'users' ? { q, mechanism: usersOrigin === 'password' ? mechanism : '', team, origin: usersOrigin === 'password' ? '' : usersOrigin, no_acl: noAcl && overview?.acls.state === 'ok' ? '1' : undefined } : tab === 'quotas' ? { type: entity, q, team } : { ...aclQuery },
   );
   const readPage = (v: string, f: Record<string, unknown>, limit: number, offset: number, s: AbortSignal): Promise<SecurityPage<unknown>> => {
     const str = (k: string) => (f[k] === undefined || f[k] === '' ? undefined : String(f[k]));
-    if (v === 'users') return api.securityUsers(cluster, { q: str('q'), mechanism: str('mechanism'), team: str('team'), no_acl: f.no_acl === '1' ? true : undefined, limit, offset }, s);
+    if (v === 'users') return api.securityUsers(cluster, { q: str('q'), mechanism: str('mechanism'), team: str('team'), origin: str('origin') as AccountOrigin | undefined, no_acl: f.no_acl === '1' ? true : undefined, limit, offset }, s);
     if (v === 'quotas') return api.securityQuotas(cluster, { type: str('type'), q: str('q'), team: str('team'), limit, offset }, s);
     return api.securityACLs(cluster, { ...aclRead(f), limit, offset }, s);
   };
@@ -301,24 +367,6 @@
   let gestures = $state<Gestures>();
   const actions = $derived(gestures?.items() ?? []);
 
-  // Another cluster: the accounts and quotas read on the cluster left go, no gesture aims at them before the next read.
-  $effect(() => {
-    void cluster;
-    untrack(() => {
-      access = null;
-      accessStale = false;
-      resAccess = null;
-      one = null;
-      oneStale = false;
-      ownAcls = null;
-      users = null;
-      quotas = null;
-      allQuotas = null;
-      rights = null;
-      seen = null;
-      everyUser = null;
-    });
-  });
   // The account of the sheet open (`open=p:User:<name>`) on the Accounts part, when the accounts read hold it: its password is changed, it is removed.
   const listed = $derived(drawnUsers && users?.state === 'ok' ? reviewed(drawnCards(users), router.query.get('review') ?? '') : []);
   const allCards = $derived(tab === 'users' && everyUser?.state === 'ok' ? drawnCards(everyUser) : []);
@@ -368,11 +416,13 @@
   const verdict = $derived(tab === 'acls' && rights ? aclVerdict(rights, poll.status === 'failed' || standing === 'mute') : null);
   const drawnAcls = $derived(tab === 'acls');
   // While nothing is chosen, the drawing by resource shows the detail of one of its rows.
-  const fallbackRow = $derived(drawnAcls && mode === 'draw' && open === null && router.query.get('by') !== 'account' && rights?.state === 'ok' && rights.rows ? defaultRow((drawnFilters === '{}' ? rights : seen)?.rows) : undefined);
+  const fallbackRow = $derived(drawnAcls && mode === 'draw' && open === null && router.query.get('by') !== 'account' && !byTeam && rights?.state === 'ok' && rights.rows ? defaultRow((drawnFilters === '{}' ? rights : seen)?.rows) : undefined);
   // A filtered drawing may choose a row that the rights of the whole cut: it is read by name, as a click does.
   const defaultKey = $derived(unservedKey(fallbackRow, rights?.rows));
   const shownResource = $derived(resourceOpen ?? (fallbackRow ? `topic:${fallbackRow.pattern}:${fallbackRow.name}` : null));
-  const sheetOpen = $derived(whoOpen || settingsOpen || shownQuota !== null || shownResource !== null || !!shownCard);
+  // The team of the column: the one asked, else the first that a ribbon touches.
+  const shownTeam = $derived(byTeam && mode === 'draw' && teamsRead && teamsUsable(teamsRead) && teamsRead.topology ? chosenTeam(teamsRead, open) : '');
+  const sheetOpen = $derived(whoOpen || settingsOpen || shownQuota !== null || shownResource !== null || !!shownCard || shownTeam !== '');
   // The account chosen on the ACLs: the one asked, else, drawn or listed by account, the one that reaches the most.
   const account = $derived.by(() => {
     if (tab !== 'acls' || rights?.state !== 'ok' || open === 'who' || settingsOpen || resourceOpen !== null ) return '';
@@ -421,6 +471,22 @@
     if (a.code === 'narrow' || a.code === 'close') return { texte: '', texteTestid, suite: aclAdvised };
     return { texte: t(`securityAcl.todo.${key}` as Key), texteTestid };
   }
+  /** What to do about the drawing by team, from the figures it is drawn with. */
+  function teamTodo(read: SecurityTeams): NonNullable<Etat['conseils']>[number] | null {
+    const a = teamAdvice(read);
+    const texteTestid = `security-advice-team-${a.kind}`;
+    if (a.kind === 'declare') {
+      const said = [tn('securityAcl.team.todo.declare', a.named, { n: num(a.named) }), a.hint ? t('securityAcl.team.todo.hint', { prefix: a.hint.prefix, n: num(a.hint.accounts), team: a.hint.team }) : ''].filter(Boolean).join(' ');
+      return { texte: said, texteTestid, ...(session.info?.super && { href: href('/settings', { section: 'teams' }), voir: { name: t('securityAcl.team.todo.declareLink') }, testid: 'security-advice-team-settings' }) };
+    }
+    if (a.kind === 'no_team') {
+      const name = a.principal ? accountName(a.principal) : '';
+      return { texte: t('securityAcl.team.todo.noTeam', { name, team: a.team }), gras: [name], texteTestid };
+    }
+    if (a.kind === 'everyone') return { texte: t('securityAcl.team.todo.everyone', { team: a.team }), gras: [a.team], texteTestid };
+    // Nothing by team to say: what the verdict says still stands (an account that writes everywhere, the topics left open).
+    return null;
+  }
   const advised = $derived.by(() => {
     const a = rights && verdict && aclAdvice(rights, verdict);
     if (!a || (a.code !== 'narrow' && a.code !== 'close')) return null;
@@ -429,16 +495,21 @@
     return { testid: `security-advice-${a.code}`, parts: t(`securityAcl.todo.${key}` as Key, { name: '\u0000', row: '\u0000' }).split('\u0000'), strong };
   });
   const shared = $derived(sharedRights(rights ?? undefined));
-  const accountsSaid = $derived(tab === 'users' && everyUser ? accountVerdict(everyUser, rights ?? undefined, poll.status === 'failed' || standing === 'mute') : null);
+  const accountsSaid = $derived(tab === 'users' && everyUser ? accountVerdict(everyUser, rights ?? undefined, poll.status === 'failed' || standing === 'mute', usersOrigin) : null);
   function accountTodo() {
-    const a = accountAdvice(allCards, accountsSaid!, shared);
-    const texte = a.code === 'weak' ? tn('securityAccounts.todo.weak', a.n, { n: num(a.n) }) : t(`securityAccounts.todo.${a.code}` as Key, { name: 'name' in a ? a.name : '', topic: ('topic' in a && a.topic) || '' });
+    const a = accountAdvice(allCards, accountsSaid!, shared, everyUser?.summary?.never_elsewhere);
+    if (a.code === 'never') {
+      const card = allCards.find((c) => c.name === a.name);
+      const name = card ? certLabels(allCards)(card).main : a.name;
+      return { texte: neverAdvice(name, a.why), gras: [name], texteTestid: 'security-advice-never' };
+    }
+    const texte = a.code === 'weak' || a.code === 'never_elsewhere' ? tn(`securityAccounts.todo.${a.code}`, a.n, { n: num(a.n) }) : t(`securityAccounts.todo.${a.code}` as Key, { name: 'name' in a ? a.name : '', topic: ('topic' in a && a.topic) || '' });
     return { texte, texteTestid: a.code === 'calm' ? 'security-advice-calm' : `security-advice-${a.code}` };
   }
   const pill = $derived.by<Etat | undefined>(() => {
     if (accountsSaid && etat) {
       const kept = etat.conseils?.filter((c) => c.texteTestid !== 'security-advice-calm' && !(drawnUsers && c.texteTestid === 'security-advice-without-acl')) ?? [];
-      const conseils = accountsSaid.code === 'unread' || accountsSaid.code === 'none' ? kept : [accountTodo(), ...kept];
+      const conseils = accountsSaid.code === 'unread' || accountsSaid.code.startsWith('none') ? kept : [accountTodo(), ...kept];
       return { niveau: accountsSaid.level === 'ok' && etat.niveau === 'warn' ? 'warn' : accountsSaid.level, texte: accountsSentence(accountsSaid), conseils };
     }
     // Accounts not there yet: nothing green borrowed from the ACLs.
@@ -451,7 +522,8 @@
     if (!verdict || !etat) return etat;
     // The drawing has one thing to do, what keeps it from being read and the tracking; the accounts without ACL are the Accounts part's.
     const kept = etat.conseils?.filter((c) => c.texteTestid !== 'security-advice-calm' && !(drawnAcls && c.texteTestid === 'security-advice-without-acl')) ?? [];
-    const conseils = verdict.code === 'unread' || (verdict.code === 'no_authorizer' && kept.length) ? kept : [todoOf(verdict), ...kept.filter((c) => c.texteTestid !== 'security-advice-no-authorizer')];
+    const first = (byTeam && mode === 'draw' && teamsRead && teamsUsable(teamsRead) && teamsRead.topology ? teamTodo(teamsRead) : null) ?? todoOf(verdict);
+    const conseils = verdict.code === 'unread' || (verdict.code === 'no_authorizer' && kept.length) ? kept : [first, ...kept.filter((c) => c.texteTestid !== 'security-advice-no-authorizer')];
     const niveau = verdict.level === 'ok' && etat.niveau === 'warn' ? 'warn' : verdict.level;
     // The pill of the header says the level; the sentence is the line of figures'.
     return { niveau, texte: aclSentence(verdict), ...(niveau === 'warn' && { court: t('frame.state.warn'), bulle: aclSentence(verdict) }), conseils };
@@ -471,17 +543,19 @@
 {/snippet}
 
 {#snippet sheet()}
-  {#if account}
+  {#if shownTeam !== '' && teamsRead && !account && !settingsOpen && resourceOpen === null}
+    <TeamDetail teams={teamsRead} chosen={shownTeam} {base} filtered={drawnFilters !== '{}'} />
+  {:else if account}
     {@render stale(oneStale)}
-    <AclAccount principal={account} {rights} access={one} acls={ownAcls?.items ?? []} total={ownAcls?.total ?? 0} ticked={gestures?.selection() ?? []} {base} {act} {teamHref} onremove={(list) => gestures?.remove(list)} oncreate={() => gestures?.create(account)} />
+    <AclAccount principal={account} {rights} access={one} acls={ownAcls?.items ?? []} total={ownAcls?.total ?? 0} ticked={gestures?.selection() ?? []} {base} {act} {teamHref} onremove={(list) => gestures?.remove(list)} oncreate={() => gestures?.create(account)} oncopy={() => gestures?.copyRights(account)} />
   {:else if settingsOpen && overview}
-    <Detail {cluster} id="settings" {rights} access={null} {overview} {base} {act} />
+    <Detail {cluster} id="settings" {rights} access={null} {overview} {base} {act} onchange={() => poll.reload()} />
   {:else if shownResource !== null && overview}
     <Detail {cluster} id={shownResource} {rights} access={resAccess} {overview} {base} {act} />
   {:else if shownQuota !== null}
     <QuotaDetail quota={openQuota} id={shownQuota} {base} {act} onchange={() => gestures?.changeQuota()} onremove={() => gestures?.removeQuota()} />
   {:else if shownCard}
-    <AccountDetail card={shownCard} {shared} {cluster} {base} {act} onchange={(m) => gestures?.changeSecret(m)} onremove={() => gestures?.removeAccount()} />
+    <AccountDetail card={shownCard} {shared} {cluster} {base} {act} origin={usersOrigin} listeners={(everyUser?.listeners ?? []).filter((l) => l.auth === 'certificate')} onremoveacls={(list) => gestures?.remove(list)} onchange={(m) => gestures?.changeSecret(m)} onremove={() => gestures?.removeAccount()} oncopy={() => { const to = givenInstead(shownCard.user); gestures?.copyRights(`User:${shownCard.name}`, to && `User:${to}`); }} ontry={usersOrigin === 'certificate' ? () => gestures?.tryCertificate(shownCard.name) : undefined} declared={!!everyUser?.declared?.super_users} />
   {:else}
   {@render stale(accessStale)}
   <PrincipalSheet principal={who} {access} {base} {teamHref} {topicOrGroup} onchoose={choose} />
@@ -496,6 +570,12 @@
     <Blocks label={t('security.filter.type')} choices={typeChoices} value={type} onchange={pick('type')} name="security-type" />
     <Blocks label={t('security.filter.permission')} choices={permissionChoices} value={permission} onchange={pick('permission')} name="security-permission" />
     <Blocks label={t('security.filter.operation')} choices={operationChoices} value={operation} onchange={pick('operation')} name="security-operation" />
+    {#if hostsTotal > 0}
+      <div class="hosts" data-testid="security-host-box">
+        <Blocks label={t('security.filter.host')} choices={hostChoices} value={hostText && !host ? null : host} onchange={pickHost} name="security-host" />
+        {#if hostsMany || hostText}<input type="search" placeholder={tn('security.filter.hostMore', hostsTotal, { n: num(hostsTotal) })} aria-label={tn('security.filter.hostMore', hostsTotal, { n: num(hostsTotal) })} value={hostText} oninput={typeHost} data-testid="security-host-filter" />{/if}
+      </div>
+    {/if}
     {#if teams.length}<Blocks label={t('team.label')} choices={teamChoices} value={team} onchange={pick('team')} name="security-team" />{/if}
     <div class="searches">
       <Blocks label={t('security.filter.mode')} choices={modeChoices} value={covers ? 'resource' : 'text'} onchange={(v) => router.set({ match: v === 'resource' ? 'resource' : null, offset: null })} name="security-mode" note={covers ? t('security.filter.coversHelp') : undefined} />
@@ -509,7 +589,7 @@
 {#snippet aclFind()}
   <div class="find">
     {#each Object.entries(aclQuery).filter(([k, v]) => v !== undefined && k !== 'q' && k !== 'match' && k !== 'team' && !(resourceCritere && (k === 'name' || k === 'type'))) as [k, v] (k)}
-      <button type="button" class="chip" onclick={() => router.set({ [k]: null, ...(k === 'name' && { match: null }), ...(k === 'exact' && { type: null }) }, false)} data-testid="security-find-chip">{k === 'operation' ? t(`securityAcl.op.${v}` as Key) : k === 'everyone' ? t('securityAcl.everyone') : k === 'permission' ? t(`securityAcl.acl.${v}` as Key) : k === 'exact' ? exactName(String(v)) : v} ✕</button>
+      <button type="button" class="chip" onclick={() => router.set({ [k]: null, ...(k === 'name' && { match: null }), ...(k === 'exact' && { type: null }) }, false)} data-testid="security-find-chip">{k === 'operation' ? t(`securityAcl.op.${v}` as Key) : k === 'everyone' ? t('securityAcl.everyone') : k === 'permission' ? t(`securityAcl.acl.${v}` as Key) : k === 'host' ? (v === '*' ? t('security.chip.hostNone') : t('security.chip.host', { host: String(v) })) : k === 'host_text' ? t('security.chip.host', { host: String(v) }) : k === 'exact' ? exactName(String(v)) : v} ✕</button>
     {/each}
     <input type="search" placeholder={t('securityAcl.find.label')} aria-label={t('securityAcl.find.label')} value={q} oninput={search('q')} data-testid="security-find" />
   </div>
@@ -529,7 +609,7 @@
 
 {#snippet accountFilters()}
   <div class="filters" data-testid="security-filters">
-          <Blocks label={t('security.filter.mechanism')} choices={mechanismChoices} value={mechanism} onchange={pick('mechanism')} name="security-mechanism" />
+          {#if usersOrigin === 'password'}<Blocks label={t('security.filter.mechanism')} choices={mechanismChoices} value={mechanism} onchange={pick('mechanism')} name="security-mechanism" />{/if}
           {#if teams.length}<Blocks label={t('team.label')} choices={teamChoices} value={team} onchange={pick('team')} name="security-team" />{/if}
           <Blocks label={t('security.filter.rights')} choices={rightsChoices} value={noAcl ? '1' : ''} onchange={pick('no_acl')} name="security-rights" note={overview?.acls.state === 'ok' && noAcl && users?.wildcard_acls ? t('security.filter.noAclEveryone', { n: users.wildcard_acls }) : undefined} />
         </div>
@@ -539,7 +619,9 @@
   <PanelTabs
     items={TABS.map((v) => {
       const part = overview?.[v];
-      return { id: v, titre: t(`security.tab.${v}` as Key), href: tabHref(v), n: part && part.state === 'ok' ? part.count : undefined, testid: `security-tab-${v}` };
+      // The accounts by certificate count with the others; those of an unknown origin do not.
+      const more = v === 'users' ? (overview?.users.certificate ?? 0) : 0;
+      return { id: v, titre: t(`security.tab.${v}` as Key), href: tabHref(v), n: part && part.state === 'ok' ? part.count + more : undefined, testid: `security-tab-${v}` };
     })}
     courant={tab}
   />
@@ -548,7 +630,7 @@
 <Screen id={screenId} criteres={securityCriteres(router.query, tab)} {fil} etat={pill} tient={drawnAcls || drawnUsers || (drawnQuotas && mode === 'draw')} aide={said} volets={panes} actions={overview ? bar : undefined} pied={overview ? foot : undefined} droite={overview && (sheetOpen || account) ? sheet : undefined} conseilsEnTete={drawnAcls || drawnUsers || drawnQuotas}>
 {@render banners?.()}
 <div bind:this={noteHost} class="notes"></div>
-<Gestures bind:this={gestures} {cluster} {tab} ready={overview !== null} {openAccount} {openQuota} />
+<Gestures bind:this={gestures} {cluster} {tab} origin={usersOrigin} tryable={!everyUser?.listeners?.length || everyUser.listeners.some((l) => l.auth === 'certificate' || l.state === 'unknown')} ready={overview !== null} {openAccount} {openQuota} quotas={allQuotas} {rights} />
 
 <!-- With the form of a gesture open the screen no longer holds: the form stands above the part, and the page scrolls. -->
 {#if poll.status === 'failed' && overview}
@@ -566,15 +648,15 @@
 {:else if tab === 'acls'}
   {#if part}<SecurityState state={part.state} message={part.message} />{/if}
   {#if rights && verdict}
-    <Acl {rights} {verdict} {base} report={one?.principal ?? null} table={mode === 'table' ? aclTable : undefined} onview={showView} oncreate={act ? () => gestures?.create() : undefined} onwho={() => router.set({ open: 'who', by: 'account' }, false)} find={aclFind} drawn={drawnFilters === '{}' ? undefined : (seen ?? undefined)} filtered={drawnFilters !== '{}' && seen !== null} onclear={clearFilters} />
+    <Acl {byTeam} teamCount={teams.length} teams={teamsRead} {rights} {verdict} {base} report={one?.principal ?? null} table={mode === 'table' ? aclTable : undefined} onview={showView} oncreate={act ? () => gestures?.create() : undefined} onwho={() => router.set({ open: 'who', by: 'account' }, false)} find={aclFind} drawn={drawnFilters === '{}' ? undefined : (seen ?? undefined)} filtered={drawnFilters !== '{}' && seen !== null} onclear={clearFilters} />
   {:else}
     <div class="state panel"><p class="muted loading">{t('common.loading')}</p></div>
   {/if}
 {:else if drawnUsers}
   {#if part}<SecurityState state={part.state} message={part.message} />{/if}
   {#if everyUser && users && accountsSaid}
-    {#if everyUser.state === 'ok' && part?.state === 'ok'}
-      <Accounts users={everyUser} cards={listed} total={users.total} verdict={accountsSaid} {shared} chosen={shownCard?.name ?? ''} {base} table={mode === 'table'} onview={showView}>
+    {#if everyUser.state === 'ok' && (part?.state === 'ok' || usersOrigin !== 'password')}
+      <Accounts users={everyUser} origin={usersOrigin} onorigin={(o) => router.set({ origin: o === 'password' ? null : o, review: null, mechanism: null, offset: null }, false)} cards={listed} total={users.total} verdict={accountsSaid} {shared} chosen={shownCard?.name ?? ''} {base} table={mode === 'table'} scramRead={overview?.users.state === 'ok'} onview={showView}>
         {#snippet filters()}
           <div class="narrow">
             <FilterLine compact groupes={[]} actifs={[]} onchange={() => {}} libre={{ titre: t('security.users.search'), valeur: q, onchange: (v) => typed('q', v), testid: 'security-user-filter' }}>{@render accountFilters()}</FilterLine>
@@ -696,6 +778,11 @@
     align-items: flex-end;
     gap: var(--s2) var(--s4);
     margin: var(--s2) 0;
+  }
+  .hosts {
+    display: grid;
+    gap: var(--s1);
+    min-width: 0;
   }
   .searches {
     display: flex;

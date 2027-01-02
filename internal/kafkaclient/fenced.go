@@ -42,11 +42,12 @@ func (c *Client) Reach(ctx context.Context, addr string) bool {
 
 // Kinds of the failure of a probe.
 const (
-	ReachTimeout = "timeout" // nothing answered in time
-	ReachRefused = "refused" // the connection was refused
-	ReachTLS     = "tls"     // the handshake or the certificate
-	ReachSASL    = "sasl"    // the authentication
-	ReachOther   = "other"   // anything else, another cluster or broker included
+	ReachTimeout     = "timeout"     // nothing answered in time
+	ReachRefused     = "refused"     // the connection was refused
+	ReachUnreachable = "unreachable" // the name is unknown, or no route leads to the machine
+	ReachTLS         = "tls"         // the handshake or the certificate
+	ReachSASL        = "sasl"        // the authentication
+	ReachOther       = "other"       // anything else, another cluster or broker included
 )
 
 // ReachFailure says why a broker was not reached: Kind is one of the Reach constants, Detail the raw cause.
@@ -107,10 +108,22 @@ func reachFailure(err error) *ReachFailure {
 		kind = ReachSASL
 	case errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(low, "connection refused"):
 		kind = ReachRefused
+	case isUnreachable(err, low):
+		kind = ReachUnreachable
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || isTimeout(err):
 		kind = ReachTimeout
 	}
 	return &ReachFailure{kind, err.Error()}
+}
+
+// isUnreachable tells a name that no server knows, or a route that does not exist, from a port that refuses.
+func isUnreachable(err error, low string) bool {
+	var dns *net.DNSError
+	if errors.As(err, &dns) && !dns.IsTimeout {
+		return true
+	}
+	return errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH) ||
+		strings.Contains(low, "no such host") || strings.Contains(low, "no route to host") || strings.Contains(low, "network is unreachable")
 }
 
 func isTimeout(err error) bool {

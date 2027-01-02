@@ -57,7 +57,7 @@ test('the head: what waits, and what was not read again', () => {
   assert.equal(head([ask(1, { can_decide: false, cannot: 'target_role' })]).verdict.texte, 'top.nothing.others');
 });
 
-const { fromPlan, fromSummary, gates, worst } = await import('../src/pages/approvals/shape.ts');
+const { copyOf, fromPlan, fromSummary, gates, targetOf, worst } = await import('../src/pages/approvals/shape.ts');
 const size = (b: number) => `${b} B`;
 const change = (kind: string, plan: object) => fromPlan(kind, plan, words, size);
 const facts = (kind: string, list: ApprovalRequest['summary']) => fromSummary(kind, list, words, size);
@@ -209,4 +209,18 @@ test('the pill of the failed requests says that those to check are in it', async
   const { fr, en } = await import('../src/lib/i18n/approvalsScreen.ts');
   assert.match(fr['aps.pill.failed'], /à vérifier/);
   assert.match(en['aps.pill.failed'], /to check/);
+});
+
+test('a copy of rights: the other account holds some, the bar fills up to all of them, and the title names both accounts', () => {
+  const c = change('acl.create', { after: { bindings: [{}, {}, {}], copy: { from: 'User:contractor', to: 'User:prestataire-2', held: 1 } } });
+  assert.equal(c?.before.big, 'shape.acls.one|1');
+  assert.equal(c?.before.sub, 'prestataire-2');
+  assert.deepEqual(c?.before.cells, [['read', 1], ['none', 3]]);
+  assert.equal(c?.after.big, 'shape.acls.other|4');
+  assert.deepEqual(c?.after.cells, [['read', 4]]);
+  const facts = [{ code: 'rights', n: 3 }, { code: 'copy', before: 'User:contractor', after: 'User:prestataire-2', n: 1 }];
+  assert.deepEqual(copyOf(facts), { from: 'contractor', to: 'prestataire-2' });
+  assert.equal(targetOf({ target: 'User:prestataire-2', summary: facts }), 'prestataire-2');
+  assert.equal(fromSummary('acl.create', facts, words, size)?.after.big, 'shape.acls.other|4');
+  assert.equal(targetOf({ target: 'User:bob', summary: [{ code: 'rights', n: 1 }] }), 'User:bob');
 });

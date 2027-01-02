@@ -8,7 +8,7 @@
   import { onMount, type Snippet } from 'svelte';
   import { approvalSentence, noteText } from '../lib/actions';
   import { actionRun } from '../lib/actionRun.svelte';
-  import type { ActionBody, ActionPlan, ActionResult } from '../lib/api';
+  import type { ACLView, ActionBody, ActionPlan, ActionResult } from '../lib/api';
   import { clusters } from '../lib/clusters.svelte';
   import { copyText } from '../lib/clipboard';
   import { t } from '../lib/i18n';
@@ -19,6 +19,7 @@
   import SchemaReaders from './SchemaReaders.svelte';
   import ActionPlanView from './ActionPlanView.svelte';
   import GroupActiveGuide from './GroupActiveGuide.svelte';
+  import KafkaCommand from './KafkaCommand.svelte';
   import Icon from './Icon.svelte';
   import { remedyOrigin } from '../lib/plan.svelte';
   import { oterRappel, poserRappel } from '../lib/apercu.svelte';
@@ -33,6 +34,7 @@
     said,
     reload = true,
     live = false,
+    steady = false,
     long = false,
     previewFirst = false,
     previewLabel,
@@ -62,6 +64,8 @@
     long?: boolean;
     /** A form of blocks only: the preview comes at once, and again at each change. */
     live?: boolean;
+    /** Keeps the previous drawing, pale, while the preview that a click of this drawing asked for is computed: the copy of rights only. */
+    steady?: boolean;
     /** A form filled by a plan of the assistant: its preview comes once, as soon as it says something usable. */
     previewFirst?: boolean;
     /** The words of the button that asks for the preview, when "see the preview" is not what it does (a form that shows a plan already: refresh it). */
@@ -106,6 +110,7 @@
     get form() { return !!children; },
     get reload() { return reload; },
     get live() { return live; },
+    get steady() { return steady; },
     get previewFirst() { return previewFirst; },
     get notify() { return notify; },
     get fresh() { return fresh; },
@@ -120,6 +125,7 @@
   const families = $derived(act.families);
   const body = $derived(act.body);
   const shown = $derived(act.shown);
+  const stale = $derived(act.stale);
   const refused = $derived(act.refused);
   const backward = $derived(act.backward);
   const blocked = $derived(act.blocked);
@@ -150,6 +156,8 @@
   let copied = $state(false);
   // The text of the equivalent call that was copied: the button says so until the text changes.
   let copiedCall = $state('');
+  // Which of the two equivalent commands shows, when the plan has the one of Kafka: the call to Koncierge comes first.
+  let way = $state<'api' | 'kafka'>('api');
   async function copyName() {
     if (shown?.confirm) copiedName = await copyText(shown.confirm);
   }
@@ -224,7 +232,8 @@
   {#if children}
     <form class="ask" novalidate onsubmit={submit} data-testid="action-form">
       {@render children()}
-      {#if !live}<div class:send={long}><button type="submit" class="see" disabled={!request || busy !== null} data-testid="action-preview-button">{previewLabel ?? t('action.preview')}</button></div>{/if}
+      <!-- A live form asks by itself; when that failed, the button asks again. -->
+      {#if !live || failure}<div class:send={long}><button type="submit" class="see" disabled={!request || busy !== null} data-testid="action-preview-button">{previewLabel ?? t('action.preview')}</button></div>{/if}
     </form>
   {/if}
 
@@ -275,13 +284,15 @@
   {#if busy === 'plan' && !shown}<p class="muted loading">{t('action.previewing')}</p>{/if}
 
   {#if shown}
-    <div class="preview" data-testid="action-preview" data-kind={shown.kind}>
+    <div class="preview" class:stale data-testid="action-preview" data-kind={shown.kind} aria-busy={stale}>
       <h3>{t('action.previewTitle')}</h3>
       {#each shown.blockers as n (n.code + n.detail)}
         <p class="note blocker" data-testid={`action-blocker-${n.code}`}><Icon name="cross" size={15} /> <span use:tip={n.reason ? n.detail : undefined}>{noteText('blocker', n, { cluster, placement: shown.kind.startsWith('placement.') })}</span>{#if n.code === 'demotion_overlaps' || n.code === 'demoted_not_back'} <a href={href(`/c/${enc(cluster)}/operations`)} data-testid="action-blocker-away-link">{t('placement.away.see')} ↗</a>{/if}{#if n.code === 'throttle_in_use'} <a href={href(`/c/${enc(cluster)}/moves`)} data-testid="action-blocker-outside-link"><Icon name="move" size={13} /> {t('outside.title')} ↗</a>{/if}</p>
       {/each}
       {#each shown.warnings as n (n.code + n.detail)}
+        {#if !(n.code === 'acl_copy_more' && (shown.after as ACLView | undefined)?.copy)}
         <p class="note warning" data-testid={`action-warning-${n.code}`}><Icon name="losses" size={15} /> <span use:tip={n.reason ? n.detail : undefined}>{noteText('warning', n, { cluster, placement: shown.kind.startsWith('placement.') })}</span>{#if n.code === 'disk_over_target' && session.info?.super} <a href="/settings?section=alerts" data-testid="action-warning-objective-link">{t('action.warning.disk_over_target.link')} ↗</a>{/if}</p>
+        {/if}
       {/each}
       {#if notes}{@render notes()}{/if}
 
@@ -354,14 +365,25 @@
     </div>
 
     {#if call}
+      {@const kafka = shown.kafka}
       <details class="api" data-testid="action-api">
-        <summary data-testid="action-api-toggle">{t('action.api.title')}</summary>
-        <p class="req mono" data-testid="action-api-request"><b>POST</b> {call.path}</p>
-        <pre class="mono" data-testid="action-api-body">{call.text}</pre>
-        <div class="tools">
-          <button type="button" onclick={copyCall} data-testid="action-api-copy">{copiedCall === call.text ? t('secret.copied') : t('secret.copy')}</button>
-          <span class="muted" data-testid="action-api-note">{t('action.api.note')}{call.replaced ? ` ${t('action.api.note.replace', { text: t('action.api.atRun') })}` : call.atRun ? ` ${t('action.api.note.atRun')}` : ''}</span>
-        </div>
+        <summary data-testid="action-api-toggle">{kafka ? t('kafka.title') : t('action.api.title')}</summary>
+        {#if kafka}
+          <div class="ways">
+            <button type="button" aria-pressed={way === 'api'} onclick={() => (way = 'api')} data-testid="action-way-api">{t('kafka.way.api')}</button>
+            <button type="button" aria-pressed={way === 'kafka'} onclick={() => (way = 'kafka')} data-testid="action-way-kafka">{t('kafka.way.kafka')}</button>
+          </div>
+        {/if}
+        {#if kafka && way === 'kafka'}
+          <KafkaCommand {kafka} kind={shown.kind} {submits} />
+        {:else}
+          <p class="req mono" data-testid="action-api-request"><b>POST</b> {call.path}</p>
+          <pre class="mono" data-testid="action-api-body">{call.text}</pre>
+          <div class="tools">
+            <button type="button" onclick={copyCall} data-testid="action-api-copy">{copiedCall === call.text ? t('secret.copied') : t('secret.copy')}</button>
+            <span class="muted" data-testid="action-api-note">{t('action.api.note')}{call.replaced ? ` ${t('action.api.note.replace', { text: t('action.api.atRun') })}` : call.atRun ? ` ${t('action.api.note.atRun')}` : ''}</span>
+          </div>
+        {/if}
       </details>
     {/if}
   {/if}
@@ -505,6 +527,10 @@
     padding-block: var(--s1);
     border-color: var(--accent);
     color: var(--accent);
+  }
+  .preview.stale {
+    opacity: 0.55;
+    transition: opacity var(--fast, 0.15s) var(--ease);
   }
   .preview {
     padding-top: var(--s2);
@@ -694,6 +720,19 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: all;
+  }
+  .ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1);
+    margin-top: var(--s1);
+  }
+  .ways button[aria-pressed='true'] {
+    color: var(--pick-ink);
+    background: var(--pick-bg);
+    border-color: var(--pick-border);
+    box-shadow: var(--pick-shadow);
+    font-weight: 600;
   }
   .api .tools {
     display: flex;

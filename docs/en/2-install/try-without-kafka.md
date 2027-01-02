@@ -39,6 +39,7 @@ Replace `sim: demo` with another preset:
 - `showcase2`, `showcase3`, `showcase5`: 2, 3 and 5 racks, with twelve hours of incidents when `sim_replay: 12h`.
 - `wide`: 2,000 topics read by one group. `dense`: 96 brokers on 3 racks.
 - `kafka4`: a Kafka 4.x cluster with the four group types, features, ELR and certificates.
+- `certificates`: accounts that Kafka names by their certificate, one of which no listener gives ([security](../4-use/organization/accounts-by-certificate.md)).
 - `streams`: three Kafka Streams applications, one lagging, one stopped.
 - `retention`: topics and groups made to show the retention corridor.
 - `agents`: agents of metrics that are not all well.

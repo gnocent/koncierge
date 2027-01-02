@@ -235,7 +235,7 @@ test.describe('the states of the source of the dates (step 24)', () => {
   const topic = (page: Page, t: Record<string, unknown>) => patch(page, HISTORY, (b) => ({ ...b, topic: { ...b.topic, ...t } }));
 
   test('a refusal on the topic says so, gives the line to copy and the way out', async ({ page }) => {
-    await topic(page, { state: 'denied', denied_since: Date.now() - 300_000, copy: ['kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<compte> --operation Describe --operation Read --topic _schemas'] });
+    await topic(page, { state: 'denied', denied_since: Date.now() - 300_000, copy: ["kafka-acls.sh --bootstrap-server '<broker:port>' --command-config admin.properties --add --allow-principal 'User:<compte>' --operation Describe --operation Read --topic _schemas"] });
     await page.goto(subjectUrl('orders-value', '&view=history'));
     const box = page.getByTestId('schema-source-denied');
     await expect(box).toContainText('refus (le cluster ne dit pas si le topic existe)');

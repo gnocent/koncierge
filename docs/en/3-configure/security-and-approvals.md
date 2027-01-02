@@ -4,7 +4,7 @@ This page answers: how do I open ACL, account and quota changes, and ask for a s
 
 ## Reading is open
 
-The Security screen of a cluster has four tabs: **ACLs**, **Users** (SCRAM accounts: name, mechanism, iterations, never a secret), **Quotas** and **Principal** (what a principal may do). Rights are computed the way Kafka's standard authorizer does: a denial wins, `*` and prefixes cover resources. What Koncierge cannot know (`super.users`, `allow.everyone.if.no.acl.found`) it says, never guesses. Changes to ACLs are followed and appear in the journal (`acl_added`, `acl_removed`), "by Koncierge" or "outside Koncierge".
+The [Security](../4-use/organization/security.md) screen of a cluster has three tabs: **ACLs** (by resource, by account or by team), **Accounts** (SCRAM passwords and certificates, never a secret) and **Quotas**. Rights are computed the way Kafka's standard authorizer does: a denial wins, `*` and prefixes cover resources. What Koncierge cannot know (`super.users`, `allow.everyone.if.no.acl.found`) it says, never guesses; a super administrator may declare it. Changes to ACLs are followed and appear in the journal (`acl_added`, `acl_removed`), "by Koncierge" or "outside Koncierge".
 
 ## Changes are closed by default
 
@@ -19,7 +19,7 @@ clusters:
 
 Without `actions.security: true` the preview and the execution answer 403 `security_actions_disabled`. Changes take the road of every action: a preview that writes nothing, a confirmation that runs what the preview showed, the journal.
 
-- **ACLs**: exact entries, or the recipe of a producer or a consumer. The preview lists what will be written and what each principal gains and loses.
+- **ACLs**: exact entries, the recipe of a producer or a consumer, or the copy of the rights of another account. The preview lists what will be written and what each principal gains and loses.
 - **SCRAM accounts**: create, new password, remove. Koncierge makes the password and the execution gives it once; it is kept nowhere and the assistant never sees it.
 - **Quotas**: `producer_byte_rate`, `consumer_byte_rate`, `request_percentage`, `controller_mutation_rate`, and `connection_creation_rate` for an address.
 
@@ -32,6 +32,7 @@ A change that takes a right from the account Koncierge signs in with is refused.
 | List ACLs, SCRAM accounts | `Describe` on the cluster |
 | Create or delete ACLs, change accounts | `Alter` on the cluster |
 | List quotas / set or remove one | `DescribeConfigs` / `AlterConfigs` on the cluster |
+| Say which name a listener gives a certificate | `DescribeConfigs` on the cluster |
 | Purge / copy a topic | `Delete` / `Create` on the topic |
 | Replay: read the source / write the target | `Read` / `Write` on the topic |
 

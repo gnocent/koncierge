@@ -24,6 +24,7 @@ clusters:
 - Les machines suivent la table broker vers hôte (`hosts.map`, `hosts.pattern`, sinon le nom annoncé). Vu de l'extérieur de Docker, chaque broker annonce `localhost` : renseignez `hosts.map`.
 - Les secrets sont lus dans des fichiers seulement. Une page de plus de 16 Mio est refusée.
 - Jolokia 1.7 et 2.x sont lus. Les débits viennent des compteurs, jamais de `OneMinuteRate`.
+- Jolokia sait aussi modifier un broker : sans fichier d'accès, qui atteint son port le peut. N'autorisez que la lecture, depuis la seule machine de Koncierge ; [l'assistant d'ajout](../2-install/add-a-cluster.md) donne ce fichier et la ligne de démarrage.
 
 ## Les 34 métriques de l'agent
 

@@ -20,12 +20,14 @@ export interface TopicInfo { producers?: number; meanSize?: number; retentionMs?
 /** Beyond this, the partitions that wait are counted, not named. */
 const NAMED = 3;
 
-export function topline({ model, share, group, access, at, narrow, phone = false, words }: {
+export function topline({ model, share, group, access, accessDeclared = false, at, narrow, phone = false, words }: {
   model: GroupModel;
   share: MemberShare;
   group: GroupDetail;
   /** undefined or null: not read. */
   access?: ResourceAccess | null;
+  /** What happens without an ACL comes from a declaration: the brokers do not say it. */
+  accessDeclared?: boolean;
   /** By name of topic; no figure of the head comes from it, the boxes of the topics do. */
   topics?: Record<string, TopicInfo>;
   /** The date of the view, ms; undefined: live. */
@@ -112,7 +114,10 @@ export function topline({ model, share, group, access, at, narrow, phone = false
     if (past) return tile('access', null, t('gdescription.top.live'), { testid, bulle: t('gdescription.top.live') });
     if (!access) return tile('access', null, t('gdescription.top.accountsLabel'), { testid, bulle: t('gdescription.top.accountsUnread') });
     const who = access.principals ?? [];
-    if (access.no_acl && !who.length) return tile('access', t('gdescription.top.noAcl'), t(`gdescription.top.noAcl.${access.fallback ?? 'unknown'}`), { testid });
+    if (access.no_acl && !who.length) {
+      const open = t(`gdescription.top.noAcl.${access.fallback ?? 'unknown'}`);
+      return tile('access', t('gdescription.top.noAcl'), accessDeclared ? t('gdescription.top.noAcl.declared', { value: open }) : open, { testid, ...(accessDeclared ? { bulle: t('gdescription.top.noAcl.declaredHelp') } : {}) });
+    }
     const can = who.filter((p) => p.rights.some((r) => r.operation === 'Read' && r.effect === 'allow')).length;
     const label = !can ? t('gdescription.top.noneRead') : can < who.length ? tn('gdescription.top.someRead', can, { can, total: who.length }) : tn('gdescription.top.allRead', can);
     return tile('access', tn('gdescription.top.accounts', who.length, { count: count(who.length) }), label, { testid });

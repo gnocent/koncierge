@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { targetOf } from '../../pages/approvals/shape';
   // The request open: who asks, what it changes today and after, and what it waits for. It only shows; nothing here writes. A kind with no
   // drawing of its own shows its two previews as the sheet does.
   import ActionPlanView from '../ActionPlanView.svelte';
@@ -25,6 +26,7 @@
     now,
     href,
     calm = false,
+    why = '',
   }: {
     cluster: string;
     request: ApprovalRequest;
@@ -39,6 +41,8 @@
     href: string;
     /** An interrupted request or one with no answer from Kafka: to check, not drawn as a failure. */
     calm?: boolean;
+    /** What stops it, when something does. */
+    why?: string;
   } = $props();
 
   const waiting = $derived(request.state === 'pending');
@@ -62,7 +66,7 @@
     {#if request.reason}<p>{request.reason}</p>{/if}
   </div>
   <div class="what box">
-    <h3><a {href}><CurveIcon name={kindPicto(request.kind)} size={20} /> {word} <b>{request.target}</b></a></h3>
+    <h3><a {href}><CurveIcon name={kindPicto(request.kind)} size={20} /> {word} <b>{targetOf(request)}</b></a></h3>
     {#if request.destructive}<p class="destructive" data-testid="approval-destructive">{t('approval.destructive')}</p>{/if}
     {#if change}
       <ChangeView {change} done={request.state === 'executed'} />
@@ -80,7 +84,7 @@
       <span class="gauge" aria-hidden="true"><i class={level} style="width: {share * 100}%"></i></span>
       <ul>
         {#each gates as g (g.code)}
-          <li class={g.state} data-gate={g.code}><svg class="mark" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><DrawMark x={9} y={9} state={MARK[g.state]} label={t(`aps.gate.${g.code}` as Key)} /></svg> {t(`aps.gate.${g.code}` as Key)}</li>
+          <li class={g.state} data-gate={g.code}><svg class="mark" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><DrawMark x={9} y={9} state={MARK[g.state]} label={t(`aps.gate.${g.code}` as Key)} /></svg> <span>{t(`aps.gate.${g.code}` as Key)}{#if g.code === 'blocked' && why}<span class="why" data-testid="approval-open-why">{why}</span>{/if}</span></li>
         {/each}
       </ul>
     {:else}
@@ -197,12 +201,17 @@
   }
   li {
     display: flex;
-    align-items: center;
+    align-items: start;
     gap: var(--s2);
   }
   li.deny {
     color: var(--bad-ink);
     font-weight: 600;
+  }
+  .why {
+    display: block;
+    margin-top: var(--s1);
+    font-weight: 400;
   }
   /* What joins who asks to what it changes, and that to what holds it. */
   .what.box {

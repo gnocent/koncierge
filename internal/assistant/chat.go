@@ -489,7 +489,7 @@ func (c *Catalogue) converseWith(ctx context.Context, env Env, l *llm, tools []*
 			audit(tc.Function.Name, raw, err)
 			st := step{Tool: tc.Function.Name, OK: err == nil}
 			if json.Valid(raw) {
-				st.Args = raw
+				st.Args = stepArgs(raw)
 			}
 			content := string(out)
 			if err != nil {

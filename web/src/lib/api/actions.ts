@@ -4,7 +4,7 @@ import type { SchemaReference } from './ecosystem';
 import type { AssignmentPart } from './groups';
 import type { MaskedField, ShownValue } from './messages';
 import type { TopicReader } from './topics';
-import type { ACL, ACLRecipe, QuotaEntity } from './security';
+import type { ACL, ACLCopy, ACLRecipe, QuotaEntity } from './security';
 
 /** The path of the execution of an action, under `/api/v1`. */
 export const executePath = (c: string) => `/clusters/${encodeURIComponent(c)}/actions/execute`;
@@ -193,6 +193,8 @@ export interface ActionBody {
   acls?: ACL[];
   /** The ACLs of a producer or a consumer, for an acl.create. */
   recipe?: ACLRecipe;
+  /** The rights of an account given to another, for an acl.create: only one of `acls`, `recipe` and `copy`. */
+  copy?: ACLCopy;
   /** The SCRAM account, its credential and its iterations (8192 by default). */
   user?: string;
   mechanism?: string;
@@ -338,6 +340,8 @@ export interface ActionPlan {
   execution_token?: string;
   /** Only on a schema.compat or a schema.register: who reads the subject and which side to update first (information, outside the fingerprint). */
   schema_readers?: SchemaReaders;
+  /** Only on the preview of an ACL, an account or a quota, and never while it is blocked: the command of the tools of Kafka that does the same (a copy, outside the fingerprint; `file` is the content of the file an account reads, with <password>). `traced`: the Journal would see the change made that way. */
+  kafka?: { command: string; file?: string; traced: boolean };
 }
 
 /** Who reads a subject, from the collection (SCH-12). */

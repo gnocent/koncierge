@@ -11,7 +11,7 @@
   import { targetOfGesture } from '../lib/around';
   import Row from '../components/approvals/Row.svelte';
   import { allRead } from './approvals/lanes';
-  import { fromPlan, fromSummary, gates, worst, type ReadDetail } from './approvals/shape';
+  import { accountOf, copyOf, fromPlan, fromSummary, gates, targetOf, worst, type ReadDetail } from './approvals/shape';
   import { nextToDecide, oldestOfMine, pills, topline, waiting as waitingOf, familiesSaid } from './approvals/top';
   import { approvedOutcome, focusOf, gate as gateOf, send } from './approvals/decide';
   import { readAddress, serverState, stateParam, translate } from './approvals/address';
@@ -33,7 +33,7 @@
   import Tables from '../components/approvals/Tables.svelte';
   import ExportButton from '../components/ExportButton.svelte';
   import { approvalGesture, approvalSentence, errorText, noteText } from '../lib/actions';
-  import { api, ApiError, type ActionBody, type ApprovalDetail, type ApprovalRequest, type ActionPlan, type ApprovalCheck, type ApprovalStats, type BulkResult, type BulkView } from '../lib/api';
+  import { api, ApiError, type ActionBody, type ApprovalDetail, type ApprovalRequest, type ActionNote, type ActionPlan, type ApprovalCheck, type ApprovalStats, type BulkResult, type BulkView } from '../lib/api';
   import { clusters } from '../lib/clusters.svelte';
   import { snapshotJob, type Format } from '../lib/export';
   import { bytes, dateTime, duration, num } from '../lib/format';
@@ -187,7 +187,15 @@
   const list = $derived(keep(`${base}/approvals`, kept));
   // --- what the list says of a request, and how it is narrowed and sorted (in the browser: the list is the state chosen, already read) ---
   /** The words of an action ("Supprimer un topic"); a kind that has none is shown by its code. */
-  const kindWord = (k: string, away?: number[], balance?: boolean) => approvalGesture(k, { away, balance }, tk);
+  const kindWord = (k: string, away?: number[], balance?: boolean, summary?: ApprovalRequest['summary']) => {
+    const copy = k === 'acl.create' ? copyOf(summary) : null;
+    return copy ? t('approval.copy.title', { from: copy.from }) : approvalGesture(k, { away, balance }, tk);
+  };
+  /** The same words where the target does not come right after them. */
+  const gestureWord = (r: ApprovalRequest) => {
+    const copy = r.kind === 'acl.create' ? copyOf(r.summary) : null;
+    return copy ? t('approval.copy.alone', { from: copy.from }) : kindWord(r.kind, r.away, r.balance);
+  };
   const GENRE: Record<string, string> = { group: 'offsets', quota: 'acl', scram: 'acl', task: 'connector' };
   const genreOf = (k: string) => {
     const p = k.split('.')[0];
@@ -206,14 +214,14 @@
   const flip = (cur: string, v: string) => (cur === v ? null : v);
   const matches = (r: ApprovalRequest) => {
     const q = address.q.trim().toLowerCase();
-    return (!genre || genreOf(r.kind) === genre) && (!who || r.author === who) && (!address.destructive || r.destructive) && (!q || r.target.toLowerCase().includes(q) || (r.reason ?? '').toLowerCase().includes(q) || r.author.toLowerCase().includes(q));
+    return (!genre || genreOf(r.kind) === genre) && (!who || r.author === who) && (!address.destructive || r.destructive) && (!q || r.target.toLowerCase().includes(q) || targetOf(r).toLowerCase().includes(q) || (copyOf(r.summary)?.from ?? '').toLowerCase().includes(q) || (r.reason ?? '').toLowerCase().includes(q) || r.author.toLowerCase().includes(q));
   };
   const shown = $derived.by(() => {
     const by = waitingOf(items ?? []);
     // « To decide » is what the caller may decide; with nothing of the kind, all that waits.
     const narrowed = address.state === 'mine' || address.state === 'notmine' ? by[address.state] : address.state === 'todo' && by.todo.length ? by.todo : (items ?? []);
     const rows = narrowed.filter((r) => matches(r));
-    const key = (r: ApprovalRequest) => (sortBy === 'kind' ? kindWord(r.kind, r.away, r.balance).toLowerCase() : sortBy === 'target' ? r.target.toLowerCase() : sortBy === 'author' ? r.author.toLowerCase() : sortBy === 'expires' ? r.expires : r.created);
+    const key = (r: ApprovalRequest) => (sortBy === 'kind' ? kindWord(r.kind, r.away, r.balance, r.summary).toLowerCase() : sortBy === 'target' ? targetOf(r).toLowerCase() : sortBy === 'author' ? r.author.toLowerCase() : sortBy === 'expires' ? r.expires : r.created);
     const sign = down ? -1 : 1;
     return rows.slice().sort((a, b) => (key(a) < key(b) ? -sign : key(a) > key(b) ? sign : b.id - a.id));
   });
@@ -298,11 +306,15 @@
   const ask = $derived(detail?.preview as ActionPlan | undefined);
   /** The error that stopped the preview of now, in words. */
   const errorWords = (e: { code: string; error: string }) => tk(`action.error.${e.code}`, { msg: e.error }, e.error);
-  const blockedWhy = $derived.by(() => {
-    if (!waiting || !detail?.can_decide || detail.can_approve || !now) return '';
-    const text = now.blockers?.length ? now.blockers.map((n) => noteText('blocker', n)).join(' ; ') : now.error ? errorWords(now.error) : '';
-    return text.replace(/[.\s]*$/, '.');
-  });
+  /** What stops a request that waits, in words; empty when nothing does, or when its preview of now is not read. */
+  function stops(d: ApprovalDetail | null | undefined): string {
+    const p = d?.state === 'pending' ? d.preview_now : undefined;
+    const from = (d?.preview?.after as { copy?: { from?: string } } | undefined)?.copy?.from;
+    const said = (n: ActionNote) => (n.code === 'copy_source_changed' && from ? t('approval.copy.changed', { from: accountOf(from) }) : noteText('blocker', n));
+    const text = p?.blockers?.length ? p.blockers.map(said).join(' ; ') : p?.error ? errorWords(p.error) : '';
+    return text && text.replace(/[.\s]*$/, '.');
+  }
+  const blockedWhy = $derived(detail?.can_decide && !detail.can_approve ? stops(detail) : '');
 
   // The gesture itself is in `send`: here, what it calls, and what the page says of its answer.
   async function decide(what: 'approve' | 'refuse' | 'withdraw') {
@@ -525,7 +537,7 @@
   {#if wanted !== undefined && !(mute && items === null && !detail)}
     <Column {list} {missing} {failure} {detail} {mine} {waiting} {moved} {kindWord} {stateWord} {when} {left} {cut} {unsure} {refusedGroups} {bulk} {onretry} retryShut={mute ? t('approval.bar.mute') : ''} {retrying} {gate} {blockedWhy} {ownNote} {requiredBy} {cluster} {ask} {now} {errorWords} bind:typed bind:why {busy} {decide} touches={openedChange?.say} />
   {:else if opened}
-    <Summary {cluster} request={opened} kind={kindWord(opened.kind, opened.away, opened.balance)} {when} now={at} touches={openedChange?.say} />
+    <Summary {cluster} request={opened} kind={kindWord(opened.kind, opened.away, opened.balance, opened.summary)} {when} now={at} touches={openedChange?.say} />
   {/if}
   {#if boxed}<Around {cluster} target={boxed} {keep} at={undefined} />{/if}
 {/snippet}
@@ -603,7 +615,7 @@
           down = d;
         }}
         href={to}
-        word={(r) => kindWord(r.kind, r.away, r.balance)}
+        word={gestureWord}
         change={(r) => fromSummary(r.kind, r.summary, words, size)?.say ?? '—'}
         held={(r) => (r.state === 'pending' ? t(`aps.gate.${worst(gates(r, null, seen[r.id]))!.code}` as Key) : (r.decision_reason ?? r.decided_by ?? '—'))}
         state={stateWord}
@@ -617,11 +629,11 @@
     {:else}
     <div class="drawn" data-testid={`approvals-block-${view}`}>
       {#if opened}
-        <Opened {cluster} request={opened} detail={mute ? null : read} change={openedChange} gates={gates(opened, mute ? null : read, seen[opened.id], at)} word={kindWord(opened.kind, opened.away, opened.balance)} state={stateWord(opened)} now={at} href={to(opened.id)} calm={cut(opened) || unsure(opened)} />
+        <Opened {cluster} request={opened} detail={mute ? null : read} change={openedChange} gates={gates(opened, mute ? null : read, seen[opened.id], at)} word={kindWord(opened.kind, opened.away, opened.balance, opened.summary)} state={stateWord(opened)} now={at} href={to(opened.id)} calm={cut(opened) || unsure(opened)} why={stops(mute ? null : read)} />
       {/if}
       {#if view === 'due'}
         {#each drawn.filter((r) => r.id !== opened?.id) as r (r.id)}
-          <Row request={r} change={fromSummary(r.kind, r.summary, words, size)} gates={gates(r, null, seen[r.id])} word={kindWord(r.kind, r.away, r.balance)} state={stateWord(r)} now={at} href={to(r.id)} calm={cut(r) || unsure(r)} />
+          <Row request={r} change={fromSummary(r.kind, r.summary, words, size)} gates={gates(r, null, seen[r.id])} word={kindWord(r.kind, r.away, r.balance, r.summary)} state={stateWord(r)} now={at} href={to(r.id)} calm={cut(r) || unsure(r)} />
         {/each}
       {:else}
         <Lanes
@@ -630,7 +642,7 @@
           people={view === 'who'}
           keyOf={(r) => (view === 'kinds' ? genreOf(r.kind) : r.author)}
           label={(k) => (view === 'kinds' ? tk(`approval.genre.${k}`, {}, k) : k === me ? `${k} (${t('approval.you')})` : k)}
-          word={(r) => kindWord(r.kind, r.away, r.balance)}
+          word={gestureWord}
           checks={seen}
           complete={allRead(counts, (everything ?? []).length)}
           opened={opened?.id}

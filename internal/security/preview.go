@@ -3,6 +3,7 @@ package security
 import (
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -128,6 +129,9 @@ type Preview struct {
 	// Wide names, as "type:name", the cluster and the wildcards (*) among the resources that
 	// the change closes: what it shuts to everyone it does not name, whoever they are.
 	Wide []string `json:"-"`
+	// Unnamed says that a change that concerns everyone was not compared for all the accounts that the ACLs name: too many
+	// resources, or too many of them. What they gain or lose is then not in Rows.
+	Unnamed bool `json:"-"`
 }
 
 // Cap keeps the first n rows; Total stays.
@@ -233,6 +237,7 @@ func Compute(before, after *Index, changed []ACL, names Names, s Settings, also 
 	}
 	out := Preview{Rows: []Row{}, Closes: Coverage{Sample: []string{}}}
 	closed := map[string]bool{}
+	said := map[string]bool{}
 	for _, sc := range order {
 		list, kind := resourcesOf(sc, names)
 		principals := slices.Clone(who[sc])
@@ -241,8 +246,12 @@ func Compute(before, after *Index, changed []ACL, names Names, s Settings, also 
 				principals = append(principals, p)
 			}
 		}
-		if slices.Contains(principals, WildcardPrincipal) && len(list) <= maxNamedFor {
-			principals = withNamed(principals, before, after, sc.t, list)
+		if slices.Contains(principals, WildcardPrincipal) {
+			all := false
+			if len(list) <= maxNamedFor {
+				principals, all = withNamed(principals, before, after, sc.t, list)
+			}
+			out.Unnamed = out.Unnamed || !all
 		}
 		slices.Sort(principals)
 		for _, p := range principals {
@@ -274,7 +283,11 @@ func Compute(before, after *Index, changed []ACL, names Names, s Settings, also 
 				case r.Count == 1:
 					r.Pattern, r.Name, r.Sample = Literal, r.Sample[0], nil
 				}
-				out.Rows = append(out.Rows, r)
+				// Two scopes that end on the same topic say the same line: once.
+				if id := rowID(r); !said[id] {
+					said[id] = true
+					out.Rows = append(out.Rows, r)
+				}
 			}
 		}
 		if kind == reachNone {
@@ -302,23 +315,32 @@ func Compute(before, after *Index, changed []ACL, names Names, s Settings, also 
 }
 
 // withNamed adds to the principals those that the ACLs of the resources name,
-// before or after, up to maxPrincipals.
-func withNamed(principals []string, before, after *Index, t ResourceType, resources []string) []string {
+// before or after, up to maxPrincipals; all is false when some are left out.
+func withNamed(principals []string, before, after *Index, t ResourceType, resources []string) (out []string, all bool) {
 	seen := map[string]bool{}
 	for _, p := range principals {
 		seen[p] = true
 	}
-	for _, name := range resources[:min(len(resources), 1000)] {
+	for _, name := range resources {
 		for _, x := range []*Index{before, after} {
 			for _, id := range x.matching(t, name) {
-				if p := x.acls[id].Principal; !seen[p] && len(seen) < maxPrincipals {
-					seen[p] = true
-					principals = append(principals, p)
+				p := x.acls[id].Principal
+				switch {
+				case seen[p]:
+				case len(seen) >= maxPrincipals:
+					return principals, false
+				default:
+					seen[p], principals = true, append(principals, p)
 				}
 			}
 		}
 	}
-	return principals
+	return principals, true
+}
+
+// rowID is what makes two rows the same line: who, where, what they gain and lose.
+func rowID(r Row) string {
+	return strings.Join([]string{r.Principal, string(r.ResourceType), string(r.Pattern), r.Name, strconv.Itoa(r.Count), grantsKey(r.Gains), grantsKey(r.Losses)}, "|")
 }
 
 func grantsKey(gs []Grant) string {

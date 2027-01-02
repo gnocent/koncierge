@@ -310,11 +310,14 @@ func planTools() []*Tool {
 				"it would write or remove, its blockers and warnings, a summary of the rights each principal would gain and lose, and the link of " +
 				"the Security screen with the form filled in, where the person checks and confirms. To delete, give the ACL exactly as acls lists " +
 				"it. The cluster must open its security to changes (actions.security). Operators only. SCRAM accounts and passwords are never " +
-				"prepared: they are the person's, in Koncierge.",
+				"prepared: they are the person's, in Koncierge. With copy_from, copies the ACLs of an account to principal (refusals first, " +
+				"the summary says which rights a refusal left out would give back); removing one ACL from the copy is done on the screen, in the form the link opens, " +
+				"and the quotas and the password of the account are never copied.",
 			Params: object([]string{"principal"}, map[string]any{
 				"cluster":                  argCluster,
 				"action":                   enum("create (by default) or delete ACLs.", "create", "delete"),
-				"principal":                prop("string", "The principal that gets or loses the rights: User:alice, or alice for a user."),
+				"principal":                prop("string", "The principal that gets or loses the rights: User:alice, or alice for a user. With copy_from, the one that receives the copy."),
+				"copy_from":                prop("string", "Copy to principal every ACL that names this account (User:contractor, or contractor for a user). Alone: not with recipe, resource_type, name, operations or action delete."),
 				"host":                     prop("string", "The address it connects from; * (any) by default."),
 				"recipe":                   enum("Create the ACLs of an application that produces or consumes a topic, instead of exact ACLs; creation only.", "producer", "consumer"),
 				"topic":                    prop("string", "With a recipe: the topic, or the start of the names of a family of topics (topic_pattern prefixed)."),
@@ -751,6 +754,23 @@ func planACL(x *exec, a args) (any, error) {
 	}
 	host := cmp.Or(strings.TrimSpace(a.str("host")), security.Wildcard)
 	body := map[string]any{"kind": "acl." + action}
+	if from := strings.TrimSpace(a.str("copy_from")); from != "" {
+		for _, key := range []string{"recipe", "resource_type", "name", "operations", "pattern", "permission", "topic", "topic_pattern", "group", "group_pattern",
+			"idempotent", "transactional_id", "transactional_id_pattern", "host"} {
+			// "No limit" and "no" ask for nothing.
+			if v, ok := a[key]; ok && v != nil && v != "" && v != false && !(key == "host" && v == security.Wildcard) && !isEmptyList(v) {
+				return nil, fmt.Errorf("copy_from copies every ACL of an account, with the machines they are limited to: it takes no %s (to leave an ACL out of the copy, remove it in the form the link opens)", key)
+			}
+		}
+		if action != "create" {
+			return nil, fmt.Errorf("copy_from creates ACLs: it cannot go with action delete")
+		}
+		if !strings.Contains(from, ":") {
+			from = security.Principal(from)
+		}
+		body["copy"] = map[string]any{"from": from, "to": principal}
+		return x.prepare(id, body, "/c/"+esc(id)+"/security")
+	}
 	if recipe := strings.ToLower(a.str("recipe")); recipe != "" {
 		if action != "create" {
 			return nil, fmt.Errorf("a recipe creates ACLs: to delete, give resource_type, name and operations as acls lists them")
@@ -805,6 +825,11 @@ func planACL(x *exec, a args) (any, error) {
 	}
 	body["acls"] = entries
 	return x.prepare(id, body, "/c/"+esc(id)+"/security")
+}
+
+func isEmptyList(v any) bool {
+	l, ok := v.([]any)
+	return ok && len(l) == 0
 }
 
 func isDigits(s string) bool {

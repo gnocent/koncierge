@@ -30,7 +30,8 @@ et suivre les redémarrages en continu. Chaque geste a son aperçu, sa confirmat
 ## Organisation
 
 Les équipes qui possèdent topics, groupes et principals, un catalogue avec descriptions et étiquettes, des notes, la piste d'audit, les approbations par un second
-opérateur, la sécurité (ACL, comptes SCRAM, quotas) et les alertes avec leurs canaux.
+opérateur, et les alertes avec leurs canaux. La sécurité : qui peut lire et écrire quoi, par ressource, par compte ou par équipe ; les
+comptes par mot de passe et par certificat, avec le nom que donne chaque listener ; les droits d'un compte copiés vers un autre ; les quotas.
 
 ## Voyage dans le temps
 

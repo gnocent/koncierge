@@ -423,3 +423,61 @@ func TestTheAssistantNeverTouchesScram(t *testing.T) {
 		t.Errorf("the account: %d", len(users.Items))
 	}
 }
+
+// TestPlanACLCopies: copy_from prepares the copy of the ACLs of an account, with the server's own calculation, and refuses what
+// a copy does not take.
+func TestPlanACLCopies(t *testing.T) {
+	b := newBench(t, aclPlansYAML)
+	Register(b.srv, b.cat, config.Assistant{MCP: true})
+	b.collect(4)
+	ctx := context.Background()
+	var before struct{ Total int }
+	b.apiGet("/clusters/atelier/security/acls?limit=1", &before)
+
+	out := b.run("plan_acl", `{"cluster":"atelier","copy_from":"contractor","principal":"prestataire-2"}`)
+	link, _ := out["link"].(string)
+	if !strings.HasPrefix(link, "/c/atelier/security?plan=") || out["kind"] != "acl.create" || out["target"] != "User:prestataire-2" {
+		t.Fatalf("copy: %v", out)
+	}
+	cp, _ := b.kept(link).Body["copy"].(map[string]any)
+	if cp["from"] != "User:contractor" || cp["to"] != "User:prestataire-2" || len(cp) != 2 {
+		t.Errorf("kept copy: %v", cp)
+	}
+	if n := out["acls"].(map[string]any)["total"]; n == nil || n.(float64) < 1 {
+		t.Errorf("a copy that writes nothing: %v", out["acls"])
+	}
+	if bl, _ := out["blockers"].([]any); len(bl) != 0 {
+		t.Errorf("blockers: %v", bl)
+	}
+	// The same account on both sides, and an account that no ACL names: blockers, said by the server.
+	if same := b.run("plan_acl", `{"cluster":"atelier","copy_from":"User:contractor","principal":"contractor"}`); !hasNote(same["blockers"], "copy_same") {
+		t.Errorf("same: %v", same)
+	}
+	if none := b.run("plan_acl", `{"cluster":"atelier","copy_from":"nobody-at-all","principal":"prestataire-2"}`); !hasNote(none["blockers"], "copy_nothing") {
+		t.Errorf("none: %v", none)
+	}
+	// What asks for nothing is not refused.
+	if plain := b.run("plan_acl", `{"cluster":"atelier","copy_from":"contractor","principal":"prestataire-2","host":"*","idempotent":false}`); plain["acls"] == nil {
+		t.Errorf("defaults given: %v", plain)
+	}
+	// What a copy does not take is said, and nothing is prepared.
+	for args, msg := range map[string]string{
+		`{"cluster":"atelier","copy_from":"contractor","principal":"x","recipe":"producer","topic":"orders"}`: "no recipe",
+		`{"cluster":"atelier","copy_from":"contractor","principal":"x","resource_type":"topic","name":"o"}`:   "no resource_type",
+		`{"cluster":"atelier","copy_from":"contractor","principal":"x","operations":["Read"]}`:                "no operations",
+		`{"cluster":"atelier","copy_from":"contractor","principal":"x","action":"delete"}`:                    "delete",
+		`{"cluster":"atelier","copy_from":"contractor","principal":"x","host":"10.1.2.3"}`:                    "no host",
+		`{"cluster":"atelier","copy_from":"contractor","principal":"x","transactional_id":"tx-1"}`:            "no transactional_id",
+		`{"cluster":"atelier","copy_from":"contractor"}`:                                                      "principal is required",
+	} {
+		if _, err := b.cat.Run(ctx, b.env(operator), "plan_acl", json.RawMessage(args)); err == nil || !strings.Contains(err.Error(), msg) {
+			t.Errorf("%s: %v, want %q", args, err, msg)
+		}
+	}
+	// Nothing ran.
+	var after struct{ Total int }
+	b.apiGet("/clusters/atelier/security/acls?limit=1", &after)
+	if after.Total != before.Total {
+		t.Errorf("%d ACLs, there were %d", after.Total, before.Total)
+	}
+}

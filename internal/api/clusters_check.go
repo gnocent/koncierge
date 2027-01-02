@@ -31,9 +31,9 @@ func (s *Server) handleClusterCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Step {
-	case "addresses", "security", "rights", "metrics":
+	case "addresses", "security", "rights", "metrics", "commands":
 	default:
-		s.Fail(w, r, BadRequest(`step must be one of "addresses", "security", "rights", "metrics"`))
+		s.Fail(w, r, BadRequest(`step must be one of "addresses", "security", "rights", "metrics", "commands"`))
 		return
 	}
 	if len(bytes.TrimSpace(body.Cluster)) == 0 || bytes.Equal(bytes.TrimSpace(body.Cluster), []byte("null")) {
@@ -45,6 +45,16 @@ func (s *Server) handleClusterCheck(w http.ResponseWriter, r *http.Request) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil {
 		s.Fail(w, r, BadRequest("cluster: "+err.Error()))
+		return
+	}
+	if body.Step == "commands" {
+		// It opens no file and joins nobody, so it needs no current password, and it writes nothing, so it leaves no audit.
+		res, err := clustercheck.Commands(cfg)
+		if err != nil {
+			s.Fail(w, r, BadRequest("cluster: "+err.Error()))
+			return
+		}
+		WriteJSON(w, http.StatusOK, res)
 		return
 	}
 	dir := s.secretsDir()

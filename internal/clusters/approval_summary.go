@@ -56,6 +56,12 @@ func approvalFacts(a store.Approval) []approvalFact {
 		Readers    []json.RawMessage `json:"readers"`
 		Groups     []json.RawMessage `json:"groups"`
 		Bindings   []json.RawMessage `json:"bindings"`
+		// A copy of the rights of an account: its two ends and the ACLs the other one held.
+		Copy *struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+			Held int64  `json:"held"`
+		} `json:"copy"`
 	}
 	var before, after side
 	_ = json.Unmarshal(p.Before, &before)
@@ -109,6 +115,9 @@ func approvalFacts(a store.Approval) []approvalFact {
 		length("messages", rows(after.Messages))
 	case actACLCreate, actACLDelete:
 		length("rights", after.Bindings)
+		if c := after.Copy; c != nil {
+			out = append(out, approvalFact{Code: "copy", Before: c.From, After: c.To, N: &c.Held})
+		}
 	case actOffsetsReset, actOffsetsAlign, actOffsetsDelete, actOffsetsClean, actOffsetsRestore, actOffsetsTransfer, actOffsetsSkip:
 		if n := int64(max(p.ChangesTotal, len(p.Changes))); n > 0 {
 			count("partitions", &n)

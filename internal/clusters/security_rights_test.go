@@ -77,7 +77,7 @@ func TestSecurityRightsAllTopics(t *testing.T) {
 	c := &Cluster{}
 	c.Cfg.Principal = "User:k"
 	see := func(s security.Settings, acls ...security.ACL) *bool {
-		return c.seesAllTopics(security.NewIndex(acls), s)
+		return c.describesAllTopics(security.NewIndex(acls), s)
 	}
 	open := true
 	star := acl("*", "User:k", security.Describe, security.Allow)

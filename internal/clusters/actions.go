@@ -209,6 +209,7 @@ type actionBody struct {
 	// Keys the limits that quota.delete removes (none: all of them).
 	ACLs       []security.ACL         `json:"acls,omitempty"`
 	Recipe     *security.Recipe       `json:"recipe,omitempty"`
+	Copy       *aclCopy               `json:"copy,omitempty"`
 	User       string                 `json:"user,omitempty"`
 	Mechanism  string                 `json:"mechanism,omitempty"`
 	Iterations int32                  `json:"iterations,omitempty"`
@@ -418,6 +419,9 @@ type planOut struct {
 	SchemaReaders *schemaReaders `json:"schema_readers,omitempty"`
 	// Validated says what the cluster accepted of the plan without writing it (ValidateOnly), at a preview or an approval.
 	Validated *validated `json:"validated,omitempty"`
+	// Kafka is, on a gesture on the rights, the accounts or the quotas, the command of the tools of Kafka that does the same. Only
+	// the answer to a preview gives it (see withKafka), and never while the plan is blocked.
+	Kafka *kafkaOut `json:"kafka,omitempty"`
 }
 
 // prepared is a plan with what runs it.
@@ -473,6 +477,8 @@ type prepared struct {
 	// request is what was asked: a plan holds for the request it was shown for,
 	// not for another one sent under its fingerprint.
 	request actionBody
+	// copySeen, for a copy of rights, is what the plan saw of the source: the request keeps it (copy.seen).
+	copySeen string
 	// changes are all those of the plan, which shows the first ones only.
 	changes []offsets.Change
 	// wrote, for an action on offsets, are the groups of which a write went through in the last run, and
@@ -488,6 +494,9 @@ type prepared struct {
 	// derive, for a scram.upsert, makes what a request keeps in place of the password: the
 	// salted form of the one given, or of one that it makes when none is. Nil for the others.
 	derive func(password string) (secret security.SCRAMSecret, generated string, err error)
+	// kafka, for the gestures on the rights, the accounts and the quotas, writes the command of the tools of Kafka that does the
+	// same, given the address of a broker. Nil for the others.
+	kafka func(broker string) kafkaOut
 	// reveal gives what only the answer to the execution carries, and no trail
 	// keeps: the password that Koncierge made for an account. Nil: nothing.
 	reveal func() any

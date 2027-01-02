@@ -27,6 +27,7 @@ import * as approvals from './i18n/approvals';
 import * as security from './i18n/security';
 import * as securityAcl from './i18n/securityAcl';
 import * as securityAccounts from './i18n/securityAccounts';
+import * as securityCertificate from './i18n/securityCertificate';
 import * as securityQuotas from './i18n/securityQuotas';
 import * as flow from './i18n/flow';
 import * as platform from './i18n/platform';
@@ -138,6 +139,7 @@ const fr = {
   ...security.fr,
   ...securityAcl.fr,
   ...securityAccounts.fr,
+  ...securityCertificate.fr,
   ...securityQuotas.fr,
   ...flow.fr,
   ...platform.fr,
@@ -256,6 +258,7 @@ const en: Record<Key, string> = {
   ...security.en,
   ...securityAcl.en,
   ...securityAccounts.en,
+  ...securityCertificate.en,
   ...securityQuotas.en,
   ...flow.en,
   ...platform.en,

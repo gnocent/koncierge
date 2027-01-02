@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"koncierge/internal/security"
 )
 
 // The rights of Koncierge, as a calculation and nothing else: from what the brokers say that the account may do (the operations
@@ -466,53 +468,37 @@ func countOps(by map[string][]string, op string, describeIsHeld bool) (NeedState
 // ACLPlaceholder is the account of Koncierge in the lines to copy: the health of Koncierge does not know the principal that the brokers see.
 const ACLPlaceholder = "User:<koncierge-account>"
 
-// ACLLines writes the lines of kafka-acls that grant the rights given: one line per resource, the operations together. The bootstrap
-// address is a placeholder; the principal too.
+// ACLLines writes the lines of kafka-acls that grant the rights given: one line per resource, the operations together, each a
+// command as security.ACLCommands writes it (the admin account of the tool, the names between apostrophes). The bootstrap address is a
+// placeholder; the principal too.
 func ACLLines(needs []Need) []string {
-	type key struct{ res, name string }
-	ops := map[key][]string{}
-	var keys []key
+	order := map[security.ResourceType]int{security.Cluster: 0, security.Topic: 1, security.Group: 2}
+	var acls []security.ACL
 	for _, n := range needs {
-		k := key{n.Resource, n.Name}
-		if n.Name == "*" {
-			k.name = ""
-		}
-		if _, ok := ops[k]; !ok {
-			keys = append(keys, k)
-		}
-		if !slices.Contains(ops[k], n.Operation) {
-			ops[k] = append(ops[k], n.Operation)
-		}
-	}
-	order := map[string]int{"Cluster": 0, "Topic": 1, "Group": 2}
-	slices.SortFunc(keys, func(a, b key) int {
-		if order[a.res] != order[b.res] {
-			return order[a.res] - order[b.res]
-		}
-		return strings.Compare(a.name, b.name)
-	})
-	var out []string
-	for _, k := range keys {
-		var b strings.Builder
-		b.WriteString("kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal " + ACLPlaceholder)
-		o := slices.Clone(ops[k])
-		slices.Sort(o)
-		for _, op := range o {
-			b.WriteString(" --operation " + op)
-		}
-		switch k.res {
+		a := security.ACL{Pattern: security.Literal, Principal: ACLPlaceholder, Host: security.Wildcard,
+			Operation: security.Operation(n.Operation), Permission: security.Allow}
+		switch n.Resource {
 		case "Cluster":
-			b.WriteString(" --cluster")
+			a.ResourceType, a.Name = security.Cluster, security.ClusterName
 		case "Topic":
-			if k.name == "" {
-				b.WriteString(" --topic '*'")
-			} else {
-				b.WriteString(" --topic " + k.name)
+			a.ResourceType, a.Name = security.Topic, n.Name
+			if n.Name == "" {
+				a.Name = security.Wildcard
 			}
 		case "Group":
-			b.WriteString(" --group '*'")
+			a.ResourceType, a.Name = security.Group, security.Wildcard
 		}
-		out = append(out, b.String())
+		acls = append(acls, a)
+	}
+	slices.SortStableFunc(acls, func(a, b security.ACL) int {
+		return cmp.Or(order[a.ResourceType]-order[b.ResourceType], strings.Compare(a.Name, b.Name), strings.Compare(string(a.Operation), string(b.Operation)))
+	})
+	var out []string
+	for _, c := range security.ACLCommands(ACLBroker, acls, false) {
+		out = append(out, security.OneLine(c))
 	}
 	return out
 }
+
+// ACLBroker is the address of the brokers in the lines to copy: Koncierge does not write the one of the cluster there.
+const ACLBroker = "<broker:port>"

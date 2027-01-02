@@ -12,6 +12,7 @@ banc : les temps de capture suivront.
 - Sur ce banc saturé, à partir de 50 000 partitions, un plan de rééquilibrage ou de vidage était refusé (409) : les autres brokers ne confirmaient pas la lecture à temps. Le temps qui leur est laissé suit maintenant la durée de la dernière lecture, 20 s par broker au plus ; si cette lecture a pris plus de 35 s, le plan peut encore être refusé. Ce n'est pas encore remesuré sur le banc. Sans confirmation, Koncierge ne calcule toujours aucun plan.
 - La vitesse d'un rééquilibrage est estimée, pas mesurée.
 - Les droits calculés à partir des ACL ont été comparés à un vrai broker pour les topics ; les ACL restreintes à un hôte, les groupes et les identifiants transactionnels reposent sur le simulateur.
+- Le nom qu'un listener donne à un certificat a été comparé à celui que calcule Java, et à de vrais brokers (3.9 et 4.4) pour quelques certificats seulement. Les commandes Kafka à copier ont été lancées sur ces mêmes brokers.
 - Schema Registry et Connect ont été essayés sur quelques instances réelles (voir plus bas), pas sur tous les connecteurs.
 - Les détecteurs (groupes bloqués, rééquilibrages, topic silencieux) n'ont tourné que sur des simulateurs et de petits bancs.
 
@@ -20,7 +21,8 @@ banc : les temps de capture suivront.
 - Les chiffres viennent de l'Admin API de Kafka et de quelques topics que Koncierge lit ([sécurité et confiance](security-and-trust.md)). Kafka 3.9 et 4.x exploités par vous-même sont visés. Strimzi, Redpanda et MSK devraient
   être compatibles mais n'ont pas été essayés ; il n'y a aucune garantie ailleurs.
 - Kerberos et OAUTHBEARER ne sont pas pris en charge ([connexion](../2-install/connect.md)).
-- `super.users` est caché à l'Admin API : un changement de sécurité est donc jugé sans savoir qui peut tout faire.
+- `super.users` est caché à l'Admin API : un changement de sécurité est donc jugé sans savoir qui peut tout faire. Un super administrateur peut déclarer cette liste dans Koncierge ([sécurité](../4-use/organization/security.md)) : les écrans et l'assistant la montrent, en disant qui l'a déclarée et quand, mais aucun garde-fou, aperçu ou nettoyage ne s'appuie sur elle.
+- Un compte par certificat n'est jugé « jamais donné » que si Koncierge lit tous les listeners et qu'aucun ne peut le donner. Un listener SASL qui accepte autre chose que SCRAM peut donner n'importe quel nom : rien n'est alors jugé. De même avec un `principal.builder.class` à vous, ou des contrôleurs à part qui écoutent autrement qu'en `PLAINTEXT`. Un broker arrêté qui ne porte plus aucune réplique est invisible : si lui seul donne un nom, ce nom peut être jugé à tort, et mieux vaut copier ses droits que les retirer.
 - Il n'y a pas de droits par topic : un opérateur d'un cluster peut agir sur tous ses topics.
 - Un changement plus court qu'une capture peut échapper au journal.
 - À une date passée, les tailles de réplicas sont inconnues : les vues donnent des partitions, pas des octets.

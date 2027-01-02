@@ -45,6 +45,9 @@ func accessTools() []*Tool {
 				"in the form plan_acl takes to create or delete them. Use it to see the exact entries before proposing to delete one, " +
 				"or \"which ACLs does alice have?\". access tells the effective rights instead. by_topic is what the screen Security draws, " +
 				"the effective rights of writing and reading by row of topics (a name or a prefix*), the filters choosing the rows and never the rights; " +
+				"by_team: true adds teams, what the screen draws by team: from the accounts of each team (or of none, or User:* as everyone), to the topics of each team, and links, " +
+				"the topics of a team that the accounts of another, or its own, write or read (counted topic by topic, denials and machines included, each link naming up to three accounts with the ACL that opens most of them); " +
+				"- is no team and * everyone; the filters choose the accounts, never their rights. " +
 				"open_to_everyone (what User:* is given), topics_without_acl and consumer_groups_named (the consumer groups that ACLs name) are of the whole cluster, whatever the filters. Says so when the cluster has no authorizer " +
 				"or Koncierge may not read its ACLs.",
 			Params: object(nil, map[string]any{
@@ -56,7 +59,10 @@ func accessTools() []*Tool {
 				"exact":      prop("string", "literal:<name> or prefixed:<name>: only the ACLs of this resource name and pattern, to the letter; give type too."),
 				"covering":   prop("boolean", "Read name as a resource: keep the ACLs that cover it, by its name, by the wildcard or by a prefix."),
 				"operation":  prop("string", "Only this operation (Read, Write, Describe...)."),
+				"host":       prop("string", "Only the ACLs limited to this address, to the letter (10.1.2.3 does not bring 10.1.2.30); * for those with no limit of machine."),
+				"host_text":  prop("string", "Only the ACLs whose host contains this text (10.1.2)."),
 				"permission": enum("Only allowances or only denials.", "allow", "deny"),
+				"by_team":    prop("boolean", "Add teams: who may write and read the topics of which team."),
 				"limit":      prop("integer", "How many entries at most; 30 by default."),
 			}),
 			run: acls,
@@ -85,15 +91,26 @@ func accessTools() []*Tool {
 				"Never a password or any secret: Kafka does not give one. Filter by a part of the name, by mechanism, by team (- for none) " +
 				"or with no_acl to keep the accounts no ACL names (super users aside), or with review to keep those to look at. reads and writes are the topics " +
 				"(a name or a prefix*) that the ACLs naming the account give it, less the denials; what User:* gives is not listed there (acls). " +
-				"super_user is null when the brokers hide super.users; a super user may do anything. all_accounts counts every account. " +
+				"super_user is null when neither the brokers nor a declaration say super.users; a declared one is not read from the brokers (declared says by whom); a super user may do anything. all_accounts counts every account. " +
 				"When the ACLs are not read, acls_not_read says so: nothing then tells what an account may do. access tells what an account may do; acls its ACLs. " +
-				"Says so when Koncierge may not read the accounts.",
+				"origin chooses the block of the screen: password (the SCRAM accounts, by default: other_origins then counts the names of the two others), certificate (the names of the certificates of the clients, which the ACLs and the quotas name) or unknown (names whose origin Koncierge cannot tell: origin_unknown_because says why). " +
+				"For the origin certificate, listeners are the listeners of the brokers (auth, inter: between brokers, state unknown with why when their rules cannot be computed) and names says, for each listener that asks for a certificate, " +
+				"whether it can give the account that name (gives yes or no: proven; unproven, unknown: Koncierge cannot tell) and the name it gives instead when it is not that one; " +
+				"never is true when no listener gives that name, and never_because says why: the ACLs of such a name serve no client, but do not remove them on that word, " +
+				"copy their rights to the name Kafka gives (plan_acl copy_from), except when never_because is refused or no_certificate: Kafka gives no name then, there is nothing to copy to. Never say a name is never given when never is not true. " +
+				"Says so when Koncierge may not read the accounts. " +
+				"With certificate (the PEM text of a client certificate, or a name as Kafka writes it), nothing of the list is read: the answer is what each listener that asks for a certificate makes of it " +
+				"(named: the name Kafka gives it, refused, not_given, unknown: why then says what each broker does when they do not read the listener alike), its dates and state, and what that name may read and write (listener by listener, as the authorizer answers from a machine that no ACL names, denials included; read_hosts and write_hosts are the machines that reads_hosts and writes_hosts more topics are limited to, read_except and write_except those that reads_except and writes_except of the topics are refused from). " +
+				"A certificate that signs itself (self_signed) is taken only by a broker whose own store holds it, which then looks neither at its dates nor at its usage. " +
+				"Never ask the person for a private key and never put one in certificate: a text that holds one is refused and nothing of it is kept.",
 			Params: object(nil, map[string]any{
-				"cluster":   argCluster,
-				"q":         prop("string", "Only the accounts whose name contains this."),
-				"mechanism": enum("Only the accounts that have this mechanism.", "SCRAM-SHA-256", "SCRAM-SHA-512"),
-				"team":      prop("string", "Only the accounts of this team; - for those of no team."),
-				"no_acl":    prop("boolean", "Only the accounts that no ACL names, super users aside (the ACLs on User:* apply to them too)."),
+				"cluster":     argCluster,
+				"certificate": prop("string", "A client certificate to try, as PEM text (only the CERTIFICATE blocks), or a name such as CN=orders,OU=Shop,O=Example. Never a private key."),
+				"q":           prop("string", "Only the accounts whose name contains this."),
+				"mechanism":   enum("Only the accounts that have this mechanism.", "SCRAM-SHA-256", "SCRAM-SHA-512"),
+				"team":        prop("string", "Only the accounts of this team; - for those of no team."),
+				"no_acl":      prop("boolean", "Only the accounts that no ACL names, super users aside (the ACLs on User:* apply to them too)."),
+				"origin":      prop("string", "The block of accounts: "+strings.Join(accountOrigins, ", ")+" (the first, the SCRAM accounts, by default; then the names of certificates; then the names of unknown origin)."),
 				"review": enum("Only the accounts to review for this reason: no ACL names them, they may read and write every topic, or an ACL names a topic that is gone.",
 					reviewReasons...),
 				"limit": prop("integer", "How many accounts at most; 30 by default."),
@@ -251,20 +268,62 @@ func viewPattern(p security.PatternAccess) patternView {
 	return v
 }
 
-// fallbackWords say what a resource that no ACL covers lets people do.
+// fallbackWords say what a resource that no ACL covers lets people do, and not who told it: a declaration may have (declaredWords).
 var fallbackWords = map[security.Fallback]string{
-	security.FallbackAllow:   "No ACL covers it, and the brokers let everyone use a resource that has none (allow.everyone.if.no.acl.found is true): everyone may do anything with it.",
-	security.FallbackDeny:    "No ACL covers it, and the brokers refuse a resource that has none (allow.everyone.if.no.acl.found is false): only the super users may use it.",
+	security.FallbackAllow:   "No ACL covers it, and everyone may use a resource that has none (allow.everyone.if.no.acl.found is true): everyone may do anything with it.",
+	security.FallbackDeny:    "No ACL covers it, and a resource that has none is refused (allow.everyone.if.no.acl.found is false): only the super users may use it.",
 	security.FallbackUnknown: "No ACL covers it, and allow.everyone.if.no.acl.found is not visible to Koncierge: whether everyone or only the super users may use it is not known.",
 }
 
-// superUsersNote reminds, when the brokers hide super.users, that the principals
-// in it may do anything and are not shown.
-func superUsersNote(s security.Settings) string {
-	if s.SuperUsersKnown {
-		return ""
+// declaredSays is what a reading of the security tells of a declaration: a setting the brokers hide, that a super administrator
+// gave to Koncierge. Unread says that the base did not answer, so that a declaration may exist.
+type declaredSays struct {
+	Declared *struct {
+		SuperUsers    bool   `json:"super_users"`
+		AllowEveryone bool   `json:"allow_everyone"`
+		By            string `json:"by"`
+		At            int64  `json:"at"`
+	} `json:"declared"`
+	DeclaredUnread bool `json:"declared_unread"`
+}
+
+// shownRead is security.Settings as the routes give them: with the declaration that fills in what the brokers hide.
+type shownRead struct {
+	security.Settings
+	declaredSays
+}
+
+// declaredWords says what comes from a declaration and not from the brokers, "" when nothing does.
+func (x *exec) declaredWords(d declaredSays) string {
+	var s string
+	if v := d.Declared; v != nil {
+		who := " by " + v.By + " on " + x.date(v.At) + ", not read from the brokers."
+		if v.SuperUsers {
+			s += " super.users is declared" + who + " Its list may be incomplete."
+		}
+		if v.AllowEveryone {
+			s += " allow.everyone.if.no.acl.found is declared" + who
+		}
 	}
-	return " super.users is not visible to Koncierge (the brokers hide it): the principals in it may do anything, whatever the ACLs, and are not shown."
+	if d.DeclaredUnread {
+		s += " A declaration may exist that Koncierge could not read."
+	}
+	return s
+}
+
+// toDeclare is where a super administrator gives Koncierge what the brokers hide: the assistant never does it.
+func (x *exec) toDeclare(cluster string) string {
+	return " A super administrator can declare to Koncierge what the brokers hide: " + x.securityLink(cluster, url.Values{"open": {"settings"}})
+}
+
+// superUsersNote reminds, when the brokers hide super.users, that the principals
+// in it may do anything and are not shown, or that they are declared and not read.
+func (x *exec) superUsersNote(cluster string, s shownRead) string {
+	if s.Declared != nil && s.Declared.SuperUsers || s.SuperUsersKnown {
+		return x.declaredWords(s.declaredSays)
+	}
+	return " super.users is not visible to Koncierge (the brokers hide it): the principals in it may do anything, whatever the ACLs, and are not shown." +
+		x.declaredWords(s.declaredSays) + x.toDeclare(cluster)
 }
 
 // touchesWhy says why the touches of a principal are not given.
@@ -310,7 +369,7 @@ func access(x *exec, a args) (any, error) {
 	}
 	var r struct {
 		securityRead
-		Settings  security.Settings        `json:"settings"`
+		Settings  shownRead                `json:"settings"`
 		Total     int                      `json:"total"`
 		Truncated bool                     `json:"truncated"`
 		Resource  *security.ResourceAccess `json:"resource"`
@@ -343,6 +402,10 @@ func access(x *exec, a args) (any, error) {
 	if r.Settings.SuperUsersKnown {
 		ans["super_users"] = top(r.Settings.SuperUsers, 20)
 	}
+	if words := x.declaredWords(r.Settings.declaredSays); words != "" {
+		ans["declared"] = strings.TrimSpace(words)
+		ans["super_users_declared"] = r.Settings.Declared != nil && r.Settings.Declared.SuperUsers
+	}
 	limit := a.limit(30, 100)
 
 	if ra := r.Resource; ra != nil {
@@ -358,6 +421,9 @@ func access(x *exec, a args) (any, error) {
 		if ra.NoACL {
 			ans["no_acl"] = true
 			ans["without_acl"] = fallbackWords[ra.Fallback]
+			if ra.Fallback == security.FallbackUnknown {
+				ans["without_acl"] = fallbackWords[ra.Fallback] + x.toDeclare(id)
+			}
 			return ans, nil
 		}
 		ans["principals_total"] = r.Total
@@ -366,7 +432,7 @@ func access(x *exec, a args) (any, error) {
 			list = append(list, held{p.Principal, p.Super, boil(p.Rights), x.securityLink(id, url.Values{"tab": {"principal"}, "principal": {p.Principal}})})
 		}
 		ans["note"] = "allow and deny are the operations from any host; from_hosts the ones that differ for a host an ACL names; User:* is everyone, whose rights count for each principal. super: named by super.users, it may do anything and no ACL, a deny included, applies to it." +
-			superUsersNote(r.Settings)
+			x.superUsersNote(id, r.Settings)
 		return fit(ans, "principals", list), nil
 	}
 
@@ -400,7 +466,7 @@ func access(x *exec, a args) (any, error) {
 		"A denial wins whichever pattern it comes from: a pattern that names one resource gives the verdict on it, and denied_by names the denials that decide it; " +
 		"a prefix or the wildcard keeps what it allows, denied_by names the denials of other patterns that cut into it (denied_more: others not listed), " +
 		"and covers leaves out only the topics or consumer groups where they refuse everything it allows (one operation left allowed keeps it). " +
-		"A resource no ACL covers follows resources_without_acl; a super user may do anything." + superUsersNote(r.Settings)
+		"A resource no ACL covers follows resources_without_acl; a super user may do anything." + x.superUsersNote(id, r.Settings)
 	return fit(ans, "patterns", list), nil
 }
 
@@ -412,7 +478,7 @@ func acls(x *exec, a args) (any, error) {
 	const read = 200 // the ACLs read from the API, which the entries sum up
 	q := url.Values{"limit": {fmt.Sprint(read)}}
 	view := url.Values{"tab": {"acls"}}
-	for _, name := range []string{"principal", "account", "type", "name", "exact", "operation", "permission"} {
+	for _, name := range []string{"principal", "account", "type", "name", "exact", "operation", "host", "host_text", "permission"} {
 		if v := strings.TrimSpace(a.str(name)); v != "" {
 			q.Set(name, v)
 			view.Set(name, v)
@@ -421,6 +487,10 @@ func acls(x *exec, a args) (any, error) {
 	if a.flag("covering") {
 		q.Set("match", "resource")
 		view.Set("match", "resource")
+	}
+	byTeam := a.flag("by_team")
+	if byTeam {
+		view.Set("by", "team")
 	}
 	var r struct {
 		securityRead
@@ -479,6 +549,9 @@ func acls(x *exec, a args) (any, error) {
 			groups = append(groups, group{p.Name, p.Names, p.Count, p.Denies, p.Broad})
 		}
 		ans["by_principal"] = groups
+	}
+	if byTeam {
+		x.teamRights(ans, id, q)
 	}
 	x.topicRights(ans, id, q)
 	return fit(ans, "entries", top(list, a.limit(30, 100))), nil
@@ -581,7 +654,100 @@ func rowTold(r security.TopicRow) topicRowTold {
 	return t
 }
 
-// topicRights adds to an answer on the ACLs what the screen draws of them. The rows take at most half of the answer.
+// teamTold is a side of the drawing by team, and teamLinkTold what goes from one to the other: both by the name that open_screen
+// takes after team:, which is "-" for no team and "*" for User:*. The route gives positions, which are easy to miscount.
+type teamTold struct {
+	Team     string `json:"team"`
+	Accounts *int   `json:"accounts,omitempty"`
+	Topics   *int   `json:"topics,omitempty"`
+}
+
+type teamLinkTold struct {
+	From     string             `json:"from"`
+	To       string             `json:"to"`
+	Right    string             `json:"right"`
+	Topics   int                `json:"topics"`
+	Accounts int                `json:"accounts"`
+	Who      []security.TeamWho `json:"who"`
+}
+
+// teamRights adds to an answer what the screen draws by team, as the route gives it: nothing is counted here. Asked for, the
+// teams take up to half of the answer: the two sides a quarter, the links the rest.
+func (x *exec) teamRights(ans map[string]any, cluster string, q url.Values) {
+	var r struct {
+		securityRead
+		security.TeamRights
+		AllTopics *bool `json:"all_topics"`
+	}
+	if err := x.get("/clusters/"+esc(cluster)+"/security/teams", q, &r); err != nil {
+		ans["teams_not_read"] = "The rights by team could not be read: " + err.Error()
+		return
+	}
+	named := func(kind security.TeamKind, name string) string {
+		switch kind {
+		case security.TeamNone:
+			return "-"
+		case security.TeamEveryone:
+			return "*"
+		}
+		return name
+	}
+	switch {
+	case r.unreadable() != "":
+		ans["teams_not_read"] = r.unreadable()
+		return
+	case !r.Topology:
+		ans["teams_not_read"] = "The topics of the cluster are not read: the teams cannot be linked to the ACLs."
+		return
+	case !slices.ContainsFunc(r.To, func(t security.TeamTo) bool { return t.Kind == security.TeamTeam }):
+		ans["teams_not_read"] = "No team is declared in Koncierge: no account and no topic has one."
+		return
+	}
+	from, to, links := []teamTold{}, []teamTold{}, []teamLinkTold{}
+	for _, t := range r.From {
+		from = append(from, teamTold{Team: named(t.Kind, t.Name), Accounts: &t.Accounts})
+	}
+	for _, t := range r.To {
+		to = append(to, teamTold{Team: named(t.Kind, t.Name), Topics: &t.Topics})
+	}
+	for _, l := range r.Links {
+		links = append(links, teamLinkTold{from[l.From].Team, to[l.To].Team, l.Right, l.Topics, l.Accounts, l.Who})
+	}
+	fits := func(v any, most int) bool {
+		b, err := json.Marshal(v)
+		return err != nil || len(b) <= most
+	}
+	k := max(len(from), len(to))
+	for k > 0 && !fits([]any{top(from, k), top(to, k)}, MaxResult/4) {
+		k = k * 3 / 4
+	}
+	teams := map[string]any{"from": top(from, k), "to": top(to, k)}
+	// What the screen says first: teams are declared, and no account has one.
+	if r.Named > 0 && r.Teamed == 0 {
+		said := "No account that an ACL names has a team: who comes in at whom cannot be told."
+		if h := r.Hint; h != nil {
+			said += fmt.Sprintf(" For example, a rule on the accounts that start with User:%s (%d of them) would give them the team %s.", h.Prefix, h.Accounts, h.Team)
+		}
+		teams["accounts_without_team"] = said
+	}
+	if r.AllTopics == nil || !*r.AllTopics {
+		teams["note"] = "Some topics may be hidden from Koncierge: the counts may be short."
+	}
+	n := len(links)
+	for n > 0 && !fits([]any{teams, links[:n]}, MaxResult/2) {
+		n = n * 3 / 4
+	}
+	teams["links"] = links[:n]
+	for key, more := range map[string]int{"from_more": len(from) - k, "to_more": len(to) - k, "links_more": len(links) - n} {
+		if more > 0 {
+			teams[key] = more
+		}
+	}
+	ans["teams"] = teams
+}
+
+// topicRights adds to an answer on the ACLs what the screen draws of them. The rows take what is left of half of the answer, or
+// of three quarters when the teams are in it.
 func (x *exec) topicRights(ans map[string]any, cluster string, q url.Values) {
 	// The rows are those of the screen: a filter on another type of resource keeps none, which would read as nobody.
 	if t := q.Get("type"); t != "" && t != string(security.Topic) {
@@ -594,9 +760,13 @@ func (x *exec) topicRights(ans map[string]any, cluster string, q url.Values) {
 		RowsMore *security.MoreRows  `json:"rows_more"`
 		Beyond   security.Beyond     `json:"beyond"`
 		Summary  security.Summary    `json:"summary"`
+		declaredSays
 	}
 	if err := x.get("/clusters/"+esc(cluster)+"/security/rights", q, &r); err != nil || r.unreadable() != "" {
 		return
+	}
+	if words := x.declaredWords(r.declaredSays); words != "" {
+		ans["declared"] = strings.TrimSpace(words)
 	}
 	e := r.Summary.Everyone
 	open := map[string]any{"other_grants": e.Grants, "operations": e.Operations}
@@ -630,9 +800,13 @@ func (x *exec) topicRights(ans map[string]any, cluster string, q url.Values) {
 	if r.RowsMore != nil {
 		more += r.RowsMore.Rows
 	}
+	most := MaxResult / 2
+	if ans["teams"] != nil {
+		most = MaxResult * 3 / 4
+	}
 	for n := len(rows); ; n = n * 3 / 4 {
 		ans["by_topic"] = rows[:n]
-		if b, err := json.Marshal(ans); err != nil || len(b) <= MaxResult/2 || n == 0 {
+		if b, err := json.Marshal(ans); err != nil || len(b) <= most || n == 0 {
 			more += len(rows) - n
 			break
 		}
@@ -735,6 +909,9 @@ func quotas(x *exec, a args) (any, error) {
 	return fit(ans, "quotas", list), nil
 }
 
+// The blocks of accounts of the screen, as the route names them.
+var accountOrigins = []string{"password", "certificate", "unknown"}
+
 var reviewReasons = []string{string(security.ReviewNoACL), string(security.ReviewAllRights), string(security.ReviewGoneTopic)}
 
 // reviewText says a reason to review, with the first gone topic.
@@ -754,6 +931,9 @@ func accounts(x *exec, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if text := strings.TrimSpace(a.str("certificate")); text != "" {
+		return tryCertificate(x, id, text)
+	}
 	q := url.Values{"limit": {"1000"}}
 	view := url.Values{"tab": {"users"}}
 	for _, name := range []string{"q", "mechanism", "team"} {
@@ -765,6 +945,14 @@ func accounts(x *exec, a args) (any, error) {
 	if a.flag("no_acl") {
 		q.Set("no_acl", "1")
 		view.Set("no_acl", "1")
+	}
+	origin := strings.ToLower(strings.TrimSpace(a.str("origin")))
+	if origin != "" {
+		if !slices.Contains(accountOrigins, origin) {
+			return nil, fmt.Errorf("invalid origin=%s: %s", origin, strings.Join(accountOrigins, ", "))
+		}
+		q.Set("origin", origin)
+		view.Set("origin", origin)
 	}
 	// The route has no filter by reason: the screen and the tool keep the accounts themselves.
 	reason := strings.TrimSpace(a.str("review"))
@@ -781,21 +969,41 @@ func accounts(x *exec, a args) (any, error) {
 		Quotas    map[string]security.QuotaValue `json:"quotas"`
 		SuperUser *bool                          `json:"super_user"`
 		*security.AccountReview
+		// What the listeners make of the name, for the accounts that are not of a password (the route does not repeat the origin asked).
+		Why      string          `json:"why"`
+		CN       string          `json:"cn"`
+		OU       string          `json:"ou"`
+		Never    bool            `json:"never"`
+		NeverWhy string          `json:"never_why"`
+		Names    []listenerGives `json:"names"`
 	}
 	var r struct {
 		securityRead
-		ACLs         *securityRead          `json:"acls"`
-		Total        int                    `json:"total"`
-		Items        []item                 `json:"items"`
-		WildcardACLs *int                   `json:"wildcard_acls"`
-		Summary      *security.UsersSummary `json:"summary"`
+		ACLs         *securityRead    `json:"acls"`
+		Total        int              `json:"total"`
+		Items        []item           `json:"items"`
+		WildcardACLs *int             `json:"wildcard_acls"`
+		Summary      *accountsSummary `json:"summary"`
+		Origins      map[string]int   `json:"origins"`
+		Listeners    []listenerTold   `json:"listeners"`
+		declaredSays
 	}
 	if err := x.get("/clusters/"+esc(id)+"/security/users", q, &r); err != nil {
 		return nil, err
 	}
 	ans := x.withState(map[string]any{"cluster": id, "link": x.securityLink(id, view)}, r.securityRead)
+	// Without an origin asked, the answer is of the SCRAM accounts, which Kafka may refuse to list where certificates name every
+	// client: it says how many names are of the other blocks, and nothing else of them.
+	if origin == "" {
+		if c, u := r.Origins["certificate"], r.Origins["unknown"]; c+u > 0 {
+			ans["other_origins"] = map[string]int{"certificate": c, "unknown": u}
+		}
+	}
 	if r.unreadable() != "" {
 		return ans, nil
+	}
+	if words := x.declaredWords(r.declaredSays); words != "" {
+		ans["declared"] = strings.TrimSpace(words)
 	}
 	// The accounts are read, the ACLs maybe not: an account without reads or writes then says nothing of its rights.
 	reviewed := true
@@ -848,12 +1056,33 @@ func accounts(x *exec, a args) (any, error) {
 		Writes     []string `json:"writes,omitzero"`
 		WritesMore int      `json:"writes_more,omitempty"`
 		Review     []string `json:"review,omitzero"`
+		// For the origins certificate and unknown: the name as the certificate has it, what each listener makes of it, and why no listener gives it.
+		Origin       string          `json:"origin,omitempty"`
+		CN           string          `json:"cn,omitempty"`
+		OU           string          `json:"ou,omitempty"`
+		Names        []listenerGives `json:"names,omitzero"`
+		Never        bool            `json:"never,omitempty"`
+		NeverBecause string          `json:"never_because,omitempty"`
+		UnknownWhy   string          `json:"origin_unknown_because,omitempty"`
 	}
 	list := []account{}
+	neverSeen, copyable := false, false // copyable: a name that is never given has another that Kafka gives instead
 	for _, it := range top(items, a.limit(30, 100)) {
 		ac := account{Name: it.Name, Mechanisms: []mechanism{}, Team: it.Team, ACLs: it.ACLCount, Quotas: it.Quotas, SuperUser: it.SuperUser}
 		for _, m := range it.Mechanisms {
 			ac.Mechanisms = append(ac.Mechanisms, mechanism{m.Mechanism, m.Iterations})
+		}
+		if origin != "" {
+			ac.Origin, ac.CN, ac.OU, ac.Names, ac.Never = origin, it.CN, it.OU, it.Names, it.Never
+			ac.NeverBecause, ac.UnknownWhy = neverTexts[it.NeverWhy], unknownTexts[it.Why]
+			if it.Never && ac.NeverBecause == "" {
+				ac.NeverBecause = it.NeverWhy
+			}
+			if it.Why != "" && ac.UnknownWhy == "" {
+				ac.UnknownWhy = it.Why
+			}
+			neverSeen = neverSeen || it.Never
+			copyable = copyable || it.Never && it.NeverWhy != "refused" && it.NeverWhy != "no_certificate"
 		}
 		if v := it.AccountReview; v != nil {
 			ac.Admin, ac.ReadsMore, ac.WritesMore = v.Admin, v.ReadsMore, v.WritesMore
@@ -865,6 +1094,22 @@ func accounts(x *exec, a args) (any, error) {
 		list = append(list, ac)
 	}
 	ans["accounts_matched"] = total
+	if origin != "" {
+		ans["origins"], ans["listeners"] = r.Origins, r.Listeners
+		switch {
+		case copyable:
+			ans["never_note"] = "A name that no listener gives serves no client, but do not propose to remove its ACLs on that alone: the name Kafka gives may be the one they were meant for, so propose to copy their rights to it (plan_acl copy_from) and let the person choose. Not for refused and no_certificate: Kafka gives those none, there is nothing to copy them to."
+		case neverSeen:
+			ans["never_note"] = "A name that no listener gives serves no client, but do not propose to remove its ACLs on that alone. For refused and no_certificate Kafka gives no name, so there is none to copy their rights to."
+		}
+	}
+	if len(list) > 0 && list[0].SuperUser == nil {
+		who := ", and no one declared them."
+		if r.DeclaredUnread {
+			who = "." + x.declaredWords(r.declaredSays)
+		}
+		ans["super_users_hidden"] = "The brokers hide super.users" + who + x.toDeclare(id)
+	}
 	if r.WildcardACLs != nil {
 		ans["note"] = fmt.Sprintf("The accounts listed have no ACL of their own, but the %d ACLs on User:* (everyone) apply to them too.", *r.WildcardACLs)
 	}

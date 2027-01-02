@@ -113,7 +113,7 @@ type Party struct {
 	// ACLs are those that decide, none for a super user; ACLsTotal counts them all.
 	ACLs      []ACL `json:"acls"`
 	ACLsTotal int   `json:"acls_total"`
-	// SuperUser is absent when the brokers hide super.users.
+	// SuperUser is absent when the super users are not known.
 	SuperUser *bool `json:"super_user,omitempty"`
 	HostScope
 }
@@ -130,9 +130,16 @@ type Refusal struct {
 // reading is what the ACLs make of one operation over the names of a row.
 type reading struct {
 	permitted int // names permitted from some machine
-	scope     HostScope
-	spans     [][2]int // the runs of names permitted, in order
-	acls      []ACL    // those that decide, in the order of the index
+	// onlyHosts counts those of them that a machine with no name is refused, and hostsOnly are the
+	// machines that they name.
+	onlyHosts int
+	hostsOnly []string
+	// exceptHosts counts those that are refused from some machines, which hostsExcept names.
+	exceptHosts int
+	hostsExcept []string
+	scope       HostScope
+	spans       [][2]int // the runs of names permitted, in order
+	acls        []ACL    // those that decide, in the order of the index
 }
 
 // read works out an operation over sorted names, among the ACLs that name the
@@ -193,6 +200,14 @@ func read(op Operation, acls []ACL, names []string, super bool) reading {
 			}
 		}
 		out.permitted += bounds[i+1] - lo
+		if !super && right.Effect != EffectAllow {
+			out.onlyHosts += bounds[i+1] - lo
+			out.hostsOnly = append(out.hostsOnly, scope.OnlyFrom...)
+		}
+		if len(scope.ExceptFrom) > 0 {
+			out.exceptHosts += bounds[i+1] - lo
+			out.hostsExcept = append(out.hostsExcept, scope.ExceptFrom...)
+		}
 		out.spans = append(out.spans, [2]int{lo, bounds[i+1]})
 		if first == nil {
 			first = &scope
@@ -203,6 +218,10 @@ func read(op Operation, acls []ACL, names []string, super bool) reading {
 	if first != nil && !out.scope.ByHost {
 		out.scope = *first
 	}
+	slices.Sort(out.hostsOnly)
+	out.hostsOnly = slices.Compact(out.hostsOnly)
+	slices.Sort(out.hostsExcept)
+	out.hostsExcept = slices.Compact(out.hostsExcept)
 	slices.SortFunc(out.acls, compare)
 	out.acls = slices.Compact(out.acls)
 	if out.acls == nil {

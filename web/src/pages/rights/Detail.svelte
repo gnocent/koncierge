@@ -7,7 +7,7 @@
   import { copyText } from '../../lib/clipboard';
   import { dateTime, duration, timeOfDay } from '../../lib/format';
   import { t, tk } from '../../lib/i18n';
-  import { functionPicto, needLabel } from '../../lib/rights';
+  import { closesOthers, functionPicto, needLabel } from '../../lib/rights';
   import { enc } from '../../lib/router.svelte';
   import { tip } from '../../lib/tip';
   import { onWords, readKey } from './shape';
@@ -73,7 +73,8 @@
 </script>
 
 {#snippet mark(state: keyof typeof MARK)}<span class="mark {state}" aria-hidden="true">{MARK[state]}</span>{/snippet}
-{#snippet command(id: string, lines: readonly string[])}
+{#snippet command(lines: readonly string[])}
+  {#if closesOthers(lines.join('\n'))}<p class="warn small" data-testid="rights-closes-note">{t('wizard.rights.closes')}</p>{/if}
   {#each lines as line (line)}<code>{line}</code>{/each}
 {/snippet}
 {#snippet copier(id: string, lines: readonly string[], words: string)}
@@ -116,7 +117,7 @@
         <p class="muted" data-testid={`rights-effect-${fn.id}`}>{tk(`kr.eff.${fn.id}`)}</p>
         {#if fn.copy?.length}
           <div data-testid={`rights-acl-${fn.id}`}>
-            {@render command(fn.id, fn.copy)}
+            {@render command(fn.copy)}
             <p class="muted small">{t('kr.acl.help')}</p>
             {@render copier(fn.id, fn.copy, t('krb.copy'))}
           </div>
@@ -139,7 +140,7 @@
           {/each}
         </ul>
         {#if right.copy?.length}
-          {@render command(key, right.copy)}
+          {@render command(right.copy)}
           <p class="muted small">{t('kr.acl.help')}</p>
           {@render copier(key, right.copy, t('krb.copy'))}
         {/if}
@@ -162,7 +163,7 @@
             {#each lacking as f (f.id)}
               <p data-testid={`rights-missing-${f.id}`}>{t('kr.missing.fn', { fn: tk(`kr.fn.${f.id}`), state: tk(`kr.missing.state.${f.state}`), needs: needs(f, 'missing', 'partial') })}</p>
             {/each}
-            {@render command('all', c.copy)}
+            {@render command(c.copy)}
             <p class="muted small">{t('kr.acl.help')}</p>
             <button type="button" class="act" onclick={() => copy('all', c.copy)} data-testid="rights-copy-all">{copied === 'all' ? t('kr.copied') : t('krb.copyAll')}</button>
           </div>
@@ -256,6 +257,7 @@
   .state.complete {
     color: var(--ok-ink);
   }
+  .warn,
   .mark.partial,
   .mark.degraded,
   .state.degraded {

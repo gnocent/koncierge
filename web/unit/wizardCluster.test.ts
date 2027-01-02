@@ -1,7 +1,7 @@
 // The link `#c=` of the tool add_cluster and the assistant: what the tool puts in the link comes out identical. `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clusterBody, fromCluster, namesSecretFile, newMetricsForm, newSecurityForm, rightsVerdict } from '../src/components/wizard/cluster.ts';
+import { clusterBody, fromCluster, namesSecretFile, newMetricsForm, newSecurityForm, portMissing, portOf, rightsVerdict } from '../src/components/wizard/cluster.ts';
 
 const link = (c: unknown) => '#c=' + Buffer.from(JSON.stringify(c)).toString('base64url');
 
@@ -43,6 +43,37 @@ test('what the assistant does not take over is reported, not lost in silence', (
   assert.ok(p);
   assert.deepEqual(p.ignored.sort(), ['sasl.cert_file', 'schema_registry', 'tls.foo']);
   assert.equal(fromCluster(link({ name: 'x' })), null);
+});
+
+test('a port that is typed goes in a line to copy only when it is one', () => {
+  assert.deepEqual(['9404', 8778, '', '0', '-5', '99999', '8778.5', 'x', undefined, true].map(portOf), [9404, 8778, null, null, null, null, null, null, null, null]);
+});
+
+test('agents chosen without a port that can be read keep the step, and never reach the server', () => {
+  const metrics = (port: string, more = {}) => ({ ...newMetricsForm(), source: 'prometheus' as const, port, ...more });
+  assert.deepEqual(['', '99999', '8778.5', '9404'].map((p) => portMissing(metrics(p))), [true, true, true, false]);
+  assert.equal(portMissing(newMetricsForm()), false);
+  assert.equal(portMissing(metrics('', { sim: true })), false);
+  const sent = (port: string) => clusterBody(['k:9092'], newSecurityForm(), { metrics: metrics(port) }).metrics;
+  assert.equal(sent('99999'), undefined);
+  assert.deepEqual(sent('9404'), { source: 'prometheus', port: 9404 });
+});
+
+test('the mechanism of a link is read whatever its case', () => {
+  const p = fromCluster(link({ bootstrap: ['k:9092'], sasl: { mechanism: 'scram-sha-512', username: 'u' } }));
+  assert.equal(p!.security.mechanism, 'SCRAM-SHA-512');
+});
+
+test('the port of the metrics is a whole number, or is not taken over: it goes in a line to copy', () => {
+  const port = (v: unknown) => {
+    const p = fromCluster(link({ bootstrap: ['k:9092'], metrics: { source: 'jolokia', port: v } }));
+    assert.ok(p);
+    return [p.metrics.port, p.ignored];
+  };
+  assert.deepEqual(port(8778), ['8778', []]);
+  assert.deepEqual(port('8778'), ['8778', []]);
+  assert.deepEqual(port(undefined), ['', []]);
+  for (const odd of ['8778"; id #', 0.5, -1, 65536, '$(id)', {}]) assert.deepEqual(port(odd), ['', ['metrics.port']], String(odd));
 });
 
 test('a CA alone is not a secret, a key or a password file is', () => {

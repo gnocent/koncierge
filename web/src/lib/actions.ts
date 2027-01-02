@@ -107,6 +107,10 @@ export function noteBody(side: 'blocker' | 'warning', n: ActionNote, ctx?: { clu
     const why = last ? t('sref.why.noVersion', { subject, version, last }) : t('sref.why.noSubject', { subject });
     return t('action.blocker.reference_unknown', { name, why });
   }
+  // A copy from a super user that no ACL names says so.
+  if (n.code === 'copy_nothing' && (n.detail === 'super_user' || n.detail === 'super_unknown')) return t(`action.blocker.copy_nothing.${n.detail}`);
+  // A copy that would create more ACLs than one action may: how many.
+  if (n.code === 'copy_too_many' && /^\d+$/.test(n.detail ?? '')) return tn('action.blocker.copy_too_many', Number(n.detail));
   // The registry gives its reasons as they are; it may give none.
   if (n.code === 'incompatible' && !n.detail) return t('action.blocker.incompatible.none');
   // A schema the registry holds already, "version 3, id 100231"; a version that others refer to, "v2 by orders-value v4, x v1".
@@ -139,8 +143,21 @@ export function noteBody(side: 'blocker' | 'warning', n: ActionNote, ctx?: { clu
 }
 
 /** A note, in words; the one of a message of a gesture of several says which one: `Message 3 : …`. */
-/** The notes whose detail is a count of partitions: their sentence has a singular and a plural (`<key>.one`, `<key>.other`). */
-const COUNTED_NOTES = new Set(['demote_left', 'demoted_not_back', 'undo_first_held', 'undo_not_ready', 'demotion_overlaps', 'undo_claimed']);
+/** The notes whose detail is a count of partitions, or of ACLs: their sentence has a singular and a plural (`<key>.one`, `<key>.other`). */
+const COUNTED_NOTES = new Set([
+  'demote_left',
+  'demoted_not_back',
+  'undo_first_held',
+  'undo_not_ready',
+  'demotion_overlaps',
+  'undo_claimed',
+  'acl_exists',
+  'acl_missing',
+  'acl_deny',
+  'acl_wildcard_resource',
+  'acl_wildcard_principal',
+  'acl_all_operations',
+]);
 
 export function noteText(side: 'blocker' | 'warning', n: ActionNote, ctx?: { cluster: string; targetName?: string; placement?: boolean }): string {
   const text = noteBody(side, n, ctx);

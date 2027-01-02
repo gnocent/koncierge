@@ -2,6 +2,7 @@
   // The axis « Accès »: one line per account, its ACLs stacked, then the three operations on the consumer group; after them the super users,
   // who go round the ACLs, and every other account. A denial is red and wins. The ribbons run from the account to the doors.
   import type { Picto } from '../../../lib/pictos';
+  import { dateTime, dayDate } from '../../../lib/format';
   import { t, tn, type Key } from '../../../lib/i18n';
   import { tip } from '../../../lib/tip';
   import Pic from '../../../components/group/draw/DrawPicto.svelte';
@@ -90,7 +91,7 @@
   <div class="row" style:grid-row={facts.accounts.length + 2} data-testid="access-supers">
     <span class="who" class:none={noSupers}>
       {@render pic('shield')}
-      <span><b>{!supers || supers.list === null ? '–' : supers.list.length ? supers.list.map((u) => u.replace(/^User:/, '')).join(', ') : t('gsettings.top.aucun')}</b><span class="muted">super.users</span></span>
+      <span><b>{!supers || supers.list === null ? '–' : supers.list.length ? supers.list.map((u) => u.replace(/^User:/, '')).join(', ') : t('gsettings.top.aucun')}</b><span class="muted">{supers?.declared ? t('gsettings.access.supersDeclared', { date: dayDate(supers.declared.at) }) : 'super.users'}</span></span>
     </span>
     {#if supers?.list?.length}
       <span class="through"><span class="pass">{tn('gsettings.access.passes', supers.list.length)}</span></span>
@@ -116,6 +117,7 @@
           {#if facts.noAcl}
             <b>{t('security.access.noACL')}</b>
             <span class="muted" data-testid="access-fallback" data-fallback={facts.others}>{t(`security.access.fallback.${facts.others}` as Key)}</span>
+            {#if facts.othersDeclared}<span class="muted" data-testid="access-fallback-declared">{t('security.settings.defaultDeclared', { by: facts.othersDeclared.by, at: dateTime(facts.othersDeclared.at) })}</span>{/if}
           {:else if facts.others === 'unknown'}
             <b>{t('gsettings.access.unknown')}</b><span class="muted">{tn('gsettings.top.cutList', facts.accounts.length, { count: facts.accounts.length })}</span>
           {:else}

@@ -28,6 +28,15 @@
 #                                             certificates (C14.1 of the v15, TestMTLSOnARealKafka:
 #                                             the two TLS listeners of the bench that demand a
 #                                             certificate, with the key principal and without)
+#   recette/pass-security.sh commands [image ...] only the commands that Koncierge gives to copy
+#                                             (TestCommandsOnARealKafka: each is pasted in a shell of
+#                                             the broker, then the ACLs, the accounts and the quotas are
+#                                             read back)
+#   recette/pass-security.sh connection [image ...] only what the assistant "Add a cluster" gives to copy
+#                                             (TestConnectionCommandsOnARealKafka: the account, then the
+#                                             connection with each kind of identity; TestJolokiaRestricted-
+#                                             OnARealKafka: the agent reads with its file of restriction. The
+#                                             jars are in KC_AGENTS_DIR, not in git)
 #
 # Needs docker, openssl and Go. The images are never pulled. Each image is a
 # pass of about 2 minutes, one after the other; the bench is one broker of
@@ -50,6 +59,12 @@ tests='^(TestSecuredCluster|TestSecurityOnARealKafka|TestReplayRightsOnARealKafk
 if [ "${1:-}" = mtls ]; then
 	shift
 	tests='^TestMTLSOnARealKafka$'
+elif [ "${1:-}" = commands ]; then
+	shift
+	tests='^TestCommandsOnARealKafka$'
+elif [ "${1:-}" = connection ]; then
+	shift
+	tests='^(TestConnectionCommandsOnARealKafka|TestJolokiaRestrictedOnARealKafka)$'
 fi
 images=("$@")
 if [ ${#images[@]} -eq 0 ]; then images=(apache/kafka:3.9.2 apache/kafka:4.4.0); fi

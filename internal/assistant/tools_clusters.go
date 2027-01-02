@@ -27,10 +27,11 @@ func clusterTools() []*Tool {
 	return []*Tool{{
 		Name: "check_cluster",
 		Description: "Checks a cluster that is not saved yet, one step at a time, as the assistant \"Add a cluster\" does; nothing is written. Steps: addresses (are the bootstrap addresses reachable), " +
-			"security (does the connection and the identity hold), rights (what the account may do, whether it may read the messages included: no message is read), metrics (what the brokers give). " +
+			"security (does the connection and the identity hold), rights (what the account may do, whether it may read the messages included: no message is read; a command on every topic or every group, '*', closes them to the other accounts where the brokers let everyone use what has no ACL, allow.everyone.if.no.acl.found: say it with the command), metrics (what the brokers give), " +
+			"commands (the lines of the tools of Kafka to make the SCRAM account and to try the connection without Koncierge, written from the cluster given alone: no file is opened, nobody is joined, no password is written). " +
 			"When the check would send a secret to an address that is new, it needs the current password, which a tool never takes: the answer is then the error current_password_required, and the person goes through the assistant of the interface. Reserved to a super administrator.",
 		Params: object([]string{"step", "cluster"}, map[string]any{
-			"step":    enum("The step to run.", "addresses", "security", "rights", "metrics"),
+			"step":    enum("The step to run.", "addresses", "security", "rights", "metrics", "commands"),
 			"cluster": cluster,
 		}),
 		run: checkCluster,

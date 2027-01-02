@@ -92,6 +92,7 @@
         <p data-testid="access-noacl">
           {t('security.access.noACL')}
           <span data-testid="access-fallback" data-fallback={resource.fallback}>{t(`security.access.fallback.${resource.fallback ?? 'unknown'}` as Key)}</span>
+          {#if settings?.declared?.allow_everyone}<span data-testid="access-fallback-declared">{t('security.settings.defaultDeclared', { by: settings.declared.by, at: dateTime(settings.declared.at) })}</span>{/if}
         </p>
       {:else if asDots}
         <AccessDots principals={resource.principals} {principalHref} />
@@ -119,6 +120,7 @@
         <p class="muted small supers" data-testid="access-supers">
           {#if settings.super_users_known}
             {settings.super_users?.length ? t('security.settings.superUsers', { list: settings.super_users.join(', ') }) : t('security.settings.superNone')}
+            {#if settings.declared?.super_users}<span data-testid="access-supers-declared">{t('security.settings.superDeclared', { by: settings.declared.by, at: dateTime(settings.declared.at) })}</span>{/if}
           {:else}
             <span data-testid="access-supers-unknown">{t('security.settings.superUnknown')}</span>
           {/if}

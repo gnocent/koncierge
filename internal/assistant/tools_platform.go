@@ -36,7 +36,8 @@ func platformTools() []*Tool {
 				"rechecks; the collection's own refusals count too). Each function is complete, degraded (a right is missing or held for some objects only), closed (every right missing), unknown, " +
 				"or shut (a gesture that the configuration of the cluster closed on purpose: counted apart, never a degradation, its rights are not listed as missing and no line is given for it). " +
 				"UNKNOWN IS NOT MISSING: a right that Koncierge cannot establish (a simulated cluster, a broker that reports nothing, a consumer group outside the sample of 200, a topic that is not described) is unknown. " +
-				"It gives each right that is not granted with the functions that ask it, and the kafka-acls lines to copy (the account of Koncierge is a placeholder: it is never given to a tool). " +
+				"It gives each right that is not granted with the functions that ask it, and the kafka-acls lines to copy (the account of Koncierge is a placeholder: it is never given to a tool). Say it with a line on every topic or every group ('*'): " +
+				"where the brokers let everyone use what has no ACL (allow.everyone.if.no.acl.found), it closes them to the other accounts. " +
 				"It tests no gesture and reads no ACL. It says nothing of the state of the clusters (cluster_status), and no secret and no connection identifier come with it.",
 			Params: object(nil, map[string]any{"cluster": argCluster}),
 			run:    konciergeRights,

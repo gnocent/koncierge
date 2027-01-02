@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { targetOf } from '../../pages/approvals/shape';
   // One request in a line: the same three columns as the one open, smaller. The whole line opens it.
   import CurveIcon from '../CurveIcon.svelte';
   import { kindPicto } from '../../pages/approvals/picto';
@@ -29,7 +30,7 @@
     <span><b>{request.author}</b><span class="muted">{t('aps.open.since', { time: at(request.created) })}</span></span>
   </span>
   <span class="what">
-    <span class="name"><span class="muted"><CurveIcon name={kindPicto(request.kind)} size={16} /> {word}</span><b>{request.target}</b>{#if request.destructive}<span class="deny" data-testid="approval-destructive">{t('approval.destructive')}</span>{/if}</span>
+    <span class="name"><span class="muted"><CurveIcon name={kindPicto(request.kind)} size={16} /> {word}</span><b>{targetOf(request)}</b>{#if request.destructive}<span class="deny" data-testid="approval-destructive">{t('approval.destructive')}</span>{/if}</span>
     {#if change}<ChangeView {change} done={request.state === 'executed'} compact />{/if}
   </span>
   <span class="gate" class:stopped={waiting && gate?.code === 'blocked'}>

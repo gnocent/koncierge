@@ -32,6 +32,11 @@ En lecture seule, Koncierge a besoin de ces ACL. Une ACL manquante n'arrête pas
 | Dates exactes depuis les contrôleurs (facultatif) | `ClusterAction` et `Describe` sur le cluster, sur le listener des contrôleurs |
 | Suivre les changements d'ACL (facultatif) | `Describe` sur le cluster |
 
+**Si vos brokers laissent tout le monde accéder à ce qui n'a pas d'ACL** (`allow.everyone.if.no.acl.found=true`), une ACL ferme ce
+qu'elle nomme à tous les autres. La première ACL sur le cluster le ferme aussi aux brokers, qui s'arrêtent, et au compte qui pose les
+ACL : vérifiez avant que `super.users` nomme les deux. La première sur tous les topics, ou tous les consumer groups, les ferme à vos
+applications.
+
 Les écritures demandent leurs propres ACL, et seulement quand vous les ouvrez dans la configuration du cluster. La lecture des messages demande `Read` sur les topics ; elle est ouverte par défaut, `messages.enabled: false` la ferme.
 
 Le [contrôle](check.md) dit quel droit manque.

@@ -18,8 +18,9 @@ export function securityAddress(query: URLSearchParams): Record<string, string |
   }
   if (as === 'draw') change.as = null;
   if (tab === 'users' && query.get('sort') === 'iterations' && as !== 'table') change.as = as = 'table';
-  // The table of the ACLs is always by account, and an account is chosen among the accounts.
-  if (acls && query.get('by') !== 'account' && (as === 'table' || open === 'who' || open?.startsWith('p:'))) change.by = 'account';
+  // The table of the ACLs is by account, or keeps the axis by team; an account is chosen among the accounts.
+  const by = query.get('by');
+  if (acls && by !== 'account' && (as === 'table' ? by !== 'team' : open === 'who' || open?.startsWith('p:'))) change.by = 'account';
   if (query.has('offset')) change.offset = null;
   return Object.keys(change).length ? change : null;
 }

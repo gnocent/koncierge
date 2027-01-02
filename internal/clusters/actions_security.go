@@ -17,6 +17,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 
 	"koncierge/internal/api"
+	"koncierge/internal/kafkaclient"
 	"koncierge/internal/security"
 	"koncierge/internal/source"
 )
@@ -101,9 +102,12 @@ func readFailure(err error) (note, error) {
 // those it leaves because the cluster already holds them (or does not hold
 // them), and the difference it makes to the rights.
 type aclView struct {
-	Bindings []security.ACL   `json:"bindings"`
-	Skipped  []security.ACL   `json:"skipped,omitempty"`
-	Rights   security.Preview `json:"rights"`
+	Bindings []security.ACL `json:"bindings"`
+	Skipped  []security.ACL `json:"skipped,omitempty"`
+	// Rights is absent from a copy that is blocked by what it would write: nothing of it is computed.
+	Rights *security.Preview `json:"rights,omitempty"`
+	// Copy is there for a copy of the rights of an account.
+	Copy *aclCopyView `json:"copy,omitempty"`
 }
 
 // aclsOf lists the exact ACLs an action asks for, without the duplicates.
@@ -111,6 +115,9 @@ func aclsOf(b actionBody) ([]security.ACL, []note, error) {
 	var notes []note
 	wanted := slices.Clone(b.ACLs)
 	switch {
+	case b.Copy != nil:
+		// Its ACLs are those of the source: planACLs lists them once it has read the cluster.
+		return nil, copyProblems(*b.Copy), nil
 	case b.Recipe != nil && len(b.ACLs) > 0:
 		return nil, nil, api.BadRequest("acls or recipe, not both")
 	case b.Recipe != nil && b.Kind != actACLCreate:
@@ -162,6 +169,23 @@ func planACLs(ctx context.Context, c *Cluster, topo *source.Topology, b actionBo
 		p.plan.Blockers = append(p.plan.Blockers, n)
 		return p, nil
 	}
+	settings, _ := toldSettings(topo)
+	var cp *copying
+	if b.Copy != nil {
+		var n *note
+		if cp, n = aclCopyOf(current, *b.Copy, settings); n != nil {
+			p.plan.Blockers = append(p.plan.Blockers, *n)
+			return p, nil
+		}
+		wanted = cp.wanted
+		// The request keeps the source as it is seen now, and one that waited for it is blocked when it moved.
+		seen := cp.sourceSeen()
+		if b.Copy.Seen != "" && b.Copy.Seen != seen {
+			p.plan.Blockers = append(p.plan.Blockers, note{Code: "copy_source_changed"})
+			return p, nil
+		}
+		p.copySeen = seen
+	}
 	before := security.NewIndex(current)
 	held := map[security.ACL]bool{}
 	for i := range before.Len() {
@@ -179,14 +203,32 @@ func planACLs(ctx context.Context, c *Cluster, topo *source.Topology, b actionBo
 	if len(apply) == 0 {
 		p.plan.Blockers = append(p.plan.Blockers, note{Code: "no_change"})
 	}
-	if len(skip) > 0 {
+	// A copy says what is held in its drawing.
+	if len(skip) > 0 && cp == nil {
 		code := "acl_exists"
 		if b.Kind == actACLDelete {
 			code = "acl_missing"
 		}
 		p.plan.Warnings = append(p.plan.Warnings, note{Code: code, Detail: fmt.Sprint(len(skip))})
 	}
-	p.plan.Target = targetOf(p, principalsOf(wanted))
+	var drawn *aclCopyView
+	if cp != nil {
+		drawn = cp.view(held, before.CountOf(cp.req.To))
+		p.plan.Target = targetOf(p, []string{cp.req.To})
+		p.extra = map[string]any{"copied_from": cp.req.From, "left_out": drawn.Counts.Removed}
+		if su := settings.SuperUser(cp.req.From); su != nil && *su {
+			p.plan.Warnings = append(p.plan.Warnings, note{Code: "copy_super_user"})
+			drawn.SourceSuper = true
+		}
+		if stops := copyStops(apply); len(stops) > 0 {
+			// Its drawing stays, for ACLs to be taken out of the copy.
+			p.plan.Blockers = append(p.plan.Blockers, stops...)
+			p.plan.After = aclView{Bindings: []security.ACL{}, Copy: drawn}
+			return p, nil
+		}
+	} else {
+		p.plan.Target = targetOf(p, principalsOf(wanted))
+	}
 
 	var remaining []security.ACL
 	if b.Kind == actACLDelete {
@@ -204,13 +246,13 @@ func planACLs(ctx context.Context, c *Cluster, topo *source.Topology, b actionBo
 	}
 	after := security.NewIndex(remaining)
 
-	settings, _ := settingsOf(topo)
 	kon := c.principal()
 	var also []string
 	if kon != "" {
 		also = []string{kon}
 	}
-	pv := security.Compute(before, after, apply, security.Names{Topics: topo.TopicNames(), Groups: topo.GroupNames()}, settings, also...)
+	names := security.Names{Topics: topo.TopicNames(), Groups: topo.GroupNames()}
+	pv := security.Compute(before, after, apply, names, settings, also...)
 	aclWarnings(p, apply, settings, pv)
 	protectKoncierge(p, c, settings, pv, apply)
 	if b.Kind == actACLDelete {
@@ -218,19 +260,70 @@ func planACLs(ctx context.Context, c *Cluster, topo *source.Topology, b actionBo
 	}
 	pv.Cap(previewRows)
 
-	p.plan.After = aclView{Bindings: nonNilACLs(apply), Skipped: skip, Rights: pv}
+	view := aclView{Bindings: nonNilACLs(apply), Skipped: skip, Rights: &pv, Copy: drawn}
+	if cp != nil {
+		// A denial left out gives what it would have taken, from the ACLs that the account has and from those of the copy.
+		if denied := slices.DeleteFunc(slices.Clone(cp.denied), func(a security.ACL) bool { return held[a] }); len(denied) > 0 {
+			withDenials := security.NewIndex(slices.Concat(remaining, denied))
+			back := security.Compute(withDenials, after, denied, names, settings)
+			rows := gives(back)
+			if len(rows) > 0 || back.Unnamed {
+				p.plan.Warnings = append(p.plan.Warnings, note{Code: "acl_copy_more", Detail: moreText(rows, back.Unnamed)})
+			}
+			drawn.More, drawn.MoreTotal, drawn.MoreUnnamed = rows[:min(len(rows), previewRows)], len(rows), back.Unnamed
+		}
+	}
+	p.plan.After = view
 	p.basis = struct {
 		Apply, Skip []security.ACL
 		Held        string
 	}{apply, skip, before.Digest()}
+	p.kafka = func(broker string) kafkaOut {
+		if b.Recipe != nil {
+			if cmd, ok := security.RecipeCommand(broker, *b.Recipe); ok {
+				return kafkaOut{Command: cmd}
+			}
+		}
+		return kafkaOut{Command: security.Chain(security.ACLCommands(broker, apply, b.Kind == actACLDelete))}
+	}
 	p.run = func(ctx context.Context) (any, error) {
 		if b.Kind == actACLDelete {
 			n, err := c.src.ACLsDelete(ctx, apply)
 			return map[string]int{"deleted": n}, sent(err)
 		}
+		if cp != nil {
+			return writeCopy(ctx, c, apply)
+		}
 		return map[string]int{"created": len(apply)}, sent(c.src.ACLsCreate(ctx, apply))
 	}
 	return p, nil
+}
+
+// writeCopy writes the denials of a copy in a first request, and the rights in a second, when the
+// first went through: Kafka answers each ACL of a request alone, so a denial that it refuses would
+// leave the rights that it takes. A copy run again writes what is missing (the rest is held).
+func writeCopy(ctx context.Context, c *Cluster, apply []security.ACL) (any, error) {
+	denials := slices.DeleteFunc(slices.Clone(apply), func(a security.ACL) bool { return a.Permission != security.Deny })
+	rights := slices.DeleteFunc(slices.Clone(apply), func(a security.ACL) bool { return a.Permission == security.Deny })
+	written := 0
+	for _, part := range [][]security.ACL{denials, rights} {
+		if len(part) == 0 {
+			continue
+		}
+		if err := c.src.ACLsCreate(ctx, part); err != nil {
+			var half *kafkaclient.PartlyDone
+			if errors.As(err, &half) {
+				written, err = written+half.Done, half.Err
+			}
+			if written > 0 {
+				// A refusal of the rest does not say that nothing was written: the denials are there.
+				err = &kafkaclient.PartlyDone{Done: written, Total: len(apply), Err: err}
+			}
+			return nil, sent(err)
+		}
+		written += len(part)
+	}
+	return map[string]int{"created": len(apply)}, nil
 }
 
 func nonNilACLs(l []security.ACL) []security.ACL {
@@ -267,8 +360,8 @@ func principalsOf(acls []security.ACL) []string {
 }
 
 // aclWarnings notes what an ACL does beyond what it says: a denial, a wildcard,
-// a resource that was open and is closed by its first ACL, and what the brokers
-// do not tell.
+// a resource that was open and is closed by its first ACL (the cluster, to the brokers
+// too), and what the brokers do not tell.
 func aclWarnings(p *prepared, apply []security.ACL, settings security.Settings, pv security.Preview) {
 	warn := func(code, detail string) { p.plan.Warnings = append(p.plan.Warnings, note{Code: code, Detail: detail}) }
 	count := func(f func(security.ACL) bool) int {
@@ -299,6 +392,10 @@ func aclWarnings(p *prepared, apply []security.ACL, settings security.Settings, 
 		case security.FallbackUnknown:
 			warn("first_acl_unknown", fmt.Sprintf("%d: %s", pv.Closes.Count, strings.Join(pv.Closes.Sample, ", ")))
 		}
+	}
+	// The brokers ask the controllers, and each other, for ClusterAction on the cluster: shut out of it, they stop.
+	if settings.Fallback() != security.FallbackDeny && slices.Contains(pv.Wide, string(security.Cluster)+":"+security.ClusterName) {
+		warn("first_acl_brokers", "")
 	}
 	if !settings.SuperUsersKnown {
 		warn("super_users_unknown", "")
@@ -491,6 +588,9 @@ func planSCRAM(ctx context.Context, c *Cluster, b actionBody) (*prepared, error)
 		}
 		rest := slices.DeleteFunc(slices.Clone(view.Mechanisms), func(m security.SCRAMMechanism) bool { return m.Mechanism == mechanism })
 		p.plan.After = scramView{Exists: len(rest) > 0, Mechanisms: rest}
+		p.kafka = func(broker string) kafkaOut {
+			return kafkaOut{Command: security.SCRAMCommand(broker, b.User, mechanism, 0, true).Text}
+		}
 		p.run = func(ctx context.Context) (any, error) {
 			return map[string]string{"user": b.User, "mechanism": mechanism}, sent(c.src.SCRAMDelete(ctx, b.User, mechanism), kerr.ResourceNotFound)
 		}
@@ -506,6 +606,10 @@ func planSCRAM(ctx context.Context, c *Cluster, b actionBody) (*prepared, error)
 	next = append(next, security.SCRAMMechanism{Mechanism: mechanism, Iterations: iterations})
 	slices.SortFunc(next, func(x, y security.SCRAMMechanism) int { return strings.Compare(x.Mechanism, y.Mechanism) })
 	p.plan.After = scramView{Exists: true, Mechanisms: next}
+	p.kafka = func(broker string) kafkaOut {
+		cmd := security.SCRAMCommand(broker, b.User, mechanism, iterations, false)
+		return kafkaOut{Command: cmd.Text, File: cmd.File}
+	}
 	if b.derived != nil {
 		secret := *b.derived
 		p.run = func(ctx context.Context) (any, error) {
@@ -752,6 +856,9 @@ func planQuota(ctx context.Context, c *Cluster, b actionBody) (*prepared, error)
 		}
 		p.plan.After = quotaView{Entity: entity, Values: next}
 		limits := b.Limits
+		p.kafka = func(broker string) kafkaOut {
+			return kafkaOut{Command: security.QuotaCommand(broker, entity, limits, nil)}
+		}
 		p.run = func(ctx context.Context) (any, error) {
 			return map[string]any{"entity": entityName(entity), "values": limits}, sent(c.src.QuotaSet(ctx, entity, limits))
 		}
@@ -781,6 +888,9 @@ func planQuota(ctx context.Context, c *Cluster, b actionBody) (*prepared, error)
 		p.plan.Warnings = append(p.plan.Warnings, note{Code: "quota_absent", Detail: strings.Join(absent, ", ")})
 	}
 	p.plan.After = quotaView{Entity: entity, Values: next}
+	p.kafka = func(broker string) kafkaOut {
+		return kafkaOut{Command: security.QuotaCommand(broker, entity, nil, gone)}
+	}
 	p.run = func(ctx context.Context) (any, error) {
 		return map[string]any{"entity": entityName(entity), "removed": gone}, sent(c.src.QuotaRemove(ctx, entity, gone))
 	}

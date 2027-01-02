@@ -34,6 +34,18 @@ test('what is not read is never green', () => {
   assert.deepEqual(code({ state: 'no_authorizer', at: 1 }), ['bad', 'no_authorizer']);
 });
 
+test('a sentence that rests on a default that was declared carries its date, no other does', () => {
+  const declared = { super_users: false, allow_everyone: true, by: 'sofia', at: 42 };
+  const open = summary({ fallback: 'allow' });
+  for (const r of [read({ summary: open }), read({ summary: open, beyond: uncovered(3) }), read({ summary: summary({ acls: 0, fallback: 'deny' }) })]) {
+    assert.equal(aclVerdict(r).declared, undefined);
+    assert.equal(aclVerdict({ ...r, declared }).declared, 42, aclVerdict(r).code);
+    assert.equal(aclVerdict({ ...r, declared: { ...declared, allow_everyone: false, super_users: true } }).declared, undefined);
+  }
+  // Adapted (point 10 of the corrections): the green itself rests on the default declared, so it carries the date too.
+  assert.equal(aclVerdict({ ...read(), declared }).declared, 42);
+});
+
 test('no ACL is never green, whatever the default', () => {
   for (const [fallback, want] of [['allow', 'empty_allow'], ['deny', 'empty_deny'], ['unknown', 'empty_unknown']] as const) {
     assert.deepEqual(code(read({ summary: summary({ acls: 0, fallback }) })), ['warn', want]);
@@ -86,6 +98,14 @@ test('the figures: unknown is not zero', () => {
   assert.deepEqual(aclFigures({ state: 'denied', at: 1 }), []);
 });
 
+test('the super users a person declared carry the date of the declaration, the others none', () => {
+  const declared = { super_users: true, allow_everyone: false, by: 'alice', at: 1767139200000 };
+  const supers = (r: SecurityRights) => aclFigures(r, false).find((x) => x.id === 'supers')!;
+  assert.equal(supers(read({ declared })).declared, 1767139200000);
+  assert.ok(!('declared' in supers(read())));
+  assert.ok(!('declared' in supers(read({ declared: { ...declared, super_users: false } }))));
+});
+
 test('a right of some machines only is said with them', () => {
   const from = { only_from: ['10.0.0.1'] };
   assert.deepEqual(aclVerdict(read({ summary: summary({}, { written: 2, written_from: from }) })).from, from);
@@ -93,4 +113,17 @@ test('a right of some machines only is said with them', () => {
   assert.deepEqual(aclVerdict(read({ rows: [starRow({ everyone: { write: { topics: 12, ...from } } })] })).from, from);
   assert.deepEqual(aclVerdict(read({ accounts: [account({ everywhere: { write: { topics: 12, except_from: ['10.0.0.2'] } } })] })).from, { except_from: ['10.0.0.2'] });
   assert.equal(aclVerdict(read({ summary: summary({}, { written: 2 }) })).from, undefined);
+});
+
+test('a green that rests on a declaration says so: the default, or the super users the verdict leaves out', () => {
+  const by = (o: object) => ({ super_users: false, allow_everyone: false, by: 'sofia', at: 42, ...o });
+  assert.equal(aclVerdict(read()).declared, undefined);
+  assert.deepEqual(code(read({ declared: by({ allow_everyone: true }) })), ['ok', 'calm']);
+  assert.equal(aclVerdict(read({ declared: by({ allow_everyone: true }) })).declared, 42);
+  assert.equal(aclVerdict(read({ declared: by({ super_users: true }) })).declared, 42);
+  // The sentence names what was declared: a default that the brokers give is not said to be declared.
+  const onlySupers = (o: object) => aclVerdict(read({ declared: by(o) })).onlySupers;
+  assert.equal(onlySupers({ super_users: true }), true);
+  assert.equal(onlySupers({ allow_everyone: true }), undefined);
+  assert.equal(onlySupers({ super_users: true, allow_everyone: true }), undefined);
 });

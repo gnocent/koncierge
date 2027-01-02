@@ -56,6 +56,9 @@ func checkFields(b actionBody) error {
 			return api.BadRequest("positions is empty: name the positions to write, or leave positions out")
 		}
 	}
+	if err := checkCopy(b); err != nil {
+		return err
+	}
 	if err := checkReassigned(b); err != nil {
 		return err
 	}
@@ -288,6 +291,11 @@ func (h *handlers) prepare(ctx context.Context, c *Cluster, b actionBody) (*prep
 	// plan is shown before it is typed, and its fingerprint must not carry it.
 	b.Password, b.NoTry = "", false
 	p.request = b
+	if p.copySeen != "" && b.Copy != nil {
+		kept := *b.Copy
+		kept.Seen = p.copySeen
+		p.request.Copy = &kept
+	}
 	c.validateWrite(ctx, p, b)
 	if p.plan.Blockers == nil {
 		p.plan.Blockers = []note{}

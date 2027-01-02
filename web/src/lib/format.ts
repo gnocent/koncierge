@@ -51,6 +51,12 @@ export function fullDate(ms: number): string {
   return new Date(ms).toLocaleDateString(locale(), { year: 'numeric', month: '2-digit', day: '2-digit', ...tz() });
 }
 
+/** The day, with its year when it is not the one of today. */
+export function dayDate(ms: number): string {
+  const year = (at: number) => new Date(at).toLocaleDateString('en', { year: 'numeric', ...tz() });
+  return year(ms) === year(Date.now()) ? shortDate(ms) : fullDate(ms);
+}
+
 /** UTC rendering for tooltips. */
 export function utc(ms: number | undefined | null): string {
   if (!ms) return '';

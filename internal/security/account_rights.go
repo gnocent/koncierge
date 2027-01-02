@@ -67,7 +67,7 @@ type Account struct {
 	Other      []Operation `json:"other"`
 	Refused    []Operation `json:"refused"`
 	Everywhere *Everywhere `json:"everywhere,omitempty"`
-	// SuperUser is absent when the brokers hide super.users.
+	// SuperUser is absent when the super users are not known.
 	SuperUser *bool `json:"super_user,omitempty"`
 	// SCRAM lists the mechanisms, empty without a SCRAM account of that name,
 	// null when the accounts were not read.

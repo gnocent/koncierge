@@ -8,7 +8,7 @@ import (
 // Beyond is what goes round the topic rows: who holds more than them, the
 // consumer groups, and (from TopicRights) the topics apart.
 type Beyond struct {
-	// Supers is absent when the brokers hide super.users.
+	// Supers is absent when the super users are not known.
 	Supers     *Coverage  `json:"supers,omitempty"`
 	Admins     Coverage   `json:"admins"`
 	Everywhere Coverage   `json:"everywhere"`

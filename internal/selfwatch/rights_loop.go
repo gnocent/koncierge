@@ -11,6 +11,7 @@ import (
 
 	"koncierge/internal/api"
 	"koncierge/internal/auth"
+	"koncierge/internal/security"
 )
 
 // RightsEvery is how often the authorized operations are asked of the brokers: once an hour, and on demand. Never at each cycle: for an
@@ -333,7 +334,7 @@ func (rs Rights) ForReader(super bool) Rights {
 		named := func(lines []string) []string {
 			out := slices.Clone(lines)
 			for j := range out {
-				out[j] = strings.Replace(out[j], ACLPlaceholder, shellWord(c.account), 1)
+				out[j] = strings.Replace(out[j], security.ShellWord(ACLPlaceholder), security.ShellWord(c.account), 1)
 			}
 			return out
 		}
@@ -348,18 +349,6 @@ func (rs Rights) ForReader(super bool) Rights {
 		}
 	}
 	return rs
-}
-
-// shellWord writes a principal as one word of a shell: the lines are pasted in a terminal, and the name of a certificate holds spaces,
-// "=" and "," (and may hold anything else).
-func shellWord(s string) string {
-	plain := func(r rune) bool {
-		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._:@/-", r)
-	}
-	if strings.IndexFunc(s, func(r rune) bool { return !plain(r) }) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // rightsVisibleTo says which clusters the page and the route of the rights show: those where the caller has a role, and all of them to a super

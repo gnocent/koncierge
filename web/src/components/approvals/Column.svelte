@@ -9,7 +9,7 @@
   import type { Gate } from '../../pages/approvals/decide';
   import ActionPlanView from '../ActionPlanView.svelte';
   import SchemaReaders from '../SchemaReaders.svelte';
-  import type { ActionPlan, ApprovalDetail, ApprovalRequest, BulkResult } from '../../lib/api';
+  import type { ACLView, ActionPlan, ApprovalDetail, ApprovalRequest, BulkResult } from '../../lib/api';
   import { noteText } from '../../lib/actions';
   import { refusedGesture, sentNothingWords, type RefusalGroup } from '../../lib/refusals';
   import { t, type Key } from '../../lib/i18n';
@@ -57,7 +57,7 @@
     mine: boolean;
     waiting: boolean;
     moved: boolean;
-    kindWord: (kind: string, away?: number[], balance?: boolean) => string;
+    kindWord: (kind: string, away?: number[], balance?: boolean, summary?: ApprovalRequest['summary']) => string;
     stateWord: (r: { state: string; result?: string }) => string;
     when: (ms?: number) => string;
     left: (r: ApprovalRequest) => string;
@@ -93,6 +93,8 @@
     decide: (what: 'approve' | 'refuse' | 'withdraw') => void | Promise<void>;
   } = $props();
 
+  // The drawing of a copy says what the denials left out give back: the warning of it (raw, in English) is not said twice.
+  const drawsMore = (n: { code: string }, after: unknown) => n.code === 'acl_copy_more' && !!(after as ACLView | undefined)?.copy;
   const deciding = $derived(gate.view === 'decide');
   // Who cannot decide has no gate: the author of a request to produce still reads the preview of now, with what they typed.
   const nowPlan = $derived(deciding ? gate.plan : now?.fingerprint ? (now as ActionPlan) : null);
@@ -107,7 +109,7 @@
   <p class="muted loading">{t('common.loading')}</p>
 {:else}
   <section class="detail" data-testid="approval-detail" data-id={detail.id} data-state={detail.state}>
-    <Summary {cluster} request={detail} kind={kindWord(detail.kind, detail.away, detail.balance)} {when} now={Date.now()} {touches} sheet />
+    <Summary {cluster} request={detail} kind={kindWord(detail.kind, detail.away, detail.balance, detail.summary)} {when} now={Date.now()} {touches} sheet />
     <p class="state">
       <span class="badge {detail.state}" data-testid="approval-state">{stateWord(detail)}</span>
       {#if mine}<span class="me" data-testid="approval-mine">{t('approval.yours')}</span>{/if}
@@ -159,7 +161,7 @@
         <h3>{t('approval.preview.asked')} <span class="muted small">{when(detail.created)}</span></h3>
         {#if ask}
           {#each ask.warnings ?? [] as n (n.code + n.detail)}
-            <p class="note warning" data-testid={`approval-asked-warning-${n.code}`}>{noteText('warning', n, { cluster, targetName: detail?.target_cluster_name })}</p>
+            {#if !drawsMore(n, ask.after)}<p class="note warning" data-testid={`approval-asked-warning-${n.code}`}>{noteText('warning', n, { cluster, targetName: detail?.target_cluster_name })}</p>{/if}
           {/each}
           <ActionPlanView {cluster} kind={ask.kind} target={ask.target} before={ask.before} after={ask.after} changes={ask.changes} total={ask.changes_total} blockers={ask.blockers} validated={ask.validated} settled={!waiting} />
           {#if ask.schema_readers}<SchemaReaders readers={ask.schema_readers} {cluster} subject={ask.target} kept />{/if}
@@ -172,7 +174,7 @@
           <h3>{t('approval.preview.now')} {#if blockedWhy}<span class="badge failed">{t('approval.blockedBadge')}</span>{/if}</h3>
           {#if nowPlan}
             {#each nowPlan.warnings ?? [] as n (n.code + n.detail)}
-              <p class="note warning" data-testid={`approval-warning-${n.code}`}>{noteText('warning', n, { cluster, targetName: detail?.target_cluster_name })}</p>
+              {#if !drawsMore(n, nowPlan.after)}<p class="note warning" data-testid={`approval-warning-${n.code}`}>{noteText('warning', n, { cluster, targetName: detail?.target_cluster_name })}</p>{/if}
             {/each}
             {#each nowPlan.blockers ?? [] as n (n.code + n.detail)}
               <p class="note blocker" data-testid={`approval-blocker-${n.code}`}>{noteText('blocker', n)}</p>

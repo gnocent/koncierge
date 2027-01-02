@@ -10,11 +10,12 @@ import (
 	"koncierge/internal/selfwatch"
 )
 
-// stepFunction maps the steps of the check to the function of the table of Koncierge (selfwatch.Functions) that each one proves.
-var stepFunction = map[string]string{
-	"connection": "connection", "features": "connection", "topics": "metadata", "quorum": "quorum",
-	"topic configurations": "topic-configs", "broker configurations": "broker-configs", "log dirs": "log-dirs",
-	"reassignments": "reassignments-read", "offsets": "group-offsets", "groups": "groups",
+// stepFunctions maps the steps of the check to the functions of the table of Koncierge (selfwatch.Functions) that each one proves. The
+// commits ask for the right on the groups, which the list of the groups does not prove: it also comes with the right on the cluster.
+var stepFunctions = map[string][]string{
+	"connection": {"connection"}, "features": {"connection"}, "topics": {"metadata"}, "quorum": {"quorum"},
+	"topic configurations": {"topic-configs"}, "broker configurations": {"broker-configs"}, "log dirs": {"log-dirs"},
+	"reassignments": {"reassignments-read"}, "offsets": {"group-offsets"}, "groups": {"groups"}, "commits": {"groups", "group-offsets"},
 }
 
 // checkFunctions says, under the lines of the check, what they mean for the functions of Koncierge: one line per function that was read
@@ -24,17 +25,16 @@ func checkFunctions(lines []kafkaclient.CheckLine, w io.Writer) {
 	byFunction := map[string]kafkaclient.CheckLine{}
 	var order []string
 	for _, l := range lines {
-		id, ok := stepFunction[l.Step]
-		if !ok {
-			continue
-		}
-		prev, seen := byFunction[id]
-		// The worst of the steps of a function stands for it: failed, then denied, then ok.
-		if !seen {
-			order = append(order, id)
-		}
-		if !seen || rank(l.State) > rank(prev.State) {
-			byFunction[id] = l
+		for _, id := range stepFunctions[l.Step] {
+			prev, seen := byFunction[id]
+			// The worst of the steps of a function stands for it: failed, then denied. An ok does not hide a step before it that proved
+			// nothing; the other way round it stays (offsets read, no group to read: the line of the groups says it).
+			if !seen {
+				order = append(order, id)
+			}
+			if !seen || l.State != kafkaclient.CheckOK && rank(l.State) > rank(prev.State) {
+				byFunction[id] = l
+			}
 		}
 	}
 	fmt.Fprintln(w, "  functions (what Koncierge does, read from the lines above)")

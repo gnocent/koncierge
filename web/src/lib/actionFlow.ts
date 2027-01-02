@@ -71,6 +71,16 @@ export function shownPlan(s: FlowState, key: string): ActionPlan | null {
   return s.plan && s.planned === key ? s.plan : null;
 }
 
+/**
+ * What is drawn: the plan shown, or (`steady` only: the copy of rights, whose drawing a click changes) the previous plan while the new one is
+ * computed, `stale`. A stale plan is drawn and nothing else: it is never confirmed, its fingerprint and token never leave.
+ */
+export function drawnPlan(s: FlowState, key: string, steady: boolean): { plan: ActionPlan | null; stale: boolean } {
+  const plan = shownPlan(s, key);
+  if (plan) return { plan, stale: false };
+  return steady && key && s.plan ? { plan: s.plan, stale: true } : { plan: null, stale: false };
+}
+
 export interface FlowIO {
   preview: (body: ActionBody) => Promise<ActionPlan>;
   execute: (call: RunCall) => Promise<RunAnswer>;

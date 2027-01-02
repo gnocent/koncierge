@@ -22,7 +22,8 @@ test('a late group: the verdict and the box at the left say what rings, the curv
     .poll(async () => (await (await page.request.get(`/api/v1/clusters/lente/groups/${group}`)).json()).summary?.lag ?? 0, { timeout: 600_000, intervals: [5_000] })
     .toBeGreaterThan(0);
   await page.goto(groupUrl('lente', group, 'access'));
-  await expect(verdict(page)).toHaveText(/sonne|dépassée/, { timeout: 60_000 });
+  // « Rien ne sonne » is what a server that has just started says, until its rules are evaluated.
+  await expect(verdict(page)).toHaveText(/^(?!\s*Rien ne sonne).*(sonne|dépassée)/s, { timeout: 300_000 });
   await expect(alerts(page).locator('.ring .box.bad, .ring .box.warn').first()).toBeVisible();
   await expect(curve(page)).toBeVisible();
   // Without a choice, the right column says what rings.

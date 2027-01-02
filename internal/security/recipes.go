@@ -47,6 +47,14 @@ func (a ACL) Problem() (code, detail string) {
 	return "", ""
 }
 
+// Copyable says whether an ACL that the cluster holds can be written again for another account. It refuses less than Problem, since
+// Kafka took this one: a type, a pattern, an operation or a permission of a later version, which no request of Koncierge could carry,
+// and a control character, which a terminal would obey in the command to copy.
+func (a ACL) Copyable() bool {
+	return a.ResourceType.Valid() && slices.Contains(Operations, a.Operation) && (a.Pattern == Literal || a.Pattern == Prefixed) &&
+		(a.Permission == Allow || a.Permission == Deny) && !strings.ContainsFunc(a.Name+a.Principal+a.Host, unicode.IsControl)
+}
+
 // RecipeKind says what an application does with the topic.
 type RecipeKind string
 

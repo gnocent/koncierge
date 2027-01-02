@@ -120,6 +120,7 @@ const CoupeAfter = time.Minute
 //   - topics30: small and the topics of the retention and configuration screens (lot C2 of v30), one for each verdict of the
 //     effective retention (size, time, size_soon, not_yet, unlimited, compacted), one of 96 partitions, one without message,
 //     the technical topics (Streams, Connect, MirrorMaker 2, others) and the long names (see topics30Spec).
+//   - certificates: small whose accounts are named by their certificate (SecuritySpec.Certificates), as video-prod-ams1 is.
 //
 // Every preset but wide has an authorizer, with the ACLs, the SCRAM accounts and
 // the quotas that its topology suggests; large keeps its super.users and
@@ -136,7 +137,8 @@ func Preset(name string) (Spec, error) {
 		return Spec{}, err
 	}
 	if name != "wide" {
-		spec.Security = &SecuritySpec{ShowSettings: name != "large"}
+		// The clusters of the video hide super.users and the default of the ACLs, as real brokers do: the demonstration declares them.
+		spec.Security = &SecuritySpec{ShowSettings: name != "large" && !strings.HasPrefix(name, "video-"), Certificates: name == "certificates" || name == VideoAms1}
 	}
 	return spec, nil
 }
@@ -306,6 +308,8 @@ func presetSpec(name string) (Spec, error) {
 		s := smallSpec()
 		s.Script = Script{{10 * time.Second, func(c *Cluster) { c.ChangeID() }}}
 		return s, nil
+	case "certificates":
+		return smallSpec(), nil // the accounts and the listeners are those of the certificates (SecuritySpec.Certificates)
 	case "partial":
 		return smallSpec(), nil // the cut is that of the source (Partial), not of the cluster
 	case "refuse":
@@ -323,7 +327,7 @@ func presetSpec(name string) (Spec, error) {
 	case "clients-end":
 		return clientsEndSpec(), nil
 	}
-	return Spec{}, fmt.Errorf("sim: unknown preset %q (small, large, dense, cleanup-acl, drift, rolling, stuck, upgrade, climb, climbed, climb96, pessimistic, pessimistic10, cycle, cycle-calm, demo, agents, thresholds, mute, coupe, swapped, partial, noposition, refuse, topologie, suite, racine, clients, clients-end, fleet, gestes, timeline, meta, controllers, controllers-down, controllers-down2, kafka4, convergence, fenced, streams, topics30, split31, topics32, manual, storm, rewind, verdicts, silent, writes, logs, retention, retard, showcase2, showcase3, showcase5, wide, streams33, video-prod-par1, video-prod-par1-moving, video-prod-par1-throttled, video-prod-ams1, video-staging, video-analytics)", name)
+	return Spec{}, fmt.Errorf("sim: unknown preset %q (small, large, dense, cleanup-acl, drift, rolling, stuck, upgrade, climb, climbed, climb96, pessimistic, pessimistic10, cycle, cycle-calm, demo, agents, thresholds, mute, coupe, swapped, partial, noposition, refuse, certificates, topologie, suite, racine, clients, clients-end, fleet, gestes, timeline, meta, controllers, controllers-down, controllers-down2, kafka4, convergence, fenced, streams, topics30, split31, topics32, manual, storm, rewind, verdicts, silent, writes, logs, retention, retard, showcase2, showcase3, showcase5, wide, streams33, video-prod-par1, video-prod-par1-moving, video-prod-par1-throttled, video-prod-ams1, video-staging, video-analytics)", name)
 }
 
 // streamsSpec is small and the applications of Kafka Streams of the screen Streams: the groups

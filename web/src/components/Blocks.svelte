@@ -18,6 +18,8 @@
     beyond?: boolean;
     /** Still there but out of use (deleted softly): it can be taken, and is drawn apart. */
     gone?: boolean;
+    /** The whole text of a block whose text is cut when long (a machine's address), in a bubble. */
+    title?: string;
     /** A small orange square marks the block (a measure that comes from an agent). */
     mark?: boolean;
   }
@@ -66,6 +68,8 @@
     class="block"
     class:beyond={c.beyond}
     class:gone={c.gone}
+    class:clipped={!!c.title}
+    title={c.title}
     class:tagged={!!c.tag}
     aria-pressed={values ? values.includes(c.value) : value === c.value}
     aria-label={aria(c)}
@@ -133,6 +137,15 @@
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     line-height: 1.1;
+  }
+  .block.clipped {
+    max-width: 14rem;
+  }
+  .block.clipped .text {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .block.tagged {
     height: 2.5rem;

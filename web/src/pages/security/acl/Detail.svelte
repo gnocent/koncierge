@@ -1,7 +1,6 @@
 <script lang="ts">
   import Around from '../../../components/frame/Around.svelte';
   import See from '../../../components/frame/See.svelte';
-  import Ways from '../../../components/frame/Ways.svelte';
   // What is chosen, at the right: a row of topics or another resource (who has what, with the ACL that decides), or the settings of the
   // authorizer. A right that is not read is said so: it is never told as none.
   import ObjectDetail from '../../../components/group/draw/ObjectDetail.svelte';
@@ -12,6 +11,7 @@
   import { keep } from '../../../lib/links';
   import { enc, href, router } from '../../../lib/router.svelte';
   import Mark from '../Mark.svelte';
+  import Authorizer from './Authorizer.svelte';
   import { accountName, aclName, rowLines, rowName } from './model';
   import { noteWords, partWords } from './say';
 
@@ -23,6 +23,7 @@
     overview,
     base,
     act,
+    onchange,
   }: {
     cluster: string;
     /** `settings`, or `<type>:<pattern>:<name>`. */
@@ -33,11 +34,11 @@
     overview: SecurityOverview;
     base: string;
     act: boolean;
+    /** A declaration was made: the page reads again. */
+    onchange?: () => void;
   } = $props();
 
   const settings = $derived(overview.settings);
-  const readable = $derived(overview.acls.state === 'ok');
-  const tracking = $derived(overview.acls.tracking.state);
 
   const parts = $derived.by(() => {
     const [type, pattern, ...name] = id.split(':');
@@ -57,6 +58,8 @@
     return said.charAt(0).toUpperCase() + said.slice(1);
   };
   const isSuper = (p: string) => !!settings.super_users?.includes(p);
+  // What the brokers hide and a super administrator declared says so, line by line.
+  const beyondAcls = $derived(t(settings.declared?.super_users ? 'securityAcl.line.superAllDeclared' : 'securityAcl.line.superAll'));
   const toAccount = (p: string) => href(`${base}/security`, { ...Object.fromEntries(router.query), by: 'account', open: `p:${p}` });
 
   interface Line {
@@ -73,10 +76,10 @@
     const out = lines.map((l): Line => {
       const does = t(`securityAcl.line.${l.state === 'deny' ? 'cannot_' : ''}${l.side}` as Key);
       const acl = l.party?.acls.find((a) => a.principal === l.principal && a.permission === (l.state === 'deny' ? 'deny' : 'allow')) ?? l.party?.acls[0];
-      const by = l.principal === 'User:*' ? t('securityAcl.line.everyone') : l.party?.super_user ? t('securityAcl.line.super') : acl ? `ACL ${named(acl)}${acl.pattern === 'prefixed' ? `, ${t('securityAcl.line.prefixed')}` : ''}` : '';
+      const by = l.principal === 'User:*' ? t('securityAcl.line.everyone') : l.party?.super_user ? t(settings.declared?.super_users ? 'securityAcl.line.superDeclared' : 'securityAcl.line.super') : acl ? `ACL ${named(acl)}${acl.pattern === 'prefixed' ? `, ${t('securityAcl.line.prefixed')}` : ''}` : '';
       const note = l.state === 'partial' ? partWords(l.party?.topics ?? row!.everyone?.[l.side]?.topics, row!.topics) : l.state === 'allow' ? noteWords(l.note) : '';
       const above = l.party?.super_user || isSuper(l.principal);
-      return { key: l.side + l.principal, state: above ? 'allow' : l.state, principal: l.principal, everyone: l.principal === 'User:*', said: above ? t('securityAcl.line.superAll') : [does, by, note, noteWords(l.also)].filter(Boolean).join(', ') };
+      return { key: l.side + l.principal, state: above ? 'allow' : l.state, principal: l.principal, everyone: l.principal === 'User:*', said: above ? beyondAcls : [does, by, note, noteWords(l.also)].filter(Boolean).join(', ') };
     });
     for (const r of row.refused ?? []) out.push({ key: `no:${r.operation}:${r.principal}`, state: 'deny', principal: r.principal, said: [t('securityAcl.refused', { op: operation(r.operation) }), r.hosts?.length ? t('securityAcl.note.from', { hosts: r.hosts.join(', ') }) : ''].filter(Boolean).join(', ') });
     // A super user holds one line, whatever its sides.
@@ -87,7 +90,7 @@
   const reached = $derived(
     (resource?.principals ?? []).flatMap((p): Line[] =>
       p.super || isSuper(p.principal)
-        ? [{ key: p.principal, state: 'allow', principal: p.principal, said: t('securityAcl.line.superAll') }]
+        ? [{ key: p.principal, state: 'allow', principal: p.principal, said: beyondAcls }]
         : p.rights
         .filter((r) => r.effect !== 'none' || r.hosts?.length)
         .map((r): Line => ({
@@ -141,39 +144,7 @@
 {/snippet}
 
 {#if id === 'settings'}
-  <div data-testid="security-settings-sheet">
-    <ObjectDetail
-      icon="shield"
-      title={t('security.sheet.title')}
-      rows={[
-        { label: t('security.sheet.class'), value: overview.authorizer ?? t('security.sheet.noClass'), testid: 'security-class', whole: true },
-        ...(readable
-          ? [{ label: t('security.sheet.default'), value: settings.allow_everyone_if_no_acl === undefined ? t('security.settings.allowUnknown') : t('security.settings.allow', { value: String(settings.allow_everyone_if_no_acl) }), testid: 'security-allow', whole: true }]
-          : []),
-      ]}
-      links={[
-        { href: `${base}/journal`, testid: 'security-go-journal' },
-        { href: base, testid: 'security-go-brokers' },
-        { href: `${base}/approvals`, testid: 'security-go-approvals' },
-      ]}
-    >
-      {#snippet below()}
-        {#if readable && settings.allow_everyone_if_no_acl !== undefined}<p>{t(settings.allow_everyone_if_no_acl ? 'security.sheet.defaultAllow' : 'security.sheet.defaultDeny')}</p>{/if}
-        <h5>{t('security.ind.supers')}</h5>
-        {#if settings.super_users_known}
-          <div data-testid="security-sheet-supers">
-            {#if settings.super_users?.length}<Ways ways={settings.super_users.map((p) => ({ href: toAccount(p), name: p, icon: 'shield' as const }))} />{:else}<p>{t('security.settings.superNone')}</p>{/if}
-          </div>
-        {:else if readable}
-          <p data-testid="security-sheet-supers-unknown">{t('security.settings.superUnknown')}</p>
-        {:else}
-          <p>{t('security.sheet.na')}</p>
-        {/if}
-        <h5>{t('security.sheet.tracking')}</h5>
-        <p data-testid="security-sheet-tracking" data-state={tracking}>{t(`security.sheet.tracking.${tracking}` as Key)}</p>
-      {/snippet}
-    </ObjectDetail>
-  </div>
+  <Authorizer {cluster} {overview} {base} {toAccount} {onchange} />
 {:else}
   <div data-testid="resource-sheet" data-resource={id}>
     <ObjectDetail icon={PICTOS[parts.type] ?? 'lock'} {title} titleTestid="resource-sheet-name" {sub} rows={[]} {links} {actions}>
@@ -200,10 +171,6 @@
 {/if}
 
 <style>
-  h5 {
-    margin: var(--s3) 0 var(--s1);
-    font-size: var(--t2);
-  }
   p {
     margin: 0 0 var(--s2);
     color: var(--muted);

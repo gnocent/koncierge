@@ -1,0 +1,1048 @@
+DEFAULT	CN=facturation,OU=Paiement,O=Exemple	OK CN=facturation,OU=Paiement,O=Exemple
+DEFAULT	CN=facturation, OU=Paiement, O=Exemple	OK CN=facturation, OU=Paiement, O=Exemple
+DEFAULT	O=Exemple,OU=Paiement,CN=facturation	OK O=Exemple,OU=Paiement,CN=facturation
+DEFAULT	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+DEFAULT	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+DEFAULT	CN=Steve.Weir	OK CN=Steve.Weir
+DEFAULT	CN=ab,OU=x	OK CN=ab,OU=x
+DEFAULT	CN=abc,OU=x	OK CN=abc,OU=x
+DEFAULT	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK CN=a,OU=b,O=c,L=d,ST=e,C=f
+DEFAULT	CN=\u00c9cole,O=x	OK CN=\u00c9cole,O=x
+DEFAULT	CN=Doe\, John,O=X	OK CN=Doe\, John,O=X
+DEFAULT	CN=a=b,O=x	OK CN=a=b,O=x
+DEFAULT	O=a	OK O=a
+DEFAULT	CN=x	OK CN=x
+DEFAULT	CN=a$1,O=b	OK CN=a$1,O=b
+DEFAULT	cn=lower,O=x	OK cn=lower,O=x
+DEFAULT	CN=é,O=x	OK CN=é,O=x
+	CN=facturation,OU=Paiement,O=Exemple	REFUSED
+	CN=facturation, OU=Paiement, O=Exemple	REFUSED
+	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	REFUSED
+	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	REFUSED
+	CN=Steve.Weir	REFUSED
+	CN=ab,OU=x	REFUSED
+	CN=abc,OU=x	REFUSED
+	CN=a,OU=b,O=c,L=d,ST=e,C=f	REFUSED
+	CN=\u00c9cole,O=x	REFUSED
+	CN=Doe\, John,O=X	REFUSED
+	CN=a=b,O=x	REFUSED
+	O=a	REFUSED
+	CN=x	REFUSED
+	CN=a$1,O=b	REFUSED
+	cn=lower,O=x	REFUSED
+	CN=é,O=x	REFUSED
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	O=Exemple,OU=Paiement,CN=facturation	OK O=Exemple,OU=Paiement,CN=facturation
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=Steve.Weir	OK CN=Steve.Weir
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=ab,OU=x	OK ab
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=abc,OU=x	OK abc
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=Doe\, John,O=X	OK Doe\
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=a=b,O=x	OK a=b
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	O=a	OK O=a
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=x	OK CN=x
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=a$1,O=b	OK a$1
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	cn=lower,O=x	OK cn=lower,O=x
+RULE:^CN=(.*?),.*$/$1/,DEFAULT	CN=é,O=x	OK é
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	O=Exemple,OU=Paiement,CN=facturation	OK facturation
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminuser@admin
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=Steve.Weir	OK steve.weir
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=ab,OU=x	OK ab
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=abc,OU=x	OK abc
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a@b
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=\u00c9cole,O=x	OK 
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=Doe\, John,O=X	OK doe
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=a=b,O=x	OK a
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	O=a	OK O=a
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=x	OK x
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=a$1,O=b	OK a
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	cn=lower,O=x	OK lower
+RULE:^CN=(.*?),OU=ServiceUsers.*$/$1/,RULE:^CN=(.*?),OU=(.*?),O=(.*?),L=(.*?),ST=(.*?),C=(.*?)$/$1@$2/L,RULE:^.*[Cc][Nn]=([a-zA-Z0-9.]*).*$/$1/L,DEFAULT	CN=é,O=x	OK 
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=facturation,OU=Paiement,O=Exemple	OK FACTURATION-FACTURATION
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=facturation, OU=Paiement, O=Exemple	OK FACTURATION-FACTURATION
+RULE:^CN=(.*?),.*$/$1-$1/U	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK SERVICEUSER-SERVICEUSER
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK ADMINUSER-ADMINUSER
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=ab,OU=x	OK AB-AB
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=abc,OU=x	OK ABC-ABC
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK A-A
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=\u00c9cole,O=x	OK \U00C9COLE-\U00C9COLE
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=Doe\, John,O=X	OK DOE\-DOE\
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=a=b,O=x	OK A=B-A=B
+RULE:^CN=(.*?),.*$/$1-$1/U	O=a	REFUSED
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=x	REFUSED
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=a$1,O=b	OK A$1-A$1
+RULE:^CN=(.*?),.*$/$1-$1/U	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),.*$/$1-$1/U	CN=é,O=x	OK É-É
+RULE:^CN=(.*?),.*$/$2/	CN=facturation,OU=Paiement,O=Exemple	OK $2
+RULE:^CN=(.*?),.*$/$2/	CN=facturation, OU=Paiement, O=Exemple	OK $2
+RULE:^CN=(.*?),.*$/$2/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),.*$/$2/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK $2
+RULE:^CN=(.*?),.*$/$2/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK $2
+RULE:^CN=(.*?),.*$/$2/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),.*$/$2/	CN=ab,OU=x	OK $2
+RULE:^CN=(.*?),.*$/$2/	CN=abc,OU=x	OK $2
+RULE:^CN=(.*?),.*$/$2/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK $2
+RULE:^CN=(.*?),.*$/$2/	CN=\u00c9cole,O=x	OK $2
+RULE:^CN=(.*?),.*$/$2/	CN=Doe\, John,O=X	OK $2
+RULE:^CN=(.*?),.*$/$2/	CN=a=b,O=x	OK $2
+RULE:^CN=(.*?),.*$/$2/	O=a	REFUSED
+RULE:^CN=(.*?),.*$/$2/	CN=x	REFUSED
+RULE:^CN=(.*?),.*$/$2/	CN=a$1,O=b	OK $2
+RULE:^CN=(.*?),.*$/$2/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),.*$/$2/	CN=é,O=x	OK $2
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=facturation,OU=Paiement,O=Exemple	OK OU=Paiement,O=Exemple:facturation
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=facturation, OU=Paiement, O=Exemple	OK  OU=Paiement, O=Exemple:facturation
+RULE:^CN=(.*?),(.*)$/$2:$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown:serviceuser
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown:adminUser
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=ab,OU=x	OK OU=x:ab
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=abc,OU=x	OK OU=x:abc
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK OU=b,O=c,L=d,ST=e,C=f:a
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=\u00c9cole,O=x	OK O=x:\u00c9cole
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=Doe\, John,O=X	OK  John,O=X:Doe\
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=a=b,O=x	OK O=x:a=b
+RULE:^CN=(.*?),(.*)$/$2:$1/	O=a	REFUSED
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=x	REFUSED
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=a$1,O=b	OK O=b:a$1
+RULE:^CN=(.*?),(.*)$/$2:$1/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),(.*)$/$2:$1/	CN=é,O=x	OK O=x:é
+RULE:^CN=(.*?),(.*)$/$12/	CN=facturation,OU=Paiement,O=Exemple	OK facturation2
+RULE:^CN=(.*?),(.*)$/$12/	CN=facturation, OU=Paiement, O=Exemple	OK facturation2
+RULE:^CN=(.*?),(.*)$/$12/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),(.*)$/$12/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser2
+RULE:^CN=(.*?),(.*)$/$12/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser2
+RULE:^CN=(.*?),(.*)$/$12/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),(.*)$/$12/	CN=ab,OU=x	OK ab2
+RULE:^CN=(.*?),(.*)$/$12/	CN=abc,OU=x	OK abc2
+RULE:^CN=(.*?),(.*)$/$12/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a2
+RULE:^CN=(.*?),(.*)$/$12/	CN=\u00c9cole,O=x	OK \u00c9cole2
+RULE:^CN=(.*?),(.*)$/$12/	CN=Doe\, John,O=X	OK Doe\2
+RULE:^CN=(.*?),(.*)$/$12/	CN=a=b,O=x	OK a=b2
+RULE:^CN=(.*?),(.*)$/$12/	O=a	REFUSED
+RULE:^CN=(.*?),(.*)$/$12/	CN=x	REFUSED
+RULE:^CN=(.*?),(.*)$/$12/	CN=a$1,O=b	OK a$12
+RULE:^CN=(.*?),(.*)$/$12/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),(.*)$/$12/	CN=é,O=x	OK é2
+RULE:^CN=(.*?),(.*)$/$10x/	CN=facturation,OU=Paiement,O=Exemple	OK facturation0x
+RULE:^CN=(.*?),(.*)$/$10x/	CN=facturation, OU=Paiement, O=Exemple	OK facturation0x
+RULE:^CN=(.*?),(.*)$/$10x/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),(.*)$/$10x/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser0x
+RULE:^CN=(.*?),(.*)$/$10x/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser0x
+RULE:^CN=(.*?),(.*)$/$10x/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),(.*)$/$10x/	CN=ab,OU=x	OK ab0x
+RULE:^CN=(.*?),(.*)$/$10x/	CN=abc,OU=x	OK abc0x
+RULE:^CN=(.*?),(.*)$/$10x/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a0x
+RULE:^CN=(.*?),(.*)$/$10x/	CN=\u00c9cole,O=x	OK \u00c9cole0x
+RULE:^CN=(.*?),(.*)$/$10x/	CN=Doe\, John,O=X	OK Doe\0x
+RULE:^CN=(.*?),(.*)$/$10x/	CN=a=b,O=x	OK a=b0x
+RULE:^CN=(.*?),(.*)$/$10x/	O=a	REFUSED
+RULE:^CN=(.*?),(.*)$/$10x/	CN=x	REFUSED
+RULE:^CN=(.*?),(.*)$/$10x/	CN=a$1,O=b	OK a$10x
+RULE:^CN=(.*?),(.*)$/$10x/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),(.*)$/$10x/	CN=é,O=x	OK é0x
+RULE:^CN=(.*?),(.*)$/$01/	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=(.*?),(.*)$/$01/	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=(.*?),(.*)$/$01/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),(.*)$/$01/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=(.*?),(.*)$/$01/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:^CN=(.*?),(.*)$/$01/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),(.*)$/$01/	CN=ab,OU=x	OK ab
+RULE:^CN=(.*?),(.*)$/$01/	CN=abc,OU=x	OK abc
+RULE:^CN=(.*?),(.*)$/$01/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=(.*?),(.*)$/$01/	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^CN=(.*?),(.*)$/$01/	CN=Doe\, John,O=X	OK Doe\
+RULE:^CN=(.*?),(.*)$/$01/	CN=a=b,O=x	OK a=b
+RULE:^CN=(.*?),(.*)$/$01/	O=a	REFUSED
+RULE:^CN=(.*?),(.*)$/$01/	CN=x	REFUSED
+RULE:^CN=(.*?),(.*)$/$01/	CN=a$1,O=b	OK a$1
+RULE:^CN=(.*?),(.*)$/$01/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),(.*)$/$01/	CN=é,O=x	OK é
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=facturation,OU=Paiement,O=Exemple	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=facturation, OU=Paiement, O=Exemple	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=ab,OU=x	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=abc,OU=x	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=\u00c9cole,O=x	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=Doe\, John,O=X	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=a=b,O=x	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	O=a	REFUSED
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=x	REFUSED
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=a$1,O=b	OK a/b\c
+RULE:^CN=(.*?),.*$/a\/b\\c/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),.*$/a\/b\\c/	CN=é,O=x	OK a/b\c
+RULE:^CN=(.*?),.*$/x\$y/	CN=facturation,OU=Paiement,O=Exemple	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	CN=facturation, OU=Paiement, O=Exemple	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),.*$/x\$y/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),.*$/x\$y/	CN=ab,OU=x	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	CN=abc,OU=x	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	CN=\u00c9cole,O=x	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	CN=Doe\, John,O=X	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	CN=a=b,O=x	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	O=a	REFUSED
+RULE:^CN=(.*?),.*$/x\$y/	CN=x	REFUSED
+RULE:^CN=(.*?),.*$/x\$y/	CN=a$1,O=b	OK x$y
+RULE:^CN=(.*?),.*$/x\$y/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),.*$/x\$y/	CN=é,O=x	OK x$y
+RULE:^CN=(.*?),.*$/$/	CN=facturation,OU=Paiement,O=Exemple	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	CN=facturation, OU=Paiement, O=Exemple	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),.*$/$/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),.*$/$/	CN=ab,OU=x	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	CN=abc,OU=x	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	CN=a,OU=b,O=c,L=d,ST=e,C=f	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	CN=\u00c9cole,O=x	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	CN=Doe\, John,O=X	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	CN=a=b,O=x	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	O=a	REFUSED
+RULE:^CN=(.*?),.*$/$/	CN=x	REFUSED
+RULE:^CN=(.*?),.*$/$/	CN=a$1,O=b	ERR IllegalArgumentException
+RULE:^CN=(.*?),.*$/$/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),.*$/$/	CN=é,O=x	ERR IllegalArgumentException
+RULE:^CN=.*$/$1/	CN=facturation,OU=Paiement,O=Exemple	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=facturation, OU=Paiement, O=Exemple	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=.*$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=Steve.Weir	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=ab,OU=x	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=abc,OU=x	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=\u00c9cole,O=x	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=Doe\, John,O=X	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=a=b,O=x	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	O=a	REFUSED
+RULE:^CN=.*$/$1/	CN=x	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	CN=a$1,O=b	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/$1/	cn=lower,O=x	REFUSED
+RULE:^CN=.*$/$1/	CN=é,O=x	ERR IndexOutOfBoundsException
+RULE:^CN=.*$/plain/	CN=facturation,OU=Paiement,O=Exemple	OK plain
+RULE:^CN=.*$/plain/	CN=facturation, OU=Paiement, O=Exemple	OK plain
+RULE:^CN=.*$/plain/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=.*$/plain/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK plain
+RULE:^CN=.*$/plain/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK plain
+RULE:^CN=.*$/plain/	CN=Steve.Weir	OK plain
+RULE:^CN=.*$/plain/	CN=ab,OU=x	OK plain
+RULE:^CN=.*$/plain/	CN=abc,OU=x	OK plain
+RULE:^CN=.*$/plain/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK plain
+RULE:^CN=.*$/plain/	CN=\u00c9cole,O=x	OK plain
+RULE:^CN=.*$/plain/	CN=Doe\, John,O=X	OK plain
+RULE:^CN=.*$/plain/	CN=a=b,O=x	OK plain
+RULE:^CN=.*$/plain/	O=a	REFUSED
+RULE:^CN=.*$/plain/	CN=x	OK plain
+RULE:^CN=.*$/plain/	CN=a$1,O=b	OK plain
+RULE:^CN=.*$/plain/	cn=lower,O=x	REFUSED
+RULE:^CN=.*$/plain/	CN=é,O=x	OK plain
+RULE:CN=(.*?)/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation,OU=Paiement,O=Exemple
+RULE:CN=(.*?)/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation, OU=Paiement, O=Exemple
+RULE:CN=(.*?)/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:CN=(.*?)/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:CN=(.*?)/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:CN=(.*?)/$1/	CN=Steve.Weir	OK Steve.Weir
+RULE:CN=(.*?)/$1/	CN=ab,OU=x	OK ab,OU=x
+RULE:CN=(.*?)/$1/	CN=abc,OU=x	OK abc,OU=x
+RULE:CN=(.*?)/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a,OU=b,O=c,L=d,ST=e,C=f
+RULE:CN=(.*?)/$1/	CN=\u00c9cole,O=x	OK \u00c9cole,O=x
+RULE:CN=(.*?)/$1/	CN=Doe\, John,O=X	OK Doe\, John,O=X
+RULE:CN=(.*?)/$1/	CN=a=b,O=x	OK a=b,O=x
+RULE:CN=(.*?)/$1/	O=a	REFUSED
+RULE:CN=(.*?)/$1/	CN=x	OK x
+RULE:CN=(.*?)/$1/	CN=a$1,O=b	OK a$1,O=b
+RULE:CN=(.*?)/$1/	cn=lower,O=x	REFUSED
+RULE:CN=(.*?)/$1/	CN=é,O=x	OK é,O=x
+RULE:CN=(.*)/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation,OU=Paiement,O=Exemple
+RULE:CN=(.*)/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation, OU=Paiement, O=Exemple
+RULE:CN=(.*)/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:CN=(.*)/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:CN=(.*)/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:CN=(.*)/$1/	CN=Steve.Weir	OK Steve.Weir
+RULE:CN=(.*)/$1/	CN=ab,OU=x	OK ab,OU=x
+RULE:CN=(.*)/$1/	CN=abc,OU=x	OK abc,OU=x
+RULE:CN=(.*)/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a,OU=b,O=c,L=d,ST=e,C=f
+RULE:CN=(.*)/$1/	CN=\u00c9cole,O=x	OK \u00c9cole,O=x
+RULE:CN=(.*)/$1/	CN=Doe\, John,O=X	OK Doe\, John,O=X
+RULE:CN=(.*)/$1/	CN=a=b,O=x	OK a=b,O=x
+RULE:CN=(.*)/$1/	O=a	REFUSED
+RULE:CN=(.*)/$1/	CN=x	OK x
+RULE:CN=(.*)/$1/	CN=a$1,O=b	OK a$1,O=b
+RULE:CN=(.*)/$1/	cn=lower,O=x	REFUSED
+RULE:CN=(.*)/$1/	CN=é,O=x	OK é,O=x
+RULE:CN=(.*?),(.*)/[$1]/	CN=facturation,OU=Paiement,O=Exemple	OK [facturation]
+RULE:CN=(.*?),(.*)/[$1]/	CN=facturation, OU=Paiement, O=Exemple	OK [facturation]
+RULE:CN=(.*?),(.*)/[$1]/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:CN=(.*?),(.*)/[$1]/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK [serviceuser]
+RULE:CN=(.*?),(.*)/[$1]/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK [adminUser]
+RULE:CN=(.*?),(.*)/[$1]/	CN=Steve.Weir	REFUSED
+RULE:CN=(.*?),(.*)/[$1]/	CN=ab,OU=x	OK [ab]
+RULE:CN=(.*?),(.*)/[$1]/	CN=abc,OU=x	OK [abc]
+RULE:CN=(.*?),(.*)/[$1]/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK [a]
+RULE:CN=(.*?),(.*)/[$1]/	CN=\u00c9cole,O=x	OK [\u00c9cole]
+RULE:CN=(.*?),(.*)/[$1]/	CN=Doe\, John,O=X	OK [Doe\]
+RULE:CN=(.*?),(.*)/[$1]/	CN=a=b,O=x	OK [a=b]
+RULE:CN=(.*?),(.*)/[$1]/	O=a	REFUSED
+RULE:CN=(.*?),(.*)/[$1]/	CN=x	REFUSED
+RULE:CN=(.*?),(.*)/[$1]/	CN=a$1,O=b	OK [a$1]
+RULE:CN=(.*?),(.*)/[$1]/	cn=lower,O=x	REFUSED
+RULE:CN=(.*?),(.*)/[$1]/	CN=é,O=x	OK [é]
+RULE:(.*?)/$1/	CN=facturation,OU=Paiement,O=Exemple	OK CN=facturation,OU=Paiement,O=Exemple
+RULE:(.*?)/$1/	CN=facturation, OU=Paiement, O=Exemple	OK CN=facturation, OU=Paiement, O=Exemple
+RULE:(.*?)/$1/	O=Exemple,OU=Paiement,CN=facturation	OK O=Exemple,OU=Paiement,CN=facturation
+RULE:(.*?)/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:(.*?)/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:(.*?)/$1/	CN=Steve.Weir	OK CN=Steve.Weir
+RULE:(.*?)/$1/	CN=ab,OU=x	OK CN=ab,OU=x
+RULE:(.*?)/$1/	CN=abc,OU=x	OK CN=abc,OU=x
+RULE:(.*?)/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK CN=a,OU=b,O=c,L=d,ST=e,C=f
+RULE:(.*?)/$1/	CN=\u00c9cole,O=x	OK CN=\u00c9cole,O=x
+RULE:(.*?)/$1/	CN=Doe\, John,O=X	OK CN=Doe\, John,O=X
+RULE:(.*?)/$1/	CN=a=b,O=x	OK CN=a=b,O=x
+RULE:(.*?)/$1/	O=a	OK O=a
+RULE:(.*?)/$1/	CN=x	OK CN=x
+RULE:(.*?)/$1/	CN=a$1,O=b	OK CN=a$1,O=b
+RULE:(.*?)/$1/	cn=lower,O=x	OK cn=lower,O=x
+RULE:(.*?)/$1/	CN=é,O=x	OK CN=é,O=x
+RULE:^.*CN=(.*?),.*$/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^.*CN=(.*?),.*$/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^.*CN=(.*?),.*$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^.*CN=(.*?),.*$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^.*CN=(.*?),.*$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:^.*CN=(.*?),.*$/$1/	CN=Steve.Weir	REFUSED
+RULE:^.*CN=(.*?),.*$/$1/	CN=ab,OU=x	OK ab
+RULE:^.*CN=(.*?),.*$/$1/	CN=abc,OU=x	OK abc
+RULE:^.*CN=(.*?),.*$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^.*CN=(.*?),.*$/$1/	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^.*CN=(.*?),.*$/$1/	CN=Doe\, John,O=X	OK Doe\
+RULE:^.*CN=(.*?),.*$/$1/	CN=a=b,O=x	OK a=b
+RULE:^.*CN=(.*?),.*$/$1/	O=a	REFUSED
+RULE:^.*CN=(.*?),.*$/$1/	CN=x	REFUSED
+RULE:^.*CN=(.*?),.*$/$1/	CN=a$1,O=b	OK a$1
+RULE:^.*CN=(.*?),.*$/$1/	cn=lower,O=x	REFUSED
+RULE:^.*CN=(.*?),.*$/$1/	CN=é,O=x	OK é
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	O=Exemple,OU=Paiement,CN=facturation	OK Exemple
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=Steve.Weir	REFUSED
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=ab,OU=x	OK ab
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=abc,OU=x	OK abc
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=Doe\, John,O=X	OK Doe\
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=a=b,O=x	OK a=b
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	O=a	REFUSED
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=x	REFUSED
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=a$1,O=b	OK a$1
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	cn=lower,O=x	REFUSED
+RULE:^(?:CN=(.*?)|O=(.*?)),.*$/$1$2/	CN=é,O=x	OK é
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=facturation,OU=Paiement,O=Exemple	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=facturation, OU=Paiement, O=Exemple	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=Steve.Weir	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=ab,OU=x	OK ab|
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=abc,OU=x	OK ab|c
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a|
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=\u00c9cole,O=x	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=Doe\, John,O=X	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=a=b,O=x	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	O=a	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=x	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=a$1,O=b	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	cn=lower,O=x	REFUSED
+RULE:^CN=(a|ab)(c?),.*$/$1|$2/	CN=é,O=x	REFUSED
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	O=Exemple,OU=Paiement,CN=facturation	OK O=Exemple,OU=Paiement,CN=facturation
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=Steve.Weir	OK CN=Steve.Weir
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=ab,OU=x	OK ab
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=abc,OU=x	OK abc
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=Doe\, John,O=X	OK Doe\
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=a=b,O=x	OK a=b
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	O=a	OK O=a
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=x	OK CN=x
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=a$1,O=b	OK a$1
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	cn=lower,O=x	OK cn=lower,O=x
+RULE:^CN=([^,]*),.*$/$1/ , DEFAULT	CN=é,O=x	OK é
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	O=Exemple,OU=Paiement,CN=facturation	OK EXEMPLE,OU=PAIEMENT,CN=FACTURATION
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminuser
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=ab,OU=x	OK ab
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=abc,OU=x	OK abc
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=Doe\, John,O=X	OK doe\
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=a=b,O=x	OK a=b
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	O=a	OK A
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=x	REFUSED
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=a$1,O=b	OK a$1
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),.*$/$1/L,RULE:^O=(.*)$/$1/U	CN=é,O=x	OK é
+RULE:^CN=(.*),.*$/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation,OU=Paiement
+RULE:^CN=(.*),.*$/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation, OU=Paiement
+RULE:^CN=(.*),.*$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*),.*$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown
+RULE:^CN=(.*),.*$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown
+RULE:^CN=(.*),.*$/$1/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*),.*$/$1/	CN=ab,OU=x	OK ab
+RULE:^CN=(.*),.*$/$1/	CN=abc,OU=x	OK abc
+RULE:^CN=(.*),.*$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a,OU=b,O=c,L=d,ST=e
+RULE:^CN=(.*),.*$/$1/	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^CN=(.*),.*$/$1/	CN=Doe\, John,O=X	OK Doe\, John
+RULE:^CN=(.*),.*$/$1/	CN=a=b,O=x	OK a=b
+RULE:^CN=(.*),.*$/$1/	O=a	REFUSED
+RULE:^CN=(.*),.*$/$1/	CN=x	REFUSED
+RULE:^CN=(.*),.*$/$1/	CN=a$1,O=b	OK a$1
+RULE:^CN=(.*),.*$/$1/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*),.*$/$1/	CN=é,O=x	OK é
+RULE:^CN=(.+?),.*$/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=(.+?),.*$/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=(.+?),.*$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.+?),.*$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=(.+?),.*$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:^CN=(.+?),.*$/$1/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.+?),.*$/$1/	CN=ab,OU=x	OK ab
+RULE:^CN=(.+?),.*$/$1/	CN=abc,OU=x	OK abc
+RULE:^CN=(.+?),.*$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=(.+?),.*$/$1/	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^CN=(.+?),.*$/$1/	CN=Doe\, John,O=X	OK Doe\
+RULE:^CN=(.+?),.*$/$1/	CN=a=b,O=x	OK a=b
+RULE:^CN=(.+?),.*$/$1/	O=a	REFUSED
+RULE:^CN=(.+?),.*$/$1/	CN=x	REFUSED
+RULE:^CN=(.+?),.*$/$1/	CN=a$1,O=b	OK a$1
+RULE:^CN=(.+?),.*$/$1/	cn=lower,O=x	REFUSED
+RULE:^CN=(.+?),.*$/$1/	CN=é,O=x	OK é
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:(?i)^cn=(.*?),.*$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=Steve.Weir	REFUSED
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=ab,OU=x	OK ab
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=abc,OU=x	OK abc
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=Doe\, John,O=X	OK Doe\
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=a=b,O=x	OK a=b
+RULE:(?i)^cn=(.*?),.*$/$1/	O=a	REFUSED
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=x	REFUSED
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=a$1,O=b	OK a$1
+RULE:(?i)^cn=(.*?),.*$/$1/	cn=lower,O=x	OK lower
+RULE:(?i)^cn=(.*?),.*$/$1/	CN=é,O=x	OK é
+RULE:^CN=(\w+),.*$/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=(\w+),.*$/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=(\w+),.*$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(\w+),.*$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=(\w+),.*$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:^CN=(\w+),.*$/$1/	CN=Steve.Weir	REFUSED
+RULE:^CN=(\w+),.*$/$1/	CN=ab,OU=x	OK ab
+RULE:^CN=(\w+),.*$/$1/	CN=abc,OU=x	OK abc
+RULE:^CN=(\w+),.*$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=(\w+),.*$/$1/	CN=\u00c9cole,O=x	REFUSED
+RULE:^CN=(\w+),.*$/$1/	CN=Doe\, John,O=X	REFUSED
+RULE:^CN=(\w+),.*$/$1/	CN=a=b,O=x	REFUSED
+RULE:^CN=(\w+),.*$/$1/	O=a	REFUSED
+RULE:^CN=(\w+),.*$/$1/	CN=x	REFUSED
+RULE:^CN=(\w+),.*$/$1/	CN=a$1,O=b	REFUSED
+RULE:^CN=(\w+),.*$/$1/	cn=lower,O=x	REFUSED
+RULE:^CN=(\w+),.*$/$1/	CN=é,O=x	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=facturation,OU=Paiement,O=Exemple	OK FACTURATION
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=facturation, OU=Paiement, O=Exemple	OK FACTURATION
+RULE:^CN=(\p{L}+),.*$/$1/U	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK SERVICEUSER
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK ADMINUSER
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=Steve.Weir	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=ab,OU=x	OK AB
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=abc,OU=x	OK ABC
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK A
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=\u00c9cole,O=x	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=Doe\, John,O=X	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=a=b,O=x	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	O=a	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=x	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=a$1,O=b	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	cn=lower,O=x	REFUSED
+RULE:^CN=(\p{L}+),.*$/$1/U	CN=é,O=x	OK É
+RULE:^CN=(.*?),.*$/$1/L,	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=(.*?),.*$/$1/L,	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=(.*?),.*$/$1/L,	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),.*$/$1/L,	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=(.*?),.*$/$1/L,	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminuser
+RULE:^CN=(.*?),.*$/$1/L,	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),.*$/$1/L,	CN=ab,OU=x	OK ab
+RULE:^CN=(.*?),.*$/$1/L,	CN=abc,OU=x	OK abc
+RULE:^CN=(.*?),.*$/$1/L,	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=(.*?),.*$/$1/L,	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^CN=(.*?),.*$/$1/L,	CN=Doe\, John,O=X	OK doe\
+RULE:^CN=(.*?),.*$/$1/L,	CN=a=b,O=x	OK a=b
+RULE:^CN=(.*?),.*$/$1/L,	O=a	REFUSED
+RULE:^CN=(.*?),.*$/$1/L,	CN=x	REFUSED
+RULE:^CN=(.*?),.*$/$1/L,	CN=a$1,O=b	OK a$1
+RULE:^CN=(.*?),.*$/$1/L,	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),.*$/$1/L,	CN=é,O=x	OK é
+RULE:^CN=(.*?),.*$/$1/X	CN=facturation,OU=Paiement,O=Exemple	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=facturation, OU=Paiement, O=Exemple	INVALID
+RULE:^CN=(.*?),.*$/$1/X	O=Exemple,OU=Paiement,CN=facturation	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=Steve.Weir	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=ab,OU=x	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=abc,OU=x	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=a,OU=b,O=c,L=d,ST=e,C=f	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=\u00c9cole,O=x	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=Doe\, John,O=X	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=a=b,O=x	INVALID
+RULE:^CN=(.*?),.*$/$1/X	O=a	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=x	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=a$1,O=b	INVALID
+RULE:^CN=(.*?),.*$/$1/X	cn=lower,O=x	INVALID
+RULE:^CN=(.*?),.*$/$1/X	CN=é,O=x	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=facturation,OU=Paiement,O=Exemple	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=facturation, OU=Paiement, O=Exemple	INVALID
+RULE:^CN=(.*?),.*$/$1	O=Exemple,OU=Paiement,CN=facturation	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=Steve.Weir	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=ab,OU=x	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=abc,OU=x	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=a,OU=b,O=c,L=d,ST=e,C=f	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=\u00c9cole,O=x	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=Doe\, John,O=X	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=a=b,O=x	INVALID
+RULE:^CN=(.*?),.*$/$1	O=a	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=x	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=a$1,O=b	INVALID
+RULE:^CN=(.*?),.*$/$1	cn=lower,O=x	INVALID
+RULE:^CN=(.*?),.*$/$1	CN=é,O=x	INVALID
+DEFAULT,DEFAULT	CN=facturation,OU=Paiement,O=Exemple	OK CN=facturation,OU=Paiement,O=Exemple
+DEFAULT,DEFAULT	CN=facturation, OU=Paiement, O=Exemple	OK CN=facturation, OU=Paiement, O=Exemple
+DEFAULT,DEFAULT	O=Exemple,OU=Paiement,CN=facturation	OK O=Exemple,OU=Paiement,CN=facturation
+DEFAULT,DEFAULT	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+DEFAULT,DEFAULT	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+DEFAULT,DEFAULT	CN=Steve.Weir	OK CN=Steve.Weir
+DEFAULT,DEFAULT	CN=ab,OU=x	OK CN=ab,OU=x
+DEFAULT,DEFAULT	CN=abc,OU=x	OK CN=abc,OU=x
+DEFAULT,DEFAULT	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK CN=a,OU=b,O=c,L=d,ST=e,C=f
+DEFAULT,DEFAULT	CN=\u00c9cole,O=x	OK CN=\u00c9cole,O=x
+DEFAULT,DEFAULT	CN=Doe\, John,O=X	OK CN=Doe\, John,O=X
+DEFAULT,DEFAULT	CN=a=b,O=x	OK CN=a=b,O=x
+DEFAULT,DEFAULT	O=a	OK O=a
+DEFAULT,DEFAULT	CN=x	OK CN=x
+DEFAULT,DEFAULT	CN=a$1,O=b	OK CN=a$1,O=b
+DEFAULT,DEFAULT	cn=lower,O=x	OK cn=lower,O=x
+DEFAULT,DEFAULT	CN=é,O=x	OK CN=é,O=x
+DEFAULTS	CN=facturation,OU=Paiement,O=Exemple	INVALID
+DEFAULTS	CN=facturation, OU=Paiement, O=Exemple	INVALID
+DEFAULTS	O=Exemple,OU=Paiement,CN=facturation	INVALID
+DEFAULTS	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	INVALID
+DEFAULTS	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	INVALID
+DEFAULTS	CN=Steve.Weir	INVALID
+DEFAULTS	CN=ab,OU=x	INVALID
+DEFAULTS	CN=abc,OU=x	INVALID
+DEFAULTS	CN=a,OU=b,O=c,L=d,ST=e,C=f	INVALID
+DEFAULTS	CN=\u00c9cole,O=x	INVALID
+DEFAULTS	CN=Doe\, John,O=X	INVALID
+DEFAULTS	CN=a=b,O=x	INVALID
+DEFAULTS	O=a	INVALID
+DEFAULTS	CN=x	INVALID
+DEFAULTS	CN=a$1,O=b	INVALID
+DEFAULTS	cn=lower,O=x	INVALID
+DEFAULTS	CN=é,O=x	INVALID
+RULE:a,b/c/,DEFAULT	CN=facturation,OU=Paiement,O=Exemple	OK CN=facturation,OU=Paiement,O=Exemple
+RULE:a,b/c/,DEFAULT	CN=facturation, OU=Paiement, O=Exemple	OK CN=facturation, OU=Paiement, O=Exemple
+RULE:a,b/c/,DEFAULT	O=Exemple,OU=Paiement,CN=facturation	OK O=Exemple,OU=Paiement,CN=facturation
+RULE:a,b/c/,DEFAULT	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:a,b/c/,DEFAULT	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:a,b/c/,DEFAULT	CN=Steve.Weir	OK CN=Steve.Weir
+RULE:a,b/c/,DEFAULT	CN=ab,OU=x	OK CN=ab,OU=x
+RULE:a,b/c/,DEFAULT	CN=abc,OU=x	OK CN=abc,OU=x
+RULE:a,b/c/,DEFAULT	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK CN=a,OU=b,O=c,L=d,ST=e,C=f
+RULE:a,b/c/,DEFAULT	CN=\u00c9cole,O=x	OK CN=\u00c9cole,O=x
+RULE:a,b/c/,DEFAULT	CN=Doe\, John,O=X	OK CN=Doe\, John,O=X
+RULE:a,b/c/,DEFAULT	CN=a=b,O=x	OK CN=a=b,O=x
+RULE:a,b/c/,DEFAULT	O=a	OK O=a
+RULE:a,b/c/,DEFAULT	CN=x	OK CN=x
+RULE:a,b/c/,DEFAULT	CN=a$1,O=b	OK CN=a$1,O=b
+RULE:a,b/c/,DEFAULT	cn=lower,O=x	OK cn=lower,O=x
+RULE:a,b/c/,DEFAULT	CN=é,O=x	OK CN=é,O=x
+RULE:^CN=.*$/<$0>/	CN=facturation,OU=Paiement,O=Exemple	OK <CN=facturation,OU=Paiement,O=Exemple>
+RULE:^CN=.*$/<$0>/	CN=facturation, OU=Paiement, O=Exemple	OK <CN=facturation, OU=Paiement, O=Exemple>
+RULE:^CN=.*$/<$0>/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=.*$/<$0>/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK <CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown>
+RULE:^CN=.*$/<$0>/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK <CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown>
+RULE:^CN=.*$/<$0>/	CN=Steve.Weir	OK <CN=Steve.Weir>
+RULE:^CN=.*$/<$0>/	CN=ab,OU=x	OK <CN=ab,OU=x>
+RULE:^CN=.*$/<$0>/	CN=abc,OU=x	OK <CN=abc,OU=x>
+RULE:^CN=.*$/<$0>/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK <CN=a,OU=b,O=c,L=d,ST=e,C=f>
+RULE:^CN=.*$/<$0>/	CN=\u00c9cole,O=x	OK <CN=\u00c9cole,O=x>
+RULE:^CN=.*$/<$0>/	CN=Doe\, John,O=X	OK <CN=Doe\, John,O=X>
+RULE:^CN=.*$/<$0>/	CN=a=b,O=x	OK <CN=a=b,O=x>
+RULE:^CN=.*$/<$0>/	O=a	REFUSED
+RULE:^CN=.*$/<$0>/	CN=x	OK <CN=x>
+RULE:^CN=.*$/<$0>/	CN=a$1,O=b	OK <CN=a$1,O=b>
+RULE:^CN=.*$/<$0>/	cn=lower,O=x	REFUSED
+RULE:^CN=.*$/<$0>/	CN=é,O=x	OK <CN=é,O=x>
+RULE:^CN=(.*?),.*$/<$0>/U	CN=facturation,OU=Paiement,O=Exemple	OK <CN=FACTURATION,OU=PAIEMENT,O=EXEMPLE>
+RULE:^CN=(.*?),.*$/<$0>/U	CN=facturation, OU=Paiement, O=Exemple	OK <CN=FACTURATION, OU=PAIEMENT, O=EXEMPLE>
+RULE:^CN=(.*?),.*$/<$0>/U	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),.*$/<$0>/U	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK <CN=SERVICEUSER,OU=SERVICEUSERS,O=UNKNOWN,L=UNKNOWN,ST=UNKNOWN,C=UNKNOWN>
+RULE:^CN=(.*?),.*$/<$0>/U	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK <CN=ADMINUSER,OU=ADMIN,O=UNKNOWN,L=UNKNOWN,ST=UNKNOWN,C=UNKNOWN>
+RULE:^CN=(.*?),.*$/<$0>/U	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),.*$/<$0>/U	CN=ab,OU=x	OK <CN=AB,OU=X>
+RULE:^CN=(.*?),.*$/<$0>/U	CN=abc,OU=x	OK <CN=ABC,OU=X>
+RULE:^CN=(.*?),.*$/<$0>/U	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK <CN=A,OU=B,O=C,L=D,ST=E,C=F>
+RULE:^CN=(.*?),.*$/<$0>/U	CN=\u00c9cole,O=x	OK <CN=\U00C9COLE,O=X>
+RULE:^CN=(.*?),.*$/<$0>/U	CN=Doe\, John,O=X	OK <CN=DOE\, JOHN,O=X>
+RULE:^CN=(.*?),.*$/<$0>/U	CN=a=b,O=x	OK <CN=A=B,O=X>
+RULE:^CN=(.*?),.*$/<$0>/U	O=a	REFUSED
+RULE:^CN=(.*?),.*$/<$0>/U	CN=x	REFUSED
+RULE:^CN=(.*?),.*$/<$0>/U	CN=a$1,O=b	OK <CN=A$1,O=B>
+RULE:^CN=(.*?),.*$/<$0>/U	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),.*$/<$0>/U	CN=é,O=x	OK <CN=É,O=X>
+RULE:^CN=(.*?),.*$/$1$9/	CN=facturation,OU=Paiement,O=Exemple	OK facturation$9
+RULE:^CN=(.*?),.*$/$1$9/	CN=facturation, OU=Paiement, O=Exemple	OK facturation$9
+RULE:^CN=(.*?),.*$/$1$9/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?),.*$/$1$9/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser$9
+RULE:^CN=(.*?),.*$/$1$9/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser$9
+RULE:^CN=(.*?),.*$/$1$9/	CN=Steve.Weir	REFUSED
+RULE:^CN=(.*?),.*$/$1$9/	CN=ab,OU=x	OK ab$9
+RULE:^CN=(.*?),.*$/$1$9/	CN=abc,OU=x	OK abc$9
+RULE:^CN=(.*?),.*$/$1$9/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a$9
+RULE:^CN=(.*?),.*$/$1$9/	CN=\u00c9cole,O=x	OK \u00c9cole$9
+RULE:^CN=(.*?),.*$/$1$9/	CN=Doe\, John,O=X	OK Doe\$9
+RULE:^CN=(.*?),.*$/$1$9/	CN=a=b,O=x	OK a=b$9
+RULE:^CN=(.*?),.*$/$1$9/	O=a	REFUSED
+RULE:^CN=(.*?),.*$/$1$9/	CN=x	REFUSED
+RULE:^CN=(.*?),.*$/$1$9/	CN=a$1,O=b	OK a$1$9
+RULE:^CN=(.*?),.*$/$1$9/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?),.*$/$1$9/	CN=é,O=x	OK é$9
+RULE:(?s)^CN=(.*)$/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation,OU=Paiement,O=Exemple
+RULE:(?s)^CN=(.*)$/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation, OU=Paiement, O=Exemple
+RULE:(?s)^CN=(.*)$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:(?s)^CN=(.*)$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:(?s)^CN=(.*)$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:(?s)^CN=(.*)$/$1/	CN=Steve.Weir	OK Steve.Weir
+RULE:(?s)^CN=(.*)$/$1/	CN=ab,OU=x	OK ab,OU=x
+RULE:(?s)^CN=(.*)$/$1/	CN=abc,OU=x	OK abc,OU=x
+RULE:(?s)^CN=(.*)$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a,OU=b,O=c,L=d,ST=e,C=f
+RULE:(?s)^CN=(.*)$/$1/	CN=\u00c9cole,O=x	OK \u00c9cole,O=x
+RULE:(?s)^CN=(.*)$/$1/	CN=Doe\, John,O=X	OK Doe\, John,O=X
+RULE:(?s)^CN=(.*)$/$1/	CN=a=b,O=x	OK a=b,O=x
+RULE:(?s)^CN=(.*)$/$1/	O=a	REFUSED
+RULE:(?s)^CN=(.*)$/$1/	CN=x	OK x
+RULE:(?s)^CN=(.*)$/$1/	CN=a$1,O=b	OK a$1,O=b
+RULE:(?s)^CN=(.*)$/$1/	cn=lower,O=x	REFUSED
+RULE:(?s)^CN=(.*)$/$1/	CN=é,O=x	OK é,O=x
+RULE:^CN=([^,]*),.*$/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=([^,]*),.*$/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=([^,]*),.*$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=([^,]*),.*$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=([^,]*),.*$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:^CN=([^,]*),.*$/$1/	CN=Steve.Weir	REFUSED
+RULE:^CN=([^,]*),.*$/$1/	CN=ab,OU=x	OK ab
+RULE:^CN=([^,]*),.*$/$1/	CN=abc,OU=x	OK abc
+RULE:^CN=([^,]*),.*$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=([^,]*),.*$/$1/	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^CN=([^,]*),.*$/$1/	CN=Doe\, John,O=X	OK Doe\
+RULE:^CN=([^,]*),.*$/$1/	CN=a=b,O=x	OK a=b
+RULE:^CN=([^,]*),.*$/$1/	O=a	REFUSED
+RULE:^CN=([^,]*),.*$/$1/	CN=x	REFUSED
+RULE:^CN=([^,]*),.*$/$1/	CN=a$1,O=b	OK a$1
+RULE:^CN=([^,]*),.*$/$1/	cn=lower,O=x	REFUSED
+RULE:^CN=([^,]*),.*$/$1/	CN=é,O=x	OK é
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=facturation,OU=Paiement,O=Exemple	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=facturation, OU=Paiement, O=Exemple	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=Steve.Weir	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=ab,OU=x	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=abc,OU=x	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=a,OU=b,O=c,L=d,ST=e,C=f	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=\u00c9cole,O=x	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=Doe\, John,O=X	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=a=b,O=x	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	O=a	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=x	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=a$1,O=b	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	cn=lower,O=x	REFUSED
+RULE:^CN=(\p{Lu}[a-z]*),.*$/$1/L	CN=é,O=x	REFUSED
+RULE:^.*O=(.*)$/$1/	CN=facturation,OU=Paiement,O=Exemple	OK Exemple
+RULE:^.*O=(.*)$/$1/	CN=facturation, OU=Paiement, O=Exemple	OK Exemple
+RULE:^.*O=(.*)$/$1/	O=Exemple,OU=Paiement,CN=facturation	OK Exemple,OU=Paiement,CN=facturation
+RULE:^.*O=(.*)$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:^.*O=(.*)$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK Unknown,L=Unknown,ST=Unknown,C=Unknown
+RULE:^.*O=(.*)$/$1/	CN=Steve.Weir	REFUSED
+RULE:^.*O=(.*)$/$1/	CN=ab,OU=x	REFUSED
+RULE:^.*O=(.*)$/$1/	CN=abc,OU=x	REFUSED
+RULE:^.*O=(.*)$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK c,L=d,ST=e,C=f
+RULE:^.*O=(.*)$/$1/	CN=\u00c9cole,O=x	OK x
+RULE:^.*O=(.*)$/$1/	CN=Doe\, John,O=X	OK X
+RULE:^.*O=(.*)$/$1/	CN=a=b,O=x	OK x
+RULE:^.*O=(.*)$/$1/	O=a	OK a
+RULE:^.*O=(.*)$/$1/	CN=x	REFUSED
+RULE:^.*O=(.*)$/$1/	CN=a$1,O=b	OK b
+RULE:^.*O=(.*)$/$1/	cn=lower,O=x	OK x
+RULE:^.*O=(.*)$/$1/	CN=é,O=x	OK x
+RULE:^CN=(a*),.*$/$1/	CN=facturation,OU=Paiement,O=Exemple	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=facturation, OU=Paiement, O=Exemple	REFUSED
+RULE:^CN=(a*),.*$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=Steve.Weir	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=ab,OU=x	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=abc,OU=x	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=(a*),.*$/$1/	CN=\u00c9cole,O=x	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=Doe\, John,O=X	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=a=b,O=x	REFUSED
+RULE:^CN=(a*),.*$/$1/	O=a	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=x	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=a$1,O=b	REFUSED
+RULE:^CN=(a*),.*$/$1/	cn=lower,O=x	REFUSED
+RULE:^CN=(a*),.*$/$1/	CN=é,O=x	REFUSED
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=facturation,OU=Paiement,O=Exemple	OK facturation
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=facturation, OU=Paiement, O=Exemple	OK facturation
+RULE:^CN=(.*?)(,|$).*$/$1/	O=Exemple,OU=Paiement,CN=facturation	REFUSED
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=serviceuser,OU=ServiceUsers,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK serviceuser
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=adminUser,OU=Admin,O=Unknown,L=Unknown,ST=Unknown,C=Unknown	OK adminUser
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=Steve.Weir	OK Steve.Weir
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=ab,OU=x	OK ab
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=abc,OU=x	OK abc
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=a,OU=b,O=c,L=d,ST=e,C=f	OK a
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=\u00c9cole,O=x	OK \u00c9cole
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=Doe\, John,O=X	OK Doe\
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=a=b,O=x	OK a=b
+RULE:^CN=(.*?)(,|$).*$/$1/	O=a	REFUSED
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=x	OK x
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=a$1,O=b	OK a$1
+RULE:^CN=(.*?)(,|$).*$/$1/	cn=lower,O=x	REFUSED
+RULE:^CN=(.*?)(,|$).*$/$1/	CN=é,O=x	OK é
+RULE:CN=(.*?)=.*$/${1}/L, RULE:^.*?(a$|b),([^,]*).*/$1/, DEFAULT	CN=CN\=a,UID=\#1,C=12,L=\#1	ERR IllegalArgumentException
+RULE:(?s)^CN=([^k]*)(?:,O=.*)?/${1}/L,DEFAULT	CN=a\"b,C=CN	ERR IllegalArgumentException
+RULE:CN=([^a-z]+),.*?([a-zA-Z0-9.-]*).*$/${1}/, RULE:.*CN=(?:^|,)([a-z]*) *\n??$/$1$2$1/, DEFAULT	CN=\#1,CN=a\,b,UID=\<a\>,CN=\ a	ERR IllegalArgumentException
+RULE:CN=(.+?).*$/${1}/, DEFAULT	CN=x.y,OU=bob	ERR IllegalArgumentException
+RULE:.*[Cc][Nn]=(\S*)$/${1}/,RULE:(?s).*?([[:alpha:]]+),.*?([[:alpha:]]+).*/$2/	CN=CN\=a,CN=svc-a,UID=a\,OU\=b	ERR IllegalArgumentException
+RULE:[A-Z]+=(.*,?)([^=]*).*$/${1}/,DEFAULT	CN=Facturation	ERR IllegalArgumentException
+RULE:.*?(a$|b).*$/${1}/U, DEFAULT	CN=a@b,DC=Facturation,DC=a\=b,O=a\=b	ERR IllegalArgumentException
+RULE:.*CN=(?:([a-z])+)=.*.*$/$1-$1/, RULE:CN=(\p{L}+).*([^k]*)\n??$/${1}/, DEFAULT	CN=A,DC=a$1,O=a\"b	ERR IllegalArgumentException
+RULE:^.*CN=(.*)(.)*/${1}/L, RULE:([^\\]*),.*.*/$1$2$1/U	CN=12	ERR IllegalArgumentException
+RULE:^.*?(?:([a-z])+).*/${1}/L,RULE:^.*CN=([[:alpha:]]+),.*.*/a\/$1/	O=\<a\>,L=a\,b	ERR IllegalArgumentException
+RULE:^CN=([^,]+)(?:,O=.*)?.*$/${1}/, RULE:(?s)^(?:^|.*,)CN=([a-zA-Z0-9.-]*)(?:,O=.*)?(.+?)(?:\n.*)?/$2/U, DEFAULT	CN=svc-a,C=x.y	ERR IllegalArgumentException
+RULE:(?s).*?(\S*) *.*$/${1}/U, DEFAULT	C=CN	ERR IllegalArgumentException
+RULE:(?i)^.*CN=(\w+)(?:,O=.*)?(.*?).*$/${1}/,DEFAULT	CN=a\=b	ERR IllegalArgumentException
+RULE:^[A-Z]+=(^CN=a) *$/a$1/, RULE:(?i)^O=.*?,(\w+)(\w+)$/$1,$2/U, RULE:(?i)^CN=(.+?)=.*.*/${1}/	CN=x.y,CN=K,O=a\,OU\=b,ST=CN\=a	ERR IllegalArgumentException
+RULE:^.*CN=(a)?.*.*$/${1}/U, RULE:(?i)^.*[Cc][Nn]=(.*) *.*$/CN=$1/, RULE:^CN=(a$|b).*$/${1}/L	CN=a,DC=a\,OU\=b,OU=a\=b	ERR IllegalArgumentException
+RULE:(?i)CN=(.)* *\n??$/${1}/L,DEFAULT	CN=\ a,O=a\+b,OU=paris	ERR IllegalArgumentException
+RULE:^cn=(\w+)=([A-Z][a-z]*).*$/CN=$1/L, RULE:(?i)CN=(.)*,.*?(?:\n.*)?/$0/, RULE:CN=([^=]*).*.*/${1}/	CN=k	ERR IllegalArgumentException
+RULE:(?i)^.*[Cc][Nn]=(a|ab).*([a-zA-Z0-9.-]*).*$/${1}/	C=a\,OU\=b,UID=k,CN=a\=b	ERR IllegalArgumentException
+RULE:.*?(\S*)((?:CN|OU)=[^,]*).*$/${1}/,RULE:(?i)^CN=([^k]*)(?:,O=.*)?(.*)/$0/	CN=svc-a,UID=s	ERR IllegalArgumentException
+RULE:(?i)^(?:^|.*,)CN=(a|ab).*(?:\n.*)?/${1}/,RULE:.*[Cc][Nn]=(.*,?)(?:,O=.*)?.*$/plain/	CN=a\"b	ERR IllegalArgumentException
+RULE:(?i).*?(a|ab).*\n??$/${1}/, RULE:(?i)^CN=(\0101),OU=(s|k)+.*$/$1/L	UID=\ a,DC=CN,ST=12	ERR IllegalArgumentException
+RULE:(?i).*[Cc][Nn]=(.)*(?:,O=.*)?(?:\n.*)?/${1}/L,DEFAULT	CN=x.y,DC=a\=b,ST=ALICE	ERR IllegalArgumentException
+RULE:(?i).*?(\x41),OU=.*/${1}/L,DEFAULT	ST=svc-a,OU=ALICE	ERR IllegalArgumentException
+RULE:(?i).*?(a$|b).*$/${1}/, DEFAULT	CN=a\;b,DC=a@b,CN=a\;b	ERR IllegalArgumentException
+RULE:([a-zé]+),.*?(a)?/$1ß/,RULE:[A-Z]+=(\w+)(?:,O=.*)?(.*)(?:\n.*)?/${1}/,RULE:(?s).*?(\S*),(\w+).*$/O=$1,CN=$2/U,DEFAULT	CN=K	ERR IllegalArgumentException
+RULE:(?s).*CN=([^é]+).*.*.*/${1}/, RULE:(?s).*CN=(\x41)=.*$/K/, DEFAULT	CN=a/b	ERR IllegalArgumentException
+RULE:(?s)[A-Z]+=([a-z]*,?)*,(école).*$/$1-$1/L,RULE:.*?(.*?)$/${1}/L	CN=a\,OU\=b,DC=k	ERR IllegalArgumentException
+RULE:(?s)^[A-Z]+=(.*,?) *(a)?$/${1}/, RULE:[A-Z]+=(\0101)(?:,O=.*)?.*$/O=$1,CN=$2/, RULE:.*?([a-zA-Z0-9.-]*).*([^ ]+)/$1ß/U, DEFAULT	CN=CN	ERR IllegalArgumentException
+RULE:O=.*?,(a|ab),\n??$/plain/, RULE:(?s)^.*[Cc][Nn]=([^é]+).*(a)?\n??$/${1}/	CN=a\\b	ERR IllegalArgumentException
+RULE:.*CN=([^,]*).*.*.*/${1}/	CN=ſ,ST=école,DC=\#1	ERR IllegalArgumentException
+RULE:CN=(.*,?)=.*(?:\n.*)?/${1}/U,RULE:^.*[Cc][Nn]=(\d+).*.*$/CN=$1/L	CN=É,DC=ß,O=a\ ,DC=a\,OU\=b	ERR IllegalArgumentException
+RULE:.*[Cc][Nn]=(école),$/plain/U,RULE:(?s)^.*CN=(\p{L}+),OU=((?:CN|OU)=[^,]*)/$1/L,RULE:.*[Cc][Nn]=([^\\]*).*.*$/${1}/	CN=ab	ERR IllegalArgumentException
+RULE:(?s)^.*?(\S*),.*?.*.*$/$0/U, RULE:^.*?([a-zA-Z0-9.-]*)=(.*,?)/${1}/, DEFAULT	CN=straße	ERR IllegalArgumentException
+RULE:^.*[Cc][Nn]=(école),(?:^|,)([a-z]*)(?:\n.*)?/$1/, RULE:CN=(\S*).*.*$/${1}/, RULE:^.*CN=([^=]*) *.*/$1ß/U, DEFAULT	CN=a\,OU\=b	ERR IllegalArgumentException
+RULE:.*?([^=]*)(?:,O=.*)?(?:\n.*)?/${1}/L, RULE:^O=.*?,(?:^|,)([a-z]*).*.*/$1$2/L, RULE:^O=.*?,(\S*).*.*$/O=$1,CN=$2/U, DEFAULT	CN=É,C=bob,O=ab,OU=a\;b	ERR IllegalArgumentException
+RULE:^(?:^|.*,)CN=([^k]*).*(école)$/${1}/L,DEFAULT	CN=\<a\>,OU=ALICE,O=a\"b,CN=école	ERR IllegalArgumentException
+RULE:(?i)CN=([^ ]+)=([a-z]*,?)*.*$/${1}/, RULE:^.*CN=(OU=.*),.*?\n??$/É$1/, RULE:^[A-Z]+=([^é]+),.*?.*$/$1@$2/	CN=CN\=a,OU=x.y,OU=a\\b,OU=a\,b	ERR IllegalArgumentException
+RULE:(?i)^(CN=.*?).*(?:\n.*)?/${1}/L, RULE:.*?(^CN=a)(\p{L}+)\n??$/CN=$1/L, RULE:(?:^|.*,)CN=(.+?).*/$1/U	CN=ſ,C=a@b,UID=K	ERR IllegalArgumentException
+RULE:^(?:^|.*,)CN=(.+?),.*?.*(?:\n.*)?/${1}/,RULE:(?i)^O=.*?,([^,]+).*(?:\n.*)?/$2/U,RULE:^O=.*?,([^\\]*)=(école)/K/U	CN=a\"b,UID=école,L=École	ERR IllegalArgumentException
+RULE:(?i)^CN=(.*?).*$/${1}/U,RULE:(?i)^.*CN=(OU=.*),.*?\n??$/a\/$1/L,DEFAULT	CN=s,C=é	ERR IllegalArgumentException
+RULE:cn=([[:alpha:]]+),OU=.*$/O=$1,CN=$2/L, RULE:(?i)O=.*?,([a-z]*,?)*=$/$2/, RULE:(?s)^.*?(a|ab),.*?.*$/${1}/L, DEFAULT	CN=CN\=a,O=svc-a,L=ſ	ERR IllegalArgumentException
+RULE:([^k]*) *\n??$/${1}/,RULE:(?s)^O=.*?,(\d+) *(OU=.*)\n??$/$1/L,RULE:(?i).*?(.+?).*([^,]+).*/$1é/L,DEFAULT	CN=a\\b,ST=école,UID=CN\=a	ERR IllegalArgumentException
+RULE:(?i)^CN=(CN=.*?)(?:,O=.*)?$/\$1/U, RULE:.*[Cc][Nn]=([a-zé]+),.*?(\w+)(?:\n.*)?/${1}/, DEFAULT	CN=ab,ST=S	ERR IllegalArgumentException
+RULE:(?i)^CN=(.+?)(?:,O=.*)?.*.*$/${1}/L,RULE:(?s)[A-Z]+=(\0101)=(.*)$/$1/L	CN=ſ,UID=É,OU=\#1	ERR IllegalArgumentException
+RULE:(?i)O=.*?,([a-z]*,?)*,.*?.*.*$/$1/,RULE:(\S*)=.*(?:\n.*)?/${1}/L,DEFAULT	ST=svc-a,OU=é,O=Facturation	ERR IllegalArgumentException
+RULE:([A-Z][a-z]*)(?:,O=.*)?.*/${1}/, RULE:.*[Cc][Nn]=([a-z]+),.*?$/$1ß/L, RULE:(?i)^(?:^|.*,)CN=(?:^|,)([a-z]*)(?:,O=.*)?.*$/$2/, DEFAULT	CN=a,UID=ALICE,OU=ı	ERR IllegalArgumentException
+RULE:(?i)^.*?([^é]+),.*.*/${1}/	CN=ALICE,UID=é	ERR IllegalArgumentException
+RULE:(?i)(?:^|.*,)CN=(.)*=([^k]*)\n??$/${1}/U, RULE:(?i).*CN=([^é]+)(?:,O=.*)?.*$/É$1/, RULE:(?i).*CN=([[:alpha:]]+)(?:,O=.*)?(.)*/$1/	CN=a\ ,C=ß,OU=\ a,C=straße	ERR IllegalArgumentException
+RULE:^[A-Z]+=(a$|b),.*?\n??$/\$1/, DEFAULT	CN=\#1,C=a/b,O=\#1	OK CN=\#1,C=a/b,O=\#1
+RULE:(?s)^([a-z]+).*(.*,?)(?:\n.*)?/$1@$2/U,RULE:^.*[Cc][Nn]=(.+?)(?:,O=.*)?/plain/L	CN=x.y,OU=paris	OK plain.y,ou=paris
+RULE:^CN=(.*?) *.*$/$1-$1/U,DEFAULT	CN=bob	OK -
+RULE:^(?:^|.*,)CN=(.)* *.*$/$1$2$1/, DEFAULT	CN=bob,CN=svc-a	OK a$2a
+RULE:.*?(.+?),.*?([^a-z]+).*/$0/	O=\<a\>,O=x.y,O=a\,OU\=b,L=a\"b	OK O=\<a\>,O=x.y,O=a\,OU\=b,L=a\"b
+RULE:^.*?(.+?)=.*.*$/x-$1/,RULE:([^,]+),OU=(?:\n.*)?/$1@$2/	ST=ALICE	OK x-ST
+RULE:(?s)O=.*?,(\d+).*([^ ]+).*$/$1/U,RULE:.*?(.*?).*.*$/$9/	CN=a\;b,L=a\ ,C=12	OK $9$9
+RULE:^.*?(?:([a-z])+),.*$/a$1/L, RULE:^.*?(s|k)+(?:,O=.*)?.*(?:\n.*)?/$1-$1/L, DEFAULT	CN=a,ST=bob,O=k	OK aa
+RULE:CN=(OU=.*),OU=.*$/${1}/, RULE:^[A-Z]+=([[:alpha:]]+)=([a-zA-Z0-9.-]*)(?:\n.*)?/$1/U, RULE:^CN=(?:([a-z])+) *([[:alpha:]]+).*/\$1/, DEFAULT	ST=k,C=x.y,CN=\<a\>	OK ST=k,C=x.y,CN=\<a\>
+RULE:(?:^|.*,)CN=(\S*)(?:,O=.*)?.*$/CN=$1/L, RULE:.*?(\S*),.*/K/, RULE:(?s)^.*?(\p{L}+)=$/$1/L, DEFAULT	ST=S,DC=a$1	OK K
+RULE:(.*?)=.*\n??$/$1/U, RULE:(?s)^.*CN=((?:CN|OU)=[^,]*) *([a-zA-Z0-9.-]*).*/$0/L, RULE:(?s)^.*CN=([^ ]+),OU=.*/$1@$2/, DEFAULT	CN=k,O=A	OK CN
+RULE:^[A-Z]+=(\w+)(\S*)/K/U, RULE:^.*[Cc][Nn]=(?:([a-z])+),.*/$1/, DEFAULT	CN=x.y	OK K
+RULE:.*[Cc][Nn]=(\x41) *$/$1/, DEFAULT	CN=a\;b,DC=ab,ST=a\ ,CN=\#1	OK CN=a\;b,DC=ab,ST=a\ ,CN=\#1
+RULE:^.*[Cc][Nn]=(OU=.*)=.*$/a$1/,DEFAULT	CN=ab,L=svc-a	OK CN=ab,L=svc-a
+RULE:(a$|b)(?:\n.*)?/O=$1,CN=$2/, RULE:CN=((?:CN|OU)=[^,]*)=.*$/K/, DEFAULT	CN=a/b,UID=a\\b,C=a	OK CN=a/b,UID=a\\b,C=a
+RULE:CN=(.)*,.*?(.+?).*/\$1/L, DEFAULT	CN=bob,DC=a\\b	OK $1
+RULE:^(?:^|.*,)CN=(^CN=a).*/$1/U, DEFAULT	CN=a@b	OK CN=a@b
+RULE:^(?:^|.*,)CN=(.*?).*(^CN=a)\n??$/x-$1/L,DEFAULT	CN=a\ ,ST=CN,O=a\,b,OU=s	OK CN=a\ ,ST=CN,O=a\,b,OU=s
+RULE:^O=.*?,(?:([a-z])+).*([a-z]*,?)*$/a$1/U,RULE:^O=.*?,(.*,?).*.*.*$/$1,$2/U,RULE:O=.*?,(\S*).*\n??$/x-$1/,DEFAULT	CN=a\;b,ST=a\,b,OU=S	OK CN=a\;b,ST=a\,b,OU=S
+RULE:^.*[Cc][Nn]=([^ ]+),$/$0/L,DEFAULT	CN=a\+b	OK CN=a\+b
+RULE:(?:^|.*,)CN=(a$|b)((?:CN|OU)=[^,]*)\n??$/$1$2$1/, RULE:[A-Z]+=(.*?).*.*$/a$1/L	CN=S	OK a
+RULE:(?s).*[Cc][Nn]=([a-z]*,?)*=$/K/, DEFAULT	CN=\<a\>	OK CN=\<a\>
+RULE:.*?([a-z]*,?)*,.*(?:\n.*)?/K/L, RULE:cn=([^k]*).*.*(?:\n.*)?/CN=$1/, DEFAULT	CN=a\;b,ST=a@b,C=a\ ,DC=paris	OK k
+RULE:^(?:^|.*,)CN=([A-Z][a-z]*) *.*/plain/,RULE:cn=(\x41).*.*$/$2/L	CN=S,CN=a\;b	OK plain
+RULE:(?s)^.*[Cc][Nn]=([a-z]*,?)*.*.*$/$1/U, RULE:^cn=([^a-z]+)/a$1/	CN=a	OK 
+RULE:^(?:^|.*,)CN=([^=]*) *(.+?)(?:\n.*)?/$1$2/,DEFAULT	C=12	OK C=12
+RULE:([^k]*)(?:,O=.*)?.*.*/a$1/L	CN=svc-a,C=a,DC=bob,UID=K	OK acn=svc-a,c=a,dc=bob,uid=ka
+RULE:(?s)^(?:^|.*,)CN=(?:([a-z])+),.*?(\w+)\n??$/plain/, RULE:^((?:CN|OU)=[^,]*)(?:,O=.*)?(\x41)(?:\n.*)?/$1$2$1/U, DEFAULT	CN=a\\b,OU=a@b,OU=12,C=ALICE	OK CN=a\\b,OU=a@b,OU=12,C=ALICE
+RULE:^[A-Z]+=(s|k)+,OU=(^CN=a)/$2/, RULE:[A-Z]+=([a-z]*,?)*.*(a|ab)\n??$/plain/U, RULE:[A-Z]+=(a|ab) */\$1/, DEFAULT	CN=k,UID=\ a	OK PLAIN
+RULE:(?s)O=.*?,([^a-z]+),.*?.*/$2/,DEFAULT	CN=Facturation,OU=a/b,OU=\<a\>	OK CN=Facturation,OU=a/b,OU=\<a\>
+RULE:^O=.*?,(s|k)+=([^a-z]+)/${1}/, DEFAULT	O=a$1,O=a\"b,CN=12	OK O=a$1,O=a\"b,CN=12
+RULE:^.*[Cc][Nn]=([A-Z][a-z]*) *.*/$2/L, RULE:(?s)CN=(.*?).*\n??$/$1,$2/	CN=a,CN=a\+b,DC=a,OU=a\"b	OK ,$2
+RULE:(?:^|.*,)CN=((?:CN|OU)=[^,]*)=.*$/x-$1/, DEFAULT	CN=a$1,C=a$1,O=a\=b	OK CN=a$1,C=a$1,O=a\=b
+RULE:^.*?(\p{L}+),([^,]+).*$/$1/, DEFAULT	OU=a\"b	OK OU=a\"b
+RULE:.*CN=([^k]*),.*?.*/O=$1,CN=$2/L, RULE:(?s)^[A-Z]+=([^=]*) *.*.*$/CN=$1/	CN=a\"b,DC=svc-a	OK o=a\"b,cn=$2
+RULE:^CN=(a|ab)(?:,O=.*)?$/$1,$2/L, DEFAULT	ST=a\;b,UID=\#1,UID=bob	OK ST=a\;b,UID=\#1,UID=bob
+RULE:^(CN=.*?) *.*$/CN=$1/, DEFAULT	CN=ALICE,ST=x.y,C=S,ST=\ a	OK CN=CN=
+RULE:(?:^|.*,)CN=((?:CN|OU)=[^,]*).*(.*)(?:\n.*)?/CN=$1/, RULE:^[A-Z]+=([^\\]*),.*?.*.*/O=$1,CN=$2/, DEFAULT	CN=s,DC=Facturation	OK O=s,CN=$2
+RULE:.*?(a$|b)/$1-$1/, RULE:^.*[Cc][Nn]=(^CN=a),(?:\n.*)?/$1$2/L, RULE:CN=(\d+),.*?/a$1/	CN=a\"b	OK b-b
+RULE:^.*?([a-z]*,?)*=((?:CN|OU)=[^,]*).*$/$1/L, RULE:(?s)^([A-Z][a-z]*)(?:,O=.*)?(\S*)(?:\n.*)?/CN=$1/, DEFAULT	CN=K,ST=a/b,CN=a\=b	OK CN=C
+RULE:(?s)^.*[Cc][Nn]=([^,]*),.*?(?:([a-z])+)$/K/,DEFAULT	CN=a\;b,OU=12,ST=a/b	OK K
+RULE:^.*?(^CN=a)(?:,O=.*)?.*/CN=$1/L,RULE:^[A-Z]+=(OU=.*),.*/\$1/,RULE:(?s)O=.*?,((?:CN|OU)=[^,]*),.*/plain/,DEFAULT	CN=Facturation,OU=a\"b,C=a\+b,L=s	OK CN=Facturation,OU=a\"b,C=a\+b,L=s
+RULE:cn=(\p{L}+)=$/$0/,DEFAULT	CN=a@b,OU=a\,OU\=b,DC=bob	OK CN=a@b,OU=a\,OU\=b,DC=bob
+RULE:^O=.*?,(.+?),.*?.*/\$1/L,RULE:CN=(s|k)+=.*.*/$2/L,DEFAULT	UID=\#1,CN=A	OK UID=\#1,CN=A
+RULE:CN=([a-z]*,?)*,.*/$1$2$1/, RULE:cn=(OU=.*) *(?:([a-z])+)(?:\n.*)?/O=$1,CN=$2/, DEFAULT	CN=x.y	OK CN=x.y
+RULE:(?s)^.*?(\w+) *.*/$9/U, RULE:(?s)^[A-Z]+=(OU=.*).*(^CN=a)$/K/, DEFAULT	CN=a\,b,CN=Facturation	OK $9
+RULE:.*?([a-z]+).*\n??$/$1,$2/,RULE:.*CN=([a-z]+),.*?(.*)/a\/$1/	CN=CN\=a,L=ab,C=a\+b,ST=CN\=a	OK a,$2
+RULE:^CN=(CN=.*?)=(?:\n.*)?/$1$2/, RULE:(?s).*[Cc][Nn]=(\S*),.*$/$1$2$1/U, DEFAULT	CN=a\ ,L=a\,OU\=b	OK CN=a\ ,L=a\,OU\=b
+RULE:^CN=(\x41),.*?.*$/x-$1/U, RULE:^.*?([^=]*).*.*/$1/U, DEFAULT	CN=a@b,DC=ab	OK CN
+RULE:.*CN=([^,]*).*(.*?)$/$1@$2/	CN=\ a,CN=a\;b,L=K,L=a/b	OK a\;b@
+RULE:^.*CN=(\x41)$/\$1/L	CN=A	OK $1
+RULE:^.*?([a-z]+)$/$1$2/	ST=bob,UID=a\;b,DC=a\;b,C=ab	OK ab$2
+RULE:^.*?([^=]*) *(\S*)$/$1@$2/, DEFAULT	CN=k,L=a\,OU\=b,O=a	OK CN@=k,L=a\,OU\=b,O=a
+RULE:[A-Z]+=([^a-z]+)=(a)?$/CN=$1/L,DEFAULT	CN=a/b,DC=Facturation	OK CN=a/b,DC=Facturation
+RULE:(?s)^(?:^|.*,)CN=(CN=.*?),.*?.*/$1,$2/, DEFAULT	CN=a$1	OK CN=a$1
+RULE:^[A-Z]+=(.+?),(\d+).*$/${1}/U, DEFAULT	CN=a\+b	OK CN=a\+b
+RULE:([^,]+)(?:,O=.*)?.*(?:\n.*)?/$1$2$1/,DEFAULT	CN=a\"b,L=\ a,DC=paris,CN=a\+b	OK CN=a\"b$2CN=a\"b
+RULE:^.*CN=([^ ]+)=.*(?:\n.*)?/$0/U,RULE:CN=(a|ab),OU=.*.*$/$1$2/,RULE:(s|k)+ *.*.*/O=$1,CN=$2/,DEFAULT	CN=a\\b,ST=a	OK CN=A\\B,ST=A
+RULE:^([^\\]*)=.*/a$1/, DEFAULT	C=12,ST=paris,DC=A,O=bob	OK aC=12,ST=paris,DC=A,O
+RULE:.*[Cc][Nn]=(OU=.*).*.*(?:\n.*)?/$1$2/,RULE:(?s)cn=(?:^|,)([a-z]*)$/O=$1,CN=$2/,DEFAULT	CN=S	OK CN=S
+RULE:^[A-Z]+=([^=]*).*\n??$/CN=$1/L, RULE:O=.*?,([^,]*)=\n??$/$1@$2/, RULE:.*CN=([^,]+) *.*(?:\n.*)?/plain/L	CN=A,C=a\,b,L=CN	OK cn=a,c
+RULE:(?s)^[A-Z]+=(s|k)+,.*.*$/$0/U	CN=k,CN=a\,b,O=Facturation	OK CN=K,CN=A\,B,O=FACTURATION
+RULE:^(?:^|.*,)CN=([^,]*) *(\p{L}+).*/$2/L, DEFAULT	CN=S	OK s
+RULE:(?s)^cn=(\0101)(?:,O=.*)?$/\$1/L, DEFAULT	DC=s,L=paris	OK DC=s,L=paris
+RULE:^[A-Z]+=([a-zA-Z0-9.-]*)(?:,O=.*)?([^=]*).*/\$1/L, RULE:cn=([^,]+).*.*.*/$2/	CN=svc-a,ST=svc-a	OK $1
+RULE:.*?([^,]*)(?:,O=.*)?(a)?$/a$1/	CN=a\,OU\=b,DC=K,UID=CN\=a,CN=CN\=a	OK aCN=CN\=aa
+RULE:(?s)CN=(\w+).*.*.*/$1$2$1/,RULE:(?:^|.*,)CN=(\d+),.*?/$0/U,RULE:^[A-Z]+=([^,]+) *(.*?)(?:\n.*)?/x-$1/U,DEFAULT	CN=S	OK S$2S
+RULE:(?s)^.*?(.*),.*$/\$1/, RULE:^.*?(\d+).*\n??$/$1-$1/L, DEFAULT	CN=bob	OK CN=bob
+RULE:(?s)(\S*).*\n??$/O=$1,CN=$2/, DEFAULT	CN=a@b,CN=a\;b	OK O=CN=a@b,CN=a\;b,CN=$2O=,CN=$2
+RULE:^cn=([^\\]*)(?:,O=.*)?.*.*/a\/$1/U,RULE:(?s)^CN=([a-zA-Z0-9.-]*),OU=([^=]*).*$/a$1/L,RULE:^.*CN=(\p{L}+).*.*/$1$2/,DEFAULT	CN=a/b,CN=x.y	OK x$2
+RULE:^(?:^|.*,)CN=(\w+)(?:,O=.*)?.*(?:\n.*)?/$1/, DEFAULT	CN=\<a\>	OK CN=\<a\>
+RULE:[A-Z]+=(.*,?).*$/$2/L,RULE:(?s)^.*?([a-zA-Z0-9.-]*) *([^a-z]+).*/O=$1,CN=$2/,RULE:^cn=(a|ab).*(?:^|,)([a-z]*)\n??$/$1@$2/,DEFAULT	CN=paris	OK $2
+RULE:(?:^|.*,)CN=(CN=.*?) *\n??$/$9/, RULE:(?s)[A-Z]+=(OU=.*)=$/$1$2/L, RULE:([^,]*),.*?(a)?$/$1,$2/, DEFAULT	CN=12	OK CN=12
+RULE:^[A-Z]+=([[:alpha:]]+),OU=(\w+)$/x-$1/,DEFAULT	CN=a\,OU\=b,O=a\;b,OU=bob	OK CN=a\,OU\=b,O=a\;b,OU=bob
+RULE:(?s).*[Cc][Nn]=(.*?).*/$0/, RULE:.*?(\w+)(?:,O=.*)?.*\n??$/x-$1/, DEFAULT	DC=s	OK x-DC
+RULE:^.*?([^,]+),\n??$/$9/L, RULE:(?s).*CN=(a$|b)=(\x41)/$1$2$1/L, RULE:.*CN=([^k]*)=.*.*$/$2/, DEFAULT	CN=a\+b,OU=a\;b	OK $2
+RULE:(?s)^.*CN=((?:CN|OU)=[^,]*),(^CN=a)/$0/U,RULE:^(CN=.*?).*.*.*/$2/L,RULE:^(?:^|.*,)CN=(\0101),(?:\n.*)?/$0/,DEFAULT	DC=\<a\>,O=a/b,L=\<a\>	OK DC=\<a\>,O=a/b,L=\<a\>
+RULE:^[A-Z]+=([A-Z][a-z]*),((?:CN|OU)=[^,]*)(?:\n.*)?/$1-$1/,RULE:.*CN=(\S*),.*?(.)*$/x-$1/,DEFAULT	CN=\ a	OK CN=\ a
+RULE:.*?([^,]*).*(?:\n.*)?/$2/L,DEFAULT	CN=a,DC=x.y	OK $2$2
+RULE:(?s).*?(\S*)\n??$/$9/U, DEFAULT	OU=CN	OK $9$9
+RULE:(?s)(?:^|.*,)CN=(\w+).*.*$/$1@$2/, DEFAULT	L=paris	OK L=paris
+RULE:(?s).*?(CN=.*?),.*(?:\n.*)?/a\/$1/,DEFAULT	CN=A	OK CN=A
+RULE:(?s)^[A-Z]+=(.)*.*.*\n??$/$1,$2/,RULE:^[A-Z]+=(.*,?),.*?([^ ]+).*/\$1/	CN=CN	OK N,$2
+RULE:^CN=(.+?)([^k]*).*/\$1/, RULE:^.*?(\S*)(?:,O=.*)?([^ ]+)$/$1/	CN=a\,b	OK $1
+RULE:(?:^|.*,)CN=([^\\]*)(?:,O=.*)?.*$/$1/,RULE:(?:^|.*,)CN=([A-Z][a-z]*)=(?:\n.*)?/$1/U,DEFAULT	CN=a\,OU\=b	OK a
+RULE:(?s)cn=(.*,?),OU=.*$/${1}/L, RULE:(?s)^.*?([a-z]*,?)*.*$/$1@$2/, DEFAULT	CN=ab,UID=svc-a	OK @$2
+RULE:^(.)*,.*?([a-z]+).*$/$1,$2/, RULE:^.*CN=([^ ]+)=(a|ab)$/$1/U	CN=paris,O=a\,OU\=b,UID=a/b,UID=CN	OK b,a
+RULE:.*?(\w+),.*?((?:CN|OU)=[^,]*)\n??$/$1,$2/,DEFAULT	CN=CN	OK CN=CN
+RULE:^.*?(\S*)(?:,O=.*)?(?:\n.*)?/$0/L,DEFAULT	OU=a@b,DC=x.y	OK ou=a@b,dc=x.y
+RULE:^(?:^|.*,)CN=(\x41)(?:,O=.*)?/$0/, DEFAULT	C=a	OK C=a
+RULE:^CN=(s|k)+ */$0/L, RULE:(?i)^(?:^|.*,)CN=([a-z]+)=/plain/, RULE:^(?:^|.*,)CN=([a-z]*,?)*([^,]+).*/$1@$2/, DEFAULT	CN=s,L=Facturation,UID=ALICE,OU=\<a\>	OK @L=Facturation
+RULE:^cn=([^,]*),OU=.*\n??$/CN=$1/, RULE:(?i)O=.*?,([^\\]*),([A-Z][a-z]*).*/\$1/, RULE:([a-zA-Z0-9.-]*).*/$1/, DEFAULT	O=\ a	OK O
+RULE:(?i)cn=([^k]*).*$/a$1/U, DEFAULT	CN=ab	OK AAB
+RULE:(?i)[A-Z]+=(OU=.*) *.*(?:\n.*)?/\$1/, RULE:^CN=([A-Z][a-z]*),.*?.*/$1,$2/L, DEFAULT	CN=bob	OK CN=bob
+RULE:(?i).*CN=(OU=.*),(.)*\n??$/\$1/L,RULE:^(CN=.*?)=.*$/$1-$1/L,RULE:cn=(a$|b)=\n??$/a$1/,DEFAULT	UID=K,L=ALICE,DC=a\,OU\=b,L=a\\b	OK UID=K,L=ALICE,DC=a\,OU\=b,L=a\\b
+RULE:(?i).*?(.*,?)(?:,O=.*)?(?:\n.*)?/x-$1/,RULE:[A-Z]+=(^CN=a)(?:,O=.*)?.*/a$1/,DEFAULT	CN=a\+b	OK x-CN=a\+bx-
+RULE:.*?([a-z]*,?)*.*\n??$/x-$1/U, RULE:(?i)^cn=([a-z]*,?)*.*.*$/a\/$1/, RULE:(?i)(\x41).*\n??$/a$1/L, DEFAULT	CN=x.y	OK X-X-
+RULE:(?i)(?:^|.*,)CN=(\x41),.*?.*\n??$/$1@$2/,RULE:^cn=([^k]*),.*?(a$|b)\n??$/$0/U,DEFAULT	CN=k,O=s,CN=a\,OU\=b,DC=S	OK CN=k,O=s,CN=a\,OU\=b,DC=S
+RULE:(?i)(?:^|.*,)CN=(a|ab) *$/a$1/,RULE:[A-Z]+=([^a-z]+) *.*\n??$/$0/	CN=Facturation,L=a$1,O=\#1	OK CN=Facturation,L=a$1,O=\#1
+RULE:(?i)[A-Z]+=(a)?,OU=.*\n??$/plain/L,DEFAULT	C=a$1	OK C=a$1
+RULE:(?i).*[Cc][Nn]=(\w+)(?:,O=.*)?\n??$/$1@$2/U, RULE:(?s)cn=(.+?) *(?:\n.*)?/$1@$2/, DEFAULT	CN=a@b,UID=a\,OU\=b,ST=a\\b	OK CN=a@b,UID=a\,OU\=b,ST=a\\b
+RULE:(?i)^CN=(\x41),.*?.*.*$/K/L, RULE:O=.*?,(s|k)+.*.*$/$2/, DEFAULT	CN=a/b,UID=s,O=a\,b,OU=paris	OK CN=a/b,UID=s,O=a\,b,OU=paris
+RULE:^O=.*?,([a-z]+)=$/$2/U,RULE:^O=.*?,(\x41),(OU=.*)$/$0/U,DEFAULT	ST=É	OK ST=É
+RULE:(?s)^[A-Z]+=(?:^|,)([a-z]*)(?:,O=.*)?/a\/$1/,RULE:(?s)^.*CN=([a-z]+)$/$1/L,RULE:^(?:^|.*,)CN=([a-z]*,?)*,.*?(?:\n.*)?/x-$1/,DEFAULT	CN=A,C=straße	OK CN=A,C=straße
+RULE:.*CN=(\x41)(?:,O=.*)?(?:\n.*)?/$1-$1/, DEFAULT	DC=Facturation,DC=ſ,UID=CN,C=CN	OK DC=Facturation,DC=ſ,UID=CN,C=CN
+RULE:^(\S*)(?:,O=.*)?([a-z]+).*/$1ß/,RULE:O=.*?,(\S*)(?:,O=.*)?.*$/x-$1/,RULE:^(?:([a-z])+).*/$1ß/L,DEFAULT	CN=A,OU=s	OK CN=A,OU=ß
+RULE:^.*[Cc][Nn]=(école)=.*(?:\n.*)?/$1$2$1/, DEFAULT	O=É,C=É,L=a\\b,C=é	OK O=É,C=É,L=a\\b,C=é
+RULE:(?s)^.*[Cc][Nn]=(.*,?)(?:,O=.*)?([^,]+)(?:\n.*)?/$2/U,DEFAULT	L=ß,O=a\\b,UID=école,O=a\,OU\=b	OK L=ß,O=a\\b,UID=école,O=a\,OU\=b
+RULE:^CN=(a$|b)(?:,O=.*)?.*/K/, RULE:^(a$|b)=([^=]*).*$/plain/L, DEFAULT	CN=ß,CN=12	OK CN=ß,CN=12
+RULE:(?s)^[A-Z]+=([^a-z]+),.*/$1/, RULE:.*[Cc][Nn]=(école),([a-zé]+)\n??$/a\/$1/L, RULE:^CN=([^,]+),OU=$/$2/U, DEFAULT	CN=É,L=é,ST=straße	OK É,L=é
+RULE:.*[Cc][Nn]=([[:alpha:]]+) *(\x41)/$1ß/L,RULE:CN=(a)?,.*?(\x41)\n??$/$1$2$1/L,RULE:CN=(\x41),.*?(?:([a-z])+)$/a$1/,DEFAULT	CN=a,UID=a\ 	OK CN=a,UID=a\ 
+RULE:CN=(.*?).*.*.*/É$1/U,RULE:^(?:^|.*,)CN=(s|k)+,/$1@$2/	CN=\#1,C=a@b,O=a\,OU\=b	OK É
+RULE:(?s).*CN=(^CN=a)(?:,O=.*)?([^,]*).*/straße-$1/,RULE:^(?:^|.*,)CN=([^ ]+),OU=(.*,?)$/$1/,RULE:cn=(\S*)$/\$1/,DEFAULT	CN=A,ST=ALICE	OK CN=A,ST=ALICE
+RULE:(.+?)(?:,O=.*)?$/K/L, DEFAULT	CN=a\+b,UID=a\\b,CN=CN\=a,OU=é	OK k
+RULE:(?i)^(?:([a-z])+),$/x-$1/U, RULE:^.*?(\p{L}+),(.*).*$/${1}/, RULE:(?s)([a-z]+),.*.*/$1/, DEFAULT	CN=a$1,UID=ı	OK CN=a$1,UID=ı
+RULE:(?i)(?:^|.*,)CN=(\p{L}+)=([^k]*)\n??$/a\/$1/, DEFAULT	O=É	OK O=É
+RULE:(?i)^.*CN=([a-zA-Z0-9.-]*)=.*(?:\n.*)?/É$1/U, DEFAULT	CN=ß,L=x.y,O=CN\=a	OK CN=ß,L=x.y,O=CN\=a
+RULE:(?i).*[Cc][Nn]=(.+?)=.*$/O=$1,CN=$2/U, RULE:^.*?(a|ab) *([^é]+).*$/\$1/, RULE:^.*[Cc][Nn]=(^CN=a).*$/$1$2$1/	CN=a\,OU\=b,C=A,OU=a@b,O=\#1	OK O=A\,OU\,CN=$2
+RULE:(?i)[A-Z]+=((?:CN|OU)=[^,]*) *.*.*/$1-$1/,RULE:O=.*?,(\x41)([a-zA-Z0-9.-]*).*$/$1$2$1/L,RULE:^cn=(\x41)(?:,O=.*)?(?:^|,)([a-z]*)\n??$/É$1/L,DEFAULT	ST=straße,ST=\ a,OU=Facturation	OK ST=straße,ST=\ a,OU=Facturation
+RULE:(?i).*CN=(\w+),.*?(s|k)+\n??$/plain/L, RULE:^[A-Z]+=(a)?,OU=(\0101)$/É$1/L, DEFAULT	CN=a@b,OU=É	OK CN=a@b,OU=É
+RULE:(?i)cn=([^k]*) *(?:\n.*)?/x-$1/, RULE:cn=([A-Z][a-z]*),OU=([^ ]+).*/$1é/U, RULE:(?i)^.*[Cc][Nn]=([a-zA-Z0-9.-]*)(?:,O=.*)?.*(?:\n.*)?/$1/U, DEFAULT	O=a\;b	OK O=a\;b
+RULE:(?i)cn=([a-zé]+),.*?(\0101)$/\$1/U, RULE:CN=(OU=.*),OU=.*\n??$/$2/U, DEFAULT	L=ALICE,C=ſ,CN=a\=b	OK L=ALICE,C=ſ,CN=a\=b
+RULE:(?i)^[A-Z]+=(.+?)(?:,O=.*)?.*\n??$/$9/U, RULE:(?i).*?(a)?,(?:\n.*)?/$1/	CN=svc-a,UID=école	OK $9
+RULE:^CN=([^é]+).*.*/$1/, RULE:(?i)^cn=([A-Z][a-z]*) *.*$/${1}/	CN=ı,UID=école,DC=a\+b	OK ı,UID=
+RULE:(?s)(?:^|.*,)CN=(\x41)=.*$/$1@$2/U, RULE:(?i)^.*[Cc][Nn]=(s|k)+ *$/$1é/U, DEFAULT	C=a\+b,OU=a/b	OK C=a\+b,OU=a/b
+RULE:(?s)CN=(\0101).*$/$1@$2/, RULE:(?i).*[Cc][Nn]=([a-zA-Z0-9.-]*).*(\S*)/$1é/L, DEFAULT	CN=É,ST=a\=b,L=a\"b	OK é
+RULE:[A-Z]+=(^CN=a)(?:,O=.*)?.*.*$/$0/,RULE:CN=(a$|b)=(?:\n.*)?/${1}/,RULE:(?s)[A-Z]+=(?:^|,)([a-z]*).*$/O=$1,CN=$2/U	CN=a@b	REFUSED
+RULE:^.*CN=(a|ab).*.*$/$1$2/	CN=\#1,L=a\;b	REFUSED
+RULE:(?s)^cn=(CN=.*?)(?:,O=.*)?/$1/	C=K	REFUSED
+RULE:^[A-Z]+=([a-z]*,?)*,OU=([a-z]*,?)*$/a\/$1/	CN=a\,b,CN=Facturation,O=k,ST=paris	REFUSED
+RULE:(?s)^.*[Cc][Nn]=(s|k)+,OU=.*/CN=$1/,RULE:^.*[Cc][Nn]=([a-z]+),(s|k)+/$1$2/U,RULE:^CN=(?:^|,)([a-z]*),.*?.*/$9/U	CN=A,ST=12,L=a\\b	REFUSED
+RULE:.*[Cc][Nn]=(^CN=a) *.*.*/$1/	CN=s	REFUSED
+RULE:^.*[Cc][Nn]=(?:^|,)([a-z]*)=.*/K/U,RULE:^([a-zA-Z0-9.-]*).*(\0101)$/${1}/	UID=a\\b	REFUSED
+RULE:(?s)[A-Z]+=(?:([a-z])+) *\n??$/$2/, RULE:^.*[Cc][Nn]=(\0101),OU=.*.*/CN=$1/, RULE:^(\x41)(?:,O=.*)?(^CN=a)\n??$/O=$1,CN=$2/U	CN=a$1	REFUSED
+RULE:^O=.*?,(\x41).*([^ ]+)/${1}/, RULE:.*CN=((?:CN|OU)=[^,]*),OU=(\w+)$/$1$2$1/, RULE:.*CN=([^,]+) */plain/U	CN=a@b,CN=k,C=ab,OU=12	REFUSED
+RULE:(?s)^(?:^|.*,)CN=(\0101).*$/$1,$2/U	CN=x.y,CN=a/b	REFUSED
+RULE:.*CN=([a-z]+) *(.*?).*/$1/L	CN=ALICE	REFUSED
+RULE:(?:^|.*,)CN=(^CN=a)=(?:\n.*)?/plain/	ST=CN\=a,ST=a@b,C=\#1,L=a\=b	REFUSED
+RULE:.*CN=([^a-z]+)(?:,O=.*)?.*.*$/$1@$2/L	O=s,CN=a\"b	REFUSED
+RULE:O=.*?,([^a-z]+)=/$2/, RULE:(?s)^cn=(\w+),([[:alpha:]]+)(?:\n.*)?/$1/U	CN=CN	REFUSED
+RULE:.*CN=([^,]*)=([^\\]*)(?:\n.*)?/plain/,RULE:^O=.*?,([A-Z][a-z]*)=.*/$1,$2/	CN=paris	REFUSED
+RULE:^[A-Z]+=(a|ab),.*/$9/	DC=a@b	REFUSED
+RULE:^CN=(a|ab),.*?(.*?)\n??$/$1@$2/L,RULE:.*?(CN=.*?)=$/$2/,RULE:^[A-Z]+=([^,]+)(?:,O=.*)?$/${1}/	CN=a\,OU\=b	REFUSED
+RULE:[A-Z]+=([A-Z][a-z]*),([^\\]*)\n??$/$1,$2/U	L=a\=b	REFUSED
+RULE:(s|k)+,.*$/$1/, RULE:^(?:([a-z])+),OU=(\0101)/$1-$1/, RULE:(a)?,.*?.*$/$1/U	ST=\ a	REFUSED
+RULE:(?s)^CN=(CN=.*?),(?:\n.*)?/$1,$2/	CN=a@b,CN=ab,UID=12,L=a\\b	REFUSED
+RULE:.*[Cc][Nn]=(\x41).*.*(?:\n.*)?/a\/$1/L	C=a\"b	REFUSED
+RULE:^cn=(.*,?) *$/$1/U, RULE:^cn=([a-z]*,?)*,(.*,?).*$/a\/$1/U	CN=bob,L=a\"b,L=a\,OU\=b,L=\#1	REFUSED
+RULE:.*CN=(a$|b),.*\n??$/$9/L	CN=s,C=paris	REFUSED
+RULE:(?s).*CN=(?:^|,)([a-z]*).*([^,]+)$/CN=$1/U, RULE:^(?:([a-z])+)=.*\n??$/$0/, RULE:O=.*?,(s|k)+([^\\]*)/$9/	CN=ab	REFUSED
+RULE:[A-Z]+=(\p{L}+)(?:,O=.*)?$/$1@$2/	O=x.y	REFUSED
+RULE:^[A-Z]+=(\p{L}+),OU=.*/K/	L=a\,OU\=b,UID=a\,b	REFUSED
+RULE:[A-Z]+=((?:CN|OU)=[^,]*)(?:\n.*)?/$1/	ST=a\;b	REFUSED
+RULE:CN=(^CN=a)=.*$/$1-$1/U, RULE:^cn=([^\\]*).*\n??$/a$1/, RULE:(?s)^.*[Cc][Nn]=(\x41).*(.)*\n??$/x-$1/	DC=a\=b	REFUSED
+RULE:(?s)^O=.*?,(\p{L}+)([[:alpha:]]+).*/a$1/L	CN=a\\b	REFUSED
+RULE:CN=(\d+).*\n??$/$9/,RULE:(?s)^.*CN=([A-Z][a-z]*),.*?.*$/$1-$1/	OU=x.y,OU=s,UID=bob,ST=a/b	REFUSED
+RULE:^(?:^|.*,)CN=([A-Z][a-z]*),.*?$/$1/L	CN=12,UID=a\=b	REFUSED
+RULE:(?s)^O=.*?,((?:CN|OU)=[^,]*)([[:alpha:]]+).*$/$1/,RULE:(?s)[A-Z]+=(\0101) *(.)*.*$/$1,$2/U	ST=a\;b,OU=K,O=ALICE	REFUSED
+RULE:^cn=([a-z]*,?)*,.*?.*/O=$1,CN=$2/,RULE:^.*CN=(a|ab) *(s|k)+.*$/$1$2$1/	DC=svc-a	REFUSED
+RULE:^cn=(.*?) *.*$/$1,$2/,RULE:^.*[Cc][Nn]=(.*,?),.*/$1@$2/	CN=a\\b	REFUSED
+RULE:^O=.*?,([^,]+).*.*.*$/$1$2$1/, RULE:(?s)^CN=(a|ab)(?:,O=.*)?.*\n??$/${1}/U	CN=bob,CN=a\"b	REFUSED
+RULE:([[:alpha:]]+)=.*\n??$/$1$2/L, RULE:^(?:^|.*,)CN=(?:^|,)([a-z]*),$/$1$2$1/	CN=s	REFUSED
+RULE:(?s).*[Cc][Nn]=(\S*)=$/$1$2$1/, RULE:^.*[Cc][Nn]=([^\\]*)(?:\n.*)?/CN=$1/	CN=K,C=\ a,ST=s	REFUSED
+RULE:(\0101).*$/$9/, RULE:([a-z]+).*\n??$/K/	CN=\#1,O=bob	REFUSED
+RULE:^[A-Z]+=([^k]*),$/$2/, RULE:[A-Z]+=(\S*) *((?:CN|OU)=[^,]*)/O=$1,CN=$2/	CN=a\,OU\=b	REFUSED
+RULE:^.*[Cc][Nn]=([^a-z]+)(?:,O=.*)?.*.*$/CN=$1/L, RULE:(?s)(?:^|.*,)CN=([^a-z]+),.*?.*\n??$/$1$2$1/L	CN=a$1,UID=a\,OU\=b	REFUSED
+RULE:.*CN=(.+?)(?:,O=.*)?([^a-z]+)$/$1,$2/, RULE:^CN=([a-zA-Z0-9.-]*),$/x-$1/	CN=svc-a	REFUSED
+RULE:cn=(OU=.*) *(a)?$/x-$1/	CN=a	REFUSED
+RULE:[A-Z]+=(\d+)(?:,O=.*)?.*/$9/L	L=a\ ,O=a\\b,CN=a/b	REFUSED
+RULE:(?s)^(?:^|.*,)CN=(\d+)(?:,O=.*)?.*$/a\/$1/U,RULE:.*?([a-z]+)=(^CN=a).*$/$1/U,RULE:^O=.*?,(.*)=$/CN=$1/	UID=\<a\>,L=a\+b,OU=\ a,UID=a@b	REFUSED
+RULE:(?s).*CN=(\S*) *.*.*$/$0/	OU=\#1,UID=K	REFUSED
+RULE:CN=([[:alpha:]]+)(?:,O=.*)?.*\n??$/${1}/L	L=x.y,L=S	REFUSED
+RULE:^(.*)=(OU=.*)$/$2/U,RULE:(?s)^(?:^|.*,)CN=(\p{L}+),.*.*/a$1/U	OU=a$1	REFUSED
+RULE:(?s)^[A-Z]+=([^ ]+),OU=(\p{L}+)(?:\n.*)?/${1}/U,RULE:^.*[Cc][Nn]=([^=]*),OU=.*$/$9/	ST=a\;b	REFUSED
+RULE:cn=([[:alpha:]]+)(\0101)/$1$2/, RULE:.*?([^,]*),OU=.*/$0/	CN=svc-a	REFUSED
+RULE:(?s)[A-Z]+=([A-Z][a-z]*)(?:,O=.*)?$/$1/U	CN=a\"b	REFUSED
+RULE:.*[Cc][Nn]=([^a-z]+),(?:\n.*)?/\$1/	CN=svc-a	REFUSED
+RULE:^.*CN=([^a-z]+),OU=(\d+)$/$0/	CN=svc-a	REFUSED
+RULE:^CN=([^a-z]+)(?:,O=.*)?.*/$1-$1/,RULE:^cn=((?:CN|OU)=[^,]*),OU=.*$/$2/U	CN=a,OU=a\+b,CN=a\,b	REFUSED
+RULE:(?:^|.*,)CN=(.*?).*(?:\n.*)?/$1/	C=svc-a	REFUSED
+RULE:[A-Z]+=((?:CN|OU)=[^,]*)(?:,O=.*)?.*/$1/	CN=bob,CN=\#1	REFUSED
+RULE:^cn=(a)? *([^,]*)\n??$/a\/$1/U, RULE:CN=(\p{L}+)(?:,O=.*)?(?:\n.*)?/plain/	CN=a$1	REFUSED
+RULE:(?s)CN=([^a-z]+),.*?(?:\n.*)?/a\/$1/	DC=a\,b	REFUSED
+RULE:^.*CN=(\p{L}+),OU=(\w+)/O=$1,CN=$2/, RULE:^O=.*?,(?:([a-z])+),OU=/$1/, RULE:^O=.*?,(\d+).*.*\n??$/plain/L	CN=a\ ,CN=a\;b,UID=\<a\>	REFUSED
+RULE:^cn=(?:([a-z])+) *.*$/$1/L, RULE:[A-Z]+=([^=]*)(?:,O=.*)?(?:\n.*)?/${1}/U	CN=ab,DC=ab	REFUSED
+RULE:(?s)^(?:^|.*,)CN=([^=]*) *.*(?:\n.*)?/CN=$1/L	L=a\;b,UID=CN	REFUSED
+RULE:O=.*?,(\p{L}+),OU=.*(?:\n.*)?/O=$1,CN=$2/U,RULE:^cn=([a-zA-Z0-9.-]*),.*.*$/CN=$1/U	CN=ALICE,DC=a\;b,C=CN\=a,DC=S	REFUSED
+RULE:CN=([^ ]+),(a)?(?:\n.*)?/K/L, RULE:^(?:^|.*,)CN=(a)?,OU=$/\$1/	CN=a@b,DC=a\ ,DC=CN\=a	REFUSED
+RULE:^[A-Z]+=([^ ]+),OU=(\S*)(?:\n.*)?/\$1/L,RULE:^(?:^|.*,)CN=([a-z]+),.*?.*\n??$/x-$1/,RULE:O=.*?,(a)?(?:,O=.*)?.*$/$1@$2/L	CN=a\\b,ST=a/b,CN=a$1	REFUSED
+RULE:^.*[Cc][Nn]=([A-Z][a-z]*) *\n??$/plain/	DC=a\+b,O=a/b	REFUSED
+RULE:^CN=(a|ab)(?:,O=.*)?$/$1/, RULE:.*CN=([A-Z][a-z]*),OU=.*(?:\n.*)?/$0/L	C=x.y,UID=a\ ,UID=a\"b	REFUSED
+RULE:(a$|b)(?:,O=.*)?/$9/,RULE:(?s).*CN=(.)*,OU=\n??$/$1/L,RULE:^[A-Z]+=(\0101),OU=.*$/a\/$1/	ST=Facturation	REFUSED
+RULE:(?s)cn=(\0101)(?:,O=.*)?.*/K/	CN=a@b,L=paris	REFUSED
+RULE:cn=(CN=.*?),([a-z]*,?)*$/$1$2/U	CN=\#1,ST=K,DC=paris,C=k	REFUSED
+RULE:cn=(^CN=a) *.*$/${1}/	CN=a\ ,L=a/b,O=a\,OU\=b,DC=svc-a	REFUSED
+RULE:^.*[Cc][Nn]=([^,]*),([^k]*)/\$1/	CN=bob	REFUSED
+RULE:^.*CN=(\d+),.*?.*$/plain/U	CN=x.y,OU=a$1	REFUSED
+RULE:cn=(\x41),.*/$1/L	CN=a@b	REFUSED
+RULE:(?s)O=.*?,(.*)=.*$/$1,$2/	CN=a\;b	REFUSED
+RULE:O=.*?,([^ ]+),$/\$1/U, RULE:(?:^|.*,)CN=(?:^|,)([a-z]*),OU=(\p{L}+)$/${1}/U	CN=a\=b	REFUSED
+RULE:^cn=(.*?),((?:CN|OU)=[^,]*)/CN=$1/L	OU=s	REFUSED
+RULE:^O=.*?,(\0101),OU=(s|k)+/$1@$2/U	CN=bob	REFUSED
+RULE:CN=([^\\]*) */$0/,RULE:^O=.*?,(.*) *.*/a\/$1/	CN=ab,ST=a\"b	REFUSED
+RULE:O=.*?,([a-z]+)=.*$/$0/L	L=Facturation,L=a\"b	REFUSED
+RULE:([a-z]+),.*?.*.*$/$2/L, RULE:(?s)^([a-zA-Z0-9.-]*) *([^\\]*)$/$9/L	CN=a\;b	REFUSED
+RULE:.*?(\0101).*.*/x-$1/	C=S,L=a	REFUSED
+RULE:cn=(\0101)=.*/${1}/	CN=x.y,ST=a\ ,OU=a\,OU\=b	REFUSED
+RULE:^cn=([a-z]*,?)* *(.*,?)/O=$1,CN=$2/U	CN=CN\=a,OU=12,OU=x.y,O=ab	REFUSED
+RULE:^O=.*?,(s|k)+.*.*$/$1@$2/L	CN=a\ ,C=\ a,DC=\ a,UID=a@b	REFUSED
+RULE:(?:^|.*,)CN=([a-zA-Z0-9.-]*)/${1}/	OU=paris,OU=\ a,C=a$1,UID=a\\b	REFUSED
+RULE:[A-Z]+=([^\\]*)=([^ ]+)\n??$/$0/L	CN=a\"b	REFUSED
+RULE:cn=(OU=.*)=(a|ab)$/K/	UID=a	REFUSED
+RULE:^CN=([^ ]+),.*/$2/	CN=svc-a	REFUSED
+RULE:[A-Z]+=(\p{L}+),OU=([^,]*).*/$9/L	CN=s,UID=\ a,O=Facturation	REFUSED
+RULE:O=.*?,(.)* *.*(?:\n.*)?/plain/L	DC=12,L=Facturation,UID=svc-a	REFUSED
+RULE:cn=([^=]*).*(\S*).*/$1$2/	L=a\+b	REFUSED
+RULE:(?i)CN=(\p{L}+),.*?.*$/$1,$2/	DC=a$1	REFUSED
+RULE:(?i)O=.*?,([a-z]+)(?:,O=.*)?.*/$1$2$1/L	ST=k	REFUSED
+RULE:(?i)([^,]+),.*.*$/$2/	CN=s	REFUSED
+RULE:^O=.*?,([^=]*),.*?.*$/$1-$1/U, RULE:(?i)^.*CN=(CN=.*?) *(OU=.*)/$1-$1/L	CN=12,UID=x.y,OU=a\"b	REFUSED
+RULE:(?i)^cn=(?:^|,)([a-z]*) *.*/$1/U	CN=CN\=a,O=x.y,L=CN	REFUSED
+RULE:[A-Z]+=([a-z]*,?)*,.*?.*$/K/, RULE:(?i)^.*?([^a-z]+) *(CN=.*?).*/plain/	ST=a\ ,UID=s	REFUSED
+RULE:(?i).*?(.*?),OU=.*.*$/plain/,RULE:(?s)^(?:^|.*,)CN=(?:^|,)([a-z]*)(?:,O=.*)?.*.*$/$1$2$1/L	OU=Facturation,UID=A	REFUSED
+RULE:(?i)^[A-Z]+=(\0101)=([^,]*).*/a$1/, RULE:^(\x41).*.*.*/\$1/	ST=K	REFUSED
+RULE:(?i).*CN=(\x41)=.*$/$1-$1/,RULE:^.*CN=(OU=.*),$/$1@$2/,RULE:(?:^|.*,)CN=(\d+),.*?(OU=.*)/$1/L	CN=\#1,UID=K	REFUSED
+RULE:(?s).*CN=(OU=.*)(?:^|,)([a-z]*).*/a$1/U, RULE:(?i)^.*CN=([^=]*),OU=.*(?:\n.*)?/$1/L	CN=a\+b,DC=S	REFUSED
+RULE:(?:^|.*,)CN=([^a-z]+)=([^a-z]+)/$0/,RULE:(?i)^.*[Cc][Nn]=(^CN=a),OU=/CN=$1/L	OU=a@b,ST=a\,OU\=b,L=k	REFUSED
+RULE:(?i)^.*[Cc][Nn]=(?:([a-z])+) *(?:\n.*)?/$1,$2/	CN=a/b,C=paris	REFUSED
+RULE:(?s)^O=.*?,(CN=.*?)(?:,O=.*)?.*.*$/x-$1/,RULE:(?s)CN=(OU=.*),.*?(CN=.*?)$/$1,$2/U	DC=école,DC=ß,OU=ALICE	REFUSED
+RULE:(?s)^[A-Z]+=([^k]*),$/$1ß/U, RULE:^O=.*?,(a$|b)(?:\n.*)?/$1$2/	CN=svc-a,C=bob	REFUSED
+RULE:.*[Cc][Nn]=([^,]+)(?:\n.*)?/$1é/	CN=ı,DC=école	REFUSED
+RULE:^O=.*?,([A-Z][a-z]*),(école).*$/a\/$1/	CN=a\\b	REFUSED
+RULE:^O=.*?,(\w+),.*.*$/K/U, RULE:cn=((?:CN|OU)=[^,]*)(?:,O=.*)?.*\n??$/$1/, RULE:cn=(a$|b)=.*$/$1é/U	CN=ALICE,O=É	REFUSED
+RULE:^cn=([^é]+),OU=([^=]*)$/$1-$1/	C=\#1	REFUSED
+RULE:cn=([A-Z][a-z]*),OU=.*$/$1ß/,RULE:O=.*?,(\d+),(?:\n.*)?/$1@$2/L	UID=CN\=a,OU=svc-a	REFUSED
+RULE:(?:^|.*,)CN=(?:([a-z])+).*([^é]+).*/K/, RULE:^.*CN=(.+?),.*?([^,]*).*$/a$1/L, RULE:^CN=(CN=.*?).*$/$1/L	CN=a	REFUSED
+RULE:^.*?(^CN=a),OU=.*/straße-$1/	CN=a/b	REFUSED
+RULE:([^,]+)=/$1$2$1/	UID=a\\b,DC=é,CN=a\,OU\=b,O=a\"b	REFUSED
+RULE:.*[Cc][Nn]=([a-z]+) *([^ ]+)$/$1-$1/	ST=a\=b,L=É	REFUSED
+RULE:^[A-Z]+=([^,]+)=.*(?:\n.*)?/$9/U	CN=école,OU=a$1	REFUSED
+RULE:^[A-Z]+=(OU=.*),OU=$/CN=$1/,RULE:(?i)(CN=.*?).*.*.*/$1ß/	DC=K	REFUSED
+RULE:(?i)CN=(\p{L}+) *.*$/$1ß/U,RULE:^(?:^|.*,)CN=([^a-z]+)(?:,O=.*)?([^\\]*).*$/O=$1,CN=$2/L,RULE:(?i)^.*[Cc][Nn]=([A-Z][a-z]*),.*?$/$1ß/U	UID=ſ	REFUSED
+RULE:^.*CN=(\0101) *(s|k)+(?:\n.*)?/$1-$1/, RULE:(?i)^(a)?,.*\n??$/O=$1,CN=$2/, RULE:^(?:^|.*,)CN=([^=]*),OU=(?:\n.*)?/$1é/	CN=a,O=ſ	REFUSED
+RULE:(?i)cn=([a-zé]+)(?:,O=.*)?(?:([a-z])+)/$1é/L	CN=a\=b,O=a\,OU\=b,ST=École,UID=\#1	REFUSED
+RULE:(?i).*[Cc][Nn]=([^\\]*).*.*$/a$1/, RULE:O=.*?,(^CN=a),(?:\n.*)?/$9/, RULE:cn=(\p{L}+) *\n??$/$1ß/	ST=a\ 	REFUSED
+RULE:(?i)^.*CN=(\x41) *([^,]*)$/plain/U,RULE:[A-Z]+=([a-zA-Z0-9.-]*)=$/$0/,RULE:^O=.*?,([^k]*),.*?([a-zé]+)(?:\n.*)?/\$1/	CN=a\,OU\=b,ST=a/b	REFUSED
+RULE:(?i)^CN=(\0101),.*/$1-$1/, RULE:(?s)^(s|k)+.*.*$/$1-$1/L, RULE:O=.*?,([^,]+)([^,]*)(?:\n.*)?/$1,$2/L	CN=a\,b,DC=a\"b,CN=ſ	REFUSED
+RULE:(?i).*?([^=]*),(OU=.*)$/$1é/,RULE:^cn=(\w+).*(.*)(?:\n.*)?/straße-$1/U,RULE:(?s)^.*?(^CN=a)(?:,O=.*)?\n??$/plain/	CN=a\;b	REFUSED
+RULE:.*CN=([a-z]*,?)*.*.*$/K/U, RULE:(?:^|.*,)CN=([^k]*)(?:,O=.*)?(.*?)$/É$1/U, RULE:(?i)^.*[Cc][Nn]=(s|k)+(?:,O=.*)?.*$/$1$2$1/	O=s,L=straße,DC=école	REFUSED
+RULE:(?s).*CN=(?:^|,)([a-z]*)=.*\n??$/$1/,RULE:(?i)^CN=(^CN=a),OU=.*\n??$/$1/U	UID=ß	REFUSED
+RULE:(?i).*?(a$|b).*.*$/$1é/	OU=é,OU=paris	REFUSED
+RULE:(?i)^.*?(.*,?),OU=$/$1@$2/	CN=École,O=é,DC=S	REFUSED

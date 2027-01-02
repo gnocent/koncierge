@@ -4,6 +4,7 @@
 export const fr = {
   'journal.action.catalog.update': 'Catalogue modifié',
   'journal.action.critical.update': 'Marque critique modifiée',
+  'journal.action.security.declare': 'Super-utilisateurs et défaut déclarés',
   'journal.critical.set.topic': 'Marque critique posée sur un topic',
   'journal.critical.set.group': 'Marque critique posée sur un consumer group',
   'journal.critical.unset.topic': 'Marque critique retirée d’un topic',
@@ -1187,6 +1188,7 @@ export const fr = {
 export const en: Record<keyof typeof fr, string> = {
   'journal.action.catalog.update': 'Catalogue edited',
   'journal.action.critical.update': 'Critical mark edited',
+  'journal.action.security.declare': 'Super users and default declared',
   'journal.critical.set.topic': 'Critical mark set on a topic',
   'journal.critical.set.group': 'Critical mark set on a consumer group',
   'journal.critical.unset.topic': 'Critical mark removed from a topic',

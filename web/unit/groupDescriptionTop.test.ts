@@ -24,14 +24,14 @@ const words = { t, tn: (key: string, n: number, vars = {}) => t(`${key}.${n <= 1
 
 const AT = 2_000_000;
 type P = { m?: number; topic?: string; past?: number; rate?: number };
-interface O { members?: number; summary?: object; extra?: object; group?: object; access?: object | null; at?: number; narrow?: boolean }
+interface O { members?: number; summary?: object; extra?: object; group?: object; access?: object | null; accessDeclared?: boolean; at?: number; narrow?: boolean }
 function top(parts: P[], o: O = {}) {
   const n = o.members ?? 2;
   const members = Array.from({ length: n }, (_, i) => ({ id: `m${i}`, client_id: `app-${i}`, client_host: `10.0.0.${i}`, assigned: {} }));
   const positions = parts.map((p, j) => ({ topic: p.topic ?? 't', partition: j, member: p.m === undefined ? undefined : `m${p.m}`, leader: 1, produced: 4, rate: p.rate ?? 4, lag: 0, behind: 0, beyond_end: p.past, last_advance: (AT - 3600) * 1000 }));
   const detail = { at: AT * 1000, summary: { name: 'g', type: 'classic', protocol: 'roundrobin', ...o.summary }, group: { name: 'g', state: 'Stable', members, ...o.group }, positions, positions_total: parts.length, brokers: [{ id: 1, rack: 'a' }], roles: {}, balance: { state: 'balanced', members: [] }, ...o.extra } as unknown as GroupDetail;
   const model = groupModel({ detail, grids: {}, at: AT * 1000 });
-  return topline({ model, share: memberShare(detail), group: detail, access: o.access as never, at: o.at, narrow: !!o.narrow, words });
+  return topline({ model, share: memberShare(detail), group: detail, access: o.access as never, accessDeclared: o.accessDeclared, at: o.at, narrow: !!o.narrow, words });
 }
 const said = (r: ReturnType<typeof top>) => [r.verdict.niveau, r.verdict.nom, r.verdict.texte];
 const item = (r: ReturnType<typeof top>, id: string) => r.items.find((i) => i.id === id)!;
@@ -108,6 +108,9 @@ test('accounts: read or not; who can read', () => {
   assert.equal(of({ principals: [read('a', 'Read')] }).libelle, 'peut lire');
   assert.equal(of({ principals: [read('a', 'Describe')] }).libelle, 'aucun ne peut lire');
   assert.equal(of({ principals: [], no_acl: true, fallback: 'allow' }).libelle, 'tous peuvent lire');
+  const declared = item(top(two, { access: { principals: [], no_acl: true, fallback: 'deny' }, accessDeclared: true }), 'access');
+  assert.equal(declared.libelle, 'aucun ne peut lire, déclaré');
+  assert.ok(declared.bulle);
 });
 
 test('a past date: neither validation nor accounts', () => {

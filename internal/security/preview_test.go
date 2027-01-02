@@ -270,3 +270,46 @@ func TestThePreviewOfAPrefixOnALargeClusterIsFast(t *testing.T) {
 		t.Errorf("%d rows (%+v) in %v", p.Total, p.Rows, took)
 	}
 }
+
+// A literal ACL and a prefix that reach the same single topic say one line, not two.
+func TestPreviewSaysARowOnce(t *testing.T) {
+	names := Names{Topics: []string{"audit.v1", "other"}}
+	add := []ACL{
+		acl(Topic, Literal, "audit.v1", "User:p", "*", Read, Allow),
+		acl(Topic, Prefixed, "audit.", "User:p", "*", Read, Allow),
+	}
+	got := rowsOf(Compute(NewIndex(nil), NewIndex(add), add, names, Settings{}))
+	if !slices.Equal(got, []string{"User:p topic:audit.v1 +Read,Describe"}) {
+		t.Errorf("%v", got)
+	}
+}
+
+// A change that concerns everyone names the accounts that the ACLs name, or says that it did not look at all of them.
+func TestPreviewSaysWhenAccountsAreNotCompared(t *testing.T) {
+	topics := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("logs.%03d", i)
+		}
+		return out
+	}
+	deny := acl(Topic, Prefixed, "logs.", WildcardPrincipal, "*", Read, Deny)
+	for _, c := range []struct {
+		topics, accounts int
+		unnamed          bool
+	}{{50, 1, false}, {51, 1, true}, {1, 49, false}, {1, 60, true}} {
+		var acls []ACL
+		for i := range c.accounts {
+			acls = append(acls, acl(Topic, Prefixed, "logs.", fmt.Sprintf("User:a%02d", i), "*", Read, Allow))
+		}
+		before, after := NewIndex(append([]ACL{deny}, acls...)), NewIndex(acls)
+		pv := Compute(before, after, []ACL{deny}, Names{Topics: topics(c.topics)}, Settings{})
+		if pv.Unnamed != c.unnamed {
+			t.Errorf("%d topics, %d accounts: unnamed %v, %d rows", c.topics, c.accounts, pv.Unnamed, len(pv.Rows))
+		}
+	}
+	one := acl(Topic, Prefixed, "logs.", "User:a", "*", Read, Deny)
+	if pv := Compute(NewIndex([]ACL{one}), NewIndex(nil), []ACL{one}, Names{Topics: topics(60)}, Settings{}); pv.Unnamed {
+		t.Error("a change for one account compares it, whatever the topics")
+	}
+}

@@ -129,6 +129,19 @@ export function fromPlan(kind: string, plan: Plan, words: Words, size: (bytes: n
   if (kind === 'acl.create' || kind === 'acl.delete') {
     const list = (Array.isArray(after.bindings) ? after.bindings : []) as { principal?: string; name?: string }[];
     if (!list.length) return null;
+    // A copy of the rights of an account: the other one holds some already, the bar fills up to all of them.
+    const had = num(obj(after.copy).held);
+    if (kind === 'acl.create' && had !== undefined) {
+      const total = had + list.length;
+      const acls = (n: number) => tn('aps.shape.acls', n, { n: count(n) });
+      const to = accountOf(String(obj(after.copy).to ?? ''));
+      return {
+        before: side(acls(had), to, had ? [['read', had], ['none', list.length]] : [['none', 1]]),
+        after: side(acls(total), to, [['read', total]]),
+        readers: [],
+        say: acls(list.length),
+      };
+    }
     const rights = tn('aps.shape.rights', list.length, { n: count(list.length) });
     const who = join(list[0].principal ?? '', list[0].name ?? '');
     const create = kind === 'acl.create';
@@ -150,6 +163,18 @@ export function fromPlan(kind: string, plan: Plan, words: Words, size: (bytes: n
   return null;
 }
 
+/** An account without its type: `User:sofia` is sofia. */
+export const accountOf = (principal: string): string => principal.replace(/^User:/, '');
+
+/** What a request acts on, as its title says it: the account a copy of rights goes to, else its target. */
+export const targetOf = (r: Pick<ApprovalRequest, 'target' | 'summary'>): string => copyOf(r.summary)?.to ?? r.target;
+
+/** The two ends of a copy of rights, when the facts of a request say it is one. */
+export function copyOf(facts: ApprovalRequest['summary']): { from: string; to: string } | null {
+  const f = facts?.find((x) => x.code === 'copy');
+  return f ? { from: accountOf(String(f.before ?? '')), to: accountOf(String(f.after ?? '')) } : null;
+}
+
 /** The same drawing from the few facts that the list carries. */
 export function fromSummary(kind: string, facts: ApprovalRequest['summary'], words: Words, size: (bytes: number) => string): Change | null {
   const { t, tn } = words;
@@ -162,7 +187,8 @@ export function fromSummary(kind: string, facts: ApprovalRequest['summary'], wor
   }
   if (kind === 'acl.create' || kind === 'acl.delete') {
     const n = of('rights')?.n;
-    return n === undefined ? null : fromPlan(kind, { after: { bindings: Array.from({ length: n }, () => ({})) } }, words, size);
+    const copy = of('copy');
+    return n === undefined ? null : fromPlan(kind, { after: { bindings: Array.from({ length: n }, () => ({})), ...(copy ? { copy: { held: copy.n ?? 0, to: copy.after } } : {}) } }, words, size);
   }
   if (kind === 'topic.config') {
     const moves = (facts ?? []).filter((f) => f.code.startsWith('config:')).map((f) => ({ key: f.code.slice(7), before: f.before, after: f.after }));

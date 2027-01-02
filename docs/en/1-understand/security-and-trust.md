@@ -67,7 +67,7 @@ confirmed alert. See [assistant](../4-use/assistant.md). Dictation sends the sou
 ## How it is verified
 
 Koncierge is written with an AI, under the direction and verification of a human: specification, framing, acceptance.
-Before each version, about 4,300 end-to-end tests of the interface and a Go suite with race detection are played.
+Before each version, about 5,000 end-to-end tests of the interface and a Go suite with race detection are played.
 Version 0.34 was checked on a Docker bench of 12 brokers and on a secured mini-bench (SASL, SCRAM, TLS, ACLs). A
 simulator stands for large clusters. The code that writes to a cluster got a separate review, by an AI that had not
 written it; not every line was read by a human. Limits: it is a beta, and it has never run on a production cluster

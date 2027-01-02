@@ -108,11 +108,12 @@ func TestTheServicesAreJudgedByTheirSource(t *testing.T) {
 // The lines to copy: one per resource, the operations together, a placeholder for the account, never a topic wildcard written as a name.
 func TestTheLinesToCopy(t *testing.T) {
 	lines := ACLLines([]Need{{"Describe", "Group", ""}, {"Read", "Group", ""}, {"Alter", "Cluster", ""}, {"Describe", "Cluster", ""}, {"Read", "Topic", "__consumer_offsets"}, {"Read", "Topic", "*"}})
+	const pre = "kafka-acls.sh --bootstrap-server '<broker:port>' --command-config admin.properties --add --allow-principal 'User:<koncierge-account>'"
 	want := []string{
-		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<koncierge-account> --operation Alter --operation Describe --cluster",
-		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<koncierge-account> --operation Read --topic '*'",
-		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<koncierge-account> --operation Read --topic __consumer_offsets",
-		"kafka-acls.sh --bootstrap-server <broker:port> --add --allow-principal User:<koncierge-account> --operation Describe --operation Read --group '*'",
+		pre + " --operation Alter --operation Describe --cluster",
+		pre + " --operation Read --topic '*'",
+		pre + " --operation Read --topic __consumer_offsets",
+		pre + " --operation Describe --operation Read --group '*'",
 	}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))

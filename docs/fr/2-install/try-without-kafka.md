@@ -39,6 +39,7 @@ Remplacez `sim: demo` par un autre préréglage :
 - `showcase2`, `showcase3`, `showcase5` : 2, 3 et 5 racks, avec douze heures d'incidents quand `sim_replay: 12h`.
 - `wide` : 2 000 topics lus par un seul groupe. `dense` : 96 brokers sur 3 racks.
 - `kafka4` : un cluster Kafka 4.x avec les quatre types de groupes, les features, l'ELR et des certificats.
+- `certificates` : des comptes que Kafka nomme par leur certificat, dont un qu'aucun listener ne donne ([sécurité](../4-use/organization/accounts-by-certificate.md)).
 - `streams` : trois applications Kafka Streams, une en retard, une arrêtée.
 - `retention` : des topics et des groupes faits pour montrer le couloir de rétention.
 - `agents` : des agents de métriques dont tous ne vont pas bien.

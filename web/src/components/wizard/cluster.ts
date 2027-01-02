@@ -21,6 +21,15 @@ export interface SecurityForm {
   password: string;
 }
 
+/** The agents chosen have no port that they can be read at: the step is not over (a simulated cluster has none). */
+export const portMissing = (m: MetricsForm): boolean => m.source !== 'none' && !m.sim && portOf(m.port) === null;
+
+/** A port as it may go in a line to copy: a whole number from 1 to 65535, else null. */
+export function portOf(v: unknown): number | null {
+  const port = typeof v === 'number' || typeof v === 'string' ? Number(v) : 0;
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : null;
+}
+
 export const newSecurityForm = (): SecurityForm => ({ mode: 'none', ca: '', cert: '', key: '', mechanism: 'SCRAM-SHA-512', user: '', passwordFile: '', saslTls: true, truststore: '', truststorePasswordFile: '', keystore: '', keystorePasswordFile: '', skipHostnameVerify: false, password: '' });
 
 /** The state of the tile `messages`. */
@@ -92,9 +101,10 @@ export function clusterBody(addresses: string[], s: SecurityForm, more: { name?:
   if (addresses.length || !more.sim) c.bootstrap = addresses;
   if (more.principal?.trim()) c.principal = more.principal.trim();
   const m = more.metrics;
-  if (m && m.source !== 'none' && (Number(m.port) > 0 || m.sim)) {
+  const port = portOf(m?.port);
+  if (m && m.source !== 'none' && (port !== null || m.sim)) {
     const o: Record<string, unknown> = { source: m.source };
-    if (Number(m.port) > 0) o.port = Number(m.port);
+    if (port !== null) o.port = port;
     if (Object.keys(m.brokers).length) o.brokers = m.brokers;
     if (m.path) o.path = m.path;
     if (m.scheme) o.scheme = m.scheme;
@@ -160,19 +170,21 @@ export function fromCluster(raw: string): Prefill | null {
     });
     const client = s.cert || s.key || s.keystore || s.keystorePasswordFile;
     if (isObj(c.sasl) && c.sasl.mechanism) {
-      Object.assign(s, { mode: 'sasl', mechanism: c.sasl.mechanism, user: str(c.sasl.username), passwordFile: str(c.sasl.password_file), saslTls: tls.enabled === true });
+      Object.assign(s, { mode: 'sasl', mechanism: str(c.sasl.mechanism).toUpperCase(), user: str(c.sasl.username), passwordFile: str(c.sasl.password_file), saslTls: tls.enabled === true });
       if (client) ignored.push(...['cert_file', 'key_file', 'keystore_file', 'keystore_password_file'].filter((k) => tls[k]).map((k) => `tls.${k}`));
     } else if (tls.enabled === true) s.mode = client ? 'mtls' : 'tls';
     else if (Object.keys(tls).some((k) => k !== 'enabled')) ignored.push('tls');
     const m = newMetricsForm();
     const mc = isObj(c.metrics) ? c.metrics : null;
+    const portRead = portOf(mc?.port) !== null;
     if (mc && (mc.source === 'prometheus' || mc.source === 'jolokia')) {
       Object.assign(m, {
-        source: mc.source, port: mc.port ? String(mc.port) : '',
+        source: mc.source, port: String(portOf(mc.port) ?? ''),
         brokers: isObj(mc.brokers) ? Object.fromEntries(Object.entries(mc.brokers).map(([k, v]) => [k, String(v)])) : {},
         path: str(mc.path), scheme: str(mc.scheme), username: str(mc.username), passwordFile: str(mc.password_file),
         tls: isObj(mc.tls) ? mc.tls : null, sim: mc.sim === true,
       });
+      if (mc.port && !portRead) ignored.push('metrics.port');
     } else if (mc) ignored.push('metrics');
     return {
       addresses: Array.isArray(c.bootstrap) ? c.bootstrap.map(String) : [],
